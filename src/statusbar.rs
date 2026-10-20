@@ -12,7 +12,7 @@ use objc2::{AllocAnyThread, DefinedClass, MainThreadMarker, define_class, msg_se
 use objc2_app_kit::{
     NSApplication, NSBezierPath, NSColor, NSCompositingOperation, NSControlStateValueOff,
     NSControlStateValueOn, NSEventMask, NSEventModifierFlags, NSEventType, NSGraphicsContext,
-    NSImage, NSLineCapStyle, NSMenu, NSMenuItem, NSStatusBar, NSStatusItem,
+    NSImage, NSMenu, NSMenuItem, NSStatusBar, NSStatusItem,
 };
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
 use std::cell::{Cell, OnceCell};
@@ -152,24 +152,63 @@ impl Target {
     }
 }
 
-/// The mark: a C, and the cursor of a prompt in its mouth, drawn as the app's
-/// icon draws them, in black. The system tints a template image to suit the
-/// menu bar. With `mark`, a dot sits in the corner the C leaves free: the way
-/// to say that something waits, that does not depend on how the menu bar is
-/// coloured (a tint is not honoured there: it came out black).
+/// The mark's pebble: the outline of the icon's mascot (`icon/art/mascot_light.png`), 15 points high on a canvas of 18 with y
+/// up, in 72 points round it. It is smoothed to ten harmonics, which is nowhere more than a tenth of a point off the picture's edge.
+const MARK_BODY: [(f64, f64); 72] = [
+        (14.67, 8.99), (14.95, 8.37), (15.11, 7.72), (15.12, 7.07),
+        (14.95, 6.44), (14.60, 5.89), (14.10, 5.44), (13.48, 5.12),
+        (12.82, 4.90), (12.16, 4.78), (11.55, 4.70), (11.02, 4.61),
+        (10.55, 4.49), (10.13, 4.31), (9.74, 4.07), (9.35, 3.76),
+        (8.94, 3.38), (8.48, 2.93), (7.95, 2.46), (7.34, 2.01),
+        (6.66, 1.67), (5.95, 1.52), (5.27, 1.61), (4.68, 1.96),
+        (4.22, 2.53), (3.91, 3.21), (3.71, 3.93), (3.59, 4.62),
+        (3.50, 5.25), (3.43, 5.82), (3.38, 6.34), (3.34, 6.83),
+        (3.31, 7.30), (3.28, 7.74), (3.25, 8.16), (3.20, 8.57),
+        (3.15, 8.99), (3.11, 9.41), (3.10, 9.84), (3.09, 10.29),
+        (3.08, 10.76), (3.03, 11.28), (2.96, 11.87), (2.89, 12.53),
+        (2.86, 13.26), (2.93, 14.01), (3.13, 14.74), (3.47, 15.38),
+        (3.96, 15.90), (4.56, 16.26), (5.24, 16.45), (5.95, 16.48),
+        (6.66, 16.34), (7.33, 16.07), (7.95, 15.70), (8.50, 15.27),
+        (8.99, 14.84), (9.41, 14.42), (9.79, 14.04), (10.15, 13.70),
+        (10.49, 13.38), (10.81, 13.07), (11.13, 12.77), (11.43, 12.47),
+        (11.74, 12.16), (12.05, 11.85), (12.37, 11.54), (12.72, 11.21),
+        (13.09, 10.86), (13.49, 10.47), (13.90, 10.04), (14.31, 9.54),
+];
+/// The pebble's eyes, which are cut out: centre, length, width and how far the long side leans to the right, in the same points.
+/// A little larger than the icon's, so that they stay open when a point is one pixel.
+const MARK_EYES: [(f64, f64, f64, f64, f64); 2] = [(7.01, 9.07, 3.5, 1.8, 15.5), (9.90, 9.73, 3.5, 1.8, 15.5)];
+/// The dot of `mark`: its centre and radius in the same points, and the clearance the pebble gives it.
+const MARK_DOT: (f64, f64) = (15.3, 2.7);
+const MARK_DOT_RADIUS: f64 = 2.3;
+const MARK_CLEARANCE: f64 = 0.7;
+
+/// A pill with its centre at (x, y), `length` long and `width` across, its long side leaning `lean` degrees to the right of upright.
+fn pill((x, y, length, width, lean): (f64, f64, f64, f64, f64)) -> Retained<NSBezierPath> {
+    use std::f64::consts::PI;
+    let (radius, reach) = (width / 2.0, (length - width) / 2.0);
+    let (sin, cos) = lean.to_radians().sin_cos();
+    let path = NSBezierPath::bezierPath();
+    // The round end at the top, from its right side over to its left, and then the one at the foot.
+    for (end, turn) in [(1.0, 0.0), (-1.0, PI)] {
+        for step in 0..=12 {
+            let angle = turn + PI * f64::from(step) / 12.0;
+            let (across, along) = (radius * angle.cos(), end * reach + radius * angle.sin());
+            let point = NSPoint::new(x + across * cos + along * sin, y - across * sin + along * cos);
+            if end > 0.0 && step == 0 {
+                path.moveToPoint(point);
+            } else {
+                path.lineToPoint(point);
+            }
+        }
+    }
+    path.closePath();
+    path
+}
+
+/// The mark: the pebble of the app's icon in one colour, its two eyes cut out. The system tints a template image to suit the
+/// menu bar. With `mark`, a dot sits in the corner the pebble leaves free: the way to say that something waits, that does not
+/// depend on how the menu bar is coloured (a tint is not honoured there: it came out black).
 fn draw_mark(mark: bool) {
-    // On a canvas of 18 points: the middle of the C's stroke is a circle, open
-    // to the right by `MOUTH` degrees above and below the level of its centre.
-    const CENTRE: (f64, f64) = (8.0, 9.0);
-    const RADIUS: f64 = 5.4;
-    const WIDTH: f64 = 2.3;
-    const MOUTH: f64 = 45.0;
-    // The cursor, where the C opens: left, bottom, width and height.
-    const CURSOR: (f64, f64, f64, f64) = (10.0, 7.1, 2.0, 3.8);
-    // The dot: centre and radius, in the same points, and the clearance the C gives it.
-    const DOT: (f64, f64) = (15.3, 2.7);
-    const DOT_RADIUS: f64 = 2.3;
-    const CLEARANCE: f64 = 0.7;
     NSColor::blackColor().set();
     let context = NSGraphicsContext::currentContext();
     let compose = |operation: NSCompositingOperation| {
@@ -177,36 +216,31 @@ fn draw_mark(mark: bool) {
             context.setCompositingOperation(operation);
         }
     };
-    let letter = NSBezierPath::bezierPath();
-    // Anticlockwise from the upper end of the mouth, round the left, to the lower.
-    letter.appendBezierPathWithArcWithCenter_radius_startAngle_endAngle_clockwise(
-        NSPoint::new(CENTRE.0, CENTRE.1),
-        RADIUS,
-        MOUTH,
-        360.0 - MOUTH,
-        false,
-    );
-    letter.setLineCapStyle(NSLineCapStyle::Round);
-    letter.setLineWidth(WIDTH);
+    let body = NSBezierPath::bezierPath();
+    for (i, &(x, y)) in MARK_BODY.iter().enumerate() {
+        if i == 0 {
+            body.moveToPoint(NSPoint::new(x, y));
+        } else {
+            body.lineToPoint(NSPoint::new(x, y));
+        }
+    }
+    body.closePath();
     compose(NSCompositingOperation::SourceOver);
-    letter.stroke();
-    NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
-        NSRect::new(NSPoint::new(CURSOR.0, CURSOR.1), NSSize::new(CURSOR.2, CURSOR.3)),
-        0.5,
-        0.5,
-    )
-    .fill();
+    body.fill();
+    compose(NSCompositingOperation::Clear);
+    for eye in MARK_EYES {
+        pill(eye).fill();
+    }
     if mark {
         let disc = |radius: f64| {
             NSBezierPath::bezierPathWithOvalInRect(NSRect::new(
-                NSPoint::new(DOT.0 - radius, DOT.1 - radius),
+                NSPoint::new(MARK_DOT.0 - radius, MARK_DOT.1 - radius),
                 NSSize::new(2.0 * radius, 2.0 * radius),
             ))
         };
-        compose(NSCompositingOperation::Clear);
-        disc(DOT_RADIUS + CLEARANCE).fill();
+        disc(MARK_DOT_RADIUS + MARK_CLEARANCE).fill();
         compose(NSCompositingOperation::SourceOver);
-        disc(DOT_RADIUS).fill();
+        disc(MARK_DOT_RADIUS).fill();
     }
 }
 
@@ -622,5 +656,35 @@ mod tests {
         sorted.sort_unstable();
         sorted.dedup();
         assert_eq!(sorted.len(), seen.len());
+    }
+
+    /// The pebble is a table that was pasted in: its eyes are well inside it, its dot is clear of it, and all of it is on the canvas.
+    #[test]
+    fn the_mark_has_its_eyes_in_the_pebble_and_its_dot_clear_of_it() {
+        let edges = || (0..MARK_BODY.len()).map(|i| (MARK_BODY[i], MARK_BODY[(i + 1) % MARK_BODY.len()]));
+        let inside = |point: (f64, f64)| {
+            // An even number of edges to its right is outside.
+            edges().filter(|&(a, b)| (a.1 > point.1) != (b.1 > point.1) && point.0 < a.0 + (point.1 - a.1) / (b.1 - a.1) * (b.0 - a.0)).count() % 2 == 1
+        };
+        let distance = |point: (f64, f64)| {
+            edges()
+                .map(|(a, b)| {
+                    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+                    let t = (((point.0 - a.0) * dx + (point.1 - a.1) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+                    (point.0 - (a.0 + t * dx)).hypot(point.1 - (a.1 + t * dy))
+                })
+                .fold(f64::MAX, f64::min)
+        };
+        assert!(MARK_BODY.iter().all(|&(x, y)| (0.0..=18.0).contains(&x) && (0.0..=18.0).contains(&y)));
+        for &(x, y, length, width, lean) in &MARK_EYES {
+            let (sin, cos) = lean.to_radians().sin_cos();
+            let reach = (length - width) / 2.0;
+            // The middles of both round ends and of both sides.
+            for (across, along) in [(0.0, reach), (0.0, -reach), (width / 2.0, 0.0), (-width / 2.0, 0.0)] {
+                let point = (x + across * cos + along * sin, y - across * sin + along * cos);
+                assert!(inside(point) && distance(point) > 1.0, "an eye reaches {point:?}, too near the pebble's edge");
+            }
+        }
+        assert!(!inside(MARK_DOT) && distance(MARK_DOT) >= MARK_DOT_RADIUS + MARK_CLEARANCE - 0.1, "the dot bites into the pebble");
     }
 }
