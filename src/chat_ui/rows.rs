@@ -357,6 +357,7 @@ pub(super) fn earlier_row(earlier: Option<chat_msgs::Earlier>, theme: Theme, vie
 pub(super) fn ended(how: How, theme: Theme) -> (&'static str, gpui_kit::Hsla) {
     match how {
         How::Fine => (assets::CHECK, theme.ok),
+        // look-allow: the footer of a turn that was stopped says which mark it is for, and `stop_mark` draws it
         How::Stopped => (assets::SQUARE, theme.warn),
         How::Failed => (assets::ALERT, theme.danger),
     }
