@@ -22,6 +22,7 @@ mod preview;
 mod session_buttons;
 mod session_marks;
 mod session_rows;
+mod session_tail;
 mod ship_view;
 mod review_ask;
 
@@ -217,6 +218,12 @@ pub(super) struct Card {
     sessions_at_end: std::cell::Cell<bool>,
     /// The height of `#card-sessions-list` on the previous frame of `card_sessions`.
     sessions_list_h: std::cell::Cell<f32>,
+    /// How many children of `#card-sessions-list` stood over the section of the earlier sessions on the previous frame (the `Running`
+    /// head, its rows and their feeds): the layout of that frame says where the section began only while the same number stands over it.
+    sessions_before: std::cell::Cell<Option<usize>>,
+    /// When a press of Archive or Pin last moved the rows of the list, and where the pointer was: the buttons of the rows are held back
+    /// (`session_buttons::held`) until the pointer has left that spot or has rested on it.
+    rows_moved: std::cell::Cell<Option<(Instant, (f32, f32))>>,
     /// The row that has the keyboard in the Sessions panel (running rows first, then earlier rows).
     pub(super) session_pick: usize,
     /// The row that has the keyboard in the Changes panel (in visual order across groups).
@@ -2097,7 +2104,9 @@ impl Workspace {
         self.files.card.sessions_at_end.set(max_y <= 1.0 || -cur_y >= max_y - 2.0);
 
         let list_focus = self.card_stop_handle("sessions-list", cx);
-        let list_focused = list_focus.is_focused(window);
+        // The ring is for the row that has the keyboard, once a key was pressed: a click takes the focus for the list too (a click on a
+        // heading, on Load, on the fold), and a ring round the top session would say that it is picked and that Enter opens it.
+        let ringed = list_focus.is_focused(window) && window.last_input_was_keyboard();
         // What is at work in the project: the panes that an agent began stand under it, and are left out while they are folded.
         let running = if in_sidebar { Vec::new() } else { self.running_lines(&root, cx) };
         let running_len = running.len();
@@ -2109,6 +2118,8 @@ impl Workspace {
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                 this.sessions_list_key(in_sidebar, event, window, cx);
             }))
+            // The buttons of the rows come back once the pointer has left the spot where a press moved the rows (`pointer_over_rows`).
+            .on_mouse_move(cx.listener(|this, event: &gpui_kit::MouseMoveEvent, _, cx| this.pointer_over_rows(event.position, cx)))
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -2120,15 +2131,21 @@ impl Workspace {
             .pb(px(8.0))
             .flex()
             .flex_col();
+        // How many children of the list stand over the earlier sessions: the section below is told where it begins by them (`section_above`).
+        let mut before = 0usize;
         if !running.is_empty() {
             list = list.child(heading_live("Running", true, theme));
+            before += 1;
             for (ix, line) in running.iter().enumerate() {
-                let row_focused = list_focused && self.files.card.session_pick == ix;
+                let row_focused = ringed && self.files.card.session_pick == ix;
                 list = list.child(self.running_row(ix, line, row_focused, cx));
                 // A manager has what its panes did under its row, before the panes themselves.
-                list = list.children(self.feed_section(ix, line, rect.w, window, cx));
+                let feed = self.feed_section(ix, line, rect.w, window, cx);
+                before += 1 + usize::from(feed.is_some());
+                list = list.children(feed);
             }
         }
+        let above = self.files.card.section_above(before);
         // What was before is under the day it was last at work (the rows are the newest first, so a day is a run).
         let mut items = std::rc::Rc::new(Vec::new());
         if self.machine.is_some() && self.far.is_none() {
@@ -2136,7 +2153,7 @@ impl Workspace {
             let machine = self.machine.clone().unwrap_or_default();
             list = list.child(computer_gone(&machine, "sessions", "sessions-open-computers", theme, cx));
         } else {
-            (list, items) = self.earlier_section(list, &root, rect, running_len, list_focused, window, cx);
+            (list, items) = self.earlier_section(list, &root, rect, running_len, above, ringed, window, cx);
         }
         // The way to a new session is the plus in the head of the panel (`render_sessions`): the list has nothing under it.
         let head = self.sessions_head(&items, in_sidebar, window, cx);
@@ -2492,7 +2509,7 @@ impl Workspace {
         let slot = calm::slot(meta, actions, group.clone());
         let row = calm::list_row(("session-running", ix), calm::session_row_height() + taller, theme)
             .group(group)
-            .when(row_focused, |row| picked_row(row, theme).shadow(controls::focus_ring(&theme)))
+            .when(row_focused, |row| session_rows::ringed_stop(row, theme))
             .when(kid, |row| row.child(self.kid_lead()))
             .child(session_badge(agent.tint(), face, ring, theme));
         let row = match second {
@@ -2529,7 +2546,7 @@ impl Workspace {
     /// What goes under the earlier sessions about the agents that were asked: how many sessions with no title are not
     /// shown, which agents are being asked, why one did not tell (one quiet line), and a row for each agent that is asked
     /// only when a click says so.
-    fn asked_notes(&self, root: &Path, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+    fn asked_notes(&self, root: &Path, ringed: Option<&str>, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let theme = self.theme;
         let mut notes: Vec<gpui_kit::AnyElement> = Vec::new();
         let card = &self.files.card;
@@ -2573,6 +2590,7 @@ impl Workspace {
                         theme,
                     )
                     .id("sessions-ask-failed")
+                    .when(ringed == Some(name), |line| session_rows::ringed_stop(line, theme))
                     .tooltip(widgets::tip_with(
                         format!("{name} did not list its sessions"),
                         format!("{} Check that it starts in a terminal, then try again.", controls::reason_line(why)),
@@ -2584,7 +2602,7 @@ impl Workspace {
             );
         }
         for (ix, asker) in askers.iter().filter(|asker| asker.on_click).enumerate() {
-            notes.push(self.ask_row(ix, asker, root, cx));
+            notes.push(self.ask_row(ix, asker, root, ringed == Some(asker.name.as_str()), cx));
         }
         notes
     }
@@ -2592,7 +2610,7 @@ impl Workspace {
     /// The line of an agent that is asked when it is clicked (its program is fetched by a package runner, which is not done unless
     /// it is wanted): one line, and one thing to do. Before it was asked the line offers to load its sessions (`ask_offer`); while it is
     /// asked it says so; after, it offers to ask again (what it told is in the list above, as rows); if it did not say, it says that.
-    fn ask_row(&self, ix: usize, asker: &asked::Asker, root: &Path, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn ask_row(&self, ix: usize, asker: &asked::Asker, root: &Path, focused: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let card = &self.files.card;
         let name = asker.name.as_str();
@@ -2646,6 +2664,7 @@ impl Workspace {
         };
         let line = line
             .rounded(px(design::R_CONTROL))
+            .when(focused, |line| session_rows::ringed_stop(line, theme))
             .when(!asking, |line| {
                 line.cursor_pointer()
                     .hover_tone(&theme, Tone::Raised)

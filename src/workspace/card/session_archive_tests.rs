@@ -13,11 +13,11 @@ use gpui_kit::{AnyWindowHandle, Entity, InputEvent as _, MouseMoveEvent, TestApp
 const LETTERS_LEAST: usize = 5;
 
 /// The folder the panel is of. It need not exist: nothing here goes back to a session.
-const ROOT: &str = "/tmp/sessions-archive-on-hover";
+pub(super) const ROOT: &str = "/tmp/sessions-archive-on-hover";
 
 /// A session of Claude Code that was last at work `minutes` ago. Each test gives its sessions ids of its own: the marks file of a test
 /// run is one for the whole process, and a mark that one test made must not be read by another.
-fn past(id: &str, title: &str, minutes: u64) -> sessions::Past {
+pub(super) fn past(id: &str, title: &str, minutes: u64) -> sessions::Past {
     sessions::Past {
         product: sessions::Product::Claude,
         id: id.into(),
@@ -30,12 +30,12 @@ fn past(id: &str, title: &str, minutes: u64) -> sessions::Past {
     }
 }
 
-fn key(past: &sessions::Past) -> String {
+pub(super) fn key(past: &sessions::Past) -> String {
     sessions::name_key(past.product, &past.id)
 }
 
 /// A window whose panel at the left is `width` points wide and lists `list` (newest first, as it is read).
-fn panel(cx: &mut TestAppContext, width: f32, list: Vec<sessions::Past>) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+pub(super) fn panel(cx: &mut TestAppContext, width: f32, list: Vec<sessions::Past>) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     window(cx, move |window, cx| {
         crate::app::bind_keys(cx);
         let mut ws = quiet_workspace(window, cx);
@@ -51,7 +51,7 @@ fn panel(cx: &mut TestAppContext, width: f32, list: Vec<sessions::Past>) -> (cra
 }
 
 /// The list that the agents' own files tell of, read again: what the window sees when an agent has written to a session.
-fn read_again(cx: &mut TestAppContext, view: &Entity<Workspace>, list: Vec<sessions::Past>) {
+pub(super) fn read_again(cx: &mut TestAppContext, view: &Entity<Workspace>, list: Vec<sessions::Past>) {
     cx.update(|cx| {
         view.update(cx, |ws, cx| {
             ws.files.card.set_test_earlier(PathBuf::from(ROOT), list);
@@ -62,7 +62,7 @@ fn read_again(cx: &mut TestAppContext, view: &Entity<Workspace>, list: Vec<sessi
 
 /// The pointer on the middle of the row of this name, as a hand that moves over it puts it, and the frames after that: the slot of a
 /// pointed row is as wide as its buttons by the layout of the frame that comes after the one that found the row pointed at.
-fn point_at(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
+pub(super) fn point_at(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
     spots(cx, handle, "session-earlier-");
     let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is not drawn: {:?}", drawn(cx, handle, "session-earlier-")));
     cx.update_window(handle, |_, window, cx| {
@@ -77,7 +77,7 @@ fn point_at(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
 
 /// A panel that has opened and has the width it was given: what arrives (a panel opening) is drawn once, left to arrive, and drawn twice
 /// more, as the hit lint does it.
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+pub(super) fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     spots(cx, handle, "session-");
     crate::widgets::advance_clock(Duration::from_millis(600));
     for _ in 0..2 {
@@ -103,7 +103,7 @@ fn letters_in(cx: &mut TestAppContext, handle: AnyWindowHandle, title: &str, roo
 }
 
 /// What the harness tells of the list of sessions (`sessions_describe`).
-fn described(cx: &mut TestAppContext, view: &Entity<Workspace>) -> String {
+pub(super) fn described(cx: &mut TestAppContext, view: &Entity<Workspace>) -> String {
     cx.update(|cx| {
         let mut out = String::new();
         view.read(cx).sessions_describe(&mut out, cx);
@@ -112,11 +112,11 @@ fn described(cx: &mut TestAppContext, view: &Entity<Workspace>) -> String {
 }
 
 /// The row of a session in the harness's words: the line that starts `session N:` and has its title.
-fn line_of(described: &str, title: &str) -> String {
+pub(super) fn line_of(described: &str, title: &str) -> String {
     described.lines().find(|line| line.starts_with("session ") && line.contains(title)).unwrap_or_default().to_string()
 }
 
-fn mark_of(cx: &mut TestAppContext, view: &Entity<Workspace>, past: &sessions::Past) -> Option<session_marks::Mark> {
+pub(super) fn mark_of(cx: &mut TestAppContext, view: &Entity<Workspace>, past: &sessions::Past) -> Option<session_marks::Mark> {
     cx.update(|cx| view.read(cx).files.card.marks.get(&key(past)).cloned())
 }
 
@@ -218,6 +218,9 @@ fn the_foot_counts_the_archived_a_press_lists_them_dimmed_and_unarchive_brings_o
 
     // Its Archive button (lit: it is archived) takes it out of the fold; the foot is gone with nothing left to count.
     let ix = out.lines().filter(|line| line.starts_with("session ")).position(|line| line.contains("Write the changelog")).expect("the row is listed");
+    // Its button stands where the first press was, and a press that comes at once there is the second of a double click (`row_buttons_held`):
+    // the hand has gone to the foot and back, and rests for the hold, as a person's does.
+    crate::widgets::advance_clock(session_buttons::HOLD + Duration::from_millis(50));
     click(cx, handle, "session-", &format!("session-archive-{ix}"));
     let out = described(cx, &view);
     assert!(out.contains("sessions listed: 3 (0 pinned, 0 more archived)"), "{out}");
@@ -259,6 +262,9 @@ fn an_archived_session_comes_back_into_the_list_with_its_mark_when_its_agent_wor
 
     // Archived again from its row, it is put away from that moment on: it stays away until its agent writes to it once more.
     std::thread::sleep(Duration::from_millis(5));
+    // The same spot as the first press: a press that comes at once is the second of a double click and is not meant (`row_buttons_held`),
+    // so the hand rests for the hold first, as a person's does.
+    crate::widgets::advance_clock(session_buttons::HOLD + Duration::from_millis(50));
     click(cx, handle, "session-", "session-archive-0");
     let out = described(cx, &view);
     assert!(out.contains("sessions listed: 1 (0 pinned, 1 more archived)"), "archived again, it is out: {out}");

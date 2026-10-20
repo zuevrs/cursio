@@ -1,0 +1,112 @@
+//! The rows at the foot of the Sessions list that are controls and not sessions, and what a key does with them (the third audit's S3-2
+//! and S3-4): `More sessions (N)`, the line of a search whose matches are all archived, an agent's `Load` or `Retry` line, and the
+//! `Archived (N)` fold. The arrow keys, Home and End walk them after the last session in the order they are drawn, and Enter and Space
+//! press them as a click does: one place for what each of them does (`press_tail`), for the mouse and for the keys.
+
+use super::session_rows::{Arranged, Filter};
+use super::*;
+
+/// A row after the last session that a key can stop at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Tail {
+    /// The line that lists the older days that were left out: `More sessions (N)`.
+    More,
+    /// The line that says that what was searched for is among the archived sessions only: `Only in Archived (N)`.
+    OnlyArchived,
+    /// An agent's line that asks it for its sessions when it is pressed: `Load`, or `Retry` after it did not say. By the agent's name.
+    Ask(String),
+    /// The fold at the foot: `Archived (N)`, or `Hide archived (N)` when it is open.
+    Archived,
+}
+
+/// The stops at the foot of the list, in the order the rows are drawn.
+pub(super) fn tail_of(more: bool, only_archived: bool, asks: Vec<String>, archived: bool) -> Vec<Tail> {
+    let mut tail = Vec::new();
+    if only_archived {
+        tail.push(Tail::OnlyArchived);
+    }
+    if more {
+        tail.push(Tail::More);
+    }
+    tail.extend(asks.into_iter().map(Tail::Ask));
+    if archived {
+        tail.push(Tail::Archived);
+    }
+    tail
+}
+
+/// Whether what was searched for has matches among the archived sessions only, and the fold that lists them is shut. The list has no row
+/// then, and the line that says "No session goes with that" would say that a session that is only put away is gone.
+pub(super) fn only_in_archived(filter: &Filter, arranged: &Arranged) -> bool {
+    filter.narrows() && !filter.archived && arranged.pinned.is_empty() && arranged.rest.is_empty() && arranged.archived > 0
+}
+
+impl Workspace {
+    /// The agents whose line in the list is pressed (`asked_notes`), in the order the lines are drawn: the one that did not say when it was
+    /// asked by itself (its line offers to ask again), then each that is asked only when it is pressed and is not being asked now.
+    pub(super) fn asked_stops(&self, root: &Path) -> Vec<String> {
+        let card = &self.files.card;
+        let askers = self.card_askers();
+        let busy = |name: &str| card.asking.iter().any(|asking| asking.name == name && asking.root == root);
+        let failed = askers
+            .iter()
+            .filter(|asker| !asker.on_click)
+            .find(|asker| card.unsaid.contains_key(&(asker.name.clone(), root.to_path_buf())))
+            .map(|asker| asker.name.clone());
+        failed.into_iter().chain(askers.iter().filter(|asker| asker.on_click && !busy(&asker.name)).map(|asker| asker.name.clone())).collect()
+    }
+
+    /// The stops at the foot of the list of the project at `root`, as the list is drawn now.
+    pub(super) fn sessions_tail(&self, root: &Path, cx: &mut Context<Self>) -> Vec<Tail> {
+        let Some(cached) = self.cached_sessions(root, cx) else { return Vec::new() };
+        let (filter, arranged) = (&cached.filter, &cached.arranged);
+        let most = session_rows::rest_shown(self.files.card.more, filter, arranged.rest.len());
+        tail_of(arranged.rest.len() > most, only_in_archived(filter, arranged), self.asked_stops(root), arranged.archived > 0)
+    }
+
+    /// What a press does on a stop (the click of its row, and Enter and Space on it).
+    pub(super) fn press_tail(&mut self, stop: &Tail, cx: &mut Context<Self>) {
+        match stop {
+            Tail::More => self.files.card.more = true,
+            Tail::OnlyArchived => self.files.card.show_archived = true,
+            Tail::Archived => self.files.card.show_archived = !self.files.card.show_archived,
+            Tail::Ask(name) => self.ask_by_click(name, cx),
+        }
+        cx.notify();
+    }
+
+    /// The ring stays on the fold after a key opened or shut it: the rows that it lists come among the others, and the place that the key
+    /// was on is not the fold's any more.
+    pub(super) fn ring_follows_the_fold(&mut self, root: &Path, running: usize, cx: &mut Context<Self>) {
+        let earlier = self.shown_earlier_rows(root, cx).len();
+        if let Some(at) = self.sessions_tail(root, cx).iter().position(|stop| *stop == Tail::Archived) {
+            self.files.card.session_pick = running + earlier + at;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_stops_come_in_the_order_the_rows_are_drawn_and_only_those_that_are_there() {
+        let asks = || vec!["Claude Code".to_string(), "Codex".to_string()];
+        assert_eq!(tail_of(true, false, asks(), true), [Tail::More, Tail::Ask("Claude Code".into()), Tail::Ask("Codex".into()), Tail::Archived]);
+        assert_eq!(tail_of(false, false, Vec::new(), true), [Tail::Archived]);
+        assert_eq!(tail_of(false, true, Vec::new(), true), [Tail::OnlyArchived, Tail::Archived], "the line of a search that only the archived ones answer comes first");
+        assert!(tail_of(false, false, Vec::new(), false).is_empty(), "a list with nothing under its last session has no stop under it");
+    }
+
+    #[test]
+    fn a_search_that_only_the_archived_answer_is_told_from_one_that_nothing_answers() {
+        let search = Filter { text: "rename".to_string(), ..Filter::default() };
+        let none = Arranged::default();
+        let some = Arranged { archived: 2, ..Arranged::default() };
+        assert!(only_in_archived(&search, &some));
+        assert!(!only_in_archived(&search, &none), "no archived session answers: nothing goes with that");
+        assert!(!only_in_archived(&Filter { archived: true, ..search.clone() }, &some), "the fold is open: the rows are in the list");
+        assert!(!only_in_archived(&Filter::default(), &some), "no search: every session here is archived, which the list says as it does");
+        assert!(!only_in_archived(&search, &Arranged { rest: vec![0], archived: 2, ..Arranged::default() }), "a live match is a row");
+    }
+}

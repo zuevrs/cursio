@@ -11,6 +11,7 @@
 
 use super::calm;
 use crate::{controls, design};
+use std::time::Duration;
 
 /// A button of a pointed row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,6 +49,22 @@ pub(super) fn pointed_slot(rest: f32, count: usize) -> f32 {
 /// What a title has of a pointed row that shows `count` buttons: the row less the slot as it is then (`calm::title_room`).
 pub(super) fn title_room(panel: f32, rest: f32, lead: f32, count: usize) -> f32 {
     calm::title_room(panel, pointed_slot(rest, count), lead)
+}
+
+/// How long the buttons of the rows are held back after a press of Archive or Pin has moved the rows (`held`).
+pub(super) const HOLD: Duration = Duration::from_millis(400);
+
+/// How far the pointer may drift in that time and still be the same hand on the same spot, in points: the second press of a double
+/// click lands a point or two from the first.
+pub(super) const DRIFT: f32 = 6.0;
+
+/// Whether the buttons of the rows are held back: a press of Archive or Pin moved the rows `since` that long ago, so the row that now
+/// stands under the pointer is not the one the hand aimed at, and the pointer has `drifted` points from where it was. A press that comes
+/// on the same spot now is the second of a double click, and what it would do to the row that slid under it is not what anyone meant:
+/// the buttons are clear and take no press (that is the whole of the rule, and it is here) until the hand has moved on, or has rested
+/// for `HOLD`.
+pub(super) fn held(since: Duration, drifted: f32) -> bool {
+    since < HOLD && drifted <= DRIFT
 }
 
 #[cfg(test)]
