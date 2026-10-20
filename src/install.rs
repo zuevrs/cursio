@@ -399,19 +399,9 @@ pub fn command(verb: &str, args: &[String]) -> i32 {
 /// wrong if something did. An agent that is named is given its file even if it
 /// has not been used here yet.
 pub fn change_for(verb: &str, agent: &str) -> (Vec<String>, Option<String>) {
-    change_with(verb, agent, false)
-}
-
-/// What `change_for` would come to, said and not done (`cursio hooks install NAME --dry-run`): the text that a window shows
-/// before it asks to go on.
-pub fn would_change_for(verb: &str, agent: &str) -> (Vec<String>, Option<String>) {
-    change_with(verb, agent, true)
-}
-
-fn change_with(verb: &str, agent: &str, dry: bool) -> (Vec<String>, Option<String>) {
     let key = if agent == "cursor-agent" { "cursor" } else { agent };
     match crate::vendors::by_key(key).and_then(|v| v.spec().hooks) {
-        Some(hooks) => hooks.install_or_remove(verb, dry, true),
+        Some(hooks) => hooks.install_or_remove(verb, false, true),
         None => (Vec::new(), Some(format!("{agent} has nothing to {verb}"))),
     }
 }

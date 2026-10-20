@@ -144,12 +144,6 @@ fn mock_halves(blocks: &[Block], left: &Theme, right: &Theme) -> Div {
 }
 
 /// Cursio's own look of a mode: the picture of "Dark" is the dark window Cursio opens with, whatever scheme is in use.
-/// A picture of the window with its tabs where the layout puts them, in the colours of a theme: what the settings and the first
-/// run both choose the tabs by.
-pub(crate) fn tabs_picture(layout: config::TabsLayout, theme: &Theme) -> Div {
-    mock(&window(layout), theme)
-}
-
 fn mode_theme(appearance: Appearance) -> Theme {
     Theme::from_scheme(schemes::default_for(appearance))
 }

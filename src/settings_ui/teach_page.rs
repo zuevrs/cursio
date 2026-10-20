@@ -4,8 +4,8 @@
 //! skill (`library::builtin_skills`) in the agent's skills folder, adds Cursio's start-of-session hook entry to that agent's own settings
 //! (`install::change_in_folder`) so a session started inside Cursio is told where it is and what it can do, and takes away only what is
 //! Cursio's (the skill link and the hook entry that runs Cursio's command), leaving everything else in the agent's settings untouched. The
-//! welcome asks the same of every agent it finds (`teach_here_in`). A switch of the page turns just the start-of-session note
-//! (`tell_agents`) off and on without touching the skill.
+//! welcome's one switch asks the same of every agent it finds, through `agents_page::change`, the code of the Set up switch. A switch of
+//! the page turns just the start-of-session note (`tell_agents`) off and on without touching the skill.
 //! The caps are `[orchestration]` of the config, which the server reads at each start, so a change is in force at once.
 
 use super::*;
@@ -15,8 +15,6 @@ use crate::library_skills;
 
 /// The skill that is given: the one that is built into Cursio.
 pub(super) const SKILL: &str = "cursio";
-/// What teaching is called, in the welcome, which asks it once, and in the palette's own capitals (the command that opens the page).
-pub(crate) const TEACH: &str = "Teach my agents about Cursio";
 /// Title of the switch that toggles `tell_agents` without touching the skill: the second half of what teaching does, named for what
 /// it is and not a second name for the whole.
 const TELL_AGENTS: &str = "Note at the start of a session";
@@ -32,11 +30,6 @@ fn args(remove: bool, agents: &[Who]) -> Vec<String> {
         args.push(agent.word().to_string());
     }
     args
-}
-
-/// The agents that are present in `folders` and read skills.
-pub(crate) fn teach_here_in(library: &Library, folders: &Folders) -> Vec<Who> {
-    library_skills::chips(library, folders, SKILL).into_iter().map(|(agent, _)| agent).collect()
 }
 
 /// Links (or removes) the `cursio` skill and installs (or removes) Cursio's session hooks in `folders` for `agents`.
@@ -214,10 +207,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn teaching_has_one_name_and_the_switch_beside_it_is_not_a_second_one() {
-        assert_eq!(TEACH, "Teach my agents about Cursio");
+    fn the_switch_of_the_note_names_the_note_and_not_the_whole_of_teaching() {
         // The switch is the note at the start of a session, which is half of what teaching does: it names that, and not the whole.
-        assert_ne!(TELL_AGENTS, TEACH);
         assert!(!TELL_AGENTS.contains("Cursio") && !TELL_AGENTS.to_lowercase().contains("teach"), "{TELL_AGENTS}");
     }
 

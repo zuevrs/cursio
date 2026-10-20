@@ -1,108 +1,133 @@
 //! The welcome in GPUI's test context, over facts of its own: nothing of this Mac is looked at and no program is asked (a program of an
-//! agent is never started), and nothing is written. What a click on a card or a key is, is only heard from the window.
+//! agent is never started), and every file that Continue writes is in a home of the test's own. What a click on the card or a key is, is
+//! only heard from the window.
 
 use super::*;
+use crate::firstrun::Probe;
 use crate::theme::Appearance;
+use crate::welcome::Standing;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, InputEvent as _, TestAppContext, WindowOptions};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 /// The controls of a window are known to one registry for the whole process: one window at a time reads it.
 use crate::probe::{WindowGuard, lock_window};
 
-fn row(agent: Agent, here: bool, hooks: Standing) -> Row {
+/// An agent as the first run found it: here or not, and what it said of being signed in (`None`: it cannot say).
+fn row(agent: Agent, here: bool, signed_in: Option<bool>) -> Row {
     Row {
         agent,
         here,
         program: here.then(|| PathBuf::from("/stand-in")),
-        probe: Probe::Answered { version: Some("1.0".into()), signed_in: Some(true) },
-        hooks,
-        place: "~/.stand-in".into(),
+        probe: Probe::Answered { version: Some("1.0".into()), signed_in },
+        hooks: if here { Standing::Open } else { Standing::Absent },
+        place: if here { "~/.stand-in/settings.json".into() } else { String::new() },
     }
 }
 
-/// A Mac with Claude Code and Codex on it (and their hooks to be set up), Cursor Agent not on it, and `npx` for the chats of the two.
-fn facts() -> Facts {
-    Facts {
-        rows: vec![
-            row(Agent::Claude, true, Standing::Open),
-            row(Agent::Codex, true, Standing::Open),
-            row(Agent::Cursor, false, Standing::Absent),
-        ],
-        folders: vec![firstrun::Folder { label: "Home", path: PathBuf::from("/stand-in-home") }],
-        looks: Vec::new(),
-        access: Access::Ready,
-        chat_found: ["npx".to_string()].into_iter().collect(),
-        teach_dismissed: false,
-        teach_storage: None,
-    }
+/// An agent that is here and signed in.
+fn ready(agent: Agent) -> Row {
+    row(agent, true, Some(true))
 }
 
-/// The welcome over `facts`, with this config, in a window that is as GPUI's test platform gives it.
-fn open_welcome_window(
-    cx: &mut TestAppContext,
-    config: &Config,
-    facts: Facts,
-) -> (AnyWindowHandle, Entity<WelcomeView>) {
+/// An agent that is not on this Mac.
+fn away(agent: Agent) -> Row {
+    row(agent, false, None)
+}
+
+/// An agent that is here and says that it is signed out.
+fn signed_out(agent: Agent) -> Row {
+    row(agent, true, Some(false))
+}
+
+/// A home of the test's own, empty, with the library's own skill in it: where everything that Continue writes goes.
+fn home_of(name: &str) -> (PathBuf, Places) {
+    let home = std::env::temp_dir().join(format!("cursio-welcome-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(&home).unwrap();
+    let places = Places::under(&home);
+    places.library.ensure_builtin_skill("cursio").expect("the built-in skill");
+    (home, places)
+}
+
+/// The folder of an agent that is here, made (a program that was never run has none).
+fn folder_of(home: &Path, agent: Agent) -> PathBuf {
+    let folder = agent.spec().default_home_in(home);
+    std::fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+/// What a test leaves behind is taken away, a folder that was made unwritable included.
+fn finish(home: &Path) {
+    use std::os::unix::fs::PermissionsExt as _;
+    for entry in std::fs::read_dir(home).into_iter().flatten().flatten() {
+        let _ = std::fs::set_permissions(entry.path(), std::fs::Permissions::from_mode(0o755));
+    }
+    let _ = std::fs::remove_dir_all(home);
+}
+
+/// The welcome over these agents, whose files are in `places` when there are any, in a window of this size.
+fn open_welcome_window(cx: &mut TestAppContext, rows: Vec<Row>, places: Option<Places>, size: (f32, f32)) -> (AnyWindowHandle, Entity<WelcomeView>) {
     let theme = Theme::new(Appearance::Dark);
-    cx.update(|cx| {
+    let facts = Facts { rows, places };
+    // The window is made this size, as the test platform gives one 1536 by 1080 when it is not asked.
+    let options = WindowOptions {
+        window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds::new(
+            gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)),
+            gpui_kit::size(gpui_kit::px(size.0), gpui_kit::px(size.1)),
+        ))),
+        ..Default::default()
+    };
+    let (handle, view) = cx.update(|cx| {
         gpui_kit::init(cx);
-        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
-            cx.new(|cx| WelcomeView::with(config, theme, facts, window, cx))
-        })
-        .expect("a window")
-    })
+        gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| WelcomeView::with(theme, facts, window, cx))).expect("a window")
+    });
+    let seen = cx.update_window(handle, |_, window, _| crate::scale::viewport(window)).expect("the window is open");
+    assert!(
+        (f32::from(seen.width) - size.0).abs() < 1.0 && (f32::from(seen.height) - size.1).abs() < 1.0,
+        "the window is {seen:?} and was asked to be {size:?}"
+    );
+    (handle, view)
 }
 
 fn welcome_window(
     cx: &mut TestAppContext,
-    config: &Config,
-    facts: Facts,
+    rows: Vec<Row>,
+    places: Option<Places>,
+    size: (f32, f32),
 ) -> (WindowGuard, AnyWindowHandle, Entity<WelcomeView>) {
     let guard = lock_window();
-    let (handle, view) = open_welcome_window(cx, config, facts);
+    let (handle, view) = open_welcome_window(cx, rows, places, size);
     (guard, handle, view)
 }
 
-/// What the window was asked for: each pick that was written, and in what order everything else was said (a pick is `picked` there).
-#[derive(Default)]
-struct Heard {
-    picks: Vec<Vec<Pick>>,
-    others: Vec<String>,
+const WIDE: (f32, f32) = (900.0, 600.0);
+const LOW: (f32, f32) = (560.0, 360.0);
+
+/// What the window was asked for, in the order it was asked.
+#[derive(Debug, PartialEq)]
+enum Heard {
+    Done,
+    Continued { told: Option<String>, note: bool },
+    SignIn(Agent),
 }
 
-fn listen(cx: &mut TestAppContext, view: &Entity<WelcomeView>) -> (Rc<RefCell<Heard>>, gpui_kit::Subscription) {
-    let heard = Rc::new(RefCell::new(Heard::default()));
+fn listen(cx: &mut TestAppContext, view: &Entity<WelcomeView>) -> (Rc<RefCell<Vec<Heard>>>, gpui_kit::Subscription) {
+    let heard = Rc::new(RefCell::new(Vec::new()));
     let told = heard.clone();
     let listening = cx.update(|cx| {
         cx.subscribe(view, move |_, event: &WelcomeEvent, _| {
-            let mut heard = told.borrow_mut();
-            let said = match event {
-                WelcomeEvent::Picks(picks) => {
-                    heard.picks.push(picks.clone());
-                    "picked".to_string()
-                }
-                WelcomeEvent::Start { command, .. } => format!("start {}", command.clone().unwrap_or_default()),
-                WelcomeEvent::StartBare { .. } => "start bare".to_string(),
-                WelcomeEvent::AllowVoice => "allow voice".to_string(),
-                WelcomeEvent::Done => "done".to_string(),
-                WelcomeEvent::Settings => "settings".to_string(),
-                WelcomeEvent::SignIn(_) => "sign in".to_string(),
-                WelcomeEvent::Import(_) => "import".to_string(),
-                WelcomeEvent::Recording(on) => format!("recording {}", if *on { "on" } else { "off" }),
-                WelcomeEvent::PointAtScreen => "point at the screen".to_string(),
-                WelcomeEvent::VoiceKey(down) => format!("voice key {}", if *down { "down" } else { "up" }),
-            };
-            heard.others.push(said);
+            told.borrow_mut().push(match event {
+                WelcomeEvent::Done => Heard::Done,
+                WelcomeEvent::Continued { told, note } => Heard::Continued { told: told.clone(), note: *note },
+                WelcomeEvent::SignIn(agent) => Heard::SignIn(*agent),
+            });
         })
     });
     (heard, listening)
-}
-
-fn go(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<WelcomeView>, step: Step) {
-    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.go(step, cx))).expect("the window is open");
 }
 
 fn describe(cx: &mut TestAppContext, view: &Entity<WelcomeView>) -> String {
@@ -140,6 +165,10 @@ fn drawn(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String> {
     spots(cx, handle).into_keys().collect()
 }
 
+fn is_drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) -> bool {
+    drawn(cx, handle).iter().any(|drawn| drawn == name)
+}
+
 fn centre_of(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) -> (f32, f32) {
     for _ in 0..4 {
         if let Some(pos) = crate::probe::centre(name) {
@@ -148,6 +177,25 @@ fn centre_of(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) -> (f
         spots(cx, handle);
     }
     crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is not drawn"))
+}
+
+/// Where the body shows what it shows: its top and its bottom, in the window's own points.
+fn seen_through(cx: &mut TestAppContext, view: &Entity<WelcomeView>) -> (f32, f32) {
+    let bounds = cx.update(|cx| view.read(cx).scroll.bounds());
+    (f32::from(bounds.origin.y), f32::from(bounds.origin.y) + f32::from(bounds.size.height))
+}
+
+/// Takes the body to `offset` points up (0 is the top; a number above what it can go is its end).
+fn scroll_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<WelcomeView>, offset: f32) {
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            let most = f32::from(view.scroll.max_offset().y);
+            view.scroll.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(-offset.min(most))));
+            cx.notify();
+        })
+    })
+    .expect("the window is open");
+    spots(cx, handle);
 }
 
 /// Takes the body to where the control is in the middle of what is seen, so that a click on it lands on it and not on the footer or
@@ -170,8 +218,26 @@ fn bring_into_view(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Enti
     drawn(cx, handle);
 }
 
-fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<WelcomeView>, name: &'static str) {
-    bring_into_view(cx, handle, view, name);
+/// Takes the body to where the foot of the control is at the foot of what is seen: the control is in sight, and what opens under it is not.
+fn bring_to_the_foot(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<WelcomeView>, name: &str) {
+    let spots = spots(cx, handle);
+    let [_, y, _, h] = spots[name];
+    let (_, bottom) = seen_through(cx, view);
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            let offset = view.scroll.offset();
+            let most = f32::from(view.scroll.max_offset().y);
+            let moved = (f32::from(offset.y) - ((y + h + 2.0) - bottom)).clamp(-most, 0.0);
+            view.scroll.set_offset(gpui_kit::point(offset.x, gpui_kit::px(moved)));
+            cx.notify();
+        })
+    })
+    .expect("the window is open");
+    drawn(cx, handle);
+}
+
+/// A press and a release on the middle of a control, where the control is now, with `clicks` as the place of the click in its gesture.
+fn press_where_it_is(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str, clicks: usize) {
     let (x, y) = centre_of(cx, handle, name);
     let position = gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y));
     cx.update_window(handle, |_, window, cx| {
@@ -180,20 +246,15 @@ fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Welcome
                 button: gpui_kit::MouseButton::Left,
                 position,
                 modifiers: Default::default(),
-                click_count: 1,
+                click_count: clicks,
                 first_mouse: false,
             }
             .to_platform_input(),
             cx,
         );
         window.dispatch_event(
-            gpui_kit::MouseUpEvent {
-                button: gpui_kit::MouseButton::Left,
-                position,
-                modifiers: Default::default(),
-                click_count: 1,
-            }
-            .to_platform_input(),
+            gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Left, position, modifiers: Default::default(), click_count: clicks }
+                .to_platform_input(),
             cx,
         );
         window.render_frame(cx);
@@ -201,638 +262,645 @@ fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Welcome
     .expect("the window is open");
 }
 
-#[gpui_kit::test]
-fn the_look_is_the_second_of_four_steps_whether_or_not_another_terminal_left_settings(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = welcome_window(cx, &Config::default(), facts());
-    assert!(describe(cx, &view).contains("step: 1 of 4 (Your agents)"), "{}", describe(cx, &view));
-    go(cx, handle, &view, Step::Look);
-    let said = describe(cx, &view);
-    assert!(said.contains("step: 2 of 4 (Look & workflow)"), "{said}");
-    // What the config says now, in words.
-    for line in ["theme: follows the system", "tabs: horizontal", "agents start as: terminal (Claude Code, Codex)", "cockpit tools: on (panes), checkpoints on"] {
-        assert!(said.contains(&format!("  {line}\n")), "{line}\n{said}");
-    }
-    // Nothing of another terminal's settings is said when none left any.
-    assert!(!said.contains("terminal: ") && !said.contains("nothing of them has been read"), "{said}");
-    go(cx, handle, &view, Step::FirstTab);
-    assert!(describe(cx, &view).contains("step: 3 of 4 (Your first tab)"));
-    go(cx, handle, &view, Step::Hints);
-    assert!(describe(cx, &view).contains("step: 4 of 4 (From anywhere)"));
-    drop(view);
-
-    // With the settings of another terminal there, the step is the same, and says them too.
-    let mut with = facts();
-    with.looks = vec![crate::import::Found { source: crate::import::Source::Ghostty, path: PathBuf::from("/stand-in-home/ghostty") }];
-    let (handle2, view2) = open_welcome_window(cx, &Config::default(), with);
-    go(cx, handle2, &view2, Step::Look);
-    let said = describe(cx, &view2);
-    assert!(said.contains("step: 2 of 4 (Bring your look along)"), "it keeps the name it had when that was all it was for: {said}");
-    assert!(said.contains("  terminal: Ghostty (") && said.contains("[Look at it]") && said.contains("  nothing of them has been read\n"), "{said}");
+fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<WelcomeView>, name: &'static str) {
+    bring_into_view(cx, handle, view, name);
+    press_where_it_is(cx, handle, name, 1);
 }
 
-#[gpui_kit::test]
-fn the_look_step_draws_a_card_for_every_choice_and_a_click_on_one_is_the_pick_it_shows(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = welcome_window(cx, &Config::default(), facts());
-    let (heard, _listening) = listen(cx, &view);
-    go(cx, handle, &view, Step::Look);
-    let names = drawn(cx, handle);
-    let mut wanted: Vec<String> = PRESETS.iter().map(|id| format!("welcome-theme-{id}")).collect();
-    wanted.extend(["welcome-theme-auto", "welcome-tabs-horizontal", "welcome-tabs-vertical", "welcome-mode-chat", "welcome-mode-tui", "welcome-cockpit-tools"].map(String::from));
-    for name in &wanted {
-        assert!(names.contains(name), "{name} is not drawn; what is: {names:?}");
-    }
-    // The names of the controls that were always on the card are still there.
-    for name in ["welcome-close", "welcome-back", "welcome-skip", "welcome-next"] {
-        assert!(names.iter().any(|drawn| drawn == name), "{name}");
-    }
+/// The failure that a Continue put in front of the person has been in front of them for a while: the next Continue is an answer to it.
+fn let_the_failure_be_read(cx: &mut TestAppContext, view: &Entity<WelcomeView>) {
+    cx.update(|cx| view.update(cx, |view, _| view.settling = Settling(Some(Instant::now() - Duration::from_secs(5)))));
+}
 
-    for name in ["welcome-theme-nord", "welcome-theme-dark", "welcome-tabs-vertical", "welcome-mode-chat", "welcome-cockpit-tools"] {
-        click(cx, handle, &view, name);
+/// What a click on Continue tells the window, when every agent in `rows` is ready and their files are in `home`.
+fn told_after_continue(cx: &mut TestAppContext, rows: Vec<Row>, home: &str) -> (PathBuf, Places, Vec<Heard>) {
+    let (home, places) = home_of(home);
+    let (_guard, handle, view) = welcome_window(cx, rows, Some(places.clone()), WIDE);
+    let (heard, _listening) = listen(cx, &view);
+    click(cx, handle, &view, "welcome-next");
+    let heard = std::mem::take(&mut *heard.borrow_mut());
+    (home, places, heard)
+}
+
+// ---- what the screen is ----------------------------------------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn the_welcome_is_one_screen_with_a_mark_for_each_agent_one_sentence_one_switch_and_one_button(cx: &mut TestAppContext) {
+    let rows = vec![ready(Agent::Claude), ready(Agent::Codex), away(Agent::Cursor)];
+    let (_guard, handle, view) = welcome_window(cx, rows, None, WIDE);
+    let names = drawn(cx, handle);
+    // A mark for each agent, whether it is here or not; one switch, its words and the press-down; and the one button.
+    for name in [
+        "welcome-mark-claude-code",
+        "welcome-mark-codex",
+        "welcome-mark-cursor-agent",
+        "welcome-switch",
+        "welcome-switch-words",
+        "welcome-exactly",
+        "welcome-next",
+        "welcome-close",
+    ] {
+        assert!(names.iter().any(|drawn| drawn == name), "{name} is not drawn; what is: {names:?}");
     }
-    let heard = heard.borrow();
-    assert_eq!(
-        heard.picks,
-        [
-            vec![Pick::Theme(ThemeChoice::Scheme("nord"))],
-            vec![Pick::Theme(ThemeChoice::Dark)],
-            vec![Pick::Tabs(TabsLayout::Vertical)],
-            vec![Pick::AcpAgent("Claude Code".into(), true), Pick::AcpAgent("Codex".into(), true)],
-            vec![Pick::ChatTools(ChatTools::None)],
-        ],
-        "one write for each click, and the chats of both agents in one"
+    // Nothing of the steps that were here before: no look to pick, no keys, no folder and agent to start in, no Set up for each agent.
+    for gone in ["welcome-back", "welcome-skip", "welcome-start", "welcome-done", "welcome-settings", "welcome-setup-all", "welcome-teach-yes"] {
+        assert!(!names.iter().any(|drawn| drawn == gone), "{gone} is drawn: {names:?}");
+    }
+    for name in &names {
+        assert!(
+            !["set-up-", "install-", "welcome-theme-", "welcome-key-", "first-agent-", "welcome-tabs-", "welcome-mode-"].iter().any(|old| name.starts_with(old)),
+            "{name} is a control of a step that is gone: {names:?}"
+        );
+    }
+    let said = describe(cx, &view);
+    assert!(said.contains("  Claude Code: ready\n") && said.contains("  Codex: ready\n") && said.contains("  Cursor Agent: not installed\n"), "{said}");
+    assert!(said.contains("  line: Claude Code and Codex are ready\n"), "{said}");
+    assert!(said.contains("  switch: on (Let Cursio watch and teach my agents)\n"), "{said}");
+    assert!(
+        said.contains(
+            "  sentence: Cursio watches your agents to tell you when one needs you, and teaches them to use it. \
+             It changes only their own settings folders, and you can undo it in Settings.\n"
+        ),
+        "{said}"
     );
-    assert_eq!(heard.others, ["picked"; 5], "and nothing else was asked of the window");
+    // The table waits for the press-down.
+    assert!(said.contains("  exactly: closed [What exactly?]\n") && !names.iter().any(|name| name == "welcome-table"), "{said}");
 }
 
 #[gpui_kit::test]
-fn a_choice_that_is_so_already_writes_nothing(cx: &mut TestAppContext) {
-    let config = Config {
-        theme: ThemeChoice::Scheme("nord"),
-        tabs: TabsLayout::Vertical,
-        acp_agents: vec!["Claude Code".into(), "Codex".into()],
-        chat_tools: Some(ChatTools::Panes),
-        checkpoints: Some(true),
-        ..Config::default()
-    };
-    let (_guard, handle, view) = welcome_window(cx, &config, facts());
+fn one_agent_that_is_ready_is_named_in_the_line_and_the_screen_adds_no_exception_for_it(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = welcome_window(cx, vec![ready(Agent::Claude), away(Agent::Codex)], None, WIDE);
+    let said = describe(cx, &view);
+    assert!(said.contains("  line: Claude Code is ready\n"), "{said}");
+    assert!(!said.contains("  also:"), "Claude Code is given all of what the sentence says: {said}");
+    assert!(is_drawn(cx, handle, "welcome-switch"));
+}
+
+#[gpui_kit::test]
+fn an_agent_that_needs_sign_in_says_so_beside_a_small_sign_in_and_the_switch_stays_for_the_ones_that_are_ready(cx: &mut TestAppContext) {
+    let rows = vec![signed_out(Agent::Claude), ready(Agent::Codex), away(Agent::Cursor)];
+    let (_guard, handle, view) = welcome_window(cx, rows, None, WIDE);
     let (heard, _listening) = listen(cx, &view);
-    go(cx, handle, &view, Step::Look);
     let said = describe(cx, &view);
-    for line in ["theme: Nord", "tabs: vertical", "agents start as: thread (Claude Code, Codex)", "cockpit tools: on (panes), checkpoints on"] {
-        assert!(said.contains(&format!("  {line}\n")), "{line}\n{said}");
-    }
-    for name in ["welcome-theme-nord", "welcome-tabs-vertical", "welcome-mode-chat"] {
-        click(cx, handle, &view, name);
-    }
-    assert!(heard.borrow().picks.is_empty(), "{:?}", heard.borrow().picks);
-    // And to turn the tools off is one write for both.
-    click(cx, handle, &view, "welcome-cockpit-tools");
-    assert_eq!(heard.borrow().picks, [vec![Pick::ChatTools(ChatTools::None), Pick::Checkpoints(false)]]);
-}
-
-#[gpui_kit::test]
-fn how_agents_start_is_not_offered_where_no_agent_has_a_chat_that_can_run(cx: &mut TestAppContext) {
-    // Claude Code and Codex are here, but not `npx`, which their chats run through: they would be gone from the palette.
-    let mut without = facts();
-    without.chat_found.clear();
-    let (_guard, handle, view) = welcome_window(cx, &Config::default(), without);
-    let (heard, _listening) = listen(cx, &view);
-    go(cx, handle, &view, Step::Look);
-    assert!(describe(cx, &view).contains("  agents start as: no agent here can run as a thread\n"), "{}", describe(cx, &view));
-    for name in ["welcome-mode-chat", "welcome-mode-tui"] {
-        click(cx, handle, &view, name);
-    }
-    assert!(heard.borrow().picks.is_empty(), "{:?}", heard.borrow().picks);
-}
-
-#[gpui_kit::test]
-fn the_agents_step_offers_one_button_for_every_agent_that_is_here_and_has_hooks_to_set_up(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = welcome_window(cx, &Config::default(), facts());
-    let said = describe(cx, &view);
-    assert!(said.contains("  all found agents: 2 agents can be set up [Set up all]\n"), "{said}");
-    // The button of each agent is one word, Set up.
-    assert!(said.contains("  Claude Code: ready, can be set up [Set up]\n"), "{said}");
-    assert!(drawn(cx, handle).iter().any(|name| name == "welcome-setup-all"));
-
-    // Where nothing can be set up there is no banner.
-    let mut done = facts();
-    for row in &mut done.rows {
-        row.hooks = Standing::Done;
-    }
-    drop(view);
-    let (handle2, view2) = open_welcome_window(cx, &Config::default(), done);
-    assert!(!describe(cx, &view2).contains("all found agents"), "{}", describe(cx, &view2));
-    assert!(!drawn(cx, handle2).iter().any(|name| name == "welcome-setup-all"));
-}
-
-/// A Mac with every agent of the list, and none of them on it.
-fn facts_of_all_away() -> Facts {
-    let mut facts = facts();
-    facts.rows = Agent::ALL
-        .into_iter()
-        .map(|agent| row(agent, false, if agent == Agent::Omp { Standing::Itself } else { Standing::Absent }))
-        .collect();
-    facts
-}
-
-#[gpui_kit::test]
-fn with_no_agent_found_the_agents_step_says_so_once_each_row_says_only_not_found_and_nothing_is_asked_of_agents_that_are_not_there(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = welcome_window(cx, &Config::default(), facts_of_all_away());
-    let said = describe(cx, &view);
-    // One sentence for the whole list.
-    assert!(said.contains("  none: No agent found. Show command tells how to get one\n"), "{said}");
-    // The question to the agents, and the offer for all of them, are not made where there is no agent.
-    assert!(!said.contains("  teach:") && !said.contains("all found agents"), "{said}");
+    assert!(said.contains("  Claude Code: needs sign-in [Sign in]\n") && said.contains("  Codex: ready\n"), "{said}");
+    assert!(said.contains("  line: Codex is ready\n") && said.contains("  line: Claude Code needs sign-in [Sign in]\n"), "{said}");
+    assert!(said.contains("  switch: on"), "the switch is still there, for the one that is ready: {said}");
     let names = drawn(cx, handle);
-    for name in ["welcome-teach-yes", "welcome-teach-not-now", "welcome-setup-all"] {
-        assert!(!names.iter().any(|drawn| drawn == name), "{name} is drawn where nothing is found: {names:?}");
-    }
-    // Every row says that it was not found, and offers the command that installs it where there is one (Grok and dsh have none).
-    for agent in Agent::ALL {
-        let slug = probe::slug(agent.title(), String::new);
-        let shows = firstrun::install_line(agent).is_some();
-        assert_eq!(names.iter().any(|name| *name == format!("install-{slug}")), shows, "{agent:?}: {names:?}");
-        let row = said.lines().find(|line| line.starts_with(&format!("  {}: not found", agent.title()))).unwrap_or_else(|| panic!("{agent:?}\n{said}"));
-        assert_eq!(row.ends_with(" [Show command]"), shows, "{row}");
-    }
-    // The whole list is in sight: the last of the rows that has a button is above the foot of what the body shows.
-    let spots = spots(cx, handle);
-    let body = cx.update_window(handle, |_, _, cx| view.update(cx, |view, _| view.scroll.bounds())).expect("the window is open");
-    let [_, omp, _, height] = spots["install-omp"];
-    assert!(omp + height <= f32::from(body.origin.y) + f32::from(body.size.height), "the row of omp ends at {} and the body at {}", omp + height, f32::from(body.origin.y) + f32::from(body.size.height));
-}
+    assert!(names.iter().any(|name| name == "sign-in-claude-code") && names.iter().any(|name| name == "welcome-switch"), "{names:?}");
+    // The sign-in is the agent's own, in a tab: the window is asked for it, and nothing is written.
+    click(cx, handle, &view, "sign-in-claude-code");
+    assert_eq!(*heard.borrow(), [Heard::SignIn(Agent::Claude)]);
 
-#[gpui_kit::test]
-fn an_install_command_is_run_in_a_tab_only_by_the_button_under_it(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = welcome_window(cx, &Config::default(), facts());
-    let (heard, _listening) = listen(cx, &view);
-    // Install shows the command and copies it: nothing is asked of the window.
-    click(cx, handle, &view, "install-cursor-agent");
-    assert!(heard.borrow().others.is_empty() && heard.borrow().picks.is_empty());
+    // With nothing else ready the line under the marks is the sign-in line, and there is no switch to turn.
+    drop(view);
+    let (handle, view) = open_welcome_window(cx, vec![signed_out(Agent::Claude), away(Agent::Codex)], None, WIDE);
     let said = describe(cx, &view);
-    assert!(said.contains("    install: curl https://cursor.com/install -fsS | bash\n"), "{said}");
-    assert!(said.contains("    [Open in Terminal] runs it in a new tab\n"), "{said}");
-    // Open in Terminal is the click that runs it, in a tab with no folder of its own.
-    click(cx, handle, &view, "welcome-install-run-cursor-agent");
-    assert_eq!(heard.borrow().others, ["start curl https://cursor.com/install -fsS | bash"]);
+    assert!(said.contains("  line: Claude Code needs sign-in [Sign in]\n") && !said.contains("  switch:"), "{said}");
+    assert!(!is_drawn(cx, handle, "welcome-switch") && is_drawn(cx, handle, "welcome-next"));
 }
 
 #[gpui_kit::test]
-fn step_two_has_how_agents_start_first_in_sight_and_following_the_system_is_a_card_like_the_looks_and_the_first_of_them(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = welcome_window(cx, &Config::default(), facts());
-    go(cx, handle, &view, Step::Look);
-    let spots = spots(cx, handle);
-    let body = cx.update_window(handle, |_, _, cx| view.update(cx, |view, _| view.scroll.bounds())).expect("the window is open");
-    let (top, foot) = (f32::from(body.origin.y), f32::from(body.origin.y) + f32::from(body.size.height));
-    // What Thread and Terminal are is the choice that matters here: it is above the rest, and whole in the first view of the step.
-    for name in ["welcome-mode-chat", "welcome-mode-tui"] {
-        let [_, y, _, height] = spots[name];
-        assert!(y >= top && y + height <= foot, "{name} is at {y}..{} and the body shows {top}..{foot}", y + height);
-        for later in ["welcome-theme-nord", "welcome-tabs-horizontal", "welcome-cockpit-tools"] {
-            assert!(y < spots[later][1], "{name} is above {later}: {y} and {}", spots[later][1]);
+fn agents_that_are_watched_and_not_taught_are_named_in_one_honest_line_and_omp_is_said_as_it_is(cx: &mut TestAppContext) {
+    // Gemini CLI, Grok and dsh have no folder of skills that Cursio knows: they are watched, and not taught.
+    let mix = vec![ready(Agent::Claude), ready(Agent::Gemini), ready(Agent::Dsh), away(Agent::Codex)];
+    let (_guard, _handle, view) = welcome_window(cx, mix, None, WIDE);
+    let said = describe(cx, &view);
+    assert!(said.contains("  also: Gemini CLI and dsh are watched and not taught: there is no skills folder to teach in.\n"), "{said}");
+    assert_eq!(said.matches("  also:").count(), 1, "one line for the two: {said}");
+    drop(view);
+
+    // Claude Code alone is given all of it: no exception is said.
+    let (_handle, alone) = open_welcome_window(cx, vec![ready(Agent::Claude)], None, WIDE);
+    assert!(!describe(cx, &alone).contains("  also:"), "{}", describe(cx, &alone));
+    drop(alone);
+
+    // omp tells Cursio by itself and is still taught: the line does not say that nothing is written for it.
+    let (_handle, omp) = open_welcome_window(cx, vec![ready(Agent::Claude), ready(Agent::Omp)], None, WIDE);
+    let said = describe(cx, &omp);
+    assert!(said.contains("  also: omp tells Cursio by itself, so nothing is written to watch it.\n"), "{said}");
+    assert!(!said.contains("omp is watched and not taught") && !said.contains("nothing is written for it"), "{said}");
+}
+
+#[gpui_kit::test]
+fn nothing_is_said_of_how_an_agent_stands_while_the_programs_are_still_being_asked(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = welcome_window(cx, vec![ready(Agent::Claude), signed_out(Agent::Codex)], None, WIDE);
+    cx.update(|cx| view.update(cx, |view, cx| {
+        view.asking = true;
+        cx.notify();
+    }));
+    let said = describe(cx, &view);
+    assert!(said.contains("  line: Looking for your agents\n") && said.contains("  Claude Code: looking\n"), "{said}");
+    assert!(!said.contains("is ready") && !said.contains("needs sign-in") && !said.contains("No agent found"), "{said}");
+    let names = drawn(cx, handle);
+    for name in ["welcome-switch", "welcome-exactly", "sign-in-codex"] {
+        assert!(!names.iter().any(|drawn| drawn == name), "{name} is drawn before the programs have answered: {names:?}");
+    }
+    // Continue is there at once, and writes nothing until they have answered.
+    assert!(names.iter().any(|name| name == "welcome-next"));
+    cx.update(|cx| view.update(cx, |view, cx| {
+        view.heard(Found::Done, cx);
+    }));
+    assert!(describe(cx, &view).contains("  line: Claude Code is ready\n"), "{}", describe(cx, &view));
+}
+
+// ---- the switch ---------------------------------------------------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn the_switch_is_on_to_begin_with_and_a_press_on_it_or_on_its_words_turns_it_off_and_on_and_so_does_space(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = welcome_window(cx, vec![ready(Agent::Claude), ready(Agent::Codex)], None, WIDE);
+    assert!(describe(cx, &view).contains("  switch: on"), "{}", describe(cx, &view));
+    click(cx, handle, &view, "welcome-switch");
+    assert!(describe(cx, &view).contains("  switch: off"), "{}", describe(cx, &view));
+    click(cx, handle, &view, "welcome-switch");
+    assert!(describe(cx, &view).contains("  switch: on"), "{}", describe(cx, &view));
+    // The words are a part of it. A press on the row is one flip, and not two (the switch's own press is not heard again by the row).
+    click(cx, handle, &view, "welcome-switch-words");
+    assert!(describe(cx, &view).contains("  switch: off"), "{}", describe(cx, &view));
+    // The keyboard: the switch is a stop of the Tab key, and Space flips it while it has the keyboard.
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| window.focus(&view.switch_focus, cx))).expect("the window is open");
+    cx.simulate_keystrokes(handle, "space");
+    assert!(describe(cx, &view).contains("  switch: on"), "{}", describe(cx, &view));
+}
+
+#[gpui_kit::test]
+fn continue_gives_each_agent_that_is_ready_what_the_set_up_switch_gives_it_and_says_so_once(cx: &mut TestAppContext) {
+    let rows = vec![ready(Agent::Claude), ready(Agent::Codex), away(Agent::Cursor)];
+    let (home, places, heard) = told_after_continue(cx, rows, "continue");
+    // Said once, as one quiet line that names the agents and where it is undone; the note at the start of a session is to be turned on.
+    assert_eq!(
+        heard,
+        [Heard::Continued { told: Some("Cursio is set up for Claude Code and Codex. You can undo it in Settings, Agents.".into()), note: true }]
+    );
+    for (agent, folder) in [("claude", ".claude"), ("codex", ".codex")] {
+        assert!(home.join(folder).join("skills/cursio/SKILL.md").exists(), "{agent}: the skill is linked in its own folder");
+    }
+    let claude = std::fs::read_to_string(home.join(".claude/settings.json")).unwrap();
+    assert!(claude.contains("SessionStart"), "Claude Code is told when a session starts: {claude}");
+    // An agent that is not on this Mac is never written to: its folder is not made for it.
+    assert!(!home.join(".cursor").exists(), "{:?}", std::fs::read_dir(&home).unwrap().flatten().map(|e| e.file_name()).collect::<Vec<_>>());
+
+    // The same agent set up by the Set up switch of Settings, in a home of its own, is the same files: one code, not two.
+    let (other, others) = home_of("continue-by-switch");
+    for agent in [Agent::Claude, Agent::Codex] {
+        folder_of(&other, agent);
+        assert!(agents_page::change(&others, agent, false).is_empty());
+    }
+    assert_eq!(files_under(&home, &places), files_under(&other, &others));
+    finish(&home);
+    finish(&other);
+}
+
+/// Every file under a home, as its path from there and what it holds, without the library that the test made first.
+fn files_under(home: &Path, _places: &Places) -> BTreeMap<String, String> {
+    fn walk(folder: &Path, home: &Path, into: &mut BTreeMap<String, String>) {
+        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+            let path = entry.path();
+            let at = path.strip_prefix(home).unwrap().display().to_string();
+            if path.is_dir() && !path.is_symlink() {
+                walk(&path, home, into);
+            } else if at.starts_with("library") {
+                continue;
+            } else {
+                let held = if path.is_symlink() {
+                    std::fs::read_link(&path).map(|to| to.strip_prefix(home).unwrap_or(&to).display().to_string()).unwrap_or_default()
+                } else {
+                    std::fs::read_to_string(&path).unwrap_or_default().replace(&home.display().to_string(), "HOME")
+                };
+                into.insert(at, held);
+            }
         }
     }
-    // The choice that follows the system is a card as tall as a look, and stands first among them, and not a chip like a caption.
-    let (auto, nord) = (spots["welcome-theme-auto"], spots["welcome-theme-nord"]);
-    assert_eq!(auto[3], nord[3], "as tall as a look: {auto:?} {nord:?}");
-    assert!(auto[1] <= nord[1] + 0.5 && auto[0] < nord[0], "first in the track: {auto:?} {nord:?}");
+    let mut files = BTreeMap::new();
+    walk(home, home, &mut files);
+    files
 }
 
 #[gpui_kit::test]
-fn every_step_ends_with_where_the_choices_are_had_again(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = welcome_window(cx, &Config::default(), facts());
-    for step in [Step::Agents, Step::Look, Step::FirstTab, Step::Hints] {
-        go(cx, handle, &view, step);
-        let said = describe(cx, &view);
-        assert!(said.contains("  footer: You can change all this in Settings\n"), "{step:?}\n{said}");
-        assert!(!said.contains("Later: palette"), "{step:?}\n{said}");
+fn what_exactly_says_of_each_agent_what_continue_wrote_for_it(cx: &mut TestAppContext) {
+    use crate::welcome::plan::Watching;
+    // The nine, each ready, each with a folder: the table is what is true of the files after Continue, agent by agent.
+    let (home, places) = home_of("table");
+    let rows: Vec<Row> = Agent::ALL.into_iter().map(ready).collect();
+    for agent in Agent::ALL {
+        folder_of(&home, agent);
     }
-}
-
-#[gpui_kit::test]
-fn a_body_that_goes_on_says_so_with_a_fade_at_the_edge_where_it_goes_on(cx: &mut TestAppContext) {
-    // Every agent of the list: the first step is longer than the card.
-    let (_guard, handle, view) = welcome_window(cx, &Config::default(), facts_of_all());
-    spots(cx, handle);
-    assert!(describe(cx, &view).contains("  scroll: more below\n"), "{}", describe(cx, &view));
-    // Taken to the end, it goes on above only; in the middle, both ways.
-    let take = |cx: &mut TestAppContext, fraction: f32| {
-        cx.update_window(handle, |_, _, cx| {
-            view.update(cx, |view, cx| {
-                let most = f32::from(view.scroll.max_offset().y);
-                view.scroll.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(-most * fraction)));
-                cx.notify();
-            })
-        })
-        .expect("the window is open");
-        spots(cx, handle);
-    };
-    take(cx, 0.5);
-    assert!(describe(cx, &view).contains("  scroll: more above and below\n"), "{}", describe(cx, &view));
-    take(cx, 1.0);
-    assert!(describe(cx, &view).contains("  scroll: more above\n"), "{}", describe(cx, &view));
-    // A step that fits says nothing of it.
-    go(cx, handle, &view, Step::FirstTab);
-    spots(cx, handle);
-    assert!(!describe(cx, &view).contains("  scroll:"), "{}", describe(cx, &view));
-}
-
-/// A Mac with no agent on it: the three the stand-in facts know are all away.
-fn facts_of_none() -> Facts {
-    let mut facts = facts();
-    facts.rows = vec![
-        row(Agent::Claude, false, Standing::Absent),
-        row(Agent::Codex, false, Standing::Absent),
-        row(Agent::Cursor, false, Standing::Absent),
-    ];
-    facts
-}
-
-#[gpui_kit::test]
-fn with_no_agent_found_the_first_tab_step_says_so_in_one_line_with_one_action_that_shows_how_to_install_and_runs_nothing(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = welcome_window(cx, &Config::default(), facts_of_none());
-    let (heard, _listening) = listen(cx, &view);
-    go(cx, handle, &view, Step::FirstTab);
+    let (_guard, handle, view) = welcome_window(cx, rows.clone(), Some(places.clone()), WIDE);
+    click(cx, handle, &view, "welcome-exactly");
     let said = describe(cx, &view);
-    assert!(said.contains("  start: No agent found. Start opens a shell [Show how to install]\n"), "{said}");
-    // There is no choice of an agent to make, and the agent that is not there is not named.
-    assert!(!said.contains("  agent: ") && !said.contains("the agent"), "{said}");
+    click(cx, handle, &view, "welcome-next");
+    for gets in plan::plan(&rows, true).gets() {
+        let agent = gets.agent;
+        // The line of the table for the agent says the same as the card does.
+        let yes = |on: bool| if on { "yes" } else { "no" };
+        let watching = if gets.watching == Watching::Writes { "yes" } else { "itself" };
+        assert!(said.contains(&format!("    {}: watching {watching}, skill {}, note {}", agent.title(), yes(gets.skill), yes(gets.note))), "{agent:?}\n{said}");
+        // And the files say it: a skill is linked where the agent has a folder of skills, and only there.
+        let skill = crate::library::Agent::try_from(crate::vendors::VendorId::from(agent))
+            .ok()
+            .and_then(|who| places.folders.skills_dir(who))
+            .map(|dir| dir.join("cursio/SKILL.md").exists());
+        assert_eq!(skill.unwrap_or(false), gets.skill, "{agent:?}: the skill");
+        // Hooks are written for an agent that has them, in its own folder: the extensions of pi and OpenCode are written only where the
+        // real ones are, which a home of a test's own never is.
+        if gets.watching == Watching::Writes && !matches!(agent, Agent::Pi | Agent::OpenCode) {
+            let folder = agent.spec().default_home_in(&home);
+            let (hooked, _) = crate::install::hooked_in_folder(agent.spec().key, &folder);
+            assert!(matches!(hooked, crate::install::Hooked::Yes | crate::install::Hooked::Untrusted(_)), "{agent:?}: {hooked:?}");
+        }
+    }
+    finish(&home);
+}
+
+#[gpui_kit::test]
+fn with_the_switch_off_continue_closes_with_nothing_written_and_nothing_said(cx: &mut TestAppContext) {
+    let (home, places) = home_of("switch-off");
+    let (_guard, handle, view) = welcome_window(cx, vec![ready(Agent::Claude), ready(Agent::Codex)], Some(places), WIDE);
+    let (heard, _listening) = listen(cx, &view);
+    click(cx, handle, &view, "welcome-switch");
+    click(cx, handle, &view, "welcome-next");
+    assert_eq!(*heard.borrow(), [Heard::Continued { told: None, note: false }]);
+    let left: Vec<String> = std::fs::read_dir(&home).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(left, ["library"], "nothing is in the home but the library the test made: {left:?}");
+    finish(&home);
+}
+
+#[gpui_kit::test]
+fn an_agent_that_is_not_ready_is_never_written_to_and_the_ones_that_are_ready_are(cx: &mut TestAppContext) {
+    let rows = vec![signed_out(Agent::Claude), ready(Agent::Codex), away(Agent::Cursor)];
+    let (home, _places, heard) = told_after_continue(cx, rows, "not-ready");
+    assert_eq!(
+        heard,
+        [Heard::Continued { told: Some("Cursio is set up for Codex. You can undo it in Settings, Agents.".into()), note: true }]
+    );
+    assert!(home.join(".codex/skills/cursio/SKILL.md").exists());
+    assert!(!home.join(".claude").exists() && !home.join(".cursor").exists(), "an agent that is signed out or away is left as it is");
+    finish(&home);
+}
+
+#[gpui_kit::test]
+fn an_agent_that_takes_no_note_is_set_up_without_the_note_being_asked_for(cx: &mut TestAppContext) {
+    // omp and pi are taught, and take no note at the start of a session: nothing is asked of the setting.
+    let (home, _places, heard) = told_after_continue(cx, vec![ready(Agent::Omp), away(Agent::Claude)], "no-note");
+    assert_eq!(
+        heard,
+        [Heard::Continued { told: Some("Cursio is set up for omp. You can undo it in Settings, Agents.".into()), note: false }]
+    );
+    assert!(home.join(".omp/agent/skills/cursio/SKILL.md").exists());
+    finish(&home);
+}
+
+// ---- Esc, the cross and Enter ----------------------------------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn escape_and_the_cross_close_with_nothing_set_up_and_enter_is_continue(cx: &mut TestAppContext) {
+    let (home, places) = home_of("close");
+    let (_guard, handle, view) = welcome_window(cx, vec![ready(Agent::Claude), ready(Agent::Codex)], Some(places.clone()), WIDE);
+    let (heard, _listening) = listen(cx, &view);
+    cx.simulate_keystrokes(handle, "escape");
+    assert_eq!(*heard.borrow(), [Heard::Done]);
+    click(cx, handle, &view, "welcome-close");
+    assert_eq!(*heard.borrow(), [Heard::Done, Heard::Done], "the cross is the same");
+    let left: Vec<String> = std::fs::read_dir(&home).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(left, ["library"], "nothing was written: {left:?}");
+    // Enter is Continue's while the card itself has the keyboard.
+    cx.simulate_keystrokes(handle, "enter");
+    assert_eq!(heard.borrow().len(), 3);
+    assert!(matches!(heard.borrow()[2], Heard::Continued { told: Some(_), note: true }), "{:?}", heard.borrow());
+    assert!(home.join(".claude/skills/cursio/SKILL.md").exists());
+    finish(&home);
+}
+
+// ---- when something cannot be written ----------------------------------------------------------------------------------------
+
+/// A home where Claude Code's folder cannot be written to and Codex's can.
+fn home_where_claude_cannot_be_written(name: &str) -> (PathBuf, Places) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let (home, places) = home_of(name);
+    let claude = folder_of(&home, Agent::Claude);
+    folder_of(&home, Agent::Codex);
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o555)).unwrap();
+    (home, places)
+}
+
+/// A folder that is read-only does not stop a user that may do anything (a build that runs as root): the test is for the others.
+fn can_write_where_it_should_not(home: &Path) -> bool {
+    std::fs::write(home.join(".claude/probe"), "x").map(|_| true).unwrap_or(false)
+}
+
+#[gpui_kit::test]
+fn a_folder_that_cannot_be_written_keeps_the_welcome_open_says_which_agent_and_why_and_the_next_continue_goes_on(cx: &mut TestAppContext) {
+    let (home, places) = home_where_claude_cannot_be_written("failed");
+    if can_write_where_it_should_not(&home) {
+        finish(&home);
+        return;
+    }
+    let rows = vec![ready(Agent::Claude), ready(Agent::Codex)];
+    let (_guard, handle, view) = welcome_window(cx, rows, Some(places), WIDE);
+    let (heard, _listening) = listen(cx, &view);
+    click(cx, handle, &view, "welcome-next");
+    // The welcome stays. Codex was set up; Claude Code was not, and the one line says why in plain words.
+    assert!(heard.borrow().is_empty(), "the welcome does not close on a failure: {:?}", heard.borrow());
+    let said = describe(cx, &view);
+    assert!(said.contains("  Claude Code: could not be set up\n") && said.contains("  Codex: ready\n"), "{said}");
+    assert!(said.contains("  set up: Codex\n"), "{said}");
+    let why = said.lines().find(|line| line.starts_with("  failed: ")).unwrap_or_else(|| panic!("{said}"));
+    assert!(why.starts_with("  failed: Claude Code could not be set up: ") && why.ends_with('.'), "{why}");
+    assert!(!why.contains("os error") && !why.contains("Err(") && !why.contains('\n'), "{why}");
+    assert!(home.join(".codex/skills/cursio/SKILL.md").exists());
+    assert!(is_drawn(cx, handle, "welcome-next") && is_drawn(cx, handle, "welcome-mark-claude-code"));
+
+    // Continue again tries once more, and goes on whatever it finds, saying both things once.
+    let_the_failure_be_read(cx, &view);
+    click(cx, handle, &view, "welcome-next");
+    assert_eq!(
+        *heard.borrow(),
+        [Heard::Continued {
+            told: Some("Cursio is set up for Codex. Claude Code could not be set up: you can try again in Settings, Agents.".into()),
+            note: true
+        }]
+    );
+    finish(&home);
+}
+
+#[gpui_kit::test]
+fn a_double_click_on_a_continue_that_failed_does_not_go_on_in_the_same_gesture(cx: &mut TestAppContext) {
+    let (home, places) = home_where_claude_cannot_be_written("double");
+    if can_write_where_it_should_not(&home) {
+        finish(&home);
+        return;
+    }
+    let (_guard, handle, view) = welcome_window(cx, vec![ready(Agent::Claude), ready(Agent::Codex)], Some(places), WIDE);
+    let (heard, _listening) = listen(cx, &view);
+    // The first click of a double click fails; its second comes at once, and is not an answer to a failure nobody has read.
+    press_where_it_is(cx, handle, "welcome-next", 1);
+    press_where_it_is(cx, handle, "welcome-next", 2);
+    assert!(heard.borrow().is_empty(), "{:?}", heard.borrow());
+    // Not even later: it is the second click of the gesture that showed it.
+    let_the_failure_be_read(cx, &view);
+    press_where_it_is(cx, handle, "welcome-next", 2);
+    assert!(heard.borrow().is_empty(), "{:?}", heard.borrow());
+    press_where_it_is(cx, handle, "welcome-next", 1);
+    assert_eq!(heard.borrow().len(), 1);
+    finish(&home);
+}
+
+#[gpui_kit::test]
+fn escape_after_a_failure_goes_on_and_says_what_was_set_up_and_what_was_not(cx: &mut TestAppContext) {
+    let (home, places) = home_where_claude_cannot_be_written("escape-after");
+    if can_write_where_it_should_not(&home) {
+        finish(&home);
+        return;
+    }
+    let (_guard, handle, view) = welcome_window(cx, vec![ready(Agent::Claude), ready(Agent::Codex)], Some(places), WIDE);
+    let (heard, _listening) = listen(cx, &view);
+    click(cx, handle, &view, "welcome-next");
+    assert!(heard.borrow().is_empty());
+    // Esc is a way out, and what Continue had already done is not left unsaid.
+    cx.simulate_keystrokes(handle, "escape");
+    assert_eq!(
+        *heard.borrow(),
+        [Heard::Continued {
+            told: Some("Cursio is set up for Codex. Claude Code could not be set up: you can try again in Settings, Agents.".into()),
+            note: true
+        }]
+    );
+    finish(&home);
+}
+
+#[gpui_kit::test]
+fn turning_the_switch_off_after_a_failure_lets_the_failure_go_and_continue_closes_with_nothing_more(cx: &mut TestAppContext) {
+    let (home, places) = home_where_claude_cannot_be_written("off-after");
+    if can_write_where_it_should_not(&home) {
+        finish(&home);
+        return;
+    }
+    let (_guard, handle, view) = welcome_window(cx, vec![ready(Agent::Claude), ready(Agent::Codex)], Some(places), WIDE);
+    let (heard, _listening) = listen(cx, &view);
+    click(cx, handle, &view, "welcome-next");
+    assert!(describe(cx, &view).contains("  failed: "));
+    click(cx, handle, &view, "welcome-switch");
+    assert!(!describe(cx, &view).contains("  failed: ") && describe(cx, &view).contains("  Claude Code: ready\n"), "{}", describe(cx, &view));
+    click(cx, handle, &view, "welcome-next");
+    // What was set up before the failure is still said once; Claude Code is not named as a failure the person turned away from.
+    assert_eq!(
+        *heard.borrow(),
+        [Heard::Continued { told: Some("Cursio is set up for Codex. You can undo it in Settings, Agents.".into()), note: true }]
+    );
+    finish(&home);
+}
+
+#[gpui_kit::test]
+fn a_setting_that_cannot_be_saved_is_said_and_the_next_continue_goes_on_without_it(cx: &mut TestAppContext) {
+    let (home, places) = home_of("unsaved");
+    let (_guard, handle, view) = welcome_window(cx, vec![ready(Agent::Claude), ready(Agent::Codex)], Some(places), WIDE);
+    let (heard, _listening) = listen(cx, &view);
+    click(cx, handle, &view, "welcome-next");
+    assert!(matches!(heard.borrow()[..], [Heard::Continued { note: true, .. }]), "{:?}", heard.borrow());
+    // The window could not save the setting of the note, and says so to the welcome, which was still open.
+    cx.update(|cx| view.update(cx, |view, cx| view.fail("the config file cannot be written".into(), cx)));
+    assert!(describe(cx, &view).contains("  trouble: the config file cannot be written\n"), "{}", describe(cx, &view));
+    // A click that is the rest of the gesture that showed it is not an answer; one that is, goes on, and does not ask for the note again.
+    press_where_it_is(cx, handle, "welcome-next", 1);
+    assert_eq!(heard.borrow().len(), 1, "a line nobody has read is not answered");
+    let_the_failure_be_read(cx, &view);
+    press_where_it_is(cx, handle, "welcome-next", 1);
+    assert_eq!(
+        heard.borrow()[1],
+        Heard::Continued { told: Some("Cursio is set up for Claude Code and Codex. You can undo it in Settings, Agents.".into()), note: false }
+    );
+    // Esc after it is the same way out.
+    cx.update(|cx| view.update(cx, |view, cx| view.fail("the config file cannot be written".into(), cx)));
+    cx.simulate_keystrokes(handle, "escape");
+    assert!(matches!(heard.borrow()[2], Heard::Continued { note: false, .. }), "{:?}", heard.borrow());
+    finish(&home);
+}
+
+// ---- no agent -------------------------------------------------------------------------------------------------------------------
+
+/// A Mac with every agent of the list, and none of them on it.
+fn none_found() -> Vec<Row> {
+    Agent::ALL.into_iter().map(away).collect()
+}
+
+#[gpui_kit::test]
+fn with_no_agent_found_the_marks_are_grey_one_line_says_so_there_is_no_switch_and_show_how_to_install_runs_nothing(cx: &mut TestAppContext) {
+    let (home, places) = home_of("none");
+    let (_guard, handle, view) = welcome_window(cx, none_found(), Some(places), WIDE);
+    let (heard, _listening) = listen(cx, &view);
+    let said = describe(cx, &view);
+    assert!(said.contains("  line: No agent found on this Mac [Show how to install]\n"), "{said}");
+    for agent in Agent::ALL {
+        assert!(said.contains(&format!("  {}: not installed\n", agent.title())), "{agent:?}\n{said}");
+    }
     let names = drawn(cx, handle);
-    assert!(names.iter().any(|name| name == "first-tab-install"), "{names:?}");
-    assert!(!names.iter().any(|name| name.starts_with("first-agent-")), "{names:?}");
+    for gone in ["welcome-switch", "welcome-switch-words", "welcome-exactly", "welcome-table"] {
+        assert!(!names.iter().any(|name| name == gone), "{gone} is drawn where nothing is found: {names:?}");
+    }
+    assert!(!said.contains("  switch:") && !said.contains("  sentence:"), "{said}");
+    // A mark for each of the nine, and the one action and Continue.
+    assert_eq!(names.iter().filter(|name| name.starts_with("welcome-mark-")).count(), 9, "{names:?}");
+    assert!(names.iter().any(|name| name == "first-tab-install") && names.iter().any(|name| name == "welcome-next"));
     assert!(!said.contains("    install:"), "the lines wait for the click: {said}");
 
-    // The click shows the lines that the first step knows, one for each agent that has one; nothing is typed, run or copied.
+    // The click shows the lines that install an agent, one for each that has one, and runs, types and copies nothing.
     click(cx, handle, &view, "first-tab-install");
     let said = describe(cx, &view);
     for (agent, line) in firstrun::install_lines() {
         assert!(said.contains(&format!("    install: {}: {line}\n", agent.title())), "{agent:?}\n{said}");
     }
-    assert!(heard.borrow().others.is_empty() && heard.borrow().picks.is_empty(), "{:?}", heard.borrow().others);
+    assert!(heard.borrow().is_empty(), "{:?}", heard.borrow());
     // A second click puts them away.
     click(cx, handle, &view, "first-tab-install");
     assert!(!describe(cx, &view).contains("    install:"), "{}", describe(cx, &view));
 
-    // Start opens the tab that says so over its empty place, and types nothing into it.
-    click(cx, handle, &view, "welcome-start");
-    assert_eq!(heard.borrow().others, ["start bare"]);
+    // Continue still goes on, to the plain tab, with nothing written and nothing said.
+    click(cx, handle, &view, "welcome-next");
+    assert_eq!(*heard.borrow(), [Heard::Continued { told: None, note: false }]);
+    let left: Vec<String> = std::fs::read_dir(&home).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(left, ["library"], "{left:?}");
+    finish(&home);
 }
 
 #[gpui_kit::test]
-fn with_agents_found_the_first_tab_step_names_the_one_that_starts_and_offers_no_install(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = welcome_window(cx, &Config::default(), facts());
-    let (heard, _listening) = listen(cx, &view);
-    go(cx, handle, &view, Step::FirstTab);
+fn with_an_agent_found_nothing_offers_to_install_one(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = welcome_window(cx, vec![ready(Agent::Claude), away(Agent::Codex)], None, WIDE);
+    assert!(!describe(cx, &view).contains("No agent found") && !describe(cx, &view).contains("Show how to install"), "{}", describe(cx, &view));
+    assert!(!is_drawn(cx, handle, "first-tab-install"));
+}
+
+// ---- the look -----------------------------------------------------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn what_exactly_opens_a_table_of_what_each_agent_gets_and_is_scrolled_into_view_in_a_low_window(cx: &mut TestAppContext) {
+    let rows = vec![ready(Agent::Claude), ready(Agent::Codex), ready(Agent::Gemini), ready(Agent::Dsh), away(Agent::Cursor)];
+    let (_guard, handle, view) = welcome_window(cx, rows, None, LOW);
+    assert!(!is_drawn(cx, handle, "welcome-table"));
+    // The button is in sight at the foot of the body, and what opens under it is not.
+    bring_to_the_foot(cx, handle, &view, "welcome-exactly");
+    let (top, bottom) = seen_through(cx, &view);
+    let button = spots(cx, handle)["welcome-exactly"];
+    assert!(button[1] >= top - 1.0 && button[1] + button[3] <= bottom + 1.0, "the button is in sight: {button:?} in {top}..{bottom}");
+    press_where_it_is(cx, handle, "welcome-exactly", 1);
+
     let said = describe(cx, &view);
-    assert!(said.contains("  agent: Claude Code [chosen]\n") && said.contains("  start: Start opens a tab with Claude Code\n"), "{said}");
-    assert!(!said.contains("No agent found") && !drawn(cx, handle).iter().any(|name| name == "first-tab-install"), "{said}");
-    // The sentence follows the choice, and Start types the agent's line, as it did.
-    click(cx, handle, &view, "first-agent-shell");
-    assert!(describe(cx, &view).contains("  start: Start opens a tab with a shell\n"), "{}", describe(cx, &view));
-    click(cx, handle, &view, "first-agent-codex");
-    assert!(describe(cx, &view).contains("  start: Start opens a tab with Codex\n"), "{}", describe(cx, &view));
-    click(cx, handle, &view, "welcome-start");
-    assert_eq!(heard.borrow().others, ["start codex"]);
-}
-
-/// The pointer goes down on a control and stays there, or comes up over it: the two halves of a click, for what is done by each.
-fn pointer(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<WelcomeView>, name: &'static str, down: bool) {
-    bring_into_view(cx, handle, view, name);
-    let (x, y) = centre_of(cx, handle, name);
-    let position = gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y));
-    cx.update_window(handle, |_, window, cx| {
-        let input = if down {
-            gpui_kit::MouseDownEvent {
-                button: gpui_kit::MouseButton::Left,
-                position,
-                modifiers: Default::default(),
-                click_count: 1,
-                first_mouse: false,
-            }
-            .to_platform_input()
-        } else {
-            gpui_kit::MouseUpEvent {
-                button: gpui_kit::MouseButton::Left,
-                position,
-                modifiers: Default::default(),
-                click_count: 1,
-            }
-            .to_platform_input()
-        };
-        window.dispatch_event(input, cx);
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
-}
-
-/// Four keys of their own, all on: a window key, one for the agents, one for dictation and one for the screen.
-fn keys_config() -> Config {
-    let mut config = Config::default();
-    config.hotkey.enabled = true;
-    config.hotkey.key = "ctrl-alt-j".into();
-    config.rail.key = "ctrl-alt-k".into();
-    config.voice.enabled = true;
-    config.voice.key = "ctrl-alt-v".into();
-    config.region.enabled = true;
-    config.region.key = "ctrl-alt-r".into();
-    config.next_waiting = String::new();
-    config
-}
-
-#[gpui_kit::test]
-fn every_key_is_a_button_with_a_cross_and_dictation_and_the_screen_can_be_tried(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = welcome_window(cx, &keys_config(), facts());
-    go(cx, handle, &view, Step::Hints);
-    let names = drawn(cx, handle);
-    for name in [
-        "welcome-key-window",
-        "welcome-key-rail",
-        "welcome-key-voice",
-        "welcome-key-region",
-        "welcome-key-off-window",
-        "welcome-key-off-rail",
-        "welcome-key-off-voice",
-        "welcome-key-off-region",
-        "welcome-region-try",
-        "welcome-voice-test",
+    assert!(said.contains("  exactly: open [What exactly?]\n"), "{said}");
+    for line in [
+        "    Claude Code: watching yes, skill yes, note yes",
+        "    Codex: watching yes, skill yes, note yes",
+        "    Gemini CLI: watching yes, skill no, note no",
+        "    dsh: watching yes, skill no, note no",
     ] {
-        assert!(names.iter().any(|drawn| drawn == name), "{name} is not drawn; what is: {names:?}");
+        assert!(said.contains(line), "{line}\n{said}");
     }
-    // What the step said before is still said, and now it says what can be tried.
-    let said = describe(cx, &view);
-    let key = |spec: &str| crate::settings_ui::describe_key(true, spec);
-    let keys = format!(
-        "  keys: window {}, agents {}, dictation {}, screen {}\n",
-        key("ctrl-alt-j"),
-        key("ctrl-alt-k"),
-        key("ctrl-alt-v"),
-        key("ctrl-alt-r")
-    );
-    assert!(said.contains(&keys), "{keys}{said}");
-    assert!(said.contains("  dictation: allowed\n") && said.contains("  dictation can be tried [Try it]\n") && said.contains("  the screen can be tried [Try it]\n"), "{said}");
-    assert!(!said.contains("recording:") && !said.contains("heard:"), "{said}");
+    assert!(!said.contains("Cursor Agent: watching"), "an agent that is not here is not in the table: {said}");
+    // The table has been brought into the window: the button and the first row of it are in what the body shows, and not below its foot.
+    let spots = spots(cx, handle);
+    let (top, bottom) = seen_through(cx, &view);
+    for name in ["welcome-exactly", "welcome-row-claude-code"] {
+        let [_, y, _, h] = spots[name];
+        assert!(y >= top - 1.0 && y + h <= bottom + 1.0, "{name} is in sight after the table opened: {:?} in {top}..{bottom}", spots[name]);
+    }
+    assert!(spots.contains_key("welcome-table"));
+    // A second press puts it away.
+    press_where_it_is(cx, handle, "welcome-exactly", 1);
+    assert!(describe(cx, &view).contains("  exactly: closed [What exactly?]\n") && !is_drawn(cx, handle, "welcome-table"));
+}
+
+#[gpui_kit::test]
+fn in_a_low_window_the_body_scrolls_under_a_fixed_footer_and_says_so_with_a_fade_where_it_goes_on(cx: &mut TestAppContext) {
+    let rows = vec![ready(Agent::Claude), ready(Agent::Codex), ready(Agent::Gemini), ready(Agent::Dsh)];
+    let (_guard, handle, view) = welcome_window(cx, rows, None, LOW);
+    let at_rest = spots(cx, handle);
+    assert!(describe(cx, &view).contains("  scroll: more below\n"), "{}", describe(cx, &view));
+    // The head and the footer do not move with the body, and the footer is inside the window.
+    let [_, next_y, _, next_h] = at_rest["welcome-next"];
+    assert!(next_y + next_h <= LOW.1, "Continue is inside the window: {:?}", at_rest["welcome-next"]);
+    let most = cx.update(|cx| f32::from(view.read(cx).scroll.max_offset().y));
+    assert!(most > 40.0, "the body has more than it shows: {most}");
+    scroll_to(cx, handle, &view, most / 2.0);
+    assert!(describe(cx, &view).contains("  scroll: more above and below\n"), "{}", describe(cx, &view));
+    scroll_to(cx, handle, &view, most);
+    assert!(describe(cx, &view).contains("  scroll: more above\n"), "{}", describe(cx, &view));
+    let at_the_end = spots(cx, handle);
+    for fixed in ["welcome-next", "welcome-close"] {
+        assert_eq!(at_rest[fixed], at_the_end[fixed], "{fixed} stays where it is while the body scrolls");
+    }
+    // Nothing of it is clipped by the foot: what is last in the body ends above the footer when it is taken to its end.
+    let (_, bottom) = seen_through(cx, &view);
+    assert!(bottom <= at_the_end["welcome-next"][1] + 1.0, "the body ends above the footer: {bottom} and {:?}", at_the_end["welcome-next"]);
+    // A screen that fits says nothing of it.
     drop(view);
-
-    // A key that is off has no cross, and says so. Dictation that macOS has not allowed yet is asked for and not tried.
-    let mut off = keys_config();
-    off.hotkey.enabled = false;
-    off.rail.key = String::new();
-    let mut undecided = facts();
-    undecided.access = Access::Undecided;
-    let (handle2, view2) = open_welcome_window(cx, &off, undecided);
-    go(cx, handle2, &view2, Step::Hints);
-    let names = drawn(cx, handle2);
-    for name in ["welcome-key-window", "welcome-key-rail", "welcome-allow", "welcome-region-try"] {
-        assert!(names.iter().any(|drawn| drawn == name), "{name}");
-    }
-    for name in ["welcome-key-off-window", "welcome-key-off-rail", "welcome-voice-test"] {
-        assert!(!names.iter().any(|drawn| drawn == name), "{name} is drawn");
-    }
-    assert!(describe(cx, &view2).contains("  keys: window off, agents off, "), "{}", describe(cx, &view2));
+    let (handle, small) = open_welcome_window(cx, vec![ready(Agent::Claude)], None, WIDE);
+    spots(cx, handle);
+    assert!(!describe(cx, &small).contains("  scroll:"), "{}", describe(cx, &small));
 }
 
 #[gpui_kit::test]
-fn a_click_on_a_key_and_then_the_keys_to_have_is_one_pick_and_the_other_shortcuts_are_put_aside_meanwhile(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = welcome_window(cx, &keys_config(), facts());
-    let (heard, _listening) = listen(cx, &view);
-    go(cx, handle, &view, Step::Hints);
-    click(cx, handle, &view, "welcome-key-window");
-    assert!(describe(cx, &view).contains("  recording: window\n"), "{}", describe(cx, &view));
-    assert_eq!(heard.borrow().others, ["recording on"], "the shortcuts that work from anywhere are put aside first");
-    cx.simulate_keystrokes(handle, "ctrl-alt-m");
-    assert_eq!(
-        heard.borrow().picks,
-        [vec![Pick::Shortcut(Shortcut::Window, Some("ctrl-alt-m".into()))]],
-        "the keys pressed are the key"
-    );
-    // The shortcuts are given back before the pick is heard, so that the key is taken up with the rest.
-    assert_eq!(heard.borrow().others, ["recording on", "recording off", "picked"]);
-    assert!(!describe(cx, &view).contains("recording:"), "{}", describe(cx, &view));
-}
-
-#[gpui_kit::test]
-fn escape_leaves_a_key_as_it_was_and_backspace_turns_it_off_and_neither_ends_the_welcome(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = welcome_window(cx, &keys_config(), facts());
-    let (heard, _listening) = listen(cx, &view);
-    go(cx, handle, &view, Step::Hints);
-    click(cx, handle, &view, "welcome-key-rail");
-    cx.simulate_keystrokes(handle, "escape");
-    assert!(heard.borrow().picks.is_empty());
-    assert_eq!(heard.borrow().others, ["recording on", "recording off"], "escape was for the recording, not for the welcome");
-    assert!(!describe(cx, &view).contains("recording:"));
-
-    click(cx, handle, &view, "welcome-key-rail");
-    cx.simulate_keystrokes(handle, "backspace");
-    assert_eq!(heard.borrow().picks, [vec![Pick::Shortcut(Shortcut::Agents, None)]]);
-    assert_eq!(heard.borrow().others, ["recording on", "recording off", "recording on", "recording off", "picked"]);
-
-    // Escape with nothing recorded is what it was: the welcome is read.
-    cx.simulate_keystrokes(handle, "escape");
-    assert_eq!(heard.borrow().others.last().map(String::as_str), Some("done"));
-}
-
-#[gpui_kit::test]
-fn a_key_that_is_another_shortcuts_is_refused_with_the_reason_and_the_recording_goes_on(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = welcome_window(cx, &keys_config(), facts());
-    let (heard, _listening) = listen(cx, &view);
-    go(cx, handle, &view, Step::Hints);
-    click(cx, handle, &view, "welcome-key-voice");
-    // The window's own key, and one that cannot be a shortcut at all.
-    cx.simulate_keystrokes(handle, "ctrl-alt-j");
-    let said = describe(cx, &view);
-    assert!(said.contains("  recording: dictation (refused: Show Cursio uses that already)\n"), "{said}");
-    cx.simulate_keystrokes(handle, "shift-tab");
-    assert!(describe(cx, &view).contains("  recording: dictation (refused: "), "{}", describe(cx, &view));
-    assert!(heard.borrow().picks.is_empty(), "{:?}", heard.borrow().picks);
-    // Its own key is its own to take again, and a free key ends the recording in a pick.
-    cx.simulate_keystrokes(handle, "ctrl-alt-n");
-    assert_eq!(heard.borrow().picks, [vec![Pick::Shortcut(Shortcut::Dictation, Some("ctrl-alt-n".into()))]]);
-    assert!(!describe(cx, &view).contains("recording:"));
-}
-
-#[gpui_kit::test]
-fn the_cross_turns_a_key_off_and_leaving_the_step_leaves_a_key_that_was_being_recorded_as_it_was(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = welcome_window(cx, &keys_config(), facts());
-    let (heard, _listening) = listen(cx, &view);
-    go(cx, handle, &view, Step::Hints);
-    click(cx, handle, &view, "welcome-key-off-region");
-    assert_eq!(heard.borrow().picks, [vec![Pick::Shortcut(Shortcut::Region, None)]]);
-    // A click on a key while another is recorded moves the recording; the shortcuts are put aside once.
-    click(cx, handle, &view, "welcome-key-window");
-    click(cx, handle, &view, "welcome-key-voice");
-    assert!(describe(cx, &view).contains("  recording: dictation\n"), "{}", describe(cx, &view));
-    // And one more click on the key that is recorded leaves it.
-    click(cx, handle, &view, "welcome-key-voice");
-    assert!(!describe(cx, &view).contains("recording:"));
-    click(cx, handle, &view, "welcome-key-window");
-    go(cx, handle, &view, Step::FirstTab);
-    assert_eq!(
-        heard.borrow().others,
-        ["picked", "recording on", "recording off", "recording on", "recording off"],
-        "the shortcuts are given back when the step is left"
-    );
-}
-
-#[gpui_kit::test]
-fn the_button_for_dictation_is_the_dictation_key_held_and_what_is_said_is_shown_in_the_welcome(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = welcome_window(cx, &keys_config(), facts());
-    let (heard, _listening) = listen(cx, &view);
-    go(cx, handle, &view, Step::Hints);
-    pointer(cx, handle, &view, "welcome-voice-test", true);
-    assert!(describe(cx, &view).contains("[Try it] (listening)"), "{}", describe(cx, &view));
-    pointer(cx, handle, &view, "welcome-voice-test", false);
-    assert_eq!(heard.borrow().others, ["voice key down", "voice key up"]);
-    // A release that comes without a press (a click that was not on the button, anywhere in the card) is not the key.
-    click(cx, handle, &view, "welcome-region-try");
-    assert_eq!(heard.borrow().others, ["voice key down", "voice key up", "point at the screen"]);
-
-    cx.update(|cx| view.update(cx, |view, cx| view.dictated("  open the browser  ", cx)));
-    let said = describe(cx, &view);
-    assert!(said.contains("  heard: \"open the browser\"\n"), "{said}");
-    // Nothing that was not said is shown.
-    cx.update(|cx| view.update(cx, |view, cx| view.dictated("   ", cx)));
-    assert!(describe(cx, &view).contains("  heard: \"open the browser\"\n"));
-}
-
-#[gpui_kit::test]
-fn no_control_of_a_step_is_over_another_or_beyond_the_side_of_the_card(cx: &mut TestAppContext) {
-    let mut with = facts();
-    with.looks = vec![crate::import::Found { source: crate::import::Source::Ghostty, path: PathBuf::from("/stand-in-home/ghostty") }];
-    let (_guard, handle, view) = welcome_window(cx, &keys_config(), with);
-    // What is in the head and the foot of the card is not in the body that scrolls, and may be drawn where the body would be.
-    let card = ["welcome-close", "welcome-back", "welcome-skip", "welcome-next", "welcome-start", "welcome-done", "welcome-settings"];
-    for step in [Step::Agents, Step::Look, Step::FirstTab, Step::Hints] {
-        go(cx, handle, &view, step);
-        let spots = spots(cx, handle);
-        let [x, _, w, _] = spots["welcome-close"];
-        let side = x + w;
-        let body: Vec<(&String, &[f32; 4])> = spots.iter().filter(|(name, _)| !card.contains(&name.as_str())).collect();
-        assert!(body.len() > 3, "{step:?}: {:?}", spots.keys().collect::<Vec<_>>());
-        for (ix, (a, [ax, ay, aw, ah])) in body.iter().enumerate() {
-            assert!(ax + aw <= side + 1.0, "{step:?}: {a} reaches {} and the card ends at {side}", ax + aw);
-            for (b, [bx, by, bw, bh]) in &body[ix + 1..] {
-                let across = (ax + aw).min(bx + bw) - ax.max(*bx);
-                let down = (ay + ah).min(by + bh) - ay.max(*by);
-                assert!(!(across > 1.0 && down > 1.0), "{step:?}: {a} and {b} are one over the other");
+fn no_control_is_over_another_or_beyond_the_side_of_the_card_at_either_size_in_any_state(cx: &mut TestAppContext) {
+    let states: Vec<(&str, Vec<Row>, bool)> = vec![
+        ("three agents", vec![ready(Agent::Claude), ready(Agent::Codex), away(Agent::Cursor)], false),
+        ("three agents, table open", vec![ready(Agent::Claude), ready(Agent::Codex), away(Agent::Cursor)], true),
+        ("sign-in and ready", vec![signed_out(Agent::Claude), ready(Agent::Codex)], false),
+        ("the mix, table open", vec![ready(Agent::Claude), ready(Agent::Gemini), ready(Agent::Dsh), ready(Agent::Omp), signed_out(Agent::Pi)], true),
+        ("none", none_found(), false),
+    ];
+    for size in [WIDE, LOW] {
+        for (state, rows, open) in &states {
+            let (_guard, handle, view) = welcome_window(cx, rows.clone(), None, size);
+            if *open {
+                click(cx, handle, &view, "welcome-exactly");
+            }
+            let spots = spots(cx, handle);
+            let [x, _, w, _] = spots["welcome-close"];
+            let side = x + w;
+            // What is in the head and the foot of the card is not in the body that scrolls, and may be drawn where the body would be.
+            let card = ["welcome-close", "welcome-next"];
+            let body: Vec<(&String, &[f32; 4])> = spots.iter().filter(|(name, _)| !card.contains(&name.as_str())).collect();
+            assert!(body.len() >= 3, "{state} at {size:?}: {:?}", spots.keys().collect::<Vec<_>>());
+            for (ix, (a, [ax, ay, aw, ah])) in body.iter().enumerate() {
+                assert!(ax + aw <= side + 1.0, "{state} at {size:?}: {a} reaches {} and the card ends at {side}", ax + aw);
+                // The marks wrap into lines when the card is narrow, and the rest does not touch them.
+                for (b, [bx, by, bw, bh]) in &body[ix + 1..] {
+                    let across = (ax + aw).min(bx + bw) - ax.max(*bx);
+                    let down = (ay + ah).min(by + bh) - ay.max(*by);
+                    let one_in_the_other = (a.starts_with("welcome-switch") && b.starts_with("welcome-switch"))
+                        || (a.starts_with("welcome-table") && b.starts_with("welcome-row-"))
+                        || (a.starts_with("welcome-row-") && b.starts_with("welcome-table"));
+                    assert!(one_in_the_other || !(across > 1.0 && down > 1.0), "{state} at {size:?}: {a} and {b} are one over the other");
+                }
             }
         }
     }
 }
 
-/// A Mac with every agent in the list: Claude Code and Codex are here and want their hooks, the others are not (each says how to install it).
-fn facts_of_all() -> Facts {
-    let mut facts = facts();
-    facts.rows = Agent::ALL
-        .into_iter()
-        .map(|agent| match agent {
-            Agent::Claude | Agent::Codex => row(agent, true, Standing::Open),
-            Agent::Omp => row(agent, false, Standing::Itself),
-            _ => row(agent, false, Standing::Absent),
-        })
-        .collect();
-    facts
-}
-
-/// How far below the top of the body the Install button of omp (the last agent that has one) was, in the step with every agent, when the
-/// banner above the rows kept its words in a column beside its button: the banner was 165 pt tall, and `scroll 512 330 -30` of the
-/// onboarding script, which is a short scroll and not one to the end, left the button below the card.
-const OMP_INSTALL_BELOW_THE_TOP_BEFORE: f32 = 798.5;
-
 #[gpui_kit::test]
-fn the_agents_step_is_shorter_by_a_banner_that_keeps_its_button_on_its_title_line(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = welcome_window(cx, &Config::default(), facts_of_all());
-    let spots = spots(cx, handle);
-    let body = cx.update_window(handle, |_, _, cx| view.update(cx, |view, _| view.scroll.bounds())).expect("the window is open");
-    let top = f32::from(body.origin.y);
-    let [_, omp, _, _] = spots["install-omp"];
-    assert!(
-        omp - top <= OMP_INSTALL_BELOW_THE_TOP_BEFORE - 24.0,
-        "the Install of omp is {} pt below the top of the body, and was {OMP_INSTALL_BELOW_THE_TOP_BEFORE}: a short scroll has to reach it",
-        omp - top
-    );
-    // The button of the banner is on the line of its title, at the top of the body, and not in the middle of three lines of words.
-    let [_, all, _, _] = spots["welcome-setup-all"];
-    assert!(all - top < 32.0, "the banner begins the body, and its button is on its first line: {}", all - top);
-    // Every control of the body is within the side of the card, and none is over another.
-    let card = ["welcome-close", "welcome-back", "welcome-skip", "welcome-next"];
-    let side = spots["welcome-close"][0] + spots["welcome-close"][2];
-    let controls: Vec<(&String, &[f32; 4])> = spots.iter().filter(|(name, _)| !card.contains(&name.as_str())).collect();
-    for (ix, (a, [ax, ay, aw, ah])) in controls.iter().enumerate() {
-        assert!(ax + aw <= side + 1.0, "{a} reaches {} and the card ends at {side}", ax + aw);
-        for (b, [bx, by, bw, bh]) in &controls[ix + 1..] {
-            let across = (ax + aw).min(bx + bw) - ax.max(*bx);
-            let down = (ay + ah).min(by + bh) - ay.max(*by);
-            assert!(!(across > 1.0 && down > 1.0), "{a} and {b} are one over the other");
+fn every_control_that_is_pressed_is_at_least_a_hand_wide_and_high(cx: &mut TestAppContext) {
+    // What is not pressed: the marks (they say how an agent stands), and the rows of the table.
+    const NOT_PRESSED: [&str; 3] = ["welcome-mark-", "welcome-row-", "welcome-table"];
+    let rows = vec![signed_out(Agent::Claude), ready(Agent::Codex), ready(Agent::Gemini)];
+    let (_guard, handle, view) = welcome_window(cx, rows, None, WIDE);
+    click(cx, handle, &view, "welcome-exactly");
+    for (name, [_, _, w, h]) in spots(cx, handle) {
+        if NOT_PRESSED.iter().any(|quiet| name.starts_with(quiet)) {
+            continue;
+        }
+        assert!(w >= controls::HIT && h >= controls::HIT, "{name} is {w} by {h}: a control is {} points at the least", controls::HIT);
+    }
+    drop(view);
+    let (handle, view) = open_welcome_window(cx, none_found(), None, WIDE);
+    click(cx, handle, &view, "first-tab-install");
+    for (name, [_, _, w, h]) in spots(cx, handle) {
+        if !NOT_PRESSED.iter().any(|quiet| name.starts_with(quiet)) {
+            assert!(w >= controls::HIT && h >= controls::HIT, "{name} is {w} by {h}");
         }
     }
 }
 
 #[gpui_kit::test]
-fn with_agents_found_each_row_has_one_set_up_and_one_set_up_all_serves_the_box_and_the_question_to_the_agents_is_a_section_of_its_own(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = welcome_window(cx, &Config::default(), facts());
-    let names = drawn(cx, handle);
-    // One button that sets up for each agent that is here and can be set up, one for the box, and no other that sets anything up.
-    let set_up: Vec<&String> = names.iter().filter(|name| name.starts_with("set-up-")).collect();
-    assert_eq!(set_up, ["set-up-claude-code", "set-up-codex"], "{names:?}");
-    assert_eq!(names.iter().filter(|name| name.contains("setup-all")).count(), 1, "{names:?}");
-    // The question to the agents has its two answers, which are not the buttons of the rows.
-    assert!(names.iter().any(|name| name == "welcome-teach-not-now") && names.iter().any(|name| name == "welcome-teach-yes"), "{names:?}");
-    // The box says once what it is for; each row says what it writes (see `row_detail`), and no note over the list says it for all.
-    let said = describe(cx, &view);
-    assert!(said.contains("  teach: Teach my agents about Cursio [Not now] [Yes]\n"), "{said}");
-    assert!(!said.contains("Let your agents know") && !said.contains("Tell agents they are in Cursio"), "{said}");
-}
-
-#[gpui_kit::test]
-fn teaching_the_agents_about_cursio_is_asked_once_and_yes_teaches_them_and_not_now_is_remembered(cx: &mut TestAppContext) {
-    let temp = std::env::temp_dir().join(format!("cursio-welcome-teach-window-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&temp);
-    let library = crate::library::Library::at(temp.join("library"));
-    library.ensure_builtin_skill("cursio").expect("builtin skill");
-    let folders = crate::library::Folders::under(&temp);
-    std::fs::create_dir_all(temp.join(".claude")).unwrap();
-    std::fs::create_dir_all(temp.join(".omp/agent")).unwrap();
-    let data_dir = temp.join("data");
-
-    let mut with = facts();
-    with.teach_dismissed = welcome::teach_dismissed_in(&data_dir);
-    with.teach_storage = Some((library.clone(), folders.clone(), data_dir.clone()));
-
-    let (guard, handle, view) = welcome_window(cx, &Config::default(), with);
+fn the_welcome_follows_the_theme_while_it_is_open_and_never_starts_anything(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = welcome_window(cx, vec![ready(Agent::Claude)], None, WIDE);
     let (heard, _listening) = listen(cx, &view);
-    let before = describe(cx, &view);
-    assert!(before.contains("  teach: Teach my agents about Cursio [Not now] [Yes]\n"), "{before}");
-    // One line says what Yes writes, for the agents that were found and read skills.
-    assert!(before.contains("    Adds a skill and a note at the start of each session to Claude Code and Codex\n"), "{before}");
-
-    // One-click Yes teaches the present agents and emits Pick::TellAgents(true).
-    click(cx, handle, &view, "welcome-teach-yes");
-    assert_eq!(heard.borrow().picks, [[Pick::TellAgents(true)]]);
-    assert!(temp.join(".claude/skills/cursio/SKILL.md").exists());
-    assert!(temp.join(".omp/agent/skills/cursio/SKILL.md").exists());
-    assert!(std::fs::read_to_string(temp.join(".claude/settings.json")).unwrap().contains("SessionStart"));
-    let after = describe(cx, &view);
-    assert!(after.contains("  teach: Teach my agents about Cursio: Done. The Set up switch of each agent, in Settings under Agents, takes it away\n"), "{after}");
-    drop(guard);
-
-    // "Not now" is remembered and asks nothing again when reopened.
-    let data_dir2 = temp.join("data-dismissed");
-    let mut with2 = facts();
-    with2.teach_dismissed = welcome::teach_dismissed_in(&data_dir2);
-    with2.teach_storage = Some((library.clone(), folders.clone(), data_dir2.clone()));
-    let (guard2, handle2, view2) = welcome_window(cx, &Config::default(), with2);
-    click(cx, handle2, &view2, "welcome-teach-not-now");
-    assert!(welcome::teach_dismissed_in(&data_dir2));
-    assert!(!describe(cx, &view2).contains("  teach:"), "{}", describe(cx, &view2));
-    drop(guard2);
-
-    let mut reopened = facts();
-    reopened.teach_dismissed = welcome::teach_dismissed_in(&data_dir2);
-    reopened.teach_storage = Some((library, folders, data_dir2));
-    let (_guard3, handle3, view3) = welcome_window(cx, &Config::default(), reopened);
-    let drawn = spots(cx, handle3);
-    assert!(!drawn.contains_key("welcome-teach-yes") && !drawn.contains_key("welcome-teach-not-now"));
-    assert!(!describe(cx, &view3).contains("  teach:"));
-
-    let _ = std::fs::remove_dir_all(&temp);
+    cx.update(|cx| view.update(cx, |view, cx| view.set_theme(Theme::new(Appearance::Light), cx)));
+    assert!(is_drawn(cx, handle, "welcome-next"));
+    assert!(heard.borrow().is_empty(), "{:?}", heard.borrow());
 }

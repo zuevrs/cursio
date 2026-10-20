@@ -145,10 +145,6 @@ impl Plan {
         &self.gets
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.gets.is_empty()
-    }
-
     pub fn agents(&self) -> Vec<Agent> {
         self.gets.iter().map(|gets| gets.agent).collect()
     }
@@ -156,6 +152,11 @@ impl Plan {
     /// Whether some agent of the plan is given the note, which is when the note is turned on in the config.
     pub fn note(&self) -> bool {
         self.gets.iter().any(|gets| gets.note)
+    }
+
+    /// The part of the plan that is for these agents: what was done is what was planned for the agents it was done to.
+    pub fn only(&self, agents: &[Agent]) -> Plan {
+        Plan { gets: self.gets.iter().filter(|gets| agents.contains(&gets.agent)).cloned().collect() }
     }
 
     /// What the one sentence does not say of the agents of this plan, a line for each thing: the ones that are watched and not taught,
@@ -298,7 +299,6 @@ mod tests {
     #[test]
     fn a_switch_that_is_off_applies_nothing_to_any_agent() {
         let rows = all_ready();
-        assert!(plan(&rows, false).is_empty());
         assert!(plan(&rows, false).agents().is_empty() && !plan(&rows, false).note());
         assert_eq!(plan(&rows, true).agents().len(), 9, "and on, it is for all nine");
     }
@@ -331,6 +331,9 @@ mod tests {
         let rows = vec![row(Agent::Pi, true, None), row(Agent::Codex, true, Some(true))];
         assert!(plan(&rows, true).note(), "Codex does");
         assert!(!plan(&rows, false).note());
+        // Only what was done counts: Codex did not get it when it was only planned.
+        assert!(!plan(&rows, true).only(&[Agent::Pi]).note());
+        assert!(plan(&rows, true).only(&[Agent::Pi, Agent::Codex]).note());
     }
 
     #[test]
