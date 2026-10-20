@@ -1279,7 +1279,7 @@ mod tests {
         let command = |product: Product| fork_route(product, None, id).and_then(|route| route.command(product, id));
         assert_eq!(command(Product::Claude).as_deref(), Some("claude --resume 5c1b2f7e-30d4-4a8e-9b61-0f2e7d3a9c44 --fork-session"));
         assert_eq!(command(Product::Codex).as_deref(), Some("codex fork 5c1b2f7e-30d4-4a8e-9b61-0f2e7d3a9c44"));
-        assert_eq!(command(Product::Omp).as_deref(), Some(r#""$CURSIO_BIN" acp --name "omp" --fork 5c1b2f7e-30d4-4a8e-9b61-0f2e7d3a9c44 -- omp acp"#));
+        assert_eq!(command(Product::Omp).as_deref(), Some(r#""$CURSIO_BIN" acp --name "omp" --fork 5c1b2f7e-30d4-4a8e-9b61-0f2e7d3a9c44 -- omp --mode rpc"#));
         assert_eq!(command(Product::Pi), None);
         assert!(Route::AcpFork.is_chat() && !Route::Subcommand(Vec::new()).is_chat());
         assert_eq!(forked_name("Fix the build"), "Fix the build (fork)");

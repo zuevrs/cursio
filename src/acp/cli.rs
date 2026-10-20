@@ -701,7 +701,7 @@ fn run(mut options: Options) -> i32 {
         options.command = resolved_cmd;
         options.omp_rpc = true;
     }
-    let omp_rpc = options.omp_rpc;
+    let mut omp_rpc = options.omp_rpc;
     // In a pane that was started to run a chat, which has a key of its own and shows the conversation in its own way
     // (see `chat::Token`). A pane that has none, as one where a person typed this by hand, is no chat: its screen is the
     // agent's own, and nothing of a conversation is written on it.
@@ -710,29 +710,41 @@ fn run(mut options: Options) -> i32 {
 
     // The adapter of Codex, going back to a session, is run through the bridge that joins the shared server where it
     // holds that session, so that the chat does not wait for the minute it holds it (see `codex_bridge`).
-    let command = crate::codex_bridge::wrap(&options.command, options.resume.as_deref());
+    let mut command = crate::codex_bridge::wrap(&options.command, options.resume.as_deref());
     // What a sign-in runs at the terminal is the agent as it was configured, and the folder it works in.
-    let (configured, cwd) = (options.command.clone(), options.cwd.clone());
+    let (mut configured, cwd) = (options.command.clone(), options.cwd.clone());
     let (tx, rx) = mpsc::channel::<Ev>();
     let backlog = Arc::new(Backlog::new(MOST_QUEUED));
     let mut agent = match start_agent_mode(&command, &cwd, &tx, &backlog, omp_rpc) {
         Ok(agent) => agent,
         Err(error) => {
-            drop(raw);
-            let program = &command[0];
-            let (code, technical, events) = spawn_failure_events(&options, program, &error);
-            if key.is_some() {
-                let mut stdout = std::io::stdout();
-                for event in &events {
-                    if let Some(frame) = chat_on_screen(key.as_ref(), event) {
-                        let _ = stdout.write_all(frame.as_bytes());
-                    }
-                }
-                let _ = stdout.flush();
+            if omp_rpc
+                && let Some(acp_cmd) = super::omp_rpc::fallback_omp_acp_command(&command)
+                && let Ok(fresh) = start_agent_mode(&acp_cmd, &cwd, &tx, &backlog, false)
+            {
+                omp_rpc = false;
+                options.omp_rpc = false;
+                options.command = acp_cmd.clone();
+                command = acp_cmd.clone();
+                configured = acp_cmd;
+                fresh
             } else {
-                eprintln!("{technical}");
+                drop(raw);
+                let program = &command[0];
+                let (code, technical, events) = spawn_failure_events(&options, program, &error);
+                if key.is_some() {
+                    let mut stdout = std::io::stdout();
+                    for event in &events {
+                        if let Some(frame) = chat_on_screen(key.as_ref(), event) {
+                            let _ = stdout.write_all(frame.as_bytes());
+                        }
+                    }
+                    let _ = stdout.flush();
+                } else {
+                    eprintln!("{technical}");
+                }
+                return code;
             }
-            return code;
         }
     };
     AGENT.store(agent.pid, Ordering::Relaxed);
@@ -873,6 +885,33 @@ fn run(mut options: Options) -> i32 {
         // The keyboard going away is the terminal going away.
         if interactive && matches!(ev, Ev::InputEnd) {
             break 0;
+        }
+        // If `omp --mode rpc` ends before answering its first session request, fall back once to `omp acp`
+        // for this thread so the person never has to choose or restart by hand.
+        if omp_rpc
+            && matches!(ev, Ev::Gone(_))
+            && engine.before_session()
+            && let Some(acp_cmd) = super::omp_rpc::fallback_omp_acp_command(&command)
+            && let Ok(fresh) = start_agent_mode(&acp_cmd, &cwd, &tx, &backlog, false)
+        {
+            omp_rpc = false;
+            command = acp_cmd.clone();
+            configured = acp_cmd.clone();
+            let old = std::mem::replace(&mut agent, fresh);
+            AGENT.store(agent.pid, Ordering::Relaxed);
+            old.retire();
+            let mut kept = Vec::new();
+            while let Ok(pending_ev) = rx.try_recv() {
+                backlog.taken(&pending_ev);
+                if matches!(pending_ev, Ev::Key(_) | Ev::Said(_) | Ev::Resize(_) | Ev::InputEnd) {
+                    kept.push(pending_ev);
+                }
+            }
+            for pending_ev in kept {
+                let _ = tx.send(pending_ev);
+            }
+            outs = engine.fallback_to_omp_acp(acp_cmd);
+            continue;
         }
         let now = started.elapsed();
         outs = engine.on(ev, now);

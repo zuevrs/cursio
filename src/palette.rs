@@ -3761,7 +3761,7 @@ mod tests {
         let drawn = |name: &str| agent_detail(named(&agents, name));
         // Both forms: Claude Code starts as a screen and omp as a chat, and the two rows say the same thing of them.
         assert_eq!(drawn("Claude Code"), "Thread & Terminal  \u{b7}  claude");
-        assert_eq!(drawn("omp"), "Thread & Terminal  \u{b7}  omp acp");
+        assert_eq!(drawn("omp"), "Thread & Terminal  \u{b7}  omp --mode rpc");
         assert_eq!(drawn("OpenCode"), "Thread & Terminal  \u{b7}  opencode");
         assert_eq!(drawn("Gemini CLI"), "Thread & Terminal  \u{b7}  gemini");
         // One form: dsh has no screen of its own, and Aider has no chat.
@@ -3781,7 +3781,7 @@ mod tests {
         let agents = offered(&["claude", "npx", "omp", "dsh", "aider"]);
         let entry = |name: &str| Entry::agent(named(&agents, name));
         assert_eq!(entry("Claude Code").detail.as_deref(), Some("Terminal  \u{b7}  claude"));
-        assert_eq!(entry("omp").detail.as_deref(), Some("Thread  \u{b7}  omp acp"));
+        assert_eq!(entry("omp").detail.as_deref(), Some("Thread  \u{b7}  omp --mode rpc"));
         assert_eq!(entry("dsh").detail.as_deref(), Some("Thread  \u{b7}  dsh --profile acp"));
         assert_eq!(entry("Aider").detail.as_deref(), Some("Terminal  \u{b7}  aider"));
         // The drawing says more, with nothing marked as typed (whatever was matched in the old words does not fall in the new).

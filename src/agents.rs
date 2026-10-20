@@ -94,7 +94,7 @@ const KNOWN: &[(&str, &str)] = &[
     ("DeepAgents", "deepagents"),
     ("Claude Code (ACP)", acp!("Claude Code", "npx -y @agentclientprotocol/claude-agent-acp")),
     ("Codex (ACP)", acp!("Codex", "npx -y @agentclientprotocol/codex-acp")),
-    ("omp (ACP)", acp!("omp", "omp acp")),
+    ("omp (ACP)", acp!("omp", "omp --mode rpc")),
     ("pi (ACP)", acp!("pi", "npx -y pi-acp")),
     ("OpenCode (ACP)", acp!("OpenCode", "opencode acp")),
     ("Gemini CLI (ACP)", acp!("Gemini CLI", "gemini --acp")),
@@ -923,7 +923,7 @@ mod tests {
         let agents = candidates(&Config::default());
         let by = |name: &str| agents.iter().find(|agent| agent.name == name).unwrap_or_else(|| panic!("{name}"));
         // omp is a chat, which it speaks itself, and its screen is the twin.
-        assert_eq!(acp_command_of(&by("omp").command), Some("omp acp"));
+        assert_eq!(acp_command_of(&by("omp").command), Some("omp --mode rpc"));
         assert_eq!((by("omp").needs(), by("omp").twin.as_deref()), (Some("omp"), Some("omp")));
         assert_eq!(by("omp").binaries(), ["omp"], "what is in front of its own screen in a pane is omp");
         // Claude Code and Codex are as they were, and have a chat through the adapters of the ACP registry.
@@ -1330,7 +1330,7 @@ mod tests {
                 &all,
                 StartLine::Thread(acp!("Codex", "npx -y @agentclientprotocol/codex-acp").into()),
             ),
-            (&["omp"], &cfg, &all, StartLine::Thread(acp!("omp", "omp acp").into())),
+            (&["omp"], &cfg, &all, StartLine::Thread(acp!("omp", "omp --mode rpc").into())),
             (&["opencode"], &cfg, &all, StartLine::Thread(acp!("OpenCode", "opencode acp").into())),
             (&["cursor-agent"], &cfg, &all, StartLine::Thread(acp!("Cursor Agent", "cursor-agent acp").into())),
             (&["gemini"], &cfg, &all, StartLine::Thread(acp!("Gemini CLI", "gemini --acp").into())),
@@ -1365,7 +1365,7 @@ mod tests {
         assert_eq!(start_line(&words(&["claude"]), &cfg, &no_npx), StartLine::AsGiven("claude".into()));
         assert_eq!(start_line(&words(&["codex"]), &cfg, &no_npx), StartLine::AsGiven("codex".into()));
         assert_eq!(start_line(&words(&["pi"]), &cfg, &no_npx), StartLine::AsGiven("pi".into()));
-        assert_eq!(start_line(&words(&["omp"]), &cfg, &no_npx), StartLine::Thread(acp!("omp", "omp acp").into()));
+        assert_eq!(start_line(&words(&["omp"]), &cfg, &no_npx), StartLine::Thread(acp!("omp", "omp --mode rpc").into()));
         let only_npx = found(&["npx"]);
         assert_eq!(start_line(&words(&["pi"]), &cfg, &only_npx), StartLine::AsGiven("pi".into()));
     }

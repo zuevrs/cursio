@@ -740,7 +740,7 @@ mod tests {
                 Product::Omp,
                 "sess-omp-3",
                 "omp --resume sess-omp-3",
-                "\"$CURSIO_BIN\" acp --name \"omp\" --resume sess-omp-3 -- omp acp",
+                "\"$CURSIO_BIN\" acp --name \"omp\" --resume sess-omp-3 -- omp --mode rpc",
             ),
             (
                 Product::Pi,

@@ -1778,13 +1778,13 @@ mod tests {
 
     #[test]
     fn a_session_of_omp_is_gone_back_to_as_a_chat_by_loading_it_over_omps_own_acp() {
-        // omp speaks ACP itself (`omp acp`) and tells what was said in a session when it is loaded: the row of the card starts that,
+        // omp speaks its native RPC protocol (`omp --mode rpc`) and tells what was said in a session when it is loaded: the row of the card starts that,
         // named by the id, and the same words without an id begin a new conversation.
         assert_eq!(
             Product::Omp.resume_as_chat("01a0fb89-997a-7000"),
-            Some("\"$CURSIO_BIN\" acp --name \"omp\" --resume 01a0fb89-997a-7000 -- omp acp".to_string())
+            Some("\"$CURSIO_BIN\" acp --name \"omp\" --resume 01a0fb89-997a-7000 -- omp --mode rpc".to_string())
         );
-        assert_eq!(Product::Omp.chat(None), Some("\"$CURSIO_BIN\" acp --name \"omp\" -- omp acp".to_string()));
+        assert_eq!(Product::Omp.chat(None), Some("\"$CURSIO_BIN\" acp --name \"omp\" -- omp --mode rpc".to_string()));
     }
 
     #[test]
