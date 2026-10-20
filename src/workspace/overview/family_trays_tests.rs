@@ -14,17 +14,17 @@ use Column::*;
 use gpui_kit::TestAppContext;
 
 fn laid(tabs: &[(Column, Stand, Option<usize>)]) -> Laid {
-    let placed: Vec<Placed> = tabs.iter().map(|&(column, stand, head)| Placed { column, plain: column, stand, head }).collect();
+    let placed: Vec<Placed> = tabs.iter().map(|&(column, stand, head)| Placed { column, plain: column, stand, head, shell: false }).collect();
     lay_out(&placed)
 }
 
 /// A tab that is only unread: it rang or ended while nobody looked, so it is in the first tray, and what it does itself is `plain`.
 fn unread(plain: Column, head: Option<usize>) -> Placed {
-    Placed { column: NeedsInput, plain, stand: Unread, head }
+    Placed { column: NeedsInput, plain, stand: Unread, head, shell: false }
 }
 
 fn tab(column: Column, stand: Stand, head: Option<usize>) -> Placed {
-    Placed { column, plain: column, stand, head }
+    Placed { column, plain: column, stand, head, shell: false }
 }
 
 /// The family of the task: tab 0 is the Manager at work, 1 asks, 2 failed, 3 finished and was seen.
@@ -175,7 +175,7 @@ fn every_tab_is_one_row_of_the_list_and_the_first_heading_holds_only_what_calls_
             for &second in &states {
                 let placed: Vec<Placed> = [(head, None), (first, Some(0)), (second, Some(0))]
                     .iter()
-                    .map(|&((column, stand, plain), head)| Placed { column, plain, stand, head })
+                    .map(|&((column, stand, plain), head)| Placed { column, plain, stand, head, shell: false })
                     .collect();
                 let family = lay_out(&placed);
                 let mut rows: Vec<usize> = family.by_state.iter().flatten().copied().collect();

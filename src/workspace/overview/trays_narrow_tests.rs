@@ -3,14 +3,14 @@
 //! sight bring that tray in. In a window that holds the four trays nothing is different from what it always was. The windows are of
 //! GPUI's test platform, each made the size it is asked (the platform keeps the size a window began with).
 
-use super::names_tests::{Opened, attach_tab, open, pane_info, quiet_workspace, status_of};
+use super::names_tests::{Opened, attach_seen_tab, attach_tab, open, pane_info, quiet_workspace, status_of};
 use super::*;
 use crate::wire::AgentState;
 use crate::workspace::popover_kit;
 use gpui_kit::TestAppContext;
 
-/// A window `width` by `height` points with two tabs: an agent that asks, which the first tray holds, and a plain shell, which the last
-/// holds (a shell is never for review, and says nothing of how it stands).
+/// A window `width` by `height` points with two tabs: an agent that asks, which the first tray holds, and an agent that finished and was
+/// seen, which the last holds (its folder has no changes, so it is not for review). It was a plain shell until a shell had no card (S3-12).
 fn window_of_two(cx: &mut TestAppContext, (width, height): (f32, f32)) -> Opened {
     let guard = crate::probe::lock_window();
     let options = gpui_kit::WindowOptions {
@@ -27,7 +27,8 @@ fn window_of_two(cx: &mut TestAppContext, (width, height): (f32, f32)) -> Opened
                 let mut ws = quiet_workspace(window, cx);
                 let asking = pane_info(1, "claude", Some(status_of(AgentState::Waiting, "Needs approval: Run cargo test", "Draft the migration", 1)));
                 attach_tab(&mut ws, &asking, Some("Migration"), window, cx);
-                attach_tab(&mut ws, &pane_info(2, "zsh", None), Some("shell"), window, cx);
+                let finished = pane_info(2, "claude", Some(status_of(AgentState::Done, "Done", "Ship the migration", 2)));
+                attach_seen_tab(&mut ws, &finished, Some("Finished"), window, cx);
                 ws.active = 0;
                 ws
             })
@@ -138,8 +139,8 @@ fn the_keys_that_walk_onto_a_card_in_a_tray_out_of_sight_bring_that_tray_in(cx: 
     let opened = window_of_two(cx, (width, 700.0));
     open(cx, &opened, ViewMode::Board);
     let at_rest = boxes(cx, &opened);
-    assert!(at_rest[Column::IdleDone.probe_name()][0] + TRAY_MIN > width, "the shell's tray is out of sight");
-    // Right goes from the card that asks (tab 0) to the shell in the last tray.
+    assert!(at_rest[Column::IdleDone.probe_name()][0] + TRAY_MIN > width, "the last tray is out of sight");
+    // Right goes from the card that asks (tab 0) to the agent that finished, in the last tray.
     press(cx, &opened, "right");
     let there = boxes(cx, &opened);
     let (tray, card) = (there[Column::IdleDone.probe_name()], there["overview-card-1"]);

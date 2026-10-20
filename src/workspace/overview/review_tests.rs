@@ -10,10 +10,15 @@ fn tray(looks: &[Look], dirty: usize) -> Column {
     classify_tab(looks, false, dirty)
 }
 
-/// The tab that the window lays for panes that look like `looks` in a folder with `dirty` changed files.
+/// The tab that the window lays for panes that look like `looks` in a folder with `dirty` changed files: an agent is in it.
 fn placed(looks: &[Look], dirty: usize) -> Placed {
     let column = classify_tab(looks, false, dirty);
-    Placed { column, plain: column, stand: stand_of(looks, false), head: None }
+    Placed { column, plain: column, stand: stand_of(looks, false), head: None, shell: false }
+}
+
+/// The tab that the window lays for plain shells in a folder with `dirty` changed files: no agent is in it, so it has no card (S3-12).
+fn shell_tab(dirty: usize) -> Placed {
+    Placed { shell: true, ..placed(&[Look::Idle], dirty) }
 }
 
 #[test]
@@ -57,15 +62,16 @@ fn the_tray_of_a_tab_by_what_its_agent_did_and_whether_its_folder_has_changes() 
 
 #[test]
 fn two_shells_in_one_folder_with_changes_add_nothing_to_the_number_on_the_board_button() {
-    // The folder has three changed files, and four tabs stand in it: two shells, an agent that finished and an agent at work.
-    let tabs = [placed(&[Look::Idle], 3), placed(&[Look::Idle], 3), placed(&[Look::Done], 3), placed(&[Look::Working], 3)];
+    // The folder has three changed files, and four tabs stand in it: two shells, an agent that finished and an agent at work. The shells
+    // are on no tray now (S3-12), which is why they add nothing; they added nothing before either, being never for review.
+    let tabs = [shell_tab(3), shell_tab(3), placed(&[Look::Done], 3), placed(&[Look::Working], 3)];
     let alerts = Alerts::of(&lay_out(&tabs));
     assert_eq!(alerts, Alerts { asking: 0, review: 1 }, "only the agent that finished is for review");
     assert_eq!(alerts.badge().as_deref(), Some("1"));
     assert_eq!(alerts.words(), "1 to review");
 
     // Shells alone, in a folder with changes: nothing waits, the button has no number.
-    let shells = [placed(&[Look::Idle], 3), placed(&[Look::Idle], 3)];
+    let shells = [shell_tab(3), shell_tab(3)];
     let alerts = Alerts::of(&lay_out(&shells));
     assert_eq!(alerts, Alerts { asking: 0, review: 0 });
     assert_eq!(alerts.badge(), None);
@@ -73,9 +79,13 @@ fn two_shells_in_one_folder_with_changes_add_nothing_to_the_number_on_the_board_
 }
 
 #[test]
-fn the_shells_of_a_folder_with_changes_lie_in_the_done_tray_and_not_in_review() {
-    let tabs = [placed(&[Look::Idle], 5), placed(&[Look::Done], 5), placed(&[Look::Idle], 5)];
+fn the_shells_of_a_folder_with_changes_lie_on_no_tray_and_an_agent_that_said_nothing_in_done_and_not_in_review() {
+    // Tabs 0 and 2 are plain shells (they lay in the Done tray before S3-12 and now have no card), 1 is an agent that finished, 3 one
+    // that has said nothing: it has nothing to look over, whatever the folder holds.
+    let tabs = [shell_tab(5), placed(&[Look::Done], 5), shell_tab(5), placed(&[Look::Idle], 5)];
     let laid = lay_out(&tabs);
     assert_eq!(laid.by_col[Column::ReviewReady as usize], vec![1], "Review holds the agent that finished");
-    assert_eq!(laid.by_col[Column::IdleDone as usize], vec![0, 2], "Done holds the two shells");
+    assert_eq!(laid.by_col[Column::IdleDone as usize], vec![3], "Done holds the agent that said nothing, and not the two shells");
+    assert!(laid.by_col[Column::NeedsInput as usize].is_empty() && laid.by_col[Column::Working as usize].is_empty());
+    assert_eq!((0..4).map(|ix| laid.shows(ix)).collect::<Vec<_>>(), [false, true, false, true], "the shells have no card");
 }

@@ -6,7 +6,7 @@ use crate::activity::Stand::{self, *};
 use Column::*;
 
 fn laid(tabs: &[(Column, Stand, Option<usize>)]) -> Laid {
-    let placed: Vec<Placed> = tabs.iter().map(|&(column, stand, head)| Placed { column, plain: column, stand, head }).collect();
+    let placed: Vec<Placed> = tabs.iter().map(|&(column, stand, head)| Placed { column, plain: column, stand, head, shell: false }).collect();
     lay_out(&placed)
 }
 

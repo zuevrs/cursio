@@ -42,6 +42,14 @@ fn a_card_of_a_folder_with_no_git_says_no_clean_and_has_no_review_and_no_ship_an
                 // The folder that was opened is a project with no git; the other is a folder nobody opened, in no project at all.
                 ws.open_folder_chosen(notes.clone(), window, cx);
                 ws.open_tab(Some(plain.clone()), None, window, cx);
+                // An agent runs in each (the process poll names it): a tab of a plain shell has no card on the Board (S3-12), and the
+                // cards of these folders are what the test reads.
+                let panes: Vec<PaneId> = ws.tabs.iter().flat_map(|tab| tab.root.leaves()).collect();
+                for id in panes {
+                    if let Some(pane) = ws.panes.get(&id) {
+                        pane.terminal.update(cx, |terminal, _| terminal.process = Some("claude".to_string()));
+                    }
+                }
                 ws.open_overview_in(ViewMode::Board, window, cx);
             })
         })
@@ -66,7 +74,7 @@ fn a_card_of_a_folder_with_no_git_says_no_clean_and_has_no_review_and_no_ship_an
             assert!(!line.contains("clean") && !line.contains("no PR"), "{name}: nothing is said of changes or of a pull request: {line}");
             assert_eq!(line, "Review | - | - | - | Open", "{name}");
         }
-        // Where the tab really lies (a tab that did no work is Done), the cards the Board draws say it the same way.
+        // Where the tab really lies (an agent that did no work is Done), the cards the Board draws say it the same way.
         let text = ws.describe(cx);
         let boards: Vec<&str> = text.lines().filter(|line| line.trim_start().starts_with("board: ")).map(str::trim).collect();
         assert_eq!(boards.len(), 3, "{text}");

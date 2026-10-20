@@ -28,14 +28,16 @@ mod window_tests {
 
     type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
-    fn shell(id: u32) -> PaneInfo {
+    // An agent that has said nothing yet (the process poll says `claude`): a plain shell has no card on the Board or row in the List since
+    // S3-12, and these tests are of how many rows and cards a window of many draws.
+    fn agent(id: u32) -> PaneInfo {
         PaneInfo {
             id,
             pid: id + 100,
             cols: 80,
             rows: 24,
             scrollback: 100,
-            process: "zsh".to_string(),
+            process: "claude".to_string(),
             cwd: Some("/tmp/project".to_string()),
             title: None,
             exited: None,
@@ -49,7 +51,7 @@ mod window_tests {
         }
     }
 
-    fn window_of(cx: &mut TestAppContext, shells: u32) -> Opened {
+    fn window_of(cx: &mut TestAppContext, agents: u32) -> Opened {
         let guard = crate::probe::lock_window();
         let options = gpui_kit::WindowOptions {
             window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds::new(
@@ -77,8 +79,8 @@ mod window_tests {
             }
             ws.tabs.clear();
             ws.panes.clear();
-            for n in 1..=shells {
-                let id = ws.attach_pane(&shell(n), window, cx);
+            for n in 1..=agents {
+                let id = ws.attach_pane(&agent(n), window, cx);
                 ws.session.unregister(id);
                 let tab = ws.next_tab;
                 ws.next_tab += 1;
@@ -86,7 +88,7 @@ mod window_tests {
                     id: tab,
                     root: Node::Leaf(id),
                     focused: id,
-                    name: Some(format!("shell {n}")),
+                    name: Some(format!("agent {n}")),
                     kept_with: None,
                     pinned: false,
                     zoomed: None,

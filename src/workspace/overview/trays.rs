@@ -177,7 +177,7 @@ fn quiet_foot(column: Column) -> Option<&'static str> {
 }
 
 /// What a tray says when it has no card: one quiet line, and no picture.
-fn empty_line(column: Column) -> &'static str {
+pub(super) fn empty_line(column: Column) -> &'static str {
     match column {
         Column::NeedsInput => "Nothing needs you",
         Column::Working => "Nothing is running",
@@ -886,7 +886,7 @@ impl Workspace {
         let now = Instant::now();
         let on = widgets::moves();
         let many = {
-            let mut names: Vec<String> = (0..self.tabs.len()).filter_map(|ix| self.card_project(ix, cx)).collect();
+            let mut names: Vec<String> = (0..self.tabs.len()).filter(|&ix| laid.shows(ix)).filter_map(|ix| self.card_project(ix, cx)).collect();
             names.sort();
             names.dedup();
             names.len() > 1
@@ -959,6 +959,11 @@ impl Workspace {
                 if after > 0.0 {
                     cards.push(div().w_full().h(px(after)).flex_none().into_any_element());
                 }
+                // A Board with no card at all (no agent in any tab: a plain shell has none, S3-12) says so in each tray, in the words of an
+                // empty tray that the List says. Where other trays have cards an empty one stays blank, as it always was.
+                if laid.cards() == 0 {
+                    cards.push(div().px(px(design::SM)).text_size(px(12.0)).text_color(self.theme.text_faint).child(empty_line(column)).into_any_element());
+                }
                 let tray = div()
                     .id(column.probe_name())
                     .w(px(tray_w))
@@ -973,7 +978,8 @@ impl Workspace {
                     .rounded_b(px(TRAY_CORNER))
                     .tone(&self.theme, Tone::Sunken)
                     .edge(&self.theme, Tone::Sunken)
-                    // A tray with no card is blank: its head says how many it has (0), and the line over the trays says that nothing waits.
+                    // A tray with no card is blank (unless the Board has none at all, above): its head says how many it has (0), and the line
+                    // over the trays says that nothing waits.
                     .children(cards);
                 probe::named(tray, move || column.probe_name().to_string()).into_any_element()
             })
@@ -1509,7 +1515,8 @@ mod tests {
 }
 
 /// The Board over a real workspace in a window of GPUI's test platform: what is drawn and where, by the names that the scripts know the
-/// controls by. The workspace has nothing behind it that could start a program, and its tabs are plain shells.
+/// controls by. The workspace has nothing behind it that could start a program, and its tabs are agents that have said nothing yet (the
+/// process poll names one): a plain shell has no card on the Board since S3-12.
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests {
     use super::*;
@@ -1518,14 +1525,14 @@ mod window_tests {
 
     type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
-    fn shell(id: u32) -> PaneInfo {
+    fn agent(id: u32) -> PaneInfo {
         PaneInfo {
             id,
             pid: id + 100,
             cols: 80,
             rows: 24,
             scrollback: 100,
-            process: "zsh".to_string(),
+            process: "claude".to_string(),
             cwd: Some("/tmp/project".to_string()),
             title: None,
             exited: None,
@@ -1539,15 +1546,15 @@ mod window_tests {
         }
     }
 
-    /// A window with a tab for each of `shells` plain shells. A shell says nothing of how it stands, so each is told in the last column of
-    /// the Board: that column is the one that grows, and scrolls when there are enough of them.
-    fn window_of(cx: &mut TestAppContext, shells: u32) -> Opened {
-        window_sized(cx, shells, None)
+    /// A window with a tab for each of `agents` agents that have said nothing yet. Such an agent has no turn behind it, so each is told in
+    /// the last column of the Board: that column is the one that grows, and scrolls when there are enough of them.
+    fn window_of(cx: &mut TestAppContext, agents: u32) -> Opened {
+        window_sized(cx, agents, None)
     }
 
     /// The same, in a window of this width and height in points (the platform's own size when none is given). A window is made this size
     /// and not resized: the test platform keeps the size it began with.
-    fn window_sized(cx: &mut TestAppContext, shells: u32, size: Option<(f32, f32)>) -> Opened {
+    fn window_sized(cx: &mut TestAppContext, agents: u32, size: Option<(f32, f32)>) -> Opened {
         let guard = crate::probe::lock_window();
         let options = gpui_kit::WindowOptions {
             window_bounds: size.map(|(width, height)| {
@@ -1577,8 +1584,8 @@ mod window_tests {
             }
             ws.tabs.clear();
             ws.panes.clear();
-            for n in 1..=shells {
-                let id = ws.attach_pane(&shell(n), window, cx);
+            for n in 1..=agents {
+                let id = ws.attach_pane(&agent(n), window, cx);
                 ws.session.unregister(id);
                 let tab = ws.next_tab;
                 ws.next_tab += 1;
@@ -1586,7 +1593,7 @@ mod window_tests {
                     id: tab,
                     root: Node::Leaf(id),
                     focused: id,
-                    name: Some(format!("shell {n}")),
+                    name: Some(format!("agent {n}")),
                     kept_with: None,
                     pinned: false,
                     zoomed: None,
@@ -1759,7 +1766,8 @@ mod window_tests {
 
     #[gpui_kit::test]
     fn the_head_of_a_tray_says_its_count_in_a_pill_beside_its_word_that_is_round_for_a_digit_and_longer_for_two(cx: &mut TestAppContext) {
-        // Twenty-four plain shells are all told in the last tray: it has two digits, the others have none.
+        // Twenty-four agents that have said nothing are all told in the last tray (plain shells were, before they had no card: S3-12): it has
+        // two digits, the others have none.
         let opened = window_of(cx, 24);
         open(cx, &opened, ViewMode::Board);
         let boxes = drawn(cx, &opened);
@@ -1829,4 +1837,10 @@ mod family_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "done_word_tests.rs"]
 mod done_word_tests;
+
+/// A plain shell has no card on the Board and no row in the List (S3-12): agents only, the number of what needs the person counts them,
+/// a window of none says so in each tray, and a Terminal that runs an agent keeps its card.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "shell_tabs_tests.rs"]
+mod shell_tabs_tests;
 

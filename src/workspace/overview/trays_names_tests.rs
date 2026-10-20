@@ -75,6 +75,17 @@ pub(in crate::workspace::overview) fn attach_tab(ws: &mut Workspace, info: &Pane
     id
 }
 
+/// A tab of one agent that nothing rang for: the person has seen what it said, so its card is in the tray of its own state (an agent
+/// that ended its turn is in the last), and not in the first with what wants a look (`attach_pane` takes a pane that arrives with a
+/// status for one that rang).
+pub(in crate::workspace::overview) fn attach_seen_tab(ws: &mut Workspace, info: &PaneInfo, name: Option<&str>, window: &mut Window, cx: &mut Context<Workspace>) -> PaneId {
+    let id = attach_tab(ws, info, name, window, cx);
+    if let Some(pane) = ws.panes.get_mut(&id) {
+        pane.attention = false;
+    }
+    id
+}
+
 pub(in crate::workspace::overview) type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
 /// A window of tabs that are each one agent at work that nobody named: three Threads of one agent in a folder, asked these things.

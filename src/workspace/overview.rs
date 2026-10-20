@@ -175,9 +175,11 @@ pub(super) fn step(at: usize, count: usize, cols: usize, way: Way) -> usize {
         if non_empty.is_empty() {
             return 0;
         }
-        let (col, row) = (0..4)
-            .find_map(|c| by_col[c].iter().position(|&ix| ix == at).map(|r| (c, r)))
-            .unwrap_or((non_empty[0], 0));
+        // Keys that are on no card (the Board was opened over a plain shell, which has none, S3-12; or the "+" card of the Grid) land on
+        // the first card, as the List's do, and do not step from it.
+        let Some((col, row)) = (0..4).find_map(|c| by_col[c].iter().position(|&ix| ix == at).map(|r| (c, r))) else {
+            return by_col[non_empty[0]][0];
+        };
         match way {
             Way::Up => {
                 let members = &by_col[col];
@@ -275,6 +277,9 @@ pub(super) struct Placed {
     pub(super) plain: Column,
     pub(super) stand: crate::activity::Stand,
     pub(super) head: Option<usize>,
+    /// There is no agent in the tab, only plain shells: it has no card on the Board and no row in the List, which tell of agents (S3-12).
+    /// It stays in the tab strip, in the sidebar and in the Grid.
+    pub(super) shell: bool,
 }
 
 /// How the cards of the Board and the rows of the List lie. A family is together: the card of the head, and under it the cards of the
@@ -301,9 +306,21 @@ pub(super) struct Laid {
     /// the first tray count them: its tab asks or failed, or it wants a look (it ended unseen) and nothing of its family asks or failed. A
     /// card of a family that has one that asks, and that did no more than end unseen, is in the first tray only with the family.
     pub(super) calls: Vec<bool>,
+    /// Whether each tab has a card on the Board and a row in the List: not a tab of plain shells, which tell of no agent (`Placed::shell`).
+    pub(super) shown: Vec<bool>,
 }
 
 impl Laid {
+    /// Whether the tab at `ix` has a card on the Board and a row in the List.
+    pub(super) fn shows(&self, ix: usize) -> bool {
+        self.shown.get(ix).copied().unwrap_or(false)
+    }
+
+    /// How many cards the Board has, and rows the List: the tabs that have an agent in them.
+    pub(super) fn cards(&self) -> usize {
+        self.shown.iter().filter(|&&shown| shown).count()
+    }
+
     /// How many cards call for the person.
     pub(super) fn needs(&self) -> usize {
         self.calls.iter().filter(|&&calls| calls).count()
@@ -368,10 +385,13 @@ pub(super) fn heads_of(tabs: &[Vec<PaneId>], parent_of: impl Fn(PaneId) -> Optio
 pub(super) fn lay_out(tabs: &[Placed]) -> Laid {
     let count = tabs.len();
     let slot_of = |column: Column| Column::ALL.iter().position(|&one| one == column).unwrap_or(0);
+    // A tab of plain shells has no card (S3-12): it is in no tray, it is under no head, and what it began (a card does not stand under
+    // a card that is not there) is alone.
+    let shown = |ix: usize| !tabs[ix].shell;
     let top_of = |from: usize| {
         let mut at = from;
         for _ in 0..=count {
-            match tabs[at].head.filter(|&head| head < count && head != at) {
+            match tabs[at].head.filter(|&head| head < count && head != at && shown(head)) {
                 Some(head) => at = head,
                 None => return at,
             }
@@ -380,7 +400,7 @@ pub(super) fn lay_out(tabs: &[Placed]) -> Laid {
     };
     let mut under: Vec<Option<usize>> = vec![None; count];
     let mut kids: Vec<Vec<usize>> = vec![Vec::new(); count];
-    for (ix, slot) in under.iter_mut().enumerate() {
+    for (ix, slot) in under.iter_mut().enumerate().filter(|&(ix, _)| shown(ix)) {
         let top = top_of(ix);
         if top != ix {
             *slot = Some(top);
@@ -396,12 +416,12 @@ pub(super) fn lay_out(tabs: &[Placed]) -> Laid {
     let calls: Vec<bool> = (0..count)
         .map(|ix| {
             let top = under[ix].unwrap_or(ix);
-            speaks(ix) || (tabs[ix].column == Column::NeedsInput && !speaks(top) && !kids[top].iter().any(|&kid| speaks(kid)))
+            shown(ix) && (speaks(ix) || (tabs[ix].column == Column::NeedsInput && !speaks(top) && !kids[top].iter().any(|&kid| speaks(kid))))
         })
         .collect();
     // A family stands in the tray, and in the place of the order, of the member that most wants a look.
     let mut families: Vec<(usize, Option<crate::activity::Stand>, usize)> = (0..count)
-        .filter(|&ix| under[ix].is_none())
+        .filter(|&ix| under[ix].is_none() && shown(ix))
         .map(|top| {
             let members = || std::iter::once(top).chain(kids[top].iter().copied());
             let slot = members().map(|ix| slot_of(tabs[ix].column)).min().unwrap_or(0);
@@ -431,7 +451,7 @@ pub(super) fn lay_out(tabs: &[Placed]) -> Laid {
         };
         by_state[slot_of(column)].push(ix);
     }
-    Laid { by_col, by_state, under, kids, own: tabs.iter().map(|placed| placed.column).collect(), calls }
+    Laid { by_col, by_state, under, kids, own: tabs.iter().map(|placed| placed.column).collect(), calls, shown: (0..count).map(shown).collect() }
 }
 
 /// The rows (first, and one past the last) that show in a room `room` high when the grid is scrolled `top` down, with
@@ -1185,6 +1205,14 @@ impl Workspace {
         let heads = heads_of(&panes, |pane| self.session.parent_pane(pane));
         let placed: Vec<Placed> = (0..self.tabs.len())
             .map(|ix| match self.tab_looks(ix, agents) {
+                // A tab of plain shells is no card (S3-12): what it looks like and what its folder holds are not read for it.
+                Some(_) if !self.tab_has_agent(ix, agents, cx) => Placed {
+                    column: Column::IdleDone,
+                    plain: Column::IdleDone,
+                    stand: crate::activity::Stand::Draft,
+                    head: None,
+                    shell: true,
+                },
                 Some((looks, attention)) => {
                     let dirty = self.dirty_files_of(ix, cx);
                     Placed {
@@ -1192,12 +1220,51 @@ impl Workspace {
                         plain: classify_tab(&looks, false, dirty),
                         stand: stand_of(&looks, attention),
                         head: heads[ix],
+                        shell: false,
                     }
                 }
-                None => Placed { column: Column::IdleDone, plain: Column::IdleDone, stand: crate::activity::Stand::Draft, head: heads[ix] },
+                None => Placed { column: Column::IdleDone, plain: Column::IdleDone, stand: crate::activity::Stand::Draft, head: None, shell: true },
             })
             .collect();
         lay_out(&placed)
+    }
+
+    /// Whether the tab at `ix` has an agent in it, which is what gives it a card on the Board and a row in the List (S3-12: the owner chose
+    /// agents only there; a plain shell stays in the strip, the sidebar and the Grid). An agent is what `agents()` says it is, so a Terminal
+    /// that runs one (its hooks, the process poll, the words on its screen) has a card for as long as it does. A few panes are an agent's
+    /// that `agents()` does not list for the moment (`pane_unlisted_agent`) and keep their card.
+    pub(super) fn tab_has_agent(&self, ix: usize, agents: &[rail::Agent], cx: &gpui_kit::App) -> bool {
+        let Some(tab) = self.tabs.get(ix) else {
+            return false;
+        };
+        tab.root.leaves().into_iter().any(|id| {
+            let key = (self.machine.clone(), id);
+            agents.iter().any(|agent| agent.key == key) || self.pane_unlisted_agent(id, cx)
+        })
+    }
+
+    /// Whether the pane `id` is an agent's though `agents()` does not list it: it was started as one and the process poll has not yet
+    /// found the program (the card of a task that was just started is on the Board at once, not a second after), it is mid-switch between
+    /// its Thread and its Terminal (it wears a shell's look for that while), or its program ended or its computer was lost and it had been
+    /// one (the card of an agent that finished and left, the one to review, does not vanish with its process). The last is the test that
+    /// `agents()` makes of a live pane, made of what the pane kept.
+    fn pane_unlisted_agent(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
+        let Some(pane) = self.panes.get(&id) else {
+            return false;
+        };
+        if pane.held().is_some() {
+            return true;
+        }
+        let terminal = pane.terminal.read(cx);
+        let program = |command: &str| command.split_whitespace().next().map(|word| word.rsplit('/').next().unwrap_or(word).to_string());
+        let started = terminal.initial_command().and_then(program).is_some_and(|program| self.is_agent(&program));
+        started
+            || ((terminal.exited.is_some() || terminal.lost)
+                && (terminal.chat().is_some()
+                    || pane.shows_chat()
+                    || terminal.is_tsp_active()
+                    || terminal.status.is_some()
+                    || terminal.process.as_deref().is_some_and(|process| self.is_agent(process))))
     }
 
     /// The whole overview: the panel over the panes, with the grid of cards or the four-column Kanban board in it.
@@ -1670,10 +1737,19 @@ impl Workspace {
             out.push_str(&format!("overview heads: {}\n", heads.join(" | ")));
             let alerts = Alerts::of(laid);
             out.push_str(&format!("overview hint: {} (badge {})\n", alerts.words(), alerts.badge().unwrap_or_else(|| "none".to_string())));
+            // A Board or a List with no card at all (no agent in any tab) says it in each tray, in the words of an empty tray.
+            if matches!(overview.mode, ViewMode::Board | ViewMode::List) && laid.cards() == 0 {
+                let words: Vec<&str> = Column::ALL.iter().map(|&column| trays::empty_line(column)).collect();
+                out.push_str(&format!("overview empty: {}\n", words.join(" | ")));
+            }
             // What the line over the trays drew of it in the last frame: the form that its room was wide enough for, or none.
             out.push_str(&format!("overview head hint: {}\n", overview.inbox.hint.borrow().describe()));
         }
         for ix in 0..self.tabs.len() {
+            // A tab of plain shells has no card on the Board and no row in the List (S3-12): nothing is said of it there.
+            if matches!(overview.mode, ViewMode::Board | ViewMode::List) && laid.as_ref().is_some_and(|laid| !laid.shows(ix)) {
+                continue;
+            }
             // How the card stands, as its title and its foot say it: a failure that the person has seen is still `Failed`.
             let word = self.card_stand(ix, &agents).look.map(|look| format!(" [{}]", look.word())).unwrap_or_default();
             let marks = overview
@@ -2039,12 +2115,13 @@ mod tests {
         // Left jumps to the previous non-empty column.
         assert_eq!(step_board(&by_col, 0, Way::Left), 1, "skips empty ReviewReady column going left");
         assert_eq!(step_board(&by_col, 2, Way::Left), 0, "wraps left from NeedsInput row 0 to IdleDone row 0");
-        // Out-of-bounds cursor (e.g. tabs.len() from Grid '+' card) snaps into the first non-empty column.
-        assert_eq!(step_board(&by_col, 6, Way::Down), 5);
+        // Out-of-bounds cursor (e.g. tabs.len() from Grid '+' card) snaps into the first non-empty column, onto its first card: any arrow
+        // lands there, as the List's do (it was the second card of that column for Down: the step was taken from nowhere).
+        assert_eq!(step_board(&by_col, 6, Way::Down), 2);
     }
 
     fn placed(column: Column, stand: crate::activity::Stand, head: Option<usize>) -> Placed {
-        Placed { column, plain: column, stand, head }
+        Placed { column, plain: column, stand, head, shell: false }
     }
 
     /// 0 works alone. 1 works and began 2 (works), 3 (asks) and 4 (done). 5 is done alone.
