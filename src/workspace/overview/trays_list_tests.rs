@@ -86,7 +86,7 @@ fn a_row_has_buttons_for_up_to_three_offers_and_never_loses_the_way_to_refuse_or
     let no = choice("No", Risk::Deny);
     let maybe = choice("Maybe", Risk::Neutral);
     assert_eq!(list_offers(&[]), None, "an agent that offers nothing to press keeps its Open");
-    assert_eq!(list_offers(&[yes.clone()]), Some(vec![0]));
+    assert_eq!(list_offers(std::slice::from_ref(&yes)), Some(vec![0]));
     assert_eq!(list_offers(&[yes.clone(), always.clone(), no.clone()]), Some(vec![0, 1, 2]), "the three of Claude Code's dialog are all in the row");
     // A permission with a longer list: the first two and the last, which refuses.
     assert_eq!(list_offers(&[yes.clone(), always.clone(), maybe.clone(), no.clone()]), Some(vec![0, 1, 3]));
