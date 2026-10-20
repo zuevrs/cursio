@@ -241,9 +241,12 @@ fn a_pane_that_has_not_been_measured_yet_draws_nothing_so_that_a_narrow_one_neve
 // ---- what a row says ---------------------------------------------------------------------------------------------------------------
 
 #[test]
-fn a_row_of_his_says_the_first_two_lines_of_his_message_run_together() {
-    assert_eq!(your_words("  fix the failing test\n\n  in src/lib.rs\nand then the third line", &[]), "fix the failing test in src/lib.rs");
-    assert_eq!(your_words("one\n two   three", &[]), "one two three");
+fn a_row_of_his_says_the_first_two_lines_of_his_message_with_a_dot_between_them() {
+    // The end of the first line run into the start of the second read as one sentence (`...the chat_tools key It must read...`): the
+    // pins said the two lines "run together" and now say where one ends and the other begins.
+    assert_eq!(your_words("  fix the failing test\n\n  in src/lib.rs\nand then the third line", &[]), "fix the failing test \u{b7} in src/lib.rs");
+    assert_eq!(your_words("one\n two   three", &[]), "one \u{b7} two three");
+    assert_eq!(your_words("  one   line  ", &[]), "one line", "a message of one line has no dot");
 }
 
 #[test]
@@ -252,6 +255,10 @@ fn a_row_keeps_at_most_160_characters_of_a_message() {
     let words = your_words(&long, &[]);
     assert_eq!(words.chars().count(), 160);
     assert!(your_words(&"x".repeat(5_000), &[]).chars().count() <= 160, "one long word is cut as well");
+    let two = your_words(&format!("{}\n{}", "a".repeat(150), "b".repeat(50)), &[]);
+    assert_eq!(two.chars().count(), 160, "the dot and the second line are cut with the rest: {two}");
+    assert!(two.contains(" \u{b7} b"), "{two}");
+    assert!(!your_words(&format!("{}\nsecond", "a".repeat(200)), &[]).contains('\u{b7}'), "a first line that fills the row leaves no room for a second");
 }
 
 #[test]
@@ -268,15 +275,16 @@ fn a_message_with_no_words_says_what_went_along_with_it() {
 
 #[test]
 fn a_row_of_an_answer_has_the_marks_of_its_words_taken_off() {
-    assert_eq!(answer_words("## The plan\n\nRun **cargo test** first, then `cargo clippy`.\nLast line."), "The plan Run cargo test first, then cargo clippy.");
+    assert_eq!(answer_words("## The plan\n\nRun **cargo test** first, then `cargo clippy`.\nLast line."), "The plan \u{b7} Run cargo test first, then cargo clippy.");
     assert_eq!(answer_words("This is *very* __important__, see > quoted"), "This is very important, see > quoted");
-    assert_eq!(answer_words("> a quote\nand a line"), "a quote and a line");
+    assert_eq!(answer_words("> a quote\nand a line"), "a quote \u{b7} and a line");
 }
 
 #[test]
 fn a_row_of_an_answer_that_begins_with_code_has_no_fence_and_no_language_word() {
+    // The code is a block of its own: what is said under it is not run on to it.
     let words = answer_words("```rust\npub fn load() {}\n```\nThen call it.");
-    assert_eq!(words, "pub fn load() {} Then call it.");
+    assert_eq!(words, "pub fn load() {}");
     assert!(!words.contains("```") && !words.contains("rust"), "{words}");
     assert_eq!(answer_words("~~~python\nprint(1)\n~~~"), "print(1)");
 }
@@ -379,9 +387,41 @@ fn the_dash_that_is_read_is_three_to_one_against_the_pane_in_every_scheme_and_th
 
 #[test]
 fn a_row_of_an_answer_says_the_words_and_not_the_marks_of_a_list_or_a_quote() {
-    assert_eq!(answer_words("Here is what I found.\n\n- The build runs the tests twice.\n- The cache key ignores the lock file."), "Here is what I found. The build runs the tests twice.");
-    assert_eq!(answer_words("1. First, read it.\n2. Then run it."), "First, read it. Then run it.");
-    assert_eq!(answer_words("> A quoted line\n\nand the reply"), "A quoted line and the reply");
+    // A row stops at the end of the first paragraph (a blank line): the list that follows is not run on to the sentence before it.
+    assert_eq!(answer_words("Here is what I found.\n\n- The build runs the tests twice.\n- The cache key ignores the lock file."), "Here is what I found.");
+    assert_eq!(answer_words("- The build runs the tests twice.\n- The cache key ignores the lock file.\n- A third."), "The build runs the tests twice. \u{b7} The cache key ignores the lock file.");
+    assert_eq!(answer_words("1. First, read it.\n2. Then run it."), "First, read it. \u{b7} Then run it.");
+    assert_eq!(answer_words("> A quoted line\n\nand the reply"), "A quoted line");
     assert_eq!(answer_words("3.14 is pi, and -5 is cold."), "3.14 is pi, and -5 is cold.", "a number that is no mark stays");
     assert_eq!(answer_words("-\n\nA line after a lone mark"), "A line after a lone mark");
+}
+
+#[test]
+fn a_block_of_code_never_joins_the_sentence_before_it() {
+    // The audit's row: `...only there. pub fn load() -> Config {`.
+    let sentence = "Loads it once, then keeps it only there.";
+    assert_eq!(answer_words(&format!("{sentence}\n\n```rust\npub fn load() -> Config {{\n    todo!()\n}}\n```")), sentence);
+    assert_eq!(answer_words(&format!("{sentence}\n```rust\npub fn load() -> Config {{\n```")), sentence, "a fence right under the sentence ends it too");
+    assert_eq!(answer_words(&format!("{sentence}\n~~~\nprint(1)\n~~~")), sentence);
+    // What the code says is said when nothing is said before it, two lines of it at the most.
+    assert_eq!(answer_words("```rust\nfn a() {}\nfn b() {}\nfn c() {}\n```"), "fn a() {} \u{b7} fn b() {}");
+    // An unshut fence (the text is cut where it is read) is code to its end.
+    assert_eq!(answer_words("```rust\nfn a() {}"), "fn a() {}");
+}
+
+#[test]
+fn a_heading_is_said_with_the_paragraph_under_it_and_never_with_a_block_of_code() {
+    assert_eq!(answer_words("## Result\n\nThe tests pass."), "Result \u{b7} The tests pass.");
+    assert_eq!(answer_words("## Result\nThe tests pass.\n\nAnd more."), "Result \u{b7} The tests pass.");
+    assert_eq!(answer_words("## Steps\n\n1. Read it.\n2. Run it."), "Steps \u{b7} Read it.");
+    assert_eq!(answer_words("## Code\n\n```rust\nfn main() {}\n```"), "Code", "the code under a heading is not its words");
+    assert_eq!(answer_words("## Only a title"), "Only a title");
+}
+
+#[test]
+fn an_answer_with_nothing_but_a_fence_or_marks_has_no_row() {
+    assert_eq!(answer_words("```\n```"), "");
+    assert_eq!(answer_words("```rust\n\n```"), "");
+    assert_eq!(answer_words("-\n\n*\n\n>"), "");
+    assert_eq!(answer_words("  \n\n "), "");
 }
