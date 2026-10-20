@@ -49,8 +49,10 @@ pub(super) struct Goto {
 
 impl Goto {
     pub(super) fn new(saved: &[String]) -> Goto {
+        // What was picked lately is kept by a command's title: the commands' titles of today say which a kept one is.
+        let titles: Vec<&str> = crate::palette::Command::ALL.iter().map(|command| command.title()).collect();
         Goto {
-            recent: Recent::new(saved),
+            recent: Recent::new(saved, &titles),
             visited: Vec::new(),
             sessions: None,
             reading_sessions: None,
