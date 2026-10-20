@@ -165,7 +165,13 @@ pub(super) fn tokens_tip(place: Option<&str>) -> (String, String) {
 /// computer they are of when it is not this one), the reset for the limit it is of, and the trouble in full.
 pub(super) fn aside_tip(aside: &Aside, near: Option<&Nearest>, place: Option<&str>) -> (String, String) {
     match aside {
-        Aside::Today(_) => tokens_tip(place),
+        Aside::Today(_) => {
+            let (title, text) = tokens_tip(place);
+            match place {
+                Some(_) => (title, format!("{text} {}", limits_here_only())),
+                None => (title, text),
+            }
+        }
         Aside::Resets(_) => near.map(|near| (near.told.name.to_string(), limits::left_tip(&near.told.said).unwrap_or_default())).unwrap_or_default(),
         Aside::Trouble(why) => ("Usage".to_string(), why.clone()),
     }
@@ -177,10 +183,10 @@ pub(super) fn last_days(days: usize) -> String {
     format!("Last {days} days")
 }
 
-/// What the card says in the place of the limits for a computer that is not this one: limits are read from the files of this computer's
-/// agents, so no number of them is ever shown for another.
-pub(super) fn limits_here_only(place: &str) -> String {
-    format!("Limits are told for this computer only, and these are the agents on {place}")
+/// What is said of the plan limits where a computer that is not this one is shown: they are read from the files of THIS computer's agents,
+/// so no number of them is shown for another, and the foot's tip and the card say why.
+pub(super) fn limits_here_only() -> &'static str {
+    "Plan limits are only read on this computer."
 }
 
 #[cfg(test)]
@@ -295,7 +301,7 @@ mod tests {
         assert!(!there.contains("this computer"));
         assert_eq!(last_days(7), "Last 7 days");
         assert_eq!(last_days(30), "Last 30 days");
-        assert!(limits_here_only("devbox").contains("devbox"));
+        assert!(limits_here_only().starts_with("Plan limits") && limits_here_only().ends_with("on this computer."));
     }
 
     #[test]
@@ -306,7 +312,9 @@ mod tests {
         let (title, text) = aside_tip(&Aside::Today("211k today".into()), Some(&near), None);
         assert_eq!(title, "Tokens");
         assert!(text.ends_with("on this computer."), "{text}");
-        assert!(aside_tip(&Aside::Today("1k today".into()), None, Some("devbox")).1.ends_with("on devbox."));
+        // Of another computer it names the computer, and says that the limits are not told for it: the foot has no meter there.
+        let (_, far) = aside_tip(&Aside::Today("1k today".into()), None, Some("devbox"));
+        assert!(far.contains("on devbox. Plan limits are only read on this computer."), "{far}");
         // A reset is the limit's own: the agent and each window with what is left of it.
         let (title, text) = aside_tip(&Aside::Resets("resets Sun 21:32".into()), Some(&near), None);
         assert_eq!(title, "Claude");

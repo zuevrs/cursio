@@ -2753,4 +2753,7 @@ mod panel_foot_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "card/usage_foot_tests.rs"]
 mod usage_foot_tests;
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "card/usage_card_tests.rs"]
+mod usage_card_tests;
 
