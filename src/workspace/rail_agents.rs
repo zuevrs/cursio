@@ -668,7 +668,18 @@ impl Workspace {
 
     /// Presses keys in a pane one after another, as a person would: a menu
     /// that is read one key at a time would take them all at once for one.
+    /// The answer settles what the pane asked: it is no longer news (the rail may tuck), unless its screen asks again a moment later.
     pub fn press_in(&mut self, id: PaneId, keys: Vec<Press>, cx: &mut Context<Self>) {
+        self.press_keys(id, keys, true, cx);
+    }
+
+    /// The same for a step that leaves the dialog open (a box ticked, the next page of an ask): the pane still asks, so what flags it as
+    /// wanting the person stays, and nothing is looked at again after the keys.
+    pub fn press_in_going_on(&mut self, id: PaneId, keys: Vec<Press>, cx: &mut Context<Self>) {
+        self.press_keys(id, keys, false, cx);
+    }
+
+    fn press_keys(&mut self, id: PaneId, keys: Vec<Press>, settles: bool, cx: &mut Context<Self>) {
         let Some(entity) = self.panes.get(&id).map(|pane| pane.terminal.clone()) else {
             return;
         };
@@ -676,10 +687,12 @@ impl Workspace {
         let Some(first) = iter.next() else {
             return;
         };
-        if let Some(pane) = self.panes.get_mut(&id) {
-            pane.attention = false;
+        if settles {
+            if let Some(pane) = self.panes.get_mut(&id) {
+                pane.attention = false;
+            }
+            self.report_attention(cx);
         }
-        self.report_attention(cx);
         entity.update(cx, |terminal, cx| {
             let application = terminal.mode().contains(alacritty_terminal::term::TermMode::APP_CURSOR);
             let bytes = first.bytes(application);
@@ -693,6 +706,9 @@ impl Workspace {
             terminal.acknowledge(cx);
         });
         let rest: Vec<Press> = iter.collect();
+        if rest.is_empty() && !settles {
+            return;
+        }
         let terminal = entity.downgrade();
         cx.spawn(async move |this, cx| {
             for key in rest {
@@ -706,9 +722,11 @@ impl Workspace {
                     return;
                 }
             }
-            // The answer is given: a dialog that stands on the screen a moment later is the next question of the same ask.
-            cx.background_executor().timer(ASKS_AGAIN_AFTER).await;
-            let _ = this.update(cx, |ws, cx| ws.asks_again(id, cx));
+            if settles {
+                // The answer is given: a dialog that stands on the screen a moment later is the next question of the same ask.
+                cx.background_executor().timer(ASKS_AGAIN_AFTER).await;
+                let _ = this.update(cx, |ws, cx| ws.asks_again(id, cx));
+            }
         })
         .detach();
     }
@@ -976,7 +994,8 @@ mod tests {
 
     #[gpui_kit::test]
     fn a_dialog_that_stands_on_the_screen_after_an_answer_is_the_next_question_and_puts_the_pane_back_on_the_rail(cx: &mut TestAppContext) {
-        crate::notify::pretend_active(Some(true));
+        // The person is not looking at this window: the flag of a pane that is in front of a person is cleared by every draw (`sync_focus`).
+        crate::notify::pretend_active(Some(false));
         let (_guard, handle, workspace) = window(cx, |window, cx| {
             let mut ws = quiet_workspace(window, cx);
             tab_of(&mut ws, &[1], "omp", window, cx);
@@ -984,13 +1003,18 @@ mod tests {
             ws
         });
         let urgent = |cx: &mut TestAppContext| workspace.read_with(cx, |ws, cx| rail::Tally::of(&ws.rail_agents(cx)).urgent());
-        let answer = |cx: &mut TestAppContext| {
+        let press = |cx: &mut TestAppContext, going_on: bool| {
             cx.update_window(handle, |_, _, cx| {
-                workspace.update(cx, |ws, cx| ws.press_in(1, vec![crate::menu::Press::Enter], cx));
+                workspace.update(cx, |ws, cx| {
+                    let keys = vec![crate::menu::Press::Enter];
+                    if going_on { ws.press_in_going_on(1, keys, cx) } else { ws.press_in(1, keys, cx) }
+                });
             })
             .unwrap();
         };
+        // The task that looks again starts its timer when it is first polled, so it is let run before the clock moves.
         let settle = |cx: &mut TestAppContext| {
+            cx.run_until_parked();
             cx.executor().advance_clock(ASKS_AGAIN_AFTER * 2);
             cx.run_until_parked();
         };
@@ -1000,15 +1024,21 @@ mod tests {
         workspace.update(cx, |ws, _| ws.panes.get_mut(&1).unwrap().attention = true);
         assert_eq!(urgent(cx), 1, "a question on the screen waits for the person");
 
+        // A step that leaves the dialog open (a box ticked) settles nothing: the pane still asks, and no look is taken afterwards.
+        press(cx, true);
+        assert_eq!(urgent(cx), 1, "a step that leaves the dialog open does not clear the flag");
+        settle(cx);
+        assert_eq!(urgent(cx), 1, "and the flag is the same a moment after it");
+
         // The answer settles it at once, and the program draws its next question: a moment later the pane is asked for again.
-        answer(cx);
+        press(cx, false);
         assert_eq!(urgent(cx), 0, "the answer clears the flag, so that a rail with nothing to answer tucks");
         draw(cx, &workspace, 1, NEXT_QUESTION);
         settle(cx);
         assert_eq!(urgent(cx), 1, "a dialog that stands on the screen after the answer is the next question of the ask");
 
         // The answer to that one ends the ask: nothing is on the screen a moment later, and nothing waits.
-        answer(cx);
+        press(cx, false);
         draw(cx, &workspace, 1, "\x1b[2J\x1b[H\r\n Thanks, the edit is made.\r\n");
         settle(cx);
         assert_eq!(urgent(cx), 0, "no dialog on the screen: the rail has nothing to wait for");
