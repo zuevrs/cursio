@@ -479,6 +479,60 @@ mod tests {
         .unwrap();
     }
 
+    /// The box that the probe of `name` drew in the last frame: left, top, width, height.
+    fn box_of(name: &str) -> (f32, f32, f32, f32) {
+        let all = crate::probe::all();
+        let rest = all.lines().find_map(|line| line.strip_prefix(name)?.strip_prefix(": ")).unwrap_or_else(|| panic!("{name} is not drawn"));
+        let n: Vec<f32> = rest.split_whitespace().filter_map(|n| n.parse().ok()).collect();
+        (n[0], n[1], n[2], n[3])
+    }
+
+    #[gpui_kit::test]
+    fn the_line_of_the_last_answer_stays_at_its_edge_when_a_note_comes_and_the_list_that_follows_its_end_does_not_jump_by_the_room_that_went(
+        cx: &mut TestAppContext,
+    ) {
+        let (_guard, handle, terminal, view) = chat_window(cx, true, turns(16));
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(860.0), px(600.0)));
+            window.bounds_changed(cx);
+            let start = Instant::now();
+            for _ in 0..4 {
+                frame(&view, start, 0, window, cx);
+            }
+            assert!(view.read(cx).list.read(cx).is_following_tail(), "the list is at its end, which it follows");
+            // 46 is the last answer, 47 the end of its turn; the note will be 48.
+            let seen = |ms: u64, window: &mut Window, cx: &mut App| {
+                frame(&view, start, ms, window, cx);
+                crate::probe::forget();
+                frame(&view, start, ms, window, cx);
+                (box_of("chat-said-46"), box_of("msg-strip-46"))
+            };
+            let (answer, strip) = seen(0, window, cx);
+            let flow = strip.1 - (answer.1 + answer.3);
+            assert!(flow.abs() <= 0.5, "the last answer has its line right under it, in its room: {flow}");
+            terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Note { text: "Plan mode off.".into(), bad: false }], cx));
+            view.update(cx, |view, cx| view.sync(cx));
+            let mut tops = Vec::new();
+            for ms in [0u64, 17, 33, 50, 67, 83, 100, 117, 133, 200] {
+                let (now_answer, now_strip) = seen(100 + ms, window, cx);
+                let against = now_strip.1 - (now_answer.1 + now_answer.3);
+                // (the dump is in whole points, the answer is on its way and a half point rounds either way)
+                assert!((against - flow).abs() <= 1.0, "{ms} ms: the line stands {against} under its answer, it stood {flow}");
+                tops.push((ms, now_answer.1));
+            }
+            let first = tops[0].1;
+            assert!((first - answer.1).abs() <= 1.0, "the frame that the note comes in does not move the list by the {STRIP} points of room that went: {} to {first}", answer.1);
+            let note = box_of("chat-note-48");
+            let rose = answer.1 - tops.last().unwrap().1;
+            assert!((rose - (STRIP_GAP + note.3 - STRIP)).abs() <= 1.0, "the list rose by what is new: the note and its room above it, less the room that went: {rose} for a note {} tall", note.3);
+            for pair in tops.windows(2) {
+                assert!(pair[1].1 <= pair[0].1, "the answer only goes up while the note comes: {tops:?}");
+            }
+            STEPPED.with(|stepped| stepped.set(None));
+        })
+        .unwrap();
+    }
+
     #[test]
     fn a_part_that_is_added_to_a_cut_answer_came_and_the_first_cut_of_an_answer_did_not() {
         let start = Instant::now();

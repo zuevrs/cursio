@@ -247,3 +247,46 @@ fn an_answer_gives_up_its_room_when_a_message_comes_after_it_and_no_row_moves_wh
     let (last, last_strip) = (at(&ended, "chat-said-4"), at(&ended, "msg-strip-4"));
     assert!((last_strip.1 - bottom(last)).abs() <= 1.0, "the new last answer has its line in the room under it: {last_strip:?} under {last:?}");
 }
+
+/// How far under its answer's bottom edge the top of the line `strip` stands.
+fn under(found: &Boxes, answer: &str, strip: &str) -> f32 {
+    at(found, strip).1 - bottom(at(found, answer))
+}
+
+/// The last answer of a turn that is over has its line in flow, in the room under it; a row that comes after it takes the room away and the
+/// line goes on standing where it was against the answer, and the answer itself does not move either (the list is short, so it follows
+/// nothing; the glide of one that does is in `glide.rs`).
+fn the_line_of_the_last_answer_stands_still_when(cx: &mut TestAppContext, arrival: Vec<Event>) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![user("first"), said(&answer("only")), end()]);
+    size_to(cx, handle, 860.0, 760.0);
+    let before = boxes(cx, handle);
+    let flow = under(&before, "chat-said-1", "msg-strip-1");
+    assert!(flow.abs() <= 1.0, "the last answer has its line right under it, in its room: {flow}");
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| terminal.hears(&arrival, cx));
+        view.update(cx, |view, cx| view.sync(cx));
+    });
+    settle(cx, handle);
+    let after = boxes(cx, handle);
+    let weak = view.downgrade();
+    assert!(cx.read(|cx| strip_facts(1, &Item::Said(String::new()), &weak, cx).expect("facts").over), "the room is gone: the row came");
+    let now = under(&after, "chat-said-1", "msg-strip-1");
+    assert!((now - flow).abs() <= 0.5, "the line was {flow} under the answer's edge, and is {now} when a row comes after it");
+    assert_eq!(at(&after, "chat-said-1"), at(&before, "chat-said-1"), "the answer did not move");
+    assert_eq!(at(&after, "msg-strip-1"), at(&before, "msg-strip-1"), "and the line did not move on the window");
+}
+
+#[gpui_kit::test]
+fn the_line_of_the_last_answer_does_not_jump_when_the_next_message_comes(cx: &mut TestAppContext) {
+    the_line_of_the_last_answer_stands_still_when(cx, vec![user("second")]);
+}
+
+#[gpui_kit::test]
+fn the_line_of_the_last_answer_does_not_jump_when_a_note_comes(cx: &mut TestAppContext) {
+    the_line_of_the_last_answer_stands_still_when(cx, vec![Event::Note { text: "Plan mode off.".into(), bad: false }]);
+}
+
+#[gpui_kit::test]
+fn the_line_of_the_last_answer_does_not_jump_when_the_agent_goes_on(cx: &mut TestAppContext) {
+    the_line_of_the_last_answer_stands_still_when(cx, vec![said("And one more thing to say.")]);
+}
