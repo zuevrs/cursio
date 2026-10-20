@@ -249,10 +249,12 @@ impl ChatView {
         if self.rest.room.paged {
             if scrolled_up {
                 marks.paged.set(true);
+                self.rest.page.leaves_room(true);
                 return self.rest.room.at(now);
             }
             self.rest.room.paged = false;
         }
+        self.rest.page.leaves_room(false);
         let at_work = working || (scrolled_up && self.rest.room.is_up());
         let room = self.rest.room.lay(wanted(at_work, &marks), now, widgets::moves());
         marks.working.set(at_work);

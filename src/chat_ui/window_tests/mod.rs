@@ -138,6 +138,7 @@ mod history_rail;
 mod strip_reach;
 mod thread_calm;
 mod new_page;
+mod page_small_scroll;
 mod omp_settings;
 mod thoughts_off;
 mod ask_one;
