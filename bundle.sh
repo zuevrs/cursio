@@ -12,8 +12,11 @@ app="$target/Cursio.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$target/release/cursio" "$app/Contents/MacOS/cursio"
-# The icon is drawn by icon/make_icon.py; the result is kept next to it.
+# The icons are drawn by icon/make_icon.py; the results are kept next to it. The
+# Light one is the app's icon. The Dark one is for the Dock when the Mac is in
+# its dark look: the app sets it itself (src/dock_icon.rs), so it is only here.
 cp icon/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
+cp icon/AppIconDark.icns "$app/Contents/Resources/AppIconDark.icns"
 # The programs "Install there" (Settings, Other computers) puts on a Linux
 # server: the part of Cursio that has no window, built for musl so that it
 # needs nothing of the system and runs on any Linux. Linking is done by the
@@ -42,12 +45,12 @@ if [ "${CURSIO_LINUX:-1}" != "0" ]; then
     done
 fi
 rmdir "$app/Contents/Resources/remote" 2>/dev/null || true
-# macOS 26 puts an icon in the old form (the .icns above) into a plate of its
-# own. The new form is made in Icon Composer, from the layers that
-# `python3 icon/make_icon.py --layers` draws (icon/layers), and saved as
-# icon/AppIcon.icon. When that is there, and Xcode (which has the tool that
-# compiles it) is too, it is put in the app, and the old form stays as what
-# older systems show. Without either, the old form is all there is.
+# macOS 26 draws an icon in the old form (the .icns above) as it is, when the
+# picture has its own plate; one without a plate it puts on a plate of its own.
+# The new form is made in Icon Composer and saved as icon/AppIcon.icon. When
+# that is there, and Xcode (which has the tool that compiles it) is too, it is
+# put in the app, and the old form stays as what older systems show. Without
+# either, the old form is all there is.
 icon_name=""
 if [ -d icon/AppIcon.icon ] && xcrun --find actool >/dev/null 2>&1; then
     partial="$(mktemp -d)"
