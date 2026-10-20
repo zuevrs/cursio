@@ -76,6 +76,7 @@ pub const ICON_SMALL: f32 = 12.0;
 /// filled `assets::SQUARE` (12 on the grid of 24) drawn at `ICON_LARGE`, which comes to 10, so a button of 24 has 7 round it. The outline
 /// `assets::STOP` is only what a plugin that names that picture still draws.
 pub fn stop_mark(ink: Hsla) -> gpui_kit::Svg {
+    // look-allow: the function that makes the stop square: the mark
     glyph(crate::assets::SQUARE, ICON_LARGE, ink)
 }
 
@@ -565,6 +566,7 @@ impl RenderOnce for IconButton {
         let el = lit_with(self.el, self.id, self.selected || self.disabled, self.radius, fills, self.pad, window, cx);
         let el = el.when_some(gate, pressed_gate);
         let mark = self.tipped.then(|| self.anchor.mark());
+        // look-allow: the picture of an icon button is the size the caller gave `IconButton::size`, which is one of the three
         let picture = glyph(self.icon, self.size, colour);
         let picture = match self.reveal {
             Some(group) => div()
@@ -1697,6 +1699,7 @@ impl RenderOnce for StateBlock {
         let Parts { picture, why, hint, first, second } =
             match self.body {
                 Body::Loading if widgets::moves() => {
+                    // look-allow: the state block and its spinner take `ICON_LARGE` for a page and `ICON` for a card, both set in one place above
                     Parts { picture: Some(widgets::spinner(size, theme.text_faint, "state-block-wait")), ..Parts::default() }
                 }
                 Body::Loading => {
@@ -1712,6 +1715,7 @@ impl RenderOnce for StateBlock {
                     Parts { picture: Some(dots), ..Parts::default() }
                 }
                 Body::Empty { icon, hint, action } => Parts {
+                    // look-allow: the state block and its picture take `ICON_LARGE` for a page and `ICON` for a card, both set in one place above
                     picture: icon.map(|icon| glyph(icon, size, theme.text_faint).into_any_element()),
                     hint,
                     first: action,
@@ -1735,6 +1739,7 @@ impl RenderOnce for StateBlock {
                         None => line(text),
                     };
                     Parts {
+                        // look-allow: the state block and its alert take `ICON_LARGE` for a page and `ICON` for a card, both set in one place above
                         picture: Some(glyph(crate::assets::ALERT, size, theme.danger).into_any_element()),
                         why: Some(why),
                         hint,

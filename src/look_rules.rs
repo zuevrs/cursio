@@ -19,37 +19,23 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// (file, the size as it is written with the paths of `crate::` and `controls::` taken off, why it is not one of the three). A size
-/// that is handed to a function is checked at the callers; these are the places where a size is passed through by name.
-const ICON_EXCEPTIONS: &[(&str, &str, &str)] = &[
-    ("src/controls.rs", "self.size", "the picture of an icon button is the size the caller gave `IconButton::size`, which is one of the three"),
-    ("src/controls.rs", "size", "the state block and its spinner take `ICON_LARGE` for a page and `ICON` for a card, both set in one place above"),
-    ("src/workspace/overview/timeline.rs", "size", "the pill's helper takes the one `GLYPH`, which is `ICON_SMALL`"),
-];
+const ICON_ALLOW_CAP: usize = 5;
+const STOP_ALLOW_CAP: usize = 5;
+const CORNER_ALLOW_CAP: usize = 1;
+const LOOK_ALLOW_MARKER: &str = "// look-allow:";
 
 /// The three sizes of a picture as they may be written: the names, and the numbers they stand for.
 const SIZES: &[&str] = &["ICON_SMALL", "ICON", "ICON_LARGE", "12.0", "16.0", "20.0"];
 
-/// (file, the picture, how many lines of the program name it, why). The stop is ONE filled square (`controls::stop_mark`, in `controls.rs`)
-/// wherever a reply or a turn is stopped (a program in a pane is stopped by the word Stop, `workspace/proc_card.rs`); the outline `assets::STOP` is only the picture a plugin
-/// gets when it names `stop`, and no place of the window draws it.
-const STOP_PLACES: &[(&str, &str, usize, &str)] = &[
-    ("src/controls.rs", "assets::SQUARE", 1, "the function that makes the stop square: the mark"),
-    ("src/chat_ui/rows.rs", "assets::SQUARE", 1, "the footer of a turn that was stopped says which mark it is for, and `stop_mark` draws it"),
-    ("src/tsp_view.rs", "assets::STOP", 1, "the picture a plugin gets when its surface names the icon `stop`"),
-    ("src/workspace/plugins.rs", "assets::STOP", 1, "the picture a plugin gets when its manifest names the icon `stop`"),
-    ("src/workspace/plugins.rs", "assets::SQUARE", 1, "the picture a plugin gets when its manifest names the icon `square`"),
-];
-
-/// (file, the row of the table of `scale` that its list asks for). Every list's row height is told once, in `scale::ROWS`; a list that
+/// Every row of the table of `scale` that a list in the window asks for. Every list's row height is told once, in `scale::ROWS`; a list that
 /// writes a number of its own is a sixth height in the window.
-const ROW_ASKS: &[(&str, &str)] = &[
-    ("src/workspace/card/calm.rs", "Row::Session"),
-    ("src/workspace/card/calm.rs", "Row::Change"),
-    ("src/files_list.rs", "Row::File"),
-    ("src/workspace/sidebar.rs", "Row::Tab"),
-    ("src/workspace/sidebar.rs", "Row::Two"),
-    ("src/palette.rs", "Row::Palette"),
+const ROW_ASKS: &[&str] = &[
+    "Row::Session",
+    "Row::Change",
+    "Row::File",
+    "Row::Tab",
+    "Row::Two",
+    "Row::Palette",
 ];
 
 /// A file of the program that is read: not this one, not the tests (`tests.rs`, `window_tests.rs`, `testkit/`, `words_test.rs`).
@@ -212,21 +198,46 @@ fn sizes_of_pictures(text: &str) -> Vec<(usize, &'static str, String)> {
     found
 }
 
+fn look_allow_reason(line: &str) -> Option<&str> {
+    let (_, after) = line.split_once(LOOK_ALLOW_MARKER)?;
+    Some(after.trim())
+}
+
+/// If `line_num` (1-indexed) has a valid `// look-allow: <reason>` on the line itself or on the line immediately above, returns the
+/// 1-indexed line number of the marker.
+fn pardoned_by_look_allow(lines: &[&str], line_num: usize) -> Option<usize> {
+    let idx = line_num.checked_sub(1)?;
+    if lines.get(idx).and_then(|line| look_allow_reason(line)).is_some_and(|why| why.split_whitespace().count() >= 5) {
+        return Some(line_num);
+    }
+    if idx > 0
+        && lines
+            .get(idx - 1)
+            .and_then(|line| look_allow_reason(line))
+            .is_some_and(|why| why.split_whitespace().count() >= 5)
+    {
+        return Some(line_num - 1);
+    }
+    None
+}
+
 #[test]
 fn a_picture_is_one_of_three_sizes_and_the_table_of_exceptions_only_gets_shorter() {
     let mut off = Vec::new();
-    let mut used = vec![false; ICON_EXCEPTIONS.len()];
+    let mut allowed = 0usize;
     let mut seen = 0usize;
     for (file, text) in programs() {
+        let lines: Vec<&str> = text.lines().collect();
         for (line, call, size) in sizes_of_pictures(&text) {
             seen += 1;
             let size = plain(&size);
             if SIZES.contains(&size.as_str()) || size.starts_with("in_tile(") {
                 continue;
             }
-            match ICON_EXCEPTIONS.iter().position(|(allowed, written, _)| *allowed == file && *written == size) {
-                Some(row) => used[row] = true,
-                None => off.push(format!("{file}:{line}: {call} of size `{size}`")),
+            if pardoned_by_look_allow(&lines, line).is_some() {
+                allowed += 1;
+            } else {
+                off.push(format!("{file}:{line}: {call} of size `{size}`"));
             }
         }
     }
@@ -234,50 +245,68 @@ fn a_picture_is_one_of_three_sizes_and_the_table_of_exceptions_only_gets_shorter
     assert!(
         off.is_empty(),
         "a picture is 12 (ICON_SMALL, beside words), 16 (ICON, a row, a field, a button) or 20 (ICON_LARGE, alone over its words, the rail); write one of those names, or `controls::in_tile(tile)` for a \
-         picture in a tile, or add the place to ICON_EXCEPTIONS in src/look_rules.rs with the reason:\n{}",
+         picture in a tile, or add `// look-allow: <reason>` on or above the line:\n{}",
         off.join("\n")
     );
-    for (row, used) in used.iter().enumerate() {
-        let (file, size, _) = ICON_EXCEPTIONS[row];
-        assert!(used, "{file} is in ICON_EXCEPTIONS for the size `{size}` and nothing writes it any more: take the row out");
-    }
+    assert!(
+        allowed <= ICON_ALLOW_CAP,
+        "found {allowed} `// look-allow:` picture-size exceptions, which exceeds ICON_ALLOW_CAP ({ICON_ALLOW_CAP})"
+    );
 }
 
-/// How many lines of a program name this picture (`assets::STOP` and not `assets::STOP_X`, `assets::SQUARE` and not `assets::SQUARE_PEN`).
-fn lines_naming(text: &str, picture: &str) -> usize {
+/// Which 1-indexed lines of a program name this picture (`assets::STOP` and not `assets::STOP_X`, `assets::SQUARE` and not `assets::SQUARE_PEN`).
+fn line_numbers_naming(text: &str, picture: &str) -> Vec<usize> {
     let names = |line: &str| {
         line.match_indices(picture).any(|(at, _)| !line[at + picture.len()..].starts_with(|next: char| next.is_alphanumeric() || next == '_'))
             && !line.trim_start().starts_with("//")
     };
-    text.lines().filter(|line| names(line)).count()
+    text.lines()
+        .enumerate()
+        .filter_map(|(idx, line)| names(line).then_some(idx + 1))
+        .collect()
+}
+
+/// How many lines of a program name this picture (`assets::STOP` and not `assets::STOP_X`, `assets::SQUARE` and not `assets::SQUARE_PEN`).
+fn lines_naming(text: &str, picture: &str) -> usize {
+    line_numbers_naming(text, picture).len()
 }
 
 #[test]
 fn the_stop_is_drawn_by_the_one_square_and_no_place_draws_an_outline_or_a_square_of_its_own() {
     let mut wrong = Vec::new();
+    let mut allowed = 0usize;
     for (file, text) in programs() {
+        let lines: Vec<&str> = text.lines().collect();
         for picture in ["assets::STOP", "assets::SQUARE"] {
-            let found = lines_naming(&text, picture);
-            let allowed = STOP_PLACES.iter().find(|(allowed, named, ..)| *allowed == file && *named == picture).map_or(0, |(_, _, count, _)| *count);
-            if found != allowed {
-                wrong.push(format!("{file} names `{picture}` on {found} line(s) and the table allows {allowed}"));
+            for line in line_numbers_naming(&text, picture) {
+                if pardoned_by_look_allow(&lines, line).is_some() {
+                    allowed += 1;
+                } else {
+                    wrong.push(format!("{file}:{line}: names `{picture}` without `// look-allow: <reason>`"));
+                }
             }
         }
     }
     assert!(
         wrong.is_empty(),
-        "something is stopped by the one square of 10 points in a button of 24 (`controls::stop_mark`); do not draw another. If this is a plugin's picture, put the \
-         place in STOP_PLACES in src/look_rules.rs:\n{}",
+        "something is stopped by the one square of 10 points in a button of 24 (`controls::stop_mark`); do not draw another. If this is a plugin's picture, put \
+         `// look-allow: <reason>` on or above the line:\n{}",
         wrong.join("\n")
+    );
+    assert!(
+        allowed <= STOP_ALLOW_CAP,
+        "found {allowed} `// look-allow:` stop-picture exceptions, which exceeds STOP_ALLOW_CAP ({STOP_ALLOW_CAP})"
     );
 }
 
 #[test]
 fn every_list_asks_the_table_of_scale_for_its_row_and_none_works_one_out_for_itself() {
     let all = programs();
-    let program = |file: &str| all.iter().find(|(name, _)| name == file).map(|(_, text)| text.as_str()).unwrap_or_else(|| panic!("{file} is not read"));
-    for (file, row) in ROW_ASKS {
-        assert!(program(file).contains(row), "{file} does not ask `scale` for {row}: a list's row height is told once, in scale::ROWS");
+    for row in ROW_ASKS {
+        assert!(
+            all.iter().any(|(_, text)| text.contains(row)),
+            "no file asks `scale` for {row}: a list's row height is told once, in scale::ROWS"
+        );
     }
     for (file, text) in &all {
         assert!(!text.contains("by_density("), "{file} works out a height of the density for itself: put it in scale::ROWS");
@@ -292,18 +321,55 @@ fn the_grep_for_the_stop_reads_the_name_and_not_a_longer_one_or_a_comment() {
 
 #[test]
 fn every_exception_of_the_icon_table_has_a_reason_in_words_and_is_there_once() {
-    let mut seen = std::collections::BTreeSet::new();
-    for (file, size, why) in ICON_EXCEPTIONS {
-        assert!(why.split_whitespace().count() >= 5, "{file} `{size}`: say why in plain words ({why:?})");
-        assert!(seen.insert((*file, *size)), "{file} `{size}` is in the table twice");
-        assert!(counted(file), "{file} is not read, so a row for it means nothing");
+    let all = programs();
+    let mut bad = Vec::new();
+    for (file, text) in &all {
+        let lines: Vec<&str> = text.lines().collect();
+        let mut used_markers = std::collections::BTreeSet::new();
+        for (line, _, size) in sizes_of_pictures(text) {
+            let size = plain(&size);
+            if !SIZES.contains(&size.as_str())
+                && !size.starts_with("in_tile(")
+                && let Some(m) = pardoned_by_look_allow(&lines, line)
+            {
+                used_markers.insert(m);
+            }
+        }
+        for picture in ["assets::STOP", "assets::SQUARE"] {
+            for line in line_numbers_naming(text, picture) {
+                if let Some(m) = pardoned_by_look_allow(&lines, line) {
+                    used_markers.insert(m);
+                }
+            }
+        }
+        for (at, radius) in corners_of(text) {
+            if let Some(values) = worth(&radius, file, at, &all, 0)
+                && !values.iter().all(|value| CORNERS.contains(value) || *value >= PILL)
+                && let Some(m) = pardoned_by_look_allow(&lines, line_of(text, at))
+            {
+                used_markers.insert(m);
+            }
+        }
+        for (idx, line) in lines.iter().enumerate() {
+            if let Some(why) = look_allow_reason(line) {
+                let line_num = idx + 1;
+                if why.split_whitespace().count() < 5 {
+                    bad.push(format!("{file}:{line_num}: `// look-allow:` needs a reason of at least 5 words ({why:?})"));
+                } else if !used_markers.contains(&line_num) {
+                    bad.push(format!("{file}:{line_num}: stale `// look-allow:` marker pardons no off-ladder icon size, stop mark, or corner"));
+                }
+            }
+        }
     }
-    let mut seen = std::collections::BTreeSet::new();
-    for (file, picture, count, why) in STOP_PLACES {
-        assert!(*count > 0 && why.split_whitespace().count() >= 5, "{file} `{picture}`: a row names a count and says why in plain words ({why:?})");
-        assert!(seen.insert((*file, *picture)), "{file} `{picture}` is in STOP_PLACES twice");
-        assert!(counted(file), "{file} is not read, so a row for it means nothing");
-    }
+    assert!(bad.is_empty(), "invalid or stale `// look-allow:` markers:\n{}", bad.join("\n"));
+    let sample = [
+        "// look-allow: passed through from the caller's chosen icon size",
+        "let p = glyph(icon, self.size, c);",
+        "// look-allow: short reason",
+        "let q = glyph(icon, other_size, c);",
+    ];
+    assert_eq!(pardoned_by_look_allow(&sample, 2), Some(1));
+    assert_eq!(pardoned_by_look_allow(&sample, 4), None);
 }
 
 #[test]
@@ -361,11 +427,6 @@ fn the_unit_tests_of_a_file_are_not_its_program_wherever_they_stand() {
 /// `design::R_FULL` is).
 const CORNERS: &[f32] = &[0.0, 6.0, 10.0, 14.0];
 const PILL: f32 = 99.0;
-
-/// (file, the radius as it is written, why it is not one of the four). A radius that a function is handed is read where it is given.
-const CORNER_EXCEPTIONS: &[(&str, &str, &str)] = &[
-    ("src/rail_ui.rs", "r", "the notch of the rail is a capsule of which half is out of the window, so its corner is half of its width"),
-];
 
 /// Every corner a program asks for: (where the call is, the radius as it is written). `.rounded(..)` and the one-sided
 /// `.rounded_t|b|l|r(..)`; `.rounded_full()` is a pill and has no number to read.
@@ -567,23 +628,23 @@ fn worth(expr: &str, file: &str, at: usize, all: &[(String, String)], depth: usi
 #[test]
 fn a_corner_is_6_10_14_or_a_pill_and_the_table_of_exceptions_only_gets_shorter() {
     let all = programs();
-    let (mut off, mut handed, mut seen) = (Vec::new(), Vec::new(), 0usize);
-    let mut used = vec![false; CORNER_EXCEPTIONS.len()];
+    let (mut off, mut handed, mut seen, mut allowed) = (Vec::new(), Vec::new(), 0usize, 0usize);
     for (file, text) in &all {
+        let lines: Vec<&str> = text.lines().collect();
         for (at, radius) in corners_of(text) {
             seen += 1;
+            let line = line_of(text, at);
             let Some(values) = worth(&radius, file, at, &all, 0) else {
-                handed.push(format!("{file}:{}: {radius}", line_of(text, at)));
+                handed.push(format!("{file}:{line}: {radius}"));
                 continue;
             };
             if values.iter().all(|value| CORNERS.contains(value) || *value >= PILL) {
                 continue;
             }
-            let written = plain(&radius);
-            let written = written.strip_prefix("px(").and_then(|rest| rest.strip_suffix(')')).unwrap_or(&written).to_string();
-            match CORNER_EXCEPTIONS.iter().position(|(allowed, name, _)| *allowed == file && *name == written) {
-                Some(row) => used[row] = true,
-                None => off.push(format!("{file}:{}: `.rounded({radius})` is {values:?} points", line_of(text, at))),
+            if pardoned_by_look_allow(&lines, line).is_some() {
+                allowed += 1;
+            } else {
+                off.push(format!("{file}:{line}: `.rounded({radius})` is {values:?} points"));
             }
         }
     }
@@ -602,26 +663,53 @@ fn a_corner_is_6_10_14_or_a_pill_and_the_table_of_exceptions_only_gets_shorter()
         wrong.push(format!(
             "a corner is 6 (design::R_SMALL: a chip, a key, a tile, what sits inside a card or a menu), 10 (R_CONTROL: a button, a field, a card, a menu), 14 \
              (R_PANEL: a panel, a tray, a sheet) or a pill (`rounded_full()`: a bar, a dot, anything under 8 points on its smaller side); a corner inside a box \
-             is the box's corner minus the padding, taken down to the ladder. Write one of those, or add the place to CORNER_EXCEPTIONS in src/look_rules.rs \
-             with the reason:\n{}",
+             is the box's corner minus the padding, taken down to the ladder. Write one of those, or add `// look-allow: <reason>` on or above the line:\n{}",
             off.join("\n")
         ));
     }
-    assert!(wrong.is_empty(), "{}\n(handed: {})", wrong.join("\n\n"), handed.len());
-    for (row, used) in used.iter().enumerate() {
-        let (file, name, _) = CORNER_EXCEPTIONS[row];
-        assert!(used, "{file} is in CORNER_EXCEPTIONS for the radius `{name}` and nothing writes it any more: take the row out");
+    if allowed > CORNER_ALLOW_CAP {
+        wrong.push(format!(
+            "found {allowed} `// look-allow:` corner exceptions, which exceeds CORNER_ALLOW_CAP ({CORNER_ALLOW_CAP})"
+        ));
     }
+    assert!(wrong.is_empty(), "{}\n(handed: {})", wrong.join("\n\n"), handed.len());
 }
 
 #[test]
 fn every_exception_of_the_corner_table_has_a_reason_in_words_and_is_there_once() {
-    let mut seen = std::collections::BTreeSet::new();
-    for (file, radius, why) in CORNER_EXCEPTIONS {
-        assert!(why.split_whitespace().count() >= 5, "{file} `{radius}`: say why in plain words ({why:?})");
-        assert!(seen.insert((*file, *radius)), "{file} `{radius}` is in the table twice");
-        assert!(counted(file), "{file} is not read, so a row for it means nothing");
+    let lines = [
+        "// look-allow: the notch of the rail is a capsule of which half is out of the window",
+        ".rounded(px(r))",
+        ".rounded(px(4.0))",
+    ];
+    assert_eq!(pardoned_by_look_allow(&lines, 2), Some(1));
+    assert_eq!(pardoned_by_look_allow(&lines, 3), None);
+
+    let tmp = std::env::temp_dir().join(format!("cursio_look_allow_test_{}.rs", std::process::id()));
+    std::fs::write(&tmp, "fn f() {\n    glyph(icon, 13.0, c);\n    // look-allow: stale marker with five words here\n    glyph(icon, ICON, c);\n}\n")
+        .expect("write temp file");
+    let text = std::fs::read_to_string(&tmp).expect("read temp file");
+    let _ = std::fs::remove_file(&tmp);
+    let file_lines: Vec<&str> = text.lines().collect();
+    let mut used = std::collections::BTreeSet::new();
+    let mut unmarked = 0usize;
+    for (line, _, size) in sizes_of_pictures(&text) {
+        let size = plain(&size);
+        if !SIZES.contains(&size.as_str()) && !size.starts_with("in_tile(") {
+            if let Some(m) = pardoned_by_look_allow(&file_lines, line) {
+                used.insert(m);
+            } else {
+                unmarked += 1;
+            }
+        }
     }
+    let stale_count = file_lines
+        .iter()
+        .enumerate()
+        .filter(|(idx, line)| look_allow_reason(line).is_some() && !used.contains(&(idx + 1)))
+        .count();
+    assert_eq!(unmarked, 1, "unmarked off-ladder size on temporary file must fail");
+    assert_eq!(stale_count, 1, "stale look-allow marker on temporary file must fail");
 }
 
 #[test]

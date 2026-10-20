@@ -400,7 +400,7 @@ fn icon_path(name: &str) -> Option<&'static str> {
         "text" => assets::FILE_TEXT,
         "alert" | "warning" | "error" => assets::ALERT,
         "play" | "run" => assets::PLAY,
-        "stop" => assets::STOP,
+        "stop" => assets::STOP, // look-allow: the picture a plugin gets when its surface names the icon `stop`
         "branch" | "git" => assets::GIT_BRANCH,
         "edit" | "pencil" => assets::PENCIL,
         "settings" | "gear" => assets::SETTINGS,

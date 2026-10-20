@@ -520,6 +520,7 @@ fn notch(agents: &[Agent], side: Side, theme: Theme, clock: Duration) -> gpui_ki
         .items_center()
         .justify_center()
         .gap(px(rail::MARK_GAP as f32))
+        // look-allow: the notch of the rail is a capsule of which half is out of the window, so its corner is half of its width
         .rounded(px(r))
         .bg(design::fill(&theme, Tone::Floating));
     // The room for the marks is what is seen: the half at the edge is not.

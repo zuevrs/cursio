@@ -1397,6 +1397,7 @@ impl Workspace {
         let shown = parts_of(body_w, place.text_fits, run.state == Pill::Running, verbs.len());
         let hover = design::hover_over(&theme, fill);
         let (lane_at, run_at) = (i, place.run);
+        // look-allow: the pill's helper takes the one `GLYPH`, which is `ICON_SMALL`
         let glyph_of = |path: &'static str, size: f32, colour: Hsla| glyph(path, size, colour);
         let lead = match run.state {
             Pill::Done | Pill::Idle => Some((assets::CHECK, ink)),

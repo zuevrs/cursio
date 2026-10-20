@@ -296,8 +296,8 @@ pub(crate) fn icon_of(name: &str) -> &'static str {
         "lock" => assets::FILE_LOCK,
         "alert" | "warning" | "error" => assets::ALERT,
         "play" | "run" => assets::PLAY,
-        "stop" => assets::STOP,
-        "square" => assets::SQUARE,
+        "stop" => assets::STOP, // look-allow: the picture a plugin gets when its manifest names the icon `stop`
+        "square" => assets::SQUARE, // look-allow: the picture a plugin gets when its manifest names the icon `square`
         "branch" | "git" | "git-branch" => assets::GIT_BRANCH,
         "edit" | "pencil" => assets::PENCIL,
         "square-pen" | "compose" => assets::SQUARE_PEN,
