@@ -1739,6 +1739,28 @@ impl SettingsView {
         self.list_row_to_press().child(press)
     }
 
+    /// A search for what is behind a computer's row (a forward, the files that go to it, the update there, its key) that picks the list of
+    /// computers is taken to that row with it open: the first computer that was added, the only one when there is one (P3-13 of the
+    /// third audit). A row that is already open is left as it is, and so is a list that has no computer yet.
+    pub(super) fn open_the_computer_behind(&mut self, page: Page, title: &str, typed: &str) {
+        if page != Page::Computers || title != "Your computers" {
+            return;
+        }
+        let behind = |word: &str| {
+            word.chars().count() >= 3 && page_words::BEHIND_A_COMPUTER_ROW.split(' ').any(|known| known.starts_with(word))
+        };
+        if !typed.split_whitespace().any(behind) {
+            return;
+        }
+        let names: Vec<String> = self.config.machines.iter().map(|machine| machine.name.trim().to_string()).collect();
+        if names.iter().any(|name| self.computers.unfolded.contains(name)) {
+            return;
+        }
+        if let Some(first) = names.into_iter().next() {
+            self.computers.unfolded.insert(first);
+        }
+    }
+
     /// The row for this Mac in "Your computers": it is always ready, and what there is to say of it (the meters) is under the line.
     fn this_mac_row(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
@@ -1761,7 +1783,7 @@ impl SettingsView {
     }
 
     pub(super) fn computers_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
-        let words = "computers machines ssh remote server host install connect add mac mini cpu memory disk load meters";
+        let words = page_words::COMPUTERS_WORDS;
         vec![
             Item::Block { label: "Your computers", words, body: self.machine_list(window, cx).into_any_element() },
             Item::Block { label: "Add a computer", words, body: self.machine_form(window, cx).into_any_element() },

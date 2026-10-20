@@ -3957,7 +3957,7 @@ impl SettingsView {
                 ]
             }
             Page::Computers => {
-                let words = "computers machines ssh remote server host install connect add mac mini cpu memory disk load meters";
+                let words = page_words::COMPUTERS_WORDS;
                 vec![("Your computers", String::new(), words, None), ("Add a computer", String::new(), words, None)]
             }
             Page::Schedules => self.schedules_searchable(),
@@ -4038,7 +4038,20 @@ impl SettingsView {
             .collect();
         // Under the names of the pages, the page of the best hit first and the best first within each: what a person looks for is
         // under the first name, and not under whichever page stands highest in the list.
-        settings_search::best_page_first(found, |hit| hit.page)
+        let ranked = settings_search::best_page_first(found, |hit| hit.page);
+        // A page that is called what was typed (from three letters) comes before all of them: "terminal" is the Terminal page, and
+        // then the rows of other pages that say the word (P3-12 of the third audit).
+        let typed = query.trim().to_lowercase();
+        let called = (typed.chars().count() >= 3)
+            .then(|| Page::ALL.into_iter().find(|page| page.title().to_lowercase().starts_with(&typed)))
+            .flatten();
+        match called {
+            Some(called) => {
+                let (named, rest): (Vec<Found>, Vec<Found>) = ranked.into_iter().partition(|hit| hit.page == called);
+                named.into_iter().chain(rest).collect()
+            }
+            None => ranked,
+        }
     }
 
     /// What was found, as lines to pick from: the name of each page that has some, its number, and under it the rows with the
@@ -4128,7 +4141,10 @@ impl SettingsView {
     /// lit for a moment where it is.
     fn open_result(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(&(page, title, group)) = self.results_shown.get(at) else { return };
+        // What was typed, before the page puts the search away: it says whether the row that holds the hit is to be open.
+        let typed = self.search.read(cx).text().to_lowercase();
         self.go(page, window, cx);
+        self.open_the_computer_behind(page, title, &typed);
         // What was found in a group of advanced settings is shown there, so the group is open.
         self.expanded_advanced.extend(group);
         window.focus(&self.focus, cx);
