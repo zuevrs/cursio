@@ -381,7 +381,8 @@ fn a_page_with_rules_has_the_button_over_the_list_and_the_form_over_both(cx: &mu
     assert!(page.has("schedule-switch-1") && page.has("schedule-switch-2") && page.has("schedule-refused-1"));
     let told = said(cx, &view);
     assert!(told.contains("schedules: 2, refused 1") && !told.contains("templates:") && !told.contains("glance:"), "{told}");
-    assert!(told.contains("refused: bad | Not read: \"sometimes\" is not a time. Try every 30m or weekdays 09:00.\n"), "{told}");
+    // The refused rule has an arrow like every row since P3-10 of the third audit: its line says that it opens (to Edit and Delete).
+    assert!(told.contains("refused: bad | Not read: \"sometimes\" is not a time. Try every 30m or weekdays 09:00. | opens\n"), "{told}");
     assert!(!told.contains("column 1") && !told.contains("schedule \"bad\""), "the reader's own sentence is not what the page says: {told}");
 
     // The form opens above the list, which stays where it was under it.

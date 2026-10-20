@@ -28,6 +28,7 @@ mod page_fits;
 mod pages;
 mod plugins;
 mod projects_page;
+mod refused_rule;
 mod rows_keyboard;
 mod search_ranking;
 mod welcome_settings;

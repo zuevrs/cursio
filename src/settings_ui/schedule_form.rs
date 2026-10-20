@@ -507,6 +507,14 @@ impl SettingsView {
         self.schedule_open_form(Some(name.to_string()), draft, zone, window, cx);
     }
 
+    /// "Edit" on a row that the reader of the config refused: the form opens with its name and the words of its time that could not be
+    /// read, to be put right. What else the entry says stays in the file, and Save writes the form's words over it.
+    pub(super) fn schedule_edit_refused(&mut self, name: &str, when: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let draft = Draft { name: name.to_string(), when: when.to_string(), ..Draft::blank() };
+        self.schedules.open = None;
+        self.schedule_open_form(Some(name.to_string()), draft, Zone::local(), window, cx);
+    }
+
     /// A card of the empty page: the form opens with what the template says, and the keyboard goes to the folder, which is the one
     /// thing that a template cannot know.
     pub(super) fn schedule_from_template(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {

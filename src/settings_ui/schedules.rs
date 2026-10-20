@@ -178,6 +178,10 @@ struct Refused {
     name: String,
     /// What is wrong, from "Not read:" on.
     said: String,
+    /// Whether `name` is the one the entry has in the file (and not its place in the list): the one a row can be mended or taken out by.
+    named: bool,
+    /// The words of its time that could not be read, when that is what was wrong: what the form of Edit starts with.
+    when: String,
 }
 
 /// The reader's line about an entry that it left out (`schedule "bad": when = "sometimes": column 1: ...`, `schedule number 2: has no
@@ -185,14 +189,15 @@ struct Refused {
 /// as the form tells it (`unread_time`); the rest are the reader's words, with the word of the page (an automation) for its own, and
 /// "it" before a verb that had the name before it. A line of a shape that is not known is kept as it was.
 fn refused_words(problem: &str) -> Refused {
-    let (name, why) = if let Some((name, why)) = problem.strip_prefix("schedule \"").and_then(|rest| rest.split_once("\": ")) {
-        (name.to_string(), why)
+    let (name, why, named) = if let Some((name, why)) = problem.strip_prefix("schedule \"").and_then(|rest| rest.split_once("\": ")) {
+        (name.to_string(), why, true)
     } else if let Some((place, why)) = problem.strip_prefix("schedule number ").and_then(|rest| rest.split_once(": ")) {
-        (format!("Automation {place}"), why)
+        (format!("Automation {place}"), why, false)
     } else {
-        (String::new(), problem)
+        (String::new(), problem, false)
     };
     let time = why.strip_prefix("when = \"").and_then(|rest| rest.rsplit_once("\": column ")).and_then(|(when, _)| Some((when, Spec::parse(when).err()?)));
+    let when = time.as_ref().map(|(when, _)| when.to_string()).unwrap_or_default();
     let said = match time {
         Some((when, error)) => unread_time(when, &error),
         None => {
@@ -201,7 +206,7 @@ fn refused_words(problem: &str) -> Refused {
             if sentence.ends_with('.') { sentence } else { format!("{sentence}.") }
         }
     };
-    Refused { name, said: format!("Not read: {said}") }
+    Refused { name, said: format!("Not read: {said}"), named, when }
 }
 
 impl SettingsView {
@@ -420,7 +425,7 @@ impl SettingsView {
         }
         // What the reader of the config refused: each one with what is wrong with it, so that it is not lost without a word.
         for (ix, problem) in self.config.schedules.problems.iter().enumerate() {
-            rows.push(self.refused_row(ix, problem));
+            rows.push(self.refused_row(ix, problem, cx));
         }
         named(self.list_card(rows), || "schedule-list".to_string())
     }
@@ -586,42 +591,116 @@ impl SettingsView {
             ))
     }
 
-    /// The row of an automation that the reader of the config refused: a line (a dot, its name and "Not read") and the one sentence
-    /// of what is wrong with it.
-    fn refused_row(&self, ix: usize, problem: &str) -> Div {
+    /// The name that a refused entry is mended or taken out by: the one it has in the file, as long as no automation that was kept has
+    /// it too (the first table of that name in the file is the kept one, and a Delete would take that one out instead).
+    fn refused_handle(&self, refused: &Refused) -> Option<String> {
+        let word = |name: &str| config::rig_word(name).to_lowercase();
+        let shared = self.config.schedules.list.iter().any(|kept| word(&kept.name) == word(&refused.name));
+        (refused.named && !refused.name.trim().is_empty() && !shared).then(|| refused.name.clone())
+    }
+
+    /// The row of an automation that the reader of the config refused: a line (a dot, its name, "Not read" and an arrow) and the one
+    /// sentence of what is wrong with it, which stays in view. The arrow opens Edit and Delete as it does on every other row (P3-10 of
+    /// the third audit: to mend a rule whose time "is not a time" a person had to open the config file by hand). An entry that has no
+    /// name of its own, or whose name a kept automation has too, has nothing to be mended or taken out by, so it stays a line with its
+    /// sentence.
+    fn refused_row(&self, ix: usize, problem: &str, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let n = ix + 1;
         let refused = refused_words(problem);
-        let line = self
-            .list_row()
-            .child(widgets::dot(theme.danger, 8.0))
+        let handle = self.refused_handle(&refused);
+        let open = handle.as_deref().is_some_and(|name| self.schedules.open.as_deref() == Some(name));
+        let name_label = div()
+            .flex_1()
+            .min_w_0()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis()
+            .text_size(px(13.5))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_color(theme.text)
+            .child(SharedString::from(if refused.name.is_empty() { "An automation".to_string() } else { refused.name.clone() }));
+        let state = div().flex_none().w(px(RESULT_WIDTH)).whitespace_nowrap().text_right().text_size(px(12.0)).text_color(theme.danger).child("Not read");
+        let line = match handle.clone() {
+            None => self.list_row().child(widgets::dot(theme.danger, 8.0)).child(name_label).child(state),
+            Some(name) => {
+                let press = named(
+                    self.row_stop(
+                        self.press_area()
+                            .id(("schedule-refused-row", ix))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.show_schedule_history(&name, cx)))
+                            .child(widgets::dot(theme.danger, 8.0))
+                            .child(name_label)
+                            .child(state)
+                            .child(glyph(if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON, theme.text_faint)),
+                        &format!("schedule-refused-row-{n}"),
+                        cx,
+                    ),
+                    move || format!("schedule-refused-row-{n}"),
+                );
+                self.list_row_to_press().child(press)
+            }
+        };
+        let said = named(
+            div()
+                .id(("schedule-refused", ix))
+                .pl(px(controls::MD + 8.0 + controls::MD))
+                .pr(px(controls::MD))
+                .pb(px(controls::MD))
+                .text_size(px(12.0))
+                .line_height(px(17.0))
+                .text_color(theme.danger),
+            move || format!("schedule-refused-{n}"),
+        )
+        .child(SharedString::from(refused.said.clone()));
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .child(line)
+            .child(said)
+            .when_some(handle.filter(|_| open), |row, name| row.child(self.refused_actions(ix, &name, &refused.when, cx)))
+    }
+
+    /// What an open refused row offers: Edit (the form, with the words of its time that could not be read in the field) and Delete
+    /// (two presses, with the question and the way back that every row has). The ids come after those of the rows that were kept.
+    fn refused_actions(&self, ix: usize, name: &str, when: &str, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let at = self.config.schedules.list.len() + ix;
+        let sure = self.schedules.form.sure.as_deref() == Some(name);
+        let (edit_name, edit_when, delete_name) = (name.to_string(), when.to_string(), name.to_string());
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(controls::XS))
+            .pl(px(controls::MD + 8.0 + controls::MD))
+            .pr(px(controls::MD))
+            .pb(px(controls::MD))
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .text_size(px(13.5))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                    .text_color(theme.text)
-                    .child(SharedString::from(if refused.name.is_empty() { "An automation".to_string() } else { refused.name.clone() })),
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(controls::XS))
+                    .child(named(
+                        widgets::button(("schedule-edit", at), "Edit", Kind::Quiet, theme)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.schedule_edit_refused(&edit_name, &edit_when, window, cx))),
+                        {
+                            let probe = format!("schedule-edit-{name}");
+                            move || probe
+                        },
+                    ))
+                    .child(named(
+                        controls::destructive_button(("schedule-delete-open", at), "Delete", false, theme)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.schedule_delete(&delete_name, cx))),
+                        {
+                            let probe = format!("schedule-delete-{name}");
+                            move || probe
+                        },
+                    )),
             )
-            .child(div().flex_none().w(px(RESULT_WIDTH)).whitespace_nowrap().text_right().text_size(px(12.0)).text_color(theme.danger).child("Not read"));
-        div().flex_none().flex().flex_col().child(line).child(
-            named(
-                div()
-                    .id(("schedule-refused", ix))
-                    .pl(px(controls::MD + 8.0 + controls::MD))
-                    .pr(px(controls::MD))
-                    .pb(px(controls::MD))
-                    .text_size(px(12.0))
-                    .line_height(px(17.0))
-                    .text_color(theme.danger),
-                move || format!("schedule-refused-{n}"),
-            )
-            .child(SharedString::from(refused.said)),
-        )
+            .when(sure, |column| column.child(self.schedule_confirm(at, name, cx)))
     }
 
     /// The schedules, for tests: one line each, what is said of the ones that were refused, what Run now answered, and the form.
@@ -654,7 +733,13 @@ impl SettingsView {
         for problem in &self.config.schedules.problems {
             let refused = refused_words(problem);
             let name = if refused.name.is_empty() { String::new() } else { format!("{} | ", refused.name) };
-            out.push_str(&format!("    refused: {name}{}\n", refused.said));
+            // A refused row that has a name of its own opens, as every row does: what it offers is Edit and Delete.
+            let opens = match self.refused_handle(&refused) {
+                Some(handle) if self.schedules.open.as_deref() == Some(handle.as_str()) => " | open (Edit, Delete)",
+                Some(_) => " | opens",
+                None => "",
+            };
+            out.push_str(&format!("    refused: {name}{}{opens}\n", refused.said));
         }
         if let Some(name) = &self.schedules.form.sure {
             out.push_str(&format!("    delete asked once: {name}\n"));
