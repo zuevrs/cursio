@@ -128,19 +128,6 @@ impl Agent {
         self != Agent::Cursor
     }
 
-    /// Which library agent this is, if it reads skills and can be taught.
-    #[cfg(any(feature = "gui", test))]
-    pub fn library_agent(self) -> Option<crate::library::Agent> {
-        match self {
-            Agent::Claude => Some(crate::library::Agent::Claude),
-            Agent::Codex => Some(crate::library::Agent::Codex),
-            Agent::Cursor => Some(crate::library::Agent::Cursor),
-            Agent::Pi => Some(crate::library::Agent::Pi),
-            Agent::Omp => Some(crate::library::Agent::Omp),
-            Agent::Gemini | Agent::Grok | Agent::OpenCode | Agent::Dsh => None,
-        }
-    }
-
     /// Whether its folder is not enough to say it is here: Cursor's is the
     /// editor's, which people have without the agent.
     fn needs_its_program(self) -> bool {
@@ -307,26 +294,17 @@ pub fn parse_lines(text: &str) -> Vec<Entry> {
 /// Sets the agent up, as a click asks: what was said of it, and what went
 /// wrong if something did.
 pub fn set_up(agent: Agent) -> (Vec<String>, Option<String>) {
-    change(agent, "install", false)
-}
-
-/// What setting the agent up would change, said and not done (`cursio hooks install NAME --dry-run`): what a click shows before
-/// it goes on.
-pub fn would_set_up(agent: Agent) -> (Vec<String>, Option<String>) {
-    change(agent, "install", true)
+    change(agent, "install")
 }
 
 /// Takes what was set up out again.
 pub fn take_out(agent: Agent) -> (Vec<String>, Option<String>) {
-    change(agent, "uninstall", false)
+    change(agent, "uninstall")
 }
 
-fn change(agent: Agent, verb: &str, dry: bool) -> (Vec<String>, Option<String>) {
+fn change(agent: Agent, verb: &str) -> (Vec<String>, Option<String>) {
     if agent == Agent::Omp {
         return (Vec::new(), Some("omp has nothing to set up: it tells Cursio how it is by itself".to_string()));
-    }
-    if dry {
-        return install::would_change_for(verb, agent.word());
     }
     install::change_for(verb, agent.word())
 }
@@ -354,26 +332,6 @@ pub fn mark_seen() {
 fn mark_seen_in(folder: &Path) {
     let _ = std::fs::create_dir_all(folder);
     let _ = std::fs::write(marker_in(folder), "1\n");
-}
-
-/// The file whose presence says that the user chose "not now" when asked to
-/// let agents know they are in Cursio.
-#[cfg(any(feature = "gui", test))]
-fn teach_dismissed_marker_in(folder: &Path) -> PathBuf {
-    folder.join("teach-dismissed")
-}
-
-/// Whether the user chose "not now" on the welcome teach offer.
-#[cfg(any(feature = "gui", test))]
-pub fn teach_dismissed_in(folder: &Path) -> bool {
-    teach_dismissed_marker_in(folder).exists()
-}
-
-/// Remembers that the user chose "not now" on the welcome teach offer.
-#[cfg(any(feature = "gui", test))]
-pub fn dismiss_teach_in(folder: &Path) {
-    let _ = std::fs::create_dir_all(folder);
-    let _ = std::fs::write(teach_dismissed_marker_in(folder), "1\n");
 }
 
 #[cfg(test)]
@@ -444,9 +402,6 @@ mod tests {
         // Saying it twice is no harm.
         mark_seen_in(&dir);
         assert!(seen_in(&dir));
-        assert!(!teach_dismissed_in(&dir));
-        dismiss_teach_in(&dir);
-        assert!(teach_dismissed_in(&dir), "the not-now choice is remembered");
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
     }
 

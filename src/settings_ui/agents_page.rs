@@ -179,7 +179,7 @@ pub(super) fn line_of(entry: &Entry, state: &State, busy: bool, thread: bool, bo
 /// Where the files of the agents are read and written. A test gives it a folder of its own: Grok and dsh keep theirs where `Folders`
 /// has no place for them, and the extension of pi and OpenCode can only be written where the real ones are, which a throwaway home never does.
 #[derive(Clone)]
-pub(super) struct Places {
+pub(crate) struct Places {
     pub library: Library,
     pub folders: Folders,
     /// A throwaway home: where Grok keeps its files, and dsh. None is this person's computer.
@@ -188,13 +188,13 @@ pub(super) struct Places {
 
 impl Places {
     /// This person's computer: where each agent keeps its things, as the environment says.
-    pub(super) fn current() -> Places {
+    pub(crate) fn current() -> Places {
         Places { library: Library::current(), folders: Folders::current(), throwaway: None }
     }
 
     /// A home of a test's own, with a library of its own in it.
     #[cfg(test)]
-    pub(super) fn under(home: &std::path::Path) -> Places {
+    pub(crate) fn under(home: &std::path::Path) -> Places {
         let kept = |agent: welcome::Agent| agent.spec().default_home_in(home);
         Places {
             library: Library::at(home.join("library")),
@@ -260,7 +260,7 @@ impl Places {
 
 /// What the Set up switch does for one agent, or what turning it off does (`remove`): the skill is linked or unlinked, and the hooks are put
 /// in or taken out, each only as far as they are Cursio's. What went wrong, a line each; what went well is read from the files afterwards.
-pub(super) fn change(places: &Places, agent: welcome::Agent, remove: bool) -> Vec<String> {
+pub(crate) fn change(places: &Places, agent: welcome::Agent, remove: bool) -> Vec<String> {
     let mut trouble: Vec<String> = Vec::new();
     if let Some(who) = skill_agent(agent) {
         // An agent that is here may not have made its folder yet: the first run makes it too, and the skill is linked into it.

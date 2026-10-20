@@ -1,5 +1,5 @@
-//! The first run: which of the coding agents are on this Mac, how each stands in a word (not found, found, needs sign-in,
-//! ready), and the one thing to do next for each (install it, sign in, set up its hooks).
+//! The first run: which of the coding agents are on this Mac, and how each stands in a word (not found, found, needs sign-in,
+//! ready).
 //!
 //! Whether a program is here is a few `stat` calls. What it says of itself (`--version`, and where it has a way to say it,
 //! whether it is signed in) is asked in the background, with a time limit, once for every agent in a session: a program that
@@ -11,8 +11,6 @@
 //! then only the programs on its own `PATH` count (`agents::search_dirs`): it is only ever the stand-ins that are run.
 
 use crate::agents;
-use crate::config::Config;
-use crate::config_edit::Pick;
 use crate::welcome::{self, Agent, Standing};
 use std::collections::HashMap;
 use std::os::unix::process::CommandExt;
@@ -44,17 +42,6 @@ pub enum Phase {
     Ready,
 }
 
-impl Phase {
-    pub fn word(self) -> &'static str {
-        match self {
-            Phase::NotFound => "not found",
-            Phase::Found => "found",
-            Phase::NeedsSignIn => "needs sign-in",
-            Phase::Ready => "ready",
-        }
-    }
-}
-
 /// How an agent stands from whether its program is here and what it said of itself.
 pub fn phase_of(here: bool, probe: &Probe) -> Phase {
     if !here {
@@ -65,41 +52,6 @@ pub fn phase_of(here: bool, probe: &Probe) -> Phase {
         Probe::Answered { signed_in: Some(false), .. } => Phase::NeedsSignIn,
         // Not asked yet, not answered, or no way to say: found is all that is known.
         _ => Phase::Found,
-    }
-}
-
-/// The one thing that can be done next for an agent: its button.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Next {
-    /// Shows the command that installs it, and copies it. Never installs.
-    Install,
-    /// Starts its own sign-in in a terminal pane.
-    SignIn,
-    /// Shows what its hooks would change, and then sets them up.
-    Hooks,
-    /// Puts back what the hooks changed.
-    TakeOut,
-    Nothing,
-}
-
-/// What is next for an agent that stands so, whose hooks stand so, and which is known to be installed by a command (or not).
-pub fn next_of(phase: Phase, hooks: &Standing, install_known: bool) -> Next {
-    match phase {
-        Phase::NotFound if install_known => Next::Install,
-        Phase::NotFound => Next::Nothing,
-        Phase::NeedsSignIn => Next::SignIn,
-        Phase::Found | Phase::Ready => {
-            if hooks.can_set_up() {
-                Next::Hooks
-            } else if *hooks == Standing::Done {
-                Next::TakeOut
-            } else if phase == Phase::Found {
-                // Nothing is known of whether it is signed in, and nothing else is to be done: the way to is offered.
-                Next::SignIn
-            } else {
-                Next::Nothing
-            }
-        }
     }
 }
 
@@ -121,10 +73,6 @@ pub struct Row {
 impl Row {
     pub fn phase(&self) -> Phase {
         phase_of(self.here, &self.probe)
-    }
-
-    pub fn next(&self) -> Next {
-        next_of(self.phase(), &self.hooks, install_line(self.agent).is_some())
     }
 }
 
@@ -420,86 +368,10 @@ pub fn sign_in_note(agent: Agent) -> &'static str {
     }
 }
 
-/// What is typed into a new tab to start an agent: the command the palette would start it with, which is the agent's own screen,
-/// or its chat where it has no screen (dsh) or where the config asks for one. A chat that runs through an adapter (`npx`, for Claude
-/// Code, Codex and pi) is found by the program of the agent's own screen it has as its twin, for the adapter is what it needs.
-pub fn start_line(agent: Agent, config: &Config) -> String {
-    agents::candidates(config)
-        .into_iter()
-        .find(|candidate| candidate.needs() == Some(agent.word()) || candidate.binaries().contains(&agent.word()))
-        .map_or_else(|| agent.word().to_string(), |candidate| candidate.command)
-}
-
-// ---- the first tab -------------------------------------------------------------------------------------------------
-
-/// A folder to start in.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Folder {
-    pub label: &'static str,
-    pub path: PathBuf,
-}
-
-/// The folders offered for the first tab, the first being the one that is chosen: the last project worked in, where Cursio was
-/// opened from (when it is a place and not the root, which is where the Dock starts it), and the home folder. One that is not a
-/// folder is left out, and each place is there once.
-pub fn folder_choices(home: &Path, launched: Option<&Path>, last: Option<&Path>, is_dir: &dyn Fn(&Path) -> bool) -> Vec<Folder> {
-    let mut folders: Vec<Folder> = Vec::new();
-    let mut offer = |label: &'static str, path: &Path| {
-        if is_dir(path) && path != Path::new("/") && !folders.iter().any(|folder| folder.path == path) {
-            folders.push(Folder { label, path: path.to_path_buf() });
-        }
-    };
-    if let Some(last) = last {
-        offer("Last project", last);
-    }
-    if let Some(launched) = launched {
-        offer("Where you opened Cursio", launched);
-    }
-    offer("Home", home);
-    folders
-}
-
-/// The folder worked in last, from the layout that Cursio saved (its list of projects, newest first).
-pub fn last_folder(state: &str) -> Option<PathBuf> {
-    let value: serde_json::Value = serde_json::from_str(state).ok()?;
-    value.get("projects")?.as_array()?.iter().find_map(|path| path.as_str().map(PathBuf::from))
-}
-
-/// The folders offered now, from this Mac.
-pub fn folders_now() -> Vec<Folder> {
-    let Some(home) = crate::procinfo::home() else { return Vec::new() };
-    let last = std::fs::read_to_string(crate::config::state_path()).ok().and_then(|state| last_folder(&state));
-    let launched = std::env::current_dir().ok();
-    folder_choices(&home, launched.as_deref(), last.as_deref(), &|path| path.is_dir())
-}
-
-/// Which agent is chosen for the first tab when nothing was said: one that is ready, else one that is found, else none (a shell).
-pub fn default_agent(rows: &[Row]) -> Option<Agent> {
-    let by = |phase: Phase| rows.iter().find(|row| row.phase() == phase).map(|row| row.agent);
-    by(Phase::Ready).or_else(|| by(Phase::Found)).or_else(|| by(Phase::NeedsSignIn))
-}
-
 // ---- when no agent is here ----------------------------------------------------------------------------------------------
 
-/// Whether no agent is on this Mac: every program was asked for (`asking` is over) and none is here. An agent that is still being
-/// looked for is not one that was not found, so nothing says "not found" before the looking is done.
-pub fn none_found(rows: &[Row], asking: bool) -> bool {
-    !asking && !rows.iter().any(|row| row.here)
-}
-
-/// What is said, on the step that starts the first tab and on the tab it opens, when there is no agent to start in it: the same
-/// words in both places, so that the tab is what the step said it would be.
-pub const NONE_FOUND_START: &str = "No agent found. Start opens a shell";
-
-/// The word on the action that goes with `NONE_FOUND_START`: it shows how to get an agent, and runs nothing.
+/// The word on the action that goes with the line that says no agent was found: it shows how to get one, and runs nothing.
 pub const SHOW_HOW_TO_INSTALL: &str = "Show how to install";
-
-/// What the first step says once, over the whole list, when no agent was found: each row of the list then says only that it is not
-/// found, and its button is `SHOW_COMMAND`.
-pub const NONE_FOUND_LIST: &str = "No agent found. Show command tells how to get one";
-
-/// The button of a row whose agent was not found: it shows the command that installs it (and copies it), and runs nothing.
-pub const SHOW_COMMAND: &str = "Show command";
 
 /// Names in a sentence: `A`, `A and B`, `A, B and C`.
 pub fn and_list(names: &[&str]) -> String {
@@ -510,100 +382,10 @@ pub fn and_list(names: &[&str]) -> String {
     }
 }
 
-/// What the one Yes of the question to the agents writes, in a line: a skill and a note at the start of each session, for the agents
-/// that were found and read skills (`names`; with none named, for every agent that does).
-pub fn teach_writes(names: &[&str]) -> String {
-    if names.is_empty() {
-        "Adds a skill and a note at the start of each session to every agent that reads skills".to_string()
-    } else {
-        format!("Adds a skill and a note at the start of each session to {}", and_list(names))
-    }
-}
-
-/// Whether the offer to teach the agents about Cursio is made: once, never when none is here (there is nobody to teach), and not
-/// after the person said not now.
-pub fn teach_is_asked(rows: &[Row], dismissed: bool) -> bool {
-    !dismissed && rows.iter().any(|row| row.here)
-}
-
-/// What the step that starts the first tab says Start opens: the line that says no agent was found, or the tab with the agent
-/// that is chosen (by its name), or with a shell.
-pub fn start_sentence(none_found: bool, chosen: Option<&str>) -> String {
-    match (none_found, chosen) {
-        (true, _) => NONE_FOUND_START.to_string(),
-        (false, Some(agent)) => format!("Start opens a tab with {agent}"),
-        (false, None) => "Start opens a tab with a shell".to_string(),
-    }
-}
-
 /// How each agent that has a known way is installed, in the order the rows are in: what `SHOW_HOW_TO_INSTALL` shows. These lines
 /// are only ever shown; the person runs one, in a terminal of their own.
 pub fn install_lines() -> Vec<(Agent, &'static str)> {
     Agent::ALL.into_iter().filter_map(|agent| install_line(agent).map(|line| (agent, line))).collect()
-}
-
-/// Whether a terminal screen is still as a new tab leaves it: a prompt, and at most one line more (a prompt of two lines, or a
-/// line the shell printed first), nothing the person ran. Said of the first tab that was opened with no agent found, which says
-/// so over its empty place until the person has used it.
-pub fn screen_is_bare(screen: &str) -> bool {
-    screen.lines().filter(|line| !line.trim().is_empty()).count() <= 2
-}
-
-// ---- all of them at once, and how they start ---------------------------------------------------------------------------
-
-/// The agents that "Set up all found agents" is about: the ones that are here and whose hooks a click could set up or finish. Whether
-/// one is signed in does not matter to its hooks, so an agent that needs to sign in is among them (its own button stays Sign in).
-pub fn bulk_targets(rows: &[Row]) -> Vec<Agent> {
-    rows.iter().filter(|row| row.here && row.hooks.can_set_up()).map(|row| row.agent).collect()
-}
-
-/// The programs that the chat form of the agents that have one runs through: `npx` for Claude Code and Codex, the agent's own
-/// where it speaks ACP itself. A chat cannot start where its program is not, so these are looked for before one is offered.
-pub fn chat_programs() -> Vec<&'static str> {
-    agents::both_ways().into_iter().filter_map(agents::needs_over_acp).collect()
-}
-
-/// The agents that can be told to start as a chat: they are here, they have a chat form, and what that form runs through is here
-/// too (`found`). dsh is not among them, for it has no screen of its own to be told apart from.
-pub fn chat_capable(rows: &[Row], found: &std::collections::HashSet<String>) -> Vec<Agent> {
-    let both = agents::both_ways();
-    rows.iter()
-        .filter(|row| row.here && both.contains(&row.agent.title()))
-        .filter(|row| agents::needs_over_acp(row.agent.title()).is_none_or(|program| found.contains(program)))
-        .map(|row| row.agent)
-        .collect()
-}
-
-/// How the agents that can start as a chat do start, as a whole.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Experience {
-    /// Every one is a chat that Cursio draws.
-    Chat,
-    /// Every one is in its own screen, as in any terminal.
-    Terminal,
-    /// Some of each (omp is a chat unless it is told otherwise, and the settings can say it agent by agent).
-    Mixed,
-}
-
-/// How these agents start under this config; none when there is no agent that could be told.
-pub fn experience(config: &Config, capable: &[Agent]) -> Option<Experience> {
-    let chats = capable.iter().filter(|agent| agents::starts_as_chat(config, agent.title())).count();
-    match (capable.len(), chats) {
-        (0, _) => None,
-        (all, chats) if chats == all => Some(Experience::Chat),
-        (_, 0) => Some(Experience::Terminal),
-        _ => Some(Experience::Mixed),
-    }
-}
-
-/// What to write so that every one of these agents starts as a chat (`chat`) or in its own screen: a pick for each that does not
-/// already, and none for the rest, so that a choice that is already so changes nothing.
-pub fn experience_picks(config: &Config, capable: &[Agent], chat: bool) -> Vec<Pick> {
-    capable
-        .iter()
-        .filter(|agent| agents::starts_as_chat(config, agent.title()) != chat)
-        .map(|agent| Pick::AcpAgent(agent.title().to_string(), chat))
-        .collect()
 }
 
 #[cfg(test)]
@@ -651,35 +433,6 @@ mod tests {
         ];
         for (here, probe, phase) in table {
             assert_eq!(phase_of(here, &probe), phase, "here {here}, {probe:?}");
-        }
-        assert_eq!(
-            [Phase::NotFound, Phase::Found, Phase::NeedsSignIn, Phase::Ready].map(Phase::word),
-            ["not found", "found", "needs sign-in", "ready"]
-        );
-    }
-
-    #[test]
-    fn the_one_button_is_install_then_sign_in_then_hooks_and_then_taking_them_out() {
-        let open = Standing::Open;
-        let table = [
-            (Phase::NotFound, &open, true, Next::Install),
-            (Phase::NotFound, &open, false, Next::Nothing),
-            (Phase::NeedsSignIn, &open, true, Next::SignIn),
-            // Signing in comes before the hooks.
-            (Phase::NeedsSignIn, &Standing::Done, true, Next::SignIn),
-            (Phase::Ready, &open, true, Next::Hooks),
-            (Phase::Ready, &Standing::Some(2, 7), true, Next::Hooks),
-            (Phase::Ready, &Standing::Untrusted, true, Next::Hooks),
-            (Phase::Found, &Standing::Old, true, Next::Hooks),
-            (Phase::Ready, &Standing::Done, true, Next::TakeOut),
-            (Phase::Found, &Standing::Done, true, Next::TakeOut),
-            (Phase::Ready, &Standing::Itself, true, Next::Nothing),
-            // Found, and nothing else to do: the way to sign in, for it is not known that they are.
-            (Phase::Found, &Standing::Itself, true, Next::SignIn),
-            (Phase::Found, &Standing::Trouble("x".into()), true, Next::SignIn),
-        ];
-        for (phase, hooks, known, next) in table {
-            assert_eq!(next_of(phase, hooks, known), next, "{phase:?} {hooks:?}");
         }
     }
 
@@ -845,237 +598,13 @@ mod tests {
     }
 
     #[test]
-    fn the_first_tab_is_offered_the_last_project_where_cursio_was_opened_and_home() {
-        let home = PathBuf::from("/Users/me");
-        let all = |_: &Path| true;
-        let got = folder_choices(&home, Some(Path::new("/Users/me/work/x")), Some(Path::new("/Users/me/work/y")), &all);
-        assert_eq!(
-            got.iter().map(|folder| (folder.label, folder.path.to_str().unwrap())).collect::<Vec<_>>(),
-            [("Last project", "/Users/me/work/y"), ("Where you opened Cursio", "/Users/me/work/x"), ("Home", "/Users/me")]
-        );
-        // Each place once, and the first label is the one that stays; the root is where the Dock starts a program, not a place.
-        let same = folder_choices(&home, Some(Path::new("/Users/me")), Some(Path::new("/Users/me/work/y")), &all);
-        assert_eq!(same.iter().map(|folder| folder.label).collect::<Vec<_>>(), ["Last project", "Where you opened Cursio"]);
-        let dock = folder_choices(&home, Some(Path::new("/")), None, &all);
-        assert_eq!(dock, [Folder { label: "Home", path: home.clone() }]);
-        // What is not a folder (any more) is left out.
-        let only_home = |path: &Path| path == Path::new("/Users/me");
-        assert_eq!(folder_choices(&home, Some(Path::new("/gone")), Some(Path::new("/gone")), &only_home).len(), 1);
-    }
-
-    #[test]
-    fn the_last_folder_is_the_newest_project_of_the_saved_layout() {
-        assert_eq!(last_folder(r#"{"tabs": [], "projects": ["/a/b", "/c"]}"#), Some(PathBuf::from("/a/b")));
-        assert_eq!(last_folder(r#"{"projects": [3, "/c"]}"#), Some(PathBuf::from("/c")));
-        assert_eq!(last_folder(r#"{"projects": []}"#), None);
-        assert_eq!(last_folder(r#"{"tabs": []}"#), None);
-        assert_eq!(last_folder("not json"), None);
-    }
-
-    #[test]
-    fn the_agent_for_the_first_tab_is_one_that_is_ready_then_one_that_is_found() {
-        let row = |agent: Agent, here: bool, probe: Probe| Row {
-            agent,
-            here,
-            program: here.then(|| PathBuf::from("/x")),
-            probe,
-            hooks: Standing::Open,
-            place: String::new(),
-        };
-        let rows = vec![
-            row(Agent::Gemini, false, Probe::Pending),
-            row(Agent::Codex, true, answered(Some(false))),
-            row(Agent::Pi, true, Probe::Pending),
-            row(Agent::Claude, true, answered(Some(true))),
-        ];
-        assert_eq!(default_agent(&rows), Some(Agent::Claude));
-        assert_eq!(default_agent(&rows[..3]), Some(Agent::Pi));
-        assert_eq!(default_agent(&rows[..2]), Some(Agent::Codex));
-        assert_eq!(default_agent(&rows[..1]), None);
-        assert_eq!(default_agent(&[]), None);
-    }
-
-    #[test]
-    fn an_agent_is_started_as_the_palette_would_start_it() {
-        let config = Config::default();
-        assert_eq!(start_line(Agent::Claude, &config), "claude");
-        assert_eq!(start_line(Agent::Cursor, &config), "cursor-agent");
-        // One with no screen of its own is a chat.
-        assert!(start_line(Agent::Dsh, &config).contains("acp"), "{}", start_line(Agent::Dsh, &config));
-    }
-
-    #[test]
-    fn an_agent_that_is_asked_to_be_a_chat_is_started_as_one_even_when_an_adapter_runs_it() {
-        let chats = Config { acp_agents: vec!["Claude Code".into(), "Cursor Agent".into(), "pi".into()], ..Config::default() };
-        // The adapter of Claude Code and pi is `npx`, which is not the program of the agent: the agent is found by its own screen.
-        let claude = start_line(Agent::Claude, &chats);
-        assert!(claude.contains("acp") && claude.contains("claude-agent-acp"), "{claude}");
-        let pi = start_line(Agent::Pi, &chats);
-        assert!(pi.contains("acp") && pi.contains("pi-acp"), "{pi}");
-        // One that runs its own program as the chat needed no help, and still does not.
-        assert!(start_line(Agent::Cursor, &chats).contains("cursor-agent acp"), "{}", start_line(Agent::Cursor, &chats));
-        // The ones that were not asked stay as they were.
-        assert_eq!(start_line(Agent::Codex, &chats), "codex");
-        assert_eq!(start_line(Agent::OpenCode, &chats), "opencode");
-    }
-
-    fn row_of(agent: Agent, here: bool, hooks: Standing, probe: Probe) -> Row {
-        Row { agent, here, program: here.then(|| PathBuf::from("/x")), probe, hooks, place: String::new() }
-    }
-
-    #[test]
-    fn every_agent_that_is_here_and_whose_hooks_a_click_could_set_up_is_set_up_by_the_one_button() {
-        let rows = vec![
-            row_of(Agent::Claude, true, Standing::Open, answered(Some(true))),
-            // Not signed in is no reason to leave its hooks: they are the same, and its own button stays Sign in.
-            row_of(Agent::Codex, true, Standing::Untrusted, answered(Some(false))),
-            row_of(Agent::Pi, true, Standing::Some(2, 5), Probe::Pending),
-            // Done, or nothing to do, or not readable: nothing for it to do.
-            row_of(Agent::Gemini, true, Standing::Done, Probe::Pending),
-            row_of(Agent::Omp, true, Standing::Itself, Probe::Pending),
-            row_of(Agent::Cursor, true, Standing::Trouble("unreadable".into()), Probe::Pending),
-            // Not on this Mac: the hooks of an agent that is not there are not for it to write.
-            row_of(Agent::OpenCode, false, Standing::Open, Probe::Pending),
-            row_of(Agent::Grok, false, Standing::Old, Probe::Pending),
-        ];
-        assert_eq!(bulk_targets(&rows), [Agent::Claude, Agent::Codex, Agent::Pi]);
-        assert!(bulk_targets(&rows[3..]).is_empty());
-        assert!(bulk_targets(&[]).is_empty());
-    }
-
-    #[test]
-    fn the_step_that_starts_the_first_tab_says_there_is_no_agent_when_none_is_found_and_names_the_agent_when_one_is() {
-        // (none found, the agent chosen) -> what Start is said to open.
-        let table: [(bool, Option<&str>, &str); 4] = [
-            (true, None, "No agent found. Start opens a shell"),
-            // Nothing is chosen where nothing is found, and a name that was chosen before the agents were looked for is not said.
-            (true, Some("Claude Code"), "No agent found. Start opens a shell"),
-            (false, Some("Claude Code"), "Start opens a tab with Claude Code"),
-            (false, None, "Start opens a tab with a shell"),
-        ];
-        for (none, chosen, line) in table {
-            assert_eq!(start_sentence(none, chosen), line, "{none} {chosen:?}");
-        }
-        // The one that is never said is the old line that sends the person to an agent that is not there.
-        for (none, chosen, _) in table {
-            assert!(!start_sentence(none, chosen).contains("the agent"), "{none} {chosen:?}");
-        }
-    }
-
-    #[test]
-    fn no_agent_is_found_only_when_all_were_asked_for_and_none_is_here_and_one_still_being_looked_for_is_not_missing() {
-        let none = [row_of(Agent::Claude, false, Standing::Absent, Probe::Pending), row_of(Agent::Codex, false, Standing::Absent, Probe::Pending)];
-        let one = [row_of(Agent::Claude, false, Standing::Absent, Probe::Pending), row_of(Agent::Pi, true, Standing::Open, Probe::Pending)];
-        assert!(none_found(&none, false));
-        assert!(none_found(&[], false));
-        // The person's own shell may still find one, and until it has answered nothing is said to be missing.
-        assert!(!none_found(&none, true));
-        assert!(!none_found(&one, false));
-        assert!(!none_found(&one, true));
-    }
-
-    #[test]
-    fn the_offer_to_teach_the_agents_is_made_once_and_only_where_an_agent_is_found() {
-        let none = [row_of(Agent::Claude, false, Standing::Absent, Probe::Pending), row_of(Agent::Codex, false, Standing::Absent, Probe::Pending)];
-        let one = [row_of(Agent::Claude, false, Standing::Absent, Probe::Pending), row_of(Agent::Pi, true, Standing::Open, Probe::Pending)];
-        // (the rows, whether the person said not now) -> whether it is asked.
-        assert!(!teach_is_asked(&none, false), "nobody is here to be taught");
-        assert!(!teach_is_asked(&[], false));
-        assert!(teach_is_asked(&one, false));
-        assert!(!teach_is_asked(&one, true), "not now is the answer, and it is not asked again");
-        assert!(!teach_is_asked(&none, true));
-    }
-
-    #[test]
-    fn the_line_on_what_teaching_writes_names_the_agents_it_writes_for_and_says_them_in_a_sentence() {
-        let table: [(&[&str], &str); 4] = [
-            (&[], "Adds a skill and a note at the start of each session to every agent that reads skills"),
-            (&["Codex"], "Adds a skill and a note at the start of each session to Codex"),
-            (&["Claude Code", "Codex"], "Adds a skill and a note at the start of each session to Claude Code and Codex"),
-            (&["Claude Code", "Codex", "pi"], "Adds a skill and a note at the start of each session to Claude Code, Codex and pi"),
-        ];
-        for (names, line) in table {
-            assert_eq!(teach_writes(names), line, "{names:?}");
-        }
-        assert_eq!(and_list(&[]), "");
-    }
-
-    #[test]
-    fn show_how_to_install_shows_a_line_for_each_agent_whose_row_offers_to_show_one_and_for_no_other() {
+    fn show_how_to_install_shows_a_line_for_each_agent_that_has_a_known_way_and_for_no_other() {
         let lines = install_lines();
-        let offered: Vec<Agent> = Agent::ALL.into_iter().filter(|agent| row_of(*agent, false, Standing::Absent, Probe::Pending).next() == Next::Install).collect();
-        assert_eq!(lines.iter().map(|(agent, _)| *agent).collect::<Vec<_>>(), offered);
+        let known: Vec<Agent> = Agent::ALL.into_iter().filter(|agent| install_line(*agent).is_some()).collect();
+        assert_eq!(lines.iter().map(|(agent, _)| *agent).collect::<Vec<_>>(), known);
         assert!(lines.iter().any(|(agent, line)| *agent == Agent::Claude && line.contains("claude.ai/install.sh")), "{lines:?}");
         // An agent that has no known way is not given a line made up for it.
         assert!(lines.iter().all(|(agent, _)| !matches!(agent, Agent::Grok | Agent::Dsh)), "{lines:?}");
-    }
-
-    #[test]
-    fn a_screen_with_a_prompt_and_at_most_a_line_more_is_bare_and_one_with_something_run_is_not() {
-        let table: [(&str, bool); 7] = [
-            ("", true),
-            ("% \n\n\n\n", true),
-            ("user@mac ~ % \n", true),
-            // A prompt of two lines, or a line that the shell printed before it.
-            ("~/work\n> \n\n", true),
-            // A command that printed nothing leaves a line more, as a second prompt does: the line is still the prompt's.
-            ("% cd src\n% \n  \n", true),
-            // A command, what it printed and the prompt that came back: the person has used the tab.
-            ("% ls\nREADME.md\n% \n", false),
-            ("% ls\nREADME.md\nsrc\n% \n", false),
-        ];
-        for (screen, bare) in table {
-            assert_eq!(screen_is_bare(screen), bare, "{screen:?}");
-        }
-    }
-
-    #[test]
-    fn the_agents_that_can_be_told_to_start_as_a_chat_are_here_with_a_chat_form_and_what_it_runs_through() {
-        let rows = vec![
-            row_of(Agent::Claude, true, Standing::Open, Probe::Pending),
-            row_of(Agent::Codex, true, Standing::Open, Probe::Pending),
-            row_of(Agent::Cursor, true, Standing::Open, Probe::Pending),
-            row_of(Agent::Dsh, true, Standing::Itself, Probe::Pending),
-            row_of(Agent::Pi, false, Standing::Absent, Probe::Pending),
-        ];
-        let with = |programs: &[&str]| programs.iter().map(|program| program.to_string()).collect::<std::collections::HashSet<String>>();
-        // The adapters of Claude Code and Codex run through npx; Cursor Agent's chat is its own program, which is here.
-        assert_eq!(chat_capable(&rows, &with(&["npx", "cursor-agent"])), [Agent::Claude, Agent::Codex, Agent::Cursor]);
-        // Without npx there is no chat to start for those two, and offering one would take them out of the palette.
-        assert_eq!(chat_capable(&rows, &with(&["cursor-agent"])), [Agent::Cursor]);
-        assert!(chat_capable(&rows, &with(&[])).is_empty());
-        // dsh is a chat already and has no other form; pi is not here.
-        assert!(chat_capable(&rows, &with(&["npx", "pi", "dsh"])).iter().all(|agent| !matches!(agent, Agent::Dsh | Agent::Pi)));
-        // What the check looks for is what the config's chat form runs through: the same names as the settings' page uses.
-        assert!(chat_programs().contains(&"npx"), "{:?}", chat_programs());
-    }
-
-    #[test]
-    fn the_start_of_the_agents_is_chat_or_terminal_or_a_mix_and_asking_for_one_writes_what_makes_it_so() {
-        let capable = [Agent::Claude, Agent::Omp, Agent::Cursor];
-        let config = Config::default();
-        // As it comes: omp is a chat first and the others are in their own screens.
-        assert_eq!(experience(&config, &capable), Some(Experience::Mixed));
-        assert_eq!(experience(&config, &capable[..1]), Some(Experience::Terminal));
-        assert_eq!(experience(&config, &capable[1..2]), Some(Experience::Chat));
-        assert_eq!(experience(&config, &[]), None);
-        // Only what is not so yet is written.
-        assert_eq!(
-            experience_picks(&config, &capable, true),
-            [Pick::AcpAgent("Claude Code".into(), true), Pick::AcpAgent("Cursor Agent".into(), true)]
-        );
-        assert_eq!(experience_picks(&config, &capable, false), [Pick::AcpAgent("omp".into(), false)]);
-        // Written to a config file, read back: the one that was asked for is what the file says, in either order, and a second
-        // request of the same has nothing to write.
-        let mut text = crate::config::TEMPLATE.to_string();
-        for chat in [true, false, true, false] {
-            let config = Config::parse(&text).unwrap();
-            let changes: Vec<crate::config_edit::Change> = experience_picks(&config, &capable, chat).iter().flat_map(Pick::changes).collect();
-            text = crate::config_edit::apply(&text, &changes).unwrap();
-            let config = Config::parse(&text).unwrap();
-            assert_eq!(experience(&config, &capable), Some(if chat { Experience::Chat } else { Experience::Terminal }), "{text}");
-            assert!(experience_picks(&config, &capable, chat).is_empty(), "{text}");
-        }
     }
 
     #[test]

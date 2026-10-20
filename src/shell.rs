@@ -907,8 +907,7 @@ impl Shell {
         }
         self.close_settings(window, cx);
         let theme = self.local().read(cx).theme;
-        let config = self.config.clone();
-        let welcome = cx.new(|cx| WelcomeView::new(&config, theme, window, cx));
+        let welcome = cx.new(|cx| WelcomeView::new(theme, window, cx));
         self._welcome_events = Some(cx.subscribe_in(&welcome, window, Self::on_welcome));
         self.welcome = Some(welcome);
         cx.notify();
@@ -927,8 +926,6 @@ impl Shell {
             return;
         }
         self._welcome_events = None;
-        // A shortcut that was being recorded is not any more.
-        self.pause_shortcuts(false, cx);
         // It was shown, and read: it comes by itself no more.
         welcome::mark_seen();
         // The keyboard goes back to the pane that had it.
@@ -947,11 +944,19 @@ impl Shell {
     ) {
         match event {
             WelcomeEvent::Done => self.close_welcome(window, cx),
-            WelcomeEvent::Settings => {
+            WelcomeEvent::Continued { told, note } => {
+                // The note at the start of a session is a setting: it is turned on when an agent that takes it was set up. A write that
+                // cannot be made is said in the welcome, which stays.
+                if *note && !self.config.tell_agents && !self.picks(&[Pick::TellAgents(true)], window, cx) {
+                    return;
+                }
                 self.close_welcome(window, cx);
-                self.open_settings(window, cx);
+                if let Some(told) = told {
+                    // Said in the window, at the foot of the first tab, and not as a banner of the system: on a first run that would be
+                    // one more thing asking for attention, and the first of them may be the system's own question about banners.
+                    self.local().update(cx, |workspace, cx| workspace.tell(told.clone(), cx));
+                }
             }
-            WelcomeEvent::AllowVoice => self.allow_voice(window, cx),
             WelcomeEvent::SignIn(agent) => {
                 self.close_welcome(window, cx);
                 // The agent's own sign-in, in a tab of its own on this Mac: the person goes through it there.
@@ -959,24 +964,6 @@ impl Shell {
                 self.local().update(cx, |workspace, cx| workspace.open_tab_running(home, Some(line), window, cx));
                 self.notifier.announce("Cursio", crate::firstrun::sign_in_note(*agent), cx);
             }
-            WelcomeEvent::Start { folder, command } => {
-                self.close_welcome(window, cx);
-                let (folder, command) = (folder.clone(), command.clone());
-                self.local().update(cx, |workspace, cx| workspace.open_tab_running(folder, command, window, cx));
-            }
-            WelcomeEvent::StartBare { folder } => {
-                self.close_welcome(window, cx);
-                let folder = folder.clone();
-                self.local().update(cx, |workspace, cx| workspace.open_first_tab_bare(folder, window, cx));
-            }
-            WelcomeEvent::Import(source) => self.open_import(Some(*source), window, cx),
-            WelcomeEvent::Picks(picks) => self.picks(picks, window, cx),
-            WelcomeEvent::Recording(on) => self.pause_shortcuts(*on, cx),
-            WelcomeEvent::PointAtScreen => {
-                self.close_welcome(window, cx);
-                self.point_at_screen(window, cx);
-            }
-            WelcomeEvent::VoiceKey(down) => self.voice_key(*down, window, cx),
         }
     }
 
@@ -1186,12 +1173,12 @@ impl Shell {
 
     /// A setting was picked: it is written in the file, and takes effect.
     fn pick(&mut self, pick: &Pick, window: &mut Window, cx: &mut Context<Self>) {
-        self.picks(std::slice::from_ref(pick), window, cx);
+        let _ = self.picks(std::slice::from_ref(pick), window, cx);
     }
 
-    /// Settings that were picked together (a choice of the welcome can be several): they are written in one go, and take effect
-    /// at once. What could not be written is said where it was picked, in the settings and in the welcome.
-    fn picks(&mut self, picks: &[Pick], window: &mut Window, cx: &mut Context<Self>) {
+    /// Settings that were picked together: they are written in one go, and take effect at once. What could not be written is said where
+    /// it was picked, in the settings and in the welcome. Whether it was written.
+    fn picks(&mut self, picks: &[Pick], window: &mut Window, cx: &mut Context<Self>) -> bool {
         let changes: Vec<config_edit::Change> = picks.iter().flat_map(Pick::changes).collect();
         if let Err(problem) = config_edit::save(&changes) {
             eprintln!("cursio: {problem}");
@@ -1201,7 +1188,7 @@ impl Shell {
             if let Some(welcome) = &self.welcome {
                 welcome.update(cx, |welcome, cx| welcome.fail(problem, cx));
             }
-            return;
+            return false;
         }
         let config = crate::app::reloaded_config();
         self.config_seen = config_stamp();
@@ -1228,6 +1215,7 @@ impl Shell {
             }
         }
         self.apply_config(config, window, cx);
+        true
     }
 
     /// The file was changed: what can be taken up while the window is open
@@ -1308,10 +1296,7 @@ impl Shell {
         }
         if let Some(welcome) = &self.welcome {
             let theme = self.local().read(cx).theme;
-            welcome.update(cx, |welcome, cx| {
-                welcome.set_theme(theme, cx);
-                welcome.show(&new, cx);
-            });
+            welcome.update(cx, |welcome, cx| welcome.set_theme(theme, cx));
         }
         if let Some(import) = &self.import {
             let theme = self.local().read(cx).theme;
@@ -3426,9 +3411,6 @@ impl Shell {
 
     /// What is shown of the system's leave is read again.
     fn refresh_voice_access(&mut self, cx: &mut Context<Self>) {
-        if let Some(welcome) = &self.welcome {
-            welcome.update(cx, |welcome, cx| welcome.refresh_access(cx));
-        }
         if let Some(settings) = &self.settings {
             settings.update(cx, |settings, cx| settings.refresh_access(cx));
         }
@@ -3478,12 +3460,9 @@ impl Shell {
         if self.quick_dictated(words, cx) {
             return;
         }
-        // The welcome covers the panes, and dictation can be tried in it: what is said while it is in front is shown there, and is not
-        // typed into a pane that nobody can see (with the window away, it is typed where the cursor is, as ever).
-        if self.visible
-            && let Some(welcome) = &self.welcome
-        {
-            welcome.update(cx, |welcome, cx| welcome.dictated(words, cx));
+        // The welcome covers the panes: what is said while it is in front is not typed into a pane that nobody can see (where it could
+        // also be sent as a command); with the window away, it is typed where the cursor is, as ever.
+        if self.visible && self.welcome.is_some() {
             return;
         }
         let Some(workspace) = self.workspace() else {

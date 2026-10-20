@@ -961,8 +961,6 @@ pub struct Workspace {
     tab_pill: pill::Pills,
     /// The line at the foot of the window that says what the window just did (`notice.rs`).
     notices: notice::Notices,
-    /// The first tab that Start opened with no agent found, while it says so (`firstrun.rs`).
-    bare_tab: Option<firstrun::BareTab>,
     /// The window title last sent to the platform (`window.set_window_title`), so it is updated only when it changes.
     last_window_title: String,
 }

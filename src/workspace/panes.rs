@@ -164,7 +164,6 @@ impl Workspace {
             pending_carry_on: HashMap::new(),
             tab_pill: pill::Pills::default(),
             notices: notice::Notices::default(),
-            bare_tab: None,
             last_window_title: String::new(),
         };
         workspace.restore(&state, window, cx);

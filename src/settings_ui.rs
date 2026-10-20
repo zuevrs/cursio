@@ -47,7 +47,7 @@ pub(crate) mod plugins_page;
 mod schedules;
 mod schedule_form;
 mod browser_card;
-mod agents_page;
+pub(crate) mod agents_page;
 mod catalogue_page;
 mod rail_page;
 pub(crate) mod teach_page;
