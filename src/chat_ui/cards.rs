@@ -1,4 +1,5 @@
 use super::*;
+use crate::widgets::TipBeside as _;
 
 /// What the conversation shows before anything is said: who it is with (its face, its name, the folder it works in), and the two
 /// things that are worth knowing about the field.
@@ -173,6 +174,7 @@ pub(super) fn suggestion_chip(
             .cursor_pointer()
             .hover_tone(&theme, Tone::Raised)
             .on_click(dismiss)
+            .tip_beside(widgets::tip("Dismiss", None, None, theme))
             .child(glyph(assets::CLOSE, crate::controls::ICON_SMALL, theme.text_faint)),
         {
             let name = name.clone();

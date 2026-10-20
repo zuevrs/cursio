@@ -1214,7 +1214,8 @@ type TipView = Rc<dyn Fn(&mut Window, &mut App) -> AnyView>;
 
 /// A button that opens a list, with the tooltip of the control that keeps out of the list's way (`TipGate`). It is as wide as its
 /// button, in the id a script knows it by; what a script needs to find it by (`probe::named`) is added as a child, as to a `div`.
-/// The tooltip is set 12 points from the pointer, as any tooltip is that was not given where its element is.
+/// The tooltip stands beside the button, `TIP_BESIDE` off, as an icon button's does: the pointer is on the middle of a small button, and
+/// a card that was set from it stood one to three points from the button's edge.
 #[derive(IntoElement)]
 pub struct ListButton {
     el: Stateful<Div>,
@@ -1274,7 +1275,7 @@ impl RenderOnce for ListButton {
         anchor.gated(&gate);
         let tip = self.tip.clone();
         anchor.hang(self.el.interactivity(), move |window, cx| tip(window, cx));
-        self.el.child(popover).children(self.marks)
+        self.el.child(popover).child(anchor.mark()).children(self.marks)
     }
 }
 
@@ -1842,6 +1843,22 @@ impl Anchor {
         });
     }
 }
+
+/// A plain element whose tooltip stands beside it, `TIP_BESIDE` off, as an icon button's does. A tooltip that GPUI sets from the pointer is
+/// 12 points from it, and the pointer is on the middle of a small element: the card stood one to three points from its edge, over what was
+/// next to it (the Board button, the `+` of the Sessions panel, the tile of a tab). `tip_beside` takes the place of `tooltip` on such an
+/// element and draws the mark that tells the card where the element is (`Anchor`).
+pub trait TipBeside: InteractiveElement + ParentElement + Sized {
+    /// Hangs on the element what `build` makes (one of `tip`, `tip_of`, `tip_with`, `tip_for_icon`), standing beside it. Said once: an
+    /// element has one tooltip.
+    fn tip_beside(mut self, build: impl Fn(&mut Window, &mut App) -> AnyView + 'static) -> Self {
+        let anchor = Anchor::default();
+        anchor.hang(self.interactivity(), build);
+        self.child(anchor.mark())
+    }
+}
+
+impl TipBeside for Stateful<Div> {}
 
 /// The card standing where `tip_spot` puts it for the element it is for.
 fn tip_beside(card: Div, beside: Beside, window: &Window, most: f32) -> Div {

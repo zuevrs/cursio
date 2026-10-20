@@ -986,6 +986,8 @@ impl Workspace {
             .child(probe::named(
                 controls::icon_button(("pane-close", id), assets::CLOSE, theme)
                     .shown_with(group.clone())
+                    // The one button of the head that ends the pane is named like its neighbours, with the key that does the same.
+                    .tip("Close pane", Some("\u{2318}W"))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.request_close_pane(id, event.click_count() > 1, window, cx);
@@ -1071,7 +1073,8 @@ impl Workspace {
                             // under the head, and a small quiet caret after the words says so at rest (inside the name's own room, so the
                             // ellipsis leaves room for it).
                             .when(door, |name| {
-                                name.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                // The words and the caret say who it is, not what a press on them does: the tooltip says it.
+                                name.tooltip(widgets::tip("Hand off to\u{2026}", None, None, theme)).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                     cx.stop_propagation();
                                     this.open_hand_off_door(id, door_at, window, cx);
                                 }))
@@ -2201,3 +2204,7 @@ mod tests {
         assert!(plugins::plugin_menu_rows(&[]).is_empty());
     }
 }
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "pane_view_tips_tests.rs"]
+mod tips_tests;
