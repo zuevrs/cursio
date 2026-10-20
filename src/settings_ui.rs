@@ -4364,25 +4364,67 @@ impl SettingsView {
             .child(div().h(px(controls::XS)).flex_none())
             // They scroll when the window is too low for them, so that the file below them is never pushed out; the one that is open is
             // brought into view when it changes, and the bar says that there are more.
-            .child(widgets::scrolling(
-                div()
-                    .id("settings-pages")
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(controls::XS))
-                    .overflow_y_scroll()
-                    .track_scroll(&self.pages_scroll)
-                    .track_focus(&group.tab_stop(true))
-                    .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.pages_key(event, window, cx)))
-                    .children(pages),
-                &self.pages_scroll,
-            ))
+            .child(
+                widgets::scrolling(
+                    div()
+                        .id("settings-pages")
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(controls::XS))
+                        .overflow_y_scroll()
+                        .track_scroll(&self.pages_scroll)
+                        .track_focus(&group.tab_stop(true))
+                        .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.pages_key(event, window, cx)))
+                        .children(pages),
+                    &self.pages_scroll,
+                )
+                .child(page_list_fades(self.pages_scroll.clone(), ground)),
+            )
             .child(open_config)
     }
 }
 
+
+/// Whether there is more of the list of pages above and below what it shows, from where it stands: how far it was taken up (an offset is
+/// never above 0) and how far it can go.
+fn page_list_edges(offset: f32, most: f32) -> (bool, bool) {
+    let at = -offset;
+    (at > 1.0, most - at > 1.0)
+}
+
+/// Fades over the top and the foot of the list of pages where it goes on, from nothing to the sidebar's own colour, so that the last row
+/// that fits is seen to go on and not to end there (P3-17 of the third audit: a low window's list hid six pages with no sign). They are
+/// painted after the list is laid out, in the frame that laid it out: what a view reads of a scroll when it is built is the last frame's.
+fn page_list_fades(scroll: ScrollHandle, ground: Hsla) -> AnyElement {
+    gpui_kit::canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let (above, below) = page_list_edges(f32::from(scroll.offset().y), f32::from(scroll.max_offset().y));
+            let clear = Hsla { a: 0.0, ..ground };
+            let band = gpui_kit::size(bounds.size.width, px(PAGE_LIST_FADE).min(bounds.size.height));
+            let fade = |from: Hsla, to: Hsla| {
+                gpui_kit::linear_gradient(180.0, gpui_kit::linear_color_stop(from, 0.0), gpui_kit::linear_color_stop(to, 1.0))
+            };
+            if above {
+                window.paint_quad(gpui_kit::fill(gpui_kit::Bounds::new(bounds.origin, band), fade(ground, clear)));
+            }
+            if below {
+                let origin = gpui_kit::point(bounds.origin.x, bounds.bottom() - band.height);
+                window.paint_quad(gpui_kit::fill(gpui_kit::Bounds::new(origin, band), fade(clear, ground)));
+            }
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+    .into_any_element()
+}
+
+/// How tall the fade at the edge of the list of pages is: a little under one row, so that the row it cuts still reads.
+const PAGE_LIST_FADE: f32 = 24.0;
 
 /// Where a page is among the children of the list of pages: its place, and one more for each group before it, which has a gap of its own
 /// over its first page.
