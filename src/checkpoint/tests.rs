@@ -1361,3 +1361,95 @@ fn a_warm_turn_of_five_thousand_files_in_a_shadow_store_takes_under_one_second()
     assert_eq!(turn_diff(&p.dir, &start1.commit, &end1.commit).unwrap().len(), 6);
     assert!(!p.exists(".git"));
 }
+
+#[test]
+fn a_path_that_an_ignore_rule_begins_or_ceases_to_cover_is_neither_deleted_nor_overwritten_by_undo() {
+    for kind in ["shadow", "git"] {
+        let Some(p) = (if kind == "shadow" { Project::folder("ignore-turn") } else { Project::new("ignore-turn") }) else { return };
+        p.write("src/app.js", "v0\n");
+        p.write("out/bundle.js", "v1\n");
+        p.write("sub/cache.tmp", "c1\n");
+
+        // Turn 1: the agent edits src/app.js and adds .gitignore (and sub/.gitignore) covering out/ and *.tmp,
+        // while out/bundle.js and sub/cache.tmp stay on disk untouched.
+        let s1 = on_turn_start("s", &p.dir).unwrap().unwrap();
+        p.write("src/app.js", "v1\n");
+        p.write(".gitignore", "out/\n");
+        p.write("sub/.gitignore", "*.tmp\n");
+        let e1 = on_turn_end("s", &p.dir).unwrap().unwrap();
+
+        // 1. Neither out/bundle.js nor sub/cache.tmp was deleted by Turn 1.
+        assert_eq!(
+            p.changes(&s1, &e1),
+            ["A .gitignore", "M src/app.js", "A sub/.gitignore"],
+            "{kind}: newly-ignored files still on disk must not appear as deleted in turn_diff"
+        );
+
+        // 2. The person edits out/bundle.js after Turn 1; Undo of Turn 1 restores src/app.js and removes .gitignore,
+        //    and leaves out/bundle.js at v2 without overwriting it.
+        p.write("out/bundle.js", "v2-by-hand\n");
+        let r1 = undo(&p.dir, &s1, &e1, &[]).unwrap();
+        assert_eq!(r1.restored, ["src/app.js"], "{kind}");
+        assert_eq!(r1.deleted, [".gitignore", "sub/.gitignore"], "{kind}");
+        assert!(r1.skipped.is_empty(), "{kind}: {:?}", r1.skipped);
+        assert_eq!(p.read("src/app.js"), "v0\n", "{kind}");
+        assert_eq!(p.read("out/bundle.js"), "v2-by-hand\n", "{kind}: hand-edited newly-ignored file must not be overwritten with v1");
+        assert!(!p.exists(".gitignore"), "{kind}");
+
+        // 3. Undoing in the reverse direction (from e1 back to s1, where e1 is the start tree that ignored out/bundle.js
+        //    and s1 is the end tree that had out/bundle.js at v1, while out/bundle.js on disk is now v2-by-hand):
+        //    undo compares the current content (v2-by-hand) against s1 (v1) and reports Why::Changed unless forced.
+        let rev = undo(&p.dir, &e1, &s1, &[]).unwrap();
+        assert_eq!(rev.restored, [".gitignore", "src/app.js", "sub/.gitignore"], "{kind}");
+        assert_eq!(rev.conflicts(), ["out/bundle.js"], "{kind}: reverse undo detects that out/bundle.js differs from s1");
+        assert_eq!(p.read("out/bundle.js"), "v2-by-hand\n", "{kind}: unforced reverse undo leaves out/bundle.js alone");
+
+        //    And when out/bundle.js was at v1 in s_del, deleted during the turn (absent in e_del), and after the turn
+        //    .gitignore was added covering out/ AND out/bundle.js was recreated with v2-by-hand (`end.tree` has None
+        //    and `current` has None because it is now ignored, while `start.tree` had v1): undo still compares the
+        //    current disk content with start and reports Why::Changed unless forced.
+        p.remove(".gitignore");
+        p.remove("sub/.gitignore");
+        p.write("out/bundle.js", "v1\n");
+        let s_del = on_turn_start("s", &p.dir).unwrap().unwrap();
+        p.remove("out/bundle.js");
+        let e_del = on_turn_end("s", &p.dir).unwrap().unwrap();
+        p.write(".gitignore", "out/\n");
+        p.write("out/bundle.js", "v2-by-hand\n");
+        let r_del = undo(&p.dir, &s_del, &e_del, &[]).unwrap();
+        assert_eq!(r_del.conflicts(), ["out/bundle.js"], "{kind}: undo must not overwrite recreated ignored file that differs from start");
+        assert_eq!(p.read("out/bundle.js"), "v2-by-hand\n", "{kind}");
+        let forced = undo(&p.dir, &s_del, &e_del, &["out/bundle.js".to_string()]).unwrap();
+        assert_eq!(forced.restored, ["out/bundle.js"], "{kind}");
+        assert_eq!(p.read("out/bundle.js"), "v1\n", "{kind}: force list still overrides the conflict");
+
+        // 4. A turn that adds a file which an existing rule ignores: it was never tracked and stays left alone.
+        //    (Right now .gitignore has out/ and sub/.gitignore has *.tmp from `rev`.)
+        let s2 = on_turn_start("s", &p.dir).unwrap().unwrap();
+        p.write("out/extra.js", "ignored-new\n");
+        p.write("src/app.js", "v2\n");
+        let e2 = on_turn_end("s", &p.dir).unwrap().unwrap();
+        assert_eq!(p.changes(&s2, &e2), ["M src/app.js"], "{kind}: file added under existing ignore rule is not in turn_diff");
+        let r2 = undo(&p.dir, &s2, &e2, &[]).unwrap();
+        assert_eq!(r2.restored, ["src/app.js"], "{kind}");
+        assert!(r2.deleted.is_empty(), "{kind}");
+        assert_eq!(p.read("out/extra.js"), "ignored-new\n", "{kind}: ignored file stays untouched");
+
+        // 5. A rule removed during a turn: un-ignoring out/ brings out/bundle.js and out/extra.js into the end tree,
+        //    and if the person edits out/extra.js after the turn, undo leaves the person's edit alone.
+        let s3 = on_turn_start("s", &p.dir).unwrap().unwrap();
+        p.remove(".gitignore");
+        let e3 = on_turn_end("s", &p.dir).unwrap().unwrap();
+        assert_eq!(
+            p.changes(&s3, &e3),
+            ["D .gitignore", "A out/bundle.js", "A out/extra.js"],
+            "{kind}: removing .gitignore brings the previously ignored files into the turn"
+        );
+        p.write("out/extra.js", "edited-after-unignore\n");
+        let r3 = undo(&p.dir, &s3, &e3, &[]).unwrap();
+        assert_eq!(r3.restored, [".gitignore"], "{kind}");
+        assert_eq!(r3.conflicts(), ["out/extra.js"], "{kind}: file edited after un-ignore is kept as conflict");
+        assert_eq!(p.read("out/extra.js"), "edited-after-unignore\n", "{kind}");
+    }
+}
+
