@@ -267,3 +267,26 @@ fn the_reader_is_at_the_end_under_a_page_while_the_end_of_what_was_said_is_in_th
     assert!(!page.reads_end(Some((30.0, 24.0))), "the end is below the box: he is further up than the end, and may be offered the way back");
     assert!(!page.reads_end(None), "an end that was not drawn is not in sight");
 }
+
+#[test]
+fn the_reader_is_still_at_the_end_after_a_small_scroll_let_go_of_the_page_and_left_its_room_where_it_was() {
+    let mut page = Page::default();
+    page.begin(5, "the message");
+    // The reader moved the list: the page is his, and the room that it gave stays under the end while he is up in the Thread.
+    page.frame(&frame(at_line(40.0), Some(300.0), false)).unwrap();
+    let moved = Some((TOP + S4 + 80.0, TOP + S4 + 120.0));
+    assert!(page.frame(&frame(moved, Some(380.0), false)).is_none() && !page.holds());
+    assert_eq!(page.why(), Some(Why::Scrolled));
+    assert!(!page.reads_end(Some((0.0, 24.0))), "the room is not said to be left: the reader is up in the Thread");
+    page.leaves_room(true);
+    assert!(page.reads_end(Some((0.0, 24.0))), "the room is left and the end of the answer is in plain view: he is at the end");
+    assert!(!page.reads_end(Some((30.0, 24.0))), "the end is below the box: he is further up, and may be offered the way back");
+    assert!(!page.reads_end(None), "an end that was not drawn is not in sight");
+    page.leaves_room(false);
+    assert!(!page.reads_end(Some((0.0, 24.0))), "back at the end the room is the rest's own again");
+    // A message that gets a page, and a Thread that is cut, forget what the one before left.
+    page.leaves_room(true);
+    page.begin(7, "another message");
+    page.switched();
+    assert!(!page.reads_end(Some((0.0, 24.0))));
+}

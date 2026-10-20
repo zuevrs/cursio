@@ -206,6 +206,9 @@ pub(super) struct Page {
     /// A message that gets a page was sent and has not come into the conversation yet: how many items the conversation had.
     armed: Option<usize>,
     held: Option<Held>,
+    /// The page was let go of and the room that it gave stays as it was, because the reader is up in the Thread (`rest::room_now`): the end
+    /// of what was said last may still be in plain view above that room, and then he is at the end as he was under the page.
+    room_left: bool,
     #[cfg(test)]
     why: Option<Why>,
 }
@@ -261,9 +264,17 @@ impl Page {
 
     /// Whether the reader is at the end of the conversation for what the kit's `is_scrolled_up` does not know: while a page holds, the end
     /// of what was said last is in the box with room under it, so the list is not at its end for the kit and the reader is. `end` is how far
-    /// the end is below the box, as `Spans::end_of` says.
+    /// the end is below the box, as `Spans::end_of` says. It is the same after a small turn of the wheel, which lets go of the page and
+    /// leaves the room where it was (`leaves_room`): the end of the answer is still in plain view, so there is nothing to go back to the
+    /// latest for, and the next message is sent from the end and rises to the top again. Once the end is out of sight he is up in the Thread.
     pub(super) fn reads_end(&self, end: Option<(f32, f32)>) -> bool {
-        self.holds() && end.is_some_and(|(below, _)| below < SIGHT)
+        (self.holds() || self.room_left) && end.is_some_and(|(below, _)| below < SIGHT)
+    }
+
+    /// The room under the end is the one that a page gave, and stays as it was while the reader is up in the Thread, or it is not (see
+    /// `reads_end`): said by `rest::room_now` in every frame that has no page.
+    pub(super) fn leaves_room(&mut self, left: bool) {
+        self.room_left = left;
     }
 
     /// The reader sent a message when the conversation had `items` items, and the rule says whether it gets a page (`page`): what held is
@@ -299,6 +310,7 @@ impl Page {
 
     /// The list was put to stand on the item `owner`, which says `text`: the page holds.
     pub(super) fn begin(&mut self, owner: usize, text: &str) {
+        self.room_left = false;
         self.held = Some(Held {
             owner,
             text: text.to_string(),
@@ -322,6 +334,7 @@ impl Page {
     /// The Thread was cut or began again, or is another one: nothing that was held or waited for is there.
     pub(super) fn switched(&mut self) {
         self.armed = None;
+        self.room_left = false;
         self.let_go(Why::Switched);
     }
 
