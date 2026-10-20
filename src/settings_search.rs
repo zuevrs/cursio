@@ -8,7 +8,10 @@
 //! letter is right, and only in what a row shows (its label, what it says, its page): a shorter word with a letter wrong is
 //! another word ("chat" is not "changes"), and the keywords that a row keeps out of sight never match by a near miss, so that
 //! nothing is found by a word that the person cannot see. The label counts most, the keywords next, then what the row says,
-//! then the page. Rows that score the same keep the order of the list they were given in, the shorter label first.
+//! then the page. Letters in the middle of a word are worth less than any whole word or beginning of a word, in any of the
+//! fields (a row that has "omp" as a word comes before one that has "prompts"), and a word of three letters or fewer is not
+//! looked for in the middle of a word at all ("pin" is not "jumping"). Rows that score the same keep the order of the list they
+//! were given in, the shorter label first.
 
 use std::ops::Range;
 
@@ -55,12 +58,15 @@ enum Field {
     Page,
 }
 
+/// What a kind of match is worth in a field, from the weakest kind (`Kind` is in this order). The two weak kinds, a letter wrong and the
+/// middle of a word, are below the beginning of a word in every field, so that the name of an agent (a keyword, whole) comes before the
+/// rows that merely have its letters inside their words.
 fn worth(field: Field, kind: Kind) -> u32 {
     let row = match field {
-        Field::Label => [50, 64, 88, 96, 100],
-        Field::Keywords => [24, 30, 52, 56, 60],
-        Field::Detail => [10, 14, 30, 32, 36],
-        Field::Page => [4, 10, 24, 26, 28],
+        Field::Label => [8, 22, 88, 96, 100],
+        Field::Keywords => [6, 18, 52, 56, 60],
+        Field::Detail => [4, 14, 30, 32, 36],
+        Field::Page => [2, 10, 24, 26, 28],
     };
     row[kind as usize]
 }
@@ -72,6 +78,11 @@ const NAMED: u32 = 16;
 /// The shortest word that is let have a letter wrong: with fewer letters it is another word ("chat" and "that", "hook" and
 /// "hotkey").
 const TYPO_FROM: usize = 6;
+
+/// The shortest word that is looked for in the middle of a word: three letters are the beginning of a word or nothing, since in the
+/// middle they are anything ("pin" is in "jumping", and "omp" in "computers" and "prompts": the name of an agent was found under
+/// sixteen rows that only had its letters).
+const INSIDE_FROM: usize = 4;
 
 fn lower(text: &str) -> Vec<char> {
     // One character for one, so that a place in the lower-cased text is a place in the text.
@@ -149,7 +160,9 @@ fn go_with(word: &[char], text: &[char], places: &[Range<usize>], typos: bool) -
             }
         }
     }
-    if let Some(at) = find_inside(text, word) {
+    // A short word of letters is a word or the beginning of one; a sign or a figure may be anywhere.
+    let may_be_inside = word.len() >= INSIDE_FROM || !word.iter().all(|ch| ch.is_alphabetic());
+    if let Some(at) = find_inside(text, word).filter(|_| may_be_inside) {
         keep(Kind::Inside, at..at + word.len());
     }
     best
@@ -194,7 +207,8 @@ pub fn rank(query: &str, entries: &[Entry]) -> Vec<Hit> {
                 let Some((kind, range)) = go_with(word, text, &places[n], !matches!(field, Field::Keywords)) else { continue };
                 best = best.max(worth(*field, kind));
                 if matches!(field, Field::Label) {
-                    in_label = true;
+                    // The label is named by a word of it, or the beginning of one: the middle of a word is no name.
+                    in_label |= kind >= Kind::WordStart;
                     marks.push(range);
                 }
             }
@@ -260,9 +274,49 @@ mod tests {
     fn a_word_that_begins_a_word_is_found_and_so_is_one_inside() {
         let entries = [entry("Color scheme"), entry("Theme"), entry("Tabs")];
         assert_eq!(order("sch", &entries), [0]);
-        // Inside a word is found too; the two score the same, and the shorter label goes first.
-        assert_eq!(order("eme", &entries), [1, 0]);
+        // Inside a word is found too, from four letters; the two score the same, and the shorter label goes first.
+        assert_eq!(order("heme", &entries), [1, 0]);
         assert_eq!(order("zzz", &entries), Vec::<usize>::new());
+    }
+
+    #[test]
+    fn letters_in_the_middle_of_a_word_come_after_every_whole_word_and_beginning_of_a_word_in_any_field() {
+        // "romp" is inside the label of the first row, and a word of what the second says: a label that merely has the letters
+        // inside a word is no name, and the row that has the word comes first (P3-12 of the third audit).
+        let entries = [entry("Prompts"), Entry { page: "Terminal", label: "Settings", detail: "A romp through the pages", keywords: "pages" }];
+        assert_eq!(order("romp", &entries), [1, 0]);
+        // Still found, and last: the middle of a word of four letters is a match.
+        assert_eq!(order("rompt", &entries), [0]);
+        // The same in the fields that are not the label: the middle of a word of the keywords is behind a word of the page's name.
+        let named = [
+            Entry { page: "Appearance", label: "Fonts", detail: "", keywords: "monofont" },
+            Entry { page: "Font", label: "Size", detail: "", keywords: "zoom" },
+        ];
+        assert_eq!(order("font", &named), [0, 1], "a word of the label first, then a word of the page's name, then the middle of a word");
+        let inside = [Entry { page: "Appearance", label: "Size", detail: "", keywords: "monofont" }, Entry { page: "Font", label: "Zoom", detail: "", keywords: "zoom" }];
+        assert_eq!(order("font", &inside), [1, 0], "the page named by it comes before a keyword that has it inside");
+    }
+
+    #[test]
+    fn a_word_of_three_letters_or_fewer_is_the_beginning_of_a_word_and_never_the_middle_of_one() {
+        // "omp" is the name of an agent. It is inside "prompts" and "computer", which buried it under sixteen rows; "pin" is inside
+        // "jumping" (P3-12 of the third audit).
+        let entries = [
+            entry("Prompts"),
+            Entry { page: "Agents", label: "Agents on this computer", detail: "", keywords: "agents claude codex pi opencode omp" },
+            Entry { page: "Terminal", label: "Pinned tabs", detail: "Jumping between panes", keywords: "tabs" },
+        ];
+        assert_eq!(order("omp", &entries), [1], "only the row that has the word");
+        assert_eq!(order("pin", &entries), [2], "the beginning of \"pinned\", and not the middle of \"jumping\"");
+        assert_eq!(order("jum", &entries), [2]);
+        assert_eq!(order("mpt", &entries), Vec::<usize>::new(), "the middle of \"prompts\" is no word");
+        // Four letters are enough to be looked for inside a word.
+        assert_eq!(order("ompt", &entries), [0]);
+        // One letter is a beginning, as it always was; a figure or a sign is not a letter and may be anywhere.
+        assert_eq!(order("p", &entries), [0, 2, 1], "a word that begins with it: Prompts, Pinned tabs, and the keywords of Agents");
+        let signs = [entry("5-hour limit"), entry("Row 15"), entry("Cmd+Shift")];
+        assert_eq!(order("5", &signs), [0, 1], "a figure is found inside \"15\" too");
+        assert_eq!(order("+", &signs), [2]);
     }
 
     #[test]
@@ -342,8 +396,9 @@ mod tests {
         assert_eq!(hit.marks, [6..9]);
         let hit = &rank("text size", &entries)[0];
         assert_eq!(hit.marks, [0..4, 5..9], "two words with a space between are two runs");
-        let hit = &rank("co lor", &entries)[0];
-        assert_eq!(hit.marks, [0..5], "two that touch are one run");
+        // (Three letters are not looked for in the middle of a word, so the two runs are of longer words.)
+        let hit = &rank("trans lucent", &[entry("Translucent window")])[0];
+        assert_eq!(hit.marks, [0..11], "two that touch are one run");
         let hit = &rank("co sch", &entries)[0];
         assert_eq!(hit.marks, [0..2, 6..9]);
         // A typo marks the word it stands for.

@@ -23,3 +23,19 @@ pub(super) const AGENTS_WITH_THE_TOOLS_WORDS: &str = "mcp tools claude codex cur
 /// where the one it had before ("me@mini.local, or a name from your ssh config", with a box for the name beside it) was cut in the middle
 /// of a word (`P2-13`); the name is behind `Name it` now, so that the box has the room.
 pub(super) const MACHINE_HOST_HINT: &str = "user@host, or a name from your ssh config";
+
+/// What is behind the row of a computer, said as the words a person looks for it by: the forwards of its ports, the files that go to it and
+/// come from it, the update of Cursio there, the key that its row is about. A search for one of them finds the page of the computers (P3-13
+/// of the third audit: "forward", "fetch", "download" and "fingerprint" found nothing, and "update" and "send" led to other pages).
+macro_rules! behind_a_computer_row {
+    () => {
+        "forward forwards forwarding port ports files file send fetch download upload update key keys fingerprint"
+    };
+}
+
+/// The same words, for the open row that a search for one of them is taken to.
+pub(super) const BEHIND_A_COMPUTER_ROW: &str = behind_a_computer_row!();
+
+/// The words that find the page of the computers (its list and the form that adds one): its own, and what is behind a row.
+pub(super) const COMPUTERS_WORDS: &str =
+    concat!("computers machines ssh remote server host install connect add mac mini cpu memory disk load meters ", behind_a_computer_row!());
