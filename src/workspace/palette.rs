@@ -743,6 +743,7 @@ fn thread_row(entry: &catalogue::Entry, state: &catalogue::State, default: bool,
     let mut row = Entry::agent(&agent);
     let left = said.and_then(crate::limits::left_words);
     row.detail = Some(thread_row_detail(state.word(), default, left.as_deref(), &catalogue::shown_line(&entry.command)));
+    // words-allow: Search words of an agent's row with its names filled in: the old words (chat, conversation, acp) are there so that a person who types them finds the row; they are never shown
     row.keywords = format!("thread chat new agent conversation acp {} {}", entry.id, state.word());
     let tip = said
         .and_then(crate::limits::left_tip)

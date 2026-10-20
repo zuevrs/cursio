@@ -7,8 +7,8 @@
 //!
 //! The test reads the source files of the window (`UI`) and looks at the string literals that can reach the screen: prose, not
 //! element ids, search keywords, key contexts, log lines or command lines. A literal that has to keep a banned word (the word is the
-//! thing itself: the name of a command a person types, a setting that is about hooks) is named in `src/words_allow.txt` with the
-//! file, a piece of its line and the reason. An entry that no longer matches anything fails too, so the list cannot go stale.
+//! thing itself: the name of a command a person types, a setting that is about hooks) carries `// words-allow: <reason>` on its own
+//! line or the line above, within `WORDS_ALLOW_CAP`. A marker on a line that has no banned word fails too, so markers cannot go stale.
 //! It fails with the file, the line and the word.
 //!
 //! What it cannot see: a text put together from several literals or at run time (`format!("{n} {noun}")` is read as its pieces); a
@@ -699,25 +699,15 @@ fn scan(file: &str, source: &str) -> Vec<Hit> {
     hits
 }
 
-/// What the allowlist says, one entry per line: the file, a piece of the line of code, the reason; apart by a tab.
-struct Allowed {
-    file: String,
-    piece: String,
-    reason: String,
-}
+/// Maximum number of `// words-allow: <reason>` markers across all window files (`UI`).
+/// Because each exception sits on or immediately above the line that carries the literal, splitting a file or editing another file never collides.
+const WORDS_ALLOW_CAP: usize = 13;
+const WORDS_ALLOW_TAG: &str = "// words-allow:";
 
-fn allowlist(text: &str) -> Vec<Allowed> {
-    text.lines()
-        .filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
-        .map(|line| {
-            let mut parts = line.splitn(3, '\t');
-            let file = parts.next().unwrap_or("").trim().to_string();
-            let piece = parts.next().unwrap_or("").trim().to_string();
-            let reason = parts.next().unwrap_or("").trim().to_string();
-            assert!(!file.is_empty() && !piece.is_empty() && !reason.is_empty(), "src/words_allow.txt: a line needs a file, a piece of the line and a reason, apart by tabs: {line:?}");
-            Allowed { file, piece, reason }
-        })
-        .collect()
+/// Extracts the reason after `// words-allow:` on `line`, if present.
+fn words_allow_reason(line: &str) -> Option<&str> {
+    let idx = line.find(WORDS_ALLOW_TAG)?;
+    Some(line[idx + WORDS_ALLOW_TAG.len()..].trim())
 }
 
 fn root() -> PathBuf {
@@ -761,48 +751,72 @@ pub(crate) fn ui_sources() -> Vec<(String, String)> {
         .collect()
 }
 
-/// The hits of every file of `UI`, with the allowlist applied: what is left is what is wrong, and the entries that matched nothing.
-fn findings() -> (Vec<Hit>, Vec<String>) {
-    let allowed = allowlist(include_str!("words_allow.txt"));
-    let mut used = vec![false; allowed.len()];
-    let mut wrong = Vec::new();
-    for (file, source) in ui_sources() {
-        for hit in scan(&file, &source) {
-            let mut pardoned = false;
-            for (i, entry) in allowed.iter().enumerate() {
-                if entry.file == hit.file && hit.code.contains(&entry.piece) {
-                    used[i] = true;
-                    pardoned = true;
-                }
-            }
-            if !pardoned {
-                wrong.push(hit);
-            }
+/// Checks one source file's hits against its inline `// words-allow: <reason>` markers: returns unpardoned hits, stale/empty markers, and total marker count.
+fn findings_in_file(file: &str, source: &str) -> (Vec<Hit>, Vec<String>, usize) {
+    let stripped = without_test_items(source);
+    let lines: Vec<&str> = stripped.lines().collect();
+    let mut markers: Vec<(usize, String, bool)> = Vec::new();
+    for (idx, line) in lines.iter().enumerate() {
+        if let Some(reason) = words_allow_reason(line) {
+            markers.push((idx + 1, reason.to_string(), false));
         }
     }
-    let stale = allowed
-        .iter()
-        .zip(&used)
-        .filter(|(_, used)| !**used)
-        .map(|(entry, _)| format!("{}: {:?} (allowed because: {})", entry.file, entry.piece, entry.reason))
-        .collect();
-    (wrong, stale)
+    let mut wrong = Vec::new();
+    for hit in scan(file, source) {
+        let mut pardoned = false;
+        for (marker_line, reason, used) in &mut markers {
+            if (*marker_line == hit.line || *marker_line + 1 == hit.line) && !reason.is_empty() {
+                *used = true;
+                pardoned = true;
+            }
+        }
+        if !pardoned {
+            wrong.push(hit);
+        }
+    }
+    let mut stale = Vec::new();
+    for (marker_line, reason, used) in &markers {
+        if reason.is_empty() {
+            stale.push(format!("{file}:{marker_line}: `// words-allow:` needs a reason after the colon"));
+        } else if !*used {
+            stale.push(format!("{file}:{marker_line}: `// words-allow: {reason}` stands on a line with no banned word: take it out"));
+        }
+    }
+    (wrong, stale, markers.len())
+}
+
+/// The hits of every file of `UI`, with inline `// words-allow: <reason>` markers applied.
+fn findings() -> (Vec<Hit>, Vec<String>, usize) {
+    let mut wrong = Vec::new();
+    let mut stale = Vec::new();
+    let mut total_markers = 0;
+    for (file, source) in ui_sources() {
+        let (file_wrong, file_stale, count) = findings_in_file(&file, &source);
+        wrong.extend(file_wrong);
+        stale.extend(file_stale);
+        total_markers += count;
+    }
+    (wrong, stale, total_markers)
 }
 
 #[test]
 fn the_window_says_project_task_worktree_thread_automation_and_session() {
-    let (wrong, _) = findings();
+    let (wrong, _, total_markers) = findings();
     let report: Vec<String> = wrong
         .iter()
-        .map(|hit| format!("{}:{}: {:?} says \"{}\"; say {} (`.par/ref/glossary.md`), or name it in src/words_allow.txt with the reason", hit.file, hit.line, hit.text, hit.word, hit.say))
+        .map(|hit| format!("{}:{}: {:?} says \"{}\"; say {} (`.par/ref/glossary.md`), or mark the line with `// words-allow: <reason>`", hit.file, hit.line, hit.text, hit.word, hit.say))
         .collect();
     assert!(report.is_empty(), "words a person must not read in the window:\n{}", report.join("\n"));
+    assert!(
+        total_markers <= WORDS_ALLOW_CAP,
+        "UI files have {total_markers} `// words-allow:` markers, above the cap of {WORDS_ALLOW_CAP}"
+    );
 }
 
 #[test]
 fn every_entry_of_the_allowlist_still_has_a_word_to_allow() {
-    let (_, stale) = findings();
-    assert!(stale.is_empty(), "src/words_allow.txt names a line that has no banned word now: take it out\n{}", stale.join("\n"));
+    let (_, stale, _) = findings();
+    assert!(stale.is_empty(), "stale or empty `// words-allow:` markers:\n{}", stale.join("\n"));
 }
 
 #[test]
@@ -1000,9 +1014,45 @@ mod scanner {
     }
 
     #[test]
-    fn the_allowlist_is_read() {
-        let list = allowlist("# a comment\n\nsrc/a.rs\tsay(\"Hooks\")\tthe name of the setting\n");
-        assert_eq!(list.len(), 1);
-        assert_eq!((list[0].file.as_str(), list[0].piece.as_str(), list[0].reason.as_str()), ("src/a.rs", "say(\"Hooks\")", "the name of the setting"));
+    fn inline_words_allow_markers_pardon_marked_lines_and_flag_unmarked_or_stale_ones() {
+        let unmarked = "fn f() {\n    say(\"Open the chat\");\n}\n";
+        let (wrong, stale, count) = findings_in_file("src/x.rs", unmarked);
+        assert_eq!(wrong.len(), 1);
+        assert!(stale.is_empty());
+        assert_eq!(count, 0);
+
+        let marked_same_line = "fn f() {\n    say(\"Open the chat\"); // words-allow: legacy key\n}\n";
+        let (wrong, stale, count) = findings_in_file("src/x.rs", marked_same_line);
+        assert!(wrong.is_empty());
+        assert!(stale.is_empty());
+        assert_eq!(count, 1);
+
+        let marked_above = "fn f() {\n    // words-allow: legacy key\n    say(\"Open the chat\");\n}\n";
+        let (wrong, stale, count) = findings_in_file("src/x.rs", marked_above);
+        assert!(wrong.is_empty());
+        assert!(stale.is_empty());
+        assert_eq!(count, 1);
+
+        let stale_marker = "fn f() {\n    // words-allow: legacy key\n    say(\"Open the thread\");\n}\n";
+        let (wrong, stale, count) = findings_in_file("src/x.rs", stale_marker);
+        assert!(wrong.is_empty());
+        assert_eq!(stale.len(), 1);
+        assert_eq!(count, 1);
+
+        let empty_reason = "fn f() {\n    say(\"Open the chat\"); // words-allow:   \n}\n";
+        let (wrong, stale, _) = findings_in_file("src/x.rs", empty_reason);
+        assert_eq!(wrong.len(), 1);
+        assert_eq!(stale.len(), 1);
+
+        let tmp = std::env::temp_dir().join(format!("cursio_words_allow_test_{}.rs", std::process::id()));
+        std::fs::write(&tmp, unmarked).expect("write temp file");
+        let (wrong, stale, _) = findings_in_file("src/tmp.rs", &std::fs::read_to_string(&tmp).expect("read temp file"));
+        assert_eq!(wrong.len(), 1);
+        assert!(stale.is_empty());
+        std::fs::write(&tmp, stale_marker).expect("write temp file");
+        let (wrong, stale, _) = findings_in_file("src/tmp.rs", &std::fs::read_to_string(&tmp).expect("read temp file"));
+        let _ = std::fs::remove_file(&tmp);
+        assert!(wrong.is_empty());
+        assert_eq!(stale.len(), 1);
     }
 }

@@ -548,6 +548,7 @@ impl Render for ChatView {
                 .min_h_0()
                 .flex()
                 .flex_col()
+                // words-allow: A key context of the keymap (a permission waits for Tab), never read as words; the bindings name it
                 .key_context(if self.ask.permit { "Chat Permit" } else { "Chat" })
                 // Command-F, Command-G and Shift-Command-G are the window's find of a terminal; with the keyboard in the chat they are the
                 // chat's own (asked before the window is: the one that stops it takes it).

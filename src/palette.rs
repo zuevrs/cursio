@@ -1209,6 +1209,7 @@ impl Entry {
             choice: Choice::Session(past.clone()),
             title: title.to_string(),
             detail: Some(format!("{} \u{b7} {project} \u{b7} {ago}", past.product.name())),
+            // words-allow: Search words of a session's row with its names filled in: the old words (chat, conversation) are there so that a person who types them finds the row; they are never shown
             keywords: format!("session resume thread chat conversation {} {project} {}", past.product.key(), past.cwd.display()),
             urgent: false,
             tint: None,
