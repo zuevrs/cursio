@@ -33,7 +33,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     tui_binary: "omp",
     binaries: &["omp"],
     aliases: &["oh-my-pi", "oh my pi"],
-    default_acp_command: Some("omp acp"),
+    default_acp_command: Some("omp --mode rpc"),
     starts_as_thread: true,
     requires_base_binary_on_path: false,
     initial_prompt_flag: Some(""),

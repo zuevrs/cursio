@@ -75,9 +75,38 @@ impl Engine {
         }
     }
 
-    /// The agent was asked for a session or to sign in, and has not been up yet.
-    fn before_session(&self) -> bool {
+    /// Whether the agent has not yet answered its first session request (`session/new`, `session/load`, or `session/resume`).
+    pub(crate) fn before_session(&self) -> bool {
         matches!(self.phase, Phase::Init(_) | Phase::Auth(_) | Phase::Session(_) | Phase::Login)
+    }
+
+    /// Switches an `omp --mode rpc` engine that ended before answering its first request onto the `omp acp`
+    /// fallback command, preserving any messages the person already queued while the thread was starting,
+    /// and starts the `initialize` handshake on the new child process.
+    pub(crate) fn fallback_to_omp_acp(&mut self, acp_cmd: Vec<String>) -> Vec<Out> {
+        self.opts.command = acp_cmd;
+        self.opts.omp_rpc = false;
+        self.phase = Phase::Idle;
+        self.session = None;
+        self.replaying = false;
+        self.replayed = 0;
+        self.first_printed.clear();
+        self.log.clear();
+        self.stays = false;
+        self.retry_at = None;
+        self.retries = 0;
+        self.not_read_said = false;
+        self.forked = None;
+        self.fork_fallback_note = Some(
+            "omp --mode rpc ended before answering; running omp acp for this thread.".to_string(),
+        );
+        let mut out = Vec::new();
+        if self.chat.on {
+            self.window(&mut out, chat::Event::Rewindable { can: false });
+            self.window(&mut out, chat::Event::Steerable { can: false });
+        }
+        self.initialize(&mut out);
+        out
     }
 
     /// Whether updates arriving now are replaying earlier session history rather than a live turn.

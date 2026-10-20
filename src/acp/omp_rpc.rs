@@ -2452,14 +2452,27 @@ pub fn translate_chat_input_to_rpc(input: &chat::Input, streaming: bool) -> Vec<
 }
 
 /// Determines whether `command` should be driven via `omp --mode rpc` and returns the normalized
-/// command vector (e.g. expanding `omp` or `omp acp` with `--omp-rpc` to `omp --mode rpc`).
+/// command vector (e.g. expanding `omp` or `omp acp` to `omp --mode rpc`).
 pub fn resolve_omp_rpc_command(command: &[String], flag_omp_rpc: bool) -> Option<Vec<String>> {
     if command.is_empty() {
         return None;
     }
     let has_mode_rpc = command.windows(2).any(|w| w[0] == "--mode" && w[1] == "rpc")
         || command.iter().any(|arg| arg == "--mode=rpc");
-    if !flag_omp_rpc && !has_mode_rpc {
+    let is_omp_bin = std::path::Path::new(&command[0])
+        .file_name()
+        .and_then(|s| s.to_str())
+        .is_some_and(|name| name == "omp");
+    let has_other_mode = command
+        .windows(2)
+        .any(|w| w[0] == "--mode" && w[1] != "rpc")
+        || command
+            .iter()
+            .any(|arg| arg.starts_with("--mode=") && arg != "--mode=rpc");
+    let is_omp_default = is_omp_bin
+        && !has_other_mode
+        && command.get(1).map(String::as_str) != Some("config");
+    if !flag_omp_rpc && !has_mode_rpc && !is_omp_default {
         return None;
     }
     let mut out = Vec::with_capacity(command.len() + 2);
@@ -2479,6 +2492,32 @@ pub fn resolve_omp_rpc_command(command: &[String], flag_omp_rpc: bool) -> Option
         }
     }
     Some(out)
+}
+
+/// Converts an `omp --mode rpc` command vector back to `omp acp` so `cursio acp` can fall back
+/// automatically when `omp --mode rpc` fails to spawn or exits before answering its first request.
+pub fn fallback_omp_acp_command(command: &[String]) -> Option<Vec<String>> {
+    if command.is_empty() {
+        return None;
+    }
+    let mut out = Vec::with_capacity(command.len());
+    let mut replaced = false;
+    let mut i = 0;
+    while i < command.len() {
+        if !replaced && i + 1 < command.len() && command[i] == "--mode" && command[i + 1] == "rpc" {
+            out.push("acp".to_string());
+            replaced = true;
+            i += 2;
+        } else if !replaced && command[i] == "--mode=rpc" {
+            out.push("acp".to_string());
+            replaced = true;
+            i += 1;
+        } else {
+            out.push(command[i].clone());
+            i += 1;
+        }
+    }
+    replaced.then_some(out)
 }
 
 enum HostToolBackend {
@@ -4851,12 +4890,19 @@ mod tests {
             resolve_omp_rpc_command(&["omp".to_string()], true),
             Some(vec!["omp".to_string(), "--mode".to_string(), "rpc".to_string()])
         );
-        assert_eq!(resolve_omp_rpc_command(&["omp".to_string()], false), None);
+        assert_eq!(
+            resolve_omp_rpc_command(&["omp".to_string()], false),
+            Some(vec!["omp".to_string(), "--mode".to_string(), "rpc".to_string()])
+        );
         assert_eq!(
             resolve_omp_rpc_command(&["omp".to_string(), "acp".to_string()], true),
             Some(vec!["omp".to_string(), "--mode".to_string(), "rpc".to_string()])
         );
-        assert_eq!(resolve_omp_rpc_command(&["omp".to_string(), "acp".to_string()], false), None);
+        assert_eq!(
+            resolve_omp_rpc_command(&["omp".to_string(), "acp".to_string()], false),
+            Some(vec!["omp".to_string(), "--mode".to_string(), "rpc".to_string()])
+        );
+        assert_eq!(resolve_omp_rpc_command(&["claude".to_string()], false), None);
     }
 
     #[test]
@@ -5847,6 +5893,112 @@ modelPresets:
         assert!(
             end_notices.iter().any(|m| matches!(m, Message::Notice { params, .. } if params["update"]["sessionUpdate"] == "plan")),
             "expected plan notice from todo_write ToolExecutionEnd with top-level phases: {end_notices:?}"
+        );
+    }
+
+    #[test]
+    fn omp_rpc_falls_back_to_omp_acp_once_when_ended_before_first_session_answer() {
+        let cmd = resolve_omp_rpc_command(&["omp".to_string()], false).expect("omp resolves to --mode rpc");
+        assert_eq!(cmd, vec!["omp".to_string(), "--mode".to_string(), "rpc".to_string()]);
+        let acp_cmd = fallback_omp_acp_command(&cmd).expect("fallback to omp acp");
+        assert_eq!(acp_cmd, vec!["omp".to_string(), "acp".to_string()]);
+
+        let opts = Options {
+            command: cmd,
+            cwd: PathBuf::from("/work/project"),
+            approve: Approve::Ask,
+            prompt: None,
+            once: false,
+            auth: None,
+            name: Some("omp".into()),
+            thoughts: false,
+            interactive: false,
+            color: false,
+            width: 80,
+            chat: true,
+            resume: None,
+            fork: None,
+            list: false,
+            tools: crate::config::ChatTools::None,
+            mcp_servers: Vec::new(),
+            checkpoints: None,
+            omp_rpc: true,
+        };
+        let mut engine = Engine::new(opts);
+        let start_outs = engine.on(Ev::Start, Duration::ZERO);
+        assert!(engine.before_session());
+        assert!(start_outs.iter().any(|o| matches!(o, Out::Chat(chat::Event::Rewindable { can: true }))));
+
+        // Person queues a message while the thread is still starting.
+        let _ = engine.on(Ev::Said("list files".to_string()), Duration::from_millis(10));
+
+        // `omp --mode rpc` exits before answering its first session request (`get_state`).
+        let mut fallback_outs = engine.fallback_to_omp_acp(acp_cmd);
+        assert!(fallback_outs.iter().any(|o| matches!(o, Out::Chat(chat::Event::Rewindable { can: false }))));
+        assert!(fallback_outs.iter().any(|o| matches!(o, Out::Chat(chat::Event::Steerable { can: false }))));
+
+        // Drive the `omp acp` handshake (`initialize` -> `session/new`) and verify the quiet fallback note
+        // is emitted right after `Hello { ready: true }` and the queued message starts a turn.
+        let init_req = fallback_outs
+            .drain(..)
+            .find_map(|o| match o {
+                Out::Agent(line) => Some(line),
+                _ => None,
+            })
+            .expect("initialize request on fallback");
+        let init_msg = parse(&init_req).expect("parse initialize");
+        let Message::Request { id: init_id, method, .. } = init_msg else {
+            panic!("expected Request, got {init_msg:?}");
+        };
+        assert_eq!(method, "initialize");
+
+        let init_outs = engine.on(
+            Ev::Agent(Message::Response {
+                id: init_id,
+                result: Ok(json!({
+                    "protocolVersion": PROTOCOL,
+                    "agentCapabilities": {"loadSession": true}
+                })),
+            }),
+            Duration::from_millis(20),
+        );
+        let sess_req = init_outs
+            .into_iter()
+            .find_map(|o| match o {
+                Out::Agent(line) => Some(line),
+                _ => None,
+            })
+            .expect("session/new request on fallback");
+        let sess_msg = parse(&sess_req).expect("parse session/new");
+        let Message::Request { id: sess_id, method, .. } = sess_msg else {
+            panic!("expected Request, got {sess_msg:?}");
+        };
+        assert_eq!(method, "session/new");
+
+        let ready_outs = engine.on(
+            Ev::Agent(Message::Response {
+                id: sess_id,
+                result: Ok(json!({"sessionId": "acp-sess-1"})),
+            }),
+            Duration::from_millis(30),
+        );
+        assert!(!engine.before_session());
+        let mut saw_ready = false;
+        let mut saw_note_after_ready = false;
+        for out in &ready_outs {
+            if let Out::Chat(chat::Event::Hello { ready: true, .. }) = out {
+                saw_ready = true;
+            } else if let Out::Chat(chat::Event::Note { text, bad: false }) = out
+                && text == "omp --mode rpc ended before answering; running omp acp for this thread."
+            {
+                assert!(saw_ready, "fallback note must be emitted after Hello {{ ready: true }}");
+                saw_note_after_ready = true;
+            }
+        }
+        assert!(saw_note_after_ready, "expected quiet fallback note in {ready_outs:?}");
+        assert!(
+            ready_outs.iter().any(|o| matches!(o, Out::Agent(line) if line.contains("session/prompt") && line.contains("list files"))),
+            "queued user message should be sent once omp acp session is ready: {ready_outs:?}"
         );
     }
 }
