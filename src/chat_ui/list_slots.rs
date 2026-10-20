@@ -205,7 +205,7 @@ pub(super) fn slots_when(
         let tail = &items[from..];
         let pairs = govern::PermissionPairs::of(tail);
         let nested: Vec<bool> = (from..count).map(|at| tree.parent(at).is_some()).collect();
-        let narration = turn::folded_narration_when(thoughts, tail, &pairs);
+        let narration = turn::folded_narration_with(thoughts, tail, &pairs);
         let folds = chat::folds(tail);
         let mut runs: Vec<(usize, usize)> = Vec::new();
         let mut offset = 0;
@@ -337,7 +337,7 @@ pub(super) fn slots_when(
     let folds = chat::folds(items);
     // The runs of work: a thought or a tool, and the next, with nothing else between but what the agent said while it worked, in a turn
     // that is over (the fold takes that in: only the answer stays out of it).
-    let narration = turn::folded_narration_when(thoughts, items, &pairs);
+    let narration = turn::folded_narration_with(thoughts, items, &pairs);
     let mut runs: Vec<(usize, usize)> = Vec::new();
     let mut at = 0;
     while at < count {
