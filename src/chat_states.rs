@@ -229,9 +229,14 @@ pub fn failure_words(raw: &str, session: Option<&str>) -> String {
     text
 }
 
-/// Whether a note is what the window said of a press that it could not carry out (`Terminal::resume_refusal`), and not what the program said.
+/// What the window says under the buttons of the card of a Thread that did not open when Enter was pressed with something written in the
+/// field: the field takes typing (as the field of a Thread that is still coming does), and the press would go nowhere and say nothing.
+pub const NOT_SENT_NOT_OPEN: &str = "The Thread is not open: use Try again above.";
+
+/// Whether a note is what the window said of a press that it could not carry out (`Terminal::resume_refusal`, `NOT_SENT_NOT_OPEN`), and not
+/// what the program said.
 fn is_refusal(text: &str) -> bool {
-    [NOT_RESUMED_BUSY, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN].contains(&text)
+    [NOT_RESUMED_BUSY, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN, NOT_SENT_NOT_OPEN].contains(&text)
 }
 
 /// The last press that the window could not carry out, in its words: what is said under the buttons of the card, where the press was.

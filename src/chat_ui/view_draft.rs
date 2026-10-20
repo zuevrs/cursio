@@ -644,6 +644,12 @@ impl ChatView {
     pub(super) fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (ready, over) = self.terminal.read(cx).chat().map_or((false, true), |log| (log.ready, log.over));
         if (!ready && !self.restarting) || over {
+            // A Thread that did not open takes typing in its field like any other, so Enter has to say where it went: the card above the field
+            // has the way on (`Try again`), and one grey line under its buttons says that this is why nothing was sent.
+            let wrote = !self.composer.read(cx).value().trim().is_empty() || !self.files.is_empty();
+            if wrote && self.terminal.read(cx).chat().is_some_and(chat_states::did_not_open) {
+                self.terminal.update(cx, |terminal, cx| terminal.note(chat_states::NOT_SENT_NOT_OPEN, cx));
+            }
             return;
         }
         let text = self.composer.read(cx).value().trim().to_string();
