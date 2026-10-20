@@ -142,17 +142,25 @@ pub(super) fn is_one_call(items: &[Item], first: usize, end: usize, has_row: imp
     calls == 1 && rows <= 2
 }
 
-/// The room above a row: a turn is set apart from the one before, the first row of an agent's turn is near the words it answers,
-/// what the agent did is a tight list, and the rest is a step of its own. `starts`: it is the first row of the agent's turn.
+/// The room between the things of a turn, Cursor's numbers (`fix7_thread_look`, option A of `.par/ref/design5_thread_look/`, measured there
+/// from Cursor itself): every step is 14 points, round what the user said (it was 16 under it and 24 over the next) and between an
+/// answer and the work before it (12).
+pub(super) const STEP: f32 = 14.0;
+/// The room round a note, a line of the window's own words: a little less than a step (it was 8).
+pub(super) const NOTE: f32 = 6.0;
+
+/// The room above a row: a step, but for what the agent did, which is a tight list (4 between calls: a row of a call is 22 high, so calls
+/// are 26 apart), a note, which is nearer, and the end of a turn, which is close to what it ends. `starts`: it is the first row of the
+/// agent's turn.
 pub(super) fn gap_above(before: Option<Kind>, kind: Kind, starts: bool) -> f32 {
     match (before, kind) {
         (None, _) => 0.0,
-        (_, Kind::User) => S5,
-        (Some(Kind::End), _) if starts => S5,
-        _ if starts => S4,
-        (_, Kind::End) | (Some(Kind::Note), _) | (_, Kind::Note) => S2,
+        (_, Kind::User) => STEP,
+        _ if starts => STEP,
+        (_, Kind::End) => 0.0,
+        (_, Kind::Note) | (Some(Kind::Note), _) => NOTE,
         (Some(Kind::Work), Kind::Work) => S1,
-        _ => S3,
+        _ => STEP,
     }
 }
 

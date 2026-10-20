@@ -175,3 +175,57 @@ fn a_turn_that_ran_two_commands_has_its_fold_and_the_commands_in_it(cx: &mut Tes
     })
     .unwrap();
 }
+
+// ---- Gaps (A) ----
+
+// Cursor's way (fix7_thread_look): a row of a call is 22 points of the list's room and 24 to press, calls are 26 apart, the answer is 14
+// under the last call, and what the user said is 14 over what comes after it. Measured at both widths of the pictures of the study.
+#[gpui_kit::test]
+fn the_rows_of_a_turn_stand_the_way_cursor_puts_them_and_every_row_is_still_twenty_four_points_to_press(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, commands(3));
+    for width in [860.0f32, 600.0] {
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(width), px(1000.0)));
+            window.bounds_changed(cx);
+            view.update(cx, |view, cx| {
+                view.folds.insert(1, true);
+                cx.notify();
+            });
+            // The rows of the run arrive (`Tempo::ARRIVE`) and its fold opens: the clock goes past both, and then they stand where they stand.
+            for _ in 0..3 {
+                window.render_frame(cx);
+            }
+            crate::widgets::advance_clock(std::time::Duration::from_millis(600));
+            for _ in 0..3 {
+                window.render_frame(cx);
+            }
+            let boxes = frames_of(window, cx);
+            let at = |name: &str| boxes.get(name).copied().unwrap_or_else(|| panic!("{name} is drawn at {width}px: {:?}", boxes.keys().collect::<Vec<_>>()));
+            // The boxes of the dump are whole points (the probe prints them rounded), so a difference of two of them is told to a point.
+            let near = |got: f32, want: f32, what: &str| assert!((got - want).abs() <= 1.0, "{what}: {got} against {want} at {width}px: {boxes:?}");
+            let (fold, first, second, third, answer) = (at("chat-fold-1"), at("chat-tool-1"), at("chat-tool-2"), at("chat-tool-3"), at("chat-said-4"));
+            for (ix, row) in [(1, first), (2, second), (3, third)] {
+                assert!(row.3 >= 24.0 - 0.01, "the row {ix} is 24 points to press at {width}px: {row:?}");
+            }
+            near(second.1 - first.1, 26.0, "calls are 26 apart");
+            near(third.1 - second.1, 26.0, "calls are 26 apart, all of them");
+            // The box of a row is 24 high and takes 22 of the room: one point of it is over the neighbour's room on each side.
+            near(first.1 + 1.0 - (fold.1 + fold.3 - 1.0), 4.0, "the first call is 4 under the line of its run, as the calls are from each other");
+            near(answer.1 - (third.1 + third.3 - 1.0), 14.0, "the answer is 14 under the last call");
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+fn the_answer_is_fourteen_points_under_a_call_that_is_no_run(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, commands(1));
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn_at(window, cx, 860.0);
+        let (call, answer) = (boxes["chat-tool-1"], boxes["chat-said-2"]);
+        assert!(call.3 >= 24.0 - 0.01, "the row is 24 points to press: {call:?}");
+        // The probe prints whole points: a difference of two of its boxes is told to a point.
+        assert!((answer.1 - (call.1 + call.3 - 1.0) - 14.0).abs() <= 1.0, "the answer is 14 under the call: {call:?} {answer:?} {boxes:?}");
+    })
+    .unwrap();
+}

@@ -1133,6 +1133,8 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
         .flex_1()
         .min_w_0()
         .min_h(px(24.0))
+        // As a row of a tool: the box is 24 high to press, and the line takes 22 of the list's room.
+        .my(px(-1.0))
         .flex()
         .items_center()
         .gap(px(S2))
@@ -1337,7 +1339,9 @@ pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motio
         .gap(px(S1))
         .px(px(S2))
         .ml(px(-S2))
-        .py(px(S1))
+        // The box that is pressed is 24 high (`controls::HIT`) and the line takes 22 of the list's room, as a row of a tool does.
+        .h(px(24.0))
+        .my(px(-1.0))
         .rounded(px(CARD))
         .cursor_pointer()
         .hover(|style| style.bg(theme.pill_hover))
