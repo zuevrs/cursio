@@ -258,10 +258,11 @@ fn the_board_keeps_the_family_in_one_tray_and_each_card_of_it_says_how_it_stands
     let opened = family_window(cx);
     open(cx, &opened, ViewMode::Board);
     let dump = described(cx, &opened);
-    // The trays: the family whole in the first, in its order (the head, then what asks, what failed, what finished), and the other three bare.
-    assert!(dump.contains("overview trays: Needs you [0, 1, 2, 3] | Running [] | Review [] | Done []"), "{dump}");
+    // The lanes: the family whole in the first, in its order (the head, then what asks, what failed, what finished), and the other two bare
+    // (three lanes, build6_board_lanes: Review is no lane).
+    assert!(dump.contains("overview trays: Needs you [0, 1, 2, 3] | Running [] | Done []"), "{dump}");
     // The head says how many of the four cards call for the person: the cards that ask or failed, and not the Manager at work or the child that finished.
-    assert!(dump.contains("overview heads: Needs you 2 of 4 | Running 0 | Review 0 | Done 0"), "{dump}");
+    assert!(dump.contains("overview heads: Needs you 2 of 4 | Running 0 | Done 0"), "{dump}");
     assert!(dump.contains("overview hint: 2 tabs need you (badge 2)"), "the bar still says the two: {dump}");
     // Each card of the family says how it stands itself, in the words of every list of agents.
     assert_eq!(words_of(&dump), ["Working", "Needs you", "Failed", "Done"], "{dump}");
@@ -321,7 +322,7 @@ fn the_list_puts_each_row_under_its_own_state_and_says_whose_a_child_is(cx: &mut
     // The Board of the same window is as before: the family whole in the first tray, and no `under` in its dump.
     open(cx, &opened, ViewMode::Board);
     let board = described(cx, &opened);
-    assert!(board.contains("overview trays: Needs you [0, 1, 2, 3] | Running [] | Review [] | Done []"), "{board}");
+    assert!(board.contains("overview trays: Needs you [0, 1, 2, 3] | Running [] | Done []"), "{board}");
     assert!(unders_of(&board).is_empty(), "{board}");
 }
 
