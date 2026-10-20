@@ -127,6 +127,23 @@ impl SettingsView {
             .when(ring, move |stop| stop.child(ring_over(&theme, radius)))
     }
 
+    /// The press of a line that opens when it is pressed (a computer's line, an automation's line, a template to start from, `Name it`)
+    /// made a stop of the Tab key, so that a hand that stays on the keyboard reaches it, and with the one ring round the line, drawn
+    /// when a key put the keyboard there. `name` is what the scripts call the stop, the line's own name (`machine-row-0`). Enter and Space
+    /// press it as they press a button: GPUI makes a click of the key coming up on the element that has the keyboard, so the line has no
+    /// key listener of its own (one that opened it on the key going down would shut it again on the key coming up). What is beside the
+    /// press (a switch, a button) is a stop of its own and is not inside the ring.
+    pub(super) fn row_stop(&self, press: Stateful<Div>, name: &str, cx: &mut Context<Self>) -> Stateful<Div> {
+        let theme = self.theme;
+        let stop = self.stop(name, cx);
+        let ring = self.ringed(&stop);
+        press
+            .relative()
+            .rounded(px(controls::RADIUS_CARD))
+            .track_focus(&stop.tab_stop(true))
+            .when(ring, move |line| line.child(ring_over(&theme, controls::RADIUS_CARD)))
+    }
+
     /// The keys of the list of pages when it has the keyboard: the arrows, Home and End open the page they go to (the page that
     /// is open is what is lit, so the keyboard needs no other mark), Enter and Space leave a search for the page that is lit.
     pub(super) fn pages_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
