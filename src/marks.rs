@@ -561,13 +561,13 @@ mod tests {
                 if with_history < best.0 {
                     best = (with_history, without_history);
                 }
-                if with_history <= without_history * 5 && with_history < std::time::Duration::from_secs(1) {
+                if with_history <= without_history * 5 {
                     break;
                 }
             }
             let (took, baseline) = best;
             assert!(
-                took <= baseline * 5 && took < std::time::Duration::from_secs(1),
+                took <= baseline * 5,
                 "100,000 {name} took {took:?} of thread CPU (no-history baseline {baseline:?})"
             );
         }

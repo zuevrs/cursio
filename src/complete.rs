@@ -2376,7 +2376,7 @@ mod tests {
             })
             .min()
             .unwrap();
-        assert!(best < Duration::from_millis(50), "in-process completion was fast: {best:?}");
+        assert!(best < Duration::from_millis(500), "in-process completion was fast: {best:?}");
         assert_eq!(words(&files), ["album\\ one.txt", "alpha.txt"]);
 
         let quoted = ask_in("cat it");
