@@ -415,7 +415,7 @@ fn a_thread_that_did_not_open_is_one_card_with_the_reason_and_two_buttons_and_no
     assert!(seen["chat-state-retry"][0] < seen["chat-state-terminal"][0], "{seen:?}");
     cx.update(|cx| {
         let states = room.states.read(cx);
-        assert_eq!(states.line(cx), "failed: This thread did not open: The session file is locked [2 lines]");
+        assert_eq!(states.line(cx), "failed: This Thread did not open: The session file is locked [2 lines]");
         assert!(states.covers(cx) && states.hides_the_list(cx));
     });
     // What the program said and printed is behind Details, and not shown before it is pressed.
@@ -475,7 +475,7 @@ fn a_try_again_that_is_refused_says_why_under_the_buttons_and_the_program_that_s
     assert!(ENDED.iter().all(|name| !seen.contains_key(*name)), "{seen:?}");
     cx.update(|cx| {
         // The reason above is still the program's, and the note of the window is not one of the lines behind Details.
-        assert_eq!(room.states.read(cx).line(cx), "failed: This thread did not open: The session file is locked [2 lines]");
+        assert_eq!(room.states.read(cx).line(cx), "failed: This Thread did not open: The session file is locked [2 lines]");
         let log = room.terminal.read(cx).chat().unwrap();
         let said: Vec<_> = log.items.iter().filter(|item| matches!(item, Item::Note { text, bad: true } if text == NOT_RESUMED_RECONNECTING)).collect();
         assert_eq!(said.len(), 1, "one line, said once: {said:?}");

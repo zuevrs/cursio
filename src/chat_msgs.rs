@@ -52,7 +52,7 @@ impl Action {
         match self {
             Action::Copy => None,
             Action::Revert => None,
-            Action::Fork => Some("Branch a new thread seeded up to this turn"),
+            Action::Fork => Some("Branch a new Thread seeded up to this turn"),
             Action::SendNow => Some("Ask the agent to stop, and say this first. The others stay queued"),
         }
     }

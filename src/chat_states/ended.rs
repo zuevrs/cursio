@@ -52,7 +52,7 @@ pub fn ended_line(agent: &str, code: Option<i32>, why: Why) -> String {
     }
 }
 
-/// What the band says when `Resume thread` was pressed and nothing was typed: the shell of the pane has something else to do.
+/// What the band says when `Resume Thread` was pressed and nothing was typed: the shell of the pane has something else to do.
 pub const NOT_RESUMED_BUSY: &str = "Not resumed: something else is running in this pane.";
 /// The same where the pane cannot be reached for the moment (see `Terminal::send_chat`).
 pub const NOT_RESUMED_RECONNECTING: &str = "Not resumed: reconnecting. Try again when it is back.";
@@ -273,7 +273,7 @@ impl States {
         for button in state_buttons(DeadEnd::Stopped, &who, false, missing) {
             match button {
                 DeadEndButton::ResumeThread => {
-                    buttons.push(self.button_of(Tone::Sunken, "chat-ended-resume", "Resume thread", Way::Resume(session.clone()), cx));
+                    buttons.push(self.button_of(Tone::Sunken, "chat-ended-resume", "Resume Thread", Way::Resume(session.clone()), cx));
                 }
                 DeadEndButton::OpenInTerminal => {
                     buttons.push(self.button_of(Tone::Sunken, "chat-ended-terminal", words::OPEN_IN_TERMINAL, Way::Terminal, cx));

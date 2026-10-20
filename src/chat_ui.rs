@@ -591,7 +591,7 @@ pub enum ChatEvent {
     FamilyAnswer(u32, String),
     /// A button that a plugin put in the footer was pressed (see `ComposerAction`): the window runs the plugin's command for this pane.
     PluginAction { plugin: String, action: String },
-    /// `Resume thread` in the band of a conversation whose program ended (see `chat_states::ended`): the same agent is started again in
+    /// `Resume Thread` in the band of a conversation whose program ended (see `chat_states::ended`): the same agent is started again in
     /// this pane, going back to the session given (none: a new conversation begins in the same place).
     ResumeThread(Option<String>),
 }
@@ -1097,7 +1097,7 @@ impl ChatView {
         let waiting = terminal.read(cx).chat().map_or(0, waiting_at_end);
         let told = terminal.read(cx).chat().map_or(0, |log| log.told);
         let states = cx.new(|cx| States::new(terminal.clone(), look_of(theme), mono.clone(), local, cx));
-        let find_field = cx.new(|cx| Field::new("Find in this thread", theme, 13.0, window, cx));
+        let find_field = cx.new(|cx| Field::new("Find in this Thread", theme, 13.0, window, cx));
         let (ask, ask_typing) = ask_dock::AskState::new(theme, window, cx);
         let told_at_first = terminal.read(cx).chat().map_or(0, |log| log.told);
         let read_mark = terminal

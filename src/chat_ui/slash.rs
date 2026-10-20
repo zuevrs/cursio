@@ -126,7 +126,7 @@ impl ChatView {
             Builtin::New => {
                 // A new thread lets go of the one that runs: not while the agent is at work, where a typed word would end the turn.
                 if talk.working {
-                    self.quiet("The agent is at work. Stop it first, then start a new thread.", cx);
+                    self.quiet("The agent is at work. Stop it first, then start a new Thread.", cx);
                     return;
                 }
                 self.spent(text, window, cx);
