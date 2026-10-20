@@ -838,12 +838,14 @@ impl Workspace {
         let procs_open = popover == Some(PaneHudPopover::Processes(id));
         if !services_open {
             probe::forget_exact(&format!("pane-services-popover-{id}"));
+            probe::forget_exact(&format!("pane-services-head-{id}"));
             probe::forget_exact(&format!("pane-services-close-{id}"));
             probe::forget_named(&format!("pane-service-run-{id}-"));
             probe::forget_named(&format!("pane-service-tab-{id}-"));
         }
         if !procs_open {
             probe::forget_exact(&format!("pane-proc-popover-{id}"));
+            probe::forget_exact(&format!("pane-proc-head-{id}"));
             probe::forget_exact(&format!("pane-proc-close-{id}"));
             probe::forget_named(&format!("pane-proc-stop-{id}-"));
             proc_card::forget_names(id);
@@ -859,10 +861,16 @@ impl Workspace {
             if let Some(pop) = self.render_services_popover(id, pane, cx) {
                 overlays.push(pop);
             }
-        } else if procs_open
-            && let Some(pop) = self.render_processes_popover(id, proc_card::CARD_WIDTH.min(rect.w - 2.0 * design::MD).max(240.0), cx)
-        {
-            overlays.push(pop);
+        } else if procs_open {
+            match self.render_processes_popover(id, proc_card::CARD_WIDTH.min(rect.w - 2.0 * design::MD).max(240.0), cx) {
+                Some(pop) => overlays.push(pop),
+                // Nothing runs in the pane any more: a card with no rows has nothing to say. It is put away, and not left open for the next
+                // program that runs (as `drop_cached_procs` does for a program that was stopped from it).
+                None => {
+                    proc_card::clear_asking();
+                    set_pane_hud_popover(None);
+                }
+            }
         }
 
         // Only how many rows are selected is asked for, with every frame: the text of a selection is built when a button is clicked.
@@ -995,7 +1003,7 @@ impl Workspace {
             })
             .collect();
 
-        let card = hud_card("pane-services-popover", id, 268.0, CardHead { title: "Services" }, rows, &theme, cx);
+        let card = hud_card("pane-services-popover", id, 268.0, CardHead { title: "Services", line: None }, rows, &theme, cx);
         Some(probe::named(card, move || format!("pane-services-popover-{id}")).into_any_element())
     }
 
@@ -1009,7 +1017,8 @@ impl Workspace {
         self.wake_rows(id, cx);
         let theme = self.theme;
         let list = self.proc_card_rows(id, rows, cx);
-        let card = hud_card("pane-proc-popover", id, width, CardHead { title: "Running in this pane" }, list, &theme, cx);
+        let (title, line) = proc_card::head_words(self.panes.get(&id).is_some_and(Pane::shows_chat));
+        let card = hud_card("pane-proc-popover", id, width, CardHead { title, line: Some(line) }, list, &theme, cx);
         Some(probe::named(card, move || format!("pane-proc-popover-{id}")).into_any_element())
     }
 
@@ -1397,7 +1406,9 @@ pub(super) fn forget_pane_hud(id: PaneId) {
     });
     probe::forget_named(&format!("pane-services-{id}"));
     probe::forget_named(&format!("pane-proc-{id}"));
+    probe::forget_exact(&format!("pane-services-head-{id}"));
     probe::forget_exact(&format!("pane-services-close-{id}"));
+    probe::forget_exact(&format!("pane-proc-head-{id}"));
     probe::forget_exact(&format!("pane-proc-close-{id}"));
 }
 
@@ -1575,6 +1586,8 @@ pub(crate) fn pane_proc_sample(id: PaneId) -> ProcSample {
 struct CardHead {
     /// What the card is.
     title: &'static str,
+    /// Under it, quietly, what it is for and what is done with it; none for a card whose rows say it themselves.
+    line: Option<&'static str>,
 }
 
 /// The most that the rows of a card take before they scroll: a little over six rows of the processes' height, so that the next one
@@ -1608,7 +1621,7 @@ fn hud_card(
             ),
         move || format!("{}-close-{pane}", kind.trim_end_matches("-popover")),
     );
-    let head = div()
+    let title = div()
         .flex_none()
         .flex()
         .items_center()
@@ -1627,6 +1640,19 @@ fn hud_card(
                 .child(head.title),
         )
         .child(close);
+    let head_name = format!("{}-head-{pane}", kind.trim_end_matches("-popover"));
+    let head = probe::named(
+        div().flex_none().flex().flex_col().child(title).children(head.line.map(|line| {
+            div()
+                .px(px(design::SM))
+                .pb(px(design::XS))
+                .text_size(px(11.0))
+                .line_height(px(14.0))
+                .text_color(theme.text_faint)
+                .child(line)
+        })),
+        move || head_name.clone(),
+    );
     div()
         .id((kind, pane))
         .absolute()
