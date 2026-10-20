@@ -85,6 +85,46 @@ const SHORT: f32 = 440.0;
 /// How big the mark of an agent is.
 const MARK: f32 = 36.0;
 
+/// The mark of one agent, `size` points square, as the first screen draws it and as the rows of Settings, Agents do: its logo on a tile of
+/// its own colour, and one dot at the corner that says how it stands (green when it is ready, amber for one step or a sign-in, red when
+/// its Check failed). An agent that is not installed is a quiet tile with its logo faint and a grey dot. `None` is no dot yet: the
+/// programs are still being asked.
+pub(crate) fn agent_tile(theme: Theme, title: &str, size: f32, stand: Option<Stand>) -> Div {
+    let logo = crate::mark::auto_logo(title);
+    if stand == Some(Stand::NotInstalled) {
+        let face = match logo {
+            Some(path) => crate::workspace::glyph(path, controls::in_tile(size), theme.text_faint).into_any_element(),
+            None => div()
+                .text_size(px(widgets::initials_size(size, 2)))
+                .text_color(theme.text_faint)
+                .child(SharedString::from(crate::rail::monogram(title)))
+                .into_any_element(),
+        };
+        return div()
+            .relative()
+            .size(px(size))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(design::R_SMALL))
+            .tone(&theme, Tone::Sunken)
+            .child(face)
+            .child(widgets::dot(theme.text_faint, 6.0).absolute().top(px(-2.0)).right(px(-2.0)));
+    }
+    let ring = match stand {
+        Some(Stand::Ready) => Some(theme.ok),
+        Some(Stand::OneStep | Stand::SignIn) => Some(theme.warn),
+        Some(Stand::Failed) => Some(theme.danger),
+        Some(Stand::NotInstalled) | None => None,
+    };
+    let face = match logo {
+        Some(path) => widgets::Face::Logo(path),
+        None => widgets::Face::Initials(crate::rail::monogram(title)),
+    };
+    widgets::brand_tile(size, design::R_SMALL, crate::mark::auto_rgb(title), face, ring, theme)
+}
+
 /// How big the library's switch is drawn, in points.
 const SWITCH: (f32, f32) = (36.0, 20.0);
 
@@ -501,49 +541,11 @@ impl WelcomeView {
     /// not installed is a quiet tile with its logo faint and a grey dot. While the programs are asked there is no dot yet. A failure shows
     /// as a red dot.
     fn mark(&self, row: &Row) -> AnyElement {
-        let theme = self.theme;
         let title = row.agent.title();
         let slug = probe::slug(title, String::new);
-        let logo = crate::mark::auto_logo(title);
         let failed = self.failed.iter().any(|(agent, _)| *agent == row.agent);
-        let dot = (!self.asking).then(|| Dot::of(row.phase()));
-        let tile = if dot == Some(Dot::NotInstalled) && !failed {
-            let face = match logo {
-                Some(path) => crate::workspace::glyph(path, controls::in_tile(MARK), theme.text_faint).into_any_element(),
-                None => div()
-                    .text_size(px(widgets::initials_size(MARK, 2)))
-                    .text_color(theme.text_faint)
-                    .child(SharedString::from(crate::rail::monogram(title)))
-                    .into_any_element(),
-            };
-            div()
-                .relative()
-                .size(px(MARK))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(design::R_SMALL))
-                .tone(&theme, Tone::Sunken)
-                .child(face)
-                .child(widgets::dot(theme.text_faint, 6.0).absolute().top(px(-2.0)).right(px(-2.0)))
-        } else {
-            let ring = if failed {
-                Some(theme.danger)
-            } else {
-                match dot {
-                    Some(Dot::Ready) => Some(theme.ok),
-                    Some(Dot::NeedsSignIn) => Some(theme.warn),
-                    _ => None,
-                }
-            };
-            let face = match logo {
-                Some(path) => widgets::Face::Logo(path),
-                None => widgets::Face::Initials(crate::rail::monogram(title)),
-            };
-            widgets::brand_tile(MARK, design::R_SMALL, crate::mark::auto_rgb(title), face, ring, theme)
-        };
-        named(tile, move || format!("welcome-mark-{slug}")).into_any_element()
+        let stand = if failed { Some(Stand::Failed) } else { (!self.asking).then(|| Dot::of(row.phase()).stand()) };
+        named(agent_tile(self.theme, title, MARK, stand), move || format!("welcome-mark-{slug}")).into_any_element()
     }
 
     /// The row of marks, one for each agent that Cursio knows.

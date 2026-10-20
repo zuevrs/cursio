@@ -1,0 +1,57 @@
+//! The fold at the end of the Agents page, `More`: everything that is not the list of agents. What agents are told at the start of a
+//! session and how far they may go in starting agents of their own, Undo's checkpoints, whether a Thread shows its thinking, the restart,
+//! an agent of your own, the programs that are followed and the ones the palette starts. Nothing is gone from the page: it is behind one
+//! line that says what is in it, a search finds each row and opens the fold on the hit (the group is `ADVANCED_AGENTS`, whose line a
+//! script presses as `settings-advanced-agents`), and a fold that holds something the person set is open when the page is.
+
+use super::*;
+
+/// What the line of the fold says is in it, under its title.
+pub(in crate::settings_ui) const MORE_ABOUT: &str = "What agents are told, Undo, thinking, restarts, agents of your own";
+
+/// The two rows of the page that are about a Thread and not about an agent: what is shown of its thinking, and the restart. Each is spelled
+/// once, for the row and for the search.
+pub(in crate::settings_ui) const SHOW_THINKING: &str = "Show thinking";
+pub(in crate::settings_ui) const SHOW_THINKING_ABOUT: &str = "The agent's thoughts, folded in a line. Off: they are not shown.";
+pub(in crate::settings_ui) const SHOW_THINKING_WORDS: &str = "thinking thoughts thought reasoning think fold folded hide hidden show shown";
+pub(in crate::settings_ui) const RESUME_AGENTS: &str = "Carry on agents after a restart";
+pub(in crate::settings_ui) const RESUME_AGENTS_ABOUT: &str = "Starts each agent back in its session when Cursio reopens";
+pub(in crate::settings_ui) const RESUME_AGENTS_WORDS: &str = "resume restore restart session carry on continue reboot crash last";
+
+/// The three blocks at the end of the fold, by what a search lists them as.
+pub(in crate::settings_ui) const ADD_AGENT: &str = "Add a Thread agent";
+pub(in crate::settings_ui) const ADD_AGENT_WORDS: &str = "catalogue add own custom thread chat agent acp command program arguments environment variable name";
+pub(in crate::settings_ui) const PROGRAMS: &str = "Programs to follow";
+pub(in crate::settings_ui) const PROGRAMS_WORDS: &str = "programs agents follow track names custom";
+pub(in crate::settings_ui) const PALETTE_AGENTS: &str = "Agents in the palette";
+pub(in crate::settings_ui) const PALETTE_AGENTS_WORDS: &str = "palette command start launch agents custom";
+
+impl SettingsView {
+    /// The fold: the page's group of advanced settings, called More.
+    pub(in crate::settings_ui) fn agents_more(&self, window: &Window, cx: &mut Context<Self>) -> Item {
+        let config = &self.config;
+        let mut inside: Vec<Item> = Vec::new();
+        // What agents are told at the start of a session, and how far they may go in starting agents of their own; then Undo. A fold is one
+        // card of rows and draws no heading, so the headings of those two groups are not carried in (each row says what it is).
+        let rows_of = |items: Vec<Item>| items.into_iter().filter(|item| !matches!(item, Item::Heading(_))).collect::<Vec<_>>();
+        inside.extend(rows_of(self.teach_items(cx)));
+        inside.extend(rows_of(self.checkpoint_items(cx)));
+        // What a Thread shows of the agent: its own choice, beside the one for Undo above it. (Whether an agent thinks, and how deeply,
+        // is the agent's own: this is only whether the Thread has a row for what it thought.)
+        let show_thoughts = self.switch("settings-show-thoughts", config.show_thoughts(), Pick::ShowThoughts, cx);
+        inside.push(self.row(SHOW_THINKING, SHOW_THINKING_ABOUT, SHOW_THINKING_WORDS, show_thoughts));
+        let resume_agents = self.switch("resume-agents", config.resume_agents(), Pick::ResumeAgents, cx);
+        inside.push(self.row(RESUME_AGENTS, RESUME_AGENTS_ABOUT, RESUME_AGENTS_WORDS, resume_agents));
+        // The form of an agent of your own, which programs are followed, and which the palette starts.
+        inside.push(Item::Block { label: ADD_AGENT, words: ADD_AGENT_WORDS, body: self.catalogue_form(window, cx).into_any_element() });
+        inside.push(Item::Block { label: PROGRAMS, words: PROGRAMS_WORDS, body: self.programs(window, cx).into_any_element() });
+        inside.push(Item::Block { label: PALETTE_AGENTS, words: PALETTE_AGENTS_WORDS, body: self.palette_agents(window, cx).into_any_element() });
+        self.advanced_titled(ADVANCED_AGENTS, "More", MORE_ABOUT, inside, cx)
+    }
+
+    /// The fold is open, as a search that went to a row in it leaves it, and as a form that is typed in is: what is typed in a shut fold is
+    /// not on the screen.
+    pub(in crate::settings_ui) fn open_more(&mut self) {
+        self.expanded_advanced.insert(ADVANCED_AGENTS);
+    }
+}

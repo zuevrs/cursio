@@ -937,6 +937,11 @@ impl SettingsView {
     /// Settings that are seldom wanted, behind a line that opens them: it says what is in the group, and has the chevron that
     /// shows whether it is open. `id` is its name to the scripts, as `settings-advanced-{id}`.
     fn advanced(&self, id: &'static str, about: &'static str, items: Vec<Item>, cx: &mut Context<Self>) -> Item {
+        self.advanced_titled(id, "Advanced", about, items, cx)
+    }
+
+    /// The same under a title of its own (the Agents page's group is called More).
+    fn advanced_titled(&self, id: &'static str, title: &'static str, about: &'static str, items: Vec<Item>, cx: &mut Context<Self>) -> Item {
         let theme = self.theme;
         let open = self.expanded_advanced.contains(id);
         let header = named(
@@ -969,7 +974,7 @@ impl SettingsView {
                                 .line_height(px(TITLE_LINE))
                                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                                 .text_color(theme.text)
-                                .child("Advanced"),
+                                .child(title),
                         )
                         .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(about)),
                 )
@@ -1820,6 +1825,9 @@ impl SettingsView {
                     // open is back, and the keyboard with it.
                     self.search.update(cx, |field, cx| field.clear(window, cx));
                     window.focus(&self.focus, cx);
+                } else if self.page == Page::Agents && self.catalogue_close_panel(cx) {
+                    // The panel of an agent's row was open and is put away before the settings are (the calm Agents page): the keyboard
+                    // stays where it was, on the row's chevron.
                 } else {
                     cx.emit(SettingsEvent::Close);
                 }
@@ -2791,6 +2799,10 @@ impl SettingsView {
         let link = named(
             widgets::button(id, label, Kind::Quiet, self.theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 this.go(page, window, cx);
+                // The row is where the pointer says it is: if it is in a fold of that page (the table of the search says which), the
+                // fold is open (the calm Agents page keeps "Carry on agents after a restart" in More).
+                let fold = this.searchable_of(page).into_iter().find(|(row, ..)| *row == title).and_then(|(.., group)| group);
+                this.expanded_advanced.extend(fold);
                 window.focus(&this.focus, cx);
             })),
             move || id.to_string(),
@@ -3445,44 +3457,9 @@ impl SettingsView {
     }
 
     fn agent_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
-        let config = &self.config;
-        // The one list of agents, and the form of one of your own.
-        let mut items = self.catalogue_items(window, cx);
-        // What agents are told at the start of a session, and how far they may go in starting agents of their own.
-        items.extend(self.teach_items(cx));
-        items.extend(self.checkpoint_items(cx));
-        // What a Thread shows of the agent: its own choice, beside the one for Undo above it. (Whether an agent thinks, and how deeply,
-        // is the agent's own: this is only whether the Thread has a row for what it thought.)
-        let show_thoughts = self.switch("settings-show-thoughts", config.show_thoughts(), Pick::ShowThoughts, cx);
-        items.push(Item::Heading("In a Thread"));
-        items.push(self.row(
-            "Show thinking",
-            "The agent's thoughts, folded in a line. Off: they are not shown.",
-            "thinking thoughts thought reasoning think fold folded hide hidden show shown",
-            show_thoughts,
-        ));
-        let resume_agents = self.switch("resume-agents", config.resume_agents(), Pick::ResumeAgents, cx);
-        items.push(Item::Heading("After a restart"));
-        items.push(self.row(
-            "Carry on agents after a restart",
-            "Starts each agent back in its session when Cursio reopens",
-            "resume restore restart session carry on continue reboot crash last",
-            resume_agents,
-        ));
-        // What few people need, at the end: which programs are followed, and which the palette starts.
-        let lists = vec![
-            Item::Block {
-                label: "Programs to follow",
-                words: "programs agents follow track names custom",
-                body: self.programs(window, cx).into_any_element(),
-            },
-            Item::Block {
-                label: "Agents in the palette",
-                words: "palette command start launch agents custom",
-                body: self.palette_agents(window, cx).into_any_element(),
-            },
-        ];
-        items.push(self.advanced(ADVANCED_AGENTS, "Programs to follow, and the ones the palette starts", lists, cx));
+        // The calm Agents page (build6_settings_agents): the one list of agents, and everything else behind one line, More.
+        let mut items = self.catalogue_items(cx);
+        items.push(self.agents_more(window, cx));
         items
     }
 
@@ -3812,65 +3789,48 @@ impl SettingsView {
                 let orchestration = &self.config.orchestration;
                 let limits = crate::checkpoint::Limits::from_config(&self.config);
                 let (files, size, one) = crate::chat_checkpoint::limit_words(&limits);
+                // The list is on the page; everything else is behind the fold, More (`catalogue_page::more`), and a row says so, so that the
+                // search opens it on the hit.
+                let more = Some(ADVANCED_AGENTS);
                 vec![
-                    (
-                        catalogue_page::AGENT_LIST,
-                        String::new(),
-                        "agents list catalogue set up setup your my about hooks hook skill skills teach teaching taught cursio library welcome first run thread threads terminal opens as enter default start new check sign in login install homepage claude codex gemini cursor opencode omp pi grok goose",
-                        None,
-                    ),
-                    (
-                        "Add a Thread agent",
-                        String::new(),
-                        "catalogue add own custom thread chat agent acp command program arguments environment variable name",
-                        None,
-                    ),
+                    (catalogue_page::AGENT_LIST, String::new(), catalogue_page::AGENT_LIST_WORDS, None),
                     (
                         "Note at the start of a session",
                         "Tells the agent where it is and what it can do. The skill stays when this is off".to_string(),
                         "tell agents hint session start cursio",
-                        None,
+                        more,
                     ),
                     (
                         "Agents may start agents",
                         teach_page::caps_words(orchestration.enabled, orchestration.max_depth, orchestration.max_children),
                         "teach orchestration subagents spawn start agents allow cap limit off on",
-                        None,
+                        more,
                     ),
-                    ("Levels down", "One is an agent and the agents it started".to_string(), "teach orchestration depth levels nested grandchildren cap limit", None),
-                    ("Agents each", "How many an agent may have started at once".to_string(), "teach orchestration children each at once cap limit", None),
+                    ("Levels down", "One is an agent and the agents it started".to_string(), "teach orchestration depth levels nested grandchildren cap limit", more),
+                    ("Agents each", "How many an agent may have started at once".to_string(), "teach orchestration children each at once cap limit", more),
                     (
                         "Let agents bring a tab to the front",
                         teach_page::focus_words(self.config.agents_may_focus).to_string(),
                         "teach tab tabs focus front go note move allow agents bring may_focus",
-                        None,
+                        more,
                     ),
                     (
                         "Keep a checkpoint at each turn",
                         checkpoints_page::CHECKPOINTS_ABOUT.to_string(),
                         "checkpoint checkpoints undo turn snapshot git back restore revert thread chat",
-                        None,
+                        more,
                     ),
                     (
                         "Checkpoint limits",
                         checkpoints_page::limits_words(&files, &size, &one),
                         "checkpoint limits files megabytes mib size too big large",
-                        None,
+                        more,
                     ),
-                    (
-                        "Show thinking",
-                        "The agent's thoughts, folded in a line. Off: they are not shown.".to_string(),
-                        "thinking thoughts thought reasoning think fold folded hide hidden show shown",
-                        None,
-                    ),
-                    (
-                        "Carry on agents after a restart",
-                        "Starts each agent back in its session when Cursio reopens".to_string(),
-                        "resume restore restart session carry on continue reboot crash last",
-                        None,
-                    ),
-                    ("Programs to follow", String::new(), "programs agents follow track names custom", Some(ADVANCED_AGENTS)),
-                    ("Agents in the palette", String::new(), "palette command start launch agents custom", Some(ADVANCED_AGENTS)),
+                    (catalogue_page::more::SHOW_THINKING, catalogue_page::more::SHOW_THINKING_ABOUT.to_string(), catalogue_page::more::SHOW_THINKING_WORDS, more),
+                    (catalogue_page::more::RESUME_AGENTS, catalogue_page::more::RESUME_AGENTS_ABOUT.to_string(), catalogue_page::more::RESUME_AGENTS_WORDS, more),
+                    (catalogue_page::more::ADD_AGENT, String::new(), catalogue_page::more::ADD_AGENT_WORDS, more),
+                    (catalogue_page::more::PROGRAMS, String::new(), catalogue_page::more::PROGRAMS_WORDS, more),
+                    (catalogue_page::more::PALETTE_AGENTS, String::new(), catalogue_page::more::PALETTE_AGENTS_WORDS, more),
                 ]
             }
             Page::Rail => vec![

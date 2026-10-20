@@ -28,10 +28,15 @@ fn the_agents_page_has_one_row_for_the_agents_thoughts_under_a_heading_of_the_th
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
+            // the calm Agents page (build6_settings_agents): the row is one of those that are behind More, which draws no heading, so the
+            // row is found in the fold and has the rows of the caps and the checkpoints before it.
             let items = view.items(Page::Agents, window, cx);
-            let at: Vec<usize> = items.iter().enumerate().filter(|(_, item)| matches!(item, Item::Row(row) if row.title == "Show thinking")).map(|(at, _)| at).collect();
+            let Some(Item::Advanced(more)) = items.iter().find(|item| matches!(item, Item::Advanced(group) if group.id == ADVANCED_AGENTS)) else {
+                panic!("the page has More");
+            };
+            let at: Vec<usize> = more.items.iter().enumerate().filter(|(_, item)| matches!(item, Item::Row(row) if row.title == "Show thinking")).map(|(at, _)| at).collect();
             assert_eq!(at.len(), 1, "one row, titled as the owner asked");
-            let Item::Row(row) = &items[at[0]] else { unreachable!() };
+            let Item::Row(row) = &more.items[at[0]] else { unreachable!() };
             let hint = row.detail.as_ref().map(|(words, colour)| (words.to_string(), *colour));
             assert_eq!(
                 hint.as_ref().map(|(words, _)| words.as_str()),
@@ -39,9 +44,8 @@ fn the_agents_page_has_one_row_for_the_agents_thoughts_under_a_heading_of_the_th
                 "its words say what is shown, and what is not when it is off"
             );
             assert_eq!(hint.map(|(_, colour)| colour), Some(view.theme.text_dim), "in the colour of every hint");
-            assert!(matches!(items[at[0] - 1], Item::Heading("In a Thread")), "under the heading that names the place of the choice");
-            let rows = items.iter().filter(|item| matches!(item, Item::Row(_))).count();
-            assert!(rows > 3, "among the rows of the page, not alone on it: {rows}");
+            assert!(more.items.iter().all(|item| !matches!(item, Item::Heading(_))), "a fold is a card of rows: its headings are not carried in");
+            assert!(at[0] > 3, "among the rows of More, after the note, the caps and the checkpoints: {}", at[0]);
         })
     })
     .unwrap();
@@ -51,6 +55,8 @@ fn the_agents_page_has_one_row_for_the_agents_thoughts_under_a_heading_of_the_th
 fn the_switch_is_on_until_the_file_says_it_is_not_and_a_press_picks_the_other_end(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     let (picked, _listening) = listen(cx, &view);
+    // the calm Agents page (build6_settings_agents): the switch is behind More, which is opened first (and stays open when the file is read again).
+    super::agents_calm::open_more(cx, handle, &view);
     let body = drawn(cx, handle).at("settings-body");
     let boxes = page_down_to(cx, handle, &view, "settings-show-thoughts");
     let switch = boxes.at("settings-show-thoughts");

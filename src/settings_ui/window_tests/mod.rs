@@ -37,6 +37,7 @@ mod search_ranking;
 mod welcome_settings;
 mod shortcut_keys;
 mod thinking_switch;
+mod agents_calm;
 /// Where a control was drawn, in points: its left and top edge, and its width and height.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Spot {
