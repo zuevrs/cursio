@@ -669,13 +669,18 @@ struct TempIndex {
 }
 
 impl TempIndex {
-    /// Begins from a copy of the person's own index, so that git knows which files have not changed (by their
-    /// times and sizes) and reads only the ones that have. Where there is none, from what HEAD has.
-    fn new(repo: &Repo) -> Result<TempIndex> {
+    fn empty(repo: &Repo) -> Result<TempIndex> {
         static MADE: AtomicU32 = AtomicU32::new(0);
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.subsec_nanos());
         let path = repo.git_dir.join(format!("cursio-index-{}-{}-{nanos}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
-        let index = TempIndex { path };
+        let _ = std::fs::remove_file(&path);
+        Ok(TempIndex { path })
+    }
+
+    /// Begins from a copy of the person's own index, so that git knows which files have not changed (by their
+    /// times and sizes) and reads only the ones that have. Where there is none, from what HEAD has.
+    fn new(repo: &Repo) -> Result<TempIndex> {
+        let index = Self::empty(repo)?;
         if std::fs::copy(repo.git_dir.join("index"), &index.path).is_err() {
             let _ = std::fs::remove_file(&index.path);
             if let Some(head) = repo.head() {
@@ -706,19 +711,18 @@ struct Survey {
 }
 
 fn survey(repo: &Repo) -> Result<Survey> {
-    if repo.shadow
-        && let (Ok(ig), Ok(ix)) = (
-            std::fs::metadata(repo.top.join(".gitignore")).and_then(|m| m.modified()),
-            std::fs::metadata(repo.git_dir.join("index")).and_then(|m| m.modified()),
-        )
-        && ig > ix
-    {
-        let _ = std::fs::remove_file(repo.git_dir.join("index"));
-    }
     let listed = repo.git().ask(&["ls-files", "-z", "--cached", "--others", "--exclude-standard"])?;
     let mut paths: Vec<&[u8]> = listed.split(|byte| *byte == 0).filter(|path| !path.is_empty()).collect();
     paths.sort_unstable();
     paths.dedup();
+    if repo.shadow && !paths.is_empty() {
+        let ignored = repo.git().ask(&["ls-files", "-z", "--cached", "-i", "--exclude-standard"])?;
+        if !ignored.is_empty() {
+            let mut drop: Vec<&[u8]> = ignored.split(|byte| *byte == 0).filter(|path| !path.is_empty()).collect();
+            drop.sort_unstable();
+            paths.retain(|path| drop.binary_search(path).is_err());
+        }
+    }
     let limits = &repo.limits;
     if paths.len() > limits.max_files {
         return Err(Error::TooBig { what: too_many_files(limits), files: paths.len(), bytes: 0 });
@@ -754,6 +758,12 @@ fn write_tree(repo: &Repo) -> Result<Tree> {
     let seen = survey(repo)?;
     let index = TempIndex::new(repo)?;
     let git = repo.git().with_index(&index.path);
+    if repo.shadow {
+        let ignored = git.ask(&["ls-files", "-z", "--cached", "-i", "--exclude-standard"])?;
+        if !ignored.is_empty() {
+            git.ask_with(&["update-index", "--force-remove", "-z", "--stdin"], Some(ignored))?;
+        }
+    }
     let mut notes = Vec::new();
     let mut left_out = Vec::new();
     let said = if seen.left_out.is_empty() {
@@ -1047,10 +1057,120 @@ fn raw_diff(git: &Git, a: &str, b: &str, renames: bool) -> Result<Vec<FileChange
     git.ask(&["diff-tree", "-r", "-z", "--raw", "--no-abbrev", "--no-commit-id", how, a, b]).map(|out| parse_raw(&out))
 }
 
+/// Paths that were in tree `a` and are missing from tree `b` only because an ignore rule in `b` covers them.
+fn newly_ignored_between(repo: &Repo, a: &str, b: &str) -> Result<Vec<Vec<u8>>> {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let git = repo.git();
+    let changes = raw_diff(&git, a, b, false)?;
+    if !changes.iter().any(|change| change.kind == ChangeKind::Deleted) {
+        return Ok(Vec::new());
+    }
+    let scratch = std::env::temp_dir().join(format!(
+        "cursio-ignore-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&scratch);
+    std::fs::create_dir_all(&scratch).map_err(|error| Error::Git(format!("ignore worktree: {error}")))?;
+    struct Clean(PathBuf);
+    impl Drop for Clean {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let _clean = Clean(scratch.clone());
+    let index = TempIndex::empty(repo)?;
+    let probe = Git {
+        dir: scratch.clone(),
+        git_dir: Some(repo.git_dir.clone()),
+        work_tree: Some(scratch),
+        timeout: repo.limits.timeout,
+        index: Some(index.path.clone()),
+    };
+    probe.ask(&["read-tree", b])?;
+    let ignore_files = probe.ask(&["ls-files", "-z", "--", ":(glob)**/.gitignore"])?;
+    if !ignore_files.is_empty() {
+        probe.ask_with(&["checkout-index", "-f", "-z", "--stdin"], Some(ignore_files))?;
+    }
+    probe.ask(&["read-tree", a])?;
+    let ignored_in_b = probe.ask(&["ls-files", "-z", "--cached", "-i", "--exclude-standard"])?;
+    if ignored_in_b.is_empty() {
+        return Ok(Vec::new());
+    }
+    probe.ask(&["read-tree", b])?;
+    let still_in_b = probe.ask(&["ls-files", "-z", "--cached"])?;
+    let mut in_b: Vec<&[u8]> = still_in_b.split(|byte| *byte == 0).filter(|path| !path.is_empty()).collect();
+    in_b.sort_unstable();
+    let mut out: Vec<Vec<u8>> = ignored_in_b
+        .split(|byte| *byte == 0)
+        .filter(|path| !path.is_empty() && in_b.binary_search(path).is_err())
+        .map(<[u8]>::to_vec)
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    Ok(out)
+}
+
+/// What `a` and `b` changed, leaving out paths that were in `a` only because `b`'s ignore rules had not yet covered them.
+fn turn_raw_diff(repo: &Repo, a: &str, b: &str, renames: bool) -> Result<Vec<FileChange>> {
+    let git = repo.git();
+    let ignored = newly_ignored_between(repo, a, b)?;
+    if ignored.is_empty() {
+        return raw_diff(&git, a, b, renames);
+    }
+    let index = TempIndex::empty(repo)?;
+    let trimmed = git.with_index(&index.path);
+    trimmed.ask(&["read-tree", a])?;
+    let mut names = Vec::new();
+    for path in &ignored {
+        names.extend_from_slice(path);
+        names.push(0);
+    }
+    trimmed.ask_with(&["update-index", "--force-remove", "-z", "--stdin"], Some(names))?;
+    let trimmed_a = trimmed.text(&["write-tree"])?;
+    raw_diff(&git, &trimmed_a, b, renames)
+}
+
+/// Whether `rel` on disk right now has the same mode and blob content as `entry` in `repo`.
+fn matches_disk(repo: &Repo, git: &Git, path: &str, rel: &Path, entry: &Entry) -> bool {
+    let full = repo.top.join(rel);
+    let Ok(meta) = std::fs::symlink_metadata(&full) else {
+        return false;
+    };
+    if entry.mode == 0o120000 {
+        if !meta.file_type().is_symlink() {
+            return false;
+        }
+        let Ok(target) = std::fs::read_link(&full) else {
+            return false;
+        };
+        let Ok(said) = git.say(&["hash-object", "-t", "blob", "--stdin"], Some(target.as_os_str().as_bytes().to_vec())) else {
+            return false;
+        };
+        return said.code == 0 && String::from_utf8_lossy(&said.out).trim() == entry.id;
+    }
+    if !meta.is_file() {
+        return false;
+    }
+    let exec = meta.permissions().mode() & 0o111 != 0;
+    let entry_exec = entry.mode & 0o111 != 0;
+    if exec != entry_exec {
+        return false;
+    }
+    let Some(full_str) = full.to_str() else {
+        return false;
+    };
+    let Ok(said) = git.say(&["hash-object", &format!("--path={path}"), "--", full_str], None) else {
+        return false;
+    };
+    said.code == 0 && String::from_utf8_lossy(&said.out).trim() == entry.id
+}
+
 /// What differs between two checkpoints (by their commit or tree names): the files that the agent changed in a
 /// turn, when they are its start and its end. Renames are told as renames.
 pub fn turn_diff(root: &Path, a: &str, b: &str) -> Result<Vec<FileChange>> {
-    raw_diff(&Repo::open_or_shadow(root, &Limits::default())?.git(), a, b, true)
+    let repo = Repo::open_or_shadow(root, &Limits::default())?;
+    turn_raw_diff(&repo, a, b, true)
 }
 
 /// The text of one file's change between two checkpoints, as `git diff` writes it: asked for when a person opens the
@@ -1322,10 +1442,12 @@ pub fn undo_plan(root: &Path, start: &Checkpoint, end: &Checkpoint, force: &[Str
 pub fn undo_with(root: &Path, start: &Checkpoint, end: &Checkpoint, force: &[String], apply: bool, limits: &Limits) -> Result<Report> {
     let repo = Repo::open_or_shadow(root, limits)?;
     let git = repo.git();
-    let agent = raw_diff(&git, &start.tree, &end.tree, true)?;
+    let agent = turn_raw_diff(&repo, &start.tree, &end.tree, true)?;
     let current = write_tree(&repo)?;
     let since_end = differing(&git, &end.tree, &current.id)?;
     let since_start = differing(&git, &start.tree, &current.id)?;
+    let newly_ignored_at_start: Vec<Vec<u8>> = newly_ignored_between(&repo, &current.id, &start.tree)?;
+    let ignored_at_start = |path: &str| newly_ignored_at_start.binary_search_by(|cand| cand.as_slice().cmp(path.as_bytes())).is_ok();
     let left_out = |path: &str| [start, end].iter().any(|one| one.left_out.iter().any(|left| left == path)) || current.left_out.iter().any(|left| left == path);
 
     // A rename is two things: the old path comes back and the new one goes.
@@ -1351,14 +1473,41 @@ pub fn undo_with(root: &Path, start: &Checkpoint, end: &Checkpoint, force: &[Str
             skip(Why::Submodule);
         } else if left_out(&path) {
             skip(Why::LeftOut);
+        } else if ignored_at_start(&path) && !since_end.contains_key(&path) {
+            continue;
         } else if !since_start.contains_key(&path) {
             skip(Why::AlreadyBack);
         } else if since_end.contains_key(&path) && !force.contains(&path) {
             skip(Why::Changed);
         } else if let Some(rel) = safe_path(&path) {
-            match old {
-                Some(entry) => planned.push((path, rel, Act::Put(entry))),
-                None => planned.push((path, rel, Act::Remove)),
+            let now_entry = since_start.get(&path).and_then(Clone::clone);
+            if new.is_none()
+                && (now_entry.is_some() || std::fs::symlink_metadata(repo.top.join(&rel)).is_ok())
+                && match (&old, &now_entry) {
+                    (Some(entry), Some(now)) => {
+                        if now == entry {
+                            skip(Why::AlreadyBack);
+                            continue;
+                        }
+                        true
+                    }
+                    (Some(entry), None) => {
+                        if matches_disk(&repo, &git, &path, &rel, entry) {
+                            skip(Why::AlreadyBack);
+                            continue;
+                        }
+                        true
+                    }
+                    (None, _) => true,
+                }
+                && !force.contains(&path)
+            {
+                skip(Why::Changed);
+            } else {
+                match old {
+                    Some(entry) => planned.push((path, rel, Act::Put(entry))),
+                    None => planned.push((path, rel, Act::Remove)),
+                }
             }
         } else {
             skip(Why::Unsafe);
