@@ -198,10 +198,11 @@ impl Pill {
 
     fn on_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         if event.keystroke.key.as_str() == "escape" {
-            let Some(card) = self.state.read(cx).card.as_ref() else {
-                return;
+            let event = match self.state.read(cx).card.as_ref() {
+                Some(card) if card.pending.is_some() => RailEvent::Undo,
+                Some(_) => RailEvent::Close,
+                None => RailEvent::Dismiss,
             };
-            let event = if card.pending.is_some() { RailEvent::Undo } else { RailEvent::Close };
             cx.stop_propagation();
             emit(&self.state, event, cx);
         }
@@ -570,6 +571,7 @@ fn forget_card_probes() {
         "rail-send",
         "rail-reply",
         "rail-close",
+        "rail-dismiss",
         "rail-flip",
         "rail-pin",
         "rail-mute",
@@ -1772,6 +1774,31 @@ impl CardView {
                 || "rail-sort-mode".into(),
             )
         };
+        let dismiss = {
+            let pill = pill.clone();
+            crate::probe::named(
+                div()
+                    .id("rail-dismiss")
+                    .size(px(24.0))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(design::R_SMALL))
+                    .cursor_pointer()
+                    .hover_tone(&theme, Tone::Floating)
+                    .pressed_tone(&theme, Tone::Floating)
+                    .tooltip(widgets::tip(
+                        "Put rail away",
+                        Some("Stays away until more agents need you"),
+                        None,
+                        theme,
+                    ))
+                    .on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Dismiss, cx))
+                    .child(glyph(assets::MINUS, crate::controls::ICON, theme.text_dim)),
+                || "rail-dismiss".into(),
+            )
+        };
         let close = crate::probe::named(
             crate::probe::named(
                 round_button("rail-card-close", assets::CLOSE, theme, 24.0).on_click({
@@ -1827,6 +1854,7 @@ impl CardView {
                             .when(!(pinned_now || muted_now), |this| {
                                 this.invisible().group_hover("rail-card-head", |style| style.visible())
                             })
+                            .child(dismiss)
                             .child(sort)
                             .child(pin)
                             .child(mute),
@@ -2390,6 +2418,8 @@ impl Host {
 
     pub fn dismiss(&mut self, urgent: usize) {
         self.dismissed = Dismissal::at(urgent);
+        self.forced = false;
+        self.hovered = false;
     }
 
     /// The user asked for the rail: it stays until they send it away again.
@@ -2543,9 +2573,14 @@ impl Host {
             // Away, the pointer is not on it.
             self.hovered = false;
         }
+        let mut tally = Tally::of(&agents);
+        if self.dismissed.holds(tally.urgent()) {
+            tally.waiting = 0;
+            tally.failed = 0;
+        }
         let tucked = rail::tucked(
             self.show,
-            &Tally::of(&agents),
+            &tally,
             card.is_some(),
             self.forced,
             self.hovered,
@@ -4198,6 +4233,38 @@ mod tests {
         events.borrow_mut().clear();
         press_esc(pill_handle, cx);
         assert_eq!(events.borrow().as_slice(), &[RailEvent::Undo], "Esc on the pill undoes a held answer");
+
+        // Clicking `rail-dismiss` on the card header emits `RailEvent::Dismiss`.
+        events.borrow_mut().clear();
+        cx.update_window(card_handle, |_, window, cx| {
+            crate::probe::forget_named("rail-");
+            window.render_frame(cx);
+            click(window, cx, "rail-dismiss");
+        })
+        .unwrap();
+        assert_eq!(events.borrow().as_slice(), &[RailEvent::Dismiss], "clicking rail-dismiss puts the rail away");
+
+        // With no card open, Esc on the pill puts the rail away (`RailEvent::Dismiss`).
+        state.update(cx, |state, cx| {
+            state.card = None;
+            cx.notify();
+        });
+        events.borrow_mut().clear();
+        press_esc(pill_handle, cx);
+        assert_eq!(events.borrow().as_slice(), &[RailEvent::Dismiss], "Esc on the pill with no card open puts the rail away");
+
+        // `Host::dismiss` clears `forced` and `hovered` and holds the dismissal until a new urgent agent arrives.
+        cx.update(|cx| {
+            let mut host = Host::new(Theme::new(crate::theme::Appearance::Dark), "Menlo".into(), Show::Always, Side::Right, true, cx);
+            host.force(true);
+            host.set_hovered(true);
+            let one_urgent = vec![agent(1, Look::Error)];
+            host.dismiss(Tally::of(&one_urgent).urgent());
+            assert!(!host.forced() && !host.hovered());
+            assert!(!host.wanted(&one_urgent, false), "dismissed rail stays away with the same urgent count");
+            let two_urgent = vec![agent(1, Look::Error), agent(2, Look::Waiting)];
+            assert!(host.wanted(&two_urgent, false), "a new urgent agent breaks the dismissal");
+        });
         rail::clear_slot_controls();
     }
 

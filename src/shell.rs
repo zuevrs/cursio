@@ -2913,6 +2913,7 @@ impl Shell {
             }
             RailEvent::Dismiss => {
                 let urgent = rail::Tally::of(&self.rail_entries(cx)).urgent();
+                self.rail_pointer.set(false);
                 self.rail.dismiss(urgent);
                 self.rail_card = None;
             }
