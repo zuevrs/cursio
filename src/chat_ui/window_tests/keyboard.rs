@@ -262,6 +262,9 @@ fn the_line_of_the_work_of_a_turn_and_the_rows_in_it_open_on_enter_from_the_walk
         Event::User { text: "fix it".into(), queued: false, files: Vec::new() },
         Event::ToolBegan { id: "e1".into(), title: "Edit /w/src/a.rs".into(), kind: "edit".into(), parent: None, agent: None, args: None },
         Event::ToolEnded { id: "e1".into(), title: "Edit /w/src/a.rs".into(), ok: true, details: vec![Detail::File("/w/src/a.rs".into()), Detail::Added("x".into())], stopped: false },
+        // Two edits: the work of one call is its row and no line (Cursor's way, fix7_thread_look).
+        Event::ToolBegan { id: "e2".into(), title: "Edit /w/src/b.rs".into(), kind: "edit".into(), parent: None, agent: None, args: None },
+        Event::ToolEnded { id: "e2".into(), title: "Edit /w/src/b.rs".into(), ok: true, details: vec![Detail::File("/w/src/b.rs".into()), Detail::Added("y".into())], stopped: false },
         Event::Done { how: How::Fine, words: "done".into(), secs: 2 },
     ];
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);

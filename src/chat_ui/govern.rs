@@ -311,19 +311,6 @@ impl PermissionPairs {
         }
         ask.answer.as_ref().is_some_and(|answer| answer.ok)
     }
-
-    pub(super) fn tool_allowed_words(&self, items: &[Item], tool_ix: usize, session_always: Option<&HashSet<u64>>) -> Option<String> {
-        let ask_ix = self.ask_for_tool(tool_ix)?;
-        let Item::Ask(ask) = items.get(ask_ix)? else { return None };
-        if ask.what != AskKind::Permission {
-            return None;
-        }
-        let answer = ask.answer.as_ref().filter(|a| a.ok)?;
-        if session_always.is_some_and(|set| set.contains(&ask.id)) {
-            return Some("Always allowed".to_string());
-        }
-        Some(ask_card::answer_words(ask, answer))
-    }
 }
 
 /// The tool that an ask is about: the 1-to-1 paired call in its turn when the item at `ix` is an `Ask`, or the nearest call before `ix`
@@ -514,17 +501,6 @@ impl ChatView {
         let tool = call_of(&log.items, ix, &ask.title)?;
         let key = category(&tool.kind, &ask.title, &ask.details, &tool.details, &log.cwd)?;
         Some((key, at))
-    }
-
-    /// What the expanded body of the tool at `tool_ix` says of its permission, when one was allowed for it (`Allowed`, `Always allowed`).
-    pub(super) fn tool_allowed_words(&self, tool_ix: usize, cx: &App) -> Option<String> {
-        let log = self.terminal.read(cx).chat()?;
-        let pairs = PermissionPairs::of(&log.items);
-        let ask_ix = pairs.ask_for_tool(tool_ix)?;
-        let Item::Ask(ask) = log.items.get(ask_ix)? else { return None };
-        let words = pairs.tool_allowed_words(&log.items, tool_ix, Some(&self.govern.answered))?;
-        let from = self.answered_from(ask.id, cx);
-        Some(ask_card::line_words(&words, from))
     }
 
     /// "Always allow": the ask at item `ix` is allowed, and so is every later one of its kind until the session ends or the user asks again

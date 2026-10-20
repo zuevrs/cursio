@@ -222,7 +222,6 @@ impl Find {
             Item::Tool(tool) => {
                 contains_folded(&tool.title, needle)
                     || tool.args.as_deref().is_some_and(|args| contains_folded(args, needle))
-                    || pairs.tool_allowed_words(items, at, None).is_some_and(|allowed| contains_folded(&allowed, needle))
                     || tool
                         .details
                         .iter()
@@ -376,11 +375,6 @@ fn words_at(items: &[Item], at: usize, item: &Item, pairs: &super::govern::Permi
     }
     let mut out = words(item);
     match item {
-        Item::Tool(_) => {
-            if let Some(allowed) = pairs.tool_allowed_words(items, at, None) {
-                line(&mut out, &allowed);
-            }
-        }
         Item::Ask(ask)
             if ask.what == crate::chat::AskKind::Permission
                 && ask.shape.head.is_none()

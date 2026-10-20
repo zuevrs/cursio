@@ -472,7 +472,8 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
     // rule down its edge: the room it is set in says it is inside).
     let body: AnyElement = match slot.shown {
         // A run of one that is open of itself (a turn that goes on, no line of how long it took) is its row and nothing over it: a line
-        // that says what the row says would say it twice (a thought that is being thought would be `Thought` over `Thinking`).
+        // that says what the row says would say it twice (a thought that is being thought would be `Thought` over `Thinking`). A run of
+        // one CALL is no run at all (`list_slots::is_one_call`): it comes here as a plain row.
         Shown::Run(count) if turn::is_bare(count, open_run, slot.shut, slot.worked) => own(cx),
         Shown::Run(count) => {
             let line = fold_row(ix, count, open_run, moving, slot.worked, theme, view, cx);

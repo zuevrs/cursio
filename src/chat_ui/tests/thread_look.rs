@@ -80,3 +80,81 @@ fn a_turn_that_failed_stays_red_in_every_scheme() {
         assert_ne!(rows::ended(How::Fine, theme).1, theme.danger, "and the end of one that went well is not ({})", scheme.id);
     }
 }
+
+// ---- Commands (A): plain grey words, a call that was allowed says nothing, and one call is no fold ----
+
+fn asked(text: &str) -> Item {
+    Item::User { text: text.into(), queued: false, files: Vec::new() }
+}
+
+fn thought(text: &str) -> Item {
+    Item::Thought(text.into())
+}
+
+fn answer(text: &str) -> Item {
+    Item::Said(text.into())
+}
+
+fn end_of_turn() -> Item {
+    Item::Footer { how: How::Fine, words: "done".into(), secs: 7 }
+}
+
+fn ran(id: &str, title: &str) -> Item {
+    call(id, title, "execute", ToolState::Done, vec![Detail::Output("ok".into())])
+}
+
+#[test]
+fn the_words_of_a_command_are_the_quiet_text_of_the_scheme_and_are_read_on_the_pane_in_every_scheme() {
+    for scheme in crate::theme::schemes::all() {
+        let theme = Theme::from_scheme(scheme);
+        let ink = rich::command_ink(theme);
+        assert_eq!(ink, code_blocks::dim(theme), "the words of a command are in the colour of the words round them, none of their own ({})", scheme.id);
+        assert!(contrast(ink, code_blocks::pane(theme)) >= code_blocks::READABLE, "and they are read on the pane ({})", scheme.id);
+    }
+}
+
+#[test]
+fn a_run_is_one_call_when_it_has_one_tool_and_at_most_a_thought_beside_it_and_nothing_that_the_agent_said() {
+    let all = |_: usize| true;
+    let one_call = |items: &[Item], has_row: &dyn Fn(usize) -> bool| list_slots::is_one_call(items, 0, items.len(), has_row);
+    assert!(one_call(&[ran("1", "ls")], &all), "a call");
+    assert!(one_call(&[thought("a"), ran("1", "ls")], &all), "a thought and a call");
+    assert!(one_call(&[ran("1", "ls"), thought("a")], &all), "a call and a thought");
+    assert!(!one_call(&[ran("1", "ls"), ran("2", "pwd")], &all), "two calls are a fold");
+    assert!(!one_call(&[thought("a")], &all), "a thought is no call");
+    assert!(!one_call(&[thought("a"), thought("b"), ran("1", "ls")], &all), "two thoughts and a call are more than one call");
+    assert!(!one_call(&[answer("Let me look."), ran("1", "ls")], &all), "what the agent said while it worked stays in the fold that took it in");
+    // What has no row of its own (a call that a question stands for, a thought that is not shown) is not counted.
+    assert!(one_call(&[ran("1", "ls"), ran("2", "pwd")], &|at| at == 0), "the second call has no row");
+    assert!(one_call(&[thought("a"), ran("1", "ls"), thought("b")], &|at| at != 0), "the first thought has no row");
+}
+
+#[test]
+fn one_call_is_a_row_of_its_own_and_the_calls_of_a_longer_run_are_a_fold_in_rows_set_from_the_start_and_from_the_last_turn() {
+    let one_call_turn = |n: &str| vec![asked(n), ran("1", "ls"), answer("Done."), end_of_turn()];
+    let two_call_turn = |n: &str| vec![asked(n), ran("1", "ls"), ran("2", "pwd"), answer("Done."), end_of_turn()];
+    for (items, calls_at) in [(one_call_turn("a"), 1), (two_call_turn("b"), 1)] {
+        let slots = list_slots::slots(&items, &[]);
+        if items.len() == 4 {
+            assert_eq!(slots[calls_at].shown, Shown::Plain, "one call stands as a row, not as `Ran 1 command`");
+            assert!(slots[calls_at].worked.is_none() && !slots[calls_at].shut, "with no line of time over it and nothing shut: {:?}", slots[calls_at]);
+        } else {
+            assert_eq!(slots[calls_at].shown, Shown::Run(2), "two calls are a fold");
+            assert_eq!(slots[calls_at + 1].shown, Shown::Inside(calls_at));
+        }
+    }
+    // A thought and a call that went with it are two rows, and the answer is where it was.
+    let thinking = vec![asked("c"), thought("hm"), ran("1", "ls"), answer("Done."), end_of_turn()];
+    let slots = list_slots::slots(&thinking, &[]);
+    assert_eq!((slots[1].shown, slots[2].shown), (Shown::Plain, Shown::Plain));
+    // Set again from the last turn, the rows are the same as set from the start.
+    let items: Vec<Item> = [one_call_turn("d"), two_call_turn("e"), one_call_turn("f")].concat();
+    let tree = chat_tools::Tree::of(&items);
+    let from_start = list_slots::slots_when(Thoughts::On, &items, &[], &tree, 0, &[], None);
+    let last_turn = items.iter().rposition(|item| matches!(item, Item::User { .. })).unwrap();
+    let again = list_slots::slots_when(Thoughts::On, &items, &[], &tree, last_turn, &from_start, None);
+    assert_eq!(again.iter().map(|slot| slot.shown).collect::<Vec<_>>(), from_start.iter().map(|slot| slot.shown).collect::<Vec<_>>());
+    assert_eq!(from_start[1].shown, Shown::Plain);
+    assert_eq!(from_start[5].shown, Shown::Run(2));
+    assert_eq!(from_start[last_turn + 1].shown, Shown::Plain);
+}

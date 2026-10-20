@@ -130,3 +130,48 @@ fn a_call_that_failed_has_no_word_at_the_end_of_its_row_and_no_line_under_it_and
         .unwrap();
     }
 }
+
+// ---- Commands (A) ----
+
+/// A turn that ran `calls` commands that went well and said so.
+fn commands(calls: usize) -> Vec<Event> {
+    let mut said = vec![Event::User { text: "look around".into(), queued: false, files: Vec::new() }, Event::Started];
+    for n in 1..=calls {
+        let title = format!("Run ls dir{n}");
+        said.push(began(&format!("c{n}"), &title, "execute"));
+        said.push(ended(&format!("c{n}"), &title, true, vec![Detail::Output(format!("file{n}"))]));
+    }
+    said.push(Event::Said { text: "That is all there is.".into(), fresh: true });
+    said.push(Event::Done { how: How::Fine, words: "done".into(), secs: 3 });
+    said
+}
+
+// Cursor's way (fix7_thread_look): a line that says `Ran 1 command` over the one row that says it was one thing twice.
+#[gpui_kit::test]
+fn a_turn_that_ran_one_command_shows_the_command_as_a_row_and_has_no_fold(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, commands(1));
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn_at(window, cx, 860.0);
+        assert!(boxes.contains_key("chat-tool-1"), "the command has its row, shut or open of itself: {:?}", boxes.keys().collect::<Vec<_>>());
+        assert!(names_with(&boxes, "chat-fold-").is_empty(), "and nothing folds it: {:?}", names_with(&boxes, "chat-fold-"));
+        assert!(boxes["chat-tool-1"].3 <= 30.0, "the row is one line: {:?}", boxes["chat-tool-1"]);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_turn_that_ran_two_commands_has_its_fold_and_the_commands_in_it(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, commands(2));
+    cx.update_window(handle, |_, window, cx| {
+        let shut = drawn_at(window, cx, 860.0);
+        assert_eq!(names_with(&shut, "chat-fold-"), vec!["chat-fold-1"], "the two commands are one fold: {:?}", shut.keys().collect::<Vec<_>>());
+        assert!(names_with(&shut, "chat-tool-").is_empty(), "shut, and no row of a command is drawn");
+        view.update(cx, |view, cx| {
+            view.folds.insert(1, true);
+            cx.notify();
+        });
+        let open = drawn_again(window, cx);
+        assert_eq!(names_with(&open, "chat-tool-"), vec!["chat-tool-1", "chat-tool-2"], "open, both rows are drawn");
+    })
+    .unwrap();
+}
