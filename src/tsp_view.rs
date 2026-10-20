@@ -741,9 +741,7 @@ impl Ctx<'_> {
             Shape::Card => self.card(id, node, on),
             Shape::Section => self.section(id, node, on),
             Shape::Rule => self.rule(node),
-            Shape::Spacer => {
-                if p.contains_key("grow") { div().flex_1().into_any_element() } else { div().h(px(MD)).flex_none().into_any_element() }
-            }
+            Shape::Spacer => self.spacer(node),
             Shape::Words => words(p.get("spans").or(p.get("text")), &theme, base_colour(node, &theme, theme.text), BODY)?,
             Shape::Markdown => self.markdown(id, node),
             Shape::Code => self.code(id, node, on),
@@ -754,11 +752,7 @@ impl Ctx<'_> {
             Shape::Keys => self.keys(node, on),
             Shape::Icon => self.icon(node),
             Shape::Spinner => self.spinner(id, node),
-            Shape::Elapsed => {
-                let age = p.get("age").and_then(Value::as_u64).unwrap_or(0) / 1000;
-                let shown = crate::elapsed::took_secs(age);
-                div().text_size(px(SMALL)).text_color(theme.text_dim).child(SharedString::from(shown)).into_any_element()
-            }
+            Shape::Elapsed => self.elapsed(node),
             Shape::Progress => self.progress(node, on),
             Shape::List => self.list(id, node, on),
             Shape::Item => self.item(id, id, node, false, on),
@@ -797,8 +791,28 @@ impl Ctx<'_> {
         node.children.iter().filter_map(|child| self.node(child, on)).collect()
     }
 
+    fn spacer(&self, node: &tsp::SurfaceNode) -> AnyElement {
+        if node.props.contains_key("grow") {
+            div().flex_1().into_any_element()
+        } else {
+            div().h(px(MD)).flex_none().into_any_element()
+        }
+    }
+
+    fn elapsed(&self, node: &tsp::SurfaceNode) -> AnyElement {
+        let age = node.props.get("age").and_then(Value::as_u64).unwrap_or(0) / 1000;
+        let shown = crate::elapsed::took_secs(age);
+        div().text_size(px(SMALL)).text_color(self.theme.text_dim).child(SharedString::from(shown)).into_any_element()
+    }
+
     /// `col` and `row`: what is in them one after the other, with the room the program says.
     fn stack(&self, _id: &str, node: &tsp::SurfaceNode, on: Tone) -> AnyElement {
+        let children = self.children(node, on);
+        Self::stack_shell(node, children)
+    }
+
+    #[inline(never)]
+    fn stack_shell(node: &tsp::SurfaceNode, children: Vec<AnyElement>) -> AnyElement {
         let p = &node.props;
         let row = node.kind == "row";
         let gap = space(p.get("gap"), if row { SM } else { XS });
@@ -820,15 +834,21 @@ impl Ctx<'_> {
             .when(justify == Some("center"), |el| el.justify_center())
             .when(justify == Some("end"), |el| el.justify_end())
             .when(justify == Some("between"), |el| el.justify_between())
-            .children(self.children(node, on))
+            .children(children)
             .into_any_element()
     }
 
     /// A card: a raised piece of the page with its head, as the settings do theirs. The page it stands on is the ground; in
     /// something that is raised already it is a well.
     fn card(&self, _id: &str, node: &tsp::SurfaceNode, on: Tone) -> AnyElement {
-        let theme = self.theme;
         let tone = card_tone(on);
+        let children = self.children(node, tone);
+        self.card_shell(node, tone, children)
+    }
+
+    #[inline(never)]
+    fn card_shell(&self, node: &tsp::SurfaceNode, tone: Tone, children: Vec<AnyElement>) -> AnyElement {
+        let theme = self.theme;
         let head = words(node.props.get("head"), &theme, theme.text, BODY).map(|head| div().font_weight(FontWeight::SEMIBOLD).child(head));
         div()
             .w_full()
@@ -839,12 +859,18 @@ impl Ctx<'_> {
             .rounded(px(R_PANEL))
             .tone(&theme, tone)
             .when_some(head, |card, head| card.child(head))
-            .children(self.children(node, tone))
+            .children(children)
             .into_any_element()
     }
 
     /// A section: a quiet heading and what belongs under it, set apart by room and not by a line.
     fn section(&self, _id: &str, node: &tsp::SurfaceNode, on: Tone) -> AnyElement {
+        let children = self.children(node, on);
+        self.section_shell(node, children)
+    }
+
+    #[inline(never)]
+    fn section_shell(&self, node: &tsp::SurfaceNode, children: Vec<AnyElement>) -> AnyElement {
         let theme = self.theme;
         let head = words(node.props.get("head"), &theme, theme.text_dim, SMALL).map(|head| div().font_weight(FontWeight::SEMIBOLD).child(head));
         div()
@@ -854,7 +880,7 @@ impl Ctx<'_> {
             .gap(px(SM))
             .pt(px(SM))
             .when_some(head, |section, head| section.child(head))
-            .children(self.children(node, on))
+            .children(children)
             .into_any_element()
     }
 
