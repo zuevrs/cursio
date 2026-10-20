@@ -28,10 +28,14 @@ mod lanes;
 /// How high a card is, said in one place for the layout, the keys and the drawing.
 #[path = "trays_height.rs"]
 mod height;
+/// The List: the cards of the Board as wide rows under its three heads, with where each row lies said in one place.
+#[path = "trays_list.rs"]
+mod list;
 use ask::open_room;
 use lanes::{EMPTY_LINE_H, board_row};
 pub(super) use lanes::{LANES, lane_cap, lane_column, lane_content_h, lane_count, lanes_of, most_sideways, seen_in_lane, seen_with_tray};
 use says::{Asked, Counts, card_counts};
+pub(in crate::workspace::overview) use list::{list_reveal, list_view_h};
 
 // ---- the sizes ----------------------------------------------------------------------------------------------------------
 
@@ -98,13 +102,6 @@ fn card_inner_w(tray_w: f32, kid: bool) -> f32 {
     if kid { tray_w - 2.0 * TRAY_PAD - KID_INDENT - 2.0 * KID_PAD } else { tray_w - 2.0 * TRAY_PAD - 2.0 * CARD_PAD }
 }
 
-/// A row of the List.
-const LIST_ROW: f32 = 36.0;
-const LIST_HEAD: f32 = 32.0;
-/// The most room that the name of a row keeps for itself when the row has a task line to say after it.
-const LIST_NAME_MOST: f32 = 200.0;
-/// The most room that `under <name>` takes beside the name of a row of a family's: a long name of a head is cut with an ellipsis.
-const LIST_UNDER_MOST: f32 = 150.0;
 /// How much of the scroll area above and below the visible window is still built as cards or rows: two cards each way, so a wheel
 /// step shows a card or row at once.
 const INBOX_OVERSCAN: f32 = 240.0;
@@ -1149,169 +1146,6 @@ impl Workspace {
                 .child(modes),
         )
     }
-
-    // ---- the List --------------------------------------------------------------------------------------------------------
-
-    /// The same cards as dense rows under the same headings: the tile, the title, how it stands, and where the buttons come when
-    /// the pointer is on the row. Each row is under the heading of its own state, the rows of a family where they share one and not
-    /// together (`Laid::by_state`), and a child says whose it is beside its name.
-    #[allow(clippy::too_many_arguments)]
-    fn render_list(
-        &self,
-        viewport: (f32, f32),
-        laid: &Laid,
-        open: Option<u64>,
-        overview: &Overview,
-        agents: &[rail::Agent],
-        titles: &[String],
-        many: bool,
-        cx: &mut Context<Self>,
-    ) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        let view_h = (viewport.1 - self.bar_height() - HEADER_H).max(160.0);
-        let mut total_h = PANEL_PAD;
-        for (slot, members) in laid.by_state.iter().enumerate() {
-            if slot > 0 {
-                total_h += design::SM;
-            }
-            total_h += LIST_HEAD + if members.is_empty() { 24.0 } else { members.len() as f32 * LIST_ROW };
-        }
-        let max_scroll = (total_h - view_h).max(0.0);
-        let view_top = (-crate::scale::design(f32::from(overview.scroll.offset().y))).clamp(0.0, max_scroll);
-        let mut section_y = 0.0_f32;
-        let mut drawn = 0;
-        let sections: Vec<gpui_kit::AnyElement> = Column::ALL
-            .into_iter()
-            .enumerate()
-            .map(|(slot, column)| {
-                let members = &laid.by_state[slot];
-                let heights = vec![LIST_ROW; members.len()];
-                let (first, last, before, after) = slice_spans(&heights, section_y + LIST_HEAD, 0.0, view_top, view_h);
-                section_y += LIST_HEAD
-                    + if members.is_empty() { 24.0 } else { members.len() as f32 * LIST_ROW }
-                    + design::SM;
-                let mut rows: Vec<gpui_kit::AnyElement> = Vec::new();
-                if before > 0.0 {
-                    rows.push(div().w_full().h(px(before)).flex_none().into_any_element());
-                }
-                for &ix in &members[first..last] {
-                    drawn += 1;
-                    let face = self.inbox_face(ix, laid, agents, titles, overview, many, cx);
-                    let hot = open == Some(face.id);
-                    rows.push(self.inbox_row(face, hot, overview, cx));
-                }
-                if after > 0.0 {
-                    rows.push(div().w_full().h(px(after)).flex_none().into_any_element());
-                }
-                div()
-                    .id(column.probe_name())
-                    .flex()
-                    .flex_col()
-                    .child(div().h(px(LIST_HEAD)).flex_none().px(px(design::MD)).flex().items_center().child(self.tray_heading(column, laid.list_head(slot), members.len())))
-                    .when(members.is_empty(), |section| {
-                        section.child(div().px(px(design::MD)).pb(px(design::SM)).text_size(px(12.0)).text_color(theme.text_faint).child(empty_line(column)))
-                    })
-                    .children(rows)
-                    .into_any_element()
-            })
-            .collect();
-        overview.drawn.set(drawn);
-        div()
-            .w_full()
-            .flex()
-            .justify_center()
-            .pb(px(PANEL_PAD))
-            .child(div().w_full().max_w(px(760.0)).px(px(PANEL_PAD)).flex().flex_col().gap(px(design::SM)).children(sections))
-            .into_any_element()
-    }
-
-    /// One row of the List.
-    fn inbox_row(&self, face: Face, hot: bool, overview: &Overview, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        let Face { ix, id, .. } = face;
-        let picked = overview.cursor == ix;
-        let kid = face.kin == Kin::Kid;
-        let told = face.glance.told.clone();
-        let under = face.under.clone();
-        let ink = FootInk::of(face.asks).colour(&theme);
-        let meta = if hot {
-            self.inbox_buttons(&face, cx).into_any_element()
-        } else {
-            div()
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap(px(design::MD))
-                .text_size(px(11.5))
-                .text_color(theme.text_faint)
-                .children(face.project.clone().map(|name| div().max_w(px(120.0)).truncate().child(SharedString::from(name))))
-                .child(div().text_color(ink).child(SharedString::from(face.foot.clone())))
-                .into_any_element()
-        };
-        let row = div()
-            .id(("overview-card", ix))
-            .w_full()
-            .h(px(LIST_ROW))
-            .flex_none()
-            .px(px(design::MD))
-            .flex()
-            .items_center()
-            .gap(px(design::SM))
-            .overflow_hidden()
-            .rounded(px(design::R_CONTROL))
-            .hover_tone(&theme, Tone::Ground)
-            .when(picked && overview.inbox.keyed.get(), |row| row.selected_tone(&theme, Tone::Ground))
-            .when(kid, |row| row.child(glyph(assets::GIT_BRANCH, controls::ICON_SMALL, theme.text_faint)))
-            .children(face.tile)
-            .child(match (told, under) {
-                // A row with no task line and no head is as it was: the name has all the room.
-                (None, None) => div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(13.0))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                    .text_color(theme.text)
-                    .child(SharedString::from(face.title)),
-                // A row that has a task line says it, dim, between the name and the time (the one line of the card of the Board, and the
-                // one the lanes of the Timeline say): the name keeps its width up to `LIST_NAME_MOST` and the line takes what is left and
-                // ends in an ellipsis. A child says whose it is right after its name, in the quiet text, since the List does not keep a
-                // family together.
-                (told, under) => div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .gap(px(design::SM))
-                    .overflow_hidden()
-                    .child(
-                        div()
-                            .flex_none()
-                            .max_w(px(LIST_NAME_MOST))
-                            .truncate()
-                            .text_size(px(13.0))
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
-                            .text_color(theme.text)
-                            .child(SharedString::from(face.title)),
-                    )
-                    .children(under.map(|head| {
-                        div()
-                            .flex_none()
-                            .max_w(px(LIST_UNDER_MOST))
-                            .truncate()
-                            .text_size(px(11.5))
-                            .text_color(theme.text_faint)
-                            .child(SharedString::from(format!("under {head}")))
-                    }))
-                    .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(told.unwrap_or_default()))),
-            })
-            .when(face.manager, |row| row.child(glyph(assets::CROWN, controls::ICON_SMALL, theme.text_faint)))
-            .when(face.asks, |row| row.child(widgets::dot(ink, 6.0)))
-            .child(meta);
-        let row = self.inbox_reach(row, ix, id, cx);
-        let row = probe::named(row, move || format!("overview-card-{ix}"));
-        probe::named(row, move || format!("overview-tab-{ix}")).into_any_element()
-    }
 }
 
 #[cfg(test)]
@@ -1881,7 +1715,8 @@ mod window_tests {
         let opened = window_of(cx, 3);
         open(cx, &opened, ViewMode::List);
         let boxes = drawn(cx, &opened);
-        for column in Column::ALL {
+        // the List in wide rows (build6_board_decide): the List has the three heads of the Board's lanes, and Review is no head of it any more.
+        for column in (0..LANES).map(lane_column) {
             let (word, chip) = head_parts(&boxes, column);
             assert_a_pill_after_its_word(word, chip, &format!("{} in the List", column.label()));
         }
@@ -1966,3 +1801,8 @@ mod decide_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "trays_board_answer_tests.rs"]
 mod board_answer_tests;
+
+/// The List as wide rows (build6_board_decide, S5): one place for the heights, one row for each ask, 60 rows that scroll to the end and back.
+#[cfg(test)]
+#[path = "trays_list_tests.rs"]
+mod list_tests;

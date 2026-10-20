@@ -118,11 +118,9 @@ fn the_board_and_the_list_tell_of_agents_only_and_the_grid_of_every_tab(cx: &mut
     let opened = mixed(cx);
     for mode in [ViewMode::Board, ViewMode::List] {
         let dump = described(cx, &opened, mode);
-        // three lanes (build6_board_lanes): the Board has three lanes (Review is no lane), the List its four sections.
-        let (trays, heads) = match mode {
-            ViewMode::Board => ("Needs you [0] | Running [] | Done [1, 4]", "Needs you 1 | Running 0 | Done 2"),
-            _ => ("Needs you [0] | Running [] | Review [] | Done [1, 4]", "Needs you 1 | Running 0 | Review 0 | Done 2"),
-        };
+        // three lanes (build6_board_lanes): the Board has three lanes (Review is no lane).
+        // the List in wide rows (build6_board_decide): and so has the List, its rows in the lanes' order under the lanes' three words.
+        let (trays, heads) = ("Needs you [0] | Running [] | Done [1, 4]", "Needs you 1 | Running 0 | Done 2");
         assert_eq!(line_of(&dump, "overview trays"), trays, "{mode:?}: the agents, in their trays\n{dump}");
         assert_eq!(line_of(&dump, "overview heads"), heads, "{mode:?}");
         assert!(line_of(&dump, "overview hint").ends_with("(badge 1)"), "{mode:?}: the shell that rang does not count: {dump}");
@@ -163,15 +161,9 @@ fn a_window_with_no_agent_says_so_in_every_tray_of_the_board_and_the_list(cx: &m
     });
     for mode in [ViewMode::Board, ViewMode::List] {
         let dump = described(cx, &opened, mode);
-        // three lanes (build6_board_lanes): the Board's three lanes say their words, the List's four sections say theirs.
-        let (trays, heads, empty) = match mode {
-            ViewMode::Board => ("Needs you [] | Running [] | Done []", "Needs you 0 | Running 0 | Done 0", "Nothing needs you | Nothing is running | Nothing is done yet"),
-            _ => (
-                "Needs you [] | Running [] | Review [] | Done []",
-                "Needs you 0 | Running 0 | Review 0 | Done 0",
-                "Nothing needs you | Nothing is running | Nothing to review | Nothing is done yet",
-            ),
-        };
+        // three lanes (build6_board_lanes): the Board's three lanes say their words.
+        // the List in wide rows (build6_board_decide): the List's three sections say the same words (it had a fourth, Review, with its own).
+        let (trays, heads, empty) = ("Needs you [] | Running [] | Done []", "Needs you 0 | Running 0 | Done 0", "Nothing needs you | Nothing is running | Nothing is done yet");
         assert_eq!(line_of(&dump, "overview trays"), trays, "{mode:?}\n{dump}");
         assert_eq!(line_of(&dump, "overview heads"), heads, "{mode:?}");
         assert_eq!(line_of(&dump, "overview hint"), "Nothing waits for you (badge none)", "{mode:?}: the shell that rang asks for nobody");

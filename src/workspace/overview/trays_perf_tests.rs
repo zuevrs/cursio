@@ -134,7 +134,9 @@ mod window_tests {
         assert!(!at_top.contains_key("overview-card-99"), "the last row of the List is not drawn at the top");
         assert!(at_top.len() <= 40, "only the visible slice of the List is built, got {}", at_top.len());
 
-        scroll_to(cx, &opened, 5000.0);
+        // the List in wide rows (build6_board_decide): a row is 72 points and not 36, so 100 of them are 7,200 long and the old 5,000 was no
+        // longer the bottom; the page is taken past its end, as a wheel that goes on does, and stops where the layout says it ends.
+        scroll_to(cx, &opened, 20_000.0);
         let at_bottom = popover_kit::spots(cx, *handle, "overview-card-");
         assert!(at_bottom.contains_key("overview-card-99"), "the last row of the List is drawn at the bottom");
         assert!(!at_bottom.contains_key("overview-card-0"), "the first row of the List is not drawn at the bottom");
