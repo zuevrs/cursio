@@ -777,12 +777,12 @@ const COMMIT_ASKS: [(&str, &str, &str); 2] = [
     (
         "Create branch and commit",
         "chat-above-commit-branch",
-        "Create a new git branch for the changes you made in this thread, and commit them there with a clear message.",
+        "Create a new git branch for the changes you made in this Thread, and commit them there with a clear message.",
     ),
     (
         "Commit to this branch",
         "chat-above-commit-here",
-        "Commit the changes you made in this thread to the current branch with a clear message.",
+        "Commit the changes you made in this Thread to the current branch with a clear message.",
     ),
 ];
 

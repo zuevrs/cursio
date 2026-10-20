@@ -314,7 +314,7 @@ impl Engine {
 
     /// The one line that says an agent has none of Cursio's tools because it does not take any (the screen's: a Terminal form has no footer).
     fn no_tools_words(&self) -> String {
-        format!("{} does not take tools, so this thread has none of Cursio's tools", self.who)
+        format!("{} does not take tools, so this Thread has none of Cursio's tools", self.who)
     }
 
     pub(super) fn new_session(&mut self, out: &mut Vec<Out>) {
@@ -622,7 +622,7 @@ impl Engine {
 pub(super) fn tools_state(who: &str) -> chat::Quiet {
     chat::Quiet {
         word: "No tools".to_string(),
-        reason: format!("{who} does not take tools from other programs, so this thread has none of Cursio's."),
+        reason: format!("{who} does not take tools from other programs, so this Thread has none of Cursio's."),
         what_to_do: "Nothing to do: this is how this agent works.".to_string(),
         details: String::new(),
     }

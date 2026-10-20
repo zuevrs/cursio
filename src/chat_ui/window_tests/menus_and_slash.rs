@@ -1197,7 +1197,8 @@ fn an_agent_with_no_terminal_of_its_own_has_nowhere_to_go_for_a_screen_and_no_ne
         write_and_send(&view, "/settings", window, cx);
         write_and_send(&view, "/new", window, cx);
         assert!(said_so().is_empty(), "{:?}", said_so());
-        assert_eq!(quiet_notes(&terminal, cx), ["/settings is not available in a thread with dsh.", "dsh has no terminal to start a new thread in."]);
+        // Thread has its capital (fix6_thread_capital).
+        assert_eq!(quiet_notes(&terminal, cx), ["/settings is not available in a Thread with dsh.", "dsh has no terminal to start a new Thread in."]);
         // Choosing the row in the list says the same, and opens nothing.
         view.update(cx, |view, cx| view.add_text("/the", window, cx));
     })
@@ -1206,7 +1207,7 @@ fn an_agent_with_no_terminal_of_its_own_has_nowhere_to_go_for_a_screen_and_no_ne
     cx.update_window(handle, |_, window, cx| {
         assert_eq!(view.read(cx).offers().unwrap().0, ["/theme"]);
         view.update(cx, |view, cx| view.offer_accept(Some(0), window, cx));
-        assert_eq!(quiet_notes(&terminal, cx).last().map(String::as_str), Some("/theme is not available in a thread with dsh."));
+        assert_eq!(quiet_notes(&terminal, cx).last().map(String::as_str), Some("/theme is not available in a Thread with dsh."));
     })
     .unwrap();
     assert!(seen.borrow().is_empty(), "nothing was opened or started: {:?}", seen.borrow());

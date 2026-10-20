@@ -198,7 +198,7 @@ impl Offer {
             Offer::Builtin(own) => own.which.about().to_string(),
             Offer::Pick(pick) => pick.note.clone(),
             Offer::TerminalOnly(away) if away.terminal => String::new(),
-            Offer::TerminalOnly(_) => "Not available in a thread".to_string(),
+            Offer::TerminalOnly(_) => "Not available in a Thread".to_string(),
         }
     }
 
@@ -287,7 +287,7 @@ pub fn slash(list: &[Command], skills: &[Skill], typed: &str, most: usize) -> Ve
 }
 
 /// What the row of omp's settings says of itself.
-const OMP_SETTINGS_ABOUT: &str = "Open omp's settings, in this thread";
+const OMP_SETTINGS_ABOUT: &str = "Open omp's settings, in this Thread";
 
 /// The row of omp's settings among the rows of a `/` that begins a message in a thread of omp. It stands where the word goes with
 /// `settings` as the commands do (before the first row that goes with the word no better, and before the commands of the agent's own
@@ -389,9 +389,9 @@ impl Builtin {
             Builtin::Mode => "Change how freely it acts",
             Builtin::Plan => "Switch plan mode on or off",
             Builtin::Fast => "Switch fast mode on or off",
-            Builtin::Compact => "Compact the context of this thread",
-            Builtin::New => "Start a new thread in this pane",
-            Builtin::Fork => "Branch this thread into a new tab",
+            Builtin::Compact => "Compact the context of this Thread",
+            Builtin::New => "Start a new Thread in this pane",
+            Builtin::Fork => "Branch this Thread into a new tab",
             Builtin::Undo => "Go back to before your last message",
             Builtin::Diff => "Open the changes of the project",
         }
@@ -654,19 +654,19 @@ pub fn said(talk: &Talk, skills: &[Skill], text: &str) -> Said {
 fn cannot(which: Builtin, talk: &Talk) -> String {
     let who = if talk.who.is_empty() { "This agent" } else { talk.who.as_str() };
     if !talk.ready {
-        return "The thread is not ready yet.".to_string();
+        return "The Thread is not ready yet.".to_string();
     }
     match which {
-        Builtin::Fork if talk.last_user.is_some() => format!("{who} cannot branch a thread from here."),
+        Builtin::Fork if talk.last_user.is_some() => format!("{who} cannot branch a Thread from here."),
         Builtin::Fork => "There is no message yet to branch from.".to_string(),
         Builtin::Undo => "There is no message yet to go back to.".to_string(),
-        Builtin::New => format!("{who} has no terminal to start a new thread in."),
+        Builtin::New => format!("{who} has no terminal to start a new Thread in."),
         Builtin::Fast => format!("{who} has no fast mode to switch."),
         Builtin::Plan => format!("{who} has no plan mode to switch."),
         Builtin::Model => format!("{who} has no model to switch."),
         Builtin::Thinking => format!("{who} has no thinking level to set."),
         Builtin::Mode => format!("{who} has no mode to change."),
-        Builtin::Compact | Builtin::Diff => format!("/{} is not available in this thread.", which.names()[0]),
+        Builtin::Compact | Builtin::Diff => format!("/{} is not available in this Thread.", which.names()[0]),
     }
 }
 
@@ -817,8 +817,8 @@ pub fn tier3_action(_product: Option<Product>, _name: &str) -> Tier3Action {
 pub fn away_words(who: &str, name: &str, terminal: bool) -> String {
     match (terminal, who.is_empty()) {
         (true, _) => format!("/{name} is a screen of {who}'s terminal. Choose it from the / menu to open it."),
-        (false, false) => format!("/{name} is not available in a thread with {who}."),
-        (false, true) => format!("/{name} is not available in a thread."),
+        (false, false) => format!("/{name} is not available in a Thread with {who}."),
+        (false, true) => format!("/{name} is not available in a Thread."),
     }
 }
 
@@ -1058,7 +1058,8 @@ mod tests {
     fn the_row_of_omp_settings_says_what_it_opens_and_is_typed_in_full_as_a_command_is() {
         let row = Offer::OmpSettings;
         assert_eq!((row.text().as_str(), row.title().as_str()), ("/settings ", "/settings"));
-        assert_eq!(row.note(), "Open omp's settings, in this thread");
+        // Thread has its capital (fix6_thread_capital).
+        assert_eq!(row.note(), "Open omp's settings, in this Thread");
         assert_eq!(row.badge(), None);
         assert!(is_all_typed(&[Offer::OmpSettings], "/settings"), "Enter is for sending it, and sending it opens the sheet");
         assert!(!is_all_typed(&[Offer::OmpSettings], "/sett"));
@@ -1439,11 +1440,11 @@ mod tests {
             let rows = offers(&talk(who, vec![], vec![]), &[], "settings", 8);
             assert_eq!(rows[0].badge(), Some("Open in Terminal"), "{who}");
         }
-        // An agent with no screen of its own has nowhere to send it: the row says so, with no tag.
+        // An agent with no screen of its own has nowhere to send it: the row says so, with no tag (Thread has its capital: fix6_thread_capital).
         let rows = offers(&dsh(), &[], "set", 40);
         assert_eq!(titles(&rows), ["/settings", "/setup"]);
         assert_eq!(rows[0].badge(), None);
-        assert_eq!(rows[0].note(), "Not available in a thread");
+        assert_eq!(rows[0].note(), "Not available in a Thread");
         // What the agent says it has, it runs itself: its screen's command of the same name is not listed beside it.
         let rows = offers(&omp(), &[], "mcp", 40);
         assert_eq!(rows.len(), 1);
@@ -1618,8 +1619,9 @@ mod tests {
     #[test]
     fn the_words_for_a_command_of_the_agents_screen_say_where_it_is() {
         assert_eq!(away_words("omp", "settings", true), "/settings is a screen of omp's terminal. Choose it from the / menu to open it.");
-        assert_eq!(away_words("dsh", "settings", false), "/settings is not available in a thread with dsh.");
-        assert_eq!(away_words("", "settings", false), "/settings is not available in a thread.");
+        // Thread has its capital (fix6_thread_capital).
+        assert_eq!(away_words("dsh", "settings", false), "/settings is not available in a Thread with dsh.");
+        assert_eq!(away_words("", "settings", false), "/settings is not available in a Thread.");
     }
 
     #[test]

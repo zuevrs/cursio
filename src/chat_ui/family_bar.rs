@@ -91,6 +91,7 @@ impl ChatView {
         }
         // A question that the thread asks is the one card over the field: the bar gives way to it (see `calm` where the field is built).
         if self.terminal.read(cx).chat().is_some_and(|log| log.asked().is_some()) {
+            // words-allow: The dump of the family bar that scripts read (chat): not shown in the window
             return vec!["family bar: put away while the thread asks".to_string()];
         }
         let latest = self.family_latest(cx);

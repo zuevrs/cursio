@@ -240,7 +240,7 @@ impl ChatView {
     pub(super) fn read_terminal(&mut self, cx: &mut Context<Self>) {
         let made = match self.mentions.terminal.as_ref().and_then(|source| source(cx, context::TERMINAL_LINES)) {
             Some((title, tail)) => context::terminal_snapshot(&title, &tail),
-            None => Err("there is no terminal beside this thread".to_string()),
+            None => Err("there is no terminal beside this Thread".to_string()),
         };
         self.context_made(context::Kind::Terminal, made, cx);
     }

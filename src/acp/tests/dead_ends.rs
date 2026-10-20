@@ -7,8 +7,9 @@ fn the_reason_of_an_agent_without_tools_is_a_whole_sentence_in_the_footers_word_
     talk.hears(refuses_servers(2));
     talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"sessionId": "s1"}}));
 
+    // Thread has its capital (fix6_thread_capital).
     assert!(
-        talk.plain().contains("Fake Agent 1.2 does not take tools, so this thread has none of Cursio's tools"),
+        talk.plain().contains("Fake Agent 1.2 does not take tools, so this Thread has none of Cursio's tools"),
         "expected whole sentence in screen output, got: {}",
         talk.plain()
     );
@@ -22,6 +23,6 @@ fn the_reason_of_an_agent_without_tools_is_a_whole_sentence_in_the_footers_word_
         })
         .expect("the word is told");
     assert_eq!(quiet.word, "No tools");
-    assert_eq!(quiet.reason, "Fake Agent 1.2 does not take tools from other programs, so this thread has none of Cursio's.");
+    assert_eq!(quiet.reason, "Fake Agent 1.2 does not take tools from other programs, so this Thread has none of Cursio's.");
     assert_eq!(quiet.what_to_do, "Nothing to do: this is how this agent works.");
 }

@@ -517,9 +517,9 @@ pub fn foot(profile: Option<&Path>, home: Option<&Path>, machine: Option<&str>, 
     let when = match picks_up {
         #[cfg(test)]
         PicksUp::Live => "at once",
-        PicksUp::Next => "from the next thread",
+        PicksUp::Next => "from the next Thread",
     };
-    format!("Saved in {folder} on {}; a running thread picks changes up {when}", machine.unwrap_or("this computer"))
+    format!("Saved in {folder} on {}; a running Thread picks changes up {when}", machine.unwrap_or("this computer"))
 }
 
 #[cfg(test)]
@@ -850,23 +850,24 @@ mod tests {
     #[test]
     fn the_foot_says_where_the_file_is_on_which_computer_and_when_a_thread_has_it() {
         let home = PathBuf::from("/Users/me");
+        // Thread has its capital (fix6_thread_capital).
         assert_eq!(
             foot(None, Some(&home), None, PicksUp::Live),
-            "Saved in ~/.omp/agent on this computer; a running thread picks changes up at once"
+            "Saved in ~/.omp/agent on this computer; a running Thread picks changes up at once"
         );
         assert_eq!(
             foot(None, Some(&home), None, PicksUp::Next),
-            "Saved in ~/.omp/agent on this computer; a running thread picks changes up from the next thread"
+            "Saved in ~/.omp/agent on this computer; a running Thread picks changes up from the next Thread"
         );
         assert_eq!(
             foot(Some(&PathBuf::from("/Users/me/.cursio/accounts/omp/team")), Some(&home), None, PicksUp::Next),
-            "Saved in ~/.cursio/accounts/omp/team on this computer; a running thread picks changes up from the next thread"
+            "Saved in ~/.cursio/accounts/omp/team on this computer; a running Thread picks changes up from the next Thread"
         );
         assert_eq!(
             foot(None, Some(&home), Some("build-box"), PicksUp::Next),
-            "Saved in ~/.omp/agent on build-box; a running thread picks changes up from the next thread"
+            "Saved in ~/.omp/agent on build-box; a running Thread picks changes up from the next Thread"
         );
-        assert_eq!(foot(Some(&PathBuf::from("/srv/omp")), None, None, PicksUp::Live), "Saved in /srv/omp on this computer; a running thread picks changes up at once");
+        assert_eq!(foot(Some(&PathBuf::from("/srv/omp")), None, None, PicksUp::Live), "Saved in /srv/omp on this computer; a running Thread picks changes up at once");
     }
 
     #[test]
