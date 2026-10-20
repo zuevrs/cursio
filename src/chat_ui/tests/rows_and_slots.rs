@@ -389,7 +389,8 @@ use super::*;
         assert_eq!(slots[1].gap, STEP, "the first row of the agent is a step from what was said to it");
         assert_eq!(slots[2].gap, STEP, "what it says after its work is a step of its own");
         assert_eq!(slots[4].gap, 0.0, "the end of a turn is close to what it ends");
-        assert_eq!(slots[5].gap, STEP, "the user begins a new turn");
+        // (the line of an older answer stands in the room above the row after it: `STRIP_GAP` where an answer is before him, `fix8_copy_overlay`)
+        assert_eq!(slots[5].gap, STRIP_GAP, "the user begins a new turn, a step from the work and the line's room from an answer");
         assert_eq!(slots[1].turn, 1);
         assert_eq!(slots[6].turn, 6, "the rows of a turn have the row that began it in common");
     }

@@ -1,5 +1,6 @@
-//! Which answers have their copy line over their own bottom edge and keep no room under it (`Slot::over`, `strip_over`): the ones that a row
-//! follows, and no others; and that the row knows when it changes. The window that shows it is `window_tests/copy_overlay.rs`.
+//! Which answers have their copy line in the room above the next row and keep no room of their own under it (`Slot::over`,
+//! `list_slots::row_after_answer`): the ones that a row follows, and no others; that the row after them has the room of the line above
+//! it; and that the row knows when it changes. The window that shows it is `window_tests/copy_overlay.rs`.
 
 use super::*;
 
@@ -113,4 +114,35 @@ fn the_slots_of_a_turn_that_is_added_hold_what_a_whole_set_of_them_holds() {
     let tail = slots_when(Thoughts::On, &all, &[], &chat_tools::Tree::of(&all), from, &prev, None);
     assert_eq!(tail, slots(&all, &[]), "the slots of the added turn on the earlier ones are the slots of the whole");
     assert!(tail[1].over);
+}
+
+#[test]
+fn the_row_after_an_older_answer_has_the_room_of_the_line_above_it_and_no_other_row_changes() {
+    // 0 user, 1 the older answer, 2 its end (no height), 3 user, 4 the last answer, 5 its end.
+    let two = slots(&[a_turn("one"), a_turn("two")].concat(), &[]);
+    assert_eq!(two[3].gap, STRIP_GAP, "the message after an older answer has the line's room above it, past the end of no height (a step, 14, before)");
+    assert_eq!((two[1].gap, two[5].gap), (STEP, 0.0), "the answer has what it had, and so has the end of a turn");
+    assert_eq!(STRIP_GAP, STRIP_HANG + STRIP_AIR);
+    assert_eq!(STRIP_HANG, STRIP, "the line lies wholly under the answer's edge, where the line of the last answer stands in flow");
+    // A note was 6 from the answer; the line stands there now, so it is the line's room away.
+    let noted = slots(&[vec![user(), said("one"), footer(How::Fine), note()], a_turn("two")].concat(), &[]);
+    assert_eq!(noted[3].gap, STRIP_GAP, "a note after an older answer is not 6 from it but the line's room");
+    // What the agent does next is a step from its answer, and the line's room when the answer is an older one.
+    let working = slots(&[user(), said("let me look"), tool(ToolState::Running, Vec::new())], &[]);
+    assert_eq!(working[2].gap, STRIP_GAP);
+    let two_answers = slots(&[user(), said("one"), said("two"), footer(How::Fine)], &[]);
+    assert_eq!(two_answers[2].gap, STRIP_GAP, "an answer that another answer follows in the same turn is an older one");
+    assert_eq!(two_answers[3].gap, 0.0);
+}
+
+#[test]
+fn an_answer_that_keeps_its_room_gives_no_room_to_the_row_after_it() {
+    // A failed turn has its own line right under the answer; the user's next message is a step from that line, as it was (it says other
+    // words than the first: the same words after a failed turn are a retry, which folds the first try away).
+    let next = Item::User { text: "something else".into(), queued: false, files: Vec::new() };
+    let failed = slots(&[vec![user(), said("could not"), footer(How::Failed), next], vec![said("two"), footer(How::Fine)]].concat(), &[]);
+    assert_eq!((failed[2].gap, failed[3].gap), (0.0, STEP), "the line of the end is the room, and the row after the end is a step away");
+    // Nothing follows the last answer: nothing is raised.
+    let alone = slots(&a_turn("one"), &[]);
+    assert!(alone.iter().all(|slot| slot.gap < STRIP_GAP), "{alone:?}");
 }
