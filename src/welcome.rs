@@ -11,6 +11,8 @@ use crate::install::{self, Hooked};
 use crate::plugins;
 use std::path::{Path, PathBuf};
 
+pub mod plan;
+
 /// The agents that Cursio follows through something it is given in their
 /// folders (or, for omp, that follows Cursio by itself).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

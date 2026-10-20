@@ -26,6 +26,7 @@ const UI: &[&str] = &[
     "src/welcome_ui.rs",
     "src/welcome_ui/",
     "src/welcome.rs",
+    "src/welcome/",
     "src/chat_ui.rs",
     "src/chat_ui/",
     "src/chat_states.rs",
