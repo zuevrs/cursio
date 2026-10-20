@@ -7,8 +7,10 @@
 //! answered, and goes back to what was there when omp refuses it. `Model` is all of that as plain data, so that it is tested without a
 //! window; `sheet` draws it and runs the calls.
 
+use crate::agents::Form;
 use crate::omp_config::{self, Error, Kind, Saved, Setting};
 use serde_json::Value;
+use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 
@@ -34,6 +36,49 @@ pub const TABS: [(&str, &str); 10] = [
 /// What the Appearance tab says of itself: these settings are for omp's own screen, and a thread that Cursio draws does not look
 /// like them.
 pub const APPEARANCE_NOTE: &str = "These change omp in Terminal, not this Thread.";
+
+thread_local! {
+    /// The tab that the sheet of each form was last left on, for the rest of this run of the app: a Thread's, then a Terminal's. A window
+    /// is one thread, so this is one list for the app, and it holds two words and no handle (a `static` of handles is wrong in tests).
+    static LAST_TAB: RefCell<[Option<String>; 2]> = const { RefCell::new([None, None]) };
+}
+
+fn memory_of(form: Form) -> usize {
+    match form {
+        Form::Chat => 0,
+        Form::Terminal => 1,
+    }
+}
+
+/// The tab that the sheet of a form was last left on, when a tab was picked in one.
+pub fn last_tab(form: Form) -> Option<String> {
+    LAST_TAB.with(|tabs| tabs.borrow()[memory_of(form)].clone())
+}
+
+/// What a test starts from: no sheet was left on any tab.
+#[cfg(test)]
+pub fn forget_tabs() {
+    LAST_TAB.with(|tabs| *tabs.borrow_mut() = [None, None]);
+}
+
+/// A tab was picked: the next sheet of this form begins on it.
+pub fn remember_tab(form: Form, tab: &str) {
+    LAST_TAB.with(|tabs| tabs.borrow_mut()[memory_of(form)] = Some(tab.to_string()));
+}
+
+/// The tab that a sheet begins on when none was picked before. Over a Thread it is Model, the settings that decide what the Thread talks
+/// with; over omp's own screen it is the first of omp's tabs, Appearance, the settings of that screen.
+pub fn first_tab(form: Form) -> &'static str {
+    match form {
+        Form::Chat => "model",
+        Form::Terminal => TABS[0].0,
+    }
+}
+
+/// The tab that a sheet over this form begins on: the one it was last left on, and else the first of its form.
+pub fn start_tab(form: Form, last: Option<&str>) -> &str {
+    last.unwrap_or(first_tab(form))
+}
 
 /// One tab of the list at the left of the sheet.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -160,6 +205,17 @@ impl Model {
     pub fn select(&mut self, tab: &str) {
         if self.tabs().iter().any(|known| known.id == tab) {
             self.tab = tab.to_string();
+        }
+    }
+
+    /// Puts in front the tab that a sheet over `form` begins on (`start_tab`); a tab that this omp does not have is not begun on, and the
+    /// first of the form is.
+    pub fn begin(&mut self, form: Form, last: Option<&str>) {
+        let wanted = start_tab(form, last);
+        if self.tabs().iter().any(|known| known.id == wanted) {
+            self.tab = wanted.to_string();
+        } else {
+            self.select(first_tab(form));
         }
     }
 
@@ -579,7 +635,58 @@ mod tests {
         let counts: Vec<usize> = tabs.iter().map(|tab| tab.count).collect();
         assert_eq!(counts, [3, 2, 1, 0, 1, 0, 0, 2, 1, 1]);
         assert_eq!(tabs[0].id, "appearance");
-        assert_eq!(model().tab(), "appearance", "the first tab is in front when the sheet opens");
+        // A model that was not begun on a form has the first of the ten in front; a sheet begins it (`begin`, below): a Thread's on Model.
+        assert_eq!(model().tab(), "appearance", "the first tab is in front of a model that was not begun");
+    }
+
+    #[test]
+    fn a_sheet_over_a_thread_begins_on_model_and_one_over_omps_own_screen_on_appearance() {
+        assert_eq!(first_tab(Form::Chat), "model");
+        assert_eq!(first_tab(Form::Terminal), "appearance");
+        assert_eq!(start_tab(Form::Chat, None), "model");
+        assert_eq!(start_tab(Form::Terminal, None), "appearance");
+        let (mut over_thread, mut over_screen) = (model(), model());
+        over_thread.begin(Form::Chat, None);
+        over_screen.begin(Form::Terminal, None);
+        assert_eq!((over_thread.tab(), over_screen.tab()), ("model", "appearance"));
+        // The order of the tabs is omp's, whichever is in front.
+        let ids = |model: &Model| model.tabs().into_iter().map(|tab| tab.id).collect::<Vec<_>>();
+        assert_eq!(ids(&over_thread), ids(&over_screen));
+        assert_eq!(ids(&over_thread)[..3], ["appearance", "context", "files"]);
+    }
+
+    #[test]
+    fn the_tab_that_was_picked_last_is_where_the_next_sheet_of_that_form_begins() {
+        forget_tabs();
+        assert_eq!(last_tab(Form::Chat), None);
+        remember_tab(Form::Chat, "shell");
+        assert_eq!(last_tab(Form::Chat).as_deref(), Some("shell"));
+        assert_eq!(last_tab(Form::Terminal), None, "a pick in a Thread's sheet is not a Terminal's");
+        let mut next = model();
+        next.begin(Form::Chat, last_tab(Form::Chat).as_deref());
+        assert_eq!(next.tab(), "shell");
+        let mut over_screen = model();
+        over_screen.begin(Form::Terminal, last_tab(Form::Terminal).as_deref());
+        assert_eq!(over_screen.tab(), "appearance");
+        remember_tab(Form::Chat, "tools");
+        assert_eq!(last_tab(Form::Chat).as_deref(), Some("tools"), "the last pick is the one that is kept");
+        forget_tabs();
+    }
+
+    #[test]
+    fn a_remembered_tab_that_this_omp_does_not_have_gives_way_to_the_first_of_the_form() {
+        let mut thread = model();
+        thread.begin(Form::Chat, Some("plugins"));
+        assert_eq!(thread.tab(), "model");
+        let mut screen = model();
+        screen.begin(Form::Terminal, Some("plugins"));
+        assert_eq!(screen.tab(), "appearance");
+        // A tab that a later omp has, and the list of ten does not, is begun on when it was the last.
+        let mut settings = sample();
+        settings.push(switch("somethingNew", "extras", true, "A tab of a later omp"));
+        let mut later = Model::new(settings);
+        later.begin(Form::Chat, Some("extras"));
+        assert_eq!(later.tab(), "extras");
     }
 
     #[test]
