@@ -681,9 +681,9 @@ use super::*;
             }
             let alone = runs.iter().filter(|(other, _)| turns[*other] == turns[first]).count() == 1;
             shown[first] = Shown::Run(end - first);
-            for at in first + 1..end {
-                if shown[at] != Shown::Hidden {
-                    shown[at] = Shown::Inside(first);
+            for item in &mut shown[first + 1..end] {
+                if *item != Shown::Hidden {
+                    *item = Shown::Inside(first);
                 }
             }
             shut[first..end].fill(over.is_some() && said);
@@ -896,4 +896,47 @@ use super::*;
         assert_eq!(clock_words(at, 3600), "15:53");
         assert_eq!(clock_words(at, -15 * 3600), "23:53", "the day before, on the clock");
         assert_eq!(clock_words(UNIX_EPOCH, 0), "00:00");
+    }
+
+    #[test]
+    fn a_run_of_thoughts_only_has_its_seconds_and_last_title_and_is_not_a_bare_thought() {
+        let titled = vec![
+            Item::Thought("**First pass**\nLooking around.".into()),
+            Item::Thought("**Mapping the loader**\nTracing imports.".into()),
+        ];
+        assert_eq!(
+            fold_words_of_run(&titled, 0, 2, Some(4), None, |_| false),
+            ("Thought 4s \u{b7} Mapping the loader".into(), None)
+        );
+        assert_eq!(
+            fold_words_of_run(&titled, 0, 2, None, None, |_| false),
+            ("Thought \u{b7} Mapping the loader".into(), None)
+        );
+        assert_eq!(
+            fold_words_of_run(&titled, 0, 2, Some(0), None, |_| false),
+            ("Thought \u{b7} Mapping the loader".into(), None)
+        );
+        assert_eq!(
+            fold_words_of_run(&titled, 0, 2, None, Some(6), |_| false),
+            ("Thought 6s \u{b7} Mapping the loader".into(), None)
+        );
+
+        let untitled = vec![
+            Item::Thought("Checking one thing.".into()),
+            Item::Thought("Checking another.".into()),
+        ];
+        assert_eq!(
+            fold_words_of_run(&untitled, 0, 2, Some(4), None, |_| false),
+            ("Thought 4s".into(), None)
+        );
+
+        let with_tools = vec![
+            Item::Thought("**Mapping the loader**\nTracing imports.".into()),
+            tool("1", "Read a.rs", "read", ToolState::Done),
+            tool("2", "Read b.rs", "read", ToolState::Done),
+        ];
+        assert_eq!(
+            fold_words_of_run(&with_tools, 0, 3, None, None, |_| false),
+            ("Explored 2 files".into(), None)
+        );
     }

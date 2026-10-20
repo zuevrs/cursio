@@ -224,7 +224,7 @@ impl Tally {
     }
 
     /// Nothing was done but thinking (or nothing at all): the time of a run says that, and its words need not.
-    fn only_thinking(&self) -> bool {
+    pub fn only_thinking(&self) -> bool {
         self.read + self.searched + self.fetched + self.ran + self.edited + self.agents + self.other == 0
     }
 
@@ -366,6 +366,19 @@ pub fn fold_line_marked(worked: Option<String>, tally: &Tally) -> (String, Optio
         }
         Some(time) => (time, None),
         None => (summary, failed),
+    }
+}
+
+/// What the fold header of a run of thoughts only says: `Thought {secs}s · {title}` (or `Thought {secs}s` when no thought had a title,
+/// or `Thought · {title}` when `< 1s`), matching how a single thought row words its header.
+pub fn thought_fold_line(secs: Option<u64>, title: Option<&str>) -> String {
+    let head = match secs.filter(|&s| s > 0) {
+        Some(secs) => format!("Thought {}", crate::elapsed::took_secs(secs)),
+        None => "Thought".to_string(),
+    };
+    match title.map(str::trim).filter(|t| !t.is_empty()) {
+        Some(title) => format!("{head} \u{b7} {title}"),
+        None => head,
     }
 }
 
@@ -1681,6 +1694,15 @@ mod fold_failures {
         assert!(json.contains(r#""failed":2"#), "{json}");
         assert_eq!(serde_json::from_str::<Tally>(&json).unwrap().failed, 2);
         assert_eq!(serde_json::from_str::<Tally>(r#"{"ran":1}"#).unwrap().failed, 0);
+    }
+
+    #[test]
+    fn thought_fold_line_combines_seconds_and_last_heading_without_bare_thought() {
+        assert_eq!(thought_fold_line(Some(4), Some("Mapping the loader")), "Thought 4s \u{b7} Mapping the loader");
+        assert_eq!(thought_fold_line(Some(4), None), "Thought 4s");
+        assert_eq!(thought_fold_line(None, Some("Mapping the loader")), "Thought \u{b7} Mapping the loader");
+        assert_eq!(thought_fold_line(Some(0), Some("Mapping the loader")), "Thought \u{b7} Mapping the loader");
+        assert_eq!(thought_fold_line(None, None), "Thought");
     }
 
     fn user() -> Item {
