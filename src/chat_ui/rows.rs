@@ -534,9 +534,24 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
 /// How high the `"New"` divider line is above the first unread item.
 pub(super) const NEW_LINE_ROW: f32 = 28.0;
 
-/// The `"New"` line above the first unread item (or the fold of its shut run): 28 points high, the word `"New"` in the accent at
-/// the reading edge, and a quiet rule of tone only (`design::divider`, no border) on its side, with no motion.
+/// How much of the accent the rule of the New line has: the word is the accent whole, and its rule a little over a third of it, so that
+/// the line is found and what follows it is not pushed away (Cursor's: the rule is the weakest part of it).
+pub(super) const NEW_RULE: f32 = 0.35;
+
+/// What the New line is drawn in: the word (the accent, where it can be read on the pane, else the plain text) and its rule (the accent at
+/// `NEW_RULE`). One place, so that a test says what the colours are.
+pub(super) fn new_line_inks(theme: Theme) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
+    // accent: transient — the cue that something new came while the reader was above it, the colour of the pill that says `1 new`
+    let ink = theme.accent;
+    (legible(ink, theme), ink.opacity(NEW_RULE))
+}
+
+/// The `"New"` line above the first unread item (or the fold of its shut run), as Cursor draws it: 28 points high, the word `"New"` in the
+/// middle of a rule that runs to both edges of the column, the word in the accent and the rule in the same at `NEW_RULE` of its
+/// strength, with no motion. It stands only while something came that is not in sight, so the accent is spent for that moment alone.
 pub(super) fn new_line_row(theme: Theme) -> AnyElement {
+    let (word, rule) = new_line_inks(theme);
+    let rule = move || div().flex_1().min_w_0().h(px(1.0)).bg(rule);
     named(
         div()
             .w_full()
@@ -544,15 +559,12 @@ pub(super) fn new_line_row(theme: Theme) -> AnyElement {
             .flex()
             .items_center()
             .gap(px(S2))
-            .child(
-                div()
-                    .text_size(px(META))
-                    .font_weight(FontWeight::MEDIUM)
-                    .line_height(relative(1.0))
-                    .text_color(theme.text_dim)
-                    .child("New"),
-            )
-            .child(div().flex_1().min_w_0().child(design::divider(&theme, Tone::Raised))),
+            .child(rule())
+            .child(named(
+                div().flex_none().text_size(px(META)).font_weight(FontWeight::MEDIUM).line_height(relative(1.0)).text_color(word).child("New"),
+                || "chat-new-line-word".to_string(),
+            ))
+            .child(rule()),
         || "chat-new-line".to_string(),
     )
     .into_any_element()
