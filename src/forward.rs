@@ -339,7 +339,7 @@ fn supervise(run: &Run, program: &str, machine: &MachineConfig, unit: Duration) 
 /// Starts `command`, waiting out brief OS contention (`ETXTBSY` while a concurrent `fork` still holds a write descriptor,
 /// `EMFILE`/`ENFILE`/`EAGAIN`/`ENOMEM`/`EINTR` under burst load) unless the forward is stopped.
 fn spawn_run(run: &Run, command: &mut Command) -> std::io::Result<Child> {
-    let deadline = Instant::now() + Duration::from_secs(2);
+    let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         match command.spawn() {
             Ok(child) => return Ok(child),
@@ -936,25 +936,26 @@ mod tests {
     fn the_forwards_that_are_on_are_the_ones_that_run_and_a_change_is_taken_up() {
         let standin = Standin::new("sync", "exec sleep 600");
         let name = "fwd-sync";
+        let fast = Duration::from_millis(20);
         let (a, b, c) = (free_port(), free_port(), free_port());
         let devbox = machine(name);
         let all = vec![forward(name, a, a, true), forward(name, b, b, false), forward("another", c, c, true)];
-        sync_with(&standin.program, UNIT, &devbox, &all);
+        sync_with(&standin.program, fast, &devbox, &all);
         until("the one that is on", || standin.started() == 1);
         assert!(state(name, a).is_some());
         assert_eq!(state(name, b), None, "a forward that is off is not made");
         assert_eq!(state(name, c), None, "nor is that of another computer");
         // Asked again with the same, it is not made twice.
-        sync_with(&standin.program, UNIT, &devbox, &all);
+        sync_with(&standin.program, fast, &devbox, &all);
         std::thread::sleep(Duration::from_millis(150));
         assert_eq!(standin.started(), 1);
         // The other is switched on and the first is taken out of the file.
         let now = vec![forward(name, b, b, true)];
-        sync_with(&standin.program, UNIT, &devbox, &now);
+        sync_with(&standin.program, fast, &devbox, &now);
         until("the first to end and the other to start", || state(name, a).is_none() && standin.started() == 2);
         assert!(state(name, b).is_some());
         // Its port there is changed: it is made again with the new one.
-        sync_with(&standin.program, UNIT, &devbox, &[forward(name, b, 9999, true)]);
+        sync_with(&standin.program, fast, &devbox, &[forward(name, b, 9999, true)]);
         until("it to be made again", || standin.started() == 3);
         assert!(std::fs::read_to_string(standin.dir.join("args")).unwrap().contains(&format!("127.0.0.1:{b}:127.0.0.1:9999")));
         stop_machine(name);
@@ -965,24 +966,25 @@ mod tests {
     fn remote_port_maps_to_a_local_browser_url_and_starts_an_ssh_forward_on_demand() {
         let standin = Standin::new("auto-browser", "exec sleep 600");
         let name = "fwd-auto-browser";
+        let fast = Duration::from_millis(20);
         let devbox = machine(name);
         let configured_local = free_port();
         let forwards = vec![forward(name, configured_local, 3000, false)];
 
         // A configured mapping (even if off) is used when its local port is free, and started on demand.
-        let url = local_url_for_remote_port_with(&standin.program, UNIT, &devbox, 3000, &forwards).unwrap();
+        let url = local_url_for_remote_port_with(&standin.program, fast, &devbox, 3000, &forwards).unwrap();
         assert_eq!(url, format!("http://127.0.0.1:{configured_local}"));
         until("the on-demand forward to start", || standin.started() == 1);
         let said = std::fs::read_to_string(standin.dir.join("args")).unwrap();
         assert!(said.contains(&format!("-L 127.0.0.1:{configured_local}:127.0.0.1:3000 -- me@devbox.example.com")), "{said}");
 
         // Asking again for the same remote port reuses the running tunnel without starting a second ssh.
-        let url_again = local_url_for_remote_port_with(&standin.program, UNIT, &devbox, 3000, &forwards).unwrap();
+        let url_again = local_url_for_remote_port_with(&standin.program, fast, &devbox, 3000, &forwards).unwrap();
         assert_eq!(url_again, url);
         assert_eq!(standin.started(), 1);
 
         // `sync_with` does not tear down an on-demand Browser panel tunnel when syncing config forwards.
-        sync_with(&standin.program, UNIT, &devbox, &forwards);
+        sync_with(&standin.program, fast, &devbox, &forwards);
         assert!(state(name, configured_local).is_some());
 
         // Routing loopback and bare-port URLs for the Browser panel rewrites them to the forwarded 127.0.0.1 URL.
