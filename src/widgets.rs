@@ -19,7 +19,10 @@ use gpui_kit::{
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::OnceLock;
+#[cfg(not(test))]
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+#[cfg(test)]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// The corners of what is clicked or typed in.
@@ -306,7 +309,24 @@ pub fn step_mode() -> bool {
 }
 
 static CLOCK_START: OnceLock<Instant> = OnceLock::new();
+#[cfg(not(test))]
 static VIRTUAL_NS: AtomicU64 = AtomicU64::new(0);
+
+#[cfg(test)]
+std::thread_local! {
+    static VIRTUAL_NS: Cell<u64> = const { Cell::new(0) };
+}
+
+fn virtual_ns() -> u64 {
+    #[cfg(not(test))]
+    {
+        VIRTUAL_NS.load(Ordering::Relaxed)
+    }
+    #[cfg(test)]
+    {
+        VIRTUAL_NS.with(Cell::get)
+    }
+}
 
 /// The clock that every motion in the window reads. In normal and `CURSIO_MOTION=1` runs it is `Instant::now()`, and whatever
 /// `advance_clock` moved it by (a test lets a pointer rest that way: the motion clock is the wall's, and the test's clock is not);
@@ -314,9 +334,9 @@ static VIRTUAL_NS: AtomicU64 = AtomicU64::new(0);
 pub fn now() -> Instant {
     if step_mode() {
         let base = *CLOCK_START.get_or_init(Instant::now);
-        base + Duration::from_nanos(VIRTUAL_NS.load(Ordering::Relaxed))
+        base + Duration::from_nanos(virtual_ns())
     } else {
-        Instant::now() + Duration::from_nanos(VIRTUAL_NS.load(Ordering::Relaxed))
+        Instant::now() + Duration::from_nanos(virtual_ns())
     }
 }
 
@@ -330,14 +350,21 @@ pub fn clock_elapsed() -> Duration {
 pub fn advance_clock(delta: Duration) -> u64 {
     let _ = CLOCK_START.get_or_init(Instant::now);
     let add = u64::try_from(delta.as_nanos()).unwrap_or(u64::MAX);
+    #[cfg(not(test))]
     let prev = VIRTUAL_NS.fetch_add(add, Ordering::Relaxed);
+    #[cfg(test)]
+    let prev = VIRTUAL_NS.with(|slot| {
+        let prev = slot.get();
+        slot.set(prev.saturating_add(add));
+        prev
+    });
     prev.saturating_add(add) / 1_000_000
 }
 
 /// The current virtual motion clock in milliseconds since the run began.
 #[cfg(any(feature = "offscreen", test))]
 pub fn clock_ms() -> u64 {
-    VIRTUAL_NS.load(Ordering::Relaxed) / 1_000_000
+    virtual_ns() / 1_000_000
 }
 
 /// Whether a run shows motion at all: a scripted one does not, unless it was asked to.
@@ -1271,14 +1298,27 @@ pub fn initials_size(disc: f32, letters: usize) -> f32 {
 
 /// How the marks of agents are drawn (the config's `agent_icons`). A window takes it when it opens and each time the file
 /// changes; every mark that is drawn afterwards, in the window, the rail or the settings, follows it without being handed it.
+#[cfg(not(test))]
 static AGENT_ICONS: AtomicU8 = AtomicU8::new(0);
 
+#[cfg(test)]
+std::thread_local! {
+    static AGENT_ICONS: Cell<u8> = const { Cell::new(0) };
+}
+
 pub fn set_agent_icons(icons: AgentIcons) {
+    #[cfg(not(test))]
     AGENT_ICONS.store(icons as u8, Ordering::Relaxed);
+    #[cfg(test)]
+    AGENT_ICONS.with(|slot| slot.set(icons as u8));
 }
 
 pub fn agent_icons() -> AgentIcons {
-    match AGENT_ICONS.load(Ordering::Relaxed) {
+    #[cfg(not(test))]
+    let raw = AGENT_ICONS.load(Ordering::Relaxed);
+    #[cfg(test)]
+    let raw = AGENT_ICONS.with(Cell::get);
+    match raw {
         1 => AgentIcons::Brand,
         2 => AgentIcons::Colour,
         _ => AgentIcons::Plain,
@@ -2880,6 +2920,32 @@ mod tests {
         // Too short for both: it is coming and going, and never above one.
         let short = Motion::clear(0.5, Duration::from_millis(100), Motion::FAST, Motion::SLOW);
         assert!((0.0..=1.0).contains(&short));
+    }
+
+    #[test]
+    fn agent_icons_and_virtual_clock_are_isolated_per_test_thread() {
+        std::thread::scope(|s| {
+            let a = s.spawn(|| {
+                let start = clock_ms();
+                for i in 1..=200 {
+                    set_agent_icons(AgentIcons::Brand);
+                    assert_eq!(agent_icons(), AgentIcons::Brand);
+                    assert_eq!(advance_clock(Duration::from_millis(10)), start + i * 10);
+                }
+                set_agent_icons(AgentIcons::Plain);
+            });
+            let b = s.spawn(|| {
+                let start = clock_ms();
+                for i in 1..=200 {
+                    set_agent_icons(AgentIcons::Colour);
+                    assert_eq!(agent_icons(), AgentIcons::Colour);
+                    assert_eq!(advance_clock(Duration::from_millis(25)), start + i * 25);
+                }
+                set_agent_icons(AgentIcons::Plain);
+            });
+            a.join().unwrap();
+            b.join().unwrap();
+        });
     }
 }
 

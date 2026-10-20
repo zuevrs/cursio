@@ -170,6 +170,7 @@ pub(super) fn news_fill(theme: Theme, news: &[Run]) -> Hsla {
     } else if news.iter().any(|run| went_of(run.status) == Went::Badly) {
         theme.danger
     } else {
+        // accent: press — the number badge over the schedules button when the news is good
         theme.accent
     }
 }
@@ -636,13 +637,14 @@ mod tests {
         use crate::workspace::popover_kit as kit;
         use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
         use std::cell::RefCell;
-        use std::sync::Mutex;
 
-        /// What the stand-in for the session server was asked, in order.
-        static ASKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+        std::thread_local! {
+            /// What the stand-in for the session server was asked, in order.
+            static ASKED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+        }
 
         fn asked() -> Vec<String> {
-            ASKED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+            ASKED.with(|slot| slot.borrow().clone())
         }
 
         /// The history: "nightly" ran well and then failed a few minutes ago, "old" ran well long ago.
@@ -656,7 +658,7 @@ mod tests {
         }
 
         fn stand_run(name: &str) -> Result<String, String> {
-            ASKED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(format!("run {name}"));
+            ASKED.with(|slot| slot.borrow_mut().push(format!("run {name}")));
             if name == "nightly" { Ok("run 4 of nightly started".to_string()) } else { Err(format!("{name} is running already (run 9)")) }
         }
 
@@ -672,7 +674,7 @@ mod tests {
             let list = schedules(of);
             let history = if of.is_empty() { Vec::new() } else { stand_load() };
             let (guard, handle, view) = kit::window(cx, |_, cx| SchedulesView::with(list, refused, history, 40.0, kit::theme(), stand_in(), cx));
-            ASKED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
+            ASKED.with(|slot| slot.borrow_mut().clear());
             (guard, handle, view)
         }
 

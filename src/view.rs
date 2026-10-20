@@ -1911,14 +1911,30 @@ const STRIP_SEEN: f32 = 3.0;
 /// Whether there is an agent in the window that a failed command's error can be taken to: said by the window each time it
 /// draws its panes (`Workspace::agent_around`), since a pane's view knows its own terminal and not the others. Until it is
 /// said (a terminal on its own, a test) there is none, and a failed block has no chip at rest.
+#[cfg(not(test))]
 static AGENT_AROUND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+#[cfg(test)]
+std::thread_local! {
+    static AGENT_AROUND: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 pub(crate) fn set_agent_around(here: bool) {
+    #[cfg(not(test))]
     AGENT_AROUND.store(here, std::sync::atomic::Ordering::Relaxed);
+    #[cfg(test)]
+    AGENT_AROUND.with(|slot| slot.set(here));
 }
 
 fn agent_around() -> bool {
-    AGENT_AROUND.load(std::sync::atomic::Ordering::Relaxed)
+    #[cfg(not(test))]
+    {
+        AGENT_AROUND.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    #[cfg(test)]
+    {
+        AGENT_AROUND.with(std::cell::Cell::get)
+    }
 }
 
 /// What a block's strip is filled with. A tone, and not a colour of its own: the ground a step of the way towards the text
@@ -2787,8 +2803,8 @@ pub(crate) fn needs_paste_confirm(text: &str, bracketed_paste: bool, paste_confi
 #[cfg(test)]
 mod tests {
     use super::{
-        Bounds, LinkHintPlace, PathBuf, autoscroll_lines, drag_scroll_step, link_hint_place,
-        looked_back_for, point, px, quoted_paths, rows_from_top, shell_quote, size,
+        Bounds, LinkHintPlace, PathBuf, agent_around, autoscroll_lines, drag_scroll_step, link_hint_place,
+        looked_back_for, point, px, quoted_paths, rows_from_top, set_agent_around, shell_quote, size,
     };
 
     #[test]
@@ -3112,5 +3128,26 @@ mod tests {
             );
         })
         .expect("window open");
+    }
+
+    #[test]
+    fn agent_around_is_isolated_per_test_thread() {
+        std::thread::scope(|s| {
+            let a = s.spawn(|| {
+                for _ in 0..200 {
+                    set_agent_around(true);
+                    assert!(agent_around());
+                }
+                set_agent_around(false);
+            });
+            let b = s.spawn(|| {
+                for _ in 0..200 {
+                    set_agent_around(false);
+                    assert!(!agent_around());
+                }
+            });
+            a.join().unwrap();
+            b.join().unwrap();
+        });
     }
 }
