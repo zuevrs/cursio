@@ -36,7 +36,13 @@ pub(super) struct Height {
 
 impl Height {
     pub fn new(came: bool, now: Instant) -> Self {
-        Self { came, shown: 0.0, from: 0.0, to: None, began: now, tempo: Tempo::FOLLOW }
+        Self::after_room(came, 0.0, now)
+    }
+
+    /// The box of a row that came after an answer whose room under it went when the row came (`Slot::over`): it is as tall as that room at
+    /// first, and not as tall as nothing, so that the rows above do not move by the room at once, before the row's own rise begins.
+    pub fn after_room(came: bool, room: f32, now: Instant) -> Self {
+        Self { came, shown: room, from: room, to: None, began: now, tempo: Tempo::FOLLOW }
     }
 
     /// Where the box is on its way to the height of the row at `now`: the row's own height, to the last bit, once the time of the move is gone.
@@ -51,7 +57,7 @@ impl Height {
     pub fn lay(&mut self, now: Instant) -> Option<f32> {
         let height = match self.at(now) {
             Some(height) => height,
-            None if self.came => 0.0,
+            None if self.came => self.from,
             None => return None,
         };
         self.shown = height;
@@ -98,6 +104,8 @@ fn id_of(entry: RowEntry) -> ElementId {
 struct Glide {
     id: ElementId,
     came: bool,
+    /// How much room under the answer above it went when the row came (`ChatView::room_gone_before`), for a row that came.
+    room: f32,
     child: Option<AnyElement>,
 }
 
@@ -105,10 +113,10 @@ impl Glide {
     /// What the box of this row remembers across frames, as the library keeps what an element asks it to: for as long as the row is drawn
     /// in each frame, which it is while it is at the end of the list.
     fn with_height<R>(&self, window: &mut Window, f: impl FnOnce(&mut Height) -> R) -> R {
-        let came = self.came;
+        let (came, room) = (self.came, self.room);
         window.with_global_id(self.id.clone(), |id, window| {
             window.with_element_state(id, |state: Option<Height>, _| {
-                let mut height = state.unwrap_or_else(|| Height::new(came, clock()));
+                let mut height = state.unwrap_or_else(|| Height::after_room(came, room, clock()));
                 let out = f(&mut height);
                 (out, height)
             })
@@ -189,8 +197,8 @@ impl Element for Glide {
 
 /// The row as it is, or held in a box that glides where `on` is true: it is the row at the end of a list that follows its end, and motion
 /// is wanted. `came` is that the row was not there a moment ago.
-fn wrap(row: AnyElement, entry: RowEntry, came: bool, on: bool) -> AnyElement {
-    if on { Glide { id: id_of(entry), came, child: Some(row) }.into_any_element() } else { row }
+fn wrap(row: AnyElement, entry: RowEntry, came: bool, room: f32, on: bool) -> AnyElement {
+    if on { Glide { id: id_of(entry), came, room, child: Some(row) }.into_any_element() } else { row }
 }
 
 /// What the window knows of the end of its list: which row it is while the list follows its end and motion is wanted (the item and the
@@ -230,6 +238,25 @@ impl ChatView {
         whole || self.glide.part.is_some_and(|(row, when)| row == at && widgets::now().saturating_duration_since(when) < ARRIVED)
     }
 
+    /// How much room under the answer above the row of the item `ix` went when that row came: an answer keeps the room for its copy line
+    /// while nothing follows it, and gives it up when a row does (`Slot::over`), which would move the rows above by it at once, in the one
+    /// frame, where the row that came moves them by its height over a moment. What stands between the answer and the row without a height
+    /// (the end of a turn that has nothing to show) is passed over; the answer's room is `STRIP`.
+    fn room_gone_before(&self, ix: usize, cx: &App) -> f32 {
+        let Some(log) = self.terminal.read(cx).chat() else { return 0.0 };
+        for at in (0..ix.min(self.slots.len())).rev() {
+            if matches!(self.slots[at].shown, Shown::Hidden) {
+                continue;
+            }
+            match log.items.get(at) {
+                Some(item) if kind_of(item) == Kind::End => continue,
+                Some(Item::Said(_)) if self.slots[at].over => return STRIP,
+                _ => return 0.0,
+            }
+        }
+        0.0
+    }
+
     /// Whether the item `ix` is the end of what is drawn and glides in its box: it comes whole, as its row is not to fade in as well.
     pub(super) fn glides(&self, ix: usize) -> bool {
         self.glide.end.is_some_and(|(item, _)| item == ix)
@@ -243,10 +270,14 @@ impl ChatView {
 
 /// The row at the list row `at`, held in a box that glides when it is the end of the list (`State::end`).
 pub(super) fn tail(row: AnyElement, entry: RowEntry, at: usize, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
-    let (end, came) = view
-        .read_with(cx, |this, _| (this.glide.end.is_some_and(|(_, row)| row == at), this.came_to_end(entry, at)))
-        .unwrap_or((false, false));
-    wrap(row, entry, came, end)
+    let (end, came, room) = view
+        .read_with(cx, |this, cx| {
+            let came = this.came_to_end(entry, at);
+            let room = if came && entry.part == 0 { this.room_gone_before(entry.ix, cx) } else { 0.0 };
+            (this.glide.end.is_some_and(|(_, row)| row == at), came, room)
+        })
+        .unwrap_or((false, false, 0.0));
+    wrap(row, entry, came, room, end)
 }
 
 // These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
@@ -369,9 +400,9 @@ mod tests {
     #[test]
     fn where_motion_is_not_wanted_the_row_is_the_plain_row_and_where_it_is_it_is_held_in_a_box() {
         let entry = RowEntry { ix: 4, part: 0, parts_len: 1, sig: 0 };
-        let mut plain = wrap(div().into_any_element(), entry, true, false);
+        let mut plain = wrap(div().into_any_element(), entry, true, 0.0, false);
         assert!(plain.downcast_mut::<Div>().is_some(), "the natural height: no box round the row, so its height is its own");
-        let mut held = wrap(div().into_any_element(), entry, true, true);
+        let mut held = wrap(div().into_any_element(), entry, true, 0.0, true);
         assert!(held.downcast_mut::<Glide>().is_some(), "the row at the end is in a box");
     }
 

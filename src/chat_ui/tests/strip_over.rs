@@ -1,5 +1,5 @@
-//! Which answers have their copy line over their own bottom edge and keep no room under it (`Slot::over`, `strip_over`), and that the row
-//! knows when it changes. The window that shows it is `window_tests/copy_overlay.rs`.
+//! Which answers have their copy line over their own bottom edge and keep no room under it (`Slot::over`, `strip_over`): the ones that a row
+//! follows, and no others; and that the row knows when it changes. The window that shows it is `window_tests/copy_overlay.rs`.
 
 use super::*;
 
@@ -33,7 +33,7 @@ fn overs(items: &[Item]) -> Vec<bool> {
 }
 
 #[test]
-fn an_older_answer_that_a_row_follows_has_its_line_over_its_edge_and_the_last_answer_of_a_turn_that_is_over_keeps_its_room() {
+fn an_answer_that_a_row_follows_has_its_line_over_its_edge_and_the_last_answer_of_a_turn_that_is_over_keeps_its_room() {
     let items = [a_turn("one"), a_turn("two")].concat();
     // 0 user, 1 the older answer, 2 its end (no height), 3 user, 4 the last answer, 5 its end.
     assert_eq!(overs(&items), [false, true, false, false, false, false], "only the older answer hangs its line over its edge");
@@ -71,13 +71,18 @@ fn a_visible_end_of_a_turn_keeps_the_room_of_its_answer_for_what_hangs_over_woul
 }
 
 #[test]
-fn the_last_turn_that_is_over_changes_when_another_ends_and_the_row_of_the_answer_is_measured_again() {
+fn an_answer_gives_up_its_room_when_a_message_comes_after_it_and_the_row_is_measured_again() {
+    // The room goes when the next row comes, which is a row that comes new, and not when the turn that row begins ends, which would move
+    // the rows that stand under the answer.
     let one = a_turn("one");
-    let two = [a_turn("one"), a_turn("two")].concat();
-    let (alone, after) = (slots(&one, &[]), slots(&two, &[]));
-    assert!(!alone[1].over && after[1].over, "the answer that was the last of the turns that are over is an older one when another turn ends");
+    let begun = [a_turn("one"), vec![user()]].concat();
+    let (alone, after) = (slots(&one, &[]), slots(&begun, &[]));
+    assert!(!alone[1].over && after[1].over, "the answer that nothing followed has the room, and has not when a message follows it");
     let sigs = |items: &[Item], slots: &[Slot]| signatures(&chat::ChatLog { items: items.to_vec(), ..Default::default() }, slots);
-    assert_ne!(sigs(&one, &alone)[1], sigs(&two, &after)[1], "the row had the room under it and has not now: it is measured again");
+    assert_ne!(sigs(&one, &alone)[1], sigs(&begun, &after)[1], "the row had the room under it and has not now: it is measured again");
+    // The end of the next turn does not touch it: it has gone already.
+    let ended = [a_turn("one"), a_turn("two")].concat();
+    assert_eq!(slots(&ended, &[])[1], after[1], "the answer is what it was when the message came");
 }
 
 #[test]
@@ -91,16 +96,4 @@ fn the_slots_of_a_turn_that_is_added_hold_what_a_whole_set_of_them_holds() {
     let tail = slots_when(Thoughts::On, &all, &[], &chat_tools::Tree::of(&all), from, &prev, None);
     assert_eq!(tail, slots(&all, &[]), "the slots of the added turn on the earlier ones are the slots of the whole");
     assert!(tail[1].over);
-}
-
-#[test]
-fn what_a_slot_says_of_the_line_is_known_to_the_last_answer_by_the_same_rule_as_its_buttons() {
-    // `keeper_of` is the answer that `StripFacts::for_good` shows the line of: the last answer of the last turn that is over.
-    let items = [a_turn("one"), a_turn("two"), vec![user(), said("being written")]].concat();
-    assert_eq!(keeper_of(&items), Some(4));
-    assert_eq!(keeper_of(&[user(), said("so far")]), None, "a turn that is not over has none");
-    let ends_in_a_question = [a_turn("one"), vec![user(), said("hm"), tool(ToolState::Done, Vec::new()), said("so"), footer(How::Fine)]].concat();
-    assert_eq!(keeper_of(&ends_in_a_question), Some(6), "the last answer of the turn, not the first");
-    let strips: Vec<bool> = (0..ends_in_a_question.len()).map(|ix| closes_last_turn(&ends_in_a_question, ix)).collect();
-    assert_eq!(strips.iter().position(|shown| *shown), keeper_of(&ends_in_a_question), "the same one");
 }

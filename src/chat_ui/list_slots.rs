@@ -123,14 +123,6 @@ pub(super) fn last_drawn(slots: &[Slot]) -> Option<usize> {
 /// of the agent follows (`STEP`), and no more, so that the line never lies over the row that follows.
 pub(super) const STRIP_HANG: f32 = STEP;
 
-/// The last answer of the last turn that is over: the one that keeps its copy line in the open, with the room for it under it
-/// (`StripFacts::for_good`), found from the last footer back to the first answer there.
-pub(super) fn keeper_of(items: &[Item]) -> Option<usize> {
-    let footer = items.iter().rposition(|item| matches!(item, Item::Footer { .. }))?;
-    let said = items[..footer].iter().rposition(|item| matches!(item, Item::Said(_)))?;
-    (turn_end(items, said) == Some(footer)).then_some(said)
-}
-
 /// Whether the end of a turn at `at` has nothing to show: a footer of a turn that went well and changed no file, and a checkpoint that
 /// the footer's `Undo All` speaks for. It is the end that `footer_row` and `checkpoint_row` draw as a line of no height.
 fn end_is_bare(items: &[Item], slots: &[Slot], at: usize) -> bool {
@@ -145,14 +137,16 @@ fn end_is_bare(items: &[Item], slots: &[Slot], at: usize) -> bool {
     }
 }
 
-/// Whether the copy line under the answer at `at` is drawn over the bottom edge of the answer and keeps no room under it. An older answer
-/// shows the line only while the pointer is on it, and the room for a line that is not there made the next row stand 38 points from the
-/// answer's last line, where Cursor's stands 19: so the line lies half over the answer's bottom and half in the room that every row has
-/// above it, and nothing moves when it shows. The answers that keep their room are the one whose line is always shown (`keeper_of`), an
-/// answer that nothing follows (the one that is being written: its line is in the open when the turn ends, and nothing may move then), and
-/// an answer that a visible end of a turn follows (a failed turn's line, the card of the files it changed), which has no room above it.
-pub(super) fn strip_over(items: &[Item], slots: &[Slot], at: usize, keeper: Option<usize>) -> bool {
-    if !matches!(items.get(at), Some(Item::Said(_))) || matches!(slots[at].shown, Shown::Hidden | Shown::Run(_)) || keeper == Some(at) {
+/// Whether the copy line under the answer at `at` is drawn over the bottom edge of the answer and keeps no room under it. The room for a
+/// line that is not drawn (an older answer shows it only while the pointer is on it) made the next row stand 38 points from the answer's
+/// last line, where Cursor's stands 19: so the line lies half over the answer's bottom and half in the room that every row has above it,
+/// and nothing moves when it shows. An answer keeps its room while NOTHING FOLLOWS it (the one that is being written, the last one of a
+/// turn that is over: its line is in the open there, and the room is there before the turn ends, so that nothing moves when it does) and
+/// when a visible end of a turn follows it (a failed turn's line, the card of the files it changed), which has no room above it. It gives
+/// the room up at the moment that a row comes after it, which is a row that comes new: no row that was there is moved by it, as one would
+/// be if the room went at the end of the next turn (`rest::tests`: a reader who is up does not have his rows moved when a turn ends).
+pub(super) fn strip_over(items: &[Item], slots: &[Slot], at: usize) -> bool {
+    if !matches!(items.get(at), Some(Item::Said(_))) || matches!(slots[at].shown, Shown::Hidden | Shown::Run(_)) {
         return false;
     }
     for next in at + 1..items.len() {
@@ -172,10 +166,9 @@ pub(super) fn strip_over(items: &[Item], slots: &[Slot], at: usize, keeper: Opti
 /// Says in each slot from the last answer before `from` on whether its answer's copy line is over its edge (`strip_over`). What is before
 /// that answer looks no further than it, and has what it had.
 pub(super) fn mark_strips_over(items: &[Item], slots: &mut [Slot], from: usize) {
-    let keeper = keeper_of(items);
     let first = items[..from.min(items.len())].iter().rposition(|item| matches!(item, Item::Said(_))).unwrap_or(0);
     for at in first..items.len() {
-        let over = strip_over(items, slots, at, keeper);
+        let over = strip_over(items, slots, at);
         slots[at].over = over;
     }
 }
