@@ -444,8 +444,15 @@ fn a_local_chat_with_nothing_to_report_has_no_strip_and_a_remote_chat_draws_its_
 #[gpui_kit::test]
 fn dashed_context_suggestion_pills_attach_file_and_insert_error_and_working_spinner_renders(cx: &mut TestAppContext) {
     let choose = |value: &str, name: &str| chat::Choose { value: value.into(), name: name.into(), note: String::new(), group: String::new() };
+    // Mended with `fix5_undo_data` (T3-2): a suggestion pill attaches only a file that is there, looked for from the folder the Thread works
+    // in, so the two files are made in a throwaway folder and the Thread says it works in it.
+    let dir = std::env::temp_dir().join(format!("cursio-suggest-pills-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/chat_ui.rs"), "// one file\n").unwrap();
+    std::fs::write(dir.join("src/chat.rs"), "// another file\n").unwrap();
     let said = vec![
-        Event::Hello { who: "Cursor Agent".into(), cwd: "/tmp/proj".into(), ready: true, session: Some("s-suggest".into()) },
+        Event::Hello { who: "Cursor Agent".into(), cwd: dir.to_string_lossy().into_owned(), ready: true, session: Some("s-suggest".into()) },
         Event::Settings {
             items: vec![chat::Setting {
                 id: "mode".into(),
@@ -519,7 +526,8 @@ fn dashed_context_suggestion_pills_attach_file_and_insert_error_and_working_spin
         // Mended with the Stop that lost its word: it was a pill that was at least 72 wide, and is the round button of Send, as wide as it is high.
         assert!((stop_box.3 - slots::HEIGHT).abs() <= 1.0 && (stop_box.2 - slots::HEIGHT).abs() <= 1.0, "expected a round stop button as high and as wide as the bar's controls ({}), got {stop_box:?}", slots::HEIGHT);
 
-        // Clicking `chat-suggest-file-0` attaches `src/chat_ui.rs` into `self.files` and turns it into `chat-file-0`.
+        // Clicking `chat-suggest-file-0` attaches `src/chat_ui.rs` (as the path found from the Thread's folder) into `self.files` and turns it
+        // into `chat-file-0`.
         let (x, y) = crate::probe::centre("chat-suggest-file-0").expect("chat-suggest-file-0 position");
         let pos = gpui_kit::point(px(x), px(y));
         window.dispatch_event(
@@ -544,7 +552,7 @@ fn dashed_context_suggestion_pills_attach_file_and_insert_error_and_working_spin
         window.render_frame(cx);
         crate::probe::forget();
         window.render_frame(cx);
-        assert_eq!(view.read(cx).attached(), vec!["src/chat_ui.rs".to_string()]);
+        assert_eq!(view.read(cx).attached(), vec![dir.join("src/chat_ui.rs").to_string_lossy().into_owned()]);
         let after_attach = crate::probe::all();
         assert!(after_attach.contains("chat-file-0:"), "expected solid attached chat-file-0 after clicking suggestion:\n{after_attach}");
 
@@ -577,6 +585,7 @@ fn dashed_context_suggestion_pills_attach_file_and_insert_error_and_working_spin
         assert!(!crate::probe::all().contains("chat-suggest-error:"), "error suggestion pill should be dismissed after click");
     })
     .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[gpui_kit::test]
