@@ -9,7 +9,7 @@ pub(super) enum Shown {
     #[default]
     Plain,
     /// As the line of the work of a turn (`Worked for 6m 34s`), which opens to show what is in it: this many rows, itself the first of
-    /// them. When it is open, the row is the line and, under it, what the item is.
+    /// them. When it is open, the row is the line and, under it, what the item is. Never for work that is one call (`is_one_call`).
     Run(usize),
     /// One of the rows of a run, which is at this place: shut, unless the line of the run was opened.
     Inside(usize),
@@ -124,6 +124,22 @@ pub(super) fn works_with(items: &[Item], at: usize, pairs: &govern::PermissionPa
         Some(Item::Tool(_)) => !pairs.tool_hidden(items, at),
         _ => false,
     }
+}
+
+/// Whether the run `first..end` is ONE call: a tool, with at most a thought beside it, and nothing taken in from what the agent said. Such a
+/// run is no fold (Cursor's way, `fix7_thread_look`: a line that says `Ran 1 command` over the one row that says it opens to the same row
+/// twice): the call stands as a row of the list, and so does the thought. `has_row` says which of the run's items have a row of their own.
+pub(super) fn is_one_call(items: &[Item], first: usize, end: usize, has_row: impl Fn(usize) -> bool) -> bool {
+    let (mut calls, mut rows) = (0, 0);
+    for at in (first..end).filter(|&at| has_row(at)) {
+        rows += 1;
+        match items.get(at) {
+            Some(Item::Tool(_)) => calls += 1,
+            Some(Item::Thought(_)) => {}
+            _ => return false,
+        }
+    }
+    calls == 1 && rows <= 2
 }
 
 /// The room above a row: a turn is set apart from the one before, the first row of an agent's turn is near the words it answers,
@@ -266,16 +282,23 @@ pub(super) fn slots_when(
         for &(first, end) in &runs {
             let (said, over) = after[end];
             let alone = in_turn[&turns[first]] == 1;
-            shown[first] = Shown::Run(end - first);
+            let one_call = is_one_call(items, from + first, from + end, |at| shown[at - from] != Shown::Hidden && !nested[at - from] && !left_out(at));
+            if !one_call {
+                shown[first] = Shown::Run(end - first);
+            }
             for offset in first + 1..end {
                 if shown[offset] != Shown::Hidden && !nested[offset] && !left_out(from + offset) {
-                    shown[offset] = Shown::Inside(from + first);
+                    if !one_call {
+                        shown[offset] = Shown::Inside(from + first);
+                    }
                 } else {
                     shown[offset] = Shown::Hidden;
                 }
             }
-            shut[first..end].fill(over.is_some() && said);
-            worked[first] = over.filter(|_| alone);
+            if !one_call {
+                shut[first..end].fill(over.is_some() && said);
+                worked[first] = over.filter(|_| alone);
+            }
         }
         let mut out = Vec::with_capacity(count);
         out.extend_from_slice(&prev[..from]);
@@ -398,16 +421,23 @@ pub(super) fn slots_when(
     for &(first, end) in &runs {
         let (said, over) = after[end];
         let alone = in_turn[&turns[first]] == 1;
-        shown[first] = Shown::Run(end - first);
+        let one_call = is_one_call(items, first, end, |at| shown[at] != Shown::Hidden && !nested[at] && !left_out(at));
+        if !one_call {
+            shown[first] = Shown::Run(end - first);
+        }
         for at in first + 1..end {
             if shown[at] != Shown::Hidden && !nested[at] && !left_out(at) {
-                shown[at] = Shown::Inside(first);
+                if !one_call {
+                    shown[at] = Shown::Inside(first);
+                }
             } else {
                 shown[at] = Shown::Hidden;
             }
         }
-        shut[first..end].fill(over.is_some() && said);
-        worked[first] = over.filter(|_| alone);
+        if !one_call {
+            shut[first..end].fill(over.is_some() && said);
+            worked[first] = over.filter(|_| alone);
+        }
     }
     let mut before: Option<Kind> = None;
     let mut wanted = heads.iter().copied().peekable();

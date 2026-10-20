@@ -406,8 +406,9 @@ use super::*;
         assert_eq!(slots[4].shown, Shown::Plain);
         assert_eq!(slots[4].gap, S3, "what is said after a run is as far from it as from any work");
         assert!(slots[1].gap > 0.0 && slots[1].turn == 1);
-        // A single tool is a line as well.
-        assert_eq!(super::slots(&[user("a"), done(1), Item::Said("x".into()), footer()], &[])[1].shown, Shown::Run(1));
+        // Cursor's way (fix7_thread_look): a single tool is its row and no line (`Ran 1 command` over the one row that says it was a fold of one).
+        let one = super::slots(&[user("a"), done(1), Item::Said("x".into()), footer()], &[]);
+        assert_eq!((one[1].shown, one[1].shut, one[1].worked), (Shown::Plain, false, None));
         // While the turn goes on it is open, and says what it did.
         let going = super::slots(&[user("a"), done(1), done(2), Item::Said("x".into())], &[]);
         assert!(going[1..=2].iter().all(|slot| !slot.shut) && going[1].worked.is_none(), "{going:?}");
@@ -423,14 +424,15 @@ use super::*;
         // While the turn goes on, what is said between the work is read where it is: a line of work for each stretch, none of them says
         // how long the turn was, and none is shut.
         let live = super::slots(&[user("a"), done(1), Item::Said("one".into()), done(2), Item::Said("two".into())], &[]);
-        assert_eq!((live[1].shown, live[2].shown, live[3].shown), (Shown::Run(1), Shown::Plain, Shown::Run(1)));
+        // (each stretch is one call here, so each is a row of its own: Cursor's way, fix7_thread_look)
+        assert_eq!((live[1].shown, live[2].shown, live[3].shown), (Shown::Plain, Shown::Plain, Shown::Plain));
         assert!(live.iter().all(|slot| !slot.shut && slot.worked.is_none()));
         // A note, a plan or a question between the words and the work keeps them apart: the words are read where they are.
         let apart = super::slots(&[user("a"), done(1), Item::Said("one".into()), Item::Note { text: "n".into(), bad: false }, done(2), Item::Said("two".into()), footer()], &[]);
-        assert_eq!((apart[1].shown, apart[2].shown, apart[4].shown), (Shown::Run(1), Shown::Plain, Shown::Run(1)));
+        assert_eq!((apart[1].shown, apart[2].shown, apart[4].shown), (Shown::Plain, Shown::Plain, Shown::Plain));
         // A turn is the user's message to the next one: the work of another turn is not of this.
-        let two = super::slots(&[user("a"), done(1), Item::Said("x".into()), footer(), user("b"), done(2)], &[]);
-        assert!(two[1].shut && !two[5].shut);
+        let two = super::slots(&[user("a"), done(1), done(2), Item::Said("x".into()), footer(), user("b"), done(3), done(4)], &[]);
+        assert!(two[1].shut && !two[6].shut);
     }
 
     #[test]
@@ -442,7 +444,8 @@ use super::*;
         let slots = super::slots(&waiting, &[]);
         assert_eq!(slots[3].shown, Shown::Hidden);
         assert_eq!(slots[1].shown, Shown::Run(2), "the run is what comes before the waiting permission");
-        assert_eq!(slots[5].shown, Shown::Run(1), "and what comes after it is another");
+        // Cursor's way (fix7_thread_look): what comes after it is another stretch of work, and being one call it is a row and no fold.
+        assert_eq!(slots[5].shown, Shown::Plain, "and what comes after it is another");
 
         let allowed = vec![user("a"), done(1), done(2), tool("w", "Edit a.rs", "edit", ToolState::Done), permission("Edit a.rs", true), done(3)];
         let slots = super::slots(&allowed, &[]);
@@ -456,10 +459,11 @@ use super::*;
         if let Item::Tool(tool) = &mut printed {
             tool.details.push(Detail::Output("ok".into()));
         }
-        assert_eq!(super::slots(&[printed, permission("Edit a.rs", true)], &[])[0].shown, Shown::Run(1));
+        // (a call that is the one of its stretch is a row of its own: Cursor's way, fix7_thread_look)
+        assert_eq!(super::slots(&[printed, permission("Edit a.rs", true)], &[])[0].shown, Shown::Plain);
         // The question of another tool is not for it.
         let slots = super::slots(&[tool("w", "Edit a.rs", "edit", ToolState::Done), permission("Edit b.rs", false)], &[]);
-        assert_eq!(slots[0].shown, Shown::Run(1));
+        assert_eq!(slots[0].shown, Shown::Plain);
     }
 
     #[test]
@@ -681,6 +685,12 @@ use super::*;
                 }
             }
             let alone = runs.iter().filter(|(other, _)| turns[*other] == turns[first]).count() == 1;
+            // A run of one call (and at most a thought beside it) is no fold: its rows stand as they are (Cursor's way, fix7_thread_look).
+            let rows: Vec<&Item> = (first..end).filter(|&at| shown[at] != Shown::Hidden).map(|at| &items[at]).collect();
+            let calls = rows.iter().filter(|item| matches!(item, Item::Tool(_))).count();
+            if calls == 1 && rows.len() <= 2 && rows.iter().all(|item| matches!(item, Item::Tool(_) | Item::Thought(_))) {
+                continue;
+            }
             shown[first] = Shown::Run(end - first);
             for item in &mut shown[first + 1..end] {
                 if *item != Shown::Hidden {
@@ -822,7 +832,8 @@ use super::*;
         counted_as_copied(&day);
         let log = chat::ChatLog { items: day, ..Default::default() };
         let all = slots(&log.items, &[0]);
-        assert!(all.iter().any(|slot| slot.worked.is_some()) && all.iter().any(|slot| slot.shut), "the log has what the test is of");
+        // (a turn of one run of one call has no line to say how long it took: Cursor's way, fix7_thread_look; the zoo below has such a run)
+        assert!(all.iter().any(|slot| slot.shut), "the log has what the test is of");
         assert_eq!(signatures(&log, &all), signatures_the_old_way(&log, &all), "a row is measured again when it was, and not else");
         // The little ones that have all the kinds of rows: a question that stands for a tool, a message that waits, a plan, a note, a
         // turn that is one run, and one that is going on; the first rows of it, all the way to its end.
@@ -865,6 +876,7 @@ use super::*;
             tool("6", "Run", "execute", ToolState::Running),
         ];
         counted_as_copied(&zoo);
+        assert!(slots(&zoo, &[]).iter().any(|slot| slot.worked.is_some()), "the zoo has a run that says how long its turn took");
         for end in 0..=zoo.len() {
             for heads in [vec![], vec![0, 11]] {
                 assert_eq!(slots(&zoo[..end], &heads), slots_the_old_way(&zoo[..end], &heads), "the first {end} rows, heads {heads:?}");

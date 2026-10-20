@@ -110,7 +110,7 @@ fn rows_set_again_from_the_last_turn_are_the_rows_set_from_the_start() {
 }
 
 /// The select of an extension (pi's `Extension UI`) reaches the window as a permission, with a head. It is a question: what the user picked is
-/// theirs and stays as a line of its own, and the call that stands before it is not marked `Allowed` by the pick.
+/// theirs and stays as a line of its own, and the call that stands before it is not paired with the pick.
 fn extension_select(title: &str, picked: &str) -> Item {
     Item::Ask(Ask {
         id: 2,
@@ -134,7 +134,8 @@ fn the_pick_of_an_extensions_select_keeps_its_line_where_an_allowed_permission_h
     let pairs = crate::chat_ui::govern::PermissionPairs::of(&items);
     assert_eq!(pairs.tool_for_ask(2), None, "a select is no permission for the call that stands before it");
     assert!(!pairs.permission_hidden(&items, 2), "what was picked is not left out");
-    assert!(pairs.tool_allowed_words(&items, 1, None).is_none(), "the call is not marked Allowed by a pick");
+    // Cursor's way (fix7_thread_look): no call carries the word `Allowed` any more, so the pick has nothing to be mistaken for; it has no call.
+    assert_eq!(pairs.ask_for_tool(1), None, "the call has no permission of its own that a pick could stand for");
     for thoughts in [Thoughts::On, Thoughts::Off] {
         let slots = set(thoughts, &items, 0, &[]);
         assert_ne!(slots[2].shown, Shown::Hidden, "{thoughts:?}: what the user picked keeps its line");

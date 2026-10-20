@@ -5,7 +5,7 @@
 use super::*;
 
 #[gpui_kit::test]
-fn an_allowed_permission_with_a_changed_end_title_gives_one_fold_and_keeps_allowed_in_the_tool_body_and_find(cx: &mut TestAppContext) {
+fn an_allowed_permission_with_a_changed_end_title_gives_one_fold_and_leaves_no_word_on_the_call_or_in_find(cx: &mut TestAppContext) {
     let cmd1 = "curl -s --max-time 8 'https://wttr.in/Moscow?format=j1' | python3 -c \"import sys\"";
     let cmd2 = "curl -s --max-time 8 'https://wttr.in/Moscow?format=%C+%t'";
     let cmd3 = "curl -s --max-time 8 'https://open-meteo.com/v1/forecast?latitude=55.75'";
@@ -51,29 +51,27 @@ fn an_allowed_permission_with_a_changed_end_title_gives_one_fold_and_keeps_allow
         assert_eq!(names_with(&open, "chat-tool-"), vec!["chat-tool-1", "chat-tool-3", "chat-tool-4"]);
         assert!(!open.contains_key("chat-answered-1"));
 
-        // Opening the first tool shows `Allowed` in the first line of its body, above what it printed.
+        // Cursor's way (fix7_thread_look): a call that was allowed says nothing of it. Opening the first tool and the third shows the same
+        // card, one line each, and no first line over what the first one printed that the third has not.
         view.update(cx, |view, cx| {
             view.toggle("tool-1", 1, cx);
+            view.toggle("tool-4", 4, cx);
             cx.notify();
         });
         let body = drawn_again(window, cx);
-        assert!(body.contains_key("chat-tool-body-1"), "the tool body is drawn");
-        assert!(body.contains_key("chat-tool-allowed-1"), "the first line of the expanded body says Allowed: {:?}", names_with(&body, "chat-tool-"));
+        assert!(body.contains_key("chat-tool-body-1") && body.contains_key("chat-tool-body-4"), "both bodies are drawn: {:?}", names_with(&body, "chat-tool-"));
+        assert_eq!(body["chat-tool-body-1"].3, body["chat-tool-body-4"].3, "the call that was allowed has no line of words over what it printed");
 
-        // The Thread's Find finds `Allowed` on the tool's item (index 1), not on the hidden Ask (index 2), and opens the fold and the tool.
+        // The Thread's Find has no word `Allowed` to find: no row says it.
         view.update(cx, |view, cx| {
             view.folds.clear();
             view.flipped.clear();
             let items = view.terminal.read(cx).chat().unwrap().items.clone();
             view.find.open(&items);
             view.find.ask(&items, "Allowed");
-            assert_eq!(view.find.item(), Some(1), "Find matches the tool row that carries Allowed");
-            assert!(view.found_in_run(1), "Find opens the run that holds the tool");
-            assert!(view.found_open("tool-1"), "Find opens the tool's body to show Allowed");
+            assert_eq!(view.find.item(), None, "Find matches nothing: no row says Allowed");
             cx.notify();
         });
-        let found = drawn_again(window, cx);
-        assert!(found.contains_key("chat-tool-allowed-1"), "Find reveals the Allowed line inside the tool's body");
     })
     .unwrap();
 }
@@ -106,7 +104,8 @@ fn a_refused_permission_is_one_muted_skipped_line_in_the_order_of_the_work(cx: &
         assert!(boxes.contains_key("chat-answered-2"), "the refused permission is drawn as one line: {:?}", boxes.keys().collect::<Vec<_>>());
         assert!(!boxes.contains_key("chat-tool-2"), "the refused tool has no separate failed row");
         assert!(!boxes.contains_key("chat-tool-fail-2"), "and no red failure line");
-        let (before, skipped, after) = (boxes["chat-fold-1"], boxes["chat-answered-2"], boxes["chat-fold-4"]);
+        // Cursor's way (fix7_thread_look): a run of one call is that call's row, so the two calls on either side of the line are rows, not folds.
+        let (before, skipped, after) = (boxes["chat-tool-1"], boxes["chat-answered-2"], boxes["chat-tool-4"]);
         assert!(before.1 < skipped.1 && skipped.1 < after.1, "the Skipped line stands in the order of the work: {before:?} -> {skipped:?} -> {after:?}");
 
         let items = view.read(cx).terminal.read(cx).chat().unwrap().items.clone();
@@ -171,13 +170,13 @@ fn two_permissions_of_two_tools_do_not_take_each_others(cx: &mut TestAppContext)
         });
         let boxes = drawn_at(window, cx, 900.0);
         assert!(boxes.contains_key("chat-tool-1"), "the first tool (allowed) has its row");
-        assert!(boxes.contains_key("chat-tool-allowed-1"), "and carries Always allowed in its body");
         assert!(!boxes.contains_key("chat-answered-1"), "its permission row is hidden");
         assert!(!boxes.contains_key("chat-tool-2"), "the second tool (refused) is hidden by its own permission");
         assert!(boxes.contains_key("chat-answered-2"), "and the second permission stays as the Skipped line");
 
         let items = view.read(cx).terminal.read(cx).chat().unwrap().items.clone();
-        assert_eq!(find::matches(&items, "Always allowed"), vec![1], "only the first tool carries Always allowed");
+        // Cursor's way (fix7_thread_look): the call that was allowed carries no word of it, not in its card and not for Find.
+        assert!(find::matches(&items, "Always allowed").is_empty(), "no row says Always allowed");
     })
     .unwrap();
 }

@@ -667,15 +667,17 @@ Final paragraph";
         let base_slots = slots_from(&log.items, &[], &base_tree, 0, &[], Some(first_len));
         assert!(base_slots.iter().all(|slot| !slot.fresh), "nothing is unread at first_len");
 
-        // Second turn arrives with a shut run (`Thought` at 4, `Tool` at 5) followed by `Said` at 6 and `Footer` at 7.
+        // Second turn arrives with a shut run (`Thought` at 4, `Tool` at 5 and 6: two calls, since one is a row and no run, Cursor's way,
+        // fix7_thread_look) followed by `Said` at 7 and `Footer` at 8.
         log.items.push(user("second"));
         log.items.push(Item::Thought("looking".into()));
         log.items.push(tool("t1", "Read a.rs", "read", ToolState::Done));
+        log.items.push(tool("t1b", "Read b.rs", "read", ToolState::Done));
         log.items.push(Item::Said("second answer".into()));
         log.items.push(footer());
         let tree = chat_tools::Tree::of(&log.items);
 
-        // Mark at `first_len` (before the second turn's `User`) or at `5` (inside the shut run `4..6`): both carry the line on slot `4`.
+        // Mark at `first_len` (before the second turn's `User`) or at `5` (inside the shut run `4..7`): both carry the line on slot `4`.
         for mark in [first_len, 5] {
             let full = slots_from(&log.items, &[], &tree, 0, &[], Some(mark));
             let inc = slots_from(&log.items, &[], &tree, first_len, &base_slots, Some(mark));

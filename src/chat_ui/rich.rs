@@ -198,23 +198,22 @@ fn code_el(words: &str, theme: Theme, mono: &SharedString) -> AnyElement {
         .into_any_element()
 }
 
-/// The first line of a shell command, in the font of code and with the colours of `highlight::Lang::Shell` fitted to the pane. A command
-/// that failed is set as the others are: what says that it failed is its word at the end of the row and the line under it.
+/// The colour of the words of a command: the quiet text of the verb before it, the same in every scheme, and not a colour more (Cursor's way,
+/// `fix7_thread_look`: a command is read as words, not as code that has its own colours, and none of its quotes, numbers or flags shouts).
+pub(super) fn command_ink(theme: Theme) -> gpui_kit::Hsla {
+    dim(theme)
+}
+
+/// The first line of a shell command, in the font of code and in the quiet colour of `command_ink`. A command that failed is set as the
+/// others are: what it printed is in the card that the row opens to.
 fn shell_el(words: &str, theme: Theme, mono: &SharedString) -> AnyElement {
-    let palette = highlight::palette_on(&theme, pane(theme));
-    let spans = highlight::cached_spans(highlight::Lang::Shell, words);
-    let runs: Vec<_> = spans
-        .iter()
-        .filter(|span| !palette.is_text(span.kind))
-        .map(|span| (span.range.clone(), HighlightStyle { color: Some(palette.color(span.kind)), ..Default::default() }))
-        .collect();
     div()
         .min_w_0()
         .truncate()
         .font_family(mono.clone())
         .text_size(px(CODE))
-        .text_color(theme.text)
-        .child(StyledText::new(SharedString::from(words.to_string())).with_highlights(runs))
+        .text_color(command_ink(theme))
+        .child(SharedString::from(words.to_string()))
         .into_any_element()
 }
 
@@ -277,8 +276,8 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
     let (theme, ix, root) = (look.theme, look.ix, look.root);
     let dim = dim(theme);
     let key = format!("tool-{ix}");
-    let allowed = look.view.read_with(cx, |this, cx| this.tool_allowed_words(ix, cx)).ok().flatten();
-    let usual = parts.usual.or_else(|| allowed.is_some().then_some(false));
+    // A call that was allowed leaves no word on its row or in its card (Cursor's way): the answer to the question is the call itself.
+    let usual = parts.usual;
     let (open, moving) = match usual {
         Some(usual) => look.view.read_with(cx, |this, _| this.disclosure(&key, usual, widgets::Tempo::OPEN)).unwrap_or((usual, None)),
         None => (false, None),
@@ -336,31 +335,14 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
     let mut card = div().relative().flex().flex_col().ml(px(-S2)).child(header);
     let all_open = all.as_ref().is_some_and(|(can, _)| *can) && look.view.read_with(cx, |this, _| this.is_open(&format!("all-{ix}"), false)).unwrap_or(false);
     if open || moving.is_some() {
-        let allowed_line = allowed.map(|words| {
-            named(
-                div().w_full().text_size(px(META)).text_color(dim).child(SharedString::from(words)),
-                move || format!("chat-tool-allowed-{ix}"),
-            )
-            .into_any_element()
-        });
-        if allowed_line.is_none() {
-            forget_named(&format!("chat-tool-allowed-{ix}"));
-        }
-        let inner = match (allowed_line, body(all_open)) {
-            (Some(allowed), Some(body)) => Some(div().w_full().flex().flex_col().gap(px(S1)).px(px(S2)).py(px(S1)).child(allowed).child(body)),
-            (Some(allowed), None) => Some(div().w_full().px(px(S2)).py(px(S1)).child(allowed)),
-            (None, Some(body)) => Some(div().w_full().px(px(S2)).py(px(S1)).child(body)),
-            (None, None) => None,
-        };
-        if let Some(inner) = inner {
-            let content = named(inner, move || format!("chat-tool-body-{ix}"));
+        if let Some(body) = body(all_open) {
+            let content = named(div().w_full().px(px(S2)).py(px(S1)).child(body), move || format!("chat-tool-body-{ix}"));
             // What opens grows from its header and comes clear as it grows, and goes back the same way.
             card = card.child(motion::reveal(content, ("tool-body", ix), moving, widgets::Tempo::OPEN));
         } else {
             forget_named(&format!("chat-tool-body-{ix}"));
         }
     } else {
-        forget_named(&format!("chat-tool-allowed-{ix}"));
         forget_named(&format!("chat-tool-body-{ix}"));
     }
     let (can, words) = all.unwrap_or((false, String::new()));
