@@ -2,10 +2,14 @@
 """Draws the app icon for the light Mac and for the dark one.
 
     python3 icon/make_icon.py            writes AppIcon.icns and AppIcon-1024.png (Light), AppIconDark.icns and
-                                         AppIconDark-1024.png (Dark)
+                                         AppIconDark-1024.png (Dark), and the package AppIcon.icon
+    python3 icon/make_icon.py --package  writes only the package (icon.json and its two assets)
     python3 icon/make_icon.py --check    looks at what is there: the ten sizes of each .icns (iconutil gives them back),
-                                         that no picture is blank, that the 1024 files are the .icns's own, and that the
-                                         two mascots have one shape and one size
+                                         that no picture is blank, that the 1024 files are the .icns's own, that the
+                                         two mascots have one shape and one size, and the package: that it is what
+                                         package_json() writes, that no plain key stands beside its specialisations, and,
+                                         where Xcode is (DEVELOPER_DIR or xcode-select), that ictool draws each look right
+                                         and actool compiles it
 
 The mascots are the two masters in icon/art (cut from the owner's picture by icon/cut_art.py): black on a near-white
 plate for Light, white on a near-black plate for Dark. Needs Pillow, numpy and macOS's iconutil, and no network.
@@ -13,8 +17,11 @@ Every size is drawn on its own at its own size (the plate's edge from a mask dra
 the mascot from its master in one step), so no size is a scaled copy of another. The plate and its shadow are part of the
 picture: macOS 26 draws such an icon as it is, and the macOS before it does not draw a plate at all.
 """
+import filecmp
+import json
 import math
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -192,6 +199,19 @@ def simplified(look):
 _SIMPLE = {}
 
 
+def fit_scale(look):
+    """How much a master is scaled on the 1024 grid: Light stands MASCOT_HEIGHT tall and Dark is made to Light's area."""
+    _, box, area, _ = master_of(look)
+    _, light_box, light_area, _ = master_of(LIGHT)
+    return MASCOT_HEIGHT / (light_box[3] - light_box[1]) * math.sqrt(light_area / area)
+
+
+def optical_middle(box, mass):
+    """The point of a master, in the pixels of its box, that goes in the middle of the plate: half-way between the
+    middle of the box and the centre of mass."""
+    return ((box[2] - box[0]) / 2 + (mass[0] - box[0])) / 2, ((box[3] - box[1]) / 2 + (mass[1] - box[1])) / 2
+
+
 def mascot_on(size, look):
     """The mascot sized for a canvas of `size`, and the corner of the canvas that it goes at.
 
@@ -199,8 +219,7 @@ def mascot_on(size, look):
     in the middle of the plate is not the box of a mascot that points to the right but half-way between the middle of
     its box and its centre of mass, which sits further left."""
     master, box, area, mass = master_of(look)
-    _, light_box, light_area, _ = master_of(LIGHT)
-    scale = MASCOT_HEIGHT / (light_box[3] - light_box[1]) * math.sqrt(light_area / area) * size / SIZE
+    scale = fit_scale(look) * size / SIZE
     if size <= SMALL:
         # Small sizes: the simplified master, and a little larger on the plate, as there is no room for the margin.
         if look.master not in _SIMPLE:
@@ -209,7 +228,7 @@ def mascot_on(size, look):
         scale *= 1.0 + 0.2 * (SMALL - size) / SMALL + 0.1
     trimmed = master.crop(box)
     pic = trimmed.resize((max(1, round(trimmed.width * scale)), max(1, round(trimmed.height * scale))), Image.LANCZOS)
-    middle = (((box[2] - box[0]) / 2 + (mass[0] - box[0])) / 2, ((box[3] - box[1]) / 2 + (mass[1] - box[1])) / 2)
+    middle = optical_middle(box, mass)
     return pic, (round(size / 2 - middle[0] * scale), round(size / 2 - middle[1] * scale))
 
 
@@ -263,12 +282,90 @@ def pack(look, target):
 # The two icons: the look, and the name of its files in this folder.
 ICONS = ((LIGHT, "AppIcon"), (DARK, "AppIconDark"))
 
+# The same icon as an Icon Composer package, which macOS 26 draws as Liquid Glass and follows the Mac's look with. The
+# plate is not drawn here: it is the package's fill, and the package's canvas is the plate itself (the system puts it on the
+# Mac's grid and adds its shadow), so what the .icns draws on the 824-point plate is blown up by FULL. One layer, the mascot:
+# its image and place change with the look. What was found out about the format, each point seen with Xcode 26.3's ictool:
+#  * The BASE value of a key that is specialised goes inside its array, as the entry that has no "appearance". A plain
+#    "image-name" or "fill" beside "image-name-specializations" or "fill-specializations" is read, and the array is then
+#    silently ignored: no error, the Dark icon is the Light one. (check_package looks for it.)
+#  * "tinted" is the art of FOUR looks: Tinted Light and Dark and Clear Light and Dark. They are made by the system out of the
+#    layer, and the black mascot turns into a grey ghost there, so they are given the white one.
+#  * Glass shows only with the layer's "glass" and the group's "specular" both true; the mascot has its gloss painted in.
+#  * actool tells nothing of a key it does not know, and a package it cannot read is a warning with exit status 0: look for
+#    Assets.car (bundle.sh does), and look at a render (ictool, see check_package) to know that a key did anything.
+PACKAGE = "AppIcon.icon"
+FULL = SIZE / (SIZE - 2 * INSET)
+
+
+def srgb(rgb):
+    return "srgb:%.5f,%.5f,%.5f,1.00000" % tuple(c / 255.0 for c in rgb)
+
+
+def plate_fill(look):
+    """The plate: a gradient from the top colour to the foot's, as the .icns has it. (Its faint light at the top is the
+    system's edge light in the package.)"""
+    return {"linear-gradient": [srgb(look.top), srgb(look.bottom)],
+            "orientation": {"start": {"x": 0.5, "y": 0}, "stop": {"x": 0.5, "y": 1}}}
+
+
+def placed(look):
+    """Where a master goes in the package: its scale and where its middle is moved to, in points of the 1024-point canvas.
+    A layer stands in the middle of the canvas whole (its transparent margin too), one pixel of it one point, and the
+    translation is added to that, not scaled, down and to the right. The point to bring to the middle is the same optical
+    middle that mascot_on() uses, so the package and the .icns put the mascot in the same place on the plate."""
+    master, box, _, mass = master_of(look)
+    scale = fit_scale(look) * FULL
+    mx, my = optical_middle(box, mass)
+    return {"scale": round(scale, 5),
+            "translation-in-points": [round(-(box[0] + mx - master.width / 2) * scale, 3),
+                                      round(-(box[1] + my - master.height / 2) * scale, 3)]}
+
+
+def package_json():
+    """icon.json: Default is the Light icon, Dark the white mascot on the near-black plate, and Tinted (and so Clear) the
+    white mascot as well, with the plate the system makes."""
+    light, dark = placed(LIGHT), placed(DARK)
+    return {
+        "fill-specializations": [{"value": plate_fill(LIGHT)}, {"appearance": "dark", "value": plate_fill(DARK)}],
+        "groups": [{
+            "layers": [{
+                "name": "Mascot",
+                "glass": False,
+                "image-name-specializations": [{"value": LIGHT.master}, {"appearance": "dark", "value": DARK.master},
+                                               {"appearance": "tinted", "value": DARK.master}],
+                "position-specializations": [{"value": light}, {"appearance": "dark", "value": dark},
+                                             {"appearance": "tinted", "value": dark}],
+            }],
+            "shadow": {"kind": "neutral", "opacity": 0.5},
+            "translucency": {"enabled": False, "value": 0.5},
+            "specular": False,
+        }],
+        "supported-platforms": {"squares": ["macOS"]},
+    }
+
+
+def write_package():
+    """icon/AppIcon.icon: icon.json and the two masters as its assets."""
+    folder = os.path.join(HERE, PACKAGE)
+    assets = os.path.join(folder, "Assets")
+    os.makedirs(assets, exist_ok=True)
+    with open(os.path.join(folder, "icon.json"), "w") as out:
+        out.write(json.dumps(package_json(), indent=2) + "\n")
+    names = [look.master for look in (LIGHT, DARK)]
+    for name in names:
+        shutil.copyfile(os.path.join(HERE, "art", name), os.path.join(assets, name))
+    for stale in set(os.listdir(assets)) - set(names):
+        os.remove(os.path.join(assets, stale))
+    print("wrote", PACKAGE)
+
 
 def build():
     for look, stem in ICONS:
         draw(look).save(os.path.join(HERE, stem + "-1024.png"), optimize=True)
         pack(look, os.path.join(HERE, stem + ".icns"))
         print("wrote", stem + ".icns and", stem + "-1024.png")
+    write_package()
 
 
 def shapes_agree():
@@ -293,6 +390,110 @@ def shapes_agree():
         canvas[top:top + mask.shape[0], left:left + mask.shape[1]] = mask
         canvases.append(canvas)
     return float((canvases[0] & canvases[1]).sum() / (canvases[0] | canvases[1]).sum()), ratio
+
+
+def xcode_tool(relative):
+    """A tool of Xcode by its path under the developer folder (DEVELOPER_DIR, else xcode-select's), or None. The Command
+    Line Tools have no actool and no Icon Composer, and a Mac or a runner without Xcode is not a failure here."""
+    root = os.environ.get("DEVELOPER_DIR")
+    if not root:
+        run = subprocess.run(["xcode-select", "-p"], capture_output=True, text=True)
+        root = run.stdout.strip() if run.returncode == 0 else None
+    path = os.path.normpath(os.path.join(root, relative)) if root else None
+    return path if path and os.access(path, os.X_OK) else None
+
+
+ACTOOL = "usr/bin/actool"
+ICTOOL = "../Applications/Icon Composer.app/Contents/Executables/ictool"
+
+
+def plain_beside_array(node, where="icon.json"):
+    """The places where a key stands beside its own `-specializations` array (see the note above PACKAGE), and the places
+    where such an array has no entry for the base look, or two."""
+    found = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key.endswith("-specializations"):
+                if key[:-len("-specializations")] in node:
+                    found.append(f"{where}: '{key[:-len('-specializations')]}' stands beside '{key}'")
+                if sum(1 for entry in value if "appearance" not in entry) != 1:
+                    found.append(f"{where}: '{key}' needs exactly one entry without an appearance (the base)")
+            found += plain_beside_array(value, f"{where}.{key}")
+    elif isinstance(node, list):
+        for i, value in enumerate(node):
+            found += plain_beside_array(value, f"{where}[{i}]")
+    return found
+
+
+def luminance(pixels):
+    return 0.2126 * pixels[..., 0] + 0.7152 * pixels[..., 1] + 0.0722 * pixels[..., 2]
+
+
+def check_package(need):
+    """The package against what package_json() writes and, where Xcode is, against its own tools: ictool draws each look
+    and the plate and the mascot of each are what they should be, and actool turns the package into an Assets.car that has
+    the three looks of macOS 26."""
+    folder = os.path.join(HERE, PACKAGE)
+    path = os.path.join(folder, "icon.json")
+    if not need(os.path.exists(path), f"{PACKAGE}: icon.json is there"):
+        return
+    with open(path) as f:
+        doc = json.load(f)
+    need(doc == package_json(), f"{PACKAGE}/icon.json is what package_json() writes (a hand edit, or a new colour or master, shows here)")
+    for look in (LIGHT, DARK):
+        asset = os.path.join(folder, "Assets", look.master)
+        need(os.path.exists(asset) and filecmp.cmp(asset, os.path.join(HERE, "art", look.master), shallow=False),
+             f"{PACKAGE}/Assets/{look.master} is icon/art/{look.master}")
+    found = plain_beside_array(doc)
+    need(not found, "every specialised key has its base inside its array" + ("" if not found else ": " + "; ".join(found)))
+
+    ictool = xcode_tool(ICTOOL)
+    if ictool is None:
+        print("skip  ictool: no Xcode here (DEVELOPER_DIR or xcode-select), so no render of the package")
+    else:
+        with tempfile.TemporaryDirectory() as scratch:
+            seen = {}
+            for rendition in ("Default", "Dark", "TintedLight", "TintedDark", "ClearLight", "ClearDark"):
+                out = os.path.join(scratch, rendition + ".png")
+                run = subprocess.run([ictool, folder, "--export-image", "--output-file", out, "--platform", "macOS", "--rendition",
+                                      rendition, "--width", "256", "--height", "256", "--scale", "1"],
+                                     capture_output=True, text=True, timeout=120)
+                if not need(run.returncode == 0 and os.path.exists(out), f"ictool draws {rendition} ({run.stderr.strip() or 'no complaint'})"):
+                    continue
+                pixels = luminance(np.asarray(Image.open(out).convert("RGBA"), np.float32))
+                # The plate at a tenth of the width in the middle (clear of the mascot) and the middle fifth of the canvas.
+                seen[rendition] = (float(pixels[128, 26]), float(pixels[98:158, 98:158].mean()))
+            # Numbers of the render at 256 px: Default plate 249 and mascot 73, Dark plate 20 and mascot 183.
+            if "Default" in seen:
+                plate, mascot = seen["Default"]
+                need(plate > 235 and mascot < 110, f"Default: a light plate ({plate:.0f}) with the black mascot ({mascot:.0f})")
+            if "Dark" in seen:
+                plate, mascot = seen["Dark"]
+                need(plate < 45 and mascot > 140, f"Dark: a near-black plate ({plate:.0f}) with the white mascot ({mascot:.0f})")
+            for rendition in ("TintedLight", "TintedDark", "ClearLight", "ClearDark"):
+                if rendition in seen:
+                    plate, mascot = seen[rendition]
+                    need(mascot > plate + 25, f"{rendition}: the white mascot ({mascot:.0f}) is lighter than the plate ({plate:.0f}); the black one is not")
+
+    actool = xcode_tool(ACTOOL)
+    if actool is None:
+        print("skip  actool: no Xcode here, so the package is not compiled")
+        return
+    with tempfile.TemporaryDirectory() as scratch:
+        # actool names the asset by the package's folder name, and exits 0 when it cannot read a package: look for the file.
+        run = subprocess.run([actool, folder, "--compile", scratch, "--output-format", "human-readable-text", "--notices",
+                              "--warnings", "--errors", "--output-partial-info-plist", os.path.join(scratch, "icon.plist"),
+                              "--app-icon", "AppIcon", "--target-device", "mac", "--minimum-deployment-target", "13.0",
+                              "--platform", "macosx"], capture_output=True, text=True, timeout=300)
+        car = os.path.join(scratch, "Assets.car")
+        said = (run.stdout + run.stderr).strip()
+        if not need(os.path.exists(car) and "warning" not in said,
+                    f"actool compiles {PACKAGE} to an Assets.car ({'no warning' if os.path.exists(car) else (said.splitlines() or ['no output'])[-1]})"):
+            return
+        info = subprocess.run(["xcrun", "assetutil", "--info", car], capture_output=True, text=True)
+        groups = sorted(e.get("Appearance", "") for e in json.loads(info.stdout) if e.get("AssetType") == "IconGroup") if info.returncode == 0 else []
+        need(groups == ["ISAppearanceTintable", "NSAppearanceNameAqua", "NSAppearanceNameDarkAqua"],
+             f"Assets.car holds the three looks of macOS 26 ({', '.join(groups) or 'none'})")
 
 
 def check():
@@ -339,6 +540,7 @@ def check():
         pic, _ = mascot_on(SIZE, look)
         sizes.append(float(np.asarray(pic.getchannel("A"), np.float32).sum()) / 255.0)
     need(abs(sizes[1] / sizes[0] - 1) < 0.01, f"the two mascots are drawn at one size: Dark covers {sizes[1] / sizes[0]:.4f} of Light")
+    check_package(need)
     if problems:
         print(f"check: {len(problems)} things wrong")
         return 1
@@ -349,6 +551,9 @@ def check():
 def main():
     if "--check" in sys.argv[1:]:
         return check()
+    if "--package" in sys.argv[1:]:
+        write_package()
+        return 0
     build()
 
 
