@@ -647,6 +647,11 @@ pub struct SettingsView {
     /// Where the body is scrolled to: what is asked of a computer is at its
     /// end, and is shown there.
     scroll: ScrollHandle,
+    /// What the list of pages (at the left, in a window that is wide enough for it) is scrolled by: it scrolls when the window is too
+    /// low for all of it, and is taken to the page that is open (P3-17 of the third audit).
+    pages_scroll: ScrollHandle,
+    /// Set when the page that is open has changed (and when the window is new): the next frame brings it into view in the list.
+    pages_follow: std::cell::Cell<bool>,
     /// The shortcut that is being recorded: the keys pressed next are it.
     recording: Option<Shortcut>,
     /// Why what was pressed is not a shortcut.
@@ -761,6 +766,8 @@ impl SettingsView {
             search,
             _search_changes: search_changes,
             scroll: ScrollHandle::new(),
+            pages_scroll: ScrollHandle::new(),
+            pages_follow: std::cell::Cell::new(true),
             recording: None,
             refused: None,
             trouble: Vec::new(),
@@ -878,6 +885,7 @@ impl SettingsView {
             self.stop_recording(cx);
         }
         self.page = page;
+        self.pages_follow.set(true);
         set_last_page_idx(Page::ALL.iter().position(|known| *known == page).unwrap_or(0));
         if page == Page::Appearance {
             self.login_item = login_item::current_status();
@@ -4284,6 +4292,9 @@ impl SettingsView {
                 // Under the pages and not among them: it opens a file, and in the row of the pages it was read as one more page.
                 .child(div().flex_none().flex().child(open_config));
         }
+        if self.pages_follow.replace(false) {
+            self.pages_scroll.scroll_to_item(page_child_index(self.page));
+        }
         // A page is a row of its own: the one that is open is lit as a row of a list is, the one that is pointed at a little less.
         // While a search runs each says how many of its settings were found, and a page with none is the faintest.
         let pages = Page::ALL.into_iter().enumerate().flat_map(|(ix, page)| {
@@ -4351,8 +4362,9 @@ impl SettingsView {
             .bg(ground)
             .child(search)
             .child(div().h(px(controls::XS)).flex_none())
-            // They scroll when the window is too low for them, so that the file below them is never pushed out.
-            .child(
+            // They scroll when the window is too low for them, so that the file below them is never pushed out; the one that is open is
+            // brought into view when it changes, and the bar says that there are more.
+            .child(widgets::scrolling(
                 div()
                     .id("settings-pages")
                     .flex_1()
@@ -4361,14 +4373,23 @@ impl SettingsView {
                     .flex_col()
                     .gap(px(controls::XS))
                     .overflow_y_scroll()
+                    .track_scroll(&self.pages_scroll)
                     .track_focus(&group.tab_stop(true))
                     .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.pages_key(event, window, cx)))
                     .children(pages),
-            )
+                &self.pages_scroll,
+            ))
             .child(open_config)
     }
 }
 
+
+/// Where a page is among the children of the list of pages: its place, and one more for each group before it, which has a gap of its own
+/// over its first page.
+fn page_child_index(page: Page) -> usize {
+    let at = Page::ALL.iter().position(|known| *known == page).unwrap_or(0);
+    at + (1..=at).filter(|&ix| Page::ALL[ix - 1].group() != Page::ALL[ix].group()).count()
+}
 
 /// What a shortcut is called: the title of its row, and what the message says when another shortcut has its keys. One list, so
 /// that the two never differ.
