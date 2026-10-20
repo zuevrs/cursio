@@ -724,8 +724,8 @@ impl Workspace {
     fn running_word(&self, id: PaneId, running: &Running, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let quiet = design::quiet(&theme);
-        // The card that the word has just opened is under the pointer's own tooltip otherwise: it says what the card says.
-        let open = panes::pane_hud_popover() == Some(panes::PaneHudPopover::Processes(id));
+        // The card that the word has just opened, or the pane's own menu, is under the pointer's tooltip otherwise.
+        let open = panes::pane_hud_popover() == Some(panes::PaneHudPopover::Processes(id)) || self.pane_menu.as_ref().is_some_and(|menu| menu.pane == id);
         probe::named(
             div()
                 .id(("pane-running", id))
@@ -868,8 +868,8 @@ impl Workspace {
         // the rest of the head is: under the tile, a hair below the head).
         let door = self.has_door(id, cx);
         let door_at = self.head_door_at(id);
-        // While this pane's door is open its tip would stand over the door's own heading (the pointer is still on the name that opened it).
-        let door_open = self.pane_menu.as_ref().is_some_and(|menu| menu.pane == id && menu.door.is_some());
+        // While a menu of this pane is open (its hand-off door or its head's menu) its tips would stand over the menu.
+        let menu_open = self.pane_menu.as_ref().is_some_and(|menu| menu.pane == id);
         let multiple = self.layout.panes.len() > 1;
         // Zoom: nothing for a pane that is alone in its tab, else whether this is the zoomed one.
         let zoom = self.zoom_state(id);
@@ -956,8 +956,8 @@ impl Workspace {
             .child(probe::named(
                 controls::icon_button(("pane-move", id), assets::MORE, theme)
                     .shown_with(group.clone())
-                    .opens_list(false)
-                    .tooltip(widgets::tip("More", None, None, theme))
+                    .opens_list(menu_open)
+                    .when(!menu_open, |btn| btn.tooltip(widgets::tip("More", None, None, theme)))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.open_head_menu(id, event.position(), window, cx);
@@ -968,7 +968,7 @@ impl Workspace {
                 this.child(probe::named(
                     controls::icon_button(("pane-split-right", id), assets::SPLIT_RIGHT, theme)
                         .shown_with(group.clone())
-                        .tooltip(widgets::tip("Split right", None, Some("\u{2318}D".to_string()), theme))
+                        .when(!menu_open, |btn| btn.tooltip(widgets::tip("Split right", None, Some("\u{2318}D".to_string()), theme)))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             cx.stop_propagation();
                             this.focus_pane(id, window, cx);
@@ -979,7 +979,7 @@ impl Workspace {
                 .child(probe::named(
                     controls::icon_button(("pane-split-down", id), assets::SPLIT_DOWN, theme)
                         .shown_with(group.clone())
-                        .tooltip(widgets::tip("Split down", None, Some("\u{21e7}\u{2318}D".to_string()), theme))
+                        .when(!menu_open, |btn| btn.tooltip(widgets::tip("Split down", None, Some("\u{21e7}\u{2318}D".to_string()), theme)))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             cx.stop_propagation();
                             this.focus_pane(id, window, cx);
@@ -993,7 +993,7 @@ impl Workspace {
                 controls::icon_button(("pane-close", id), assets::CLOSE, theme)
                     .shown_with(group.clone())
                     // The one button of the head that ends the pane is named like its neighbours, with the key that does the same.
-                    .tip("Close pane", Some("\u{2318}W"))
+                    .when(!menu_open, |btn| btn.tip("Close pane", Some("\u{2318}W")))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.request_close_pane(id, event.click_count() > 1, window, cx);
@@ -1052,7 +1052,7 @@ impl Workspace {
                 div()
                     .id(("pane-head-tile", id))
                     .flex_none()
-                    .when(!tile_words.is_empty(), |this| this.tooltip(widgets::tip_of(tile_words.clone(), None, theme)))
+                    .when(!tile_words.is_empty() && !menu_open, |this| this.tooltip(widgets::tip_of(tile_words.clone(), None, theme)))
                     .child(mark::tile(tabs::DISC, tile.tint, tile.face, tile_status, theme, ("pane-head-mark", id))),
                 move || format!("pane-head-tile-{id}"),
             ))
@@ -1080,7 +1080,7 @@ impl Workspace {
                             // ellipsis leaves room for it).
                             .when(door, |name| {
                                 // The words and the caret say who it is, not what a press on them does: the tooltip says it.
-                                name.when(!door_open, |name| name.tooltip(widgets::tip("Hand off to\u{2026}", None, None, theme))).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                name.when(!menu_open, |name| name.tooltip(widgets::tip("Hand off to\u{2026}", None, None, theme))).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                     cx.stop_propagation();
                                     this.open_hand_off_door(id, door_at, window, cx);
                                 }))
@@ -1355,7 +1355,7 @@ impl Workspace {
                 this.child(probe::named(
                     controls::icon_button(("pane-form", id), switch.picture, theme)
                         .disabled(no_way_back)
-                        .tip(if still_opening { forms::STILL_OPENING_TIP } else { switch.tip }, None)
+                        .when(!menu_open, |btn| btn.tip(if still_opening { forms::STILL_OPENING_TIP } else { switch.tip }, None))
                         .on_click(flip),
                     move || format!("{}-{id}", switch.probe),
                 ))

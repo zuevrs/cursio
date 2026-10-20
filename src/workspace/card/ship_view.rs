@@ -509,6 +509,7 @@ impl Workspace {
         // At the end: the counts, which give their place to Discard while the row is pointed at; once Discard is asked it stays,
         // as the word that asks again.
         let counts = counts_text(count, theme).map(IntoElement::into_any_element);
+        let menu_open = self.files_menu.is_some();
         let discarding = if armed {
             let button = div()
                 .id(("ship-discard", ix))
@@ -523,7 +524,7 @@ impl Workspace {
                 .text_size(px(11.0))
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                 .text_color(gpui_kit::white())
-                .tooltip(widgets::tip("Click again to throw it away for good", Some("Esc, or a click elsewhere, keeps it"), None, theme))
+                .when(!menu_open, |el| el.tooltip(widgets::tip("Click again to throw it away for good", Some("Esc, or a click elsewhere, keeps it"), None, theme)))
                 .child("Discard?");
             Some(button.on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation()).when(!busy, |button| {
                 button.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
@@ -540,7 +541,7 @@ impl Workspace {
                 let button = probe::named(
                     controls::icon_button(("ship-discard", ix), assets::UNDO, theme)
                         .lifted()
-                        .tooltip(widgets::tip("Throw this change away", Some("It cannot be taken back: it asks once more"), None, theme))
+                        .when(!menu_open, |btn| btn.tooltip(widgets::tip("Throw this change away", Some("It cannot be taken back: it asks once more"), None, theme)))
                         .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
                         .when(!busy, |button| {
                             button.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
@@ -566,7 +567,7 @@ impl Workspace {
                         .text_size(px(11.0))
                         .font_weight(gpui_kit::FontWeight::MEDIUM)
                         .text_color(tint)
-                        .tooltip(widgets::tip_of(entry.word(), None, theme))
+                        .when(!menu_open, |el| el.tooltip(widgets::tip_of(entry.word(), None, theme)))
                         .child(mark),
                 )
                 .child(
