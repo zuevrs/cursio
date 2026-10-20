@@ -21,6 +21,7 @@ import filecmp
 import json
 import math
 import os
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -494,6 +495,11 @@ def check_package(need):
         groups = sorted(e.get("Appearance", "") for e in json.loads(info.stdout) if e.get("AssetType") == "IconGroup") if info.returncode == 0 else []
         need(groups == ["ISAppearanceTintable", "NSAppearanceNameAqua", "NSAppearanceNameDarkAqua"],
              f"Assets.car holds the three looks of macOS 26 ({', '.join(groups) or 'none'})")
+        # bundle.sh writes CFBundleIconName itself (and Info.plist has CFBundleIconFile): they are the names that actool says.
+        with open(os.path.join(scratch, "icon.plist"), "rb") as f:
+            keys = plistlib.load(f)
+        need(keys.get("CFBundleIconName") == "AppIcon" and keys.get("CFBundleIconFile") == "AppIcon",
+             f"actool's plist names the icon as bundle.sh does (CFBundleIconName {keys.get('CFBundleIconName')}, CFBundleIconFile {keys.get('CFBundleIconFile')})")
 
 
 def check():
