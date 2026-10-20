@@ -6,7 +6,7 @@
 //! makes of it: the pure part first (`arrange`: which rows, in which order, how many archived), and under it what is drawn.
 
 use super::session_buttons::{self, Button};
-use super::session_marks::{self, Edit, Marks, Standing};
+use super::session_marks::{self, Archiving, Edit, Marks, Standing};
 use super::session_tail::{only_in_archived, tail_of, Tail};
 use super::*;
 use std::collections::BTreeSet;
@@ -29,6 +29,8 @@ pub(super) const DIGESTS: usize = 24;
 const DOUBLE: Duration = Duration::from_millis(250);
 /// How long what was read of the marks file is believed: another window may have written to it since.
 pub(super) const MARKS_FOR: Duration = Duration::from_secs(3);
+/// What the window and the banner say when a session is put away: that it is not gone, and where it is.
+const ARCHIVED: &str = "Archived, not deleted: it is under Archived at the foot of the list.";
 
 // ---- the pure part: which rows, in which order ---------------------------------------------------------------------------
 
@@ -576,12 +578,23 @@ impl Workspace {
 
     /// Archives the session, or takes it out of the fold when it is in it: what the menu line and the hover button of a row both
     /// do. A session that came back (`Standing::Back`) is archived again, from now: its agent's work up to now is put away with it.
+    /// Putting it away says so, in the window and in the banner of the system, and the line in the window has an Undo that is for THIS
+    /// press: how the session stood before it is kept in the button (`Edit::Archiving`), so that the next press has a line of its own.
     pub(super) fn toggle_session_archive(&mut self, item: &Item, cx: &mut Context<Self>) {
         let archive = !self.files.card.marks.standing(&item.key, item.at).in_the_fold();
+        let before = self.files.card.marks.archiving(&item.key);
         self.mark_session(&item.key, Edit::Archive(archive), cx);
         if archive {
-            cx.emit(WorkspaceEvent::Tell("Archived, not deleted: it is under Archived at the foot of the list.".to_string()));
+            self.notice_offering(ARCHIVED, notice::Action::UndoArchive { key: item.key.clone(), before }, cx);
+            cx.emit(WorkspaceEvent::Tell(ARCHIVED.to_string()));
         }
+    }
+
+    /// The Undo of the line that follows a press of Archive: the session stands as it did before that press, its row in the place that
+    /// its agent's time and its pin give it, the fold counts one less, and what was done to its pin and its name since is left. It says
+    /// nothing more: the row coming back is the answer.
+    pub(in crate::workspace) fn undo_session_archive(&mut self, key: &str, before: Archiving, cx: &mut Context<Self>) {
+        self.mark_session(key, Edit::Archiving(before), cx);
     }
 
     /// Whether the buttons of the rows are held back now (`session_buttons::held`): a press of Archive or Pin moved the rows a moment ago
@@ -2207,6 +2220,10 @@ mod empty_sessions_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_archive_tests.rs"]
 mod session_archive_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_undo_tests.rs"]
+mod session_undo_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_flat_tests.rs"]

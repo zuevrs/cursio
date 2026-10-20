@@ -74,6 +74,16 @@ impl Mark {
     }
 }
 
+/// How a session stood in the fold at some moment: whether it was archived, and the moment that was done at (0 for none). It is what a
+/// press of Archive changes and nothing else: the pin and the name are not part of it, so that putting it back (`Edit::Archiving`, the Undo
+/// of the line that follows a press) leaves what the person did to those since. The two fields are read through `Marks::archiving` and
+/// written through `Edit::Archiving` only. The default is the one of a session that was never put away.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in crate::workspace) struct Archiving {
+    hidden: bool,
+    at: u64,
+}
+
 /// One change to one session.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Edit {
@@ -82,6 +92,9 @@ pub(super) enum Edit {
     Pin(bool),
     /// Archive it (true: its time is kept) or unarchive it (false: the time goes): the one change that both of them are.
     Archive(bool),
+    /// Its archiving as it was (`Marks::archiving`), flag and time. Unarchiving alone would make a plain row of a session that had come back
+    /// (`Standing::Back`) and was archived once more, which takes the mark of its coming back away: this gives it back with it.
+    Archiving(Archiving),
 }
 
 /// Where a session stands in the list that the person keeps (`Marks::standing`).
@@ -130,6 +143,11 @@ impl Marks {
         self.marks.get(key).is_some_and(|mark| mark.hidden)
     }
 
+    /// How the session is archived now, to be put back by `Edit::Archiving`: what the line after a press of Archive keeps for its Undo.
+    pub fn archiving(&self, key: &str) -> Archiving {
+        self.marks.get(key).map_or_else(Archiving::default, |mark| Archiving { hidden: mark.hidden, at: mark.hidden_at })
+    }
+
     /// Where a session stands, given when its agent last wrote to it (`at`; none when that is not known). An archived session
     /// comes back to the list when that is LATER than the time it was archived at: equal or earlier is the work that was there
     /// when it was put away. One with no time of its own to be told by never comes back by itself, and neither does an entry that
@@ -157,6 +175,10 @@ impl Marks {
             Edit::Archive(archive) => {
                 mark.hidden = *archive;
                 mark.hidden_at = if *archive { now } else { 0 };
+            }
+            Edit::Archiving(then) => {
+                mark.hidden = then.hidden;
+                mark.hidden_at = then.at;
             }
         }
         mark.at = now;

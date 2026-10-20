@@ -21,6 +21,8 @@ mod feed_rows;
 mod preview;
 mod session_buttons;
 mod session_marks;
+/// How a session was archived before a press of Archive: what the line at the foot keeps, to put it back (`notice::Action::UndoArchive`).
+pub(in crate::workspace) use session_marks::Archiving;
 mod session_rows;
 mod session_tail;
 mod ship_view;
