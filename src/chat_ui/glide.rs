@@ -35,6 +35,7 @@ pub(super) struct Height {
 }
 
 impl Height {
+    #[cfg(test)]
     pub fn new(came: bool, now: Instant) -> Self {
         Self::after_room(came, 0.0, now)
     }
