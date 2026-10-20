@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::omp_config::{Error, Out, Runner};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 /// The `omp config` of these tests: it lists a setting or two in Appearance, Model, Shell and Tools, and answers every `set` and `reset`
@@ -72,6 +73,49 @@ pub(super) fn open_sheet(cx: &mut TestAppContext, handle: AnyWindowHandle, view:
     .unwrap();
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| window.render_frame(cx)).unwrap();
+}
+
+/// The same, over a Thread whose profile is the folder `dir` (omp's own folder on this computer, where `config.yml` is): the roles are
+/// the ones that file names, and are written into it.
+pub(super) fn open_sheet_over(
+    cx: &mut TestAppContext,
+    handle: AnyWindowHandle,
+    view: &Entity<ChatView>,
+    dir: &Path,
+    runner: Arc<dyn Runner + Send + Sync>,
+) {
+    cx.update_window(handle, |_, window, cx| {
+        crate::acp::omp_rpc::with_test_omp_agent_dir(dir, || {
+            view.update(cx, |view, cx| view.open_omp_settings_with_runner(runner, None, None, window, cx));
+        });
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).unwrap();
+}
+
+/// A folder of this run's own that holds the `config.yml` of an omp profile.
+pub(super) fn a_profile(name: &str, config: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("cursio-omp-sheet-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("config.yml"), config).unwrap();
+    dir
+}
+
+/// What the agent says of its models: the option `model`, with these ids as its choices (the first is the one in use).
+pub(super) fn offering(models: &[&str]) -> Event {
+    let choose = |id: &str| crate::chat::Choose { value: id.to_string(), name: id.to_string(), note: String::new(), group: String::new() };
+    Event::Settings {
+        items: vec![crate::chat::Setting {
+            id: "model".into(),
+            name: "Model".into(),
+            category: "model".into(),
+            current: models.first().map(|id| id.to_string()).unwrap_or_default(),
+            choices: models.iter().map(|id| choose(id)).collect(),
+            note: String::new(),
+        }],
+    }
 }
 
 /// The sheet put away, as Esc or its close button does.

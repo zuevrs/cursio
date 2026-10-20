@@ -4139,7 +4139,7 @@ pub struct OmpModelPreset {
     pub roles: std::collections::BTreeMap<String, String>,
 }
 
-const CANONICAL_OMP_ROLES: &[&str] = &["default", "smol", "slow", "plan", "commit"];
+pub(crate) const CANONICAL_OMP_ROLES: &[&str] = &["default", "smol", "slow", "plan", "commit"];
 
 impl OmpModelPreset {
     pub fn default_model(&self) -> Option<&str> {

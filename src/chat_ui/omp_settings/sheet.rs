@@ -3,7 +3,11 @@
 //! to omp in the background, one at a time (`omp_settings::Model` keeps that order and what became of each). Nothing here waits for omp
 //! on the thread that draws: every call runs on the background executor, so the thread under the sheet goes on as it was.
 
-use super::{APPEARANCE_NOTE, Change, Job, Model, PicksUp, Request, Row, TABS, foot, last_tab, read_failed, remember_tab, start_tab};
+use super::{
+    APPEARANCE_NOTE, Change, Job, Model, NOT_SET, PicksUp, ROLES_HEAD, Request, Row, SETTINGS_HEAD, TABS, foot, last_tab, read_failed,
+    remember_tab, role_of, role_settings, shown_of, start_tab, write_role,
+};
+use crate::acp::omp_rpc::OmpModelConfig;
 use crate::agents::Form;
 use crate::assets;
 use crate::chat_ui::{ChatEvent, ChatView};
@@ -103,6 +107,11 @@ pub(in crate::chat_ui) struct Setup {
     pub foot: String,
     /// The Thread that omp is drawn in, or its own screen: which tab the sheet begins on, and what it says of itself, follow from it.
     pub form: Form,
+    /// The models that the roles can be given, when the Thread knows them: a role is a menu of them. With none it is a field.
+    pub models: Vec<String>,
+    /// The folder of the profile whose `config.yml` the roles are in, on this computer. None where the roles cannot be written from
+    /// here (a computer over ssh): the Model tab has no role rows then.
+    pub roles: Option<PathBuf>,
 }
 
 /// The sheet: one view over a thread of omp.
@@ -118,6 +127,9 @@ pub(in crate::chat_ui) struct Sheet {
     foot: String,
     /// What the sheet was opened over (`Setup::form`).
     form: Form,
+    /// What the roles can be given (`Setup::models`), and where they are written (`Setup::roles`).
+    models: Vec<String>,
+    roles: Option<PathBuf>,
     load: Load,
     /// Where the keyboard is when it is in the sheet and not in one of its fields.
     focus: FocusHandle,
@@ -148,11 +160,17 @@ impl Runner for Unknown {
     }
 }
 
+/// Whether the choices of a setting are a menu under a button, and not a row of segments: an enum of many choices is, and so is a
+/// role, whose choices are models with names too long for segments, however few the Thread offers.
+fn is_menu(setting: &Setting) -> bool {
+    matches!(&setting.kind, Kind::Choice(choices) if choices.len() > MOST_SEGMENTS || role_of(&setting.id).is_some())
+}
+
 impl Sheet {
     fn new(theme: Theme, mono: SharedString, setup: Setup, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| Field::new("Search omp's settings", theme, 12.5, window, cx));
         let changes = cx.subscribe_in(&search, window, |this, _, _: &FieldEvent, _, cx| this.searched(cx));
-        let Setup { runner, machine, foot, form } = setup;
+        let Setup { runner, machine, foot, form, models, roles } = setup;
         let mut sheet = Sheet {
             theme,
             mono,
@@ -160,6 +178,8 @@ impl Sheet {
             machine,
             foot,
             form,
+            models,
+            roles,
             load: Load::Reading,
             focus: cx.focus_handle(),
             search,
@@ -195,20 +215,28 @@ impl Sheet {
     fn read(&mut self, cx: &mut Context<Self>) {
         self.load = Load::Reading;
         let runner = self.runner.clone();
+        let roles = self.roles.clone();
         self.reading = Some(cx.spawn(async move |this, cx| {
-            let outcome = cx.background_executor().spawn(async move { omp_config::list(runner.as_ref()) }).await;
-            this.update(cx, |this, cx| this.read_done(outcome, cx)).ok();
+            // The roles are in the profile's file, which `omp config` does not list: it is read beside the settings, off this thread.
+            let (outcome, roles) = cx
+                .background_executor()
+                .spawn(async move { (omp_config::list(runner.as_ref()), roles.map(|dir| OmpModelConfig::load_from_dir(&dir))) })
+                .await;
+            this.update(cx, |this, cx| this.read_done(outcome, roles, cx)).ok();
         }));
         cx.notify();
     }
 
-    fn read_done(&mut self, outcome: Result<omp_config::Parsed, Error>, cx: &mut Context<Self>) {
+    fn read_done(&mut self, outcome: Result<omp_config::Parsed, Error>, roles: Option<OmpModelConfig>, cx: &mut Context<Self>) {
         self.reading = None;
         self.load = match outcome {
             Ok(parsed) => {
                 // No row is the keyboard's until an arrow puts it there: a ring on the first one would say that something is chosen.
                 self.cursor = None;
                 let mut model = Model::new(parsed.settings);
+                if let Some(config) = roles {
+                    model = model.with_roles(role_settings(&config.roles, &self.models));
+                }
                 model.begin(self.form, last_tab(self.form).as_deref());
                 Load::Ready(Box::new(model))
             }
@@ -235,12 +263,16 @@ impl Sheet {
     /// The call that writes one change. The next that waits is made when this one is answered.
     fn call(&mut self, job: Job, cx: &mut Context<Self>) {
         let runner = self.runner.clone();
+        let roles = self.roles.clone();
         let id = job.setting.id.clone();
         self.calling = Some(cx.spawn(async move |this, cx| {
             let outcome = cx
                 .background_executor()
                 .spawn(async move {
-                    if job.reset {
+                    // A role is not one of the settings that `omp config` knows: it goes into the profile's file by the call that `/role` makes.
+                    if let Some(role) = role_of(&job.setting.id) {
+                        write_role(roles.as_deref(), role, &job.text)
+                    } else if job.reset {
                         omp_config::reset(runner.as_ref(), &job.setting.id)
                     } else {
                         omp_config::set(runner.as_ref(), &job.setting, &job.text)
@@ -317,12 +349,22 @@ impl Sheet {
         }
     }
 
-    /// How many children the page has before its first row (the note of the Appearance tab).
+    /// How many children the page has before its first row: the note of the Appearance tab, or the head of the roles on the Model tab.
     fn lead(&self) -> usize {
         match &self.load {
-            Load::Ready(model) if self.shows_note(model) => 1,
+            Load::Ready(model) => usize::from(self.shows_note(model)) + usize::from(model.role_rows() > 0),
             _ => 0,
         }
+    }
+
+    /// Where the row at `at` is among the children of the page: after what leads, and after the head of the settings, which stands
+    /// between the roles and the rest.
+    fn child_of(&self, at: usize) -> usize {
+        let roles = match &self.load {
+            Load::Ready(model) => model.role_rows(),
+            _ => 0,
+        };
+        self.lead() + at + usize::from(roles > 0 && at >= roles)
     }
 
     /// Whether the page says, before its rows, that the settings are for omp's own screen: on the Appearance tab, in a Thread. Over omp's
@@ -446,7 +488,7 @@ impl Sheet {
         };
         self.cursor = Some(ids[next].clone());
         window.focus(&self.focus, cx);
-        self.scroll.scroll_to_item(next + self.lead());
+        self.scroll.scroll_to_item(self.child_of(next));
         cx.notify();
     }
 
@@ -459,7 +501,7 @@ impl Sheet {
         match &setting.kind {
             Kind::Bool => self.toggle_at_cursor(cx),
             Kind::Number | Kind::Text => self.begin_edit(&setting.id, window, cx),
-            Kind::Choice(choices) if choices.len() > MOST_SEGMENTS => self.open_menu(&setting.id, window, cx),
+            Kind::Choice(_) if is_menu(&setting) => self.open_menu(&setting.id, window, cx),
             _ => {}
         }
     }
@@ -476,7 +518,7 @@ impl Sheet {
         let Some(setting) = self.cursor_setting().filter(|setting| !setting.redacted) else { return };
         let Kind::Choice(choices) = &setting.kind else { return };
         let Load::Ready(model) = &self.load else { return };
-        if choices.len() > MOST_SEGMENTS {
+        if is_menu(&setting) {
             return;
         }
         let now = model.text(&setting.id);
@@ -499,7 +541,7 @@ impl Sheet {
         model.forget(id);
         let text = model.text(id);
         let theme = self.theme;
-        let field = cx.new(|cx| Field::new("Not set", theme, 12.5, window, cx));
+        let field = cx.new(|cx| Field::new(NOT_SET, theme, 12.5, window, cx));
         field.update(cx, |field, cx| {
             field.preset(&text, window, cx);
             field.select_all(window, cx);
@@ -623,6 +665,12 @@ impl Sheet {
                     };
                     let tab = row.tab.as_ref().map(|tab| format!(" in {tab}")).unwrap_or_default();
                     out.push_str(&format!("omp row {id}: {}{tab} = {:?}, {change}\n", row.label, model.text(id)));
+                }
+                // What a role's control says, in the words it is drawn with: the model, or `Not set`.
+                for row in rows.iter().filter(|row| row.role) {
+                    if let Some(role) = role_of(&row.setting.id) {
+                        out.push_str(&format!("omp role {role}: {}\n", shown_of(&model.text(&row.setting.id))));
+                    }
                 }
             }
         }
@@ -938,7 +986,18 @@ impl Sheet {
         });
         let more = rows.len().saturating_sub(MOST_ROWS);
         let keyboard = window.last_input_was_keyboard();
-        let lines: Vec<AnyElement> = rows.iter().take(MOST_ROWS).enumerate().map(|(at, row)| self.row(at, row, model, keyboard, stacked, cx)).collect();
+        // The roles of omp's models are the first rows of the Model tab, with a head over them and another over the settings after them.
+        let mut lines: Vec<AnyElement> = Vec::new();
+        let mut after_roles = false;
+        for (at, row) in rows.iter().take(MOST_ROWS).enumerate() {
+            if row.role && at == 0 {
+                lines.push(self.head(ROLES_HEAD, "omp-roles-head"));
+            } else if after_roles && !row.role {
+                lines.push(self.head(SETTINGS_HEAD, "omp-settings-head"));
+            }
+            after_roles = row.role;
+            lines.push(self.row(at, row, model, keyboard, stacked, cx));
+        }
         let list = div()
             .id("omp-page")
             .track_scroll(&self.scroll)
@@ -964,6 +1023,25 @@ impl Sheet {
                 )
             });
         named(widgets::scrolling(list, &self.scroll), || "omp-page".to_string()).into_any_element()
+    }
+
+    /// The small word that heads a part of a page of rows: the five roles, and then the settings of the tab.
+    fn head(&self, words: &'static str, name: &'static str) -> AnyElement {
+        let theme = self.theme;
+        named(
+            div()
+                .w_full()
+                .flex_none()
+                .px(px(controls::MD))
+                .pt(px(controls::SM))
+                .pb(px(controls::XS))
+                .text_size(px(11.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme.text_faint)
+                .child(words),
+            move || name.to_string(),
+        )
+        .into_any_element()
     }
 
     /// One setting: its words at the left (what it is called, what it does, who decides when it is not the file, why a change was not
@@ -1133,7 +1211,7 @@ impl Sheet {
                 move || format!("omp-set-{key}"),
             )
             .into_any_element(),
-            Kind::Choice(choices) if choices.len() <= MOST_SEGMENTS => {
+            Kind::Choice(choices) if !is_menu(setting) => {
                 let track = controls::segmented(theme).children(choices.iter().enumerate().map(|(ix, choice)| {
                     let (picked, value) = (id.clone(), choice.clone());
                     let name = format!("omp-set-{key}-{}", slug(choice, || ix.to_string()));
@@ -1167,7 +1245,7 @@ impl Sheet {
                     .size_full()
                 };
                 let open = self.menu.is_some() && self.cursor.as_deref() == Some(id.as_str());
-                let shown = if text.is_empty() { "Not set".to_string() } else { text.clone() };
+                let shown = shown_of(&text).to_string();
                 named(
                     controls::field_well(&theme, FieldState::Rest)
                         .id(("omp-menu-button", at))
@@ -1201,7 +1279,7 @@ impl Sheet {
                     )
                     .into_any_element();
                 }
-                let shown = if text.is_empty() { "Not set".to_string() } else { text.clone() };
+                let shown = shown_of(&text).to_string();
                 named(
                     controls::field_well(&theme, FieldState::Rest)
                         .id(("omp-field", at))
@@ -1237,6 +1315,13 @@ impl ChatView {
         self.settings_door(cx).is_some()
     }
 
+    /// The models that this thread offers, by the id that omp knows each by: what a role of omp's can be given.
+    fn omp_models(&self, cx: &App) -> Vec<String> {
+        let terminal = self.terminal.read(cx);
+        let option = terminal.chat().and_then(|log| log.settings.iter().find(|setting| setting.id == "model" || setting.category == "model"));
+        option.map(|setting| setting.choices.iter().map(|choice| choice.value.clone()).collect()).unwrap_or_default()
+    }
+
     /// Opens the sheet of omp's settings over this thread, or puts it away when it is open (`/settings` once more).
     pub fn toggle_omp_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.omp_sheet.is_some() {
@@ -1265,7 +1350,9 @@ impl ChatView {
         let live = self.terminal.read(cx).chat().is_some_and(|log| log.can_rewind);
         let line = foot(profile.as_deref(), crate::procinfo::home().as_deref(), machine.as_deref(), picks_up(live));
         let (theme, mono, computer) = (self.theme, self.mono.clone(), machine.clone());
-        let setup = Setup { runner, machine: computer, foot: line, form: Form::Chat };
+        // The roles are written into the profile's file on this computer: a Thread on another computer has no rows for them.
+        let roles = if self.local { crate::acp::omp_rpc::omp_agent_dir() } else { None };
+        let setup = Setup { runner, machine: computer, foot: line, form: Form::Chat, models: self.omp_models(cx), roles };
         let sheet = cx.new(|cx| Sheet::new(theme, mono, setup, window, cx));
         let events = cx.subscribe_in(&sheet, window, |this, _, event: &SheetEvent, window, cx| match event {
             SheetEvent::Close => this.close_omp_settings(window, cx),
