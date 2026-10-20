@@ -1,0 +1,323 @@
+//! What the Usage foot and its card say, in words and in numbers, with no window in them (`usage_foot`, `usage_card`): which limit is the
+//! nearest, what the foot says beside it, how a reset and the money are worded. Each is a plain function with a test; what is drawn is
+//! thin and lives in the two files that name these.
+//!
+//! Three small choices of the design (`design6_usage_block`, taken as its report recommends) are ONE value each, so that a change of
+//! mind is one line: where the foot gives its words to the reset (`NEAR_LIMIT`), the ink of the days (`usage_card::day_ink`), and what
+//! the money line says (`PAID_PER_USE`).
+
+use super::ModelRow;
+use crate::{limits, pricing, sessions};
+use std::time::SystemTime;
+
+/// From this share of a limit used, the foot stops saying `Usage` and what was used today, and says when the limit resets instead: a
+/// person this near the end wants the time and no longer the total. The scale turns warm from here too (`WARM`'s share in `tint`).
+pub(super) const NEAR_LIMIT: u32 = 80;
+/// From this share the scale and the percent are red and not warm.
+pub(super) const AT_LIMIT: u32 = 95;
+/// What follows the amount in the money line of the card (`At least $7.82 if paid per use`), and the title of its tooltip.
+pub(super) const PAID_PER_USE: &str = "if paid per use";
+pub(super) const PAID_PER_USE_TITLE: &str = "If paid per use";
+
+/// What an agent told of its limits, with its name.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Told {
+    pub(super) name: &'static str,
+    pub(super) said: limits::Said,
+}
+
+/// The two windows of a plan that an agent tells of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Window {
+    Five,
+    Week,
+}
+
+impl Window {
+    /// What a row of the card calls it.
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Window::Five => "5 hours",
+            Window::Week => "Week",
+        }
+    }
+
+    /// What the name of its control for the scripts ends in (`card-limits-claude-5h`).
+    pub(super) fn key(self) -> &'static str {
+        match self {
+            Window::Five => "5h",
+            Window::Week => "week",
+        }
+    }
+
+    /// The part of `said` that is this window, when it is told.
+    pub(super) fn of(self, said: &limits::Said) -> Option<&limits::Part> {
+        match self {
+            Window::Five => said.five.as_ref(),
+            Window::Week => said.week.as_ref(),
+        }
+    }
+}
+
+/// The window of one agent that is nearer to being used up, and the 5 hours when the two say the same: the rule of `limits::tightest`,
+/// which does not say which window it found.
+pub(super) fn tightest(said: &limits::Said) -> Option<(Window, &limits::Part)> {
+    match (&said.five, &said.week) {
+        (Some(five), Some(week)) => Some(if week.percent > five.percent { (Window::Week, week) } else { (Window::Five, five) }),
+        (Some(five), None) => Some((Window::Five, five)),
+        (None, Some(week)) => Some((Window::Week, week)),
+        (None, None) => None,
+    }
+}
+
+/// The limit of all the agents that is nearest to being used up: the one that stops the work first, which is what the foot shows. The
+/// first agent when two are as far, as the list of the card has them in that order.
+pub(super) struct Nearest<'a> {
+    pub(super) told: &'a Told,
+    pub(super) window: Window,
+    pub(super) part: &'a limits::Part,
+}
+
+pub(super) fn nearest(told: &[Told]) -> Option<Nearest<'_>> {
+    told.iter()
+        .filter_map(|told| {
+            let (window, part) = tightest(&told.said)?;
+            Some(Nearest { told, window, part })
+        })
+        .reduce(|best, next| if next.part.percent > best.part.percent { next } else { best })
+}
+
+/// How a window says when it resets: the 5 hours by what is left of them (`resets in 1h 12m`, in the ladder of `elapsed`), the week by
+/// the clock of a day (`resets Sun 21:32`), because a week is not counted in what is left.
+pub(super) fn resets(window: Window, part: &limits::Part) -> String {
+    match window {
+        Window::Five if part.resets_in == "now" => "resets now".to_string(),
+        Window::Five => format!("resets in {}", part.resets_in),
+        Window::Week => format!("resets {}", part.at),
+    }
+}
+
+/// Whether the foot still says `Usage`: it does not once the nearest limit is `NEAR_LIMIT` used, for the reset needs the room.
+pub(super) fn says_usage(near: Option<&Nearest>) -> bool {
+    !near.is_some_and(|near| near.part.percent >= NEAR_LIMIT)
+}
+
+/// What the foot says after its meter.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Aside {
+    /// What was used today: `211k today`, or that nothing was.
+    Today(String),
+    /// When the nearest limit resets, once it is near.
+    Resets(String),
+    /// Why what another computer's agents used is not told.
+    Trouble(String),
+}
+
+impl Aside {
+    pub(super) fn text(&self) -> &str {
+        match self {
+            Aside::Today(words) | Aside::Resets(words) | Aside::Trouble(words) => words,
+        }
+    }
+}
+
+/// What the foot says after its meter: when the nearest limit resets once it is near (`NEAR_LIMIT`), else what was used today
+/// (`today` is none when nothing was used in any of the days: the foot says nothing then), else why another computer cannot tell.
+pub(super) fn aside(near: Option<&Nearest>, today: Option<u64>, trouble: Option<&str>) -> Option<Aside> {
+    match (near, today, trouble) {
+        (Some(near), _, _) if near.part.percent >= NEAR_LIMIT => Some(Aside::Resets(resets(near.window, near.part))),
+        (_, Some(0), _) => Some(Aside::Today("nothing today".to_string())),
+        (_, Some(today), _) => Some(Aside::Today(format!("{} today", sessions::tokens_said(today)))),
+        (_, None, Some(trouble)) => Some(Aside::Trouble(trouble.to_string())),
+        _ => None,
+    }
+}
+
+/// The money line: the amount that `pricing::headline` says (`about $7.82`, `at least $7.82`, `under $0.01`) as the start of a sentence.
+pub(super) fn paid_per_use(headline: &str) -> String {
+    let mut letters = headline.chars();
+    let first = letters.next().map(|letter| letter.to_uppercase().collect::<String>()).unwrap_or_default();
+    format!("{first}{} {PAID_PER_USE}", letters.as_str())
+}
+
+/// What the tokens come to, as the money line says it, and what its tooltip says: about what it would cost if every token were paid per
+/// use, at the prices that the vendors list (`pricing`), as sure as it is, and which models are not in it. None where no model has a price.
+pub(super) fn cost_per_use(spend: &sessions::Spend, rows: &[ModelRow], now: SystemTime) -> Option<(String, String)> {
+    let worth = pricing::worth(spend.models.iter().map(|part| (part.model.as_deref(), &part.usage)));
+    let amount = pricing::headline(&worth)?;
+    let unpriced: Vec<String> = rows.iter().filter(|row| row.cents.is_none()).map(|row| row.name.clone()).collect();
+    Some((paid_per_use(&amount), pricing::tip(now, &unpriced)))
+}
+
+/// What a token is, for someone who has not met the word: the tooltip of every figure that counts them. `place` is the computer the
+/// agents are on when it is not this one.
+pub(super) fn tokens_tip(place: Option<&str>) -> (String, String) {
+    (
+        "Tokens".to_string(),
+        format!(
+            "Agents read and write in small pieces of text, about three quarters of a word each. This counts those pieces, for the agents in your projects on {}.",
+            place.unwrap_or("this computer")
+        ),
+    )
+}
+
+/// What resting the pointer on the words of the foot says, as a title and a text: the tokens are said for what was used (`place` is the
+/// computer they are of when it is not this one), the reset for the limit it is of, and the trouble in full.
+pub(super) fn aside_tip(aside: &Aside, near: Option<&Nearest>, place: Option<&str>) -> (String, String) {
+    match aside {
+        Aside::Today(_) => tokens_tip(place),
+        Aside::Resets(_) => near.map(|near| (near.told.name.to_string(), limits::left_tip(&near.told.said).unwrap_or_default())).unwrap_or_default(),
+        Aside::Trouble(why) => ("Usage".to_string(), why.clone()),
+    }
+}
+
+/// The caption over the figure of all the days: `Last 7 days`.
+pub(super) fn last_days(days: usize) -> String {
+    // words-allow: the length of the usage window (7 or 30 days), not how long ago anything was
+    format!("Last {days} days")
+}
+
+/// What the card says in the place of the limits for a computer that is not this one: limits are read from the files of this computer's
+/// agents, so no number of them is ever shown for another.
+pub(super) fn limits_here_only(place: &str) -> String {
+    format!("Limits are told for this computer only, and these are the agents on {place}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn part(percent: u32, resets_in: &str, at: &str) -> limits::Part {
+        limits::Part { percent, fill: percent as f32 / 100.0, pace: limits::Pace::On, resets_in: resets_in.into(), at: at.into() }
+    }
+
+    fn said(five: Option<u32>, week: Option<u32>) -> limits::Said {
+        limits::Said {
+            five: five.map(|percent| part(percent, "1h 12m", "14:00")),
+            week: week.map(|percent| part(percent, "3d 4h", "Sun 21:32")),
+            resets: Some("14:00".into()),
+            old: None,
+        }
+    }
+
+    fn told(name: &'static str, five: Option<u32>, week: Option<u32>) -> Told {
+        Told { name, said: said(five, week) }
+    }
+
+    #[test]
+    fn the_nearest_limit_is_the_one_of_all_that_stops_the_work_first_and_the_first_agent_and_the_five_hours_win_a_tie() {
+        let all = [told("Claude", Some(46), Some(71)), told("Codex", Some(19), Some(38))];
+        let near = nearest(&all).unwrap();
+        assert_eq!((near.told.name, near.window, near.part.percent), ("Claude", Window::Week, 71));
+        // Another agent that is nearer takes it, whichever window it is.
+        let all = [told("Claude", Some(46), Some(30)), told("Codex", Some(19), Some(88))];
+        let near = nearest(&all).unwrap();
+        assert_eq!((near.told.name, near.window, near.part.percent), ("Codex", Window::Week, 88));
+        // Two that are as far: the first agent, as the card lists them; and within one agent the 5 hours.
+        let all = [told("Claude", Some(50), Some(50)), told("Codex", Some(50), None)];
+        let near = nearest(&all).unwrap();
+        assert_eq!((near.told.name, near.window), ("Claude", Window::Five));
+        let all = [told("Claude", None, Some(40)), told("Codex", Some(40), None)];
+        assert_eq!(nearest(&all).unwrap().told.name, "Claude");
+        // An agent that told no window is none, and no agent is no limit.
+        assert!(nearest(&[told("Claude", None, None)]).is_none());
+        assert!(nearest(&[]).is_none());
+    }
+
+    #[test]
+    fn the_window_that_is_found_is_the_one_that_limits_tightest_would_give() {
+        for (five, week) in [(Some(10), Some(70)), (Some(70), Some(10)), (Some(50), Some(50)), (Some(0), None), (None, Some(5)), (None, None)] {
+            let said = said(five, week);
+            let ours = tightest(&said).map(|(_, part)| part.percent);
+            assert_eq!(ours, limits::tightest(&said).map(|part| part.percent), "{five:?} {week:?}");
+        }
+    }
+
+    #[test]
+    fn the_foot_gives_its_words_to_the_reset_from_eighty_percent_and_keeps_them_below() {
+        let at = |percent| told("Claude", Some(percent), None);
+        for (percent, usage) in [(0, true), (71, true), (79, true), (80, false), (94, false), (100, false)] {
+            let told = [at(percent)];
+            let near = nearest(&told);
+            assert_eq!(says_usage(near.as_ref()), usage, "{percent}");
+            let said = aside(near.as_ref(), Some(211_000), None).unwrap();
+            if usage {
+                assert_eq!(said, Aside::Today("211k today".to_string()), "{percent}");
+            } else {
+                assert_eq!(said, Aside::Resets("resets in 1h 12m".to_string()), "{percent}");
+            }
+        }
+        // With no limit told the word stays and so do the tokens.
+        assert!(says_usage(None));
+        assert_eq!(aside(None, Some(211_000), None), Some(Aside::Today("211k today".to_string())));
+    }
+
+    #[test]
+    fn the_week_is_told_by_the_clock_and_the_five_hours_by_what_is_left() {
+        let all = [told("Claude", Some(40), Some(91))];
+        let near = nearest(&all).unwrap();
+        assert_eq!(aside(Some(&near), Some(1), None), Some(Aside::Resets("resets Sun 21:32".to_string())));
+        assert_eq!(resets(Window::Five, &part(90, "35m", "14:00")), "resets in 35m");
+        assert_eq!(resets(Window::Five, &part(90, "now", "14:00")), "resets now", "a countdown that is over is not 'in now'");
+        assert_eq!(resets(Window::Week, &part(90, "3d 4h", "Thu 09:00")), "resets Thu 09:00");
+    }
+
+    #[test]
+    fn nothing_used_yet_says_so_where_there_were_days_and_nothing_where_there_were_none() {
+        assert_eq!(aside(None, Some(0), None), Some(Aside::Today("nothing today".to_string())));
+        assert_eq!(aside(None, Some(999), None).unwrap().text(), "999 today");
+        assert_eq!(aside(None, Some(1_234_567), None).unwrap().text(), "1.2M today");
+        // No days at all, no limit, no trouble: the foot has nothing to say, and with a limit it has only the meter.
+        assert_eq!(aside(None, None, None), None);
+        let all = [told("Claude", Some(40), None)];
+        assert_eq!(aside(nearest(&all).as_ref(), None, None), None);
+        // Another computer that cannot tell says why, and a computer that can tell says what it used.
+        assert_eq!(aside(None, None, Some("Cursio on me@older is older than this one")).unwrap().text(), "Cursio on me@older is older than this one");
+        assert_eq!(aside(None, Some(5_000), Some("late")).unwrap().text(), "5.0k today");
+    }
+
+    #[test]
+    fn the_money_line_begins_with_a_capital_and_ends_with_how_it_would_be_paid() {
+        assert_eq!(paid_per_use("at least $7.82"), "At least $7.82 if paid per use");
+        assert_eq!(paid_per_use("about $4.60"), "About $4.60 if paid per use");
+        assert_eq!(paid_per_use("under $0.01"), "Under $0.01 if paid per use");
+        assert_eq!(paid_per_use(""), " if paid per use");
+        assert_eq!(PAID_PER_USE_TITLE.to_lowercase(), PAID_PER_USE);
+    }
+
+    #[test]
+    fn the_tokens_tip_names_the_computer_it_is_of_and_says_this_one_when_it_is_this_one() {
+        let (title, here) = tokens_tip(None);
+        assert_eq!(title, "Tokens");
+        assert!(here.ends_with("in your projects on this computer."), "{here}");
+        let (_, there) = tokens_tip(Some("devbox"));
+        assert!(there.ends_with("in your projects on devbox."), "{there}");
+        assert!(!there.contains("this computer"));
+        assert_eq!(last_days(7), "Last 7 days");
+        assert_eq!(last_days(30), "Last 30 days");
+        assert!(limits_here_only("devbox").contains("devbox"));
+    }
+
+    #[test]
+    fn the_words_of_the_foot_have_a_tip_of_their_own_for_what_they_are() {
+        let all = [told("Claude", Some(40), Some(91))];
+        let near = nearest(&all).unwrap();
+        // What was used is tokens, and says so, of this computer or of the one it was told for.
+        let (title, text) = aside_tip(&Aside::Today("211k today".into()), Some(&near), None);
+        assert_eq!(title, "Tokens");
+        assert!(text.ends_with("on this computer."), "{text}");
+        assert!(aside_tip(&Aside::Today("1k today".into()), None, Some("devbox")).1.ends_with("on devbox."));
+        // A reset is the limit's own: the agent and each window with what is left of it.
+        let (title, text) = aside_tip(&Aside::Resets("resets Sun 21:32".into()), Some(&near), None);
+        assert_eq!(title, "Claude");
+        assert!(text.contains("5-hour: 60% left") && text.contains("Weekly: 9% left"), "{text}");
+        // Trouble is said whole where the words had to be cut.
+        assert_eq!(aside_tip(&Aside::Trouble("Cursio on me@older is older than this one".into()), None, None).1, "Cursio on me@older is older than this one");
+    }
+
+    #[test]
+    fn the_one_value_of_each_open_point_is_what_the_design_chose() {
+        assert_eq!((NEAR_LIMIT, AT_LIMIT), (80, 95));
+        assert!(NEAR_LIMIT < AT_LIMIT);
+    }
+}
