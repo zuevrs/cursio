@@ -225,6 +225,38 @@ fn the_foot_is_one_line_of_32_points_at_every_height_width_and_scale_and_the_lis
 }
 
 #[gpui_kit::test]
+fn in_a_narrow_panel_the_foot_gives_up_the_word_usage_and_then_its_words_and_never_cuts_what_it_says(cx: &mut TestAppContext) {
+    let _scaled = Scaled;
+    let _told = usage_foot::told_in_test(vec![told("Claude", 46, 71)]);
+    // The panel the app starts with has the room for all of it, one of 200 points has none for the word, and the least panel (180) keeps the
+    // meter and the chevron: a number cut to `3...` says nothing, so it is whole or it is not there. Still 32 points tall in each.
+    for &scale in &[100u32, 140] {
+        for &(width, label, words) in &[(244.0_f32, true, true), (200.0, false, true), (180.0, false, false)] {
+            let at = format!("scale {scale}%, panel {width}");
+            let _guard = crate::probe::lock_window();
+            let mut layout = Layout::new((1280.0, 800.0)).scaled(scale);
+            layout.panel.0 = width;
+            let factor = layout.factor();
+            let (handle, _host) = open(cx, &layout, |_| {});
+            let boxes = spots(cx, handle, "card-usage");
+            let foot = boxes["card-usage"];
+            assert!((foot[3] - 32.0 * factor).abs() <= 0.6, "the foot is not 32 points at {at}: {foot:?}");
+            assert_eq!(boxes.contains_key("card-usage-label"), label, "the word Usage at {at}: {:?}", boxes.keys().collect::<Vec<_>>());
+            assert_eq!(boxes.contains_key("card-usage-words"), words, "the words at {at}: {:?}", boxes.keys().collect::<Vec<_>>());
+            assert!(boxes.contains_key("card-usage-meter"), "the meter is always there at {at}");
+            if let Some(cell) = boxes.get("card-usage-words") {
+                assert!(cell[2] >= 52.0 * factor, "`336k today` is cut at {at}: its cell is {} px wide", cell[2]);
+            }
+            for name in ["card-usage-label", "card-usage-meter", "card-usage-words"] {
+                if let Some(part) = boxes.get(name) {
+                    assert!(part[0] >= foot[0] - 0.5 && part[0] + part[2] <= foot[0] + foot[2] + 0.5, "{name} is out of the foot at {at}: {part:?} in {foot:?}");
+                }
+            }
+        }
+    }
+}
+
+#[gpui_kit::test]
 fn the_list_and_the_foot_have_a_hairline_between_them_in_both_looks_and_both_forms(cx: &mut TestAppContext) {
     let _scaled = Scaled;
     for appearance in [crate::theme::Appearance::Dark, crate::theme::Appearance::Light] {
