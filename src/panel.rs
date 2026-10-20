@@ -111,20 +111,44 @@ pub fn screen(scripted: bool) -> (Frame, f64) {
 
 /// The pointer and the button of a mouse that a test says there are: where it
 /// is, and whether the button is down. Nobody has a real one in a scripted run.
-#[cfg(feature = "offscreen")]
+#[cfg(all(not(test), feature = "offscreen"))]
 static PRETENDED: std::sync::Mutex<Option<((f64, f64), bool)>> = std::sync::Mutex::new(None);
+
+#[cfg(all(test, feature = "offscreen"))]
+std::thread_local! {
+    static PRETENDED: std::cell::Cell<Option<((f64, f64), bool)>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(feature = "offscreen")]
+fn pretended() -> Option<((f64, f64), bool)> {
+    #[cfg(not(test))]
+    {
+        *PRETENDED.lock().unwrap()
+    }
+    #[cfg(test)]
+    {
+        PRETENDED.with(std::cell::Cell::get)
+    }
+}
 
 /// A test puts the pointer somewhere (`None` takes it away again).
 #[cfg(feature = "offscreen")]
 pub fn pretend_pointer(at: Option<((f64, f64), bool)>) {
-    *PRETENDED.lock().unwrap() = at;
+    #[cfg(not(test))]
+    {
+        *PRETENDED.lock().unwrap() = at;
+    }
+    #[cfg(test)]
+    {
+        PRETENDED.with(|slot| slot.set(at));
+    }
 }
 
 /// Whether a test has put a pointer somewhere.
 pub fn pretending() -> bool {
     #[cfg(feature = "offscreen")]
     {
-        PRETENDED.lock().unwrap().is_some()
+        pretended().is_some()
     }
     #[cfg(not(feature = "offscreen"))]
     {
@@ -136,7 +160,7 @@ pub fn pretending() -> bool {
 /// has no pointer to ask).
 pub fn pointer(scripted: bool) -> Option<(f64, f64)> {
     #[cfg(feature = "offscreen")]
-    if let Some((at, _)) = *PRETENDED.lock().unwrap() {
+    if let Some((at, _)) = pretended() {
         return Some(at);
     }
     #[cfg(target_os = "macos")]
@@ -150,7 +174,7 @@ pub fn pointer(scripted: bool) -> Option<(f64, f64)> {
 /// Whether the left button of the mouse is held down (a test has no mouse).
 pub fn button_down(scripted: bool) -> bool {
     #[cfg(feature = "offscreen")]
-    if let Some((_, down)) = *PRETENDED.lock().unwrap() {
+    if let Some((_, down)) = pretended() {
         return down;
     }
     #[cfg(target_os = "macos")]
@@ -340,5 +364,30 @@ mod tests {
     #[test]
     fn a_test_is_told_the_same_screen_everywhere() {
         assert_eq!(area(true), FALLBACK);
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[test]
+    fn pretend_pointer_is_isolated_per_test_thread() {
+        std::thread::scope(|s| {
+            let a = s.spawn(|| {
+                for _ in 0..200 {
+                    pretend_pointer(Some(((10.0, 20.0), true)));
+                    assert_eq!(pointer(true), Some((10.0, 20.0)));
+                    assert!(button_down(true));
+                }
+                pretend_pointer(None);
+            });
+            let b = s.spawn(|| {
+                for _ in 0..200 {
+                    pretend_pointer(Some(((30.0, 40.0), false)));
+                    assert_eq!(pointer(true), Some((30.0, 40.0)));
+                    assert!(!button_down(true));
+                }
+                pretend_pointer(None);
+            });
+            a.join().unwrap();
+            b.join().unwrap();
+        });
     }
 }

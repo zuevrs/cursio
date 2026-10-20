@@ -11,6 +11,7 @@ use gpui_kit::{App, SharedString, SystemNotification};
 use std::collections::HashMap;
 use std::io::Write as _;
 use std::path::PathBuf;
+#[cfg(not(test))]
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -226,22 +227,42 @@ impl Activity {
 
 /// What the window is told about being in front, or not, by a script: for
 /// the tests, which never get the keyboard.
+#[cfg(not(test))]
 static PRETEND: AtomicU8 = AtomicU8::new(0);
 
+#[cfg(test)]
+std::thread_local! {
+    static PRETEND: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
+
 pub fn pretend_active(active: Option<bool>) {
-    PRETEND.store(
-        match active {
-            None => 0,
-            Some(true) => 1,
-            Some(false) => 2,
-        },
-        Ordering::Relaxed,
-    );
+    let value = match active {
+        None => 0,
+        Some(true) => 1,
+        Some(false) => 2,
+    };
+    #[cfg(not(test))]
+    PRETEND.store(value, Ordering::Relaxed);
+    #[cfg(test)]
+    PRETEND.with(|slot| slot.set(value));
+}
+
+#[cfg(test)]
+fn pretended_active() -> Option<bool> {
+    match PRETEND.with(std::cell::Cell::get) {
+        1 => Some(true),
+        2 => Some(false),
+        _ => None,
+    }
 }
 
 /// Whether the window is the one the user is working in.
 pub fn window_active(window: &gpui_kit::Window) -> bool {
-    match PRETEND.load(Ordering::Relaxed) {
+    #[cfg(not(test))]
+    let pretend = PRETEND.load(Ordering::Relaxed);
+    #[cfg(test)]
+    let pretend = PRETEND.with(std::cell::Cell::get);
+    match pretend {
         1 => true,
         2 => false,
         _ => window.is_window_active(),
@@ -868,5 +889,27 @@ mod tests {
         let (bounced, calls) = run_bounces(epoch, &events);
         assert!(bounced.is_empty());
         assert_eq!(calls, 0);
+    }
+
+    #[test]
+    fn pretend_active_is_isolated_per_test_thread() {
+        std::thread::scope(|s| {
+            let a = s.spawn(|| {
+                for _ in 0..200 {
+                    pretend_active(Some(true));
+                    assert_eq!(pretended_active(), Some(true));
+                }
+                pretend_active(None);
+            });
+            let b = s.spawn(|| {
+                for _ in 0..200 {
+                    pretend_active(Some(false));
+                    assert_eq!(pretended_active(), Some(false));
+                }
+                pretend_active(None);
+            });
+            a.join().unwrap();
+            b.join().unwrap();
+        });
     }
 }
