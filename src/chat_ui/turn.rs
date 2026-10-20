@@ -162,43 +162,11 @@ pub(super) fn ended_the_turn(items: &[Item], at: usize) -> bool {
     matches!(items.get(at), Some(Item::Tool(tool)) if activity::went_badly(tool)) && matches!(items.get(at + 1), Some(Item::Footer { how: How::Failed, .. }))
 }
 
-/// How a tool ended when it did not go well, as its row says it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Ended {
-    /// A command ended with this code, which was not 0.
-    Code(i32),
-    /// The agent said that the tool failed, and no code says more.
-    Failed,
-}
-
-/// How a tool ended, when it did not go well: by the code of a command that ended with one that was not 0 (OpenCode says `completed` of
-/// such a command and the code is what tells), else by the agent's own word that it failed. A tool that was stopped did not fail.
-pub(super) fn ended(state: ToolState, details: &[Detail]) -> Option<Ended> {
-    match (exit_of(details), state) {
-        (Some(code), _) => Some(Ended::Code(code)),
-        (None, ToolState::Failed) => Some(Ended::Failed),
-        _ => None,
-    }
-}
-
-/// What a row says under itself of a tool that did not go well, so that a failure is not behind a press: the last line that it printed
-/// with something in it, without the escapes of a terminal. What a command ends with is what says why it ended (`error: test failed,
-/// to rerun pass ...`), so it is the end that is looked for and not the start. Nothing for a tool that went well, one that was stopped,
-/// and one that printed no word.
-pub(super) fn failure_line(state: ToolState, details: &[Detail]) -> Option<String> {
-    if state == ToolState::Stopped || ended(state, details).is_none() {
-        return None;
-    }
-    let (printed, _) = chat_tools::printed(lines_of(details));
-    printed.iter().rev().map(|line| line.trim()).find(|line| !line.is_empty()).map(str::to_string)
-}
-
 /// Whether a row opens to anything that its line does not say already (a row that does not has no chevron and no press). What a tool
-/// printed is not on its line at rest, so any word of it is more; but the line of a tool that did not go well is the last line that it
-/// printed (`failure_line`), so one that printed that line and no more has nothing else to open to. Empty lines are not words.
-pub(super) fn opens(state: ToolState, details: &[Detail]) -> bool {
-    let words = lines_of(details).iter().filter(|line| !matches!(line, Detail::Output(text) if text.trim().is_empty())).count();
-    words > usize::from(failure_line(state, details).is_some())
+/// printed is not on its line at rest, whether it went well or not (Cursor's way: a failed call says nothing under its row), so any word
+/// of it is more: one that printed a line and failed has that line one press away. Empty lines are not words.
+pub(super) fn opens(details: &[Detail]) -> bool {
+    lines_of(details).iter().any(|line| !matches!(line, Detail::Output(text) if text.trim().is_empty()))
 }
 
 /// What the path of a tool opens in the window: the file, made whole with the folder the conversation works in, and the line when the

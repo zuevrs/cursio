@@ -71,17 +71,18 @@ use super::*;
         assert!(thought_has_words("# Heading\n"));
     }
 
+    // Cursor's way (fix7_thread_look): a failure is not drawn red, and the code is no word at the end of the row, so there is no `exit_of`.
     #[test]
-    fn how_a_command_ended_is_the_last_thing_a_tool_told_and_no_line_of_its_card() {
+    fn the_code_a_command_ended_with_is_the_last_thing_a_tool_told_and_no_line_of_its_card() {
         let printed = vec![Detail::Output("boom".into()), Detail::Left(3), Detail::Output("end".into())];
         let ended = [printed.clone(), vec![Detail::Exit(2)]].concat();
-        assert_eq!((exit_of(&ended), lines_of(&ended)), (Some(2), &printed[..]));
-        // A command that ended with no code to tell has all that it printed in its card, and no code.
-        assert_eq!((exit_of(&printed), lines_of(&printed)), (None, &printed[..]));
+        assert_eq!(lines_of(&ended), &printed[..]);
+        // A command that ended with no code to tell has all that it printed in its card.
+        assert_eq!(lines_of(&printed), &printed[..]);
         let nothing: [Detail; 0] = [];
-        assert_eq!((exit_of(&nothing), lines_of(&nothing)), (None, &nothing[..]));
-        // A code alone is a row with an exit and a card with nothing to open.
-        assert_eq!((exit_of(&[Detail::Exit(1)]), lines_of(&[Detail::Exit(1)]).len()), (Some(1), 0));
+        assert_eq!(lines_of(&nothing), &nothing[..]);
+        // A code alone is a card with nothing to open.
+        assert_eq!(lines_of(&[Detail::Exit(1)]).len(), 0);
         // A row that has a code is not the row that has none.
         let tool = |details| Item::Tool(Tool { id: "t".into(), title: "Run".into(), kind: "execute".into(), state: ToolState::Done, details, whole: Vec::new(), parent: None, agent: None, args: None });
         assert_ne!(signature(&tool(printed)), signature(&tool(ended)));
@@ -928,19 +929,19 @@ use super::*;
         ];
         assert_eq!(
             fold_words_of_run(&titled, 0, 2, Some(4), None, |_| false),
-            ("Thought 4s \u{b7} Mapping the loader".into(), None)
+            ("Thought 4s \u{b7} Mapping the loader".into(), 0)
         );
         assert_eq!(
             fold_words_of_run(&titled, 0, 2, None, None, |_| false),
-            ("Thought \u{b7} Mapping the loader".into(), None)
+            ("Thought \u{b7} Mapping the loader".into(), 0)
         );
         assert_eq!(
             fold_words_of_run(&titled, 0, 2, Some(0), None, |_| false),
-            ("Thought \u{b7} Mapping the loader".into(), None)
+            ("Thought \u{b7} Mapping the loader".into(), 0)
         );
         assert_eq!(
             fold_words_of_run(&titled, 0, 2, None, Some(6), |_| false),
-            ("Thought 6s \u{b7} Mapping the loader".into(), None)
+            ("Thought 6s \u{b7} Mapping the loader".into(), 0)
         );
 
         let untitled = vec![
@@ -949,7 +950,7 @@ use super::*;
         ];
         assert_eq!(
             fold_words_of_run(&untitled, 0, 2, Some(4), None, |_| false),
-            ("Thought 4s".into(), None)
+            ("Thought 4s".into(), 0)
         );
 
         let with_tools = vec![
@@ -959,6 +960,6 @@ use super::*;
         ];
         assert_eq!(
             fold_words_of_run(&with_tools, 0, 3, None, None, |_| false),
-            ("Explored 2 files".into(), None)
+            ("Explored 2 files".into(), 0)
         );
     }
