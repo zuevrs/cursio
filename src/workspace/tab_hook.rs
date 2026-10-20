@@ -1,0 +1,562 @@
+//! Putting an agent under a Manager by carrying its tab in the list of the tabs (`design5_drag_adopt`: the owner chose bb's way, 2026-10-20).
+//!
+//! A tab carried over a row either MOVES or ADDS. The top and the bottom fifth of a row are the gap between two rows: a thin line says
+//! where the tab would stand, and a drop there only moves it, as it always did. The middle of a row whose tab holds a Manager adds the
+//! tab's agent under that Manager, but not by passing over: the pointer has to stay in the middle for `HOLD` first (bb's
+//! `NEST_HOVER_DELAY_MS`), so a quick drag across the list only reorders. Once it has stayed, the middle is wider (four fifths), so a hand
+//! that wavers a little does not lose what it waited for. Over an agent that is no Manager the same hold offers to make it one and to
+//! add the tab (the owner's YES to Make), and over what cannot take the tab the words say why. A refusal is words in the pill that
+//! follows the pointer, never a dialog.
+//!
+//! The decision is plain functions here (`hook_of`, `landing`, `words_of`) with the time as a small state (`Over`: the row, how far down
+//! it, since when), so that every cell of the design's table has a unit test; what the window does with them (the facts it reads, the
+//! row's look, the drop) is in the `impl Workspace` below the tests' reach and in `tab_hook_tests.rs`.
+
+use super::*;
+
+/// How long the pointer must stay in the middle of a row before a drop there adds the tab: bb's `NEST_HOVER_DELAY_MS`.
+pub(super) const HOLD: Duration = Duration::from_millis(700);
+/// How much of a row, at its top and at its bottom, is the gap between two rows (bb: the outer 20 %).
+const EDGE: f32 = 0.20;
+/// And once the hold is over, when the gap is narrower (bb: 10 %).
+const EDGE_ARMED: f32 = 0.10;
+
+/// Which part of a row the pointer is in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Zone {
+    /// The top or the bottom fifth: the place between two rows.
+    Gap,
+    /// The three fifths between them (four, once the hold is over).
+    Middle,
+}
+
+/// The part of a row at `rel` (0 at its top, 1 at its bottom): the gap at either edge, and the middle between. `armed` is a hold that is over.
+pub(super) fn zone(rel: f32, armed: bool) -> Zone {
+    let edge = if armed { EDGE_ARMED } else { EDGE };
+    if rel < edge || rel > 1.0 - edge { Zone::Gap } else { Zone::Middle }
+}
+
+/// The place that a tab ends at when it is dropped before the row `at` (`after` false) or after it, carried from the place `from`:
+/// `move_tab` puts the tab at the place it is given, and the rows between shift to make room.
+pub(super) fn landing(from: usize, at: usize, after: bool) -> usize {
+    match (from < at, after) {
+        (true, true) => at,
+        (true, false) => at.saturating_sub(1),
+        (false, true) => at + 1,
+        (false, false) => at,
+    }
+}
+
+/// What a row's tab holds that could lead the carried agent.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Target {
+    /// A Manager: the agent goes under it.
+    Lead(PaneId, SharedString),
+    /// An agent that is no Manager yet: the hold offers to make it one and to add the agent under it.
+    Plain(PaneId, SharedString),
+    /// Nothing there that leads: a shell, or an agent that has ended.
+    Other,
+}
+
+/// Why a drop on a row would add nothing. Each says it in a few words in the pill, and in a sentence at the foot of the window when the tab
+/// is let go there all the same.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Why {
+    /// The row's tab holds no agent.
+    NotAgent,
+    /// The agent in the row is no Manager, and this server cannot keep the mark that would make it one.
+    NotManager,
+    /// The carried agent is under this Manager already.
+    Already { lead: SharedString, child: SharedString },
+    /// The row's agent is under the carried one: it would be a circle.
+    Circle { lead: SharedString, child: SharedString },
+    /// The carried agent leads agents of its own, and the settings allow no more levels than that.
+    TooDeep { lead: SharedString, levels: u32 },
+    /// The row's Manager has as many live agents as the settings allow.
+    Full { lead: SharedString, count: u32 },
+    /// The connection to the computer is being mended: nothing is asked of it now.
+    Down,
+}
+
+impl Why {
+    /// The few words of the pill.
+    pub(super) fn words(&self) -> SharedString {
+        match self {
+            Why::NotAgent => "Not an agent".into(),
+            Why::NotManager => "Not a Manager".into(),
+            Why::Already { lead, .. } => format!("Already under {lead}").into(),
+            Why::Circle { lead, child } => format!("{lead} is under {child}").into(),
+            Why::TooDeep { .. } => "A Manager cannot be added".into(),
+            Why::Full { lead, count } => format!("{lead} has {count} agents already").into(),
+            Why::Down => "Reconnecting".into(),
+        }
+    }
+}
+
+/// What a drop on one row would meet, as far as the window can see it: the whole input of `hook_of` but the pointer.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Facts {
+    /// The place of the carried tab in the list, and of the row.
+    pub(super) from: usize,
+    pub(super) at: usize,
+    /// The row is the carried tab's own.
+    pub(super) itself: bool,
+    /// The pane that would go (the one with the keyboard in the carried tab) has an agent in it that runs.
+    pub(super) carried_agent: bool,
+    /// What the row's tab holds that could lead it.
+    pub(super) target: Target,
+    /// What would stop an add there, if anything.
+    pub(super) block: Option<Why>,
+}
+
+/// What a drop on the row under the pointer does, and so what the row and the pill say.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Hook {
+    /// The row is the carried tab's own, or a drop there would change nothing: no line, no words.
+    Idle,
+    /// The tab takes a place in the list: before the row under the pointer (`after` false) or after it.
+    Move { after: bool },
+    /// In the middle of a Manager's row, but not for long enough: a drop moves, and the pill says to hold. `line` says whether a move there
+    /// would change anything, so that the line is not drawn at a place the tab is in.
+    Holds { after: bool, line: bool, lead: SharedString },
+    /// The same over an agent that is no Manager: the hold would make it one.
+    HoldsMake { after: bool, line: bool },
+    /// The hold is over: the agent goes under this Manager.
+    Takes(PaneId, SharedString),
+    /// The hold is over, over an agent that is no Manager: it is marked as one and the agent goes under it.
+    Makes(PaneId, SharedString),
+    /// A drop here adds nothing, and moves nothing; this says why.
+    Refuses(Why),
+}
+
+impl Hook {
+    /// Where the line of a move is drawn on the row: above it (`Some(false)`) or under it (`Some(true)`); none when nothing moves.
+    pub(super) fn line(&self) -> Option<bool> {
+        match self {
+            Hook::Move { after } | Hook::Holds { after, line: true, .. } | Hook::HoldsMake { after, line: true } => Some(*after),
+            _ => None,
+        }
+    }
+
+    /// The row lights up and its crown is full: a drop adds the tab under it.
+    pub(super) fn lights(&self) -> bool {
+        matches!(self, Hook::Takes(..) | Hook::Makes(..))
+    }
+}
+
+/// What the carried tab does at the pointer, from what is known and how far down the row it is. `armed` is a hold that is over.
+pub(super) fn hook_of(f: &Facts, rel: f32, armed: bool) -> Hook {
+    if f.itself {
+        return Hook::Idle;
+    }
+    let after = rel >= 0.5;
+    let line = landing(f.from, f.at, after) != f.from;
+    let moves = || if line { Hook::Move { after } } else { Hook::Idle };
+    // The gap only moves, and so does a tab that has no agent in it: there is nothing to add.
+    if zone(rel, armed) == Zone::Gap || !f.carried_agent {
+        return moves();
+    }
+    match (&f.target, &f.block) {
+        // What is known at once is said at once: the agent is under this Manager already.
+        (Target::Lead(..), Some(why @ Why::Already { .. })) => Hook::Refuses(why.clone()),
+        (Target::Other, _) if armed => Hook::Refuses(Why::NotAgent),
+        (_, Some(why)) if armed => Hook::Refuses(why.clone()),
+        (Target::Other, _) | (_, Some(_)) => moves(),
+        (Target::Lead(pane, lead), None) if armed => Hook::Takes(*pane, lead.clone()),
+        (Target::Plain(pane, name), None) if armed => Hook::Makes(*pane, name.clone()),
+        (Target::Lead(_, lead), None) => Hook::Holds { after, line, lead: lead.clone() },
+        (Target::Plain(..), None) => Hook::HoldsMake { after, line },
+    }
+}
+
+/// The words that the pill carries under the name of the tab for a state of the drop.
+pub(super) fn words_of(hook: &Hook) -> Option<SharedString> {
+    match hook {
+        Hook::Idle => None,
+        Hook::Move { .. } => Some("Move here".into()),
+        Hook::Holds { lead, .. } => Some(format!("Hold to add to {lead}").into()),
+        Hook::HoldsMake { .. } => Some("Hold to make Manager".into()),
+        Hook::Takes(_, lead) => Some(format!("Add to {lead}").into()),
+        Hook::Makes(..) => Some("Make Manager and add".into()),
+        Hook::Refuses(why) => Some(why.words()),
+    }
+}
+
+/// Where the pointer rests while a tab is carried over the list: the row, how far down it, and since when it has been in the middle of it.
+/// The clock of the hold is this `since`: it starts when the pointer comes into the middle, goes when it leaves it, and a pointer that
+/// moves about inside the middle keeps it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Over {
+    /// The id of the tab the row is of, which stays when the rows are shifted.
+    pub(super) tab: u64,
+    /// The place of that tab in the list.
+    pub(super) at: usize,
+    /// How far down the row the pointer is: 0 at its top, 1 at its bottom.
+    pub(super) rel: f32,
+    /// Since when the pointer has been in the middle of the row: none while it is in the gap.
+    pub(super) since: Option<Instant>,
+    /// The hold was over when the pointer last moved: the middle is wider from then on.
+    pub(super) armed: bool,
+}
+
+impl Over {
+    /// The pointer moved to `rel` down the row of `tab` (at `at`), when it had rested at `before`.
+    pub(super) fn moved(before: Option<&Over>, tab: u64, at: usize, rel: f32, now: Instant) -> Over {
+        let same = before.filter(|before| before.tab == tab);
+        let was_armed = same.is_some_and(|before| before.armed_at(now));
+        match zone(rel, was_armed) {
+            Zone::Middle => {
+                let since = same.and_then(|before| before.since).unwrap_or(now);
+                Over { tab, at, rel, since: Some(since), armed: was_armed || now.saturating_duration_since(since) >= HOLD }
+            }
+            Zone::Gap => Over { tab, at, rel, since: None, armed: false },
+        }
+    }
+
+    /// Whether the hold is over at `now`: it was, or the pointer has stayed in the middle for `HOLD` since.
+    pub(super) fn armed_at(&self, now: Instant) -> bool {
+        self.armed || self.since.is_some_and(|since| now.saturating_duration_since(since) >= HOLD)
+    }
+}
+
+/// The tab that is being carried over the list, and where the pointer rests on it.
+pub(super) struct Carry {
+    /// The id of the carried tab.
+    pub(super) tab: u64,
+    /// The row the pointer is on, if it is on one.
+    pub(super) over: Option<Over>,
+    /// The `since` of the hold that a timer was started for, so that one hold has one timer.
+    timer: Option<Instant>,
+}
+
+impl Carry {
+    pub(super) fn new(tab: u64) -> Self {
+        Carry { tab, over: None, timer: None }
+    }
+}
+
+impl Workspace {
+    /// The pointer moved while the tab `carried` is carried, and `inside` says whether it is in the row of the tab `tab` (at `at` in the
+    /// list), `rel` down it. Every row hears every move of a drag; only the one that holds the pointer says where it rests, and the row that
+    /// had it says that it has gone. The hold ends by itself, so a timer draws the window once more when it does.
+    pub(super) fn hook_over(&mut self, carried: u64, tab: u64, at: usize, inside: bool, rel: f32, cx: &mut Context<Self>) {
+        let carry = self.sidebar.carry.get_or_insert_with(|| Carry::new(carried));
+        if carry.tab != carried {
+            *carry = Carry::new(carried);
+        }
+        if !inside {
+            if carry.over.is_some_and(|over| over.tab == tab) {
+                carry.over = None;
+                cx.notify();
+            }
+            return;
+        }
+        let now = widgets::now();
+        let before = carry.over;
+        let over = Over::moved(before.as_ref(), tab, at, rel, now);
+        carry.over = Some(over);
+        let shows = |over: &Over| (over.tab, over.at, over.rel >= 0.5, over.since.is_some(), over.armed);
+        if before.as_ref().map(shows) != Some(shows(&over)) {
+            cx.notify();
+        }
+        let Some(since) = over.since.filter(|_| !over.armed && carry.timer != over.since) else { return };
+        carry.timer = Some(since);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(HOLD).await;
+            let _ = this.update(cx, |this, cx| {
+                let waiting = this.sidebar.carry.as_ref().and_then(|carry| carry.over).is_some_and(|over| over.since == Some(since));
+                if waiting {
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "tab_hook_tests.rs"]
+mod window_tests;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn name(text: &str) -> SharedString {
+        SharedString::from(text.to_string())
+    }
+
+    /// The facts of a tab carried from the place 3 over the row at 1 (a row above it), with an agent that runs.
+    fn facts(target: Target, block: Option<Why>) -> Facts {
+        Facts { from: 3, at: 1, itself: false, carried_agent: true, target, block }
+    }
+
+    fn lead() -> Target {
+        Target::Lead(7, name("lead"))
+    }
+
+    fn plain() -> Target {
+        Target::Plain(8, name("opencode"))
+    }
+
+    // A pointer at the upper half and at the lower half of the middle, and in the gap at either edge.
+    const UPPER: f32 = 0.35;
+    const LOWER: f32 = 0.65;
+
+    #[test]
+    fn the_gap_is_the_top_and_the_bottom_fifth_and_a_hold_that_is_over_shrinks_it_to_a_tenth() {
+        assert_eq!(zone(0.0, false), Zone::Gap);
+        assert_eq!(zone(0.19, false), Zone::Gap);
+        assert_eq!(zone(0.21, false), Zone::Middle);
+        assert_eq!(zone(0.79, false), Zone::Middle);
+        assert_eq!(zone(0.81, false), Zone::Gap);
+        assert_eq!(zone(1.0, false), Zone::Gap);
+        // Armed: the band between a tenth and a fifth belongs to the middle.
+        assert_eq!(zone(0.09, true), Zone::Gap);
+        assert_eq!(zone(0.15, true), Zone::Middle);
+        assert_eq!(zone(0.85, true), Zone::Middle);
+        assert_eq!(zone(0.91, true), Zone::Gap);
+    }
+
+    #[test]
+    fn a_tab_lands_before_or_after_the_row_it_is_dropped_by() {
+        // Carried down: before row 4 it ends at 3, after it at 4. Carried up from 6: before row 4 at 4, after it at 5.
+        assert_eq!((landing(1, 4, false), landing(1, 4, true)), (3, 4));
+        assert_eq!((landing(6, 4, false), landing(6, 4, true)), (4, 5));
+        // Next to itself: the place it is in already.
+        assert_eq!(landing(2, 3, false), 2);
+        assert_eq!(landing(2, 1, true), 2);
+        assert_eq!(landing(0, 0, false), 0);
+    }
+
+    // Moment 2, over a Manager.
+
+    #[test]
+    fn over_a_manager_at_once_a_drop_moves_and_the_pill_says_to_hold() {
+        let f = facts(lead(), None);
+        let upper = hook_of(&f, UPPER, false);
+        assert_eq!(upper, Hook::Holds { after: false, line: true, lead: name("lead") });
+        assert_eq!(upper.line(), Some(false));
+        assert_eq!(words_of(&upper), Some(name("Hold to add to lead")));
+        let lower = hook_of(&f, LOWER, false);
+        assert_eq!(lower.line(), Some(true));
+        assert!(!lower.lights());
+    }
+
+    #[test]
+    fn over_a_manager_after_the_hold_the_row_lights_and_a_drop_adds() {
+        let f = facts(lead(), None);
+        let held = hook_of(&f, LOWER, true);
+        assert_eq!(held, Hook::Takes(7, name("lead")));
+        assert!(held.lights());
+        assert_eq!(held.line(), None);
+        assert_eq!(words_of(&held), Some(name("Add to lead")));
+    }
+
+    #[test]
+    fn a_hold_that_is_over_keeps_the_band_between_a_tenth_and_a_fifth() {
+        let f = facts(lead(), None);
+        assert!(matches!(hook_of(&f, 0.15, true), Hook::Takes(..)));
+        assert!(matches!(hook_of(&f, 0.85, true), Hook::Takes(..)));
+        // A hold that is not over has it as the gap: the tab only moves.
+        assert_eq!(hook_of(&f, 0.15, false), Hook::Move { after: false });
+        assert_eq!(hook_of(&f, 0.85, false), Hook::Move { after: true });
+    }
+
+    #[test]
+    fn a_manager_that_has_a_tab_as_its_neighbour_still_offers_the_hold_with_no_line() {
+        // The carried tab is the row right under the Manager's: a move to the lower half of the Manager's row changes nothing.
+        let f = Facts { from: 2, at: 1, ..facts(lead(), None) };
+        let hold = hook_of(&f, LOWER, false);
+        assert_eq!(hold, Hook::Holds { after: true, line: false, lead: name("lead") });
+        assert_eq!(hold.line(), None);
+        assert_eq!(words_of(&hold), Some(name("Hold to add to lead")));
+        assert!(matches!(hook_of(&f, LOWER, true), Hook::Takes(..)));
+        // And the gap there is nothing to say either.
+        assert_eq!(hook_of(&f, 0.95, false), Hook::Idle);
+    }
+
+    // Moment 3, over what cannot take it.
+
+    #[test]
+    fn over_a_shell_a_drop_moves_until_the_hold_and_then_says_it_is_not_an_agent() {
+        let f = facts(Target::Other, None);
+        let passing = hook_of(&f, UPPER, false);
+        assert_eq!(passing, Hook::Move { after: false });
+        assert_eq!(words_of(&passing), Some(name("Move here")));
+        let held = hook_of(&f, UPPER, true);
+        assert_eq!(held, Hook::Refuses(Why::NotAgent));
+        assert_eq!(words_of(&held), Some(name("Not an agent")));
+        assert_eq!(held.line(), None);
+        assert!(!held.lights());
+    }
+
+    #[test]
+    fn over_an_agent_that_is_no_manager_the_hold_offers_to_make_it_one() {
+        let f = facts(plain(), None);
+        let passing = hook_of(&f, LOWER, false);
+        assert_eq!(passing, Hook::HoldsMake { after: true, line: true });
+        assert_eq!(words_of(&passing), Some(name("Hold to make Manager")));
+        assert_eq!(passing.line(), Some(true));
+        let held = hook_of(&f, LOWER, true);
+        assert_eq!(held, Hook::Makes(8, name("opencode")));
+        assert!(held.lights());
+        assert_eq!(words_of(&held), Some(name("Make Manager and add")));
+    }
+
+    #[test]
+    fn where_a_manager_cannot_be_made_the_hold_says_it_is_not_one() {
+        let f = facts(plain(), Some(Why::NotManager));
+        assert_eq!(hook_of(&f, LOWER, false), Hook::Move { after: true });
+        let held = hook_of(&f, LOWER, true);
+        assert_eq!(held, Hook::Refuses(Why::NotManager));
+        assert_eq!(words_of(&held), Some(name("Not a Manager")));
+    }
+
+    #[test]
+    fn the_carried_tab_itself_has_no_words_and_no_line() {
+        let f = Facts { itself: true, ..facts(lead(), None) };
+        for rel in [0.05, UPPER, LOWER, 0.95] {
+            for armed in [false, true] {
+                let hook = hook_of(&f, rel, armed);
+                assert_eq!(hook, Hook::Idle);
+                assert_eq!(words_of(&hook), None);
+            }
+        }
+    }
+
+    #[test]
+    fn the_manager_that_the_agent_is_under_says_so_at_once_and_only_in_the_middle() {
+        let why = Why::Already { lead: name("lead"), child: name("codex") };
+        let f = facts(lead(), Some(why.clone()));
+        let at_once = hook_of(&f, LOWER, false);
+        assert_eq!(at_once, Hook::Refuses(why));
+        assert_eq!(words_of(&at_once), Some(name("Already under lead")));
+        assert_eq!(at_once.line(), None);
+        assert!(matches!(hook_of(&f, LOWER, true), Hook::Refuses(Why::Already { .. })));
+        // The gap is only a place to move to.
+        assert_eq!(hook_of(&f, 0.05, false), Hook::Move { after: false });
+    }
+
+    #[test]
+    fn a_manager_that_is_under_the_carried_agent_says_so_after_the_hold() {
+        let why = Why::Circle { lead: name("lead"), child: name("codex") };
+        let f = facts(lead(), Some(why.clone()));
+        assert_eq!(hook_of(&f, LOWER, false), Hook::Move { after: true });
+        let held = hook_of(&f, LOWER, true);
+        assert_eq!(held, Hook::Refuses(why));
+        assert_eq!(words_of(&held), Some(name("lead is under codex")));
+    }
+
+    #[test]
+    fn the_settings_that_stop_an_add_are_said_after_the_hold() {
+        let deep = facts(lead(), Some(Why::TooDeep { lead: name("lead"), levels: 1 }));
+        assert_eq!(words_of(&hook_of(&deep, LOWER, true)), Some(name("A Manager cannot be added")));
+        let full = facts(lead(), Some(Why::Full { lead: name("lead"), count: 6 }));
+        assert_eq!(words_of(&hook_of(&full, LOWER, true)), Some(name("lead has 6 agents already")));
+        let down = facts(lead(), Some(Why::Down));
+        assert_eq!(words_of(&hook_of(&down, LOWER, true)), Some(name("Reconnecting")));
+        // Until then the tab only moves, with its line.
+        for blocked in [deep, full, down] {
+            assert_eq!(hook_of(&blocked, LOWER, false), Hook::Move { after: true });
+        }
+    }
+
+    #[test]
+    fn a_tab_with_no_agent_in_it_only_moves_wherever_it_is_held() {
+        let f = Facts { carried_agent: false, ..facts(lead(), None) };
+        for armed in [false, true] {
+            assert_eq!(hook_of(&f, LOWER, armed), Hook::Move { after: true });
+        }
+        let plain_row = Facts { carried_agent: false, ..facts(plain(), None) };
+        assert_eq!(hook_of(&plain_row, UPPER, true), Hook::Move { after: false });
+    }
+
+    // Moment 4, the gap.
+
+    #[test]
+    fn the_gap_never_adds_not_even_held() {
+        let f = facts(lead(), None);
+        for armed in [false, true] {
+            assert_eq!(hook_of(&f, 0.02, armed), Hook::Move { after: false });
+            assert_eq!(hook_of(&f, 0.98, armed), Hook::Move { after: true });
+        }
+        assert_eq!(words_of(&Hook::Move { after: true }), Some(name("Move here")));
+    }
+
+    #[test]
+    fn a_move_that_would_change_nothing_shows_nothing() {
+        // From 2 to just under the row 1 and just over the row 3: it stands where it stands.
+        let up = Facts { from: 2, at: 1, ..facts(Target::Other, None) };
+        assert_eq!(hook_of(&up, 0.95, false), Hook::Idle);
+        let down = Facts { from: 2, at: 3, ..facts(Target::Other, None) };
+        assert_eq!(hook_of(&down, 0.05, false), Hook::Idle);
+        assert_eq!(hook_of(&down, 0.95, false), Hook::Move { after: true });
+    }
+
+    // The time.
+
+    fn start() -> Instant {
+        Instant::now()
+    }
+
+    #[test]
+    fn the_hold_starts_when_the_pointer_comes_into_the_middle() {
+        let t0 = start();
+        let over = Over::moved(None, 5, 2, UPPER, t0);
+        assert_eq!(over.since, Some(t0));
+        assert!(!over.armed);
+        assert!(!over.armed_at(t0 + HOLD - Duration::from_millis(1)));
+        assert!(over.armed_at(t0 + HOLD));
+        // In the gap there is no clock.
+        let gap = Over::moved(None, 5, 2, 0.05, t0);
+        assert_eq!(gap.since, None);
+        assert!(!gap.armed_at(t0 + HOLD * 3));
+    }
+
+    #[test]
+    fn moving_about_in_the_middle_keeps_the_clock_and_leaving_it_stops_it() {
+        let t0 = start();
+        let first = Over::moved(None, 5, 2, UPPER, t0);
+        let later = Over::moved(Some(&first), 5, 2, LOWER, t0 + Duration::from_millis(300));
+        assert_eq!(later.since, Some(t0));
+        // Into the gap and back: a new hold.
+        let gap = Over::moved(Some(&later), 5, 2, 0.05, t0 + Duration::from_millis(400));
+        assert_eq!(gap.since, None);
+        let back = Over::moved(Some(&gap), 5, 2, UPPER, t0 + Duration::from_millis(500));
+        assert_eq!(back.since, Some(t0 + Duration::from_millis(500)));
+        // Another row is another hold.
+        let other = Over::moved(Some(&back), 6, 3, UPPER, t0 + Duration::from_millis(600));
+        assert_eq!(other.since, Some(t0 + Duration::from_millis(600)));
+    }
+
+    #[test]
+    fn a_hold_that_is_over_is_kept_in_the_wide_band_and_lost_in_the_gap() {
+        let t0 = start();
+        let first = Over::moved(None, 5, 2, UPPER, t0);
+        // The pointer moves again after the hold, to 15 %: the middle is four fifths now.
+        let armed = Over::moved(Some(&first), 5, 2, 0.15, t0 + HOLD);
+        assert!(armed.armed);
+        assert_eq!(armed.since, Some(t0));
+        // Still there after a long time, still in the wide band.
+        let still = Over::moved(Some(&armed), 5, 2, 0.12, t0 + HOLD * 4);
+        assert!(still.armed);
+        // Past the tenth it is the gap: the hold is gone, and a way back starts it again from nothing.
+        let gap = Over::moved(Some(&still), 5, 2, 0.05, t0 + HOLD * 5);
+        assert!(!gap.armed);
+        assert_eq!(gap.since, None);
+        let back = Over::moved(Some(&gap), 5, 2, 0.15, t0 + HOLD * 6);
+        assert!(!back.armed);
+        assert_eq!(back.since, None);
+    }
+
+    #[test]
+    fn the_hold_is_found_over_by_the_clock_with_no_move_of_the_pointer() {
+        // The pointer rests, so nothing calls `moved` again: `armed_at` tells it from the time that has gone.
+        let t0 = start();
+        let rest = Over::moved(None, 5, 2, LOWER, t0);
+        let f = facts(lead(), None);
+        assert!(matches!(hook_of(&f, rest.rel, rest.armed_at(t0 + Duration::from_millis(100))), Hook::Holds { .. }));
+        assert!(matches!(hook_of(&f, rest.rel, rest.armed_at(t0 + HOLD)), Hook::Takes(..)));
+    }
+}

@@ -125,6 +125,8 @@ pub(super) struct SidebarState {
     /// The share of the column that the person gave the list of the tabs with that divider (`model::share_at`), until a double
     /// click on it puts it back to what the tabs need. Kept in the layout (`State::sidebar_split`).
     pub(super) chosen: Option<f32>,
+    /// The tab that is carried over the list, and where the pointer rests on it (`tab_hook`): only while a tab is carried.
+    pub(super) carry: Option<tab_hook::Carry>,
 }
 
 /// A sidebar that came or went: the width it had and has now (none is 0), and which time it was.
@@ -172,6 +174,7 @@ impl SidebarState {
             splitting: false,
             searching: false,
             chosen: None,
+            carry: None,
         }
     }
 
