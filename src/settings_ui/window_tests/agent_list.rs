@@ -40,13 +40,15 @@ fn put_in(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Settin
 }
 
 /// The page taken down so that this control is in the body, as a script would scroll, and drawn again. The box of `settings-body` is
-/// the page's content, which the scroll moves, so the control's place in the page is its distance from that box, whatever the scroll is.
+/// the window the page is seen through and it does not move, so the control's place in the page is its distance from the top of that
+/// box and what the page is already taken down by.
 fn scrolled_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) -> Drawn {
     let first = drawn(cx, handle);
     let (body, at) = (first.at("settings-body"), first.at(name));
+    let gone = cx.update(|cx| -f32::from(view.read(cx).scroll.offset().y));
     cx.update_window(handle, |_, _, cx| {
         view.update(cx, |view, cx| {
-            let top = (at.y - body.y - 150.0).max(0.0);
+            let top = (at.y - body.y + gone - 150.0).max(0.0);
             view.scroll.set_offset(gpui_kit::point(px(0.0), px(-top)));
             cx.notify();
         })
@@ -222,13 +224,13 @@ fn the_list_is_drawn_with_three_agents_and_with_nine_and_the_longer_one_is_longe
             let boxes = scrolled_to(cx, handle, &view, &format!("catalogue-row-{}", entry.id));
             let (title, switch) = (boxes.at(&format!("catalogue-row-{}", entry.id)), boxes.at(&format!("setup-{}", entry.id)));
             let body = boxes.at("settings-body");
-            // The body's box is the content, moved up by the scroll: the window it is seen through begins where the content would at rest.
+            // The body's box is the window the page is seen through, and it does not move with the scroll.
             let offset = cx.update(|cx| f32::from(view.read(cx).scroll.offset().y));
-            let window = (body.y - offset, body.y - offset + body.h);
-            assert!(title.y >= window.0 - 1.0 && switch.bottom() <= window.1 + 1.0, "{} is in the page's window after it was scrolled to: {title:?} {switch:?} {window:?}", entry.name);
+            assert!(title.y >= body.y - 1.0 && switch.bottom() <= body.bottom() + 1.0, "{} is in the page's window after it was scrolled to: {title:?} {switch:?} {body:?}", entry.name);
             assert!(same(title.middle(), switch.middle()), "{}: the switch is on the line of the name: {title:?} {switch:?}", entry.name);
-            // What is compared is the order the rows are in: how far each is from the top of the content (the first row is the highest).
-            let top = title.y - body.y;
+            // What is compared is the order the rows are in: how far each is from the top of the content (the first row is the highest),
+            // which is its distance from the top of the window and the length of the page that was taken down.
+            let top = title.y - body.y - offset;
             assert!(top > last, "{}: the rows go down the page, one after another ({top} after {last})", entry.name);
             last = top;
             assert!(at < count);

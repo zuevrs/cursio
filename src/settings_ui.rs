@@ -4457,34 +4457,33 @@ impl Render for SettingsView {
         } else {
             self.stops.chips_frames.set(0);
         }
-        let body = named(
-            div()
-                .id("settings-body")
-                .track_scroll(&self.scroll)
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .px(px(controls::XL))
-                .pt(px(controls::MD))
-                .pb(px(controls::XL))
-                .flex()
-                .flex_col()
-                .children(if searching { self.result_rows(&found, cx) } else { self.lay_out(items) })
-                .when(none_found, |body| {
-                    body.child(
-                        controls::state_block(
-                            controls::Phase::Empty,
-                            controls::Room::Page,
-                            format!("No setting goes with \u{201c}{query}\u{201d}"),
-                            &theme,
-                        )
-                        .icon(assets::SEARCH)
-                        .hint("Try another word, or look through the pages at the left.")
-                        .named("state-settings-search"),
+        // The name of the body is on what holds the scroller and not on the scroller: a probe is a child that fills its parent, and
+        // inside a scroller it made every page 36 points taller than the window (the padding above and below) in a scripted run.
+        let body = div()
+            .id("settings-body")
+            .track_scroll(&self.scroll)
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .px(px(controls::XL))
+            .pt(px(controls::MD))
+            .pb(px(controls::XL))
+            .flex()
+            .flex_col()
+            .children(if searching { self.result_rows(&found, cx) } else { self.lay_out(items) })
+            .when(none_found, |body| {
+                body.child(
+                    controls::state_block(
+                        controls::Phase::Empty,
+                        controls::Room::Page,
+                        format!("No setting goes with \u{201c}{query}\u{201d}"),
+                        &theme,
                     )
-                }),
-            || "settings-body".to_string(),
-        );
+                    .icon(assets::SEARCH)
+                    .hint("Try another word, or look through the pages at the left.")
+                    .named("state-settings-search"),
+                )
+            });
 
         if let Some(at) = self.flash_at.take() {
             self.scroll.scroll_to_top_of_item(at);
@@ -4607,7 +4606,7 @@ impl Render for SettingsView {
                                         || "settings-close".to_string(),
                                     )),
                             )
-                            .child(widgets::scrolling(body, &self.scroll))
+                            .child(named(widgets::scrolling(body, &self.scroll), || "settings-body".to_string()))
                             .when_some(self.problem.clone(), |column, problem| {
                                 // What went wrong takes the red of a refused field, as a strip at the foot of the page.
                                 column.child(
