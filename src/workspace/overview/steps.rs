@@ -73,9 +73,12 @@ pub(in crate::workspace) fn seconds_since(now: Instant, when: Instant) -> u64 {
 
 /// What a card, a row or a hover says of how long an agent has been as it is, beside the glyph: the one place that decides it, for the
 /// Board, the List and the Timeline. `look` is how the run stands and is never softened for what the person has seen: a run that failed
-/// says `stopped just now` in every column, in the first before it is looked at and in Review or Done after, since `finished` is what a
+/// says `stopped just now` in every column, in the first before it is looked at and in Review or Done after, since `Done` is what a
 /// run that went well says. The first column is also where an agent that ended while nobody looked stands, and that one is not waiting
-/// for anything: it says it finished. None when nothing is known of how long (a shell in a tab has no agent to ask).
+/// for anything: it says `Done` and how long ago, with the same word in the three trays that can hold it (the tray says why the card
+/// stands there, the foot how the agent stands: S3-6, the foot said `finished` where the Timeline's chip said `Idle` and the Sessions
+/// list `Done`). An agent that has said nothing (`Look::Idle`: no turn behind it) has finished nothing and is `Idle`, not `Done`. None
+/// when nothing is known of how long (a shell in a tab has no agent to ask).
 pub(in crate::workspace) fn foot_words(column: super::Column, look: Option<rail::Look>, secs: Option<u64>) -> Option<String> {
     use super::Column;
     use crate::elapsed::{ago, span};
@@ -84,7 +87,10 @@ pub(in crate::workspace) fn foot_words(column: super::Column, look: Option<rail:
         (_, Some(rail::Look::Error)) => format!("stopped {}", ago(secs)),
         (Column::NeedsInput, Some(rail::Look::Waiting)) => format!("waiting for {}", span(secs)),
         (Column::Working, _) => format!("running {}", span(secs)),
-        (Column::NeedsInput | Column::ReviewReady | Column::IdleDone, _) => format!("finished {}", ago(secs)),
+        // Under a minute there is nothing to say of how long (as the tip of a tab in the rail has it): the word alone.
+        (_, Some(rail::Look::Idle)) if secs < 60 => rail::Look::Idle.word().to_string(),
+        (_, Some(rail::Look::Idle)) => format!("{} for {}", rail::Look::Idle.word(), span(secs)),
+        (Column::NeedsInput | Column::ReviewReady | Column::IdleDone, _) => format!("{} {}", rail::Look::Done.word(), ago(secs)),
     })
 }
 
@@ -165,12 +171,31 @@ mod tests {
         assert_eq!(foot_words(Column::NeedsInput, Some(Look::Error), Some(240)).as_deref(), Some("stopped 4m ago"));
         assert_eq!(
             foot_words(Column::NeedsInput, None, Some(2)).as_deref(),
-            Some("finished just now"),
+            // S3-6: the one word for an agent that ended its turn well is `Done` (it said `finished`), the age after it.
+            Some("Done just now"),
             "an agent that ended while nobody looked stands in the first column, and it is not waiting for anything"
         );
         assert_eq!(foot_words(Column::Working, Some(Look::Working), Some(20)).as_deref(), Some("running 20s"));
-        assert_eq!(foot_words(Column::ReviewReady, None, Some(7200)).as_deref(), Some("finished 2h ago"));
+        assert_eq!(foot_words(Column::ReviewReady, None, Some(7200)).as_deref(), Some("Done 2h ago"));
         assert_eq!(foot_words(Column::IdleDone, None, None), None);
+    }
+
+    #[test]
+    fn the_foot_says_done_with_the_word_of_every_list_of_agents_and_idle_for_an_agent_that_has_finished_nothing() {
+        use rail::Look;
+        // The word is the one table's (`Look::word`), so the foot, the Timeline's chip and the Sessions list cannot drift apart again.
+        for column in [Column::NeedsInput, Column::ReviewReady, Column::IdleDone] {
+            let words = foot_words(column, Some(Look::Done), Some(300)).unwrap();
+            assert_eq!(words, format!("{} 5m ago", Look::Done.word()), "{}", column.label());
+            assert!(!words.contains("finished"), "{words}");
+        }
+        // An agent that has said nothing has no turn behind it: it is not `Done`, in whatever tray its card stands, and it says for how
+        // long it has been so, as `waiting for` does, once that is a minute or more (the tip of a tab in the rail says no seconds either).
+        for column in [Column::NeedsInput, Column::ReviewReady, Column::IdleDone] {
+            assert_eq!(foot_words(column, Some(Look::Idle), Some(300)).as_deref(), Some("Idle for 5m"), "{}", column.label());
+            assert_eq!(foot_words(column, Some(Look::Idle), Some(2)).as_deref(), Some("Idle"), "{}", column.label());
+        }
+        assert_eq!(foot_words(Column::IdleDone, Some(Look::Idle), None), None, "a card with no agent to ask has none");
     }
 
     /// The inputs of the views that have a foot, each as that view hands them over: a card of the Board and a row of the List say it with
@@ -186,12 +211,13 @@ mod tests {
             ("board, failed and seen (nothing left to look over)", Column::IdleDone, Some(Error), Some(125), Some("stopped 2m ago")),
             ("list, the same row at any age", Column::ReviewReady, Some(Error), Some(7200), Some("stopped 2h ago")),
             ("timeline hover of a failed run", Column::IdleDone, Some(Error), Some(420), Some("stopped 7m ago")),
-            ("timeline hover of a run that ended well", Column::IdleDone, None, Some(420), Some("finished 7m ago")),
+            // The three views say one word, `Done`, for an agent that ended well (S3-6; they said `finished`).
+            ("timeline hover of a run that ended well", Column::IdleDone, None, Some(420), Some("Done 7m ago")),
             ("board, asks", Column::NeedsInput, Some(Waiting), Some(2), Some("waiting for 2s")),
-            ("board, ended well and not seen", Column::NeedsInput, Some(Done), Some(2), Some("finished just now")),
+            ("board, ended well and not seen", Column::NeedsInput, Some(Done), Some(2), Some("Done just now")),
             ("board, at work", Column::Working, Some(Working), Some(2), Some("running 2s")),
-            ("board, ended well and seen", Column::ReviewReady, None, Some(2), Some("finished just now")),
-            ("board, done", Column::IdleDone, None, Some(2), Some("finished just now")),
+            ("board, ended well and seen", Column::ReviewReady, None, Some(2), Some("Done just now")),
+            ("board, done", Column::IdleDone, None, Some(2), Some("Done just now")),
             ("board, a shell has no agent to ask", Column::IdleDone, None, None, None),
             ("board, a failure that nobody can tell the age of", Column::NeedsInput, Some(Error), None, None),
         ];

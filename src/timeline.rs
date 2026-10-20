@@ -412,10 +412,11 @@ impl Timeline {
                 // runs again (then its seat is `Running` and the lane is a live one). It is not folded into `Idle`: a failure that
                 // looks like a rest is the one thing a cockpit must not show.
                 Pill::Failed => Pill::Failed,
-                Pill::Done | Pill::Idle => {
-                    // A lane with no run going on now and a pane there is `Idle`.
-                    Pill::Idle
-                }
+                // Two states of a lane at rest, as every other list of agents has them (`Look::Done`, `Look::Idle`): an agent that ended its
+                // turn well is `Done`, and one that has said nothing (no turn behind it yet) is `Idle`. The lane's chip says which, so a
+                // finished agent is not `Idle` here and `Done` in the Sessions list (S3-6).
+                Pill::Done => Pill::Done,
+                Pill::Idle => Pill::Idle,
             };
 
             // Keep only runs that fall inside or cross `[window_start, now]`. Runs that cross `window_start`
@@ -1087,7 +1088,7 @@ mod tests {
     }
 
     #[test]
-    fn idle_lane_stays_and_outside_or_unreachable_seats_have_no_lane() {
+    fn a_lane_at_rest_keeps_its_state_and_outside_or_unreachable_seats_have_no_lane() {
         let now = base_time();
         let mut outside_seat = seat(2, "Writer", "codex", Pill::Running, 60, None);
         outside_seat.outside = true;
@@ -1105,13 +1106,17 @@ mod tests {
             outside: false,
         };
 
-        let idle_seat = seat(4, "Ops", "opencode", Pill::Done, 300, None);
+        // An agent that ended its turn well has a lane that is `Done`, and one that has said nothing has a lane that is `Idle`: S3-6, a
+        // finished agent used to be folded into `Idle` here and was `Done` in every other list.
+        let done_seat = seat(4, "Ops", "opencode", Pill::Done, 300, None);
 
-        let tl = Timeline::build(now, &[outside_seat, unreachable_seat, idle_seat], &[], 30);
+        let tl = Timeline::build(now, &[outside_seat, unreachable_seat, done_seat], &[], 30);
         assert_eq!(tl.lanes.len(), 1);
         assert_eq!(tl.lanes[0].name, "Ops");
-        assert_eq!(tl.lanes[0].state, Pill::Idle);
+        assert_eq!(tl.lanes[0].state, Pill::Done);
         assert!(tl.lanes[0].runs.is_empty());
+        let said_nothing = Timeline::build(now, &[seat(5, "Pi", "pi", Pill::Idle, 300, None)], &[], 30);
+        assert_eq!(said_nothing.lanes[0].state, Pill::Idle, "no turn behind it: not done");
     }
 
     #[test]
@@ -1144,7 +1149,8 @@ mod tests {
         // What went wrong is not folded into the grey word of a lane at rest, whether or not the person has looked: the seat's own state
         // is how the agent ended and the window does not soften it.
         assert_eq!(lane_after(Pill::Failed), Pill::Failed);
-        assert_eq!(lane_after(Pill::Done), Pill::Idle, "what ended well rests");
+        // S3-6: what ended well is `Done` and rests; what has said nothing is `Idle`. They are two states, not one.
+        assert_eq!(lane_after(Pill::Done), Pill::Done, "what ended well rests, as Done");
         assert_eq!(lane_after(Pill::Idle), Pill::Idle);
         // The next run starts: the lane is a live one again and the failure is no longer what it says.
         assert_eq!(lane_after(Pill::Running), Pill::Running);

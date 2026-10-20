@@ -506,15 +506,14 @@ fn pill_in(since: Duration, moves: bool) -> f32 {
     tempo.curve.at(t)
 }
 
-/// What a lane of this state says in its chip beside the name, if anything: an agent with no run going on is idle, one that asks is the
-/// one that needs the person, and one whose last run went wrong says `Failed`, the word every list of agents has for it, until it runs
-/// again.
+/// What a lane of this state says in its chip beside the name, if anything: an agent that ended its turn well is `Done` and one that has
+/// said nothing, with no turn behind it, is `Idle`; one that asks is the one that needs the person, and one whose last run went wrong
+/// says `Failed`. Each is the word that every other list of agents has for the state (`look_of(..).word()`), never a word of its own: a
+/// finished agent was `Idle` here and `Done` in the Sessions list (S3-6). A lane that is at work says nothing, its bar does.
 fn lane_chip(state: Pill) -> Option<&'static str> {
     match state {
-        Pill::Idle => Some("Idle"),
-        Pill::Needs => Some("Needs you"),
-        Pill::Failed => Some(look_of(Pill::Failed).word()),
-        Pill::Running | Pill::Done => None,
+        Pill::Running => None,
+        Pill::Idle | Pill::Done | Pill::Needs | Pill::Failed => Some(look_of(state).word()),
     }
 }
 
@@ -1591,7 +1590,7 @@ impl Workspace {
         if !there {
             return (title, hover_lines(&[], Some(NOT_IN_PANE_TIP.to_string()), run.said.as_deref()));
         }
-        // How a run ended is said as the cards and the rows say it: `stopped` for one that failed, `finished` for the rest.
+        // How a run ended is said as the cards and the rows say it: `stopped` for one that failed, `Done` for the rest.
         let foot = ago.and_then(|secs| match run.state {
             Pill::Done | Pill::Idle | Pill::Failed => steps::foot_words(Column::IdleDone, Some(look_of(run.state)), Some(secs)),
             Pill::Needs | Pill::Running => Some(format!("ended {}", crate::elapsed::ago(secs))),
@@ -1762,10 +1761,23 @@ mod tests {
     }
 
     #[test]
-    fn a_lane_that_is_idle_asks_or_failed_says_so_and_no_other_does() {
+    fn a_lane_that_is_idle_done_asks_or_failed_says_so_and_one_at_work_does_not() {
         assert_eq!(lane_chip(Pill::Idle), Some("Idle"));
         assert_eq!(lane_chip(Pill::Needs), Some("Needs you"));
-        assert_eq!([Pill::Running, Pill::Done].map(lane_chip), [None, None]);
+        // S3-6: an agent that ended its turn well is `Done` here as in the Sessions list and on the Board's card, not `Idle` (that is the
+        // word of an agent that has said nothing); only a lane at work has no chip.
+        assert_eq!(lane_chip(Pill::Done), Some("Done"));
+        assert_eq!(lane_chip(Pill::Running), None);
+    }
+
+    #[test]
+    fn a_lane_chip_is_the_word_that_every_list_of_agents_says_for_the_state() {
+        // The chip takes its word from the one table (`Look::word`), so a state cannot have a second name in the Timeline: the finding
+        // was a finished agent that was `Idle` here, `Done` in the Sessions list and `finished` on the Board.
+        for pill in [Pill::Idle, Pill::Done, Pill::Needs, Pill::Failed] {
+            assert_eq!(lane_chip(pill), Some(look_of(pill).word()), "{pill:?}");
+        }
+        assert_ne!(lane_chip(Pill::Done), lane_chip(Pill::Idle), "ended well and said nothing are two states");
     }
 
     #[test]
@@ -1786,8 +1798,7 @@ mod tests {
         // Another word than the chip's, no chip, or nothing after the word: as the card of the Board says it.
         assert_eq!(said("Failed: lint: 14 errors", lane_chip(Pill::Needs)), "Failed: lint: 14 errors");
         assert_eq!(said("Refactoring the parser", lane_chip(Pill::Running)), "Refactoring the parser");
-        assert_eq!(said("Updated the docs", lane_chip(Pill::Idle)), "Updated the docs");
-        assert_eq!(said("Failed: ", lane_chip(Pill::Failed)), "Failed: ");
+        assert_eq!(said("Updated the docs", lane_chip(Pill::Idle)), "Updated the docs");        assert_eq!(said("Failed: ", lane_chip(Pill::Failed)), "Failed: ");
         assert_eq!(said("Failed", lane_chip(Pill::Failed)), "Failed");
         assert_eq!(said("Failed to start: no key", lane_chip(Pill::Failed)), "Failed to start: no key", "only the word and its colon");
     }
@@ -1903,7 +1914,7 @@ mod tests {
         assert_eq!(hover_title("Ops", Pill::Failed, None, None), "Ops \u{b7} Failed");
         // An agent that has told its steps: the last two, the older first.
         let told = ["Read the file", "Edited it", "Ran the tests"].map(String::from);
-        assert_eq!(hover_lines(&told, Some("finished 4m ago".into()), Some("Done")), ["\u{2022} Edited it", "\u{2022} Ran the tests"]);
+        assert_eq!(hover_lines(&told, Some("Done 4m ago".into()), Some("Done")), ["\u{2022} Edited it", "\u{2022} Ran the tests"]);
         assert_eq!(hover_lines(&told[..1], None, None), ["\u{2022} Read the file"]);
         // One that has not: how long ago it ended, and what it said, cut to a line.
         let said = "Smoke gate exited\nwith code 1";
