@@ -9,7 +9,7 @@ fn undo_off() -> Quiet {
     Quiet {
         word: "Undo off".into(),
         reason: "This folder has more than 50000 files, which is too many for undo to keep.".into(),
-        what_to_do: "Open the thread in a smaller folder.".into(),
+        what_to_do: "Open the Thread in a smaller folder.".into(),
         details: "To keep more, raise checkpoints_max_files in the config file.".into(),
     }
 }
@@ -111,7 +111,7 @@ use super::super::notes::{look_of, Look};
 fn no_tools() -> Quiet {
     Quiet {
         word: "No tools".into(),
-        reason: "Claude does not take tools from other programs, so this thread has none of Cursio's.".into(),
+        reason: "Claude does not take tools from other programs, so this Thread has none of Cursio's.".into(),
         what_to_do: "Nothing to do: this is how this agent works.".into(),
         details: String::new(),
     }
