@@ -374,119 +374,119 @@ impl Command {
 
     pub fn title(self) -> &'static str {
         match self {
-            Command::NewTab => "New Tab",
-            Command::SplitRight => "Split Right",
-            Command::SplitDown => "Split Down",
-            Command::ClosePane => "Close Pane",
-            Command::CloseTab => "Close Tab",
-            Command::RenameTab => "Rename Tab",
-            Command::GroupTabs => "Group Tabs by Project",
-            Command::FoldProject => "Fold This Project's Tabs into One",
-            Command::UnfoldProjects => "Unfold the Projects' Tabs",
-            Command::PinTab => "Pin Tab",
-            Command::UnpinTab => "Unpin Tab",
-            Command::KeepWithProject => "Keep Tab with Project",
-            Command::LetGoOfProject => "Let Tab Go of Project",
-            Command::CloseOtherTabs => "Close Other Tabs",
-            Command::CloseTabsToTheRight => "Close Tabs to the Right",
-            Command::ReopenClosedTab => "Reopen Closed Tab",
-            Command::ReopenClosedTabs => "Reopen Closed Tab...",
-            Command::CloseProjectTabs => "Close All Tabs of This Project",
-            Command::MarkAgent => "Mark This Agent",
-            Command::NextTab => "Next Tab",
-            Command::PreviousTab => "Previous Tab",
-            Command::GoToTab => "Go to a Tab",
-            Command::AskAgent => "Ask Agent",
-            Command::NextPane => "Next Pane",
-            Command::PreviousPane => "Previous Pane",
-            Command::NextAttention => "Next Pane That Needs You",
-            Command::AnswerAgents => "Answer Agents",
-            Command::PointAtScreen => "Point at the Screen",
-            Command::EqualizePanes => "Equalize Panes",
-            Command::ToggleAppearance => "Switch Light or Dark",
-            Command::ChangeTheme => "Change Theme...",
-            Command::ToggleGlass => "Toggle Translucent Window",
-            Command::Bigger => "Bigger Text",
-            Command::Smaller => "Smaller Text",
-            Command::ActualSize => "Actual Text Size",
-            Command::ClearScreen => "Clear Screen",
+            Command::NewTab => "New tab",
+            Command::SplitRight => "Split right",
+            Command::SplitDown => "Split down",
+            Command::ClosePane => "Close pane",
+            Command::CloseTab => "Close tab",
+            Command::RenameTab => "Rename tab",
+            Command::GroupTabs => "Group tabs by project",
+            Command::FoldProject => "Fold this project's tabs into one",
+            Command::UnfoldProjects => "Unfold the projects' tabs",
+            Command::PinTab => "Pin tab",
+            Command::UnpinTab => "Unpin tab",
+            Command::KeepWithProject => "Keep tab with project",
+            Command::LetGoOfProject => "Let tab go of project",
+            Command::CloseOtherTabs => "Close other tabs",
+            Command::CloseTabsToTheRight => "Close tabs to the right",
+            Command::ReopenClosedTab => "Reopen closed tab",
+            Command::ReopenClosedTabs => "Reopen closed tab...",
+            Command::CloseProjectTabs => "Close all tabs of this project",
+            Command::MarkAgent => "Mark this agent",
+            Command::NextTab => "Next tab",
+            Command::PreviousTab => "Previous tab",
+            Command::GoToTab => "Go to a tab",
+            Command::AskAgent => "Ask agent",
+            Command::NextPane => "Next pane",
+            Command::PreviousPane => "Previous pane",
+            Command::NextAttention => "Next pane that needs you",
+            Command::AnswerAgents => "Answer agents",
+            Command::PointAtScreen => "Point at the screen",
+            Command::EqualizePanes => "Equalize panes",
+            Command::ToggleAppearance => "Switch light or dark",
+            Command::ChangeTheme => "Change theme...",
+            Command::ToggleGlass => "Toggle translucent window",
+            Command::Bigger => "Bigger text",
+            Command::Smaller => "Smaller text",
+            Command::ActualSize => "Actual text size",
+            Command::ClearScreen => "Clear screen",
             Command::Find => "Find",
-            Command::FindNext => "Find Next",
-            Command::FindPrevious => "Find Previous",
-            Command::History => "Command History",
-            Command::Files => "Show or Hide Files",
-            Command::Sessions => "Show the Sessions of the Project",
-            Command::Changes => "Show What Changed",
-            Command::FindFile => "Find a File",
-            Command::Projects => "Go to a Project",
-            Command::OpenSettings => "Open Settings",
-            Command::OpenWelcome => "Set Up Agents",
-            Command::AddComputer => "Add Another Computer",
-            Command::ToolsForAgents => "Tools for Agents",
+            Command::FindNext => "Find next",
+            Command::FindPrevious => "Find previous",
+            Command::History => "Command history",
+            Command::Files => "Show or hide files",
+            Command::Sessions => "Show the sessions of the project",
+            Command::Changes => "Show what changed",
+            Command::FindFile => "Find a file",
+            Command::Projects => "Go to a project",
+            Command::OpenSettings => "Open settings",
+            Command::OpenWelcome => "Set up agents",
+            Command::AddComputer => "Add another computer",
+            Command::ToolsForAgents => "Tools for agents",
             Command::Quit => "Quit Cursio",
-            Command::QuitAndEnd => "Quit and End All Panes",
-            Command::ShowAllTabs => "Show All Tabs",
-            Command::VerticalTabs => "Switch to Vertical Tabs",
-            Command::HorizontalTabs => "Switch to Horizontal Tabs",
-            Command::GoToSession => "Go to a Session",
-            Command::NewTask => "New Task...",
-            Command::ArchiveTask => "Archive Task",
+            Command::QuitAndEnd => "Quit and end all panes",
+            Command::ShowAllTabs => "Show all tabs",
+            Command::VerticalTabs => "Switch to vertical tabs",
+            Command::HorizontalTabs => "Switch to horizontal tabs",
+            Command::GoToSession => "Go to a session",
+            Command::NewTask => "New task...",
+            Command::ArchiveTask => "Archive task",
             Command::Commit => "Commit...",
             Command::Push => "Push",
-            Command::CreatePullRequest => "Create Pull Request...",
-            Command::StageAll => "Stage All",
-            Command::NextWaiting => "Go to the Next Agent That Waits for You",
-            Command::RailOverFullScreen => "Show the Rail Over Full-Screen Apps",
-            Command::ZoomInterfaceIn => "Zoom In the Interface",
-            Command::ZoomInterfaceOut => "Zoom Out the Interface",
-            Command::ZoomInterfaceReset => "Reset the Interface Zoom",
-            Command::ToggleDensity => "Toggle Compact Rows",
-            Command::PreviousPrompt => "Go to the Previous Prompt",
-            Command::NextPrompt => "Go to the Next Prompt",
-            Command::SelectLastOutput => "Select the Output of the Last Command",
-            Command::CopyLastOutput => "Copy the Output of the Last Command",
-            Command::SelectBlockOutput => "Select the Output of the Command Under the Pointer",
-            Command::ReportProblem => "Report a Problem...",
-            Command::ForwardPort => "Forward a Port...",
-            Command::UpdateThere => "Update Cursio There",
-            Command::SendFile => "Send a File There...",
-            Command::FetchFile => "Fetch a File from There...",
-            Command::InsertPrompt => "Insert Prompt...",
-            Command::SaveSelectionAsPrompt => "Save Selection as Prompt...",
-            Command::Browser => "Show the Browser",
-            Command::RunSchedule => "Run an Automation...",
-            Command::ShowScheduleRuns => "Show Automation Runs",
-            Command::ZoomPane => "Zoom Pane",
-            Command::UnzoomPane => "Unzoom Pane",
-            Command::BreakPaneOut => "Break Pane Out to a Tab",
-            Command::UndoLastTurn => "Undo the Last Turn",
-            Command::HandOff => "Hand Off This Session...",
-            Command::NewChat => "New Thread",
-            Command::NewChatWith => "New Thread with...",
-            Command::AddChatAgent => "Add a Thread Agent...",
-            Command::TeachAgents => "Teach My Agents About Cursio",
-            Command::TogglePromptBar => "Toggle Prompt Bar",
-            Command::DesignGallery => "Design Gallery",
-            Command::CopySessionId => "Copy Session ID",
-            Command::QuickEntry => "Quick Entry",
-            Command::MakeManager => "Make This Agent a Manager",
-            Command::UnmakeManager => "Unmark This Manager",
-            Command::BriefManager => "Brief This Manager",
-            Command::OpenPlugins => "Settings: Open Plugins Page",
-            Command::ResumeLastSessionAgents => "Resume Agents of the Last Session",
+            Command::CreatePullRequest => "Create pull request...",
+            Command::StageAll => "Stage all",
+            Command::NextWaiting => "Go to the next agent that waits for you",
+            Command::RailOverFullScreen => "Show the rail over full-screen apps",
+            Command::ZoomInterfaceIn => "Zoom in the interface",
+            Command::ZoomInterfaceOut => "Zoom out the interface",
+            Command::ZoomInterfaceReset => "Reset the interface zoom",
+            Command::ToggleDensity => "Toggle compact rows",
+            Command::PreviousPrompt => "Go to the previous prompt",
+            Command::NextPrompt => "Go to the next prompt",
+            Command::SelectLastOutput => "Select the output of the last command",
+            Command::CopyLastOutput => "Copy the output of the last command",
+            Command::SelectBlockOutput => "Select the output of the command under the pointer",
+            Command::ReportProblem => "Report a problem...",
+            Command::ForwardPort => "Forward a port...",
+            Command::UpdateThere => "Update Cursio there",
+            Command::SendFile => "Send a file there...",
+            Command::FetchFile => "Fetch a file from there...",
+            Command::InsertPrompt => "Insert prompt...",
+            Command::SaveSelectionAsPrompt => "Save selection as prompt...",
+            Command::Browser => "Show the browser",
+            Command::RunSchedule => "Run an automation...",
+            Command::ShowScheduleRuns => "Show automation runs",
+            Command::ZoomPane => "Zoom pane",
+            Command::UnzoomPane => "Unzoom pane",
+            Command::BreakPaneOut => "Break pane out to a tab",
+            Command::UndoLastTurn => "Undo the last turn",
+            Command::HandOff => "Hand off this session...",
+            Command::NewChat => "New thread",
+            Command::NewChatWith => "New thread with...",
+            Command::AddChatAgent => "Add a thread agent...",
+            Command::TeachAgents => "Teach my agents about Cursio",
+            Command::TogglePromptBar => "Toggle prompt bar",
+            Command::DesignGallery => "Design gallery",
+            Command::CopySessionId => "Copy session ID",
+            Command::QuickEntry => "Quick entry",
+            Command::MakeManager => "Make this agent a manager",
+            Command::UnmakeManager => "Unmark this manager",
+            Command::BriefManager => "Brief this manager",
+            Command::OpenPlugins => "Settings: open plugins page",
+            Command::ResumeLastSessionAgents => "Resume agents of the last session",
             Command::OpenInCursor => "Open in Cursor",
             Command::OpenInZed => "Open in Zed",
             Command::OpenInVsCode => "Open in VS Code",
-            Command::OpenInEditor => "Open in Editor",
-            Command::AskCommit => "Ask the Agent to Commit",
-            Command::AskCommitPush => "Ask the Agent to Commit and Push",
-            Command::AskPullRequest => "Ask the Agent to Open the Pull Request",
-            Command::AskReview => "Ask the Agent to Review",
-            Command::AskFixComments => "Ask the Agent to Fix the Comments",
-            Command::AskConflicts => "Ask the Agent to Resolve Conflicts",
-            Command::HandOffIssue => "Hand an Issue or Pull Request to an Agent...",
-            Command::HandOffIssueHere => "Hand an Issue or Pull Request to the Agent in This Pane...",
-            Command::OpenFolder => "Open Folder...",
+            Command::OpenInEditor => "Open in editor",
+            Command::AskCommit => "Ask the agent to commit",
+            Command::AskCommitPush => "Ask the agent to commit and push",
+            Command::AskPullRequest => "Ask the agent to open the pull request",
+            Command::AskReview => "Ask the agent to review",
+            Command::AskFixComments => "Ask the agent to fix the comments",
+            Command::AskConflicts => "Ask the agent to resolve conflicts",
+            Command::HandOffIssue => "Hand an issue or pull request to an agent...",
+            Command::HandOffIssueHere => "Hand an issue or pull request to the agent in this pane...",
+            Command::OpenFolder => "Open folder...",
         }
     }
 
@@ -1026,7 +1026,7 @@ impl Entry {
     pub fn teach(program: &str) -> Entry {
         Entry {
             choice: Choice::Teach(program.to_string()),
-            title: format!("Track {program} as an Agent"),
+            title: format!("Track {program} as an agent"),
             detail: Some("show it in the rail, and tell you when it waits for you".to_string()),
             keywords: "agent track follow teach add rail unknown program treat".to_string(),
             urgent: false,
@@ -1040,7 +1040,7 @@ impl Entry {
     pub fn go_to_parent(name: &str, pane: u32) -> Entry {
         Entry {
             choice: Choice::Family { to: pane, started: false },
-            title: "Go to Parent Agent".to_string(),
+            title: "Go to parent agent".to_string(),
             detail: Some(name.to_string()),
             keywords: "go to parent agent started by began family branch up".to_string(),
             urgent: false,
@@ -1055,7 +1055,7 @@ impl Entry {
         let named = names.join(", ");
         Entry {
             choice: Choice::Family { to: pane, started: true },
-            title: "Go to Agents It Started".to_string(),
+            title: "Go to agents it started".to_string(),
             detail: Some(named.clone()),
             keywords: "go to agents started children child subagents family branch down".to_string(),
             urgent: false,
@@ -1101,7 +1101,7 @@ impl Entry {
     pub fn thread_settings() -> Entry {
         Entry {
             choice: Choice::ThreadSettings,
-            title: "Thread Settings".to_string(),
+            title: "Thread settings".to_string(),
             detail: Some("omp's settings, in this thread".to_string()),
             keywords: "thread settings omp config preferences options configure /settings".to_string(),
             urgent: false,
@@ -3189,25 +3189,25 @@ mod tests {
     #[test]
     fn the_commands_of_the_looks_are_there_to_be_found() {
         assert!(Command::ALL.contains(&Command::ChangeTheme) && Command::ALL.contains(&Command::ToggleGlass));
-        assert_eq!(Command::ChangeTheme.title(), "Change Theme...");
-        assert_eq!(Command::ToggleGlass.title(), "Toggle Translucent Window");
+        assert_eq!(Command::ChangeTheme.title(), "Change theme...");
+        assert_eq!(Command::ToggleGlass.title(), "Toggle translucent window");
         for word in ["theme", "colour", "color", "scheme", "dark", "light"] {
             assert!(Command::ChangeTheme.keywords().split(' ').any(|keyword| keyword == word), "{word}");
         }
         let entries: Vec<Entry> = Command::ALL.iter().copied().map(Entry::command).collect();
         let first = |query: &str| scheme_titles(&entries, query).into_iter().next();
-        assert_eq!(first("change theme").as_deref(), Some("Change Theme..."));
+        assert_eq!(first("change theme").as_deref(), Some("Change theme..."));
         // The title is what is typed, so it comes before the command that has "theme" among its other words.
-        assert_eq!(first("theme").as_deref(), Some("Change Theme..."));
-        assert_eq!(first("scheme").as_deref(), Some("Change Theme..."));
-        assert_eq!(first("translucent").as_deref(), Some("Toggle Translucent Window"));
-        assert_eq!(first("blur").as_deref(), Some("Toggle Translucent Window"));
+        assert_eq!(first("theme").as_deref(), Some("Change theme..."));
+        assert_eq!(first("scheme").as_deref(), Some("Change theme..."));
+        assert_eq!(first("translucent").as_deref(), Some("Toggle translucent window"));
+        assert_eq!(first("blur").as_deref(), Some("Toggle translucent window"));
     }
 
     #[test]
     fn a_task_is_found_by_worktree_task_branch_and_new_and_has_no_key_of_its_own() {
-        assert_eq!(Command::NewTask.title(), "New Task...");
-        assert_eq!(Command::ArchiveTask.title(), "Archive Task");
+        assert_eq!(Command::NewTask.title(), "New task...");
+        assert_eq!(Command::ArchiveTask.title(), "Archive task");
         assert!(Command::ALL.contains(&Command::NewTask) && Command::ALL.contains(&Command::ArchiveTask));
         assert!(Command::NewTask.shortcut().is_none() && Command::ArchiveTask.shortcut().is_none());
         assert!(!Command::NewTask.opens_a_list() && !Command::ArchiveTask.opens_a_list());
@@ -3217,11 +3217,11 @@ mod tests {
         }
         let entries: Vec<Entry> = Command::ALL.iter().copied().map(Entry::command).collect();
         for query in ["worktree", "new task", "task", "branch"] {
-            assert!(scheme_titles(&entries, query).iter().any(|title| title == "New Task..."), "{query}");
+            assert!(scheme_titles(&entries, query).iter().any(|title| title == "New task..."), "{query}");
         }
-        assert_eq!(scheme_titles(&entries, "new task").first().map(String::as_str), Some("New Task..."));
-        assert_eq!(scheme_titles(&entries, "archive task").first().map(String::as_str), Some("Archive Task"));
-        assert!(scheme_titles(&entries, "worktree").iter().any(|title| title == "Archive Task"));
+        assert_eq!(scheme_titles(&entries, "new task").first().map(String::as_str), Some("New task..."));
+        assert_eq!(scheme_titles(&entries, "archive task").first().map(String::as_str), Some("Archive task"));
+        assert!(scheme_titles(&entries, "worktree").iter().any(|title| title == "Archive task"));
     }
 
     #[test]
@@ -3244,52 +3244,52 @@ mod tests {
         };
         // chat -> thread
         for query in ["chat", "conversation", "thread", "new chat", "newthread"] {
-            for title in ["New Thread", "New Thread with..."] {
+            for title in ["New thread", "New thread with..."] {
                 finds(query, title);
             }
         }
         for query in ["chat", "thread"] {
-            for title in ["Add a Thread Agent...", "Go to a Session", "Hand Off This Session...", "Copy Session ID", "Quick Entry", "Insert Prompt..."] {
+            for title in ["Add a thread agent...", "Go to a session", "Hand off this session...", "Copy session ID", "Quick entry", "Insert prompt..."] {
                 finds(query, title);
             }
         }
         // schedule -> automation
         for query in ["schedule", "schedules", "scheduled", "automation", "automations"] {
-            for title in ["Run an Automation...", "Show Automation Runs"] {
+            for title in ["Run an automation...", "Show automation runs"] {
                 finds(query, title);
             }
         }
-        finds("cron", "Run an Automation...");
+        finds("cron", "Run an automation...");
         // an old title that is typed whole (the query has no blanks, as the palette takes it) finds the row that took its place
         for (typed, title) in [
-            ("New Chat", "New Thread"),
-            ("New Chat with", "New Thread with..."),
-            ("Add a Chat Agent", "Add a Thread Agent..."),
-            ("Run a Schedule", "Run an Automation..."),
-            ("Show Schedule Runs", "Show Automation Runs"),
-            ("Quit and End All Sessions", "Quit and End All Panes"),
+            ("New Chat", "New thread"),
+            ("New Chat with", "New thread with..."),
+            ("Add a Chat Agent", "Add a thread agent..."),
+            ("Run a Schedule", "Run an automation..."),
+            ("Show Schedule Runs", "Show automation runs"),
+            ("Quit and End All Sessions", "Quit and end all panes"),
         ] {
             finds(typed, title);
         }
         // copy -> worktree
         for query in ["copy", "worktree"] {
-            for title in ["New Task...", "Archive Task"] {
+            for title in ["New task...", "Archive task"] {
                 finds(query, title);
             }
         }
-        finds("checkout", "New Task...");
+        finds("checkout", "New task...");
         // sessions -> panes, in what ends them all
-        finds("sessions", "Quit and End All Panes");
-        finds("panes", "Quit and End All Panes");
+        finds("sessions", "Quit and end all panes");
+        finds("panes", "Quit and end all panes");
         // machine -> computer
         for query in ["machine", "computer"] {
-            finds(query, "Add Another Computer");
+            finds(query, "Add another computer");
         }
         // and what is typed in the window's own words is a title and ranks as one
-        assert_eq!(scheme_titles(&entries, "new thread").first().map(String::as_str), Some("New Thread"));
+        assert_eq!(scheme_titles(&entries, "new thread").first().map(String::as_str), Some("New thread"));
         let mut automations: Vec<String> = scheme_titles(&entries, "automations").into_iter().take(2).collect();
         automations.sort();
-        assert_eq!(automations, ["Run an Automation...", "Show Automation Runs"], "the two rows of the automations come first");
+        assert_eq!(automations, ["Run an automation...", "Show automation runs"], "the two rows of the automations come first");
         // the old titles are gone from the list
         for old in ["New Chat", "New Chat with...", "Add a Chat Agent...", "Run a Schedule...", "Show Schedule Runs", "Quit and End All Sessions"] {
             assert!(Command::ALL.iter().all(|command| command.title() != old), "{old}");
@@ -3298,7 +3298,7 @@ mod tests {
 
     #[test]
     fn the_agent_that_waits_longest_is_found_by_what_it_is_called_and_by_the_words_for_it_and_comes_last() {
-        assert_eq!(Command::NextWaiting.title(), "Go to the Next Agent That Waits for You");
+        assert_eq!(Command::NextWaiting.title(), "Go to the next agent that waits for you");
         // Near the end of the list, after what was there; it has no key of the window's own (the global one is in the
         // config).
         let at = |wanted: Command| Command::ALL.iter().position(|command| *command == wanted);
@@ -3308,18 +3308,18 @@ mod tests {
         let entries: Vec<Entry> = Command::ALL.iter().copied().map(Entry::command).collect();
         // A word of the quieter fields is found by what it begins: the search does not look for two words there.
         for query in ["next agent that waits", "waits for you", "longest", "jump"] {
-            assert!(scheme_titles(&entries, query).iter().any(|title| title == "Go to the Next Agent That Waits for You"), "{query}");
+            assert!(scheme_titles(&entries, query).iter().any(|title| title == "Go to the next agent that waits for you"), "{query}");
         }
         assert_eq!(
             scheme_titles(&entries, "next agent that waits").first().map(String::as_str),
-            Some("Go to the Next Agent That Waits for You")
+            Some("Go to the next agent that waits for you")
         );
     }
 
     #[test]
     fn the_doors_to_the_editors_are_found_by_their_names_and_the_words_for_them_and_come_after_what_was_there() {
         let doors = [Command::OpenInCursor, Command::OpenInZed, Command::OpenInVsCode, Command::OpenInEditor];
-        assert_eq!(doors.map(Command::title), ["Open in Cursor", "Open in Zed", "Open in VS Code", "Open in Editor"]);
+        assert_eq!(doors.map(Command::title), ["Open in Cursor", "Open in Zed", "Open in VS Code", "Open in editor"]);
         let at = |wanted: Command| Command::ALL.iter().position(|command| *command == wanted);
         for door in doors {
             assert!(at(door) > at(Command::OpenPlugins), "{door:?}");
@@ -3328,9 +3328,9 @@ mod tests {
         }
         let entries: Vec<Entry> = Command::ALL.iter().copied().map(Entry::command).collect();
         assert_eq!(scheme_titles(&entries, "open in zed").first().map(String::as_str), Some("Open in Zed"));
-        assert_eq!(scheme_titles(&entries, "open in editor").first().map(String::as_str), Some("Open in Editor"));
+        assert_eq!(scheme_titles(&entries, "open in editor").first().map(String::as_str), Some("Open in editor"));
         assert_eq!(scheme_titles(&entries, "open in vs code").first().map(String::as_str), Some("Open in VS Code"));
-        for (query, title) in [("editor", "Open in Editor"), ("ide", "Open in Editor"), ("vscode", "Open in VS Code"), ("cursor", "Open in Cursor")] {
+        for (query, title) in [("editor", "Open in editor"), ("ide", "Open in editor"), ("vscode", "Open in VS Code"), ("cursor", "Open in Cursor")] {
             assert!(scheme_titles(&entries, query).iter().any(|found| found == title), "{query}");
         }
         // The title is what the recent ones are remembered by, so no two are alike.
@@ -3340,7 +3340,7 @@ mod tests {
 
     #[test]
     fn showing_the_rail_over_full_screen_apps_is_found_by_the_words_for_it_and_says_what_it_costs() {
-        assert_eq!(Command::RailOverFullScreen.title(), "Show the Rail Over Full-Screen Apps");
+        assert_eq!(Command::RailOverFullScreen.title(), "Show the rail over full-screen apps");
         // At the end of the list, after what was there (what came later is after it).
         let at = |wanted: Command| Command::ALL.iter().position(|command| *command == wanted);
         assert!(at(Command::RailOverFullScreen) > at(Command::NextWaiting));
@@ -3348,7 +3348,7 @@ mod tests {
         let entries: Vec<Entry> = Command::ALL.iter().copied().map(Entry::command).collect();
         for query in ["rail over full", "full screen", "dock", "spaces"] {
             assert!(
-                scheme_titles(&entries, query).iter().any(|title| title == "Show the Rail Over Full-Screen Apps"),
+                scheme_titles(&entries, query).iter().any(|title| title == "Show the rail over full-screen apps"),
                 "{query}"
             );
         }
@@ -3417,12 +3417,12 @@ mod tests {
         let all = entries();
         let hits = rank(&all, "spl");
         assert_eq!(hits.len(), 2);
-        assert_eq!(all[hits[0].entry].title, "Split Right");
+        assert_eq!(all[hits[0].entry].title, "Split right");
         assert_eq!(hits[0].matched, vec![0, 1, 2]);
 
         // Words that only the keywords have still find the command.
         let hits = rank(&all, "dark");
-        assert_eq!(all[hits[0].entry].title, "Switch Light or Dark");
+        assert_eq!(all[hits[0].entry].title, "Switch light or dark");
 
         // A name beats a mention in the keywords.
         let hits = rank(&all, "claude");
@@ -3436,7 +3436,7 @@ mod tests {
         assert_eq!(rank(&all, "mode").len(), 1);
 
         // Letters strewn across a title do not outrank a word that starts
-        // with the query: "go" is for the tabs, not for "Switch Light or Dark".
+        // with the query: "go" is for the tabs, not for "Switch light or dark".
         let titles = |query: &str| -> Vec<String> {
             rank(&all, query)
                 .iter()
@@ -3445,10 +3445,10 @@ mod tests {
         };
         let found = titles("go");
         let tab = found.iter().position(|title| title == "cursio").unwrap();
-        let scattered = found.iter().position(|title| title == "Switch Light or Dark");
+        let scattered = found.iter().position(|title| title == "Switch light or dark");
         assert!(scattered.is_none_or(|scattered| tab < scattered), "{found:?}");
         // Whereas the first letters of the words are as good as a prefix.
-        assert_eq!(titles("sd").first().map(String::as_str), Some("Split Down"));
+        assert_eq!(titles("sd").first().map(String::as_str), Some("Split down"));
     }
 
     #[test]
@@ -3510,7 +3510,7 @@ mod tests {
         // The command that lists them is found by its name, and has its key.
         let all: Vec<Entry> = Command::ALL.iter().map(|command| Entry::command(*command)).collect();
         let found: Vec<String> = rank(&all, "project").iter().map(|hit| all[hit.entry].title.clone()).collect();
-        assert_eq!(found.first().map(String::as_str), Some("Go to a Project"));
+        assert_eq!(found.first().map(String::as_str), Some("Go to a project"));
         assert_eq!(Command::Projects.shortcut(), Some("\u{2318}O"));
     }
 
@@ -3698,12 +3698,12 @@ mod tests {
     #[test]
     fn the_two_ways_along_a_family_are_rows_that_go_to_a_pane_and_have_a_name_to_copy() {
         let up = Entry::go_to_parent("builder", 12);
-        assert_eq!((up.title.as_str(), up.detail.as_deref(), up.copy.as_deref()), ("Go to Parent Agent", Some("builder"), Some("builder")));
+        assert_eq!((up.title.as_str(), up.detail.as_deref(), up.copy.as_deref()), ("Go to parent agent", Some("builder"), Some("builder")));
         assert_eq!(up.choice, Choice::Family { to: 12, started: false });
         let down = Entry::go_to_started(&["reviewer".to_string(), "builder".to_string()], 14);
         assert_eq!(
             (down.title.as_str(), down.detail.as_deref(), down.copy.as_deref()),
-            ("Go to Agents It Started", Some("reviewer, builder"), Some("reviewer, builder"))
+            ("Go to agents it started", Some("reviewer, builder"), Some("reviewer, builder"))
         );
         assert_eq!(down.choice, Choice::Family { to: 14, started: true });
         // They are found by what they say and by the words of a family; the scripts call them by a name of their own, which the commands'
@@ -3722,7 +3722,7 @@ mod tests {
     #[test]
     fn the_settings_of_omp_are_a_command_row_that_copies_the_word_that_opens_them_and_is_found_by_its_words() {
         let row = Entry::thread_settings();
-        assert_eq!((row.title.as_str(), row.detail.as_deref(), row.copy.as_deref()), ("Thread Settings", Some("omp's settings, in this thread"), Some("/settings")));
+        assert_eq!((row.title.as_str(), row.detail.as_deref(), row.copy.as_deref()), ("Thread settings", Some("omp's settings, in this thread"), Some("/settings")));
         assert_eq!(row.choice, Choice::ThreadSettings);
         assert_eq!(row.choice.kind().map(Kind::heading), Some("Commands"));
         assert_eq!(icon_for(&row.choice), assets::SETTINGS);

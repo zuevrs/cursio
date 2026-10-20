@@ -330,9 +330,9 @@ impl Workspace {
         let there = self.machine.as_deref().unwrap_or("this computer");
         match command {
             Command::UpdateThere => Entry { title: format!("Update Cursio on {there}"), ..entry },
-            Command::SendFile => Entry { title: format!("Send File to {there}..."), ..entry },
-            Command::FetchFile => Entry { title: format!("Fetch File from {there}..."), ..entry },
-            Command::ForwardPort => Entry { title: "Forward a Port...".to_string(), detail: Some(format!("from {there}")), ..entry },
+            Command::SendFile => Entry { title: format!("Send file to {there}..."), ..entry },
+            Command::FetchFile => Entry { title: format!("Fetch file from {there}..."), ..entry },
+            Command::ForwardPort => Entry { title: "Forward a port...".to_string(), detail: Some(format!("from {there}")), ..entry },
             Command::OpenInCursor | Command::OpenInZed | Command::OpenInVsCode | Command::OpenInEditor => {
                 self.editor_command_entry(command, entry, editors)
             }
@@ -831,7 +831,7 @@ mod tests {
         let (_guard, handle, workspace) = super::super::popover_kit::window(cx, super::super::door_tests::quiet_workspace);
         let row_of = |entries: &[Entry]| entries.iter().find(|entry| entry.choice == Choice::Command(Command::OpenFolder)).map(|entry| entry.title.clone());
         let here = cx.update_window(handle, |_, _, cx| workspace.read(cx).palette_entries(cx)).expect("the window is open");
-        assert_eq!(row_of(&here).as_deref(), Some("Open Folder..."), "the palette has it, in the words of the other commands");
+        assert_eq!(row_of(&here).as_deref(), Some("Open folder..."), "the palette has it, in the words of the other commands");
         // The dialog is this Mac's: the window of another computer has no folder to choose from it.
         cx.update(|cx| workspace.update(cx, |ws, _| ws.machine = Some("elsewhere".to_string())));
         let there = cx.update_window(handle, |_, _, cx| workspace.read(cx).palette_entries(cx)).expect("the window is open");

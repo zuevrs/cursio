@@ -542,22 +542,31 @@ pub struct Recent {
 }
 
 /// What a command was remembered by before the window's words changed (a command is remembered by its title: Chat is Thread, Schedule is
-/// Automation, the two task commands are Title Case now and "End All Sessions" ends panes): a pick under the old title is the pick of
-/// the command that has the new one, so that what was picked lately is still there after the change.
+/// Automation, the task command has its dots now and "End All Sessions" ends panes): a pick under the old title is the pick of the command
+/// that has the new one, so that what was picked lately is still there after the change. The capitals of a title are no part of what it
+/// says: titles were Title Case until the sentence-case sweep of 2026-10-20 (`Rename Tab` is `Rename tab`), and `current` finds a command by
+/// its words in any case, so that table has no row for that.
 pub(crate) const RENAMED: &[(&str, &str)] = &[
-    ("cmd:New Chat", "cmd:New Thread"), // words-allow: The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
-    ("cmd:New Chat with...", "cmd:New Thread with..."), // words-allow: The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
-    ("cmd:Add a Chat Agent...", "cmd:Add a Thread Agent..."), // words-allow: The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
-    ("cmd:Run a Schedule...", "cmd:Run an Automation..."), // words-allow: The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
-    ("cmd:Show Schedule Runs", "cmd:Show Automation Runs"), // words-allow: The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
-    ("cmd:Quit and End All Sessions", "cmd:Quit and End All Panes"),
-    ("cmd:New task", "cmd:New Task..."),
-    ("cmd:Archive task", "cmd:Archive Task"),
+    ("cmd:New Chat", "cmd:New thread"), // words-allow: The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
+    ("cmd:New Chat with...", "cmd:New thread with..."), // words-allow: The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
+    ("cmd:Add a Chat Agent...", "cmd:Add a thread agent..."), // words-allow: The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
+    ("cmd:Run a Schedule...", "cmd:Run an automation..."), // words-allow: The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
+    ("cmd:Show Schedule Runs", "cmd:Show automation runs"), // words-allow: The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
+    ("cmd:Quit and End All Sessions", "cmd:Quit and end all panes"),
+    ("cmd:New task", "cmd:New task..."),
 ];
 
-/// The key that a kept key stands for now.
-fn current(key: &str) -> &str {
-    RENAMED.iter().find(|(old, _)| *old == key).map_or(key, |(_, new)| *new)
+/// The key that a kept key stands for now: the one the table of renames says, and then, for a command, the title that has the same words
+/// in the capitals of today.
+fn current(key: &str) -> String {
+    let named = RENAMED.iter().find(|(old, _)| *old == key).map_or(key, |(_, new)| *new);
+    let Some(title) = named.strip_prefix("cmd:") else {
+        return named.to_string();
+    };
+    match super::Command::ALL.iter().map(|command| command.title()).find(|now| now.eq_ignore_ascii_case(title)) {
+        Some(now) => format!("cmd:{now}"),
+        None => named.to_string(),
+    }
 }
 
 impl Recent {
@@ -568,7 +577,7 @@ impl Recent {
     pub fn new(saved: &[String]) -> Recent {
         let mut recent = Recent::default();
         for key in saved.iter().rev() {
-            recent.touch(current(key));
+            recent.touch(&current(key));
         }
         recent
     }
@@ -597,11 +606,25 @@ mod tests {
 
     #[test]
     fn a_pick_under_an_old_title_is_the_pick_of_the_command_that_has_the_new_one_and_is_kept_once() {
-        let saved: Vec<String> = ["cmd:New Chat", "history:ls", "cmd:New Thread", "cmd:Archive task", "cmd:New Tab"].map(String::from).to_vec();
-        assert_eq!(Recent::new(&saved).list(), ["cmd:New Thread", "history:ls", "cmd:Archive Task", "cmd:New Tab"]);
-        // A key that was never renamed is left as it was, and so is one that looks like an old one.
-        assert_eq!(current("cmd:New Tab"), "cmd:New Tab");
+        let saved: Vec<String> = ["cmd:New Chat", "history:ls", "cmd:New Thread", "cmd:Archive Task", "cmd:New Tab"].map(String::from).to_vec();
+        assert_eq!(Recent::new(&saved).list(), ["cmd:New thread", "history:ls", "cmd:Archive task", "cmd:New tab"]);
+        // A key that is a title of today is left as it was, and so is one that looks like an old one.
+        assert_eq!(current("cmd:New tab"), "cmd:New tab");
         assert_eq!(current("cmd:New Chats"), "cmd:New Chats");
+    }
+
+    #[test]
+    fn a_pick_kept_under_the_title_case_of_a_title_is_the_pick_of_its_sentence_case_one() {
+        // Every title was once Title Case, and what was picked lately was kept by it: the same words in any capitals are the same command.
+        for command in super::super::Command::ALL {
+            let now = command.title();
+            let title_case: String = now.split(' ').map(|word| word[..1].to_uppercase() + &word[1..]).collect::<Vec<_>>().join(" ");
+            assert_eq!(current(&format!("cmd:{title_case}")), format!("cmd:{now}"), "{title_case}");
+            assert_eq!(current(&format!("cmd:{now}")), format!("cmd:{now}"));
+        }
+        // What is no command's title is kept as it was, in its own capitals, and a key of another kind is never read as a title.
+        assert_eq!(current("cmd:Nothing Like It"), "cmd:Nothing Like It");
+        assert_eq!(current("history:Rename Tab"), "history:Rename Tab");
     }
 
     fn titles(query: &str, all: &[&str]) -> Vec<String> {
