@@ -176,22 +176,22 @@ pub(super) fn undo_state(error: &checkpoint::Error) -> chat::Quiet {
     let (reason, what_to_do, details) = match error {
         Error::NoGit => (
             "Cursio keeps the files as they were before each turn with git, and git is not installed on this computer.".to_string(),
-            "Install git, then open a new thread.".to_string(),
+            "Install git, then open a new Thread.".to_string(),
             String::new(),
         ),
         Error::NotARepo(said) if said.contains("bare repository") => (
             "This folder is a bare git repository, which has no files to keep.".to_string(),
-            "Open the thread in a folder that has the files.".to_string(),
+            "Open the Thread in a folder that has the files.".to_string(),
             String::new(),
         ),
         Error::NotARepo(said) if said.ends_with("is not a folder") => (
-            "The folder of this thread is not there any more.".to_string(),
-            "Open the thread in a folder that exists.".to_string(),
+            "The folder of this Thread is not there any more.".to_string(),
+            "Open the Thread in a folder that exists.".to_string(),
             said.clone(),
         ),
         Error::NotARepo(said) => (
             "Cursio could not open this folder to keep its files for undo.".to_string(),
-            "Open the thread in a folder with a git repository, or none.".to_string(),
+            "Open the Thread in a folder with a git repository, or none.".to_string(),
             said.trim_end_matches('.').to_string(),
         ),
         // `what` is the limit that was passed, as `more than 50000 files` or `more than 2.0 GiB of files`: which of the two it is says which
@@ -200,18 +200,18 @@ pub(super) fn undo_state(error: &checkpoint::Error) -> chat::Quiet {
             let (key, much) = if what.ends_with(" of files") { ("checkpoints_max_mib", "much") } else { ("checkpoints_max_files", "many") };
             (
                 format!("This folder has {what}, which is too {much} for undo to keep."),
-                "Open the thread in a smaller folder.".to_string(),
+                "Open the Thread in a smaller folder.".to_string(),
                 format!("To keep more, raise {key} in the config file."),
             )
         }
         Error::BadName(name) => (
-            "The name of this thread cannot be used to keep its files.".to_string(),
-            "Open a new thread.".to_string(),
+            "The name of this Thread cannot be used to keep its files.".to_string(),
+            "Open a new Thread.".to_string(),
             format!("The name is {name}"),
         ),
         Error::Missing(what) => (
             "Cursio lost the place where it keeps the files for undo.".to_string(),
-            "Open a new thread.".to_string(),
+            "Open a new Thread.".to_string(),
             what.trim_end_matches('.').to_string(),
         ),
         Error::Git(said) => {
@@ -380,23 +380,24 @@ mod tests {
     fn the_table_says_each_reason_in_its_own_words_and_the_program_s_words_only_as_details() {
         let all: Vec<_> = reasons().iter().map(undo_state).collect();
         let words = |ix: usize| (all[ix].reason.as_str(), all[ix].what_to_do.as_str(), all[ix].details.as_str());
+        // Thread has its capital (fix6_thread_capital).
         assert_eq!(
             words(0),
-            ("Cursio keeps the files as they were before each turn with git, and git is not installed on this computer.", "Install git, then open a new thread.", "")
+            ("Cursio keeps the files as they were before each turn with git, and git is not installed on this computer.", "Install git, then open a new Thread.", "")
         );
         assert_eq!(
             words(1),
-            ("This folder is a bare git repository, which has no files to keep.", "Open the thread in a folder that has the files.", "")
+            ("This folder is a bare git repository, which has no files to keep.", "Open the Thread in a folder that has the files.", "")
         );
         assert_eq!(
             words(2),
-            ("The folder of this thread is not there any more.", "Open the thread in a folder that exists.", "/work/gone is not a folder")
+            ("The folder of this Thread is not there any more.", "Open the Thread in a folder that exists.", "/work/gone is not a folder")
         );
         assert_eq!(
             words(3),
             (
                 "This folder has more than 50000 files, which is too many for undo to keep.",
-                "Open the thread in a smaller folder.",
+                "Open the Thread in a smaller folder.",
                 "To keep more, raise checkpoints_max_files in the config file."
             )
         );
@@ -404,12 +405,12 @@ mod tests {
             words(4),
             (
                 "This folder has more than 2.0 GiB of files, which is too much for undo to keep.",
-                "Open the thread in a smaller folder.",
+                "Open the Thread in a smaller folder.",
                 "To keep more, raise checkpoints_max_mib in the config file."
             )
         );
-        assert_eq!(words(5), ("The name of this thread cannot be used to keep its files.", "Open a new thread.", "The name is a b"));
-        assert_eq!(words(6), ("Cursio lost the place where it keeps the files for undo.", "Open a new thread.", "no such checkpoint"));
+        assert_eq!(words(5), ("The name of this Thread cannot be used to keep its files.", "Open a new Thread.", "The name is a b"));
+        assert_eq!(words(6), ("Cursio lost the place where it keeps the files for undo.", "Open a new Thread.", "no such checkpoint"));
         assert_eq!(
             words(7),
             (

@@ -1212,9 +1212,9 @@ fn plan_lines(plan: PlanParts<'_>, theme: Theme, mono: &SharedString, view: &Wea
         .pb(px(S2))
         .cursor_pointer()
         .text_size(px(META))
-        // accent: press — the word button that goes to the plan in the thread
+        // accent: press — the word button that goes to the plan in the Thread
         .text_color(legible(theme.accent, theme))
-        .child("Go to the plan in the thread")
+        .child("Go to the plan in the Thread")
         .on_click(move |_: &ClickEvent, _, cx| {
             reveal.update(cx, |this, cx| this.reveal(item, cx)).ok();
         });

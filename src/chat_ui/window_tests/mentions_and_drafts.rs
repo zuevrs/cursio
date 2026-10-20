@@ -94,7 +94,8 @@ fn what_a_mention_could_not_read_is_said_in_the_chat_and_a_message_waits_for_wha
     cx.run_until_parked();
     cx.update(|cx| assert!(!view.read(cx).offers().unwrap().0.contains(&"@terminal".to_string())));
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.read_terminal(cx))).unwrap();
-    cx.update(|cx| assert_eq!(notes(&terminal, cx), ["@terminal: there is no terminal beside this thread"]));
+    // Thread has its capital (fix6_thread_capital).
+    cx.update(|cx| assert_eq!(notes(&terminal, cx), ["@terminal: there is no terminal beside this Thread"]));
     // A message is held back while what a mention names is read, and goes when it is.
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
