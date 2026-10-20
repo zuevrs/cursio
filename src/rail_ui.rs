@@ -1810,8 +1810,17 @@ impl CardView {
             || "rail-close".into(),
         );
 
+        // What is done now and then (putting the rail away, the order, the pin, the mute) shows while the head is pointed at, or
+        // when the pin or the mute is on: the card at rest has the name, how it stands, and the way out. A card that has the
+        // pin or the mute on keeps the tools in the row; every other card lays them over the end of the head, in its own tone,
+        // so that they take no room from the words until the pointer brings them (the name and where it is had room for a
+        // place and the seconds before the tools were four, and lost it to buttons that were not there).
+        let kept = pinned_now || muted_now;
+        let tools = div().flex_none().flex().items_center().gap(px(2.0)).child(dismiss).child(sort).child(pin).child(mute);
+        let (in_row, over_row) = if kept { (Some(tools), None) } else { (None, Some(tools)) };
         div()
             .group("rail-card-head")
+            .relative()
             .h(px(HEADER as f32))
             .w_full()
             .flex_none()
@@ -1837,30 +1846,23 @@ impl CardView {
                     .child(subtitle),
                 || "rail-card-title".into(),
             ))
-            .child(
+            .child(div().flex_none().flex().items_center().gap(px(2.0)).children(in_row).child(close))
+            .children(over_row.map(|tools| {
                 div()
-                    .flex_none()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    // The width of the close button and the gap before it.
+                    .right(px(26.0))
                     .flex()
                     .items_center()
-                    .gap(px(2.0))
-                    // What is done now and then (the order, the pin, the mute) shows while the head is pointed at, or when it is on: the
-                    // card at rest has the name, how it stands, and the way out.
-                    .child(
-                        div()
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .gap(px(2.0))
-                            .when(!(pinned_now || muted_now), |this| {
-                                this.invisible().group_hover("rail-card-head", |style| style.visible())
-                            })
-                            .child(dismiss)
-                            .child(sort)
-                            .child(pin)
-                            .child(mute),
-                    )
-                    .child(close),
-            )
+                    .pl(px(8.0))
+                    .rounded(px(design::R_SMALL))
+                    .bg(design::fill(&theme, Tone::Floating))
+                    .invisible()
+                    .group_hover("rail-card-head", |style| style.visible())
+                    .child(tools)
+            }))
     }
 
     /// What is under the body. An agent has a capsule to write its answer in, with what belongs to it inside (to open
