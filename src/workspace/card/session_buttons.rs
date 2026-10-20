@@ -1,13 +1,14 @@
-//! Which buttons a pointed row of the Sessions panel shows, and how much of the row's title they leave.
+//! Which buttons a pointed row of the Sessions panel shows, and how much of the row's title they leave in view.
 //!
-//! The buttons are in the slot at the end of the row, where the time is at rest. The slot keeps its width until the row is
-//! pointed at; then it is as wide as its buttons, and the title, which has the rest of the row, is cut again where it now ends
-//! (an ellipsis, as it always is): nothing is laid over the title, and no plate is put behind the buttons. There are two buttons,
-//! Archive and Pin, and then the menu (the three dots): 80 points, 28 more than the slot has at rest, so that at the 244 points
-//! the panel begins at, the title keeps 100 (84 with a pin before it). Going back to a session as a thread is a line of the menu
-//! and no button (the owner, 2026-10-19: two buttons and the dots). A title that was left 56 is about its first word, and that is
-//! the least the buttons may leave of it, so a narrow panel gives up the Pin button first (below 200 points, 216 with a pin before the
-//! title); Archive and the menu stay at any width. A button that is not drawn is in the menu, always: the menu has a line for each.
+//! The buttons are at the end of the row, where the time is at rest. The slot of the time keeps its width, and so does the title: at the
+//! 244 points the panel begins at it has 128 (112 with a pin before it) pointed at or not. A pointed row (or one that a key has) shows
+//! its buttons as ONE piece in the tone of the row, which lies over the END of the title with a short fade at its start (build4_left_sidebar;
+//! it was a slot that grew, and cut the title again where it then ended). There are two buttons, Archive and Pin, and then the menu (the
+//! three dots): 80 points, 28 more than the slot has at rest, so that at 244 the title stays in view for 100 (84 with a pin before it) and
+//! the last of that is the fade. Going back to a session as a thread is a line of the menu and no button (the owner, 2026-10-19: two
+//! buttons and the dots). A title that is left 56 in view is about its first word, and that is the least the buttons may leave of it, so
+//! a narrow panel gives up the Pin button first (below 200 points, 216 with a pin before the title); Archive and the menu stay at any
+//! width. A button that is not drawn is in the menu, always: the menu has a line for each.
 
 use super::calm;
 use crate::{controls, design};
@@ -24,8 +25,8 @@ pub(super) enum Button {
     More,
 }
 
-/// The least a title may be left of its row while the row is pointed at, in points: about its first word, cut with an ellipsis.
-/// A row that has less than that already at rest (the narrowest panel, with a pin before the title) keeps what it has.
+/// The least of a title that stays in view of a pointed row, in points: about its first word, then the fade. A row that has less than
+/// that already at rest (the narrowest panel, with a pin before the title) keeps what it has.
 pub(super) const TITLE_LEAST: f32 = 56.0;
 
 /// How wide `count` buttons are, with the gap between each two.
@@ -41,12 +42,14 @@ pub(super) fn row_buttons(panel: f32, rest: f32, lead: f32) -> Vec<Button> {
     if title_room(panel, rest, lead, full.len()) >= TITLE_LEAST { full } else { vec![Button::Archive, Button::More] }
 }
 
-/// How wide the slot of a pointed row is: the room of its buttons, or what it had at rest when that is more.
+/// How far from the end of the row the buttons of a pointed row reach, and so how much of the row the title shares with them: the room of
+/// the buttons, or what the slot had at rest when that is more. The slot itself does not grow; the buttons lie over the title.
 pub(super) fn pointed_slot(rest: f32, count: usize) -> f32 {
     rest.max(width_of(count))
 }
 
-/// What a title has of a pointed row that shows `count` buttons: the row less the slot as it is then (`calm::title_room`).
+/// What stays in view of a title when the row is pointed at and shows `count` buttons: the row less where the buttons reach
+/// (`calm::title_room`). The title has more than that, `calm::title_room` of the slot at rest; the buttons lie over the rest.
 pub(super) fn title_room(panel: f32, rest: f32, lead: f32, count: usize) -> f32 {
     calm::title_room(panel, pointed_slot(rest, count), lead)
 }

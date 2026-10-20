@@ -1,6 +1,7 @@
 //! What the panels beside the panes are made of, in Calm's terms. A row is a tone and its words: the pointer lights it, and
 //! nothing is drawn round it. What a row can be asked is in the slot at its end, where the row's meta was; the slot keeps its
-//! width, so a row does not move when it is pointed at. A line that says something went wrong is one line with one thing to do.
+//! width, so a row does not move when it is pointed at (the buttons of a session row lie over the end of its title instead:
+//! `covering_slot`). A line that says something went wrong is one line with one thing to do.
 //! The panels at the left and the right, and the lists of both, take these and write no stroke and no alpha of their own.
 
 use super::*;
@@ -118,6 +119,48 @@ pub(super) fn slot_held(meta: gpui_kit::AnyElement, actions: Vec<gpui_kit::AnyEl
 
 fn actions_in(actions: Vec<gpui_kit::AnyElement>) -> gpui_kit::Div {
     div().absolute().top_0().right_0().h_full().flex().items_center().gap(px(design::XS)).children(actions)
+}
+
+/// How wide the fade is at the start of the cover (`covering_slot`): the end of a title goes into the tone of the row over this much, so
+/// that the buttons do not cut it off. It is the gap that a title keeps from the slot, so the fade lies where the title's room has
+/// ended and a title that fits that room (`title_room` of the pointed slot) is never touched by it.
+pub(super) const COVER_FADE: f32 = design::SM;
+
+/// The slot at the end of a session row when its buttons cover the end of the title (build4_left_sidebar): the meta at rest, and, while the
+/// row of `group` is pointed at, or has the keyboard's ring (`ringed`), the buttons as ONE piece in the tone that the row has then, laid
+/// over the end of the title with a short fade at its start. The slot keeps the width it has at rest, so the title keeps its room and
+/// nothing moves; the meta gives way to the buttons. The buttons are laid out all the while and clear until they are shown, as those of
+/// `slot` are (a script presses one by its name), and the piece is named `session-cover-N` for the tests and the scripts.
+pub(super) fn covering_slot(meta: gpui_kit::AnyElement, actions: Vec<gpui_kit::AnyElement>, group: SharedString, ix: usize, ringed: bool, theme: Theme) -> gpui_kit::Div {
+    // The tone of the row under the pointer, under the pointer and the hand's press, and with the ring and no pointer: the piece takes the
+    // one that the row has, or its edge would show against the row.
+    let (pointed, pressed) = (design::hover(&theme, Tone::Raised), design::pressed(&theme, Tone::Raised));
+    let at_rest = if ringed { design::selected(&theme, Tone::Raised) } else { pointed };
+    let veil = |tone: Hsla| {
+        gpui_kit::linear_gradient(90.0, gpui_kit::linear_color_stop(design::fade(tone, 0.0), 0.0), gpui_kit::linear_color_stop(tone, 1.0))
+    };
+    let fade = div()
+        .id(("session-cover-fade", ix))
+        .flex_none()
+        .w(px(COVER_FADE))
+        .h_full()
+        .bg(veil(at_rest))
+        .group_hover(group.clone(), move |style| style.bg(veil(pointed)))
+        .group_active(group.clone(), move |style| style.bg(veil(pressed)));
+    let buttons = div()
+        .id(("session-cover", ix))
+        .flex_none()
+        .h_full()
+        .flex()
+        .items_center()
+        .gap(px(design::XS))
+        .bg(at_rest)
+        .group_hover(group.clone(), move |style| style.bg(pointed))
+        .group_active(group.clone(), move |style| style.bg(pressed))
+        .children(actions);
+    let piece = div().absolute().top_0().right_0().h_full().flex().items_center().child(fade).child(probe::named(buttons, move || format!("session-cover-{ix}")));
+    let meta = div().child(meta);
+    if ringed { slot_of(meta.opacity(0.0), piece) } else { slot_of(when_not_pointed(meta, group.clone()), when_pointed(piece, group)) }
 }
 
 fn slot_of(meta: gpui_kit::Div, actions: gpui_kit::Div) -> gpui_kit::Div {
