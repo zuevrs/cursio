@@ -711,7 +711,7 @@ fn scan(file: &str, source: &str) -> Vec<Hit> {
 
 /// Maximum number of `// words-allow: <reason>` markers across all window files (`UI`).
 /// Because each exception sits on or immediately above the line that carries the literal, splitting a file or editing another file never collides.
-const WORDS_ALLOW_CAP: usize = 15;
+const WORDS_ALLOW_CAP: usize = 16;
 const WORDS_ALLOW_TAG: &str = "// words-allow:";
 
 /// Extracts the reason after `// words-allow:` on `line`, if present.

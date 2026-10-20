@@ -85,8 +85,9 @@ pub(crate) mod words {
     pub const MORE: &str = "more";
     pub const LESS: &str = "less";
 
-    // A session that another program has open: what the room says while it is waited for.
-    pub const WAITING_FOR_ANOTHER: &str = "Waiting for another program to let go of this Thread. It can take a minute";
+    // A session that another program has open: what the room says while it is waited for, or when it failed for that reason.
+    // words-allow: The owner's held-session sentence (2026-10-20d) names the agent's conversation on disk, shared across apps
+    pub(super) const HELD_OPEN_IN: &str = "This conversation is open in"; pub(super) const HELD_ANOTHER: &str = "Another program has this conversation open";
 
     // A Thread that did not open: what the card says, and its buttons.
     pub const DID_NOT_OPEN: &str = "This Thread did not open";
@@ -291,12 +292,34 @@ pub fn loading_counts(log: &ChatLog) -> (usize, Option<u64>) {
     (loaded, log.loading_total)
 }
 
+fn held_agent_name(who: &str) -> &str {
+    match who.trim() {
+        "" => "The agent",
+        named => named,
+    }
+}
+
+/// What a held-session state (waiting or failed) says: if another pane of this window has the same session id (`holder_tab`), it names
+/// that tab; otherwise it says another program has the conversation open, and names the agent (`who`) that lets only one write to it.
+pub fn held_words(who: &str, holder_tab: Option<&str>) -> String {
+    let agent = held_agent_name(who);
+    match holder_tab.map(str::trim).filter(|tab| !tab.is_empty()) {
+        Some(tab) => format!("{} {tab}. {agent} lets only one write to it.", words::HELD_OPEN_IN),
+        None => format!("{}. {agent} lets only one write to it.", words::HELD_ANOTHER),
+    }
+}
+
 /// The words shown on the loading screen while a session is being replayed. A session that another program has open is waited for in one
 /// sentence of the window's own: what the engine said of it (`waiting`) is only what tells that it is held, in whichever words that
 /// program has, and is not put in a sentence of ours again (that was a line in brackets, ending in a second ellipsis).
 pub fn loading_words(waiting: Option<&str>, loaded: usize, total: Option<u64>) -> String {
+    loading_words_for("", None, waiting, loaded, total)
+}
+
+/// Like `loading_words`, naming the agent (`who`) and the tab in this window (`holder_tab`) that holds the session when known.
+pub fn loading_words_for(who: &str, holder_tab: Option<&str>, waiting: Option<&str>, loaded: usize, total: Option<u64>) -> String {
     match waiting {
-        Some(waiting) if !waiting.trim().is_empty() => words::WAITING_FOR_ANOTHER.to_string(),
+        Some(waiting) if !waiting.trim().is_empty() => held_words(who, holder_tab),
         _ if loaded > 0 => match total.filter(|&total| total >= loaded as u64) {
             Some(total) => format!("Loading {} of {}", crate::chat::grouped(loaded as u64), crate::chat::grouped(total)),
             None => format!("Loading {}", crate::chat::grouped(loaded as u64)),
@@ -306,13 +329,24 @@ pub fn loading_words(waiting: Option<&str>, loaded: usize, total: Option<u64>) -
 }
 
 /// What a state is, in a line, for a test to read.
+#[cfg(test)]
 pub fn describe(state: &State, who: &str) -> String {
+    describe_with(state, who, None)
+}
+
+/// Like `describe`, with the name of the tab in this window (`holder_tab`) that holds the same session when there is one.
+pub fn describe_with(state: &State, who: &str, holder_tab: Option<&str>) -> String {
     match state {
         State::Plain => "plain".to_string(),
-        State::Loading { waiting: Some(waiting) } => format!("loading: {}", loading_words(Some(waiting), 0, None)),
+        State::Loading { waiting: Some(waiting) } => format!("loading: {}", loading_words_for(who, holder_tab, Some(waiting), 0, None)),
         State::Loading { waiting: None } => "loading".to_string(),
         State::Failed { words, details } => {
-            format!("failed: {}: {} [{} lines]", words::DID_NOT_OPEN, plain_error(words).line, detail_lines(words, details).len())
+            let reason = if is_held_failure(words) {
+                held_words(who, holder_tab)
+            } else {
+                plain_error(words).line
+            };
+            format!("failed: {}: {} [{} lines]", words::DID_NOT_OPEN, reason, detail_lines(words, details).len())
         }
         State::Silent { .. } => format!("silent: {}", silent_line(who)),
         State::Anew => format!("new: {}", anew_line(who)),
@@ -398,6 +432,16 @@ pub enum Way {
 
 impl EventEmitter<Way> for States {}
 
+/// Another pane of this window that has the same session open, and the name of its tab as the strip calls it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Holder {
+    pub pane: u32,
+    pub tab: String,
+}
+
+pub type HolderSource = std::rc::Rc<dyn Fn(&App, &str) -> Option<Holder>>;
+pub type HolderOpen = std::rc::Rc<dyn Fn(u32, &mut Window, &mut App)>;
+
 /// The view over the list of messages that draws a state, when there is one.
 pub struct States {
     terminal: Entity<Terminal>,
@@ -420,6 +464,8 @@ pub struct States {
     /// What the band is tracked by: the keyboard is put on it while the field is gone, so that the Tab key (the window root's, which is
     /// only heard from a focus that is in the window) goes on to the band's buttons. Not a stop of Tab itself.
     focus: FocusHandle,
+    holder_source: Option<HolderSource>,
+    on_holder: Option<HolderOpen>,
 }
 
 /// The room of a wait, in the middle of whatever it is laid over: the tile of the agent, and under it a turning spinner and what is
@@ -427,6 +473,10 @@ pub struct States {
 /// pane that is switched between its two forms (`workspace/switch_cover.rs`), so that one calm card follows the other. `name` and
 /// `spin` are how a script and the spinner's own motion know this one.
 pub(crate) fn waiting_room(tile: Div, words: SharedString, look: Look, name: &'static str, spin: &'static str) -> Div {
+    waiting_room_with(tile, div().min_w_0().text_center().child(words).into_any_element(), look, name, spin)
+}
+
+fn waiting_room_with(tile: Div, body: AnyElement, look: Look, name: &'static str, spin: &'static str) -> Div {
     let Look { theme, dim, .. } = look;
     named(
         States::centred().child(tile).child(
@@ -441,7 +491,7 @@ pub(crate) fn waiting_room(tile: Div, words: SharedString, look: Look, name: &'s
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(theme.text)
                 .child(div().flex_none().child(widgets::spinner(12.0, dim, spin)))
-                .child(div().min_w_0().text_center().child(words)),
+                .child(body),
         ),
         move || name.to_string(),
     )
@@ -562,9 +612,22 @@ impl States {
             _subscriptions: subscriptions,
             how: false,
             focus: cx.focus_handle(),
+            holder_source: None,
+            on_holder: None,
         };
         states.find_out(cx);
         states
+    }
+
+    pub fn set_holder_source(&mut self, source: HolderSource, on_open: HolderOpen) {
+        self.holder_source = Some(source);
+        self.on_holder = Some(on_open);
+    }
+
+    fn holder_in_window(&self, cx: &App) -> Option<Holder> {
+        let source = self.holder_source.as_ref()?;
+        let session = self.terminal.read(cx).session()?;
+        source(cx, session)
     }
 
     /// The handle that the band of an ended Thread is tracked by (see `focus`).
@@ -611,21 +674,29 @@ impl States {
     /// The state, in a line, for a test to read.
     pub fn line(&self, cx: &App) -> String {
         let state = self.state(cx);
-        let (who, loaded, total) = self
-            .terminal
-            .read(cx)
-            .chat()
-            .map(|log| {
-                let (loaded, total) = loading_counts(log);
-                (log.who.clone(), loaded, total)
-            })
-            .unwrap_or_default();
+        let (who, loaded, total) = {
+            let terminal = self.terminal.read(cx);
+            let (who, loaded, total) = terminal
+                .chat()
+                .map(|log| {
+                    let (loaded, total) = loading_counts(log);
+                    (log.who.trim().to_string(), loaded, total)
+                })
+                .unwrap_or_default();
+            let who = if who.is_empty() {
+                terminal.chat_command().and_then(who_of_command).unwrap_or_default()
+            } else {
+                who
+            };
+            (who, loaded, total)
+        };
         if let State::Loading { waiting: None } = &state
             && loaded > 0
         {
             return format!("loading: {}", loading_words(None, loaded, total));
         }
-        describe(&state, &who)
+        let holder = self.holder_in_window(cx);
+        describe_with(&state, &who, holder.as_ref().map(|h| h.tab.as_str()))
     }
 
     /// A session that was loaded and told nothing is looked for among the files of the agent, once: if it had something in it, the
@@ -728,10 +799,75 @@ impl States {
         named(button, move || name.to_string()).into_any_element()
     }
 
+    /// A clickable pill for the name of the tab in this window that holds the session (`chat-state-holder-tab`).
+    fn holder_tab_button(&self, holder: &Holder, tone: Tone, cx: &mut Context<Self>) -> AnyElement {
+        let Look { theme, .. } = self.look;
+        let pane = holder.pane;
+        let on_holder = self.on_holder.clone();
+        let look = ButtonCustomVariant::new(cx)
+            .color(design::fill(&theme, tone))
+            .foreground(theme.text)
+            .hover(design::hover(&theme, tone))
+            .active(design::pressed(&theme, tone));
+        let button = Button::new("chat-state-holder-tab")
+            .label(SharedString::from(holder.tab.clone()))
+            .custom(look)
+            .compact()
+            .with_size(Size::XSmall)
+            .h(px(24.0))
+            .px(px(S2))
+            .rounded(px(design::R_CONTROL))
+            .text_size(px(ROW))
+            .font_weight(FontWeight::MEDIUM)
+            .tab_stop(true)
+            .key_context(crate::controls::stop_context("chat-state-holder-tab"))
+            .on_click(move |_: &ClickEvent, window, cx| {
+                if let Some(open) = &on_holder {
+                    open(pane, window, cx);
+                }
+            });
+        named(button, || "chat-state-holder-tab".to_string()).into_any_element()
+    }
+
+    fn held_sentence(&self, who: &str, holder: Option<&Holder>, tone: Tone, centered: bool, cx: &mut Context<Self>) -> AnyElement {
+        match holder.filter(|h| !h.tab.trim().is_empty()) {
+            Some(holder) => {
+                let agent = held_agent_name(who);
+                div()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .when(centered, |d| d.items_center().text_center())
+                    .gap(px(2.0))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .when(centered, |d| d.justify_center())
+                            .gap_x(px(S1))
+                            .gap_y(px(2.0))
+                            .child(words::HELD_OPEN_IN)
+                            .child(self.holder_tab_button(holder, tone, cx)),
+                    )
+                    .child(div().min_w_0().child(SharedString::from(format!("{agent} lets only one write to it."))))
+                    .into_any_element()
+            }
+            None => div().min_w_0().when(centered, |d| d.text_center()).child(SharedString::from(held_words(who, None))).into_any_element(),
+        }
+    }
+
     fn loading(&self, who: &str, _cwd: &str, waiting: Option<String>, loaded: usize, total: Option<u64>, cx: &mut Context<Self>) -> AnyElement {
         let held = waiting.as_deref().is_some_and(|w| !w.trim().is_empty());
-        let line = loading_words(waiting.as_deref(), loaded, total);
-        let mut room = waiting_room(Self::mark(who, 32.0, self.look.theme), line.into(), self.look, "chat-state-loading", "chat-state-spin");
+        let holder = held.then(|| self.holder_in_window(cx)).flatten();
+        let mut room = if held {
+            let body = self.held_sentence(who, holder.as_ref(), Tone::Raised, true, cx);
+            waiting_room_with(Self::mark(who, 32.0, self.look.theme), body, self.look, "chat-state-loading", "chat-state-spin")
+        } else {
+            let line = loading_words(waiting.as_deref(), loaded, total);
+            waiting_room(Self::mark(who, 32.0, self.look.theme), line.into(), self.look, "chat-state-loading", "chat-state-spin")
+        };
         if held {
             let (session, refusal) = {
                 let terminal = self.terminal.read(cx);
@@ -819,6 +955,12 @@ impl States {
             )
         });
         let held = kind == DeadEnd::DidNotOpen && is_held_failure(words);
+        let holder = held.then(|| self.holder_in_window(cx)).flatten();
+        let reason_body: AnyElement = if held {
+            self.held_sentence(who, holder.as_ref(), Tone::Sunken, false, cx)
+        } else {
+            div().min_w_0().child(SharedString::from(reason)).into_any_element()
+        };
         let mut buttons: Vec<AnyElement> = Vec::new();
         for button in state_buttons_of(kind, who, install.is_some(), missing, held) {
             match button {
@@ -879,7 +1021,7 @@ impl States {
                         .text_size(px(ROW))
                         .text_color(theme.text)
                         .child(widgets::dot(red, 6.0))
-                        .child(div().min_w_0().child(SharedString::from(reason))),
+                        .child(reason_body),
                     || "chat-state-reason".to_string(),
                 ),
             )
@@ -1719,7 +1861,11 @@ mod tests {
         assert_eq!(loading_words(None, 240, None), "Loading 240");
         assert_eq!(loading_words(None, 240, Some(1_000)), "Loading 240 of 1,000");
         assert_eq!(loading_words(None, 1_250, Some(10_000)), "Loading 1,250 of 10,000");
-        assert_eq!(loading_words(Some("waiting for the program"), 240, Some(1_000)), words::WAITING_FOR_ANOTHER, "the held session is what is waited for, not the count");
+        assert_eq!(
+            loading_words(Some("waiting for the program"), 240, Some(1_000)),
+            "Another program has this conversation open. The agent lets only one write to it.",
+            "the held session is what is waited for, not the count",
+        );
 
         let mut replaying = log(vec![
             hello(false, Some("sess-1000")),
@@ -1734,8 +1880,8 @@ mod tests {
 
     #[test]
     fn loading_words_says_a_held_session_in_one_sentence_and_does_not_put_the_engines_words_in_another() {
-        let sentence = "Waiting for another program to let go of this Thread. It can take a minute";
-        assert_eq!(words::WAITING_FOR_ANOTHER, sentence);
+        let sentence = "Another program has this conversation open. The agent lets only one write to it.";
+        assert_eq!(held_words("", None), sentence);
         // What the engine says is only what tells that the session is held, in the words of the program that has it (today's, an older
         // one's, or a bare prefix): the sentence is the window's own and has no brackets, no ellipsis and nothing in front of it.
         for engine in [
@@ -1752,9 +1898,32 @@ mod tests {
         // A blank is nothing that is waited for: the count is what is said, or the plain wait.
         assert_eq!(loading_words(Some("  "), 0, None), "Loading Thread");
         assert_eq!(loading_words(Some(""), 240, None), "Loading 240");
-        // A script reads the state in a line, and it is the sentence.
+        // A script reads the state in a line, and it names the agent and the tab when known.
         let held = log(vec![hello(false, Some("old-1")), note("waiting for the program that has this session open to let go of it (it can take a minute)\u{2026}", false)]);
-        assert_eq!(describe(&state_of(&held, None, false), "A"), format!("loading: {sentence}"));
+        assert_eq!(
+            describe(&state_of(&held, None, false), "Codex"),
+            "loading: Another program has this conversation open. Codex lets only one write to it."
+        );
+        assert_eq!(
+            describe(&state_of(&held, None, false), "omp"),
+            "loading: Another program has this conversation open. omp lets only one write to it."
+        );
+        assert_eq!(
+            describe_with(&state_of(&held, None, false), "Codex", Some("codex \u{b7} 2")),
+            "loading: This conversation is open in codex \u{b7} 2. Codex lets only one write to it."
+        );
+        let held_failed = State::Failed {
+            words: "no session: Internal error (Conversation already has an active writer)".into(),
+            details: vec!["x".into()],
+        };
+        assert_eq!(
+            describe(&held_failed, "Codex"),
+            "failed: This Thread did not open: Another program has this conversation open. Codex lets only one write to it. [1 lines]"
+        );
+        assert_eq!(
+            describe_with(&held_failed, "Codex", Some("Tab 1")),
+            "failed: This Thread did not open: This conversation is open in Tab 1. Codex lets only one write to it. [1 lines]"
+        );
     }
 
     #[test]

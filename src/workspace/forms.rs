@@ -22,6 +22,7 @@ impl Workspace {
             let family = workspace.clone();
             // What those panes did, for the strip over its field when its agent is a manager.
             let feed = workspace.clone();
+            let holder = workspace.clone();
             chat.update(cx, |chat, cx| {
                 chat.set_terminal_source(std::rc::Rc::new(move |cx: &gpui_kit::App, lines| workspace.upgrade()?.read(cx).nearest_terminal(id, lines, cx)));
                 chat.set_family_source(std::rc::Rc::new(move |cx: &gpui_kit::App| {
@@ -30,6 +31,12 @@ impl Workspace {
                 chat.set_feed_source(std::rc::Rc::new(move |cx: &gpui_kit::App| {
                     feed.upgrade().map(|workspace| workspace.read(cx).manager_feed(id, cx)).unwrap_or_default()
                 }));
+                chat.set_holder_source(
+                    std::rc::Rc::new(move |cx: &gpui_kit::App, session: &str| {
+                        holder.upgrade()?.read(cx).holder_of_session(id, session, cx)
+                    }),
+                    cx,
+                );
                 chat.set_machine(self.machine.clone(), cx);
                 chat.set_plugin_actions(super::plugins::composer_actions_of(&self.plugins), cx);
             });
@@ -313,6 +320,29 @@ impl Workspace {
         if let Some(pane) = self.panes.get(&id) {
             pane.terminal.update(cx, |terminal, _| terminal.resumes(session.to_string()));
         }
+    }
+
+    /// Another pane of this window (any tab, Terminal or Thread form) that has `session` open, and the name of its tab as the strip
+    /// calls it.
+    pub(super) fn holder_of_session(&self, for_pane: PaneId, session: &str, cx: &gpui_kit::App) -> Option<crate::chat_states::Holder> {
+        let wanted = session.trim();
+        if wanted.is_empty() {
+            return None;
+        }
+        let titles = self.tab_titles(&self.agents(cx), cx);
+        for (ix, tab) in self.tabs.iter().enumerate() {
+            for leaf in tab.root.leaves() {
+                if leaf == for_pane {
+                    continue;
+                }
+                if self.panes.get(&leaf).is_some_and(|pane| pane.terminal.read(cx).session() == Some(wanted)) {
+                    let name = titles.get(ix).cloned().unwrap_or_else(|| self.tab_label(ix, cx).0);
+                    let tab = if name.trim().is_empty() { format!("Tab {}", ix + 1) } else { name };
+                    return Some(crate::chat_states::Holder { pane: leaf, tab });
+                }
+            }
+        }
+        None
     }
 
     /// A chat as a window starts one, for a scripted run: a new pane whose shell is given `command` (`cursio acp ... -- agent`), in

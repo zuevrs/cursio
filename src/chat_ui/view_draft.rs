@@ -99,6 +99,14 @@ impl ChatView {
         self.states.read(cx).line(cx)
     }
 
+    pub fn set_holder_source(&mut self, source: chat_states::HolderSource, cx: &mut Context<Self>) {
+        let me = cx.entity().downgrade();
+        let on_open: chat_states::HolderOpen = std::rc::Rc::new(move |pane, _window, cx| {
+            let _ = me.update(cx, |_, cx| cx.emit(ChatEvent::FamilyOpen(pane)));
+        });
+        self.states.update(cx, |states, _| states.set_holder_source(source, on_open));
+    }
+
     /// Types, as the input method would.
     pub fn type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if text.is_empty() {
