@@ -25,7 +25,12 @@ pub(super) fn proc(pid: u32, ppid: u32, mb: u64, line: &[&str]) -> ProcStat {
 }
 
 pub(super) fn facts() -> PaneFacts {
-    PaneFacts { cwd: Some("/Users/me/app".to_string()), home: Some("/Users/me".to_string()) }
+    PaneFacts { cwd: Some("/Users/me/app".to_string()), home: Some("/Users/me".to_string()), thread: false }
+}
+
+/// The facts of a pane that shows a Thread.
+pub(super) fn thread_facts() -> PaneFacts {
+    PaneFacts { thread: true, ..facts() }
 }
 
 fn names(rows: &[ProcRow]) -> Vec<&str> {
@@ -72,6 +77,63 @@ fn an_agent_is_one_row_under_its_own_name_and_a_program_under_the_words_that_sta
     // A vendor is known by its short name, and not by the file that runs.
     let claude = rows_of(&[proc(5, 1, 100, &["node", "/Users/me/.local/bin/claude"])], &facts());
     assert_eq!(names(&claude), ["Claude"]);
+}
+
+/// What a Thread shows of its pane's programs is decided in one place, `rows_of`, so the card, the word in the head and the card of the tab
+/// agree: the agent that `cursio acp` speaks for is the pane itself and has no row, and what it started has one each. The same trees on a
+/// Terminal screen keep the agent's row.
+#[test]
+fn a_threads_own_agent_is_no_row_and_what_it_started_is() {
+    let engine = || {
+        vec![
+            proc(200, 100, 18, &["cursio", "acp", "--name", "omp", "--", "omp"]),
+            proc(300, 200, 342, &["omp"]),
+            proc(400, 300, 15, &["cursio", "mcp"]),
+        ]
+    };
+    let with = |more: Vec<ProcStat>| -> Vec<ProcStat> {
+        let mut tree = engine();
+        tree.extend(more);
+        tree
+    };
+    let build = proc(500, 300, 120, &["cargo", "build"]);
+    let server = proc(201, 100, 40, &["node", "server.js"]);
+    let other_agent = proc(600, 300, 200, &["claude"]);
+    // An agent that is started through `npx` is one row with the launcher, and the Thread's own just the same.
+    let through_npx = vec![
+        proc(200, 100, 18, &["cursio", "acp", "--", "npx", "-y", "pi-acp"]),
+        proc(10, 200, 60, &["node", "/opt/homebrew/bin/npx", "-y", "pi-acp"]),
+        proc(11, 10, 90, &["node", "/Users/me/.npm/pi-acp/index.js"]),
+        proc(12, 11, 200, &["pi"]),
+    ];
+    // An adapter of one's own is no known agent: it cannot be told from a program, so it keeps its row.
+    let own_adapter = vec![proc(200, 100, 18, &["cursio", "acp", "--", "myagent"]), proc(300, 200, 50, &["myagent"])];
+    // An agent in a pane that shows a Thread with no `cursio acp` above it is not the Thread's engine: it is a program like another.
+    let no_acp = vec![proc(300, 100, 342, &["omp"]), proc(400, 300, 15, &["cursio", "hooks"])];
+    // (what is said of the tree, the tree, a Thread's pane or a Terminal's, the rows that are listed)
+    let table: Vec<(&str, Vec<ProcStat>, bool, Vec<&str>)> = vec![
+        ("a quiet Thread", engine(), true, vec![]),
+        ("the same pane on its Terminal screen", engine(), false, vec!["omp"]),
+        ("a Thread whose agent runs a build", with(vec![build.clone()]), true, vec!["cargo build"]),
+        ("the same on the Terminal screen", with(vec![build.clone()]), false, vec!["omp", "cargo build"]),
+        ("a Thread with a server beside its agent", with(vec![server.clone()]), true, vec!["node server.js"]),
+        ("a Thread whose agent started another agent and a build", with(vec![build.clone(), other_agent.clone()]), true, vec!["Claude", "cargo build"]),
+        ("an agent that was started through npx", through_npx, true, vec![]),
+        ("an adapter that is no known agent", own_adapter, true, vec!["myagent"]),
+        ("an agent in a Thread's pane with no `cursio acp` above it", no_acp, true, vec!["omp"]),
+        ("nothing at all", vec![], true, vec![]),
+    ];
+    for (what, tree, thread, listed) in table {
+        let facts = PaneFacts { thread, ..facts() };
+        let rows = rows_of(&tree, &facts);
+        assert_eq!(names(&rows), listed, "{what} (a {})", if thread { "Thread" } else { "Terminal" });
+        if thread {
+            assert!(rows.iter().all(|row| !row.members.contains(&200)), "{what}: Stop in this card never reaches the Thread's own helper");
+        }
+    }
+    // What stays is stopped as it was: the build's row is the build.
+    let rows = rows_of(&with(vec![build.clone()]), &thread_facts());
+    assert_eq!((rows[0].pid, &rows[0].members[..]), (500, &[500][..]));
 }
 
 #[test]

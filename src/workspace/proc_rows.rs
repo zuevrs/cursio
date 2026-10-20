@@ -86,6 +86,9 @@ pub(super) struct PaneFacts {
     pub cwd: Option<String>,
     /// The home folder of the person, which the folders of the rows are written from.
     pub home: Option<String>,
+    /// The pane shows a Thread. Its agent is the pane's own, and the Thread has the agent's Stop, so the agent is no program of the pane's
+    /// and has no row; what the agent started is a row as it is anywhere.
+    pub thread: bool,
 }
 
 /// The longest a folder line is: a longer path loses its middle and keeps the name of the folder it ends in.
@@ -110,6 +113,12 @@ enum Is {
     Program,
 }
 
+/// Whether the process is the helper that speaks an agent's protocol in a Thread's pane (`cursio acp`): the agent that it works for is
+/// the Thread's own.
+fn speaks_for_a_thread(proc: &ProcStat) -> bool {
+    proc.own && proc.command.split_whitespace().nth(1) == Some("acp")
+}
+
 fn what_is(proc: &ProcStat) -> Is {
     if proc.own {
         return Is::Helper;
@@ -132,6 +141,9 @@ fn what_is(proc: &ProcStat) -> Is {
 ///   ran and the server). What an agent started is a row of its own: a server that an agent began is what a person wants to see and stop.
 /// - Cursio's own helpers are no rows. What they hold is added to the agent they work for: the nearest above them, or else the nearest
 ///   below. A helper with no agent in the pane is dropped.
+/// - In a Thread the agent that `cursio acp` works for is the pane itself, and has no row (`PaneFacts::thread`): the one place that says
+///   so, for the card, the word in the head and the card of the tab alike. An engine that is not a known agent (an adapter of one's own)
+///   keeps its row: it cannot be told from a program, and a row too many is better than a program that a person cannot stop.
 pub(super) fn rows_of(procs: &[ProcStat], pane: &PaneFacts) -> Vec<ProcRow> {
     let n = procs.len();
     let is: Vec<Is> = procs.iter().map(what_is).collect();
@@ -176,6 +188,8 @@ pub(super) fn rows_of(procs: &[ProcStat], pane: &PaneFacts) -> Vec<ProcRow> {
     }
     // The helpers: what they hold is the memory of the agent they work for.
     let mut helped: Vec<usize> = Vec::new();
+    // The rows (by the place of the process that is the row) of the agents that a Thread's own helper works for.
+    let mut engines: Vec<usize> = Vec::new();
     for at in (0..n).filter(|at| is[*at] == Is::Helper) {
         let nearest_above = above[at].iter().find(|up| matches!(is[**up], Is::Agent(_))).and_then(|up| home[*up]);
         let nearest_below = (0..n)
@@ -186,10 +200,13 @@ pub(super) fn rows_of(procs: &[ProcStat], pane: &PaneFacts) -> Vec<ProcRow> {
         if let Some(row) = nearest_above.or(nearest_below) {
             home[at] = Some(row);
             helped.push(row);
+            if speaks_for_a_thread(&procs[at]) {
+                engines.push(row);
+            }
         }
     }
     let mut rows: Vec<ProcRow> = Vec::new();
-    for at in (0..n).filter(|at| home[*at] == Some(*at)) {
+    for at in (0..n).filter(|at| home[*at] == Some(*at) && !(pane.thread && engines.contains(at))) {
         // The row's own process first, and then what belongs to it in the order of the sample.
         let mut members = vec![at];
         members.extend((0..n).filter(|member| *member != at && home[*member] == Some(at)));
