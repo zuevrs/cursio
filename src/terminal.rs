@@ -1562,6 +1562,7 @@ impl Terminal {
     }
 
     pub fn clear_scrollback(&self) {
+        take_light_offset(self.id);
         self.term.lock().grid_mut().clear_history();
     }
 
@@ -1590,12 +1591,13 @@ impl Terminal {
         // Nothing is behind what is held while it is less than all that was kept: only a history that
         // came up to it may have lost lines (and the server has them).
         let cut = prepare_restore_term(&mut self.term.lock(), self.scrollback);
-        if !cut {
+        let ask_server = cut && matches!(self.link, Link::Live) && !self.lost && !self.reconnecting;
+        if !ask_server {
             take_light_offset(self.id);
         }
         // A terminal that is not up (still to start, or its server gone) has
         // nothing to be asked; one that is being reconnected asks for itself.
-        if cut && matches!(self.link, Link::Live) && !self.lost && !self.reconnecting {
+        if ask_server {
             self.session.request(&Request::Attach {
                 pane: self.id,
                 cols: 0,
@@ -1866,7 +1868,7 @@ impl Terminal {
 
 static LIGHT_OFFSETS: std::sync::Mutex<Vec<(u32, usize)>> = std::sync::Mutex::new(Vec::new());
 
-fn remember_light_offset(id: u32, offset: usize) {
+pub(crate) fn remember_light_offset(id: u32, offset: usize) {
     if let Ok(mut list) = LIGHT_OFFSETS.lock() {
         list.retain(|(pane, _)| *pane != id);
         if offset > 0 {
@@ -1875,13 +1877,18 @@ fn remember_light_offset(id: u32, offset: usize) {
     }
 }
 
-fn take_light_offset(id: u32) -> Option<usize> {
+pub(crate) fn take_light_offset(id: u32) -> Option<usize> {
     let mut list = LIGHT_OFFSETS.lock().ok()?;
     let pos = list.iter().position(|(pane, _)| *pane == id)?;
     Some(list.swap_remove(pos).1)
 }
 
-fn apply_restored_offset<T: alacritty_terminal::event::EventListener>(id: u32, term: &FairMutex<Term<T>>) {
+/// Whether a lightened terminal's history reached `LIGHT_LINES` and may have had earlier lines trimmed.
+pub(crate) fn history_was_cut(history_size: usize) -> bool {
+    history_size >= LIGHT_LINES
+}
+
+pub(crate) fn apply_restored_offset<T: alacritty_terminal::event::EventListener>(id: u32, term: &FairMutex<Term<T>>) {
     let has_offset = LIGHT_OFFSETS
         .lock()
         .ok()
@@ -1890,9 +1897,12 @@ fn apply_restored_offset<T: alacritty_terminal::event::EventListener>(id: u32, t
         return;
     }
     let mut term = term.lock();
-    if term.history_size() > LIGHT_LINES
+    if !history_was_cut(term.history_size()) {
+        take_light_offset(id);
+        return;
+    }
+    if term.grid().display_offset() == 0
         && let Some(offset) = take_light_offset(id)
-        && term.grid().display_offset() == 0
     {
         term.scroll_display(Scroll::Delta(offset as i32));
     }
@@ -1906,12 +1916,12 @@ pub(crate) fn lighten_term<T: alacritty_terminal::event::EventListener>(term: &m
 }
 
 /// Re-opens `term`'s scrollback capacity to `scrollback` without clearing the screen or the `LIGHT_LINES`
-/// already held, and returns whether earlier lines may have been trimmed (`history_size() >= LIGHT_LINES`).
+/// already held, and returns whether earlier lines may have been trimmed (`history_was_cut`).
 pub(crate) fn prepare_restore_term<T: alacritty_terminal::event::EventListener>(
     term: &mut Term<T>,
     scrollback: usize,
 ) -> bool {
-    let cut = term.history_size() >= LIGHT_LINES;
+    let cut = history_was_cut(term.history_size());
     term.set_options(emulator(scrollback));
     cut
 }
