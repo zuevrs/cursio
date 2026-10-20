@@ -90,12 +90,13 @@ fn a_computer_is_one_row_of_one_line_with_one_word_for_its_state(cx: &mut TestAp
 fn a_computer_that_is_not_ready_says_why_in_one_sentence_with_one_action(cx: &mut TestAppContext) {
     let cases: [(&str, &str, &str); 6] = [
         // (what ssh said, the host, the probe of the one action)
+        // A key that changed and another build there are not mended by a second try (P3-2): the shut line points to the advice under it.
         ("me@h0: Permission denied (publickey).", "me@h0", "try-machine"),
-        ("@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@\nHost key verification failed.", "me@h1", "try-machine"),
+        ("@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@\nHost key verification failed.", "me@h1", "howto-machine"),
         ("Host key verification failed.", "me@h2", "try-machine"),
         ("sh: 1: exec: cursio: not found", "me@h3", "install-machine"),
         ("ssh: connect to host h4 port 22: Operation timed out", "me@h4", "try-machine"),
-        ("handshake: the session server speaks version 9", "me@h5", "try-machine"),
+        ("handshake: the session server speaks version 9", "me@h5", "howto-machine"),
     ];
     let config = Config { machines: cases.iter().enumerate().map(|(ix, (_, host, ..))| machine(&format!("h{ix}"), host)).collect(), ..Config::default() };
     let (_guard, handle, view) = settings_window(cx, Page::Computers, &config);
@@ -115,12 +116,18 @@ fn a_computer_that_is_not_ready_says_why_in_one_sentence_with_one_action(cx: &mu
         assert_eq!(how_text, how, "computer {ix}: the advice is the one `row_state` gives");
         assert!(details.is_some_and(|raw| raw.contains(said.lines().next().unwrap())), "computer {ix}: what ssh said, as it came, is kept for Details");
         // One action, the one that mends it, beside the sentence and not on the line.
-        let actions: Vec<&str> = ["try-machine", "install-machine", "behind-machine", "machine-wake"]
+        let actions: Vec<&str> = ["try-machine", "install-machine", "behind-machine", "machine-wake", "howto-machine"]
             .into_iter()
             .filter(|probe| boxes.has(&format!("{probe}-{ix}")) || (*probe == "machine-wake" && boxes.has("machine-wake")))
             .collect();
         assert_eq!(actions, [*action], "computer {ix}: one action, {action}");
-        assert!(matches!((action, &mend), (&"install-machine", Some(Mend::Install)) | (&"try-machine", Some(Mend::TryAgain))), "computer {ix}");
+        assert!(
+            matches!(
+                (action, &mend),
+                (&"install-machine", Some(Mend::Install)) | (&"try-machine", Some(Mend::TryAgain)) | (&"howto-machine", Some(Mend::SeeHow))
+            ),
+            "computer {ix}"
+        );
         let button = boxes.at(&format!("{action}-{ix}"));
         assert!(button.x >= told.right() - 0.5 && button.y >= boxes.at(&format!("machine-row-{ix}")).bottom() - 1.0, "computer {ix}: the button is beside the sentence, under the line");
         // The raw text and the advice are behind the press on the line, and the raw text behind a second one, Details.
@@ -138,6 +145,50 @@ fn a_computer_that_is_not_ready_says_why_in_one_sentence_with_one_action(cx: &mu
     let bare = drawn(cx, handle);
     assert!(bare.has("install-machine-3") && bare.has("try-machine-3") && !bare.has("machine-how-3"), "{:?}", bare.0.keys().collect::<Vec<_>>());
     assert!(bare.at("try-machine-3").y > bare.at("machine-told-3").bottom() - 1.0, "Try again is under the sentence, with Remove, as the second thing to do");
+}
+
+/// P3-2 of the third audit: a computer whose key changed (and one that has another build) offered only Try again, which cannot help until
+/// the person has dealt with the key; what to do was under the arrow and nothing on the shut line said so. The shut line has the button
+/// that goes there, and the line that is open, which has the advice in front of it, has the try that comes after it.
+#[gpui_kit::test]
+fn a_computer_whose_key_changed_points_to_what_to_do_and_offers_the_try_after_it(cx: &mut TestAppContext) {
+    let said = "@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@\nHost key verification failed.";
+    let config = Config { machines: vec![machine("changed", "me@changed"), machine("away", "me@away")], ..Config::default() };
+    for width in [1000.0, 640.0] {
+        let (_guard, handle, view) = settings_window(cx, Page::Computers, &config);
+        stand(
+            cx,
+            handle,
+            &view,
+            vec![("changed", refused(said, "me@changed")), ("away", refused("ssh: connect to host away port 22: Operation timed out", "me@away"))],
+        );
+        super::welcome_settings::narrow(cx, handle, width, 900.0);
+        let shut = settled(cx, handle);
+        // The shut line says why in a sentence of a line or two, and the one button is the one that goes to the advice.
+        assert!(shut.has("howto-machine-0") && !shut.has("try-machine-0"), "{width}: a key that changed has See what to do, and no Try again: {:?}", shut.0.keys().collect::<Vec<_>>());
+        assert!(shut.at("machine-told-0").h <= 34.5, "{width}: the sentence is a line or two: {:?}", shut.at("machine-told-0"));
+        let (told, button) = (shut.at("machine-told-0"), shut.at("howto-machine-0"));
+        assert!(button.x >= told.right() - 0.5 && button.right() <= shut.at("settings-body").right() + 0.5, "{width}: the button is beside the sentence and in the card: {button:?}");
+        assert!(!shut.has("machine-how-0"), "{width}: the advice is not drawn yet");
+        assert!(said_lines(cx, &view).contains("changed: Host key changed | The key of changed is not the one on record. Someone may be between you and it. | See what to do;"), "{}", said_lines(cx, &view));
+        // A computer that is only not answering keeps Try again: a second try can help it.
+        assert!(shut.has("try-machine-1") && !shut.has("howto-machine-1"), "{width}: a computer that does not answer is asked again");
+        // The press opens the line, the advice is under it, and the button of the strip is now the try that comes after it.
+        click(cx, handle, "howto-machine-0");
+        let open = settled(cx, handle);
+        assert!(open.has("machine-how-0") && open.has("details-machine-0"), "{width}: the advice and Details are under the line: {:?}", open.0.keys().collect::<Vec<_>>());
+        assert!(open.has("try-machine-0") && !open.has("howto-machine-0"), "{width}: the advice is in front, so the strip offers the try after it");
+        assert!(open.at("try-machine-0").bottom() <= open.at("machine-how-0").y + 1.0, "{width}: Try again is over the advice and not a second one under it");
+        assert!(said_lines(cx, &view).contains("| Try again | open"), "{width}: {}", said_lines(cx, &view));
+        // Put away again, it points to the advice once more.
+        click(cx, handle, "machine-row-0");
+        assert!(drawn(cx, handle).has("howto-machine-0"), "{width}: the line that is shut points to the advice again");
+    }
+}
+
+/// What the lines of the computers say, as a script reads it.
+fn said_lines(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> String {
+    cx.update(|cx| view.read(cx).describe_computer_lines().unwrap_or_default())
 }
 
 /// "The line of a computer opens what there is to say of it": the meters, the build and what can be done are behind a press on the line,

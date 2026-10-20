@@ -84,6 +84,8 @@ pub(super) enum Mend {
     Wake(crate::wake::WakeInfo),
     /// Put this build of Cursio on it.
     Update,
+    /// Open the line to the advice that stands under it, for a refusal that a second try does not mend.
+    SeeHow,
 }
 
 /// What a computer says under its line when it has something to say: one sentence and the one thing to do about it, and, for the open
@@ -1818,9 +1820,16 @@ impl SettingsView {
                 } else {
                     line.unwrap_or_default()
                 };
+                // A key that changed and another build there are not mended by a second try, and their sentence does not say what is to be
+                // done: the line that is shut points to the advice under its arrow, and the line that is open has the advice in front of it
+                // and offers the try that comes after it. (A login that is refused and a key never trusted say what to do in the sentence.)
+                let advice_first = how.is_some()
+                    && matches!(needs, Some(remote::Needs::HostKey { changed: true } | remote::Needs::Build))
+                    && !self.computers.unfolded.contains(name);
                 let mend = match wake {
                     _ if missing => Mend::Install,
                     Some(info) if needs.is_none() && !wake_sent => Mend::Wake(info),
+                    _ if advice_first => Mend::SeeHow,
                     _ => Mend::TryAgain,
                 };
                 // What ssh said, as it came: the part before the explanation that `remote::explain` adds to it.
@@ -1857,6 +1866,7 @@ impl SettingsView {
                             Some(Mend::Install) => " | Install there",
                             Some(Mend::Wake(_)) => " | Wake",
                             Some(Mend::Update) => " | Update there",
+                            Some(Mend::SeeHow) => " | See what to do",
                             None => "",
                         };
                         format!(" | {}{mend}", told.sentence)
@@ -1917,6 +1927,16 @@ impl SettingsView {
                     .disabled(asking)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.update_machine(&name, false, cx))),
                 move || format!("behind-machine-{ix}"),
+            )
+            .into_any_element(),
+            Mend::SeeHow => named(
+                widgets::button(("howto-machine", ix), "See what to do", Kind::Secondary, theme).on_click(cx.listener(
+                    move |this, _: &ClickEvent, _, cx| {
+                        this.computers.unfolded.insert(name.clone());
+                        cx.notify();
+                    },
+                )),
+                move || format!("howto-machine-{ix}"),
             )
             .into_any_element(),
         }
