@@ -4,6 +4,8 @@ use super::*;
 fn the_switch_for_tabs_that_agents_bring_forward_is_under_the_caps_and_picks_its_key(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     let (picked, _listening) = listen(cx, &view);
+    // the calm Agents page (build6_settings_agents): the caps and the switch are behind More, which is opened first.
+    super::agents_calm::open_more(cx, handle, &view);
     // The row is under the caps and under the fold, with more of the page after it: the page is taken down to it, as a script would scroll.
     let first = drawn(cx, handle);
     let (body, caps, focus) = (first.at("settings-body"), first.at("agent-each-up"), first.at("agents-may-focus"));
@@ -35,7 +37,7 @@ fn the_switch_for_tabs_that_agents_bring_forward_is_under_the_caps_and_picks_its
 
 /// The boxes of the settings that are named for the scripts and are not a control to press, or are pressed by the box round them: each
 /// with the reason. A name that ends in `*` stands for all that begin so.
-const NOT_PRESSED: &[(&str, &str)] = &[
+pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     // The library's segmented choice (`choices`): its root is the library's `Tab`, 24 points high, and the click is on that root; the name sits on the
     // pill that the root draws in its middle, 18 high. `a_press_just_over_or_under_a_choice_picks_it` presses the points that only the root has.
     ("agent-icons-*", "a segment: the pill of a tab whose root is 24 high"),
@@ -55,6 +57,10 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     ("checkpoints-max-*", "a value that is shown (it is set in the config file), not a control"),
     ("shortcut-panel-*", "a shortcut key badge that is shown, not a control"),
     ("catalogue-state-*", "the state word inside the row of an agent (catalogue-row-*), which takes the press"),
+    // the calm Agents page (build6_settings_agents): words that are named for the page's tests and the scripts, and are not pressed.
+    ("catalogue-why-*", "the reason a check failed, in the panel of the row: words, not a control"),
+    ("agents-not-installed", "the sentence under the list about the agents that are not installed; its button is catalogue-all"),
+    ("agents-other-computers", "the sentence under the list about other computers; its button is agents-open-computers"),
     ("font-fallback-yes-*", "a family that is installed, said with a tick: words, not a control"),
     ("font-fallback-no-*", "a family that is not installed, said with a cross: words, not a control"),
     ("settings-row-*", "the title of a row, named for the scripts that read a page's type: words, and the row's own control or the row takes the press"),

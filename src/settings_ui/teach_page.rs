@@ -186,6 +186,8 @@ impl SettingsView {
     /// a row that was refused a start points at. The page is scrolled to the list, which is lit a moment, as when a search is gone to it.
     pub fn show_teach(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.go(Page::Agents, window, cx);
+        // The caps are behind More on the calm page: they are open, since that is what a refused start points at.
+        self.open_more();
         window.focus(&self.focus, cx);
         self.flash_epoch = self.flash_epoch.wrapping_add(1);
         let epoch = self.flash_epoch;

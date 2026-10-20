@@ -1,20 +1,22 @@
-//! The Agents page as one list: a row for each agent that is here, with how it stands, how it opens and the Set up switch; the four places that
-//! spoke of agents gone; the rail on a page of its own. Each window has the files of the agents in a home of the test's own (`Places::under`),
-//! and a list that the test says (`catalogue_stand_in`): nothing of this computer's agents is read, written or run.
+//! The Agents page as one list: a row for each agent that is here, with how it stands in a word and the one button that goes with it, and
+//! in its panel how it opens and Take Cursio out of it; the four places that spoke of agents gone; the rail on a page of its own. Each window
+//! has the files of the agents in a home of the test's own (`Places::under`), and a list that the test says (`catalogue_stand_in`): nothing
+//! of this computer's agents is read, written or run.
 
+use super::agents_calm::{open_more, open_panel};
 use super::*;
 use crate::catalogue::{self, Entry, State};
 use crate::config_edit::Change;
 use agents_page::Places;
 
 /// The catalogue's own entries for these names.
-fn entries_named(names: &[&str]) -> Vec<Entry> {
+pub(super) fn entries_named(names: &[&str]) -> Vec<Entry> {
     let all = catalogue::merged(&Config::default()).entries;
     names.iter().map(|name| all.iter().find(|entry| entry.name == *name).cloned().unwrap_or_else(|| panic!("{name} is in the catalogue"))).collect()
 }
 
 /// A home that is the test's own, with nothing in it.
-fn home_of(name: &str) -> std::path::PathBuf {
+pub(super) fn home_of(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("cursio-agent-list-window-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -22,13 +24,13 @@ fn home_of(name: &str) -> std::path::PathBuf {
 }
 
 /// The Agents page with these agents in its list, each in the state given, and their files in `home`.
-fn the_list(cx: &mut TestAppContext, config: &Config, agents: Vec<(Entry, State)>, home: &std::path::Path) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
+pub(super) fn the_list(cx: &mut TestAppContext, config: &Config, agents: Vec<(Entry, State)>, home: &std::path::Path) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
     let (guard, handle, view) = settings_window(cx, Page::Agents, config);
     put_in(cx, handle, &view, agents, home);
     (guard, handle, view)
 }
 
-fn put_in(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, agents: Vec<(Entry, State)>, home: &std::path::Path) {
+pub(super) fn put_in(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, agents: Vec<(Entry, State)>, home: &std::path::Path) {
     cx.update_window(handle, |_, _, cx| {
         view.update(cx, |view, cx| {
             view.setup.places = Some(Places::under(home));
@@ -42,7 +44,7 @@ fn put_in(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Settin
 /// The page taken down so that this control is in the body, as a script would scroll, and drawn again. The box of `settings-body` is
 /// the window the page is seen through and it does not move, so the control's place in the page is its distance from the top of that
 /// box and what the page is already taken down by.
-fn scrolled_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) -> Drawn {
+pub(super) fn scrolled_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) -> Drawn {
     let first = drawn(cx, handle);
     let (body, at) = (first.at("settings-body"), first.at(name));
     let gone = cx.update(|cx| -f32::from(view.read(cx).scroll.offset().y));
@@ -57,12 +59,12 @@ fn scrolled_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<S
     drawn(cx, handle)
 }
 
-fn open_again(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, config: &Config) {
+pub(super) fn open_again(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, config: &Config) {
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.show(config, ThemeChoice::Auto, cx))).expect("the window is open");
 }
 
 /// What is found for `text`: the rows, as `page/title`, the best first.
-fn found(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, text: &str) -> Vec<String> {
+pub(super) fn found(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, text: &str) -> Vec<String> {
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
             view.search.update(cx, |field, cx| field.clear(window, cx));
@@ -160,78 +162,96 @@ fn a_search_for_a_rail_word_opens_the_rail_page_and_one_for_an_agent_word_the_ag
 
 #[gpui_kit::test]
 fn the_page_has_one_list_with_a_row_for_each_agent_that_is_here_and_no_other_place_that_speaks_of_agents(cx: &mut TestAppContext) {
+    // the calm Agents page (build6_settings_agents): a row is one line (the mark, the name, a word, one button where a step is left, a
+    // chevron); what a row used to carry is in its panel, one press away, and the note, the caps and the checkpoints are behind More.
     let home = home_of("three");
     let config = Config::parse("acp_agents = [\"Claude Code\"]\n").unwrap();
     let agents = entries_named(&["Claude Code", "Codex", "Aider"]);
     let states = [State::Ready, State::NeedsSignIn, State::Found];
     let (_guard, handle, view) = the_list(cx, &config, agents.into_iter().zip(states).collect(), &home);
     let boxes = drawn(cx, handle);
-    // One row for each, most ready first, each named and with its state in a word.
-    let rows: Vec<Spot> = ["claude-code", "codex", "aider"].iter().map(|id| boxes.at(&format!("catalogue-row-{id}"))).collect();
+    // One row for each, in the order of the first screen, each named and with its state in a word.
+    let ids = ["claude-code", "codex", "aider"];
+    let rows: Vec<Spot> = ids.iter().map(|id| boxes.at(&format!("catalogue-row-{id}"))).collect();
     assert!(rows.windows(2).all(|pair| pair[0].y + 40.0 < pair[1].y), "the rows follow one another: {rows:?}");
-    for id in ["claude-code", "codex", "aider"] {
+    for id in ids {
         assert!(boxes.has(&format!("catalogue-state-{id}")), "{id} says its state");
     }
     let seen = said(cx, &view);
     assert!(seen.contains("agent claude-code: ready; opens as a thread; set up off\n"), "{seen}");
     assert!(seen.contains("agent codex: needs sign-in; opens as the terminal; set up off\n"), "{seen}");
     assert!(seen.contains("agent aider: found; opens as one way; set up nothing to set up\n"), "{seen}");
-    // An agent that can be set up has the switch at the right of its name, and one that has both forms has the choice of how it opens;
-    // Aider has neither (it has no thread and no hooks), and its row still has its state and its button.
+    // The word of each is one of the five, and the one button it has at rest goes with it: a step that is left, a sign-in, none.
+    assert!(seen.contains("  stand claude-code: Needs one step [Set up]\n"), "{seen}");
+    assert!(seen.contains("  stand codex: Needs sign-in [Sign in]\n"), "{seen}");
+    assert!(seen.contains("  stand aider: Ready [no button]\n"), "{seen}");
+    // The button is at the right of the name, on its line, a hit high, and the chevron ends the line.
     let body = boxes.at("settings-body");
-    for id in ["claude-code", "codex"] {
-        let (title, switch) = (boxes.at(&format!("catalogue-row-{id}")), boxes.at(&format!("setup-{id}")));
-        assert!(switch.x > title.right() && switch.right() <= body.right() && same(switch.h, crate::controls::HIT), "{id}: {title:?} {switch:?}");
-        let (thread, terminal) = (boxes.at(&format!("opens-{id}-thread")), boxes.at(&format!("opens-{id}-terminal")));
-        assert!(thread.right() <= terminal.x + 1.0 && terminal.right() <= body.right(), "{id}: Thread, then Terminal, inside the page: {thread:?} {terminal:?}");
-        assert!(thread.y > title.y, "{id}: the choice is on the line of buttons, under the name");
+    for (id, button) in [("claude-code", "setup-claude-code"), ("codex", "catalogue-signin-codex")] {
+        let (title, button, chevron) = (boxes.at(&format!("catalogue-row-{id}")), boxes.at(button), boxes.at(&format!("agent-more-{id}")));
+        assert!(button.x >= title.right() - 1.0 && chevron.x >= button.right() - 1.0 && chevron.right() <= body.right() + 1.0, "{id}: {title:?} {button:?} {chevron:?}");
+        assert!(button.h >= crate::controls::HIT - 1.0 && same(button.middle(), title.middle()), "{id}: the button is on the line of the name: {title:?} {button:?}");
+        assert!(chevron.w >= crate::controls::HIT - 1.0 && chevron.h >= crate::controls::HIT - 1.0 && same(chevron.middle(), title.middle()), "{id}: {title:?} {chevron:?}");
     }
-    for name in ["setup-aider", "opens-aider-thread", "opens-aider-terminal", "catalogue-check-aider"] {
-        assert!(!boxes.has(name), "{name}: an agent that has nothing to set up and opens one way has no such control");
+    // What a row used to carry is not on it at rest: it is in the panel that a press opens.
+    for name in [
+        "catalogue-start-claude-code",
+        "catalogue-check-claude-code",
+        "opens-claude-code-thread",
+        "opens-claude-code-terminal",
+        "setup-out-claude-code",
+        "catalogue-start-aider",
+        "setup-aider",
+        "catalogue-signin-aider",
+        "catalogue-install-aider",
+    ] {
+        assert!(!boxes.has(name), "{name}: not on a row at rest");
     }
-    for name in ["catalogue-start-aider", "catalogue-signin-codex", "catalogue-start-claude-code"] {
-        assert!(boxes.has(name), "{name}");
-    }
-    // The four places that spoke of agents are not on the page; the section of the list is.
+    // The four places that spoke of agents are not on the page.
     for name in ["teach-run", "teach-remove", "open-welcome", "acp-claude-code", "teach-tick-claude", "state-teach-none"] {
         assert!(!boxes.has(name), "{name} is gone");
     }
     for name in ["settings-header-thread-agents", "settings-header-teach-my-agents-about-cursio", "settings-header-how-they-start", "settings-header-setting-up", "settings-row-set-up-your-agents"] {
         assert!(!boxes.has(name), "{name} is gone");
     }
-    assert!(boxes.has("settings-header-agents-on-this-computer"));
-    // What stays under the list: the note, the caps, the checkpoints.
-    for name in ["tell-agents", "agents-may-start", "agent-levels-up", "agent-each-up", "agents-may-focus"] {
-        assert!(boxes.has(name), "{name} stays on the page");
+    // The note, the caps and the checkpoints are behind More while it is shut, and under the list when it is opened.
+    let behind = ["tell-agents", "agents-may-start", "agent-levels-up", "agent-each-up", "agents-may-focus", "keep-checkpoints"];
+    for name in behind {
+        assert!(!boxes.has(name), "{name} is behind More, which is shut");
     }
-    assert!(boxes.at("tell-agents").y > rows[2].y, "under the list");
+    let boxes = open_more(cx, handle, &view);
+    for name in behind {
+        assert!(boxes.has(name), "{name} is in More");
+    }
+    assert!(boxes.at("tell-agents").y > boxes.at("catalogue-row-aider").y, "under the list");
     let _ = std::fs::remove_dir_all(&home);
 }
 
 /// P3-7 of the third audit: how an agent opens is on a line of its own, under the buttons, in every row. It wrapped to such a line in a row
 /// that has an account chip and stood at the right end of the buttons in one that has none, so it was in a different place from row to row.
 #[gpui_kit::test]
-fn how_an_agent_opens_is_on_a_line_of_its_own_under_the_buttons_in_every_row_with_a_chip_or_without_one(cx: &mut TestAppContext) {
+fn how_an_agent_opens_is_on_a_line_of_its_own_under_the_buttons_in_every_panel_with_a_chip_or_without_one(cx: &mut TestAppContext) {
+    // the calm Agents page (build6_settings_agents): the choice is in the row's panel, which a press on the row opens (one at a time).
     let home = home_of("opens");
     let ids = ["claude-code", "codex", "gemini-cli", "opencode"];
     let agents = entries_named(&["Claude Code", "Codex", "Gemini CLI", "OpenCode"]);
     let (_guard, handle, view) = the_list(cx, &Config::default(), agents.into_iter().map(|entry| (entry, State::Found)).collect(), &home);
-    let _ = &view;
     for width in [900.0, 640.0] {
-        let boxes = super::welcome_settings::narrow(cx, handle, width, 900.0);
+        super::welcome_settings::narrow(cx, handle, width, 900.0);
         let (mut with_chip, mut without) = (0, 0);
         let mut left = None;
         for id in ids {
+            let boxes = open_panel(cx, handle, &view, id);
             let (start, thread) = (boxes.at(&format!("catalogue-start-{id}")), boxes.at(&format!("opens-{id}-thread")));
-            // Under the buttons of its row, whether that row has an account chip on the line of the buttons or none.
+            // Under the buttons of its panel, whether that panel has an account chip on the line of the buttons or none.
             let chip = boxes.0.iter().any(|(name, spot)| name.starts_with("account-switch-") && same(spot.middle(), start.middle()));
             if chip { with_chip += 1 } else { without += 1 }
             assert!(thread.y >= start.bottom() - 1.0, "{width}: {id} (chip: {chip}): how it opens is under the buttons: {start:?} {thread:?}");
-            // And at the same left edge in every row: the choice is the first thing on its line.
+            // And at the same left edge in every panel: the choice is the first thing on its line.
             let first = *left.get_or_insert(thread.x);
             assert!(same(thread.x, first), "{width}: {id} (chip: {chip}): the choice begins at {} and not at {first}", thread.x);
         }
-        assert!(with_chip > 0 && without > 0, "{width}: the rows are of both kinds, with a chip and without: {with_chip} {without}");
+        assert!(with_chip > 0 && without > 0, "{width}: the panels are of both kinds, with a chip and without: {with_chip} {without}");
     }
     let _ = std::fs::remove_dir_all(&home);
 }
@@ -244,18 +264,19 @@ fn the_list_is_drawn_with_three_agents_and_with_nine_and_the_longer_one_is_longe
     for count in [3, 9] {
         let agents: Vec<(Entry, State)> = entries_named(&names[..count]).into_iter().map(|entry| (entry, State::Ready)).collect();
         let (_guard, handle, view) = the_list(cx, &Config::default(), agents, &home);
-        let first = drawn(cx, handle);
-        length.push(page_length(cx, &view, first.at("settings-body")));
-        // Every agent has a row, and its switch; the rows do not lie over one another, taking the page down to each.
+        // the calm Agents page (build6_settings_agents): the page is a sentence, one card of rows and the foot, and it may fit the window
+        // with three rows and with nine, so it is the card that is longer, by a row of 44 for each.
+        length.push(drawn(cx, handle).at("agent-list").h);
+        // Every agent has a row, and the button of its step; the rows do not lie over one another, taking the page down to each.
         let mut last = f32::MIN;
         for (at, entry) in entries_named(&names[..count]).iter().enumerate() {
             let boxes = scrolled_to(cx, handle, &view, &format!("catalogue-row-{}", entry.id));
-            let (title, switch) = (boxes.at(&format!("catalogue-row-{}", entry.id)), boxes.at(&format!("setup-{}", entry.id)));
+            let (title, button) = (boxes.at(&format!("catalogue-row-{}", entry.id)), boxes.at(&format!("setup-{}", entry.id)));
             let body = boxes.at("settings-body");
             // The body's box is the window the page is seen through, and it does not move with the scroll.
             let offset = cx.update(|cx| f32::from(view.read(cx).scroll.offset().y));
-            assert!(title.y >= body.y - 1.0 && switch.bottom() <= body.bottom() + 1.0, "{} is in the page's window after it was scrolled to: {title:?} {switch:?} {body:?}", entry.name);
-            assert!(same(title.middle(), switch.middle()), "{}: the switch is on the line of the name: {title:?} {switch:?}", entry.name);
+            assert!(title.y >= body.y - 1.0 && button.bottom() <= body.bottom() + 1.0, "{} is in the page's window after it was scrolled to: {title:?} {button:?} {body:?}", entry.name);
+            assert!(same(title.middle(), button.middle()), "{}: the button is on the line of the name: {title:?} {button:?}", entry.name);
             // What is compared is the order the rows are in: how far each is from the top of the content (the first row is the highest),
             // which is its distance from the top of the window and the length of the page that was taken down.
             let top = title.y - body.y - offset;
@@ -264,12 +285,14 @@ fn the_list_is_drawn_with_three_agents_and_with_nine_and_the_longer_one_is_longe
             assert!(at < count);
         }
     }
-    assert!(length[1] > length[0] + 5.0 * 80.0, "six more rows make the page longer by six rows: {length:?}");
+    assert!(length[1] > length[0] + 5.0 * 40.0, "six more rows make the card longer by six rows: {length:?}");
     let _ = std::fs::remove_dir_all(&home);
 }
 
 #[gpui_kit::test]
-fn the_set_up_switch_writes_the_skill_and_the_hooks_and_turns_the_note_on_and_turning_it_off_takes_only_cursios_away(cx: &mut TestAppContext) {
+fn the_set_up_button_writes_the_skill_and_the_hooks_and_turns_the_note_on_and_taking_cursio_out_takes_only_cursios_away(cx: &mut TestAppContext) {
+    // the calm Agents page (build6_settings_agents): the Set up switch of a row is the Set up button of a row that has a step left, and
+    // what turning it off did is `Take Cursio out of it` in the row's panel; the note's own switch is behind More.
     let home = home_of("switch");
     let places = Places::under(&home);
     places.library.ensure_builtin_skill("cursio").expect("the built-in skill");
@@ -281,17 +304,20 @@ fn the_set_up_switch_writes_the_skill_and_the_hooks_and_turns_the_note_on_and_tu
     let (picked, _listening) = listen(cx, &view);
     let seen = said(cx, &view);
     assert!(seen.contains("agent claude-code: ready; opens as the terminal; set up off\n") && seen.contains("agent omp: ready;") && seen.contains("; set up off\n"), "{seen}");
+    assert!(seen.contains("  stand claude-code: Needs one step [Set up]\n") && seen.contains("  stand omp: Needs one step [Set up]\n"), "{seen}");
 
-    // The switch of Claude Code puts the skill and the hooks in, and turns on the note that a session is told at its start.
+    // The button of Claude Code puts the skill and the hooks in, and turns on the note that a session is told at its start.
     click(cx, handle, "setup-claude-code");
     cx.run_until_parked();
     assert_eq!(*picked.borrow(), [Pick::TellAgents(true)]);
-    drawn(cx, handle);
+    let boxes = drawn(cx, handle);
     assert!(said(cx, &view).contains("agent claude-code: ready; opens as the terminal; set up on\n"), "{}", said(cx, &view));
+    assert!(said(cx, &view).contains("  stand claude-code: Ready [no button]\n"), "{}", said(cx, &view));
+    assert!(!boxes.has("setup-claude-code") && boxes.has("setup-omp"), "a row that is done has no button, and the other still has its own");
     assert!(home.join(".claude/skills/cursio/SKILL.md").exists());
     let claude = std::fs::read_to_string(home.join(".claude/settings.json")).unwrap();
     assert!(claude.contains("SessionStart") && claude.contains("my-own-hook"), "{claude}");
-    // omp has a skill and no hooks: its switch links the skill and says that it is all there is, and asks no note of a session.
+    // omp has a skill and no hooks: its button links the skill and says that it is all there is, and asks no note of a session.
     assert!(!home.join(".omp/agent/skills/cursio").exists());
     click(cx, handle, "setup-omp");
     cx.run_until_parked();
@@ -300,30 +326,34 @@ fn the_set_up_switch_writes_the_skill_and_the_hooks_and_turns_the_note_on_and_tu
     assert_eq!(*picked.borrow(), [Pick::TellAgents(true)], "omp takes no hint: the note is not asked for again");
     assert!(said(cx, &view).contains("agent omp: ready; opens as a thread; set up on\n"), "{}", said(cx, &view));
 
-    // The note has its own switch, which leaves the skill and the hooks where they are.
+    // The note has its own switch, behind More, which leaves the skill and the hooks where they are.
     let on = Config { tell_agents: true, ..Config::default() };
     open_again(cx, handle, &view, &on);
     put_in(cx, handle, &view, agents(), &home);
-    drawn(cx, handle);
+    open_more(cx, handle, &view);
     click(cx, handle, "tell-agents");
     assert_eq!(picked.borrow().last(), Some(&Pick::TellAgents(false)));
     assert!(home.join(".claude/skills/cursio/SKILL.md").exists());
     assert!(std::fs::read_to_string(home.join(".claude/settings.json")).unwrap().contains("SessionStart"));
 
-    // Turned off, the switch takes Cursio's skill and hooks away and leaves the person's own hook.
-    click(cx, handle, "setup-claude-code");
+    // Taking Cursio out is in the panel of the row: it takes Cursio's skill and hooks away and leaves the person's own hook.
+    scrolled_to(cx, handle, &view, "catalogue-row-claude-code");
+    open_panel(cx, handle, &view, "claude-code");
+    assert!(drawn(cx, handle).has("setup-out-claude-code"), "Take Cursio out of it is in the panel of a row that Cursio is in");
+    click(cx, handle, "setup-out-claude-code");
     cx.run_until_parked();
-    drawn(cx, handle);
+    let boxes = drawn(cx, handle);
     assert!(said(cx, &view).contains("agent claude-code: ready; opens as the terminal; set up off\n"), "{}", said(cx, &view));
+    assert!(!boxes.has("setup-out-claude-code") && boxes.has("setup-claude-code"), "taken out: the row has its Set up again");
     assert!(!home.join(".claude/skills/cursio").exists());
     let cleaned = std::fs::read_to_string(home.join(".claude/settings.json")).unwrap();
     assert!(cleaned.contains("my-own-hook") && !cleaned.contains("SessionStart"), "{cleaned}");
-    assert!(home.join(".omp/agent/skills/cursio/SKILL.md").exists(), "omp's is not touched by Claude's switch");
+    assert!(home.join(".omp/agent/skills/cursio/SKILL.md").exists(), "omp's is not touched by Claude's take-out");
     let _ = std::fs::remove_dir_all(&home);
 }
 
 #[gpui_kit::test]
-fn a_part_set_up_agent_says_what_is_missing_and_a_press_on_its_switch_finishes_it(cx: &mut TestAppContext) {
+fn a_part_set_up_agent_says_what_is_missing_and_a_press_on_its_set_up_finishes_it(cx: &mut TestAppContext) {
     let home = home_of("part");
     let places = Places::under(&home);
     places.library.ensure_builtin_skill("cursio").expect("the built-in skill");
@@ -335,10 +365,13 @@ fn a_part_set_up_agent_says_what_is_missing_and_a_press_on_its_switch_finishes_i
     let (_guard, handle, view) = the_list(cx, &Config::default(), agents(), &home);
     let seen = said(cx, &view);
     assert!(seen.contains("agent claude-code: ready; opens as the terminal; set up partly, missing status\n"), "{seen}");
+    // the calm Agents page (build6_settings_agents): a part way set up agent needs one step, and its button finishes it.
+    assert!(seen.contains("  stand claude-code: Needs one step [Set up]\n"), "{seen}");
     click(cx, handle, "setup-claude-code");
     cx.run_until_parked();
     drawn(cx, handle);
     assert!(said(cx, &view).contains("; set up on\n"), "{}", said(cx, &view));
+    assert!(said(cx, &view).contains("  stand claude-code: Ready [no button]\n"), "{}", said(cx, &view));
     assert!(std::fs::read_to_string(home.join(".claude/settings.json")).unwrap().contains("SessionStart"));
     let _ = std::fs::remove_dir_all(&home);
 }
@@ -349,6 +382,9 @@ fn the_choice_of_how_an_agent_opens_picks_the_same_thing_the_switch_of_how_they_
     let agents = || entries_named(&["Claude Code", "pi"]).into_iter().map(|entry| (entry, State::Ready)).collect::<Vec<_>>();
     let (_guard, handle, view) = the_list(cx, &Config::default(), agents(), &home);
     let (picked, _listening) = listen(cx, &view);
+    // the calm Agents page (build6_settings_agents): the choice is in the panel of the row, which is opened first.
+    assert!(!drawn(cx, handle).has("opens-claude-code-terminal"), "the choice is not on the row at rest");
+    open_panel(cx, handle, &view, "claude-code");
     // It opens as the terminal to begin with: a press on the one it is does nothing, and a press on Thread asks for a thread.
     click(cx, handle, "opens-claude-code-terminal");
     assert!(picked.borrow().is_empty(), "{:?}", picked.borrow());
@@ -362,7 +398,7 @@ fn the_choice_of_how_an_agent_opens_picks_the_same_thing_the_switch_of_how_they_
     // With the file saying so, the choice shows a thread and the way back is Terminal.
     open_again(cx, handle, &view, &written);
     put_in(cx, handle, &view, agents(), &home);
-    drawn(cx, handle);
+    open_panel(cx, handle, &view, "claude-code");
     assert!(said(cx, &view).contains("agent claude-code: ready; opens as a thread;"), "{}", said(cx, &view));
     click(cx, handle, "opens-claude-code-terminal");
     assert_eq!(picked.borrow().last(), Some(&Pick::AcpAgent("Claude Code".to_string(), false)));
@@ -378,10 +414,14 @@ fn a_thread_that_is_asked_for_and_is_not_on_this_computer_stays_in_the_list_and_
     let states = [State::Ready, State::NotFound, State::NotFound];
     let (_guard, handle, view) = the_list(cx, &config, agents.into_iter().zip(states).collect(), &home);
     let boxes = drawn(cx, handle);
-    // Gemini was switched on and is not here: it is in the list, and it has no switch to set it up; Codex is not asked for and is not listed.
-    assert!(boxes.has("catalogue-row-gemini-cli") && boxes.has("opens-gemini-cli-thread"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    // Gemini was switched on and is not here: it is in the list, and it has no button to set it up; Codex is not asked for and is not listed.
+    assert!(boxes.has("catalogue-row-gemini-cli") && boxes.has("catalogue-state-gemini-cli"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     assert!(!boxes.has("setup-gemini-cli") && !boxes.has("catalogue-row-codex"));
     let seen = said(cx, &view);
     assert!(seen.contains("agent gemini-cli: not found; opens as a thread; set up nothing to set up\n"), "{seen}");
+    assert!(seen.contains("  stand gemini-cli: Not installed ["), "{seen}");
+    // the calm Agents page (build6_settings_agents): how it would open is in the panel of its row, with the way to get it.
+    let boxes = open_panel(cx, handle, &view, "gemini-cli");
+    assert!(boxes.has("opens-gemini-cli-thread") && boxes.has("opens-gemini-cli-terminal"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     let _ = std::fs::remove_dir_all(&home);
 }

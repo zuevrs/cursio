@@ -241,7 +241,12 @@ fn the_terminal_page_has_no_control_for_the_two_settings_that_it_only_points_to(
     }
     // Each is on its own page, once.
     for (page, name) in [(Page::Notifications, "notify-commands"), (Page::Agents, "resume-agents")] {
-        let (_guard, handle, _view) = settings_window(cx, page, &nothing_hidden());
+        let (_guard, handle, view) = settings_window(cx, page, &nothing_hidden());
+        // the calm Agents page (build6_settings_agents): the restart's switch is behind More, which is opened first.
+        if page == Page::Agents {
+            assert!(!drawn(cx, handle).has(name), "{name} is behind More until it is opened");
+            super::agents_calm::open_more(cx, handle, &view);
+        }
         assert!(drawn(cx, handle).has(name), "{name} is on {}", page.title());
     }
 }

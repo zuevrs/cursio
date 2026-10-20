@@ -1,5 +1,5 @@
-//! The one list of agents: what Cursio can set up in each agent, how far each is set up, what each row says and has, and what the Set up
-//! switch writes. Everything here is a function of facts, or reads and writes a throwaway home of its own: no real agent's folder is
+//! The one list of agents: what Cursio can set up in each agent, how far each is set up, what each row says and has, and what Set up
+//! writes. Everything here is a function of facts, or reads and writes a throwaway home of its own: no real agent's folder is
 //! looked at or touched, and no agent is run.
 
 use super::*;
@@ -7,6 +7,7 @@ use crate::catalogue::{self, Entry, State};
 use crate::library::{Agent as Who, State as Has};
 use crate::welcome::Standing as Hooks;
 use agents_page::{Can, Look, Places, Setup, can_of, change, follows, line_of, setup_of, setup_words, status_of};
+use catalogue_page::rows::{self, Step};
 
 fn entry(name: &str) -> Entry {
     Entry {
@@ -117,14 +118,20 @@ fn a_row_says_how_far_the_agent_is_set_up_and_why_it_has_one_of_the_two_only() {
 }
 
 #[test]
-fn the_head_of_the_list_says_what_set_up_and_check_do_once_in_two_sentences_with_the_names_in_quotes() {
-    let about = catalogue_page::AGENT_LIST_ABOUT;
-    // The two buttons, their names in quotes (they are not words of the sentence), and a full stop at the end.
-    assert!(about.starts_with("\u{201c}Set up\u{201d} ") && about.contains(" \u{201c}Check\u{201d} "), "{about}");
-    assert!(about.ends_with('.'), "the head ends with a full stop: {about}");
-    assert_eq!(about.matches(". ").count(), 1, "two sentences, one idea in each: {about}");
-    // What the choice of how an agent opens does is said by the choice, and not in the head (it read like a slip: `Opens as is what Enter starts`).
-    assert!(!about.contains("Opens as") && !about.contains("Alt-Enter"), "{about}");
+fn the_one_sentence_over_the_list_has_no_jargon_and_what_set_up_and_check_do_is_said_in_their_tooltips() {
+    // the calm Agents page (build6_settings_agents): the paragraph of two sentences that headed the list is gone. The page has one plain
+    // sentence over the list, and its two halves are the tooltips of the two buttons, each said where it is wanted.
+    let sentence = rows::SENTENCE;
+    assert!(sentence.ends_with('.') && !sentence.contains(". "), "one sentence: {sentence}");
+    let lower = sentence.to_lowercase();
+    for jargon in ["hook", "skill", "mcp", "acp", "set up", "check"] {
+        assert!(!lower.contains(jargon), "{jargon} is not said over the list: {sentence}");
+    }
+    for tip in [rows::SET_UP_TIP, rows::CHECK_TIP] {
+        assert!(!tip.is_empty() && !tip.ends_with('.'), "a tooltip is a line, not a paragraph: {tip}");
+    }
+    assert!(rows::SET_UP_TIP.contains("works or waits") && rows::SET_UP_TIP.contains("teaches"), "{}", rows::SET_UP_TIP);
+    assert!(rows::CHECK_TIP.contains("Runs the agent once"), "{}", rows::CHECK_TIP);
     // And no row says it again, in any state of any of the three kinds of agent.
     for can in [Can { hooks: true, skill: true }, Can { hooks: true, skill: false }, Can { hooks: false, skill: true }] {
         for setup in [Setup::On, Setup::Off, Setup::Part(vec!["skill"])] {
@@ -145,7 +152,9 @@ fn the_state_of_an_agent_is_said_in_one_word_that_checking_hides() {
 }
 
 #[test]
-fn rows_for_a_table_of_agent_states_have_the_status_the_choice_and_the_switch_that_the_state_gives() {
+fn rows_for_a_table_of_agent_states_have_the_status_the_choice_the_word_and_the_one_button_that_the_state_gives() {
+    // the calm Agents page (build6_settings_agents): the Set up switch is gone, and what it was is how far the row is set up (`setup`),
+    // the word the row shows (one of five) and the ONE button it has at rest.
     // What each agent's files say, as the table gives it: the rows are decided from facts, and read no file.
     let on = |agent: welcome::Agent| match agent {
         welcome::Agent::Omp => Look { hooks: None, skill: Some(Has::Installed) },
@@ -159,43 +168,58 @@ fn rows_for_a_table_of_agent_states_have_the_status_the_choice_and_the_switch_th
     };
     let mine = Entry { own: true, ..entry("My agent") };
     // (the entry, its state, whether the config has it open as a thread, whether it opens both ways, the files' look,
-    //  the status that is said, the choice, whether a switch is drawn and where it stands)
-    type Row<'a> = (Entry, State, bool, bool, &'a dyn Fn(welcome::Agent) -> Look, &'static str, Option<bool>, Option<bool>);
+    //  the status that is said, the choice, how far it is set up, the word of the row, its one button)
+    type Row<'a> = (Entry, State, bool, bool, &'a dyn Fn(welcome::Agent) -> Look, &'static str, Option<bool>, Setup, &'static str, &'static str);
     let table: [Row; 9] = [
-        // Found and signed in, set up; and found and needing to sign in, not set up: both open both ways.
-        (entry("Claude Code"), State::Ready, true, true, &on, "ready", Some(true), Some(true)),
-        (entry("Codex"), State::NeedsSignIn, false, true, &off, "needs sign-in", Some(false), Some(false)),
-        // Found and never asked, the one with a skill and no hooks, the one with hooks and no skill.
-        (entry("omp"), State::Found, true, true, &on, "found", Some(true), Some(true)),
-        (entry("Gemini CLI"), State::Found, false, true, &off, "found", Some(false), Some(false)),
-        // Not on this computer: nothing is set up in what is not there, though the choice of how it would open is the person's.
-        (entry("Cursor Agent"), State::NotFound, true, true, &on, "not found", Some(true), None),
-        // The person's own agent, and one that Cursio has no hooks or skill for: a row, a state and no switch; one way to open.
-        (mine, State::Found, false, false, &on, "found", None, None),
-        (entry("Goose"), State::Ready, false, false, &on, "ready", None, None),
-        // A check that failed, and one that is going on.
-        (entry("OpenCode"), State::Failed("did not answer".to_string()), false, true, &off, "check failed", Some(false), Some(false)),
-        (entry("pi"), State::Found, false, true, &on, "found", Some(false), Some(true)),
+        // Found and signed in, set up: ready, and nothing to press. Found and needing to sign in, not set up: the word is the sign-in's.
+        (entry("Claude Code"), State::Ready, true, true, &on, "ready", Some(true), Setup::On, "Ready", "no button"),
+        (entry("Codex"), State::NeedsSignIn, false, true, &off, "needs sign-in", Some(false), Setup::Off, "Needs sign-in", "Sign in"),
+        // Found and never asked, the one with a skill and no hooks (ready), the one with hooks and no skill (one step left).
+        (entry("omp"), State::Found, true, true, &on, "found", Some(true), Setup::On, "Ready", "no button"),
+        (entry("Gemini CLI"), State::Found, false, true, &off, "found", Some(false), Setup::Off, "Needs one step", "Set up"),
+        // Not on this computer: nothing is set up in what is not there, though the choice of how it would open is the person's. This
+        // entry has no line to install it by (as Grok and dsh have none), so the row has no button.
+        (entry("Cursor Agent"), State::NotFound, true, true, &on, "not found", Some(true), Setup::Nothing, "Not installed", "no button"),
+        // The person's own agent, and one that Cursio has no hooks or skill for: a row, a state and nothing to set up; one way to open.
+        (mine, State::Found, false, false, &on, "found", None, Setup::Nothing, "Ready", "no button"),
+        (entry("Goose"), State::Ready, false, false, &on, "ready", None, Setup::Nothing, "Ready", "no button"),
+        // A check that failed (the fifth word, and Check again as its button), and one that is set up.
+        (entry("OpenCode"), State::Failed("did not answer".to_string()), false, true, &off, "check failed", Some(false), Setup::Off, "Check failed", "Check"),
+        (entry("pi"), State::Found, false, true, &on, "found", Some(false), Setup::On, "Ready", "no button"),
     ];
-    for (entry, state, thread, both, look, status, opens, switch) in table {
+    for (entry, state, thread, both, look, status, opens, setup, word, button) in table {
         let line = line_of(&entry, &state, false, thread, both, look);
-        assert_eq!((line.status, line.opens, line.switch), (status, opens, switch), "{} ({state:?})", entry.name);
-        assert_eq!(line.follows.is_some(), switch.is_some(), "{}: an agent that is set up has a switch, and the other has none", entry.name);
+        assert_eq!((line.status, line.opens, line.setup.clone()), (status, opens, setup), "{} ({state:?})", entry.name);
+        let stand = rows::stand_of(&state, &line);
+        let step = rows::step_of(&entry, &line, stand).map_or("no button", Step::label);
+        assert_eq!((rows::word_of(stand, None), step), (word, button), "{} ({state:?})", entry.name);
     }
     // While Check asks it, the word says so, and nothing else about the row moves.
     let checking = line_of(&entry("Claude Code"), &State::Ready, true, true, true, &on);
-    assert_eq!((checking.status, checking.opens, checking.switch), ("checking\u{2026}", Some(true), Some(true)));
+    assert_eq!((checking.status, checking.opens, checking.setup), ("checking\u{2026}", Some(true), Setup::On));
+    assert_eq!(rows::working_of(true, None), Some("Checking\u{2026}"));
+    assert_eq!(rows::working_of(false, Some(true)), Some("Setting up\u{2026}"));
+    assert_eq!(rows::working_of(false, Some(false)), Some("Taking out\u{2026}"));
+    assert_eq!(rows::working_of(false, None), None);
 }
 
 #[test]
-fn a_switch_that_is_part_way_set_up_is_off_so_that_turning_it_on_finishes_it() {
+fn a_row_that_is_part_way_set_up_needs_one_step_so_that_set_up_finishes_it() {
+    // the calm Agents page (build6_settings_agents): the switch that stood at off so that turning it on finished the job is the word `Needs
+    // one step` and its button, Set up, which finishes it the same way.
     let part = |_: welcome::Agent| Look { hooks: Some(Hooks::Done), skill: Some(Has::Not) };
-    let line = line_of(&entry("Claude Code"), &State::Ready, false, true, true, &part);
+    let claude = entry("Claude Code");
+    let line = line_of(&claude, &State::Ready, false, true, true, &part);
     assert_eq!(line.setup, Setup::Part(vec!["skill"]));
-    assert_eq!(line.switch, Some(false));
+    let stand = rows::stand_of(&State::Ready, &line);
+    assert_eq!(rows::word_of(stand, None), "Needs one step");
+    assert_eq!(rows::step_of(&claude, &line, stand), Some(Step::SetUp(welcome::Agent::Claude)));
+    // What Cursio cannot read, or what is somebody else's, is left alone: the row is ready, has no button, and its panel says why.
     let left = |_: welcome::Agent| Look { hooks: Some(Hooks::Trouble("not JSON".to_string())), skill: Some(Has::Not) };
-    let line = line_of(&entry("Claude Code"), &State::Ready, false, true, true, &left);
-    assert_eq!((line.setup, line.switch), (Setup::Left("not JSON".to_string()), Some(false)));
+    let line = line_of(&claude, &State::Ready, false, true, true, &left);
+    assert_eq!(line.setup, Setup::Left("not JSON".to_string()));
+    let stand = rows::stand_of(&State::Ready, &line);
+    assert_eq!((rows::word_of(stand, None), rows::step_of(&claude, &line, stand)), ("Ready", None));
 }
 
 #[test]

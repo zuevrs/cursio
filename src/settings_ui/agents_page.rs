@@ -1,12 +1,12 @@
 //! What the one list of the Agents page knows of an agent beyond the catalogue: whether Cursio can set it up, how far that has gone, and
-//! what the row's two controls do. A row has a switch, Set up, that puts in place together the two things Cursio can give an agent: its
+//! what the row's controls do. A row has one step, Set up, that puts in place together the two things Cursio can give an agent: its
 //! hooks (they tell Cursio when the agent works, waits or asks) and the `cursio` skill (it tells the agent how to start and ask other
-//! agents with Cursio). Turned off, the switch takes both out again, and only what is Cursio's. A row also has a choice of how the agent
-//! opens, a Thread or the Terminal, for an agent that has both.
+//! agents with Cursio). In the row's panel, Take Cursio out of it takes both out again, and only what is Cursio's. A row also has a choice
+//! of how the agent opens, a Thread or the Terminal, for an agent that has both.
 //!
 //! Four places of the page used to speak of agents, each in its own words: the row that opened the welcome, the card that taught the
 //! agents about Cursio, the switches of how a thread opens and the list of thread agents. What each did, the row does: `welcome::set_up`
-//! and `take_out` and `teach_page::teach_apply` are what the switch calls, and `Pick::AcpAgent` is what the choice writes.
+//! and `take_out` and `teach_page::teach_apply` are what Set up and Take out call, and `Pick::AcpAgent` is what the choice writes.
 //!
 //! The decisions are plain functions of facts (`can_of`, `setup_of`, `setup_words`, `line_of`) so that a table can test them; the files
 //! are read and written through `Places`, which a test points at a folder of its own so that nothing of a real agent is touched.
@@ -112,7 +112,7 @@ pub(super) fn setup_of(look: &Look) -> Setup {
 }
 
 /// What a row says of how far the agent is set up, and whether that is something to look at. Nothing where there is nothing to set up.
-/// A row says only how the agent stands: what the switch does is said once, in the head of the list (P3-6 of the third audit).
+/// A row says only how the agent stands: what Set up does is said in its tooltip, once (P3-6 of the third audit).
 pub(super) fn setup_words(can: Can, setup: &Setup) -> Option<(String, bool)> {
     let both = (can.hooks, can.skill);
     if both == (false, false) {
@@ -133,7 +133,7 @@ pub(super) fn setup_words(can: Can, setup: &Setup) -> Option<(String, bool)> {
     }
 }
 
-/// What a row is, as far as the person is told: decided here from facts, and drawn by `catalogue_row`.
+/// What a row is, as far as the person is told: decided here from facts, and drawn by `catalogue_page::rows`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Line {
     /// The word of the chip: what the agent's state is called.
@@ -142,8 +142,6 @@ pub(super) struct Line {
     pub follows: Option<welcome::Agent>,
     /// How far it is set up.
     pub setup: Setup,
-    /// Whether the switch is drawn, and where it stands: on when all that it can have is in place, else off (turning it on finishes it).
-    pub switch: Option<bool>,
     /// How it opens, where it can open both ways: `Some(true)` is a Thread.
     pub opens: Option<bool>,
 }
@@ -161,7 +159,6 @@ pub(super) fn line_of(entry: &Entry, state: &State, busy: bool, thread: bool, bo
     Line {
         status: status_of(state, busy),
         follows,
-        switch: (setup != Setup::Nothing).then_some(setup == Setup::On),
         setup,
         opens: both.then_some(thread),
     }
@@ -249,7 +246,7 @@ impl Places {
     }
 }
 
-/// What the Set up switch does for one agent, or what turning it off does (`remove`): the skill is linked or unlinked, and the hooks are put
+/// What Set up does for one agent, or what taking Cursio out of it does (`remove`): the skill is linked or unlinked, and the hooks are put
 /// in or taken out, each only as far as they are Cursio's. What went wrong, a line each; what went well is read from the files afterwards.
 pub(crate) fn change(places: &Places, agent: welcome::Agent, remove: bool) -> Vec<String> {
     let mut trouble: Vec<String> = Vec::new();
@@ -267,15 +264,15 @@ pub(crate) fn change(places: &Places, agent: welcome::Agent, remove: bool) -> Ve
     trouble
 }
 
-/// What the switches of the list remember between frames.
+/// What the steps of the list remember between frames.
 #[derive(Default)]
 pub(super) struct SetUp {
     /// Test override: where the files are, so that a window test never touches this person's home.
     pub(super) places: Option<Places>,
-    /// The agent whose files are being changed, and what its switch was turned to: it shows that until the change is over, and no other
-    /// switch is heard meanwhile.
+    /// The agent whose files are being changed, and what it is being changed to: its row says so until the change is over, and no other
+    /// press is heard meanwhile.
     busy: Option<(welcome::Agent, bool)>,
-    /// What went wrong when an agent's switch was last turned, a line each, until the page is opened again or the switch is turned again.
+    /// What went wrong when an agent was last set up or taken out, a line each, until the page is opened again or it is tried again.
     said: HashMap<welcome::Agent, Vec<String>>,
     task: Option<Task<()>>,
 }
@@ -296,44 +293,17 @@ impl SettingsView {
     pub(super) fn line_for(&self, entry: &Entry, state: &State, busy: bool, places: &Places) -> Line {
         let both = agents::both_ways().contains(&entry.name.as_str());
         let thread = agents::starts_as_chat(&self.config, &entry.name);
-        let mut line = line_of(entry, state, busy, thread, both, &|agent| places.look(agent));
-        // The switch shows what it was turned to while the files are being changed.
-        if let (Some(agent), Some(shown)) = (line.follows, line.switch.as_mut())
-            && let Some((changing, now)) = self.setup.busy
-            && changing == agent
-        {
-            *shown = now;
-        }
-        line
+        line_of(entry, state, busy, thread, both, &|agent| places.look(agent))
     }
 
-    /// The row's Set up switch, with its word: a press on the word flips it, as the row of a switch does.
-    pub(super) fn setup_switch(&self, id: &str, agent: welcome::Agent, on: bool, cx: &mut Context<Self>) -> AnyElement {
-        let theme = self.theme;
-        let name = format!("setup-{id}");
-        let switch = self.switched(
-            ElementId::from(SharedString::from(name.clone())),
-            name,
-            on,
-            move |this: &mut Self, now: bool, cx: &mut Context<Self>| this.setup_change(agent, now, cx),
-            cx,
-        );
-        let flip = switch.flip.clone();
-        div()
-            .id(SharedString::from(format!("setup-cluster-{id}")))
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(controls::SM))
-            .cursor_pointer()
-            .on_click(move |event: &ClickEvent, window, cx| flip(event, window, cx))
-            .child(div().text_size(px(12.0)).text_color(theme.text_dim).child("Set up"))
-            .child(switch)
-            .into_any_element()
+    /// Whether this agent's files are being changed now, and to what (`true` is Set up, `false` is Take out): its row says so in place of
+    /// its word until the change is over, and has no button meanwhile.
+    pub(super) fn setup_busy(&self, agent: welcome::Agent) -> Option<bool> {
+        self.setup.busy.filter(|(changing, _)| *changing == agent).map(|(_, now)| now)
     }
 
     /// The row's choice of how the agent opens, a Thread or the Terminal: Enter starts the first and Alt-Enter the other. It writes the
-    /// key that the switch of how they start wrote, `acp_agents`.
+    /// key that the old switch of how they start wrote, `acp_agents`.
     pub(super) fn opens_choice(&self, id: &str, name: &str, thread: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let options: [(&'static str, bool); 2] = [("Thread", true), ("Terminal", false)];
@@ -391,8 +361,9 @@ impl SettingsView {
             .into_any_element()
     }
 
-    /// The Set up switch of an agent was turned: its skill and its hooks are put in, or taken out, away from the interface's thread. Turning
-    /// it on also turns on the note that an agent is told at the start of a session, which is what the card that taught the agents did.
+    /// Set up, or Take Cursio out of it, was pressed for an agent: its skill and its hooks are put in, or taken out, away from the
+    /// interface's thread. Setting up also turns on the note that an agent is told at the start of a session, which is what the card that
+    /// taught the agents did.
     pub(super) fn setup_change(&mut self, agent: welcome::Agent, on: bool, cx: &mut Context<Self>) {
         if self.setup.busy.is_some() {
             return;
@@ -417,7 +388,7 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// What went wrong the last time this agent's switch was turned, for its row.
+    /// What went wrong the last time this agent was set up or taken out, for its panel.
     pub(super) fn setup_said(&self, agent: welcome::Agent) -> &[String] {
         self.setup.said.get(&agent).map_or(&[], Vec::as_slice)
     }
@@ -437,12 +408,12 @@ impl SettingsView {
                 Some(false) => "the terminal",
                 None => "one way",
             };
-            let setup = match (&line.setup, line.switch) {
-                (Setup::Nothing, _) => "nothing to set up".to_string(),
-                (Setup::On, _) => "on".to_string(),
-                (Setup::Off, _) => "off".to_string(),
-                (Setup::Part(missing), _) => format!("partly, missing {}", missing.join(", ")),
-                (Setup::Left(why), _) => format!("left alone, {why}"),
+            let setup = match &line.setup {
+                Setup::Nothing => "nothing to set up".to_string(),
+                Setup::On => "on".to_string(),
+                Setup::Off => "off".to_string(),
+                Setup::Part(missing) => format!("partly, missing {}", missing.join(", ")),
+                Setup::Left(why) => format!("left alone, {why}"),
             };
             out.push_str(&format!("  agent {}: {}; opens as {opens}; set up {setup}\n", entry.id, line.status));
             for said in line.follows.map(|agent| self.setup_said(agent)).unwrap_or_default() {
