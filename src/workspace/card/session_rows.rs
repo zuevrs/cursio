@@ -292,6 +292,40 @@ pub(super) fn filter_visible(items: &[Item], on: &BTreeSet<String>) -> bool {
     !on.is_empty() || agents_of(items).len() > 1
 }
 
+/// A line of the funnel's menu, top to bottom.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Funnel {
+    /// A place the list can be of: this project (or this folder), or all folders. `on` is the one it is of now.
+    Place { every: bool, word: &'static str, on: bool },
+    /// The thin rule and the small word under it that tell the agents' lines from the places'.
+    Agents,
+    /// "All", or an agent, as `shown_chips` has it.
+    Agent(Chip),
+}
+
+/// What the funnel's menu holds: the two places first, then, where there is a choice of agent (`choice`: `filter_visible`), the small word
+/// and the agents' lines. `place` is the word of this place and whether the list is of all folders; it is None on another computer, whose
+/// list is of its project and has no question for the others. With one agent and one project the menu is the two places alone; with
+/// no place to ask and no agent to choose it is empty, and then the funnel is not drawn.
+pub(super) fn funnel_lines(place: Option<(&'static str, bool)>, chips: Vec<Chip>, choice: bool) -> Vec<Funnel> {
+    let mut lines = Vec::new();
+    if let Some((here, all)) = place {
+        lines.extend([false, true].map(|every| Funnel::Place { every, word: if every { "All folders" } else { here }, on: all == every }));
+    }
+    if choice {
+        if place.is_some() {
+            lines.push(Funnel::Agents);
+        }
+        lines.extend(chips.into_iter().map(Funnel::Agent));
+    }
+    lines
+}
+
+/// The small word of the funnel's menu over the agents' lines: a few words in the faintest ink, as the hand-off door has them.
+fn funnel_caption(words: &'static str, theme: Theme) -> gpui_kit::Div {
+    div().w_full().h(px(24.0)).flex().items_center().text_size(px(11.0)).text_color(theme.text_faint).child(words)
+}
+
 /// A line of the agents' menu: a tick where the agent is chosen (its place is kept where it is not, so that the names line up), its
 /// name, and how many rows it has.
 fn filter_line(word: &str, count: usize, on: bool, theme: Theme) -> gpui_kit::Div {
@@ -787,7 +821,7 @@ impl Workspace {
         // where the list is of its project only, that is when there is a choice of agent.
         let all = self.session_all();
         let tip = if self.machine.is_none() { "Filter by project or agent" } else { "Filter by agent" };
-        let funnel = (self.machine.is_none() || filter_visible(items, &card.chips)).then(|| {
+        let funnel = (!funnel_lines(self.funnel_place(), Vec::new(), filter_visible(items, &card.chips)).is_empty()).then(|| {
             self.card_stop(
                 "sessions-filter",
                 probe::named(
@@ -939,54 +973,69 @@ impl Workspace {
         Some(next)
     }
 
-    /// Opens the menu of the funnel where it was asked for: first the two places the list can be of (this project, all folders; not on
-    /// another computer, whose list is of its project), with a tick before the one it is of; then "All" and each agent that has a row or
-    /// is chosen (`shown_chips`), with a tick before those that are chosen and how many rows each has. A line chooses, and closes the menu.
+    /// The place the list is of, for the funnel's menu: the word of this place (a project where a repository is, a folder where there is
+    /// none) and whether the list is of all folders. None on another computer, whose list is of its project.
+    fn funnel_place(&self) -> Option<(&'static str, bool)> {
+        self.machine.is_none().then(|| (self.place().map_or("This project", |place| place.this()), self.session_all()))
+    }
+
+    /// Opens the menu of the funnel where it was asked for (`funnel_lines`): the two places the list can be of, with a tick before the one
+    /// it is of; and, where there is a choice, the small word and "All" and each agent that has a row or is chosen (`shown_chips`), with
+    /// a tick before those that are chosen and how many rows each has. A line chooses, and closes the menu.
     fn open_filter_menu(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let root = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf());
-        let chips = root
-            .and_then(|root| self.cached_sessions(&root, cx))
-            .map(|cached| cached.shown_chips)
-            .unwrap_or_else(|| shown_chips(&[], &self.files.card.chips));
-        // The place is a project where a repository is and a folder where there is none, and the line names it so.
-        let scope = self.machine.is_none().then(|| (self.place().map_or("This project", |place| place.this()), self.session_all()));
+        let cached = root.and_then(|root| self.cached_sessions(&root, cx));
+        let choice = cached.as_ref().map_or_else(|| !self.files.card.chips.is_empty(), |cached| filter_visible(&cached.items, &self.files.card.chips));
+        let chips = cached.map(|cached| cached.shown_chips).unwrap_or_else(|| shown_chips(&[], &self.files.card.chips));
+        let lines = funnel_lines(self.funnel_place(), chips, choice);
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(176.0));
-            for (every, (here, all)) in scope.into_iter().flat_map(|scope| [(false, scope), (true, scope)]) {
+            for line in lines {
                 let this = this.clone();
-                let (word, name) = if every { ("All folders", "session-scope-all") } else { (here, "session-scope-project") };
-                menu = menu.item(
-                    PopupMenuItem::element(move |_, _| probe::named(filter_line(word, 0, all == every, theme), move || name.to_string()))
-                        .on_click(move |_, window, cx| {
-                            this.update(cx, |this, cx| {
-                                this.files.card.menu = None;
-                                this.focus_current(window, cx);
-                                this.set_session_scope(every, cx);
+                match line {
+                    Funnel::Place { every, word, on } => {
+                        let name = if every { "session-scope-all" } else { "session-scope-project" };
+                        menu = menu.item(
+                            PopupMenuItem::element(move |_, _| probe::named(filter_line(word, 0, on, theme), move || name.to_string())).on_click(
+                                move |_, window, cx| {
+                                    this.update(cx, |this, cx| {
+                                        this.files.card.menu = None;
+                                        this.focus_current(window, cx);
+                                        this.set_session_scope(every, cx);
+                                    })
+                                    .ok();
+                                },
+                            ),
+                        );
+                    }
+                    Funnel::Agents => {
+                        menu = menu.separator();
+                        menu = menu.item(
+                            PopupMenuItem::element(move |_, _| probe::named(funnel_caption("Agents", theme), || "sessions-funnel-agents".to_string()))
+                                .disabled(true),
+                        );
+                    }
+                    Funnel::Agent(chip) => {
+                        let key = chip.key.clone();
+                        let (word, count, on, slug) = (chip.word.clone(), chip.count, chip.on, chip.slug.clone());
+                        menu = menu.item(
+                            PopupMenuItem::element(move |_, _| {
+                                let slug = slug.clone();
+                                probe::named(filter_line(&word, count, on, theme), move || format!("sessions-filter-{slug}"))
                             })
-                            .ok();
-                        }),
-                );
-            }
-            for chip in chips {
-                let this = this.clone();
-                let key = chip.key.clone();
-                let (word, count, on, slug) = (chip.word.clone(), chip.count, chip.on, chip.slug.clone());
-                menu = menu.item(
-                    PopupMenuItem::element(move |_, _| {
-                        let slug = slug.clone();
-                        probe::named(filter_line(&word, count, on, theme), move || format!("sessions-filter-{slug}"))
-                    })
-                    .on_click(move |_, window, cx| {
-                        let key = key.clone();
-                        this.update(cx, |this, cx| {
-                            this.files.card.menu = None;
-                            this.focus_current(window, cx);
-                            this.choose_session_agent(key.as_deref(), cx);
-                        })
-                        .ok();
-                    }),
-                );
+                            .on_click(move |_, window, cx| {
+                                let key = key.clone();
+                                this.update(cx, |this, cx| {
+                                    this.files.card.menu = None;
+                                    this.focus_current(window, cx);
+                                    this.choose_session_agent(key.as_deref(), cx);
+                                })
+                                .ok();
+                            }),
+                        );
+                    }
+                }
             }
             menu
         });
