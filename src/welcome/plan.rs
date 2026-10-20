@@ -8,6 +8,7 @@
 //! card in `vendors`, and a test of the window puts the two side by side.
 
 use super::Agent;
+use super::stand::Stand;
 use crate::firstrun::{self, Phase, Row};
 
 /// What the screen says once, under the switch. It is true of every agent that can be in the plan: an agent that Cursio cannot teach is
@@ -213,14 +214,14 @@ pub fn ready_line(ready: &[Agent]) -> Option<String> {
     let names: Vec<&str> = ready.iter().map(|agent| agent.title()).collect();
     match names.as_slice() {
         [] => None,
-        [one] => Some(format!("{one} is ready")),
-        many => Some(format!("{} are ready", firstrun::and_list(many))),
+        [one] => Some(format!("{one} is {}", Stand::Ready.plain())),
+        many => Some(format!("{} are {}", firstrun::and_list(many), Stand::Ready.plain())),
     }
 }
 
 /// The line of an agent that has to sign in first.
 pub fn sign_in_line(agent: Agent) -> String {
-    format!("{} needs sign-in", agent.title())
+    format!("{} {}", agent.title(), Stand::SignIn.plain())
 }
 
 /// What is said once, as a quiet line, when Continue is over: which agents were set up, which could not be, and where each is undone or

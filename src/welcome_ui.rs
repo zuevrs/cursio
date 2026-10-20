@@ -19,6 +19,7 @@ use crate::scale::px;
 use crate::settings_ui::agents_page::{self, Places};
 use crate::theme::Theme;
 use crate::welcome::plan::{self, Dot};
+use crate::welcome::stand::Stand;
 use crate::welcome::Agent;
 use crate::widgets::{self, Kind};
 use futures::StreamExt as _;
@@ -323,15 +324,12 @@ impl WelcomeView {
         }
         for row in &self.rows {
             let word = if self.asking {
-                "looking"
+                "looking".to_string()
             } else if self.failed.iter().any(|(agent, _)| *agent == row.agent) {
-                "could not be set up"
+                "could not be set up".to_string()
             } else {
-                match Dot::of(row.phase()) {
-                    Dot::Ready => "ready",
-                    Dot::NeedsSignIn => "needs sign-in",
-                    Dot::NotInstalled => "not installed",
-                }
+                // The words of the dots are the page's of Settings, Agents too (`welcome::stand`).
+                Dot::of(row.phase()).stand().plain()
             };
             let sign_in = if !self.asking && Dot::of(row.phase()) == Dot::NeedsSignIn { " [Sign in]" } else { "" };
             out.push_str(&format!("  {}: {word}{sign_in}\n", row.agent.title()));
@@ -588,7 +586,7 @@ impl WelcomeView {
                     .child(SharedString::from(plan::sign_in_line(agent))),
             )
             .child(named(
-                widgets::button(("sign-in", ix), "Sign in", Kind::Secondary, theme)
+                widgets::button(("sign-in", ix), Stand::SignIn.action().unwrap_or_default(), Kind::Secondary, theme)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.sign_in(agent, cx))),
                 move || format!("sign-in-{slug}"),
             ))

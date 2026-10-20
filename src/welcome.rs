@@ -12,6 +12,7 @@ use crate::plugins;
 use std::path::{Path, PathBuf};
 
 pub mod plan;
+pub mod stand;
 
 /// The agents that Cursio follows through something it is given in their
 /// folders (or, for omp, that follows Cursio by itself).
