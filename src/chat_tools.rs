@@ -76,13 +76,13 @@ pub fn printed(details: &[Detail]) -> (Vec<String>, usize) {
 // ---- what a title says ---------------------------------------------------------------------------------------------
 
 /// A title as a verb and what it was done to: `Read` and `src/main.rs`. The verb is of the kind of the call and of how it is going
-/// (`Running` while it does, `Ran` when it did, `Run` when it was stopped before it did), and is not the word that the agent put first:
-/// agents word that as they like.
+/// (`Running` while it does, `Ran` when it did, `Run` when it was stopped before it did), except when an `execute` call's title is a
+/// human description that already begins with its own capitalised verb (`Reading opencode's latest full answer`), which keeps that verb.
 pub fn words(tool: &Tool, state: ToolState) -> (String, String) {
     let going = state == ToolState::Running;
     let title = tool.title.trim();
     let (verbs, now, then): (&[&str], &str, &str) = match tool.kind.as_str() {
-        "execute" => (&["run", "running", "ran", "bash", "shell", "execute", "$"], "Running", if state == ToolState::Stopped { "Run" } else { "Ran" }),
+        "execute" => (&["run", "running", "ran", "bash", "shell", "execute", "terminal", "$"], "Running", if state == ToolState::Stopped { "Run" } else { "Ran" }),
         "read" => (&["read", "reading", "view", "open", "cat"], "Reading", "Read"),
         "edit" | "write" => {
             let wrote = tool.kind == "write"
@@ -106,6 +106,12 @@ pub fn words(tool: &Tool, state: ToolState) -> (String, String) {
     };
     let object = match first_word(title) {
         Some(word) if verbs.contains(&word.as_str()) => title[title.find(char::is_whitespace).unwrap_or(title.len())..].trim(),
+        _ if tool.kind == "execute" => {
+            if let Some((lead, rest)) = own_leading_verb(title) {
+                return (lead.to_string(), rest.to_string());
+            }
+            title
+        }
         _ => title,
     };
     // What a command is is its words, which the agent may put in quotes of its own.
@@ -114,16 +120,38 @@ pub fn words(tool: &Tool, state: ToolState) -> (String, String) {
     (if going { now } else { then }.to_string(), object.to_string())
 }
 
+/// When an `execute` tool's title is a natural-language description that already begins with a capitalised verb or
+/// participle (`Reading opencode's latest full answer`, `Checking git status`), split that leading word out as the row's
+/// verb so we do not prepend `Running` or `Ran` in front of it.
+fn own_leading_verb(title: &str) -> Option<(&str, &str)> {
+    if title.starts_with(['`', '$', '/', '.', '~']) {
+        return None;
+    }
+    let at = title.find(char::is_whitespace)?;
+    let lead = title[..at].trim_end_matches(':');
+    let rest = title[at..].trim();
+    if lead.len() < 2 || rest.is_empty() {
+        return None;
+    }
+    let mut chars = lead.chars();
+    let is_title_case = chars.next().is_some_and(|c| c.is_ascii_uppercase())
+        && chars.all(|c| c.is_ascii_lowercase());
+    if !is_title_case || rest.starts_with(['-', '|', '>', '<', '&', ';']) {
+        return None;
+    }
+    Some((lead, rest))
+}
+
 /// The first word of a title in lower case, without the punctuation that may follow it.
 fn first_word(title: &str) -> Option<String> {
     title.split_whitespace().next().map(|word| word.trim_end_matches(':').to_lowercase())
 }
 
-/// Strips any leading shell/execute verb (`Run`, `Running`, `Ran`, `Bash`, `Shell`, `Execute`, `$`) and surrounding backticks.
+/// Strips any leading shell/execute verb (`Run`, `Running`, `Ran`, `Bash`, `Shell`, `Execute`, `Terminal`, `$`) and surrounding backticks.
 pub fn clean_shell(text: &str) -> &str {
     let text = text.trim();
     let rest = match first_word(text).as_deref() {
-        Some("run" | "running" | "ran" | "bash" | "shell" | "execute" | "$") => {
+        Some("run" | "running" | "ran" | "bash" | "shell" | "execute" | "terminal" | "$") => {
             text[text.find(char::is_whitespace).unwrap_or(text.len())..].trim()
         }
         _ => text,
@@ -937,6 +965,31 @@ mod tests {
         assert_eq!(said("read", "Read", ToolState::Done).1, "Read");
         assert_eq!(said("read", "Reader of files", ToolState::Done).1, "Reader of files");
         assert_eq!(said("execute", "", ToolState::Done).1, "");
+    }
+
+    #[test]
+    fn an_execute_title_with_its_own_leading_verb_has_no_double_verb() {
+        let said = |title: &str, state| words(&call("execute", title), state);
+        assert_eq!(
+            said("Reading opencode's latest full answer", ToolState::Done),
+            ("Reading".into(), "opencode's latest full answer".into()),
+        );
+        assert_eq!(
+            said("Reading opencode's latest full answer", ToolState::Running),
+            ("Reading".into(), "opencode's latest full answer".into()),
+        );
+        assert_eq!(said("Listing files in src/", ToolState::Done), ("Listing".into(), "files in src/".into()));
+        assert_eq!(said("Checking git status", ToolState::Done), ("Checking".into(), "git status".into()));
+        assert_eq!(said("Inspecting the build output", ToolState::Done), ("Inspecting".into(), "the build output".into()));
+        assert_eq!(said("Read opencode's latest full answer", ToolState::Done), ("Read".into(), "opencode's latest full answer".into()));
+        // Bare tool words (`Run`, `Bash`, `Shell`, `Execute`, `Terminal`) are stripped and replaced by `Ran`/`Running`.
+        assert_eq!(said("Run git status -sb", ToolState::Done), ("Ran".into(), "git status -sb".into()));
+        assert_eq!(said("Terminal: git status -sb", ToolState::Done), ("Ran".into(), "git status -sb".into()));
+        // Plain shell commands still get `Ran` / `Running`.
+        assert_eq!(said("git status -sb", ToolState::Done), ("Ran".into(), "git status -sb".into()));
+        assert_eq!(said("cargo test --locked", ToolState::Running), ("Running".into(), "cargo test --locked".into()));
+        assert_eq!(said("/bin/zsh -lc 'ls'", ToolState::Done), ("Ran".into(), "/bin/zsh -lc 'ls'".into()));
+        assert_eq!(said("./scripts/run.sh", ToolState::Done), ("Ran".into(), "./scripts/run.sh".into()));
     }
 
     #[test]
