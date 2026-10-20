@@ -120,12 +120,13 @@ pub(super) fn thought_title(text: &str) -> Option<String> {
 /// says last, the answer, has no work after it and stays where it is; so does what is said in a turn that goes on, which is being read.
 #[cfg(test)]
 pub(super) fn folded_narration(items: &[Item]) -> Vec<bool> {
-    folded_narration_when(Thoughts::On, items)
+    folded_narration_when(Thoughts::On, items, &govern::PermissionPairs::of(items))
 }
 
-/// `folded_narration` for a conversation whose thoughts are shown or are not (`Thoughts`): a thought with no row is no work that follows,
-/// so what was said before it is taken in or left out as it would be with nothing there.
-pub(super) fn folded_narration_when(thoughts: Thoughts, items: &[Item]) -> Vec<bool> {
+/// `folded_narration` for a conversation whose thoughts are shown or are not (`Thoughts`), and whose allowed permissions (`pairs`) have
+/// no row: a thought with no row, or an allowed permission, is no work that follows, so what was said before it is taken in or left out
+/// as it would be with nothing there.
+pub(super) fn folded_narration_when(thoughts: Thoughts, items: &[Item], pairs: &govern::PermissionPairs) -> Vec<bool> {
     let mut folds = vec![false; items.len()];
     let (mut over, mut work_next) = (false, false);
     for (at, item) in items.iter().enumerate().rev() {
@@ -135,7 +136,8 @@ pub(super) fn folded_narration_when(thoughts: Thoughts, items: &[Item]) -> Vec<b
             Item::Footer { .. } => (over, work_next) = (true, false),
             Item::Said(_) => folds[at] = over && work_next,
             Item::Thought(_) if thoughts == Thoughts::Off => {}
-            _ => work_next = works(items, at),
+            _ if pairs.permission_hidden(items, at) => {}
+            _ => work_next = works_with(items, at, pairs),
         }
     }
     folds

@@ -141,6 +141,7 @@ mod omp_settings;
 mod thoughts_off;
 mod ask_one;
 mod page_fold;
+mod tool_rows;
 use composer_and_bar::*;
 use mentions_and_drafts::*;
 use edit_and_revert::*;

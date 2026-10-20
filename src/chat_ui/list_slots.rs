@@ -94,13 +94,6 @@ pub(super) fn kind_of(item: &Item) -> Kind {
     }
 }
 
-/// Whether the tool at `at` is the one that the question after it asks to let, and has nothing to show of its own: the question is
-/// the row of both, since it has the change that is to be made, and the way to answer. A tool that printed something keeps its row.
-pub(super) fn paired(items: &[Item], at: usize) -> bool {
-    matches!((items.get(at), items.get(at + 1)), (Some(Item::Tool(tool)), Some(Item::Ask(ask)))
-        if ask.what == AskKind::Permission && ask.title == tool.title && tool.details.is_empty() && tool.whole.is_empty())
-}
-
 /// Whether the item at `at` is an ask that waits for the user: it has no row, since the card that asks it is docked over the field
 /// (see `ask_card`), and the row it will be is the one line that is left of it once it is answered.
 pub(super) fn waits(items: &[Item], at: usize) -> bool {
@@ -125,10 +118,10 @@ pub(super) fn last_drawn(slots: &[Slot]) -> Option<usize> {
 /// Whether the item at `at` is of the work of a turn, which is folded into one line: a thought, or a tool (whatever came of it) that no
 /// question stands for. What the agent says, plans or asks is not work: it is read, and stays where it is (but for what it said while
 /// it worked in a turn that is over, which the fold takes in: see `turn::folded_narration`).
-pub(super) fn works(items: &[Item], at: usize) -> bool {
+pub(super) fn works_with(items: &[Item], at: usize, pairs: &govern::PermissionPairs) -> bool {
     match items.get(at) {
         Some(Item::Thought(_)) => true,
-        Some(Item::Tool(_)) => !paired(items, at),
+        Some(Item::Tool(_)) => !pairs.tool_hidden(items, at),
         _ => false,
     }
 }
@@ -209,14 +202,17 @@ pub(super) fn slots_when(
                 began = at + 1;
             }
         }
+        let tail = &items[from..];
+        let pairs = govern::PermissionPairs::of(tail);
         let nested: Vec<bool> = (from..count).map(|at| tree.parent(at).is_some()).collect();
-        let narration = turn::folded_narration_when(thoughts, &items[from..]);
-        let folds = chat::folds(&items[from..]);
+        let narration = turn::folded_narration_when(thoughts, tail, &pairs);
+        let folds = chat::folds(tail);
         let mut runs: Vec<(usize, usize)> = Vec::new();
         let mut offset = 0;
         while offset < tail_len {
             let at = from + offset;
-            if paired(items, at)
+            if pairs.tool_hidden(tail, offset)
+                || pairs.permission_hidden(tail, offset)
                 || nested[offset]
                 || waits(items, at)
                 || parked(items, at)
@@ -228,17 +224,25 @@ pub(super) fn slots_when(
             }
             let mut end = offset;
             while end < tail_len
-                && ((works(items, from + end) && (end > offset || !(nested[end] || left_out(from + end)))) || narration.get(end).copied().unwrap_or(false))
+                && ((works_with(tail, end, &pairs) && (end > offset || !(nested[end] || left_out(from + end))))
+                    || narration.get(end).copied().unwrap_or(false)
+                    || (end > offset && pairs.permission_hidden(tail, end)))
             {
+                if pairs.permission_hidden(tail, end) {
+                    shown[end] = Shown::Hidden;
+                }
                 end += 1;
             }
-            while end > offset + 1 && left_out(from + end - 1) {
-                end -= 1;
+            // What has no row of its own and was taken in by the run (a thought that is not shown, a permission that was allowed) does not
+            // stay at its end: it is passed over again by the next step, which sets it aside.
+            let mut run_end = end;
+            while run_end > offset + 1 && (left_out(from + run_end - 1) || pairs.permission_hidden(tail, run_end - 1)) {
+                run_end -= 1;
             }
-            if end > offset {
-                runs.push((offset, end));
+            if run_end > offset {
+                runs.push((offset, run_end));
             }
-            offset = end.max(offset + 1);
+            offset = run_end.max(offset + 1);
         }
         let mut after: Vec<(bool, Option<u64>)> = vec![(false, None); tail_len + 1];
         for (offset, item) in items[from..].iter().enumerate().rev() {
@@ -263,10 +267,11 @@ pub(super) fn slots_when(
             let (said, over) = after[end];
             let alone = in_turn[&turns[first]] == 1;
             shown[first] = Shown::Run(end - first);
-            shown[first + 1..end].fill(Shown::Inside(from + first));
-            for (step, (inside, hidden)) in shown[first + 1..end].iter_mut().zip(&nested[first + 1..end]).enumerate() {
-                if *hidden || left_out(from + first + 1 + step) {
-                    *inside = Shown::Hidden;
+            for offset in first + 1..end {
+                if shown[offset] != Shown::Hidden && !nested[offset] && !left_out(from + offset) {
+                    shown[offset] = Shown::Inside(from + first);
+                } else {
+                    shown[offset] = Shown::Hidden;
                 }
             }
             shut[first..end].fill(over.is_some() && said);
@@ -323,6 +328,7 @@ pub(super) fn slots_when(
             began = at + 1;
         }
     }
+    let pairs = govern::PermissionPairs::of(items);
     // The calls of child agents are inside the call that began the child: they are no rows of the list, and do not begin a run of work
     // (the call is the work; the run goes on over them).
     let nested: Vec<bool> = (0..count).map(|at| tree.parent(at).is_some()).collect();
@@ -331,11 +337,12 @@ pub(super) fn slots_when(
     let folds = chat::folds(items);
     // The runs of work: a thought or a tool, and the next, with nothing else between but what the agent said while it worked, in a turn
     // that is over (the fold takes that in: only the answer stays out of it).
-    let narration = turn::folded_narration_when(thoughts, items);
+    let narration = turn::folded_narration_when(thoughts, items, &pairs);
     let mut runs: Vec<(usize, usize)> = Vec::new();
     let mut at = 0;
     while at < count {
-        if paired(items, at)
+        if pairs.tool_hidden(items, at)
+            || pairs.permission_hidden(items, at)
             || nested[at]
             || waits(items, at)
             || parked(items, at)
@@ -346,16 +353,25 @@ pub(super) fn slots_when(
             shown[at] = Shown::Hidden;
         }
         let mut end = at;
-        while (works(items, end) && (end > at || !(nested[end] || left_out(end)))) || narration.get(end).copied().unwrap_or(false) {
+        while (works_with(items, end, &pairs) && (end > at || !(nested[end] || left_out(end))))
+            || narration.get(end).copied().unwrap_or(false)
+            || (end > at && pairs.permission_hidden(items, end))
+        {
+            if pairs.permission_hidden(items, end) {
+                shown[end] = Shown::Hidden;
+            }
             end += 1;
         }
-        while end > at + 1 && left_out(end - 1) {
-            end -= 1;
+        // What has no row of its own and was taken in by the run (a thought that is not shown, a permission that was allowed) does not stay
+        // at its end: it is passed over again by the next step, which sets it aside.
+        let mut run_end = end;
+        while run_end > at + 1 && (left_out(run_end - 1) || pairs.permission_hidden(items, run_end - 1)) {
+            run_end -= 1;
         }
-        if end > at {
-            runs.push((at, end));
+        if run_end > at {
+            runs.push((at, run_end));
         }
-        at = end.max(at + 1);
+        at = run_end.max(at + 1);
     }
     // What follows a place in the same turn, for each place, found from the end back in one pass (a look ahead from each run would
     // read the rest of a long turn once for every run in it): whether the agent said something, which is what a turn is for, and
@@ -383,10 +399,11 @@ pub(super) fn slots_when(
         let (said, over) = after[end];
         let alone = in_turn[&turns[first]] == 1;
         shown[first] = Shown::Run(end - first);
-        shown[first + 1..end].fill(Shown::Inside(first));
-        for (step, (inside, hidden)) in shown[first + 1..end].iter_mut().zip(&nested[first + 1..end]).enumerate() {
-            if *hidden || left_out(first + 1 + step) {
-                *inside = Shown::Hidden;
+        for at in first + 1..end {
+            if shown[at] != Shown::Hidden && !nested[at] && !left_out(at) {
+                shown[at] = Shown::Inside(first);
+            } else {
+                shown[at] = Shown::Hidden;
             }
         }
         shut[first..end].fill(over.is_some() && said);

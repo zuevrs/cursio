@@ -200,9 +200,136 @@ pub(super) fn allow_option(offers: &[String]) -> Option<usize> {
     })
 }
 
-/// The tool that an ask is about: the nearest call before it with the same title (the ask is told after the call began, and carries
-/// only the title).
+/// The 1-to-1 pairing between each `AskKind::Permission` and the `Tool` call in its turn that it governs.
+#[derive(Clone, Debug, Default)]
+pub(super) struct PermissionPairs {
+    tool_to_ask: HashMap<usize, usize>,
+    ask_to_tool: HashMap<usize, usize>,
+}
+
+fn tool_matches_permission(tool: &Tool, ask: &Ask) -> bool {
+    if !ask.title.is_empty() && tool.title == ask.title {
+        return true;
+    }
+    let ask_clean = crate::chat_tools::clean_shell(ask.title.trim().trim_end_matches('?'));
+    let ask_cmd = command_of(&ask.details).map(crate::chat_tools::clean_shell).unwrap_or("");
+    let tool_clean = crate::chat_tools::clean_shell(tool.title.trim());
+    let tool_cmd = command_of(&tool.details).map(crate::chat_tools::clean_shell).unwrap_or("");
+    let tool_args = tool.args.as_deref().map(crate::chat_tools::clean_shell).unwrap_or("");
+    for a in [ask_clean, ask_cmd] {
+        if a.is_empty() {
+            continue;
+        }
+        for t in [tool_clean, tool_cmd, tool_args] {
+            if !t.is_empty() && a == t {
+                return true;
+            }
+        }
+    }
+    let ask_files = files_of(&ask.details);
+    !ask_files.is_empty() && ask_files == files_of(&tool.details)
+}
+
+impl PermissionPairs {
+    pub(super) fn of(items: &[Item]) -> Self {
+        if !items.iter().any(|item| matches!(item, Item::Ask(ask) if ask.what == AskKind::Permission)) {
+            return Self::default();
+        }
+        let mut tool_to_ask = HashMap::new();
+        let mut ask_to_tool = HashMap::new();
+        let mut turn_start = 0;
+        while turn_start < items.len() {
+            let mut turn_end = turn_start + 1;
+            while turn_end < items.len() && !matches!(items[turn_end], Item::User { queued: false, .. }) {
+                turn_end += 1;
+            }
+            for ask_ix in turn_start..turn_end {
+                let Item::Ask(ask) = &items[ask_ix] else { continue };
+                if ask.what != AskKind::Permission {
+                    continue;
+                }
+                let Some(call_id) = ask.call() else { continue };
+                if let Some(tool_ix) = (turn_start..ask_ix)
+                    .rev()
+                    .chain(ask_ix + 1..turn_end)
+                    .find(|&t_ix| !tool_to_ask.contains_key(&t_ix) && matches!(&items[t_ix], Item::Tool(tool) if tool.id == call_id))
+                {
+                    tool_to_ask.insert(tool_ix, ask_ix);
+                    ask_to_tool.insert(ask_ix, tool_ix);
+                }
+            }
+            for ask_ix in turn_start..turn_end {
+                let Item::Ask(ask) = &items[ask_ix] else { continue };
+                if ask.what != AskKind::Permission || ask.call().is_some() || ask_to_tool.contains_key(&ask_ix) {
+                    continue;
+                }
+                if let Some(tool_ix) = (turn_start..ask_ix)
+                    .rev()
+                    .find(|&t_ix| !tool_to_ask.contains_key(&t_ix) && matches!(&items[t_ix], Item::Tool(tool) if tool_matches_permission(tool, ask)))
+                {
+                    tool_to_ask.insert(tool_ix, ask_ix);
+                    ask_to_tool.insert(ask_ix, tool_ix);
+                }
+            }
+            turn_start = turn_end;
+        }
+        Self { tool_to_ask, ask_to_tool }
+    }
+
+    pub(super) fn ask_for_tool(&self, tool_ix: usize) -> Option<usize> {
+        self.tool_to_ask.get(&tool_ix).copied()
+    }
+
+    pub(super) fn tool_for_ask(&self, ask_ix: usize) -> Option<usize> {
+        self.ask_to_tool.get(&ask_ix).copied()
+    }
+
+    pub(super) fn tool_hidden(&self, items: &[Item], tool_ix: usize) -> bool {
+        let Some(Item::Tool(tool)) = items.get(tool_ix) else { return false };
+        let Some(ask_ix) = self.ask_for_tool(tool_ix) else { return false };
+        let Some(Item::Ask(ask)) = items.get(ask_ix) else { return false };
+        if ask.what != AskKind::Permission {
+            return false;
+        }
+        match &ask.answer {
+            Some(answer) => !answer.ok,
+            None => tool.details.is_empty() && tool.whole.is_empty(),
+        }
+    }
+
+    pub(super) fn permission_hidden(&self, items: &[Item], ask_ix: usize) -> bool {
+        let Some(Item::Ask(ask)) = items.get(ask_ix) else { return false };
+        if ask.what != AskKind::Permission || !self.ask_to_tool.contains_key(&ask_ix) {
+            return false;
+        }
+        ask.answer.as_ref().is_some_and(|answer| answer.ok)
+    }
+
+    pub(super) fn tool_allowed_words(&self, items: &[Item], tool_ix: usize, session_always: Option<&HashSet<u64>>) -> Option<String> {
+        let ask_ix = self.ask_for_tool(tool_ix)?;
+        let Item::Ask(ask) = items.get(ask_ix)? else { return None };
+        if ask.what != AskKind::Permission {
+            return None;
+        }
+        let answer = ask.answer.as_ref().filter(|a| a.ok)?;
+        if session_always.is_some_and(|set| set.contains(&ask.id)) {
+            return Some("Always allowed".to_string());
+        }
+        Some(ask_card::answer_words(ask, answer))
+    }
+}
+
+/// The tool that an ask is about: the 1-to-1 paired call in its turn when the item at `ix` is an `Ask`, or the nearest call before `ix`
+/// with the same title.
 pub(super) fn call_of<'a>(items: &'a [Item], ix: usize, title: &str) -> Option<&'a Tool> {
+    if matches!(items.get(ix), Some(Item::Ask(_))) {
+        let pairs = PermissionPairs::of(items);
+        if let Some(tool_ix) = pairs.tool_for_ask(ix)
+            && let Some(Item::Tool(tool)) = items.get(tool_ix)
+        {
+            return Some(tool);
+        }
+    }
     items[..ix.min(items.len())].iter().rev().find_map(|item| match item {
         Item::Tool(tool) if tool.title == title => Some(tool),
         _ => None,
@@ -380,6 +507,17 @@ impl ChatView {
         let tool = call_of(&log.items, ix, &ask.title)?;
         let key = category(&tool.kind, &ask.title, &ask.details, &tool.details, &log.cwd)?;
         Some((key, at))
+    }
+
+    /// What the expanded body of the tool at `tool_ix` says of its permission, when one was allowed for it (`Allowed`, `Always allowed`).
+    pub(super) fn tool_allowed_words(&self, tool_ix: usize, cx: &App) -> Option<String> {
+        let log = self.terminal.read(cx).chat()?;
+        let pairs = PermissionPairs::of(&log.items);
+        let ask_ix = pairs.ask_for_tool(tool_ix)?;
+        let Item::Ask(ask) = log.items.get(ask_ix)? else { return None };
+        let words = pairs.tool_allowed_words(&log.items, tool_ix, Some(&self.govern.answered))?;
+        let from = self.answered_from(ask.id, cx);
+        Some(ask_card::line_words(&words, from))
     }
 
     /// "Always allow": the ask at item `ix` is allowed, and so is every later one of its kind until the session ends or the user asks again
