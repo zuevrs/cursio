@@ -18,6 +18,7 @@
 //! from `MOUNT_RISE` points below (`mount`). Where it is not, the fill is the plain hover style of the element, and nothing here asks
 //! for a frame of its own.
 
+use crate::assets;
 use crate::design::{self, Surface as _, Tone};
 use crate::theme::Theme;
 use crate::widgets::{self, MenuDismiss};
@@ -899,6 +900,13 @@ pub fn key_well(id: impl Into<ElementId>, theme: &Theme, recording: bool, on: bo
     } else {
         FieldState::Rest
     };
+    let ink = if recording {
+        theme.text
+    } else if !on {
+        theme.text_faint
+    } else {
+        theme.text
+    };
     field_well(theme, state)
         .id(id)
         .flex_none()
@@ -907,15 +915,65 @@ pub fn key_well(id: impl Into<ElementId>, theme: &Theme, recording: bool, on: bo
         .cursor_pointer()
         .text_size(px(13.0))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(if recording {
-            theme.text
-        } else if !on {
-            theme.text_faint
-        } else {
-            theme.text
-        })
+        .text_color(ink)
         .when(!recording && (!on || valid), |well| well.hover_tone(theme, Tone::Sunken).pressed_tone(theme, Tone::Sunken))
-        .child(SharedString::from(shown))
+        .child(chord(&shown, ink, KEY_MARK))
+}
+
+// ---- the Control sign ---------------------------------------------------------------------------------------------------
+
+/// The Control sign of a chord: U+2303, the one of the four signs that every font draws as a small caret (San Francisco's too), so that
+/// `^⌥C` in a key box reads as a caret and an Option sign (P2-10 of the third audit). A key chip draws it as a mark of its own, `assets::CONTROL`.
+pub const CONTROL_SIGN: char = '\u{2303}';
+
+/// How big the Control mark is where a chord is the text of a key box, of a cap and of the keys at the end of a row: the size of the
+/// square it is drawn in, whose chevron is 3/4 of it wide.
+const KEY_MARK: f32 = 14.0;
+const CAP_MARK: f32 = 11.0;
+const ASIDE_MARK: f32 = 12.0;
+
+/// What a chord's text is made of when it is drawn: runs of text, and the Control sign between them.
+#[derive(Debug, PartialEq, Eq)]
+enum Piece<'a> {
+    Text(&'a str),
+    Control,
+}
+
+/// `text` cut at its Control signs: `⌃⌥C` is the sign and `⌥C`, and a text with no sign is one run (or nothing, when it is empty).
+fn pieces(text: &str) -> Vec<Piece<'_>> {
+    let mut found = Vec::new();
+    let mut from = 0;
+    for (at, ch) in text.char_indices() {
+        if ch == CONTROL_SIGN {
+            if from < at {
+                found.push(Piece::Text(&text[from..at]));
+            }
+            found.push(Piece::Control);
+            from = at + ch.len_utf8();
+        }
+    }
+    if from < text.len() {
+        found.push(Piece::Text(&text[from..]));
+    }
+    found
+}
+
+/// A chord as a key chip shows it: its text, with the Control sign drawn as the mark (`size` points square, in the chip's own ink) and not as a
+/// letter of the font, which is a caret. A chord with no Control in it is the text, as it always was; the signs and the key beside the mark are
+/// text of the chip's own size, side by side with it. Every key box, cap and aside of the window draws its chord here.
+pub fn chord(text: &str, ink: Hsla, size: f32) -> AnyElement {
+    if !text.contains(CONTROL_SIGN) {
+        return SharedString::from(text.to_string()).into_any_element();
+    }
+    div()
+        .flex()
+        .items_center()
+        .gap(px(1.0))
+        .children(pieces(text).into_iter().map(|piece| match piece {
+            Piece::Text(run) => div().child(SharedString::from(run.to_string())).into_any_element(),
+            Piece::Control => gpui_kit::svg().path(assets::CONTROL).size(px(size)).flex_none().text_color(ink).into_any_element(),
+        }))
+        .into_any_element()
 }
 
 // ---- keys --------------------------------------------------------------------------------------------------------------
@@ -961,7 +1019,7 @@ pub fn key_cap_over(text: impl Into<SharedString>, ink: Hsla, fill: Hsla) -> Div
         .text_size(px(11.0))
         .font_weight(FontWeight::MEDIUM)
         .text_color(ink)
-        .child(text.into())
+        .child(chord(&text.into(), ink, CAP_MARK))
 }
 
 /// The keys of a shortcut as key caps, side by side. Caps are for a tooltip and for the footer of the palette, where a key is the
@@ -1008,7 +1066,7 @@ pub fn menu_aside(text: impl Into<SharedString>, theme: &Theme) -> Div {
 /// The same aside in the ink it is given, for where it stands on a fill of its own: the row of the palette that is chosen. The palette's
 /// rows write their keys and the number of a tab this way too, as the menus do; the caps are for the foot of the palette and for tooltips.
 pub fn aside_over(text: impl Into<SharedString>, ink: Hsla) -> Div {
-    div().flex_none().text_size(px(ASIDE)).text_color(ink).child(text.into())
+    div().flex_none().text_size(px(ASIDE)).text_color(ink).child(chord(&text.into(), ink, ASIDE_MARK))
 }
 
 /// What a line of a menu of the library holds: a picture when there is one, the words, and the keys as plain faint words at the end
@@ -1176,6 +1234,9 @@ pub fn key_stop(element: Stateful<Div>, handle: &gpui_kit::FocusHandle, name: im
 #[cfg(test)]
 #[path = "controls/keys_tests.rs"]
 mod keys_tests;
+#[cfg(test)]
+#[path = "controls/control_sign_tests.rs"]
+mod control_sign_tests;
 
 /// What the tests of the hit areas ask of a frame: the controls it drew under their names for the scripts (`probe::all`) that are under
 /// `HIT` in a side, as `name: width x height` lines, but the ones that `excused` names, each with the reason that it is not hit with
