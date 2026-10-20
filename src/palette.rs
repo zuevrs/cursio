@@ -465,9 +465,9 @@ impl Command {
             Command::BreakPaneOut => "Break pane out to a tab",
             Command::UndoLastTurn => "Undo the last turn",
             Command::HandOff => "Hand off this session...",
-            Command::NewChat => "New thread",
-            Command::NewChatWith => "New thread with...",
-            Command::AddChatAgent => "Add a thread agent...",
+            Command::NewChat => "New Thread",
+            Command::NewChatWith => "New Thread with...",
+            Command::AddChatAgent => "Add a Thread agent...",
             Command::TeachAgents => "Teach my agents about Cursio",
             Command::TogglePromptBar => "Toggle prompt bar",
             Command::DesignGallery => "Design gallery",
@@ -1106,7 +1106,7 @@ impl Entry {
         Entry {
             choice: Choice::ThreadSettings,
             title: "Thread settings".to_string(),
-            detail: Some("omp's settings, in this thread".to_string()),
+            detail: Some("omp's settings, in this Thread".to_string()),
             keywords: "thread settings omp config preferences options configure /settings".to_string(),
             urgent: false,
             tint: None,
@@ -1548,7 +1548,7 @@ impl Palette {
 
     /// A palette of the agents that can be chatted with, the ones that are ready first, to start a chat with one.
     pub fn chat_agents(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::build(entries, "New thread with...", None, Some(nothing), theme, window, cx)
+        Self::build(entries, "New Thread with...", None, Some(nothing), theme, window, cx)
     }
 
     /// The rows of these agents say something more when the pointer rests on them: how much of its plan an agent has left.
@@ -2548,7 +2548,7 @@ impl Forms {
     /// What `↵` does with the row: it starts the agent in a new tab, and one that is only a chat in a new chat.
     fn enter(self) -> &'static str {
         match self {
-            Forms::Only(Form::Chat) => "new thread",
+            Forms::Only(Form::Chat) => "new Thread",
             _ => "new tab",
         }
     }
@@ -2557,7 +2557,7 @@ impl Forms {
     fn keys(self) -> Vec<(&'static str, &'static str)> {
         let mut keys = vec![("\u{21b5}", self.enter()), ("\u{2318}\u{21b5}", "split")];
         if let Forms::Both { first } = self {
-            keys.push(("\u{2325}\u{21b5}", if first.other() == Form::Chat { "as thread" } else { "in terminal" }));
+            keys.push(("\u{2325}\u{21b5}", if first.other() == Form::Chat { "as Thread" } else { "in terminal" }));
         }
         keys
     }
@@ -3246,14 +3246,14 @@ mod tests {
             let titles = scheme_titles(&entries, query);
             assert!(titles.iter().any(|have| have == title), "{query:?} must find {title:?}, and finds {titles:?}");
         };
-        // chat -> thread
+        // chat -> thread (Thread has its capital: fix6_thread_capital)
         for query in ["chat", "conversation", "thread", "new chat", "newthread"] {
-            for title in ["New thread", "New thread with..."] {
+            for title in ["New Thread", "New Thread with..."] {
                 finds(query, title);
             }
         }
         for query in ["chat", "thread"] {
-            for title in ["Add a thread agent...", "Go to a session", "Hand off this session...", "Copy session ID", "Quick entry", "Insert prompt..."] {
+            for title in ["Add a Thread agent...", "Go to a session", "Hand off this session...", "Copy session ID", "Quick entry", "Insert prompt..."] {
                 finds(query, title);
             }
         }
@@ -3266,9 +3266,9 @@ mod tests {
         finds("cron", "Run an automation...");
         // an old title that is typed whole (the query has no blanks, as the palette takes it) finds the row that took its place
         for (typed, title) in [
-            ("New Chat", "New thread"),
-            ("New Chat with", "New thread with..."),
-            ("Add a Chat Agent", "Add a thread agent..."),
+            ("New Chat", "New Thread"),
+            ("New Chat with", "New Thread with..."),
+            ("Add a Chat Agent", "Add a Thread agent..."),
             ("Run a Schedule", "Run an automation..."),
             ("Show Schedule Runs", "Show automation runs"),
             ("Quit and End All Sessions", "Quit and end all panes"),
@@ -3289,8 +3289,8 @@ mod tests {
         for query in ["machine", "computer"] {
             finds(query, "Add another computer");
         }
-        // and what is typed in the window's own words is a title and ranks as one
-        assert_eq!(scheme_titles(&entries, "new thread").first().map(String::as_str), Some("New thread"));
+        // and what is typed in the window's own words is a title and ranks as one (Thread has its capital: fix6_thread_capital)
+        assert_eq!(scheme_titles(&entries, "new thread").first().map(String::as_str), Some("New Thread"));
         let mut automations: Vec<String> = scheme_titles(&entries, "automations").into_iter().take(2).collect();
         automations.sort();
         assert_eq!(automations, ["Run an automation...", "Show automation runs"], "the two rows of the automations come first");
@@ -3726,7 +3726,8 @@ mod tests {
     #[test]
     fn the_settings_of_omp_are_a_command_row_that_copies_the_word_that_opens_them_and_is_found_by_its_words() {
         let row = Entry::thread_settings();
-        assert_eq!((row.title.as_str(), row.detail.as_deref(), row.copy.as_deref()), ("Thread settings", Some("omp's settings, in this thread"), Some("/settings")));
+        // Thread has its capital (fix6_thread_capital).
+        assert_eq!((row.title.as_str(), row.detail.as_deref(), row.copy.as_deref()), ("Thread settings", Some("omp's settings, in this Thread"), Some("/settings")));
         assert_eq!(row.choice, Choice::ThreadSettings);
         assert_eq!(row.choice.kind().map(Kind::heading), Some("Commands"));
         assert_eq!(icon_for(&row.choice), assets::SETTINGS);
@@ -3809,11 +3810,12 @@ mod tests {
             let both = Forms::Both { first };
             assert_eq!((both.words(), both.enter()), ("Thread & Terminal", "new tab"));
         }
-        assert_eq!(Forms::Both { first: Form::Terminal }.keys(), [(enter, "new tab"), (split, "split"), (alt, "as thread")]);
+        // Thread has its capital (fix6_thread_capital).
+        assert_eq!(Forms::Both { first: Form::Terminal }.keys(), [(enter, "new tab"), (split, "split"), (alt, "as Thread")]);
         assert_eq!(Forms::Both { first: Form::Chat }.keys(), [(enter, "new tab"), (split, "split"), (alt, "in terminal")]);
-        // One: no `⌥↵`; a thread that is only a thread is a new thread, and a screen is a new tab.
+        // One: no `⌥↵`; a thread that is only a thread is a new Thread, and a screen is a new tab.
         let chat = Forms::Only(Form::Chat);
-        assert_eq!((chat.words(), chat.keys()), ("Thread only", vec![(enter, "new thread"), (split, "split")]));
+        assert_eq!((chat.words(), chat.keys()), ("Thread only", vec![(enter, "new Thread"), (split, "split")]));
         let screen = Forms::Only(Form::Terminal);
         assert_eq!((screen.words(), screen.keys()), ("Terminal only", vec![(enter, "new tab"), (split, "split")]));
         // They come from the agent: what is offered here is what is said.
@@ -4282,11 +4284,11 @@ mod tests {
                 ]
             );
             // The foot says what the keys do with the row that is chosen: the other form of an agent that has two is one of them, and
-            // an agent has the command it starts to copy.
+            // an agent has the command it starts to copy (Thread has its capital: fix6_thread_capital).
             let keys = cx.update(|cx| palette.read(cx).footer_keys());
             assert_eq!(
                 keys,
-                [("\u{21b5}", "new tab"), ("\u{2318}\u{21b5}", "split"), ("\u{2325}\u{21b5}", "as thread"), ("\u{21e7}\u{21b5}", "copy")]
+                [("\u{21b5}", "new tab"), ("\u{2318}\u{21b5}", "split"), ("\u{2325}\u{21b5}", "as Thread"), ("\u{21e7}\u{21b5}", "copy")]
             );
             // What a script reads of the same rows is still the form each starts in: the scripts of the palette look for it.
             let told = cx.update(|cx| palette.read(cx).describe(cx));
