@@ -56,6 +56,7 @@ type Boxes = std::collections::BTreeMap<String, (f32, f32, f32, f32)>;
 fn settled(window: &mut Window, cx: &mut App) -> Boxes {
     for _ in 0..3 {
         window.render_frame(cx);
+        widgets::advance_clock(widgets::Tempo::LEAVE.time);
     }
     frames_of(window, cx)
 }
@@ -70,6 +71,7 @@ fn set_thoughts(view: &Entity<ChatView>, shown: bool, cx: &mut App) {
 
 #[gpui_kit::test]
 fn the_rows_of_the_thoughts_go_with_no_gap_where_they_were_and_come_back_as_they_were(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
     let (_guard, handle, terminal, view) = chat_window(cx, true, three_thoughts_and_one_that_streams());
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(1000.0)));
@@ -111,6 +113,7 @@ fn the_rows_of_the_thoughts_go_with_no_gap_where_they_were_and_come_back_as_they
 
 #[gpui_kit::test]
 fn a_thought_that_streams_while_the_thoughts_have_no_rows_makes_none_and_is_found_in_the_session_when_they_have(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
     let (_guard, handle, terminal, view) = chat_window(cx, true, three_thoughts_and_one_that_streams());
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(1000.0)));
@@ -140,7 +143,8 @@ fn a_thought_that_streams_while_the_thoughts_have_no_rows_makes_none_and_is_foun
 
 #[gpui_kit::test]
 fn the_row_that_is_being_read_stays_where_it_is_when_the_thoughts_above_it_go_and_come(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, a_long_turn(24, true));
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, a_long_turn(32, true));
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(420.0)));
         window.bounds_changed(cx);
@@ -169,6 +173,7 @@ fn the_row_that_is_being_read_stays_where_it_is_when_the_thoughts_above_it_go_an
 
 #[gpui_kit::test]
 fn a_reader_at_the_end_is_at_the_end_with_the_thoughts_gone_and_with_them_back(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
     let (_guard, handle, _terminal, view) = chat_window(cx, true, a_long_turn(24, false));
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(420.0)));
@@ -191,6 +196,7 @@ fn a_reader_at_the_end_is_at_the_end_with_the_thoughts_gone_and_with_them_back(c
 
 #[gpui_kit::test]
 fn a_thought_that_is_written_at_the_end_leaves_the_list_following_its_end_when_it_has_no_row_and_has_one_when_it_has(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
     let (_guard, handle, _terminal, view) = chat_window(cx, true, a_long_turn(24, true));
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(420.0)));

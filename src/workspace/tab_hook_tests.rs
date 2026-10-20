@@ -10,10 +10,11 @@ use crate::workspace::popover_kit::window;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::TestAppContext;
 
-type Opened = (crate::probe::WindowGuard, gpui_kit::AnyWindowHandle, Entity<Workspace>);
+type Opened = (crate::probe::WindowGuard, gpui_kit::AnyWindowHandle, Entity<Workspace>, crate::widgets::TestStepClockGuard);
 
 /// A window with the tabs `tabs`, each a row of the panes it names, the first in front. The panes of `agents` run an agent.
 fn open(cx: &mut TestAppContext, size: (f32, f32), tabs: &[&[PaneId]], agents: &[PaneId]) -> Opened {
+    let clock = crate::widgets::step_clock_in_test();
     let tabs: Vec<Vec<PaneId>> = tabs.iter().map(|ids| ids.to_vec()).collect();
     let (guard, handle, workspace) = window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
@@ -35,12 +36,12 @@ fn open(cx: &mut TestAppContext, size: (f32, f32), tabs: &[&[PaneId]], agents: &
         window.render_frame(cx);
     })
     .unwrap();
-    (guard, handle, workspace)
+    (guard, handle, workspace, clock)
 }
 
 /// The tabs go down the side of the window, as the list that a tab is carried in.
 fn in_the_sidebar(cx: &mut TestAppContext, opened: &Opened) {
-    let (_, handle, workspace) = opened;
+    let (_, handle, workspace, _) = opened;
     cx.update_window(*handle, |_, window, cx| {
         workspace.update(cx, |ws, _| ws.config.tabs = crate::config::TabsLayout::Vertical);
         window.render_frame(cx);
@@ -55,7 +56,7 @@ fn hold_ends(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> u32 {
 
 /// The pointer is over the row at `at` of the list, `rel` down it, and the tab at `from` is carried.
 fn over(cx: &mut TestAppContext, opened: &Opened, from: usize, at: usize, rel: f32) {
-    let (_, handle, workspace) = opened;
+    let (_, handle, workspace, _) = opened;
     cx.update_window(*handle, |_, window, cx| {
         workspace.update(cx, |ws, cx| {
             let (carried, tab) = (ws.tabs[from].id, ws.tabs[at].id);
@@ -68,7 +69,7 @@ fn over(cx: &mut TestAppContext, opened: &Opened, from: usize, at: usize, rel: f
 
 /// The pointer is not in the row at `at` any more.
 fn out_of(cx: &mut TestAppContext, opened: &Opened, from: usize, at: usize) {
-    let (_, handle, workspace) = opened;
+    let (_, handle, workspace, _) = opened;
     cx.update_window(*handle, |_, window, cx| {
         workspace.update(cx, |ws, cx| {
             let (carried, tab) = (ws.tabs[from].id, ws.tabs[at].id);
@@ -111,6 +112,7 @@ fn the_gap_of_a_row_has_no_clock_and_the_middle_has_one(cx: &mut TestAppContext)
     // Into the gap and back: a new clock.
     over(cx, &opened, 0, 1, 0.95);
     assert_eq!(resting(cx, &opened.2).map(|over| over.since), Some(None));
+    widgets::advance_clock(Duration::from_millis(1));
     over(cx, &opened, 0, 1, 0.5);
     assert_ne!(resting(cx, &opened.2).and_then(|over| over.since), Some(started));
 }

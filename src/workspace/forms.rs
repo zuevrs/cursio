@@ -1104,7 +1104,11 @@ mod tests {
         use crate::workspace::popover_kit;
         use std::os::unix::fs::PermissionsExt;
 
-        let dir = std::env::temp_dir().join(format!("cursio-switch-pickup-{}", std::process::id()));
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("cursio-switch-pickup-{}-{unique}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let root = dir.join("proj");
         let empty_root = dir.join("empty-proj");
@@ -1225,6 +1229,10 @@ mod tests {
                 ws.switch_form_with(30, None, false, window, cx);
                 ws.switch_form_with(31, None, false, window, cx);
                 ws.switch_form_with(32, None, false, window, cx);
+                let ids: Vec<PaneId> = ws.panes.keys().copied().collect();
+                for id in ids {
+                    ws.session.unregister(id);
+                }
             });
         });
         cx.run_until_parked();
@@ -1256,6 +1264,11 @@ mod tests {
             assert!(!empty_cmd.contains("--resume"), "{empty_cmd}");
         });
 
+        let data_dir = crate::config::data_dir();
+        for agent in ["Cursor Agent", "OpenCode"] {
+            let _ = std::fs::remove_file(crate::asked::cache_file(&data_dir, None, agent, &root));
+            let _ = std::fs::remove_file(crate::asked::cache_file(&data_dir, None, agent, &empty_root));
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

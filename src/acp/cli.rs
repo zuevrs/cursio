@@ -399,7 +399,32 @@ pub(super) fn start_agent_mode(
     {
         cmd.env(var, dir);
     }
-    let mut child = cmd.spawn()?;
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        // In the multi-threaded test binary, a concurrent `fork()` in another test thread while a stand-in script was being
+        // written can hold the script inode's write count open across `rename`, making direct `execve` return `ETXTBSY`.
+        // Running the script through `/bin/sh` opens it `O_RDONLY`, which the kernel never refuses with `ETXTBSY`.
+        Err(err) if err.raw_os_error() == Some(libc::ETXTBSY) => {
+            let mut sh = Command::new("/bin/sh");
+            sh.arg(&command[0])
+                .args(&command[1..])
+                .envs(agent_env(&command[0], |name| std::env::var_os(name).is_some()))
+                .env_remove(chat::PANE_VARIABLE)
+                .current_dir(cwd)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .process_group(0);
+            if let Some(product) = crate::accounts::product_for_command(command, "")
+                && let Some((var, dir)) = crate::accounts::active_env(product)
+                && std::env::var_os(var).is_none()
+            {
+                sh.env(var, dir);
+            }
+            sh.spawn()?
+        }
+        Err(err) => return Err(err),
+    };
     let pid = child.id() as i32;
     let stdin = child.stdin.take().expect("piped");
     let from_agent = child.stdout.take().expect("piped");
