@@ -1,7 +1,8 @@
 //! A form that comes up over the overview and goes (New Task of the Board's header, the bar's button, the command): the Board stays
 //! under it as it was, the form has the keyboard and Escape puts away only the form, the Board has the keyboard again at once, and a
 //! task that is started leaves the person on the Board with a card for it. A real window of GPUI's test platform, the real keys and
-//! clicks, and tabs that are plain shells (the workspace has nothing behind it that could start a program).
+//! clicks, and tabs that are agents that have said nothing yet (the process poll names one: the workspace has nothing behind it that
+//! could start a program). A plain shell has no card on the Board since S3-12, so the tabs of these windows are not shells.
 
 use super::*;
 use crate::workspace::popover_kit;
@@ -10,14 +11,14 @@ use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 
 type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
-fn shell(id: u32) -> PaneInfo {
+fn agent(id: u32) -> PaneInfo {
     PaneInfo {
         id,
         pid: id + 100,
         cols: 80,
         rows: 24,
         scrollback: 100,
-        process: "zsh".to_string(),
+        process: "claude".to_string(),
         cwd: Some("/tmp/project".to_string()),
         title: None,
         exited: None,
@@ -31,8 +32,8 @@ fn shell(id: u32) -> PaneInfo {
     }
 }
 
-/// A window with a tab for each of `shells` plain shells, the first in front.
-fn window_of(cx: &mut TestAppContext, shells: u32) -> Opened {
+/// A window with a tab for each of `agents` agents that have said nothing yet, the first in front.
+fn window_of(cx: &mut TestAppContext, agents: u32) -> Opened {
     popover_kit::window(cx, move |window, cx| {
         let session = Session::connect(false).expect("test session");
         session.close();
@@ -52,12 +53,12 @@ fn window_of(cx: &mut TestAppContext, shells: u32) -> Opened {
         }
         ws.tabs.clear();
         ws.panes.clear();
-        for n in 1..=shells {
-            let id = ws.attach_pane(&shell(n), window, cx);
+        for n in 1..=agents {
+            let id = ws.attach_pane(&agent(n), window, cx);
             ws.session.unregister(id);
             let tab = ws.next_tab;
             ws.next_tab += 1;
-            ws.tabs.push(Tab { id: tab, root: Node::Leaf(id), focused: id, name: Some(format!("shell {n}")), kept_with: None, pinned: false, zoomed: None });
+            ws.tabs.push(Tab { id: tab, root: Node::Leaf(id), focused: id, name: Some(format!("agent {n}")), kept_with: None, pinned: false, zoomed: None });
         }
         ws.active = 0;
         ws
@@ -151,6 +152,23 @@ fn start(cx: &mut TestAppContext, opened: &Opened) {
     frames(cx, opened);
 }
 
+/// The program of the tab at `ix` is an agent, as the process poll finds it in a task that was started with one: a test starts none, and
+/// a tab of a plain shell has no card on the Board (S3-12).
+fn run_an_agent_in(cx: &mut TestAppContext, (_, handle, workspace): &Opened, ix: usize) {
+    handle
+        .update(cx, |_, _, cx| {
+            workspace.update(cx, |ws, cx| {
+                for id in ws.tabs[ix].root.leaves() {
+                    if let Some(pane) = ws.panes.get(&id) {
+                        pane.terminal.update(cx, |terminal, _| terminal.process = Some("claude".to_string()));
+                    }
+                }
+                cx.notify();
+            })
+        })
+        .expect("the window is open");
+}
+
 /// The names of the controls that a frame drew, of those that start with `prefix`.
 fn drawn(cx: &mut TestAppContext, (_, handle, _): &Opened, prefix: &str) -> Vec<String> {
     popover_kit::drawn(cx, *handle, prefix)
@@ -238,6 +256,9 @@ fn a_task_started_from_the_form_over_the_board_leaves_the_person_on_the_board_wi
     assert_eq!(started.cursor, Some(3), "the keys are on the new card, the last tab: {started:?}");
     assert!(started.keyed, "which is the card that is open, as a card the keys moved to: {started:?}");
     assert!(started.keyboard, "the keyboard is on the Board: {started:?}");
+    // The task's own program is an agent, and a tab with none has no card: the poll finds it, and the card is there (no test starts one).
+    run_an_agent_in(cx, &opened, 3);
+    frames(cx, &opened);
     assert!(drawn(cx, &opened, "overview-").iter().any(|name| name == "overview-card-3"), "the new card is drawn on the Board");
     // The frames that follow do not take the Board away either, and its keys work.
     press(cx, &opened, "up");
