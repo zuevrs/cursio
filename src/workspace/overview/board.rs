@@ -913,8 +913,9 @@ impl Workspace {
     }
 
     /// An offer of the ask on the card of the tab at `ix` was pressed: `option` is its place in the agent's list and `risk` what it costs to
-    /// say yes. This is the one place that says what a press does; the arm at the end, which opens the tab, is what any offer that cannot be
-    /// pressed from here does (a Terminal agent's dialog is on its screen until the shell can type its keys).
+    /// say yes. This is the one place that says what a press does. A Thread answers in its own words, as for a press of its own button
+    /// (`ChatView::answer_from_board`); the arm at the end, which opens the tab, is what any offer that cannot be pressed from here does (a
+    /// Terminal agent's dialog is on its screen until the shell can type its keys).
     pub(in crate::workspace) fn board_choose(
         &mut self,
         ix: usize,
@@ -924,7 +925,12 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let _ = (pane, option, risk);
+        if let Some(chat) = pane.and_then(|pane| self.panes.get(&pane)).and_then(|pane| pane.chat.clone())
+            && chat.update(cx, |view, cx| view.answer_from_board(option, risk, window, cx))
+        {
+            cx.notify();
+            return;
+        }
         self.board_do(Act::Resume, ix, window, cx);
     }
 
