@@ -107,6 +107,7 @@ mod view_hunks;
 mod view_strips;
 mod view_thoughts;
 mod history_rail;
+pub(crate) mod reading_place;
 // These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
@@ -645,6 +646,11 @@ pub struct ChatView {
     theme: Theme,
     /// What the cards that are open read their colours from on each frame (`LiveTheme`): always `theme`, as of the last `set_theme`.
     card_theme: LiveTheme,
+    /// The item that the list is to be shown at once the conversation is told: where the reader was when the pane went to the agent's own screen
+    /// and came back (`reading_place`).
+    come_back: Option<usize>,
+    /// Whether the window has been asked for such a place: once, when the session of the conversation is known.
+    place_asked: bool,
     /// The font that code and what a step printed are set in.
     mono: SharedString,
     pub(crate) composer: Entity<TextareaState>,
@@ -1142,6 +1148,7 @@ impl ChatView {
             // What the program tells, and what the pane does, change what is shown.
             cx.observe_in(&terminal, window, |this, _, window, cx| {
                 this.sync(cx);
+                this.come_back_now(cx);
                 this.find_refresh(cx);
                 this.draft_restore(window, cx);
                 this.address(window, cx);
@@ -1176,6 +1183,8 @@ impl ChatView {
             terminal,
             theme,
             card_theme: LiveTheme::new(std::cell::Cell::new(theme)),
+            come_back: None,
+            place_asked: false,
             mono,
             composer,
             focus,

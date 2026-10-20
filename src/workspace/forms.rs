@@ -244,6 +244,14 @@ impl Workspace {
         }
         .map(|command| switch_cover::WayBack { command, cwd: switch.cwd.clone(), session: session.clone() });
         let held = self.hold_for_switch(id, &switch, way_back, cx);
+        // Where the Thread is being read goes with its session to the agent's own screen, and the Thread that comes back to the session takes it
+        // (`chat_ui::reading_place`); a Thread that is read at its end keeps nothing, and lets go of what an earlier trip kept.
+        if switch.from == Form::Chat
+            && let Some(session) = session.as_deref()
+        {
+            let place = self.panes.get(&id).and_then(|pane| pane.chat.as_ref()).and_then(|chat| chat.read(cx).reading_place(cx));
+            crate::chat_ui::reading_place::keep(session, place);
+        }
         let new = self.replace_pane(id, format!("{command}\r"), switch.cwd, session, window, cx);
         if let (Some(new), Some(held)) = (new, held) {
             self.begin_switching(new, held, cx);
