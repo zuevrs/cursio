@@ -304,8 +304,9 @@ fn the_old_word_finds_the_row_that_has_the_new_one_in_the_settings(cx: &mut Test
         ("automation", "schedules/New automation"),
         ("hooks", "agents/Agents on this computer"),
         ("thread", "agents/Agents on this computer"),
-        // Thread has its capital (fix6_thread_capital).
-        ("chat", "tools/Tools for Threads"),
+        // Thread has its capital (fix6_thread_capital). The calm Tools page (build6_settings_pages2) has no row for the Threads of its own:
+        // the card of the list that has the switch of the Threads is what a search lists, as `Threads in Cursio and each agent`.
+        ("chat", "tools/Threads in Cursio and each agent"),
         ("chat", "agents/Add a Thread agent"),
     ] {
         let seen = search(cx, typed);
@@ -338,6 +339,28 @@ fn the_best_row_of_a_search_is_the_first_and_so_is_its_page(cx: &mut TestAppCont
 fn the_browser_section_picks_when_the_panel_opens_and_asks_twice_before_it_resets_the_profile(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Tools, &Config::default());
     let (picked, _listening) = listen(cx, &view);
+    // The calm Tools page (build6_settings_pages2) keeps the browser's rows inside `More`, which is shut when the page opens: the line of
+    // `More` is under the fold of the page, so the page is taken down to it and the line is pressed, as a hand does, and then the page
+    // goes back to its top (the next scroll is measured from there).
+    let shut = drawn(cx, handle);
+    assert!(!shut.has("settings-browser-reset") && !shut.has("settings-browser-panel-auto"), "the browser's rows are behind More while it is shut");
+    let (body, fold) = (shut.at("settings-body"), shut.at("settings-advanced-tools"));
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            view.scroll.set_offset(gpui_kit::point(px(0.0), px(-(fold.y - body.y - 150.0).max(0.0))));
+            cx.notify();
+        });
+    })
+    .unwrap();
+    drawn(cx, handle);
+    click(cx, handle, "settings-advanced-tools");
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            view.scroll.set_offset(gpui_kit::point(px(0.0), px(0.0)));
+            cx.notify();
+        });
+    })
+    .unwrap();
     // The section is under the region's rows: the page is taken down to it, as a script would scroll.
     let first = drawn(cx, handle);
     let (body, reset) = (first.at("settings-body"), first.at("settings-browser-reset"));

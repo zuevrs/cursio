@@ -144,9 +144,30 @@ fn the_key_of_dictation_and_pointing_at_the_screen_are_each_set_on_one_page_with
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.go(Page::Tools, window, cx))).expect("the window is open");
     let boxes = drawn(cx, handle);
     assert!(!boxes.has("shortcut-3") && !boxes.has("region-talk"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    // The calm Tools page (build6_settings_pages2) keeps the link and the button inside `More`, which is shut when the page opens: they are
+    // not drawn until the line of `More` is pressed. That line is under the fold of the page, so the page is taken down to it first, as a
+    // script would scroll, and back to its top after, since the next scroll is measured from there.
+    assert!(!boxes.has("link-point-at-the-screen") && !boxes.has("region-now"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    let (body, fold) = (boxes.at("settings-body"), boxes.at("settings-advanced-tools"));
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            view.scroll.set_offset(gpui_kit::point(px(0.0), px(-(fold.y - body.y - 150.0).max(0.0))));
+            cx.notify();
+        });
+    })
+    .expect("the window is open");
+    drawn(cx, handle);
+    click(cx, handle, "settings-advanced-tools");
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            view.scroll.set_offset(gpui_kit::point(px(0.0), px(0.0)));
+            cx.notify();
+        });
+    })
+    .expect("the window is open");
+    let boxes = drawn(cx, handle);
     assert!(boxes.has("link-point-at-the-screen") && boxes.has("region-now"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
-    // The page opens with the section for threads, which is long: the link is under the fold, and a click goes where the page is, so the page
-    // is taken down to the link first, as a script would scroll.
+    // The link is under the fold, and a click goes where the page is, so the page is taken down to the link first, as a script would scroll.
     let (body, at) = (boxes.at("settings-body"), boxes.at("link-point-at-the-screen"));
     cx.update_window(handle, |_, _, cx| {
         view.update(cx, |view, cx| {

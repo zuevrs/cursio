@@ -59,6 +59,7 @@ mod keys;
 mod page_words;
 mod result_cards;
 mod roots;
+mod tools_page;
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -457,15 +458,6 @@ fn read_tools() -> Vec<ToolEntry> {
         .collect()
 }
 
-/// What an agent that is given the tools can do with them, in a sentence.
-fn tools_about(set: config::ToolsSet) -> &'static str {
-    match set {
-        config::ToolsSet::Panes => "Run agents in panes and use Cursio’s own browser",
-        config::ToolsSet::Look => "The same, but only to look",
-        config::ToolsSet::Screen => "Both, plus the screen, mouse and keyboard; macOS asks first",
-    }
-}
-
 /// How far the steps of reaching a computer have come: a mark and a few words
 /// for each. What went wrong is not said here but in the strip under the computer's line.
 struct Steps {
@@ -667,6 +659,8 @@ pub struct SettingsView {
     /// What was done for an agent, in a few words, and whether it went wrong:
     /// until the page is left.
     tools_said: Vec<(mcp_setup::Agent, String, bool)>,
+    /// The agent whose row of the Tools page is open (what it has and can do, and `Take away`): one at a time.
+    tools_open: Option<mcp_setup::Agent>,
     /// Whether Claude Code's status line is Cursio's, which is how Cursio is told its limits, and whether that is
     /// being changed; what went wrong when it was, until the page is left.
     claude_limits: bool,
@@ -776,6 +770,7 @@ impl SettingsView {
             tools: if initial_page == Page::Tools { read_tools() } else { Vec::new() },
             tools_busy: None,
             tools_said: Vec::new(),
+            tools_open: None,
             claude_limits: initial_page == Page::Tools && crate::install::usage_on(),
             limits_busy: false,
             limits_said: None,
@@ -905,6 +900,7 @@ impl SettingsView {
             // What an agent has of the tools may have been changed from outside.
             self.tools = read_tools();
             self.tools_said.clear();
+            self.tools_open = None;
         }
         if page == Page::Tools && !self.limits_busy {
             self.claude_limits = crate::install::usage_on();
@@ -1167,6 +1163,7 @@ impl SettingsView {
             + &self.teach_describe()
             + &self.agents_describe()
             + &self.editor_describe()
+            + &self.tools_describe()
             + &self.login_item_describe()
             + &self.describe_keyboard()
     }
@@ -1759,6 +1756,10 @@ impl SettingsView {
                     None if remove => ("Taken away".to_string(), false),
                     None => ("Given: it takes them up the next time it starts".to_string(), false),
                 };
+                // A change that went wrong opens the row that says why: the word on the row has not changed, and nothing else would tell.
+                if said.1 {
+                    this.tools_open = Some(agent);
+                }
                 this.tools_said.push((agent, said.0, said.1));
                 cx.notify();
             });
@@ -1832,6 +1833,8 @@ impl SettingsView {
                 } else if self.page == Page::Agents && self.catalogue_close_panel(cx) {
                     // The panel of an agent's row was open and is put away before the settings are (the calm Agents page): the keyboard
                     // stays where it was, on the row's chevron.
+                } else if self.close_tools_panel(window, cx) {
+                    // A row of the Tools page was open: it is shut, and the settings stay.
                 } else {
                     cx.emit(SettingsEvent::Close);
                 }
@@ -2507,95 +2510,6 @@ impl SettingsView {
             .cursor_pointer()
     }
 
-    /// The agents that can be given Cursio's tools: which have them, and a
-    /// button for what can be done about it.
-    fn tools_agents(&self, cx: &mut Context<Self>) -> Div {
-        use mcp_setup::Standing as Has;
-        let theme = self.theme;
-        let wanted = self.config.tools.set.options();
-        let words = wanted.words();
-        let rows = self.tools.iter().enumerate().map(|(ix, entry)| {
-            let agent = entry.agent;
-            let slug = probe::slug(agent.title(), String::new);
-            let busy = self.tools_busy == Some(agent);
-            // What it says, in what colour; the button that gives or updates, and whether there is one that takes away.
-            let (detail, color, give, take) = if busy {
-                ("Working on it\u{2026}".to_string(), theme.text_dim, None, false)
-            } else if !entry.here {
-                (format!("Not found on {}", controls::Host::ThisMac.in_a_sentence()), theme.text_faint, None, false)
-            } else {
-                match &entry.standing {
-                    Has::Absent => ("Has none of them".to_string(), theme.text_dim, Some("Give"), false),
-                    Has::Current(serve) if *serve == words => {
-                        (format!("Has them: it can {}", wanted.can()), theme.ok, None, true)
-                    }
-                    Has::Current(serve) => {
-                        let can = crate::mcp::Options::parse(serve).map(|options| options.can()).unwrap_or_default();
-                        (format!("Has another set: it can {can}. Update gives it the one chosen above"), theme.text_dim, Some("Update"), true)
-                    }
-                    Has::Elsewhere { command, gone: true } => {
-                        (format!("Starts {command} for them, which is not there any more"), theme.text_dim, Some("Update"), true)
-                    }
-                    Has::Elsewhere { command, gone: false } => {
-                        (format!("Starts {command} for them, which is not this Cursio"), theme.text_dim, Some("Update"), true)
-                    }
-                    Has::Broken(why) => (why.clone(), theme.danger, None, false),
-                }
-            };
-            let said = self.tools_said.iter().find(|(said_of, ..)| *said_of == agent);
-            let give = give.map(|label| {
-                let slug = slug.clone();
-                named(
-                    widgets::button(("tools-give", ix), label, Kind::Secondary, theme)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change_tools(agent, false, cx))),
-                    move || format!("tools-give-{slug}"),
-                )
-            });
-            let take = take.then(|| {
-                let slug = slug.clone();
-                named(
-                    widgets::button(("tools-take", ix), "Take away", Kind::Quiet, theme)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change_tools(agent, true, cx))),
-                    move || format!("tools-take-{slug}"),
-                )
-            });
-            let dim = !entry.here;
-            let face = match crate::mark::auto_logo(agent.title()) {
-                Some(path) => widgets::Face::Logo(path),
-                None => widgets::Face::Initials(crate::rail::monogram(agent.title())),
-            };
-            self.list_row()
-                .child(widgets::disc(28.0, crate::mark::auto_rgb(agent.title()), face, None, theme))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.0))
-                        .child(
-                            div()
-                                .text_size(px(13.5))
-                                .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                .text_color(if dim { theme.text_faint } else { theme.text })
-                                .child(agent.title()),
-                        )
-                        .child(div().text_size(px(12.0)).text_color(color).child(SharedString::from(detail)))
-                        .when_some(said, |column, (_, text, bad)| {
-                            column.child(
-                                div()
-                                    .pt(px(2.0))
-                                    .text_size(px(11.0))
-                                    .text_color(if *bad { theme.danger } else { theme.text_dim })
-                                    .child(SharedString::from(text.clone())),
-                            )
-                        }),
-                )
-                .child(div().flex_none().flex().gap(px(6.0)).children(take).children(give))
-        });
-        self.list_card(rows.collect())
-    }
-
     fn programs(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let listed = &self.config.agent_programs;
@@ -2965,118 +2879,6 @@ impl SettingsView {
                 self.switch("region-talk", self.config.region.talk, Pick::RegionTalk, cx),
             ));
         }
-        items
-    }
-
-    /// The page of tools: what the user shows an agent, and what Cursio lets
-    /// an agent do.
-    fn tool_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
-        let config = &self.config;
-        let tools_set = self.segments(
-            "tools-set",
-            &[
-                ("Panes and browser", config::ToolsSet::Panes),
-                ("Look only", config::ToolsSet::Look),
-                ("Also the screen", config::ToolsSet::Screen),
-            ],
-            config.tools.set,
-            Pick::Tools,
-            cx,
-        );
-        let theme = self.theme;
-        // What a person comes to this page for is first: what agents may do in Cursio, the switch for its own threads, and which
-        // agents have it. (Showing an agent something and the limits follow, and a script that scrolls to the end of the page
-        // finds them where they were counted from the end.)
-        let mut items = vec![
-            Item::Heading("Give agents tools"),
-            Item::About(
-                "What an agent may do in Cursio",
-            ),
-            self.row_told(
-                "What they can do",
-                Some((SharedString::from(tools_about(config.tools.set)), self.theme.text_dim)),
-                "mcp tools panes browser screen look read only computer use mouse keyboard",
-                tools_set,
-            ),
-            self.row(
-                mcp_setup::TOOLS_FOR_THREADS,
-                page_words::TOOLS_FOR_THREADS_ABOUT,
-                page_words::TOOLS_FOR_THREADS_WORDS,
-                self.switch_for(
-                    "chat-tools",
-                    "chat-tools".to_string(),
-                    config.chat_tools() != config::ChatTools::None,
-                    {
-                        let level = config::ChatTools::of(config.tools.set);
-                        move |on| Pick::ChatTools(if on { level } else { config::ChatTools::None })
-                    },
-                    cx,
-                ),
-            ),
-            Item::Block {
-                label: page_words::AGENTS_WITH_THE_TOOLS,
-                words: page_words::AGENTS_WITH_THE_TOOLS_WORDS,
-                // The words over the card are drawn: without them "Has none of them" and "Give" point at nothing.
-                body: div()
-                    .flex_none()
-                    .flex()
-                    .flex_col()
-                    .gap(px(controls::SM))
-                    .child(self.block_title(page_words::AGENTS_WITH_THE_TOOLS, ""))
-                    .child(self.tools_agents(cx))
-                    // What goes with the list is a note under it, and not a heading over nothing (P3-15 of the third audit).
-                    .child(named(
-                        div()
-                            .px(px(controls::MD))
-                            .text_size(px(12.0))
-                            .line_height(px(17.0))
-                            .text_color(self.theme.text_dim)
-                            .child(page_words::TOOLS_FOUND_AT_START),
-                        || "tools-restart-note".to_string(),
-                    ))
-                    .into_any_element(),
-            },
-            Item::Heading("Show an agent something"),
-        ];
-        // The key for pointing at the screen, and talking after the frame, are set where the shortcuts are.
-        items.push(self.pointer(
-            shortcut_name(Shortcut::Region),
-            "Its key, and talking after the frame, are set on the Shortcuts page",
-            "link-point-at-the-screen",
-            "Open Shortcuts",
-            Page::Shortcuts,
-            cx,
-        ));
-        items.push(self.row(
-            "Try it now",
-            "",
-            "point screen frame picture region screenshot show agent button",
-            named(
-                widgets::button("region-now", "Point at the screen", Kind::Secondary, theme)
-                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::PointAtScreen))),
-                || "region-now".to_string(),
-            ),
-        ));
-        // (Above the rest of the page, which a script that scrolls to the end and clicks where a row is drawn counts on
-        // staying where it is.)
-        items.extend(self.browser_items(cx));
-        items.extend(vec![
-            Item::Heading("Limits"),
-            self.row_told(
-                "Show Claude Code's limits",
-                Some(match &self.limits_said {
-                    Some(problem) => (SharedString::from(problem.clone()), self.theme.danger),
-                    None => (
-                        SharedString::from(
-                            "Shows the 5-hour and weekly limits. Off puts your own status line back",
-                        ),
-                        self.theme.text_dim,
-                    ),
-                }),
-                "claude code limits usage 5 hour weekly week status line statusline show",
-                self.limits_switch(cx),
-            ),
-        ]);
         items
     }
 
@@ -3700,66 +3502,7 @@ impl SettingsView {
                 ),
             ],
             Page::Library => self.library_searchable(),
-            Page::Tools => {
-                let bdesc = self.describe_browser();
-                let found_detail = if bdesc.contains(" | found none | used none | ") {
-                    "No Chromium browser was found: install Chrome, Brave, Edge or Chromium, or name one in CURSIO_BROWSER".to_string()
-                } else {
-                    "Agents use the highlighted browser".to_string()
-                };
-                let reset_detail = if let Some((_, rest)) = bdesc.split_once(" | said ") {
-                    let raw = rest.trim_end().trim_end_matches(" (wrong)");
-                    serde_json::from_str::<String>(raw).unwrap_or_default()
-                } else if bdesc.contains(" | reset asked once") {
-                    "Press again to sign the agents' browser out of everything".to_string()
-                } else {
-                    "Signs the agents\u{2019} browser out of everything".to_string()
-                };
-                let limits_detail = match &self.limits_said {
-                    Some(problem) => problem.clone(),
-                    None => "Shows the 5-hour and weekly limits. Off puts your own status line back".to_string(),
-                };
-                vec![
-                    (
-                        "What they can do",
-                        tools_about(self.config.tools.set).to_string(),
-                        "mcp tools panes browser screen look read only computer use mouse keyboard",
-                        None,
-                    ),
-                    (
-                        mcp_setup::TOOLS_FOR_THREADS,
-                        page_words::TOOLS_FOR_THREADS_ABOUT.to_string(),
-                        page_words::TOOLS_FOR_THREADS_WORDS,
-                        None,
-                    ),
-                    (page_words::AGENTS_WITH_THE_TOOLS, String::new(), page_words::AGENTS_WITH_THE_TOOLS_WORDS, None),
-                    ("Try it now", String::new(), "point screen frame picture region screenshot show agent button", None),
-                    (
-                        "Open browser panel",
-                        "Auto opens it when an agent opens a page".to_string(),
-                        "browser panel auto manual open show agent page web chromium",
-                        None,
-                    ),
-                    (
-                        "Browsers found",
-                        found_detail,
-                        "browser browsers found chrome chromium brave edge arc vivaldi detected installed",
-                        None,
-                    ),
-                    (
-                        "Browser profile",
-                        reset_detail,
-                        "browser reset profile cookies logins sign out clear forget cache stop",
-                        None,
-                    ),
-                    (
-                        "Show Claude Code's limits",
-                        limits_detail,
-                        "claude code limits usage 5 hour weekly week status line statusline show",
-                        None,
-                    ),
-                ]
-            }
+            Page::Tools => self.tools_searchable(),
             Page::Computers => {
                 let words = page_words::COMPUTERS_WORDS;
                 vec![("Your computers", String::new(), words, None), ("Add a computer", String::new(), words, None)]
