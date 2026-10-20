@@ -1,4 +1,5 @@
 use super::*;
+use crate::widgets::TipBeside as _;
 use crate::controls::{Phase, Room, StateBlock, Way, Why, state_block};
 use crate::design::{self, Surface as _, Tone};
 
@@ -178,7 +179,7 @@ impl Workspace {
             .flex_shrink(1.0);
         let new_button = probe::named(
             card::calm::primary_icon("session-new", assets::PLUS, theme)
-                .tooltip(widgets::tip_for_icon("New thread", None, theme))
+                .tip_beside(widgets::tip_for_icon("New thread", None, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_palette(window, cx))),
             || "session-new".to_string(),
         );

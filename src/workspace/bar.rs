@@ -1,5 +1,6 @@
 use super::overview::{Alerts, Door};
 use super::*;
+use crate::widgets::TipBeside as _;
 use crate::design::{self, Surface, Tone};
 
 /// A name for each tab of the strip, and what follows it when something does (the folder of the tab, or where it is).
@@ -263,7 +264,7 @@ impl Workspace {
                                             .left(px(PEEK * n as f32))
                                             .flex()
                                             .cursor_pointer()
-                                            .tooltip(widgets::tip_of(said, Some("Right click marks it"), theme))
+                                            .tip_beside(widgets::tip_of(said, Some("Right click marks it"), theme))
                                             // A click on a tile is a click on that pane: it comes to the front.
                                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                                 cx.stop_propagation();
@@ -845,7 +846,7 @@ impl Workspace {
             board
                 .child(glyph(BOARD_ICON, controls::ICON, ink))
                 .children(count)
-                .tooltip(widgets::tip_with("Board".to_string(), board_hint(alerts), theme))
+                .tip_beside(widgets::tip_with("Board".to_string(), board_hint(alerts), theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_board(window, cx))),
             || "bar-board".to_string(),
         );

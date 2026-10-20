@@ -238,7 +238,13 @@ impl ChatView {
                     .in_focus(|style| style.opacity(1.0))
                     .child(send_now_button(("queue-send-now", n), place, text, theme, &view))
                     .child(named(
-                        div().flex_none().child(more_button(("queue-more", n), theme, cx).dropdown_menu_with_anchor(Anchor::BottomRight, menu)),
+                        div().flex_none().child(widgets::list_button(
+                            ("queue-more-list", n),
+                            more_button(("queue-more", n), theme, cx),
+                            Anchor::BottomRight,
+                            menu,
+                            widgets::tip("More", None, None, theme),
+                        )),
                         move || format!("queue-more-{n}"),
                     ));
                 div()
@@ -479,3 +485,7 @@ fn quiet_card(quiet: chat::Quiet, name: String, theme: Theme) -> impl Fn(PopupMe
         }))
     }
 }
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "view_strips_tips_tests.rs"]
+mod tips_tests;
