@@ -864,6 +864,8 @@ impl Workspace {
         // the rest of the head is: under the tile, a hair below the head).
         let door = self.has_door(id, cx);
         let door_at = self.head_door_at(id);
+        // While this pane's door is open its tip would stand over the door's own heading (the pointer is still on the name that opened it).
+        let door_open = self.pane_menu.as_ref().is_some_and(|menu| menu.pane == id && menu.door.is_some());
         let multiple = self.layout.panes.len() > 1;
         // Zoom: nothing for a pane that is alone in its tab, else whether this is the zoomed one.
         let zoom = self.zoom_state(id);
@@ -1074,7 +1076,7 @@ impl Workspace {
                             // ellipsis leaves room for it).
                             .when(door, |name| {
                                 // The words and the caret say who it is, not what a press on them does: the tooltip says it.
-                                name.tooltip(widgets::tip("Hand off to\u{2026}", None, None, theme)).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                name.when(!door_open, |name| name.tooltip(widgets::tip("Hand off to\u{2026}", None, None, theme))).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                     cx.stop_propagation();
                                     this.open_hand_off_door(id, door_at, window, cx);
                                 }))
