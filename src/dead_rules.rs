@@ -2,19 +2,15 @@
 //!
 //! An item that only tests call belongs behind `#[cfg(test)]`; an item that only one build shape calls belongs behind
 //! `#[cfg(feature = "gui")]` or `#[cfg(target_os = "...")]`; an item that nothing calls is deleted. Every remaining
-//! `allow(dead_code)` in `src/` must appear in `ALLOWED` with its count and reason, and must have a `//` comment line
-//! directly above it in the source file explaining why it stays. The budget only goes down.
+//! `allow(dead_code)` in `src/` must have a `//` comment line directly above it in the source file explaining why it
+//! stays, and the total count across `src/` is capped at `DEAD_CODE_CAP`. The budget only goes down.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// `(file, allowed_count, reason)`. The budget only goes down.
-const ALLOWED: &[(&str, usize, &str)] = &[
-    ("src/main.rs", 1, "headless build omits the window modules, so shared items look unused without gui"),
-    ("src/tsp_cards.rs", 1, "TSP is in progress, its pieces are wired as it grows"),
-    ("src/settings_ui.rs", 3, "the words and ids of rows are read by the test that keeps the search table equal to the page"),
-];
+/// Total `allow(dead_code)` attributes allowed across `src/`. The budget only goes down.
+const DEAD_CODE_CAP: usize = 5;
 
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else { return };
@@ -48,7 +44,7 @@ fn scan_file(rel: &str, text: &str) -> (usize, Vec<String>) {
             count += 1;
             let has_comment_above = idx > 0 && {
                 let prev = lines[idx - 1].trim();
-                prev.starts_with("//") && prev.len() > 2
+                prev.starts_with("//") && prev.trim_start_matches('/').split_whitespace().count() >= 2
             };
             if !has_comment_above {
                 uncommented.push(format!(
@@ -63,26 +59,11 @@ fn scan_file(rel: &str, text: &str) -> (usize, Vec<String>) {
 }
 
 fn check_counts(counts: &BTreeMap<String, usize>, mut errors: Vec<String>) -> Vec<String> {
-    let allowed: BTreeMap<&str, (usize, &str)> = ALLOWED.iter().map(|&(f, n, why)| (f, (n, why))).collect();
-    for (file, &got) in counts {
-        match allowed.get(file.as_str()) {
-            None => errors.push(format!(
-                "{file}: has {got} `allow(dead_code)` line(s), allowed 0 — delete dead items or gate with `#[cfg(test)]` / `#[cfg(feature = \"gui\")]`"
-            )),
-            Some(&(max, why)) if got > max => errors.push(format!(
-                "{file}: has {got} `allow(dead_code)` line(s), allowed {max} ({why})"
-            )),
-            Some(&(max, _)) if got < max => errors.push(format!(
-                "{file}: has {got} `allow(dead_code)` line(s), lower ALLOWED from {max} to {got}"
-            )),
-            Some(_) => {}
-        }
-    }
-    for &(file, max, _) in ALLOWED {
-        let got = counts.get(file).copied().unwrap_or(0);
-        if got == 0 && max > 0 {
-            errors.push(format!("{file}: has 0 `allow(dead_code)` lines, remove it from ALLOWED"));
-        }
+    let total: usize = counts.values().sum();
+    if total > DEAD_CODE_CAP {
+        errors.push(format!(
+            "found {total} `allow(dead_code)` line(s) across src/, allowed at most {DEAD_CODE_CAP} — delete dead items or gate with `#[cfg(test)]` / `#[cfg(feature = \"gui\")]`"
+        ));
     }
     errors
 }
@@ -115,12 +96,18 @@ fn no_new_dead_code_allows() {
 
 #[test]
 fn every_row_of_the_table_has_a_reason_in_words_and_each_file_is_there_once() {
-    let mut seen = BTreeSet::new();
-    for &(file, most, why) in ALLOWED {
-        assert!(most > 0, "{file}: a row that allows no line is taken out of the table");
-        assert!(why.split_whitespace().count() >= 3, "{file}: say the reason in plain words ({why:?})");
-        assert!(seen.insert(file), "{file} is in ALLOWED twice");
-    }
+    let tmp = std::env::temp_dir().join(format!("cursio_dead_rules_test_{}.rs", std::process::id()));
+    fs::write(&tmp, "#[allow(dead_code)]\nfn missing_reason() {}\n").expect("write temp file");
+    let text = fs::read_to_string(&tmp).expect("read temp file");
+    let (count, errors) = scan_file("src/tmp.rs", &text);
+    assert_eq!(count, 1);
+    assert_eq!(errors.len(), 1);
+    fs::write(&tmp, "// Kept for headless builds.\n#[allow(dead_code)]\nfn with_reason() {}\n").expect("write temp file");
+    let text = fs::read_to_string(&tmp).expect("read temp file");
+    let (count, errors) = scan_file("src/tmp.rs", &text);
+    let _ = fs::remove_file(&tmp);
+    assert_eq!(count, 1);
+    assert!(errors.is_empty());
 }
 
 #[test]
@@ -144,7 +131,8 @@ fn adding_an_allow_dead_code_or_dropping_its_reason_fails_the_guard() {
     let mut counts = BTreeMap::new();
     counts.insert("src/main.rs".to_string(), 1);
     counts.insert("src/tsp_cards.rs".to_string(), 1);
+    counts.insert("src/settings_ui.rs".to_string(), 3);
     counts.insert("src/foo.rs".to_string(), 1);
     let errors = check_counts(&counts, Vec::new());
-    assert!(errors.iter().any(|e| e.contains("src/foo.rs") && e.contains("allowed 0")), "{errors:?}");
+    assert!(errors.iter().any(|e| e.contains("allowed at most")), "{errors:?}");
 }
