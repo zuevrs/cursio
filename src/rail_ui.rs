@@ -3471,12 +3471,16 @@ mod tests {
                 );
                 let inner_bottom = bottom(surface) - INSET as f32;
 
-                // The head is not crowded: the title ends where the first of the three buttons begins, and they follow one
-                // another to the edge of the card, with the long place of one of the cards cut short and not pushed on.
+                // The head is not crowded: the title has all the room up to the close button and the gap before it, because the
+                // tools that nobody asked for lie over its end and take none, and they follow one another from there to the
+                // close button, with the long place of one of the cards cut short and not pushed on.
                 let (title, pin, mute, close) =
                     (seen.of("rail-card-title"), seen.of("rail-card-pin"), seen.of("rail-card-mute"), seen.of("rail-card-close"));
-                assert!(right(title) <= pin[0] + 1.0, "{name}: {title:?} {pin:?}");
-                assert!(right(pin) <= mute[0] + 1.0 && right(mute) <= close[0] + 1.0, "{name}: {pin:?} {mute:?} {close:?}");
+                assert!(is(right(title), f64::from(close[0]) - 10.0), "{name}: {title:?} {close:?}");
+                assert!(
+                    pin[0] > title[0] && right(pin) <= mute[0] + 1.0 && right(mute) <= close[0] + 1.0,
+                    "{name}: {title:?} {pin:?} {mute:?} {close:?}"
+                );
                 assert!(is(right(close), f64::from(right(surface)) - INSET), "{name}: {close:?} in {surface:?}");
 
                 // The body is what the blocks add up to, under the head and its hairline, or it is not there.
@@ -3977,9 +3981,9 @@ mod tests {
             crate::probe::forget_named("rail-");
             window.render_frame(cx);
             let seen = drawn(window, cx, &["rail-card-title", "rail-sort-mode", "rail-card-pin"]);
-            // It stands in the head between the name and the pin, and the head is not crowded by it.
+            // It stands in the head before the pin, over the end of the name (the tools lie over it and take no room from it).
             let (title, sort, pin) = (seen.of("rail-card-title"), seen.of("rail-sort-mode"), seen.of("rail-card-pin"));
-            assert!(right(title) <= sort[0] + 1.0 && right(sort) <= pin[0] + 1.0, "{title:?} {sort:?} {pin:?}");
+            assert!(sort[0] > title[0] && right(sort) <= pin[0] + 1.0 && right(title) > sort[0], "{title:?} {sort:?} {pin:?}");
             assert!(is(sort[3], 24.0), "{sort:?}");
             assert_eq!(rail::sort_mode(), rail::SortMode::Priority);
             // One click: the order of the panes.
