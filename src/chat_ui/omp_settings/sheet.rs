@@ -1239,7 +1239,8 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let line = foot(profile.as_deref(), crate::procinfo::home().as_deref(), machine.as_deref(), picks_up());
+        let live = self.terminal.read(cx).chat().is_some_and(|log| log.can_rewind);
+        let line = foot(profile.as_deref(), crate::procinfo::home().as_deref(), machine.as_deref(), picks_up(live));
         let (theme, mono, computer) = (self.theme, self.mono.clone(), machine.clone());
         let sheet = cx.new(|cx| Sheet::new(theme, mono, runner, computer, line, window, cx));
         let events = cx.subscribe_in(&sheet, window, |this, _, event: &SheetEvent, window, cx| match event {
@@ -1318,8 +1319,8 @@ impl ChatView {
 /// The variable that names omp's folder of its own for a profile.
 const PROFILE_VARIABLE: &str = "PI_CODING_AGENT_DIR";
 
-/// When a thread that is running has a change: omp's own screen and its `--mode rpc` watch the file, `omp acp` reads it when it
-/// starts, and a thread of this window is the second, so a change is in the next thread.
-fn picks_up() -> PicksUp {
-    PicksUp::Next
+/// When a thread that is running has a change: omp's own screen and its `--mode rpc` watch the file (`live = true`),
+/// while `omp acp` reads it when it starts (`live = false`).
+fn picks_up(live: bool) -> PicksUp {
+    if live { PicksUp::Live } else { PicksUp::Next }
 }

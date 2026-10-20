@@ -110,3 +110,52 @@ fn clearing_a_text_setting_in_the_omp_sheet_calls_reset_and_shows_its_default(cx
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn omp_settings_sheet_foot_says_at_once_for_native_rpc_thread_and_from_the_next_thread_for_acp_fallback(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    cx.update(crate::app::bind_keys);
+    let runner: Arc<dyn Runner + Send + Sync> = Arc::new(StandInOmpRunner::new());
+
+    // 1. Native `omp --mode rpc` thread (`Rewindable { can: true }`) -> foot says "at once".
+    cx.update_window(handle, |_, window, cx| {
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(
+                &[
+                    Event::Hello { who: "omp".into(), cwd: "/w".into(), ready: true, session: Some("s-omp".into()) },
+                    Event::Rewindable { can: true },
+                ],
+                cx,
+            );
+        });
+        view.update(cx, |view, cx| {
+            view.open_omp_settings_with_runner(runner.clone(), None, None, window, cx);
+        });
+        window.render_frame(cx);
+        let report = view.read(cx).omp_settings_report(cx).expect("sheet open");
+        assert!(
+            report.contains("a running thread picks changes up at once"),
+            "native omp --mode rpc thread must say 'at once' in foot:\n{report}"
+        );
+        view.update(cx, |view, cx| view.close_omp_settings(window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+
+    // 2. Fallback `omp acp` thread (`Rewindable { can: false }`) -> foot says "from the next thread".
+    cx.update_window(handle, |_, window, cx| {
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(&[Event::Rewindable { can: false }], cx);
+        });
+        view.update(cx, |view, cx| {
+            view.open_omp_settings_with_runner(runner, None, None, window, cx);
+        });
+        window.render_frame(cx);
+        let report = view.read(cx).omp_settings_report(cx).expect("sheet open");
+        assert!(
+            report.contains("a running thread picks changes up from the next thread"),
+            "fallback omp acp thread must say 'from the next thread' in foot:\n{report}"
+        );
+    })
+    .unwrap();
+}
