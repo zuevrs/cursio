@@ -113,7 +113,7 @@ impl Said {
 
 /// Reads a pipe on a thread of its own, so that what git writes does not fill it and stop git. It is not joined: a hook that
 /// left something running (a dev server, a watcher) keeps the pipe open for as long as that runs, and nobody waits for that.
-fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> crate::gitops::Drain {
+fn drain<R: Read + std::os::fd::AsRawFd + Send + 'static>(pipe: Option<R>) -> crate::gitops::Drain {
     crate::gitops::drain(pipe, MOST_SAID as usize)
 }
 

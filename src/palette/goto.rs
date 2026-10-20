@@ -877,30 +877,50 @@ mod tests {
     #[test]
     fn fifty_thousand_files_and_five_thousand_commands_are_searched_in_a_few_milliseconds() {
         let paths = many_paths(50_000);
+        let small_paths = &paths[..5_000];
         let lines: Vec<String> = (0..5_000).map(|n| format!("cargo test --release --features offscreen palette_{n} && git status")).collect();
-        let fastest = |work: &dyn Fn() -> usize| -> (std::time::Duration, usize) {
+        let small_lines = &lines[..500];
+        // Measure each 10x larger corpus against its 1/10th baseline in paired runs on the same thread. A linear scan over 10x
+        // more items scales by ~10x regardless of opt-level or machine load, whereas a quadratic scan scales by ~100x.
+        let paired_ratio = |small_work: &dyn Fn() -> usize, full_work: &dyn Fn() -> usize| -> (std::time::Duration, f64, usize) {
             let mut fastest = std::time::Duration::MAX;
+            let mut best_ratio = f64::INFINITY;
             let mut total = 0;
             for _ in 0..3 {
+                let small_start = Instant::now();
+                let _ = std::hint::black_box(small_work());
+                let small_took = small_start.elapsed().max(std::time::Duration::from_nanos(1));
+
                 let start = Instant::now();
-                total = work();
-                fastest = fastest.min(start.elapsed());
+                total = full_work();
+                let took = start.elapsed();
+                fastest = fastest.min(took);
+                best_ratio = best_ratio.min(took.as_secs_f64() / small_took.as_secs_f64());
             }
-            (fastest, total)
+            (fastest, best_ratio, total)
         };
-        // A letter, a few letters, a name, and a path; the best of three runs of each so scheduler preemption is not counted.
         let mut report = String::new();
         for query in ["c", "wsc", "palette", "workspace/card_1", "zzzq"] {
-            let (took, total) = fastest(&|| rank_paths(query, &paths, 3).total);
-            report.push_str(&format!("{query:?}: {total} files in {:.1} ms; ", took.as_secs_f64() * 1000.0));
-            // A loose bound that a busy machine at opt-level=0 does not break: it is there for a search that has become
-            // quadratic, not for scheduler noise.
-            assert!(took.as_millis() < 5000, "{query:?} took {took:?} over 50,000 files");
+            let (took, ratio, total) = paired_ratio(
+                &|| rank_paths(query, small_paths, 3).total,
+                &|| rank_paths(query, &paths, 3).total,
+            );
+            report.push_str(&format!("{query:?}: {total} files in {:.1} ms ({ratio:.1}x vs 5k); ", took.as_secs_f64() * 1000.0));
+            assert!(
+                ratio < 45.0,
+                "{query:?} scaled by {ratio:.1}x from 5,000 to 50,000 files ({took:?}): expected linear (~10x), not quadratic (~100x)"
+            );
         }
         for query in ["c", "git st", "cargo palette_49", "zzzq"] {
-            let (took, total) = fastest(&|| rank_lines(query, &lines, 3).total);
-            report.push_str(&format!("{query:?}: {total} commands in {:.1} ms; ", took.as_secs_f64() * 1000.0));
-            assert!(took.as_millis() < 2500, "{query:?} took {took:?} over 5,000 commands");
+            let (took, ratio, total) = paired_ratio(
+                &|| rank_lines(query, small_lines, 3).total,
+                &|| rank_lines(query, &lines, 3).total,
+            );
+            report.push_str(&format!("{query:?}: {total} commands in {:.1} ms ({ratio:.1}x vs 500); ", took.as_secs_f64() * 1000.0));
+            assert!(
+                ratio < 45.0,
+                "{query:?} scaled by {ratio:.1}x from 500 to 5,000 commands ({took:?}): expected linear (~10x), not quadratic (~100x)"
+            );
         }
         eprintln!("goto search: {report}");
         // And it finds the right ones among them.

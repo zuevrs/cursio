@@ -364,19 +364,31 @@ mod tests {
 
     #[test]
     fn an_address_followed_by_a_very_long_run_of_closing_brackets_is_cut_back_in_a_blink() {
+        let plain: Vec<char> = "see https://".chars().chain(std::iter::repeat_n('a', 200_000)).collect();
         for closing in [')', ']'] {
             let line: Vec<char> = "see https://a".chars().chain(std::iter::repeat_n(closing, 200_000)).collect();
-            let began = Instant::now();
-            let (tx, rx) = std::sync::mpsc::channel();
-            std::thread::spawn(move || {
-                let _ = tx.send(find_addresses(&line));
-            });
-            let found = rx.recv_timeout(Duration::from_secs(5)).ok();
-            let took = began.elapsed();
-            assert!(took < Duration::from_secs(1), "{closing}: {took:?}");
+            // Compare trimming 200,000 closing brackets against scanning a 200,000-character plain address on the same thread.
+            // A linear `trim_end` is within a small multiple of `plain`; the quadratic `trim_end_the_old_way` is ~100,000x slower.
+            let mut best_ratio = f64::INFINITY;
+            let mut found = Vec::new();
+            for _ in 0..3 {
+                let plain_began = Instant::now();
+                let plain_found = find_addresses(&plain);
+                let plain_took = plain_began.elapsed().max(Duration::from_nanos(1));
+                assert_eq!(plain_found.len(), 1);
+
+                let began = Instant::now();
+                found = find_addresses(&line);
+                let took = began.elapsed();
+                best_ratio = best_ratio.min(took.as_secs_f64() / plain_took.as_secs_f64());
+            }
+            assert!(
+                best_ratio < 30.0,
+                "{closing}: trimming 200,000 brackets was {best_ratio:.1}x slower than a plain 200,000-char address"
+            );
             // None of the brackets was opened in the address, so none of them is part of it.
-            assert_eq!(found.as_ref().map(Vec::len), Some(1), "{closing}");
-            assert_eq!(found.as_ref().and_then(|ranges| ranges.first().cloned()), Some(4..13), "{closing}");
+            assert_eq!(found.len(), 1, "{closing}");
+            assert_eq!(found.first().cloned(), Some(4..13), "{closing}");
         }
     }
 

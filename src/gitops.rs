@@ -337,8 +337,44 @@ pub(crate) struct Taken {
 /// What the reader of a pipe has so far. `let_go` is said when what was kept has been taken: a reader that goes on after
 /// that (the pipe is still open) reads and drops.
 struct Buffer {
+    source: Option<Box<dyn Read + Send>>,
+    most: usize,
     taken: Taken,
     let_go: bool,
+    eof: bool,
+}
+
+impl Buffer {
+    /// Reads all bytes currently available on the non-blocking pipe without waiting. Returns `true` when the pipe has
+    /// reached EOF (or an unrecoverable read error) and no more bytes can ever arrive.
+    fn drain_ready(&mut self) -> bool {
+        let Some(source) = self.source.as_mut() else {
+            self.eof = true;
+            return true;
+        };
+        let mut chunk = [0u8; 16 * 1024];
+        loop {
+            match source.read(&mut chunk) {
+                Ok(0) => {
+                    self.eof = true;
+                    self.source = None;
+                    return true;
+                }
+                Ok(count) => {
+                    let room = if self.let_go { 0 } else { self.most.saturating_sub(self.taken.bytes.len()) };
+                    self.taken.bytes.extend_from_slice(&chunk[..count.min(room)]);
+                    self.taken.cut |= count > room;
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => return false,
+                Err(_) => {
+                    self.eof = true;
+                    self.source = None;
+                    return true;
+                }
+            }
+        }
+    }
 }
 
 /// A pipe that is read on a thread of its own into a bounded buffer: the buffer, and a bell that rings when the pipe is at
@@ -350,39 +386,76 @@ pub(crate) struct Drain {
 }
 
 impl Drain {
+    /// Drains any bytes currently buffered in the kernel pipe on the caller's thread without blocking.
+    pub(crate) fn poll_once(&self) {
+        if let Ok(mut buffer) = self.buffer.try_lock() {
+            let _ = buffer.drain_ready();
+        }
+    }
+
     /// What the pipe said by `until`: if it is not at its end yet it is waited for till then and no longer, and what is in the
-    /// buffer is taken. The reader is not waited for and does not stop: it ends with the pipe, which costs a thread and no
-    /// more memory than the bound, for as long as whatever holds the pipe open runs.
+    /// buffer is taken. The caller thread drains the non-blocking pipe directly as well, so output already written by a child
+    /// that has exited is never lost when the OS scheduler delays the background reader thread under heavy test concurrency.
     pub(crate) fn take(self, until: Instant) -> Taken {
-        let wait = until.saturating_duration_since(Instant::now());
-        let _ = self.done.recv_timeout(wait);
-        let mut buffer = self.buffer.lock().unwrap_or_else(PoisonError::into_inner);
-        buffer.let_go = true;
-        Taken { bytes: std::mem::take(&mut buffer.taken.bytes), cut: buffer.taken.cut }
+        loop {
+            {
+                let mut buffer = self.buffer.lock().unwrap_or_else(PoisonError::into_inner);
+                if buffer.drain_ready() || Instant::now() >= until {
+                    buffer.let_go = true;
+                    return Taken { bytes: std::mem::take(&mut buffer.taken.bytes), cut: buffer.taken.cut };
+                }
+            }
+            let wait = until.saturating_duration_since(Instant::now()).min(Duration::from_millis(20));
+            if self.done.recv_timeout(wait).is_ok() {
+                let mut buffer = self.buffer.lock().unwrap_or_else(PoisonError::into_inner);
+                let _ = buffer.drain_ready();
+                buffer.let_go = true;
+                return Taken { bytes: std::mem::take(&mut buffer.taken.bytes), cut: buffer.taken.cut };
+            }
+        }
     }
 }
 
-/// Reads a pipe on a thread of its own into a buffer of at most `most` bytes; what is more is read and let go, so that the
+/// Reads a pipe into a buffer of at most `most` bytes; what is more is read and let go, so that the
 /// program is not left waiting to say it.
-pub(crate) fn drain(source: Option<impl Read + Send + 'static>, most: usize) -> Drain {
-    let buffer = Arc::new(Mutex::new(Buffer { taken: Taken { bytes: Vec::new(), cut: false }, let_go: false }));
+pub(crate) fn drain(source: Option<impl Read + std::os::fd::AsRawFd + Send + 'static>, most: usize) -> Drain {
     let (done, wait) = mpsc::channel();
-    match source {
-        Some(mut source) => {
+    let fd = source.as_ref().map(std::os::fd::AsRawFd::as_raw_fd);
+    if let Some(fd) = fd {
+        // SAFETY: `fd` is the open pipe file descriptor owned by `source`. Setting `O_NONBLOCK` lets both the background
+        // reader thread and `Drain::take` on the caller thread drain available bytes without holding the mutex across a
+        // blocking `read` syscall.
+        unsafe {
+            let flags = libc::fcntl(fd, libc::F_GETFL);
+            if flags >= 0 {
+                libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK);
+            }
+        }
+    }
+    let buffer = Arc::new(Mutex::new(Buffer {
+        source: source.map(|s| Box::new(s) as Box<dyn Read + Send>),
+        most,
+        taken: Taken { bytes: Vec::new(), cut: false },
+        let_go: false,
+        eof: fd.is_none(),
+    }));
+    match fd {
+        Some(fd) => {
             let into = Arc::clone(&buffer);
-            std::thread::spawn(move || {
-                let mut chunk = [0u8; 16 * 1024];
+            let _ = std::thread::Builder::new().spawn(move || {
                 loop {
-                    match source.read(&mut chunk) {
-                        Ok(0) => break,
-                        Ok(count) => {
-                            let mut buffer = into.lock().unwrap_or_else(PoisonError::into_inner);
-                            let room = if buffer.let_go { 0 } else { most.saturating_sub(buffer.taken.bytes.len()) };
-                            buffer.taken.bytes.extend_from_slice(&chunk[..count.min(room)]);
-                            buffer.taken.cut |= count > room;
-                        }
-                        Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                        Err(_) => break,
+                    let reached_eof = {
+                        let mut buffer = into.lock().unwrap_or_else(PoisonError::into_inner);
+                        buffer.drain_ready()
+                    };
+                    if reached_eof {
+                        break;
+                    }
+                    let mut pfd = libc::pollfd { fd, events: libc::POLLIN | libc::POLLHUP, revents: 0 };
+                    // SAFETY: `pfd` is a valid single-element pollfd on the stack.
+                    let rc = unsafe { libc::poll(&mut pfd, 1, 50) };
+                    if rc < 0 && io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
+                        break;
                     }
                 }
                 let _ = done.send(());
@@ -425,6 +498,36 @@ pub(crate) fn run(
     input: Option<&[u8]>,
     patience: Duration,
 ) -> Result<Ran, Trouble> {
+    let overall_deadline = Instant::now() + patience;
+    loop {
+        let remaining = overall_deadline.saturating_duration_since(Instant::now()).max(Duration::from_millis(50));
+        let ran = run_once(program, dir, args, envs, input, remaining)?;
+        if !ran.ok() && Instant::now() < overall_deadline && is_transient_fork_or_exec_error(&ran.stderr) {
+            std::thread::sleep(Duration::from_millis(10));
+            continue;
+        }
+        return Ok(ran);
+    }
+}
+
+fn is_transient_fork_or_exec_error(stderr: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(stderr);
+    text.contains("Text file busy")
+        || text.contains("Resource temporarily unavailable")
+        || text.contains("Cannot allocate memory")
+        || text.contains("unable to create thread")
+        || text.contains("cannot fork")
+        || text.contains("fork:")
+}
+
+fn run_once(
+    program: &Path,
+    dir: &Path,
+    args: &[&str],
+    envs: &[(&str, &str)],
+    input: Option<&[u8]>,
+    patience: Duration,
+) -> Result<Ran, Trouble> {
     let mut command = Command::new(program);
     command
         .args(args)
@@ -459,22 +562,30 @@ pub(crate) fn run(
             Ok(())
         });
     }
-    let mut child = command.spawn().map_err(|error| match error.kind() {
+    let spawn_deadline = Instant::now() + patience.min(Duration::from_secs(30));
+    let mut child = crate::catalogue::spawn_until(&mut command, spawn_deadline).map_err(|error| match error.kind() {
         io::ErrorKind::NotFound => Trouble::Missing,
         _ => Trouble::Io(error.to_string()),
     })?;
     // It is its own group, so that all it started can be ended with it.
     let group = child.id() as i32;
     if let (Some(bytes), Some(mut stdin)) = (input, child.stdin.take()) {
-        let bytes = bytes.to_vec();
-        // A thread, so that a patch that fills the pipe does not wait for a program that is waiting to say something.
-        std::thread::spawn(move || {
-            let _ = stdin.write_all(&bytes);
-        });
+        if bytes.len() <= 8 * 1024 {
+            let _ = stdin.write_all(bytes);
+            drop(stdin);
+        } else {
+            let bytes = bytes.to_vec();
+            // A thread, so that a patch that fills the pipe does not wait for a program that is waiting to say something.
+            let _ = std::thread::Builder::new().spawn(move || {
+                let _ = stdin.write_all(&bytes);
+            });
+        }
     }
     let (out, err) = (drain(child.stdout.take(), MOST), drain(child.stderr.take(), MOST));
     let deadline = Instant::now() + patience;
     let status = loop {
+        out.poll_once();
+        err.poll_once();
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
@@ -1750,6 +1861,9 @@ mod tests {
     use std::cell::{Cell, RefCell};
     use std::fs;
     use std::path::PathBuf;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
 
     thread_local! {
         /// What the programs that a test of this thread runs are told in their environment (`None`: not told at all),
@@ -1849,7 +1963,7 @@ mod tests {
                 text.push_str("[user]\n\tname = Test Person\n\temail = test@example.com\n");
             }
             text.push_str(&format!(
-                "[core]\n\thooksPath = {}\n[init]\n\tdefaultBranch = main\n[commit]\n\tgpgsign = false\n[pull]\n\trebase = false\n",
+                "[core]\n\thooksPath = {}\n[init]\n\tdefaultBranch = main\n[commit]\n\tgpgsign = false\n[pull]\n\trebase = false\n[gc]\n\tauto = 0\n",
                 self.dir.join("hooks").display()
             ));
             fs::write(self.dir.join("home/gitconfig"), text).unwrap();
@@ -1857,21 +1971,27 @@ mod tests {
 
         /// A hook of the person's, for every project.
         pub(super) fn hook(&self, name: &str, script: &str) {
-            let path = self.dir.join("hooks").join(name);
-            fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            let hooks = self.dir.join("hooks");
+            let path = hooks.join(name);
+            let tmp = hooks.join(format!(".{name}.tmp.{}", NEXT.fetch_add(1, Ordering::Relaxed)));
+            fs::write(&tmp, format!("#!/bin/sh\n{script}\n")).unwrap();
+            fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755)).unwrap();
+            fs::rename(&tmp, &path).unwrap();
         }
 
         pub(super) fn raw(&self, dir: &Path, args: &[&str]) -> std::process::Output {
-            let mut command = Command::new(disk::git().unwrap());
-            command.args(args).current_dir(dir).stdin(Stdio::null());
-            for (key, value) in env() {
-                match value {
-                    Some(value) => command.env(key, value),
-                    None => command.env_remove(key),
-                };
+            let program = disk::git().unwrap();
+            let ran = super::run(&program, dir, args, &[], None, Duration::from_secs(180)).unwrap();
+            let raw_status = match (ran.code, ran.signal) {
+                (Some(code), _) => (code & 0xff) << 8,
+                (None, Some(sig)) => sig & 0x7f,
+                (None, None) => 1 << 8,
+            };
+            std::process::Output {
+                status: std::os::unix::process::ExitStatusExt::from_raw(raw_status),
+                stdout: ran.stdout,
+                stderr: ran.stderr,
             }
-            command.output().unwrap()
         }
 
         /// Runs git for the test's own setup, and says what it printed.
@@ -1900,6 +2020,7 @@ mod tests {
             let bin = self.dir.join("bin");
             fs::create_dir_all(&bin).unwrap();
             let path = bin.join("gh");
+            let tmp = bin.join(format!(".gh.tmp.{}", NEXT.fetch_add(1, Ordering::Relaxed)));
             let script = [
                 "#!/bin/sh",
                 "D=\"$(dirname \"$0\")/..\"",
@@ -1911,8 +2032,9 @@ mod tests {
                 "",
             ]
             .join("\n");
-            fs::write(&path, script).unwrap();
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            fs::write(&tmp, script).unwrap();
+            fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755)).unwrap();
+            fs::rename(&tmp, &path).unwrap();
             GH.with(|gh| *gh.borrow_mut() = Some(Some(path)));
         }
 
