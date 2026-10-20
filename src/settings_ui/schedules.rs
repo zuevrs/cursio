@@ -352,6 +352,7 @@ impl SettingsView {
         let id = template.id;
         let tip = format!("{}. {}", template.about, template.aim.starts());
         let press = named(
+            self.row_stop(
             self.press_area()
                 .id(("schedule-template", ix))
                 .tooltip(widgets::tip_of(tip, None, theme))
@@ -376,6 +377,9 @@ impl SettingsView {
                         .text_color(theme.text_dim)
                         .child(SharedString::from(when_words(template.when))),
                 ),
+                &format!("schedule-tpl-{id}"),
+                cx,
+            ),
             move || format!("schedule-tpl-{id}"),
         );
         self.list_row_to_press().child(press)
@@ -439,6 +443,7 @@ impl SettingsView {
         };
         let (press_name, switch_name) = (name.clone(), name.clone());
         let press = named(
+            self.row_stop(
             self.press_area()
                 .id(("schedule-row", ix))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.show_schedule_history(&press_name, cx)))
@@ -473,6 +478,9 @@ impl SettingsView {
                     move || format!("schedule-result-{n}"),
                 ))
                 .child(glyph(if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON, theme.text_faint)),
+                &format!("schedule-row-{n}"),
+                cx,
+            ),
             move || format!("schedule-row-{n}"),
         );
         let switch = self.switch_for(("schedule-on", ix), format!("schedule-switch-{n}"), schedule.enabled, move |on| Pick::ScheduleEnabled(switch_name.clone(), on), cx);

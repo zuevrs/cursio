@@ -27,6 +27,7 @@ mod one_place;
 mod pages;
 mod plugins;
 mod projects_page;
+mod rows_keyboard;
 mod welcome_settings;
 mod shortcut_keys;
 mod thinking_switch;

@@ -1685,6 +1685,7 @@ impl SettingsView {
         let state_probe = format!("machine-state-{}", line.probe);
         let id = SharedString::from(format!("machine-line-{}", line.probe));
         let press = named(
+            self.row_stop(
             self.press_area()
                 .id(id)
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_computer(&key, cx)))
@@ -1728,6 +1729,9 @@ impl SettingsView {
                     ))
                 })
                 .child(glyph(if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON, theme.text_faint)),
+                &row_probe,
+                cx,
+            ),
             move || row_probe.clone(),
         );
         self.list_row_to_press().child(press)
@@ -2205,23 +2209,27 @@ impl SettingsView {
                 || "add-machine".to_string(),
             )))
             .child(named(
-                div()
-                    .id("machine-name-open")
-                    .flex_none()
-                    .h(px(24.0))
-                    .px(px(controls::MD))
-                    .flex()
-                    .items_center()
-                    .gap(px(controls::XS))
-                    .cursor_pointer()
-                    .text_size(px(12.0))
-                    .text_color(theme.text_dim)
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.computers.name_open = !this.computers.name_open;
-                        cx.notify();
-                    }))
-                    .child("Name it")
-                    .child(glyph(if name_open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON, theme.text_faint)),
+                self.row_stop(
+                    div()
+                        .id("machine-name-open")
+                        .flex_none()
+                        .h(px(24.0))
+                        .px(px(controls::MD))
+                        .flex()
+                        .items_center()
+                        .gap(px(controls::XS))
+                        .cursor_pointer()
+                        .text_size(px(12.0))
+                        .text_color(theme.text_dim)
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.computers.name_open = !this.computers.name_open;
+                            cx.notify();
+                        }))
+                        .child("Name it")
+                        .child(glyph(if name_open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON, theme.text_faint)),
+                    "machine-name-open",
+                    cx,
+                ),
                 || "machine-name-open".to_string(),
             ))
             .when_some(name_field, |column, field| column.child(field))
