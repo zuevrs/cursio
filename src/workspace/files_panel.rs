@@ -79,7 +79,7 @@ pub(super) const CHANGES_LEAST: f32 = CHANGES_SWITCH + 2.0 * CHANGES_LIST_PAD + 
 
 impl Side {
     /// The narrowest this panel is made. The one at the right is held by the switch of the Changes (`CHANGES_LEAST`); the one at the left
-    /// has no row that cannot be cut, and its head gives the branch up when it is narrow (`files_view::head_shows_branch`), so it goes
+    /// has no row that cannot be cut, and its head is a project's name (cut with an ellipsis when it is narrow) and one button, so it goes
     /// down to the least a head is laid out for (`FILES_LEAST`).
     pub(super) fn least(self) -> f32 {
         match self {
