@@ -563,7 +563,6 @@ impl ChatView {
     /// The ring of the context as a control of the bar, with its menu for the list of the overflow: what the session has used of its
     /// window, and the one thing to do about a window that fills up. None where the agent says nothing of its context.
     fn ring_entry(&mut self, can_compact: bool, cx: &mut Context<Self>) -> Option<Entry> {
-        let theme = self.theme;
         let view = cx.entity().downgrade();
         let (usage, breakdown) = {
             let term = self.terminal.read(cx);
@@ -580,9 +579,10 @@ impl ChatView {
                 .unwrap_or((50, 30, 20));
             (usage, breakdown)
         };
-        let ring = cursor::usage_ring(usage.as_ref(), breakdown, theme, &view, can_compact, cx)?;
+        let live = self.card_theme.clone();
+        let ring = cursor::usage_ring(usage.as_ref(), breakdown, live.clone(), &view, can_compact, cx)?;
         let usage = usage?;
-        Some(Entry::new(Slot::Ring, ring).listed(cursor::usage_menu(usage, breakdown, theme, can_compact, view)))
+        Some(Entry::new(Slot::Ring, ring).listed(cursor::usage_menu(usage, breakdown, live, can_compact, view)))
     }
 }
 

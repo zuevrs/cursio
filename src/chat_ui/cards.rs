@@ -487,7 +487,7 @@ pub(super) fn agent_face(who: &str) -> widgets::Face {
 /// `model_menu`, and the mode has the one of its kind, `mode_menu`.)
 pub(super) fn other_menu(
     control: &chat_options::OtherControl,
-    theme: Theme,
+    live: LiveTheme,
     view: &WeakEntity<ChatView>,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     let control = control.clone();
@@ -497,15 +497,15 @@ pub(super) fn other_menu(
         match &control.kind {
             chat_options::OtherKind::Switch { on, on_value, off_value } => {
                 let next = if *on { off_value } else { on_value };
-                menu = menu.item(switch_item(&view, &control, *on, next, theme));
+                menu = menu.item(switch_item(&view, &control, *on, next, live.clone()));
             }
             chat_options::OtherKind::Values if !control.rows.is_empty() => {
                 menu = menu.item(PopupMenuItem::label(SharedString::from(control.name.clone())));
                 if let Some(note) = &control.note {
-                    menu = menu.item(head_note(&control.id, note, theme));
+                    menu = menu.item(head_note(&control.id, note, live.clone()));
                 }
                 for row in &control.rows {
-                    menu = menu.item(value_item(&view, &control.id, &row.value, &row.title, row.note.as_deref().unwrap_or(""), row.current));
+                    menu = menu.item(value_item(&view, &control.id, &row.value, &row.title, row.note.as_deref().unwrap_or(""), row.current, live.clone()));
                 }
             }
             chat_options::OtherKind::Values => {}
@@ -517,9 +517,10 @@ pub(super) fn other_menu(
 /// What an option is for, under its name at the head of its menu: small, in the faint colour, as long as it is on as many lines, and no
 /// row (it cannot be chosen). It is told how wide it may be, as the notes of the other menus are (`note_item`). Named
 /// `chat-menu-{id}-note`.
-pub(super) fn head_note(id: &str, note: &str, theme: Theme) -> PopupMenuItem {
+pub(super) fn head_note(id: &str, note: &str, live: LiveTheme) -> PopupMenuItem {
     let (key, note) = (format!("chat-menu-{id}-note"), SharedString::from(note.to_string()));
     PopupMenuItem::element(move |_, _| {
+        let theme = live.get();
         let words = div()
             .w_full()
             .min_w_0()
@@ -540,13 +541,14 @@ pub(super) fn head_note(id: &str, note: &str, theme: Theme) -> PopupMenuItem {
 /// and not again by an On and an Off), and at the right a switch that shows how it is now. A click on the row sends the other value
 /// (`next`) and shuts the menu, as a click on any row does. Named `chat-setting-{id}-switch`, its parts `chat-menu-{id}-switch-title`,
 /// `-note` and `-track`.
-pub(super) fn switch_item(view: &WeakEntity<ChatView>, control: &chat_options::OtherControl, on: bool, next: &str, theme: Theme) -> PopupMenuItem {
+pub(super) fn switch_item(view: &WeakEntity<ChatView>, control: &chat_options::OtherControl, on: bool, next: &str, live: LiveTheme) -> PopupMenuItem {
     let key = format!("chat-setting-{}-switch", control.id);
     let stem = format!("chat-menu-{}-switch", control.id);
     let (view, id, next) = (view.clone(), control.id.clone(), next.to_string());
     let (title, note) = (SharedString::from(control.name.clone()), control.note.clone().map(SharedString::from));
     PopupMenuItem::element(move |_, _| {
-        let title = named(div().text_size(px(MENU_WORDS)).line_height(px(MENU_WORDS_LINE)).child(title.clone()), {
+        let theme = live.get();
+        let title = named(div().text_size(px(MENU_WORDS)).line_height(px(MENU_WORDS_LINE)).text_color(theme.text).child(title.clone()), {
             let stem = stem.clone();
             move || format!("{stem}-title")
         });
@@ -568,6 +570,7 @@ pub(super) fn switch_item(view: &WeakEntity<ChatView>, control: &chat_options::O
             .flex()
             .items_start()
             .gap(px(S2))
+            .text_color(theme.text)
             .child(div().flex_1().min_w_0().flex().flex_col().child(title).children(note))
             .child(track);
         named(row, {
@@ -600,7 +603,7 @@ pub(super) fn switch_look(on: bool, theme: Theme) -> Div {
 /// `chat-setting-{id}-{value}`, as it is in every menu of a setting. (Going on with another agent is the door of the head's name.)
 pub(super) fn model_menu(
     control: &chat_options::ModelControl,
-    theme: Theme,
+    live: LiveTheme,
     view: &WeakEntity<ChatView>,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     let control = Arc::new(control.clone());
@@ -610,10 +613,10 @@ pub(super) fn model_menu(
         let least = if control.searchable { MODEL_MENU_MAX } else { MODEL_MENU_MIN };
         let menu = menu.min_w(px(least)).max_w(px(MODEL_MENU_MAX)).max_h(px(360.0)).scrollable(true);
         let fill = {
-            let (control, view) = (control.clone(), view.clone());
-            move |menu: PopupMenu, query: &str| model_items(menu, &control, query, theme, &view)
+            let (control, live, view) = (control.clone(), live.clone(), view.clone());
+            move |menu: PopupMenu, query: &str| model_items(menu, &control, query, &live, &view)
         };
-        if control.searchable { model_search::with_field(menu, window, cx, theme, view.clone(), fill) } else { fill(menu, "") }
+        if control.searchable { model_search::with_field(menu, window, cx, live.clone(), view.clone(), fill) } else { fill(menu, "") }
     }
 }
 
@@ -622,7 +625,7 @@ pub(super) fn model_items(
     mut menu: PopupMenu,
     control: &chat_options::ModelControl,
     query: &str,
-    theme: Theme,
+    live: &LiveTheme,
     view: &WeakEntity<ChatView>,
 ) -> PopupMenu {
     use model_search::Line;
@@ -630,13 +633,13 @@ pub(super) fn model_items(
     let levels_id = control.levels_id.as_deref().unwrap_or("effort");
     for line in &lines {
         menu = menu.item(match line {
-            Line::Group(name) => quiet_label(name, format!("chat-model-group-{}", crate::probe::slug(name, || "group".to_string())), theme),
-            Line::Model(row) => choice_item(view, &control.id, &row.value, &row.title, row.tip.as_deref(), row.current, row.thinks, theme),
+            Line::Group(name) => quiet_label(name, format!("chat-model-group-{}", crate::probe::slug(name, || "group".to_string())), live.clone()),
+            Line::Model(row) => choice_item(view, &control.id, &row.value, &row.title, row.tip.as_deref(), row.current, row.thinks, live.clone()),
             Line::Rule => PopupMenuItem::separator(),
-            Line::Thinking => quiet_label("Thinking", "chat-model-thinking".to_string(), theme),
-            Line::Level(level) => choice_item(view, levels_id, &level.value, &level.label, level.tip.as_deref(), level.current, false, theme),
-            Line::Note(note) => note_item(note, theme),
-            Line::Nothing => quiet_label("No model has these words", "chat-model-nothing".to_string(), theme),
+            Line::Thinking => quiet_label("Thinking", "chat-model-thinking".to_string(), live.clone()),
+            Line::Level(level) => choice_item(view, levels_id, &level.value, &level.label, level.tip.as_deref(), level.current, false, live.clone()),
+            Line::Note(note) => note_item(note, live.clone()),
+            Line::Nothing => quiet_label("No model has these words", "chat-model-nothing".to_string(), live.clone()),
         });
     }
     menu
@@ -648,7 +651,7 @@ pub(super) fn model_items(
 /// It has no title: the chip says what it is. A value is named `chat-setting-{id}-{value}`, as it is in every menu of a setting.
 pub(super) fn mode_menu(
     control: &chat_options::ModeControl,
-    theme: Theme,
+    live: LiveTheme,
     view: &WeakEntity<ChatView>,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     let control = control.clone();
@@ -656,7 +659,7 @@ pub(super) fn mode_menu(
     move |mut menu, _, _| {
         menu = menu.min_w(px(MODE_MENU_MIN)).max_w(px(MODE_MENU_MAX)).max_h(px(360.0)).scrollable(true);
         for row in &control.rows {
-            menu = menu.item(mode_item(&view, &control.id, row, theme));
+            menu = menu.item(mode_item(&view, &control.id, row, live.clone()));
         }
         menu
     }
@@ -678,15 +681,29 @@ pub(super) fn mode_dot(value: &str, name: &str, theme: Theme) -> gpui_kit::Hsla 
 /// note under the levels is: see `note_item`). The parts are `chat-menu-{id}-{value}-dot`, `-title` and `-note`: under `chat-menu-`, which the
 /// chat forgets when it is drawn (see `render`), so that a shut menu leaves no box of its parts, and not under `chat-setting-`, which is the
 /// rows' (a script counts the rows of a menu by that beginning).
-pub(super) fn mode_item(view: &WeakEntity<ChatView>, id: &str, row: &chat_options::ModeRow, theme: Theme) -> PopupMenuItem {
+pub(super) fn mode_item(view: &WeakEntity<ChatView>, id: &str, row: &chat_options::ModeRow, live: LiveTheme) -> PopupMenuItem {
+    let (view, id) = (view.clone(), id.to_string());
+    let current = row.current;
+    let value = row.value.clone();
+    let elem = mode_row_element(&id, row, live);
+    PopupMenuItem::element(elem)
+        .checked(current)
+        .on_click(move |_, _, cx| {
+            view.update(cx, |this, cx| this.set(id.clone(), value.clone(), cx)).ok();
+        })
+}
+
+/// The element closure of a row in the mode menu, drawn in `live` on every frame.
+pub(super) fn mode_row_element(id: &str, row: &chat_options::ModeRow, live: LiveTheme) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
     let slug = crate::probe::slug(&row.value, || "value".to_string());
-    let hue = mode_dot(&row.value, &row.title, theme);
     let key = format!("chat-setting-{id}-{slug}");
     let stem = format!("chat-menu-{id}-{slug}");
-    let (view, id, value) = (view.clone(), id.to_string(), row.value.clone());
+    let value = row.value.clone();
     let (title, note) = (SharedString::from(row.title.clone()), SharedString::from(row.note.clone()));
-    PopupMenuItem::element(move |_, _| {
-        let title = named(div().text_size(px(MENU_WORDS)).line_height(px(MENU_WORDS_LINE)).child(title.clone()), {
+    move |_, _| {
+        let theme = live.get();
+        let hue = mode_dot(&value, &title, theme);
+        let title_el = named(div().text_size(px(MENU_WORDS)).line_height(px(MENU_WORDS_LINE)).text_color(theme.text).child(title.clone()), {
             let stem = stem.clone();
             move || format!("{stem}-title")
         });
@@ -708,35 +725,34 @@ pub(super) fn mode_item(view: &WeakEntity<ChatView>, id: &str, row: &chat_option
             .flex()
             .items_start()
             .gap(px(S2))
+            .text_color(theme.text)
             .child(dot)
-            .child(div().flex_1().min_w_0().flex().flex_col().child(title).children(note));
+            .child(div().flex_1().min_w_0().flex().flex_col().child(title_el).children(note));
         named(row, {
             let key = key.clone();
             move || key.clone()
         })
-    })
-    .checked(row.current)
-    .on_click(move |_, _, cx| {
-        view.update(cx, |this, cx| this.set(id.clone(), value.clone(), cx)).ok();
-    })
+    }
 }
 
 /// A value in the menu of a setting that has none of its own: its words, and in small print under them what the agent says it means (one
 /// line, cut short where it is long: it never runs against the edge of the menu), a check where it is the one in use, and
 /// `chat-setting-{id}-{value}` for a script to choose it by. A click asks the agent to change the setting `id` to it.
-pub(super) fn value_item(view: &WeakEntity<ChatView>, id: &str, value: &str, title: &str, note: &str, current: bool) -> PopupMenuItem {
+pub(super) fn value_item(view: &WeakEntity<ChatView>, id: &str, value: &str, title: &str, note: &str, current: bool, live: LiveTheme) -> PopupMenuItem {
     let key = format!("chat-setting-{}-{}", id, crate::probe::slug(value, || "value".to_string()));
     let (view, id, value) = (view.clone(), id.to_string(), value.to_string());
     let (title, note) = (title.to_string(), note.to_string());
     PopupMenuItem::element(move |_, _| {
+        let theme = live.get();
         let column = div()
             .w_full()
             .flex()
             .flex_col()
             .gap(px(1.0))
-            .child(div().text_size(px(12.5)).truncate().child(SharedString::from(title.clone())))
+            .text_color(theme.text)
+            .child(div().text_size(px(12.5)).text_color(theme.text).truncate().child(SharedString::from(title.clone())))
             .when(!note.is_empty() && note != title, |this| {
-                this.child(div().w_full().min_w_0().text_size(px(11.0)).opacity(0.62).truncate().child(SharedString::from(short(&note, MENU_NOTE_WORDS))))
+                this.child(div().w_full().min_w_0().text_size(px(11.0)).text_color(theme.text_dim).truncate().child(SharedString::from(short(&note, MENU_NOTE_WORDS))))
             });
         named(column, {
             let key = key.clone();
@@ -763,16 +779,34 @@ pub(super) fn choice_item(
     tip: Option<&str>,
     current: bool,
     thinks: bool,
-    theme: Theme,
+    live: LiveTheme,
 ) -> PopupMenuItem {
+    let (view, id, value) = (view.clone(), id.to_string(), value.to_string());
+    let elem = choice_row_element(&id, &value, title, tip, thinks, live);
+    PopupMenuItem::element(elem)
+        .checked(current)
+        .on_click(move |_, _, cx| {
+            view.update(cx, |this, cx| this.set(id.clone(), value.clone(), cx)).ok();
+        })
+}
+
+/// The element closure of a model or thinking-level choice row, drawn in `live` on every frame.
+pub(super) fn choice_row_element(
+    id: &str,
+    value: &str,
+    title: &str,
+    tip: Option<&str>,
+    thinks: bool,
+    live: LiveTheme,
+) -> impl Fn(&mut Window, &mut App) -> gpui::Stateful<Div> + 'static {
     let slug = crate::probe::slug(value, || "value".to_string());
     let key = format!("chat-setting-{id}-{slug}");
     // The parts are named for the setting they are in as well as for the value: a level of `default` is not the model `default`.
     let stem = format!("chat-menu-{id}-{slug}");
-    let (view, id, value) = (view.clone(), id.to_string(), value.to_string());
     let (title, tip) = (SharedString::from(title.to_string()), tip.map(str::to_string));
-    PopupMenuItem::element(move |_, _| {
-        let words = named(div().min_w_0().text_size(px(MENU_WORDS)).truncate().child(title.clone()), {
+    move |_, _| {
+        let theme = live.get();
+        let words = named(div().min_w_0().text_size(px(MENU_WORDS)).text_color(theme.text).truncate().child(title.clone()), {
             let stem = stem.clone();
             move || format!("{stem}-title")
         });
@@ -787,6 +821,7 @@ pub(super) fn choice_item(
             .flex()
             .items_center()
             .gap(px(S2 - 2.0))
+            .text_color(theme.text)
             .child(words)
             .when(thinks, |this| this.child(brain))
             .when_some(tip.clone(), |this, tip| this.tooltip(widgets::tip_of(tip, None, theme)));
@@ -794,33 +829,35 @@ pub(super) fn choice_item(
             let key = key.clone();
             move || key.clone()
         })
-    })
-    .checked(current)
-    .on_click(move |_, _, cx| {
-        view.update(cx, |this, cx| this.set(id.clone(), value.clone(), cx)).ok();
-    })
+    }
 }
 
 /// A label among the rows of a menu (the name of a group of models, the label of the levels): small, in the faint colour, on the line of a
 /// row, and no row: it is not lit when it is pointed at, the arrows go over it and a click on it does nothing. Named `key`.
-pub(super) fn quiet_label(words: &str, key: String, theme: Theme) -> PopupMenuItem {
+pub(super) fn quiet_label(words: &str, key: String, live: LiveTheme) -> PopupMenuItem {
+    PopupMenuItem::element(quiet_label_element(words, key, live)).disabled(true)
+}
+
+/// The element closure of a quiet label in a menu, drawn in `live` on every frame.
+pub(super) fn quiet_label_element(words: &str, key: String, live: LiveTheme) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
     let words = SharedString::from(words.to_string());
-    PopupMenuItem::element(move |_, _| {
+    move |_, _| {
+        let theme = live.get();
         named(div().w_full().text_size(px(META)).text_color(theme.text_faint).child(words.clone()), {
             let key = key.clone();
             move || key.clone()
         })
-    })
-    .disabled(true)
+    }
 }
 
 /// A line of small print among the values of a menu that is not one of them and cannot be chosen: what the agent does not say, in
 /// Cursio's words. It is as long as it is, on as many lines: the menu is at most 340 pt wide and its rows keep 44 pt of that for their
 /// padding and the place of a check, so the words are told how wide they may be, or a line that is a little too long for the menu is
 /// not wrapped but cut off at its edge.
-pub(super) fn note_item(note: &str, theme: Theme) -> PopupMenuItem {
+pub(super) fn note_item(note: &str, live: LiveTheme) -> PopupMenuItem {
     let note = note.to_string();
     PopupMenuItem::element(move |_, _| {
+        let theme = live.get();
         let words = div()
             .w_full()
             .min_w_0()
@@ -1023,10 +1060,11 @@ pub(super) fn turn_error_line(
                     let settings: Vec<chat::Setting> = model_setting.into_iter().collect();
                     match chat_options::footer(who, &settings).model.filter(|control| !control.rows.is_empty()) {
                         Some(control) => {
+                            let live = view.read_with(cx, |this, _| this.card_theme.clone()).unwrap_or_else(|_| LiveTheme::new(std::cell::Cell::new(theme)));
                             let chip = error_button(Button::new(("chat-error-model", ix)).label(label), theme, cx)
                                 .key_context(crate::controls::stop_context("chat-error-model"))
                                 .dropdown_caret(true)
-                                .dropdown_menu_with_anchor(Anchor::BottomLeft, model_menu(&control, theme, view));
+                                .dropdown_menu_with_anchor(Anchor::BottomLeft, model_menu(&control, live, view));
                             action_els.push(named(div().flex_none().child(chip), || "chat-error-model".to_string()).into_any_element());
                         }
                         None => action_els.push(retry_button(theme, view, cx)),
