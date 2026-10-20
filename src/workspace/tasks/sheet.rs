@@ -61,6 +61,20 @@ pub(super) fn archive_words(state: &worktree::State, agent_working: bool) -> (St
     (words, how)
 }
 
+/// The words on the way on of the question (S3-9 of the third audit, the owner's call): taking a task away removes its Worktree, which the
+/// word Archive alone does not say (for a session it only folds the row away). The line above the button tells the rest, whether the branch
+/// goes too (all of it is in the base) or is kept with its commits, so the button names what the question is about and no more. When
+/// something would be lost the way on is the other button and says so with "anyway", and while the removal runs it says what is being done.
+/// The question opens only from a tab that is in a Worktree and git looks in that folder, so there is always a Worktree to remove: no state
+/// of the card says a plain "Archive".
+pub(super) fn archive_button(risky: bool, working: bool) -> &'static str {
+    match (working, risky) {
+        (true, _) => "Removing Worktree\u{2026}",
+        (false, false) => "Archive and remove Worktree",
+        (false, true) => "Archive and remove Worktree anyway",
+    }
+}
+
 impl Workspace {
     /// The colour of a line of words: what it says is plain, good, a warning, or bad.
     fn task_ink(&self, how: Line) -> gpui_kit::Hsla {
@@ -586,7 +600,7 @@ impl Workspace {
         );
         let go = if risky {
             probe::named(
-                widgets::button("task-archive-force", "Archive anyway", widgets::Kind::Secondary, theme)
+                widgets::button("task-archive-force", archive_button(true, ask.working), widgets::Kind::Secondary, theme)
                     .text_color(theme.danger)
                     .when(!ready, |button| button.opacity(0.5))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.archive_task_now(true, window, cx))),
@@ -594,7 +608,7 @@ impl Workspace {
             )
         } else {
             probe::named(
-                widgets::button("task-archive-confirm", if ask.working { "Archiving\u{2026}" } else { "Archive" }, widgets::Kind::Primary, theme)
+                widgets::button("task-archive-confirm", archive_button(false, ask.working), widgets::Kind::Primary, theme)
                     .when(!ready, |button| button.opacity(0.5))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.archive_task_now(false, window, cx))),
                 || "task-archive-confirm".to_string(),
