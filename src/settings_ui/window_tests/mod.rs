@@ -24,6 +24,7 @@ mod computers_calm;
 mod computers_idle;
 mod keyboard;
 mod one_place;
+mod page_fits;
 mod pages;
 mod plugins;
 mod projects_page;
