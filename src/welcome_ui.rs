@@ -166,6 +166,7 @@ fn why_not(agent: Agent, lines: &[String]) -> String {
     let first = lines.first().map(String::as_str).unwrap_or("its settings could not be written");
     let first = first.strip_prefix("cursio: ").unwrap_or(first);
     let cause = first.strip_prefix(&format!("{title}: ")).unwrap_or(first);
+    let cause = cause.strip_prefix("cursio: ").unwrap_or(cause);
     let cause = cause.find(" (os error").map_or(cause, |at| &cause[..at]);
     format!("{title} could not be set up: {}.", cause.trim().trim_end_matches('.'))
 }
@@ -972,10 +973,15 @@ mod tests {
             "Claude Code could not be set up: cannot link the skill: File exists."
         );
         assert_eq!(why_not(Agent::Pi, &[]), "pi could not be set up: its settings could not be written.");
-        // The command line's own name for itself is not said to a person in a window.
-        assert_eq!(
-            why_not(Agent::Claude, &["cursio: cannot link ~/.claude/skills/cursio: Permission denied (os error 13)".to_string()]),
-            "Claude Code could not be set up: cannot link ~/.claude/skills/cursio: Permission denied."
-        );
+        // The command line's own name for itself is not said to a person in a window, before the agent's name or after it.
+        for line in [
+            "cursio: cannot link ~/.claude/skills/cursio: Permission denied (os error 13)",
+            "Claude Code: cursio: cannot link ~/.claude/skills/cursio: Permission denied (os error 13)",
+        ] {
+            assert_eq!(
+                why_not(Agent::Claude, &[line.to_string()]),
+                "Claude Code could not be set up: cannot link ~/.claude/skills/cursio: Permission denied."
+            );
+        }
     }
 }
