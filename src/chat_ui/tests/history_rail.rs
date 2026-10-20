@@ -201,13 +201,14 @@ fn a_first_row_that_begins_under_the_top_of_the_list_is_no_sign_that_the_thread_
 // ---- when it hides ---------------------------------------------------------------------------------------------------------------
 
 #[test]
-fn the_strip_is_not_drawn_in_a_pane_narrower_than_876() {
-    // 780 for the column, and on each side 16 for the scroll bar's track, 28 for the frame and 4 of air.
-    assert_eq!(hides_below(), 780.0 + 2.0 * (16.0 + 28.0 + 4.0));
-    assert_eq!(hides_below(), 876.0);
-    assert_eq!(hidden_for(12, Some(875.9), false), Some(Hidden::Narrow));
-    assert_eq!(hidden_for(12, Some(876.0), false), None, "a pane of exactly 876 has the room");
-    assert_eq!(hidden_for(12, Some(560.0), false), Some(Hidden::Narrow));
+fn the_strip_is_not_drawn_in_a_pane_narrower_than_400() {
+    // Mended for the owner's call of the third audit (T3-1): the strip used to go under 876, 780 for the column and 2 x (16 + 28 + 4) for its
+    // room at both sides. It stands in a narrower pane now (the words give way, `strip_narrow`) and goes only where they would be crowded.
+    assert_eq!(NARROWEST, 400.0);
+    assert_eq!(hidden_for(12, Some(399.9), false), Some(Hidden::Narrow));
+    assert_eq!(hidden_for(12, Some(400.0), false), None, "a pane of exactly 400 has it");
+    assert_eq!(hidden_for(12, Some(875.9), false), None, "the pane that used to hide it has it");
+    assert_eq!(hidden_for(12, Some(320.0), false), Some(Hidden::Narrow), "the least a pane can be");
     assert_eq!(hidden_for(12, Some(1280.0), false), None, "a wide pane shows it at the pane's edge");
 }
 

@@ -33,10 +33,37 @@ pub(super) const BOTTOM: f32 = 25.0;
 /// landed is a few tenths of a point off its place, and the message after it is a row and an answer further down.
 pub(super) const SLACK: f32 = 4.0;
 
-/// The narrowest pane that shows the strip: the column of the Thread and, on each side of it, the scroll bar's track, the frame and some
-/// air (780 + 2 x (16 + 28 + 4) = 876). A pane that is narrower has no free edge, and the strip would stand over the words.
-pub(super) fn hides_below() -> f32 {
-    COLUMN + 2.0 * (TRACK + FRAME + AIR)
+/// How far from the pane's right edge the words have to stop for the strip to stand clear of them: the scroll bar's track, the frame and
+/// some air (16 + 28 + 4 = 48).
+pub(super) const REACH: f32 = TRACK + FRAME + AIR;
+
+/// The narrowest pane that has the strip (the owner's call of the third audit, T3-1: it stands in a narrow pane, and goes only where the words
+/// would be crowded). A pane of 400 points keeps 336 of them (the column's 16 at the left and the strip's reach at the right) which is a line
+/// of about 45 characters; a pane of 320, the least that the window leaves a pane (`fit_docks`), would keep 256.
+pub(super) const NARROWEST: f32 = 400.0;
+
+/// The pane's width from which the column of the Thread, in the middle of it, leaves the strip its reach on both sides, with no help: the
+/// column and twice the reach (780 + 2 x 48 = 876). A pane that is narrower has not that free edge, and the words give way (`gutter`).
+pub(super) fn roomy_from() -> f32 {
+    COLUMN + 2.0 * REACH
+}
+
+/// How much room the words give up at the right of a pane `width` points wide, so that the strip stands in the edge and never over them:
+/// what the free edge lacks of the strip's reach. Up to 844 points the column keeps its width and slides to the left by half of it (the
+/// column is in the middle of what is left), and under that the column is the whole row, 16 points in from the left edge and the reach in
+/// from the right, which is a gutter of 32.
+pub(super) fn gutter(width: f32) -> f32 {
+    (roomy_from() - width).clamp(0.0, REACH - S4)
+}
+
+/// The gutter for a Thread of `messages` messages in a pane `width` points wide (`None`: not measured yet): none where the strip is not
+/// to be drawn for want of messages or of width. It does not depend on whether the whole Thread is in view: that is a thing of how the
+/// words are laid out, and the gutter must not move with it (a Thread that just fits would then come and go between two layouts).
+pub(super) fn gutter_for(messages: usize, width: Option<f32>) -> f32 {
+    match width {
+        Some(width) if messages >= LEAST && width >= NARROWEST => gutter(width),
+        _ => 0.0,
+    }
 }
 
 // ---- what counts ------------------------------------------------------------------------------------------------------------------
@@ -159,7 +186,7 @@ pub(super) enum Hidden {
     /// The pane's width is not known yet: the strip is drawn from the second frame on, so that a pane that is too narrow for it never
     /// shows it for one.
     Unmeasured,
-    /// A pane narrower than `hides_below()`.
+    /// A pane narrower than `NARROWEST`.
     Narrow,
     /// The whole Thread is in view: there is nothing to move through.
     Fits,
@@ -173,7 +200,7 @@ pub(super) fn hidden_for(messages: usize, width: Option<f32>, fits: bool) -> Opt
     }
     match width {
         None => Some(Hidden::Unmeasured),
-        Some(width) if width < hides_below() => Some(Hidden::Narrow),
+        Some(width) if width < NARROWEST => Some(Hidden::Narrow),
         Some(_) if fits => Some(Hidden::Fits),
         Some(_) => None,
     }
@@ -567,9 +594,13 @@ impl HistoryRail {
             self.terminal.read(cx).chat().map_or((Vec::new(), Vec::new(), 0), |log| (marks_of(&log.items), answers_of(&log.items), log.items.len()));
         if *self.marks != marks {
             // A message came, went or was cut: the numbers of the messages are not what they were, and what was pressed is not known by one.
+            let gutter = self.gutter();
             self.marks = Rc::new(marks);
             self.picked = None;
             changed = true;
+            if self.gutter() != gutter {
+                self.lay_out_again(cx);
+            }
         }
         if *self.says != says {
             self.says = Rc::new(says);
@@ -579,6 +610,21 @@ impl HistoryRail {
         if changed {
             cx.notify();
         }
+    }
+
+    /// How much room the words of the Thread give up at their right for the strip, as of the last frame (`gutter_for`): the Thread sets its
+    /// rows in by it.
+    pub(super) fn gutter(&self) -> f32 {
+        gutter_for(self.marks.len(), self.room.map(|(width, _)| width))
+    }
+
+    /// The Thread lays its rows out again, because the room they give the strip is not what it was. Asked for after the frame that is being
+    /// drawn, since it is the Thread that draws it (a view cannot be updated while it is drawing).
+    fn lay_out_again(&self, cx: &mut Context<Self>) {
+        let chat = self.chat.clone();
+        cx.defer(move |cx| {
+            chat.update(cx, |_, cx| cx.notify()).ok();
+        });
     }
 
     /// The pointer came onto the frame or the panel, or left it.
@@ -748,8 +794,13 @@ impl HistoryRail {
                 if moved || reading != reading_then || this_pressed {
                     cx.defer(move |cx| {
                         rail.update(cx, |this, cx| {
+                            let gutter = this.gutter();
                             this.room = Some(room);
                             this.reading = reading;
+                            if this.gutter() != gutter {
+                                // The pane crossed a width where the words give the strip room (or take it back).
+                                this.lay_out_again(cx);
+                            }
                             if this.pressed {
                                 this.seen = if this.tab_now() == Tab::You { reading.you } else { reading.said };
                                 this.pressed = false;
@@ -801,9 +852,11 @@ impl HistoryRail {
         if bottom - top < 1.0 {
             return None;
         }
-        let width = (room.0 - 2.0 * S4).clamp(0.0, COLUMN);
+        // The column stands in what the rows leave, the margin at each side and the gutter at the right (none where the pane is wide).
+        let (gutter, row) = (self.gutter(), room.0 - 2.0 * S4);
+        let width = (row - gutter).clamp(0.0, COLUMN);
         let tone = design::fade(self.told.theme.text, FLASH_LEVEL * widgets::Motion::clear(done, FLASH, widgets::Motion::FAST, widgets::Motion::SLOW));
-        let wash = div().absolute().top(px(top)).left(px((room.0 - width) / 2.0)).w(px(width)).h(px(bottom - top)).rounded(px(design::R_SMALL)).bg(tone);
+        let wash = div().absolute().top(px(top)).left(px(S4 + (row - gutter - width) / 2.0)).w(px(width)).h(px(bottom - top)).rounded(px(design::R_SMALL)).bg(tone);
         Some(named(wash, || "history-rail-flash".to_string()).into_any_element())
     }
 

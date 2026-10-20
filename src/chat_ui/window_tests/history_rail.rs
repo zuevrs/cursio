@@ -2,7 +2,7 @@
 //! that a move of the pointer over it asks for no frame. The input is the window's own (`dispatch_event`), never a call of the view.
 
 use super::*;
-use crate::chat_ui::history_rail::{FRAME, GAP, HEAD, PANEL, ROW_H, TRACK, hides_below};
+use crate::chat_ui::history_rail::{FRAME, GAP, HEAD, NARROWEST, PANEL, ROW_H, TRACK};
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -134,18 +134,22 @@ fn a_press_on_the_strip_goes_to_the_nearest_of_his_messages(cx: &mut TestAppCont
     assert!(ninth.is_some_and(|top| (top - S4).abs() <= 2.0), "a press nearer to the ninth dash goes to the ninth message (the item 24): {eighth:?} {ninth:?}");
 }
 
+// Mended for T3-1 (the owner's call of the third audit): the strip was gone under 876 points, and is gone under 400 now; the pane that was
+// the edge of the old rule, 875, has the strip, and 560, which had none, has it too. What it does in a narrow pane is `strip_narrow`.
 #[gpui_kit::test]
-fn the_strip_is_not_drawn_in_a_pane_narrower_than_876(cx: &mut TestAppContext) {
+fn the_strip_is_not_drawn_in_a_pane_narrower_than_400(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(6, 5));
-    assert_eq!(hides_below(), 876.0, "780 of the column and 2 x (16 + 28 + 4) of the strip's room on each side");
-    size_to(cx, handle, 875.0, 700.0);
+    assert_eq!(NARROWEST, 400.0, "336 points of words are left at 400, a line of about 45 characters");
+    size_to(cx, handle, 399.0, 700.0);
     let narrow = boxes(cx, handle);
-    assert!(!narrow.contains_key("history-rail") && dashes_in(&narrow) == 0, "at 875 there is no strip: {:?}", narrow.keys().filter(|name| name.starts_with("history")).collect::<Vec<_>>());
-    size_to(cx, handle, 876.0, 700.0);
+    assert!(!narrow.contains_key("history-rail") && dashes_in(&narrow) == 0, "at 399 there is no strip: {:?}", narrow.keys().filter(|name| name.starts_with("history")).collect::<Vec<_>>());
+    size_to(cx, handle, 400.0, 700.0);
     let exact = boxes(cx, handle);
-    assert!(exact.contains_key("history-rail"), "at 876 there is: {:?}", exact.keys().collect::<Vec<_>>());
-    size_to(cx, handle, 560.0, 700.0);
-    assert!(!boxes(cx, handle).contains_key("history-rail"), "at 560 there is none");
+    assert!(exact.contains_key("history-rail"), "at 400 there is: {:?}", exact.keys().collect::<Vec<_>>());
+    size_to(cx, handle, 875.0, 700.0);
+    assert!(boxes(cx, handle).contains_key("history-rail"), "at 875, which the old rule hid, there is one");
+    size_to(cx, handle, 320.0, 700.0);
+    assert!(!boxes(cx, handle).contains_key("history-rail"), "at 320, the least a pane can be, there is none");
 }
 
 #[gpui_kit::test]
@@ -525,15 +529,16 @@ fn a_thread_that_is_cleared_while_the_panel_is_up_takes_the_strip_and_the_panel_
     assert!(back.contains_key("history-rail") && panel_names(&back).is_empty(), "the strip is back and shut: {:?}", panel_names(&back));
 }
 
+// Mended for T3-1: the strip is gone under 400 points now (it was 876), so the pane is made 380 wide and not 800.
 #[gpui_kit::test]
-fn a_pane_that_is_made_narrower_than_876_while_the_panel_is_up_closes_it_and_it_stays_shut_when_the_pane_is_wide_again(cx: &mut TestAppContext) {
+fn a_pane_that_is_made_narrower_than_400_while_the_panel_is_up_closes_it_and_it_stays_shut_when_the_pane_is_wide_again(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(8, 6));
     size_to(cx, handle, 1280.0, 800.0);
     point_on_the_strip(cx, handle);
     assert!(boxes(cx, handle).contains_key("history-rail-panel"));
-    size_to(cx, handle, 800.0, 800.0);
+    size_to(cx, handle, 380.0, 800.0);
     let narrow = boxes(cx, handle);
-    assert!(!narrow.contains_key("history-rail") && panel_names(&narrow).is_empty(), "nothing at 800: {:?}", panel_names(&narrow));
+    assert!(!narrow.contains_key("history-rail") && panel_names(&narrow).is_empty(), "nothing at 380: {:?}", panel_names(&narrow));
     size_to(cx, handle, 1280.0, 800.0);
     let wide = boxes(cx, handle);
     assert!(wide.contains_key("history-rail") && panel_names(&wide).is_empty(), "wide again, the strip is there and the panel is not (the pointer is not on it): {:?}", panel_names(&wide));
@@ -723,9 +728,9 @@ fn the_strip_that_goes_while_it_has_the_keyboard_gives_it_back_to_the_field(cx: 
     keyboard_in_the_field(cx, handle, &view);
     key(cx, handle, "shift-tab");
     assert_eq!(stop_of_the_keyboard(cx, handle).as_deref(), Some("history-rail"));
-    // The pane is made too narrow for the strip with the keyboard on it.
-    size_to(cx, handle, 800.0, 700.0);
+    // The pane is made too narrow for the strip with the keyboard on it. Mended for T3-1: 380, since the strip stays down to 400 now (it went at 800).
+    size_to(cx, handle, 380.0, 700.0);
     settle(cx, handle);
-    assert!(!boxes(cx, handle).contains_key("history-rail"), "the strip is gone at 800");
+    assert!(!boxes(cx, handle).contains_key("history-rail"), "the strip is gone at 380");
     assert!(cx.update_window(handle, |_, window, cx| view.read(cx).focus.is_focused(window)).unwrap(), "the keyboard went back to the field");
 }
