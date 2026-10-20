@@ -751,8 +751,11 @@ impl Terminal {
         if self.lost || self.reconnecting {
             return Some(crate::chat_states::NOT_RESUMED_RECONNECTING);
         }
-        let never_opened = self.chat.as_ref().is_some_and(crate::chat_states::did_not_open);
-        let busy = !never_opened && self.exited.is_none() && self.process.as_deref().is_some_and(|process| !is_shell(process));
+        let replaceable = self
+            .chat
+            .as_ref()
+            .is_some_and(|log| crate::chat_states::did_not_open(log) || crate::chat_states::waiting_for_holder(log));
+        let busy = !replaceable && self.exited.is_none() && self.process.as_deref().is_some_and(|process| !is_shell(process));
         busy.then_some(crate::chat_states::NOT_RESUMED_BUSY)
     }
 

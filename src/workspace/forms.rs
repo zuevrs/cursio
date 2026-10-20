@@ -40,6 +40,7 @@ impl Workspace {
                 ChatEvent::NewChat => this.new_chat_here(id, window, cx),
                 // A conversation whose program ended is started again in this pane's place, going back to its session (see `chat_states::ended`).
                 ChatEvent::ResumeThread(session) => this.resume_thread_here(id, session.clone(), window, cx),
+                ChatEvent::ForkThread(session) => this.fork_thread_here(id, session.clone(), window, cx),
                 ChatEvent::ForkFrom(ix) => {
                     this.note_focus(id, cx);
                     this.fork_pane_from(id, *ix, window, cx);

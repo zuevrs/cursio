@@ -599,6 +599,9 @@ pub enum ChatEvent {
     /// `Resume Thread` in the band of a conversation whose program ended (see `chat_states::ended`): the same agent is started again in
     /// this pane, going back to the session given (none: a new conversation begins in the same place).
     ResumeThread(Option<String>),
+    /// `Continue in a copy` on the waiting or failed card of a held session: starts a forked copy (`--fork`) of the session in this
+    /// pane's place (`Workspace::fork_thread_here`).
+    ForkThread(Option<String>),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -1128,6 +1131,7 @@ impl ChatView {
                 cx.emit(match way {
                     Way::Terminal => ChatEvent::OpenTerminal,
                     Way::Resume(session) => ChatEvent::ResumeThread(session.clone()),
+                    Way::Fork(session) => ChatEvent::ForkThread(session.clone()),
                 })
             }),
             // What is typed in the bar of Command-F is looked for as it is typed.

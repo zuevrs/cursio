@@ -193,17 +193,26 @@ pub enum DeadEndButton {
     ResumeThread,
     ShowInstall,
     OpenInTerminal,
+    ContinueInCopy,
 }
 
 /// Which buttons a dead-end state offers: the one place that decides for a Thread that did not open, one whose program stopped,
 /// and one whose program is not installed. While the program is missing (`program_missing`), `"Open in Terminal"` is never offered;
 /// as soon as the program is found on disk (`!program_missing`), an agent that has its own screen offers `"Open in Terminal"` again.
 pub fn state_buttons(kind: DeadEnd, who: &str, has_install: bool, program_missing: bool) -> Vec<DeadEndButton> {
+    state_buttons_of(kind, who, has_install, program_missing, false)
+}
+
+/// Like `state_buttons`, with `held` telling whether a `DeadEnd::DidNotOpen` state failed because another program holds the session.
+pub fn state_buttons_of(kind: DeadEnd, who: &str, has_install: bool, program_missing: bool, held: bool) -> Vec<DeadEndButton> {
     let has_screen = Product::named(who).is_some();
     let mut out = Vec::new();
     match kind {
         DeadEnd::DidNotOpen => {
             out.push(DeadEndButton::TryAgain);
+            if held {
+                out.push(DeadEndButton::ContinueInCopy);
+            }
             if has_screen && !program_missing {
                 out.push(DeadEndButton::OpenInTerminal);
             }
@@ -278,7 +287,7 @@ impl States {
                 DeadEndButton::OpenInTerminal => {
                     buttons.push(self.button_of(Tone::Sunken, "chat-ended-terminal", words::OPEN_IN_TERMINAL, Way::Terminal, cx));
                 }
-                DeadEndButton::TryAgain | DeadEndButton::ShowInstall => {}
+                DeadEndButton::TryAgain | DeadEndButton::ShowInstall | DeadEndButton::ContinueInCopy => {}
             }
         }
         let toggle = (!details.is_empty()).then(|| {
