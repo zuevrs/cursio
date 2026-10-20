@@ -304,8 +304,9 @@ fn the_old_word_finds_the_row_that_has_the_new_one_in_the_settings(cx: &mut Test
         ("automation", "schedules/New automation"),
         ("hooks", "agents/Agents on this computer"),
         ("thread", "agents/Agents on this computer"),
-        ("chat", "tools/Tools for threads"),
-        ("chat", "agents/Add a thread agent"),
+        // Thread has its capital (fix6_thread_capital).
+        ("chat", "tools/Tools for Threads"),
+        ("chat", "agents/Add a Thread agent"),
     ] {
         let seen = search(cx, typed);
         assert!(seen.contains(row), "{typed:?} must find {row:?}: {seen}");

@@ -24,13 +24,13 @@ pub const NAME: &str = "cursio";
 /// What the setting that gives the threads Cursio runs Cursio's tools is called, wherever a person reads it: the switch on the Tools
 /// page, its place in the search, and the line of `cursio mcp config` that sends a reader to it. One word for one thing: a place
 /// that says it differently is a place a person cannot find the switch from (the second audit, `P2-8`).
-pub const TOOLS_FOR_THREADS: &str = "Tools for threads";
+pub const TOOLS_FOR_THREADS: &str = "Tools for Threads";
 
-/// What `cursio mcp config` says last: a thread that Cursio runs needs none of the lists above.
+/// What `cursio mcp config` says last: a Thread that Cursio runs needs none of the lists above.
 pub(crate) fn about_threads() -> String {
     format!(
-        "\nA thread that Cursio runs (`cursio acp`) needs none of this: `cursio acp --tools read|panes|all -- AGENT`, or the Tools\n\
-         settings' \"{TOOLS_FOR_THREADS}\" switch, gives the thread these tools for that thread alone."
+        "\nA Thread that Cursio runs (`cursio acp`) needs none of this: `cursio acp --tools read|panes|all -- AGENT`, or the Tools\n\
+         settings' \"{TOOLS_FOR_THREADS}\" switch, gives the Thread these tools for that Thread alone."
     )
 }
 

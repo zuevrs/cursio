@@ -7,7 +7,7 @@ use crate::checkpoint::Limits;
 
 /// What the switch's row says: what Undo gets from a checkpoint and what it costs, with no word of how git keeps it (P3-9 of the third
 /// audit). What a checkpoint is made of is in the config file's own comment over `checkpoints`.
-pub(super) const CHECKPOINTS_ABOUT: &str = "Undo can take back a whole turn. It uses disk space in big projects. On for threads unless you turn it off";
+pub(super) const CHECKPOINTS_ABOUT: &str = "Undo can take back a whole turn. It uses disk space in big projects. On for Threads unless you turn it off";
 
 /// What the row of the limits says, in the words that a person has for them: how big a project may be, and what is left out. The two
 /// keys that set them are in the config file (`checkpoints_max_files`, `checkpoints_max_mib`), each with a comment of its own.

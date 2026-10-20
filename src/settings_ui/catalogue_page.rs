@@ -548,7 +548,7 @@ impl SettingsView {
             body: self.catalogue_list(cx).into_any_element(),
         });
         items.push(Item::Block {
-            label: "Add a thread agent",
+            label: "Add a Thread agent",
             words: "catalogue add own custom thread chat agent acp command program arguments environment variable name",
             body: self.catalogue_form(window, cx).into_any_element(),
         });
@@ -662,11 +662,11 @@ impl SettingsView {
         match (&state, checked.and_then(|checked| checked.who.as_ref())) {
             (State::Failed(why), _) => details.push((why.clone(), theme.danger)),
             (_, Some(who)) => details.push((format!("It calls itself {who}"), theme.text_dim)),
-            _ if !chat => details.push(("No thread: it runs in a tab".to_string(), theme.text_dim)),
+            _ if !chat => details.push(("No Thread: it runs in a tab".to_string(), theme.text_dim)),
             _ => {}
         }
         if line.opens == Some(true) && state == State::NotFound {
-            details.push((format!("Opens as a thread, but it is not found on {}", controls::Host::ThisMac.in_a_sentence()), theme.warn));
+            details.push((format!("Opens as a Thread, but it is not found on {}", controls::Host::ThisMac.in_a_sentence()), theme.warn));
         }
         if let Some(agent) = line.follows {
             if let Some((words, look_at)) = agents_page::setup_words(agents_page::can_of(agent), &line.setup) {
@@ -684,7 +684,7 @@ impl SettingsView {
             actions.push(self.catalogue_button(
                 "catalogue-start",
                 &id,
-                if chat { "Start thread" } else { "Open in a tab" },
+                if chat { "Start Thread" } else { "Open in a tab" },
                 Kind::Secondary,
                 cx,
                 |this, id, _, cx| this.catalogue_start(id, cx),
@@ -956,7 +956,7 @@ impl SettingsView {
             .gap(px(controls::SM))
             .child(self.block_title(
                 "Add an agent of your own",
-                "The command that runs a thread agent, as given and never in a shell",
+                "The command that runs a Thread agent, as given and never in a shell",
             ))
             .child(div().flex().child(named(
                 widgets::button("catalogue-add", "Add an agent\u{2026}", Kind::Secondary, theme)
