@@ -253,6 +253,8 @@ mod widgets;
 #[cfg(feature = "gui")]
 mod workspace;
 #[cfg(all(feature = "gui", target_os = "macos"))]
+mod dock_icon;
+#[cfg(all(feature = "gui", target_os = "macos"))]
 mod macos;
 #[cfg(all(feature = "gui", target_os = "macos"))]
 mod statusbar;
