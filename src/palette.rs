@@ -25,6 +25,10 @@ use std::sync::Arc;
 
 pub mod goto;
 
+#[cfg(test)]
+#[path = "palette/titles_tests.rs"]
+mod titles_tests;
+
 use goto::{Kind, Narrow};
 
 /// Rows shown at once.
@@ -780,9 +784,9 @@ impl Setup {
 
     pub fn title(self) -> &'static str {
         match self {
-            Setup::InstallHooks => "Set Up Agent Status",
-            Setup::RemoveHooks => "Remove Agent Status",
-            Setup::Doctor => "Check Setup",
+            Setup::InstallHooks => "Set up agent status",
+            Setup::RemoveHooks => "Remove agent status",
+            Setup::Doctor => "Check setup",
         }
     }
 
@@ -3458,15 +3462,15 @@ mod tests {
         let titles = |query: &str| -> Vec<String> {
             rank(&all, query).iter().map(|hit| all[hit.entry].title.clone()).collect()
         };
-        assert_eq!(titles("hooks"), ["Set Up Agent Status", "Remove Agent Status"]);
-        assert_eq!(titles("doctor"), ["Check Setup"]);
-        assert_eq!(titles("uninstall"), ["Remove Agent Status"]);
+        assert_eq!(titles("hooks"), ["Set up agent status", "Remove agent status"]);
+        assert_eq!(titles("doctor"), ["Check setup"]);
+        assert_eq!(titles("uninstall"), ["Remove agent status"]);
         // What the scripts of `.par/e2e` type to run them.
-        assert_eq!(titles("set up agent status"), ["Set Up Agent Status"]);
-        assert_eq!(titles("remove agent status"), ["Remove Agent Status"]);
+        assert_eq!(titles("set up agent status"), ["Set up agent status"]);
+        assert_eq!(titles("remove agent status"), ["Remove agent status"]);
         let first = titles("onboarding");
-        assert!(first.contains(&"Check Setup".to_string()) && first.contains(&"Set Up Agent Status".to_string()), "{first:?}");
-        assert!(!first.contains(&"Remove Agent Status".to_string()), "{first:?}");
+        assert!(first.contains(&"Check setup".to_string()) && first.contains(&"Set up agent status".to_string()), "{first:?}");
+        assert!(!first.contains(&"Remove agent status".to_string()), "{first:?}");
         // Each is a command of Cursio's own, found by the program that runs.
         for setup in Setup::ALL {
             assert!(setup.command().starts_with("\"$CURSIO_BIN\" "), "{setup:?}");
