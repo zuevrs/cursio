@@ -1,6 +1,7 @@
-//! Which rows of the earlier sessions are built while the list is scrolled. The list of the Sessions panel is ONE scroll area and `Running`
-//! stands over the earlier sessions in it: the rows that are seen must be built wherever the section begins (the third audit's F3-8:
-//! a constant of 120 points for what stood over the section left a blank gap under EARLIER once twelve sessions were at work).
+//! Which rows of the earlier sessions are built while the list is scrolled. The list of the Sessions panel is ONE scroll area and the rows of
+//! the agents at work stand over the earlier sessions in it: the rows that are seen must be built wherever the section begins (the third
+//! audit's F3-8: a constant of 120 points for what stood over the section left a blank gap above the first earlier row once twelve
+//! sessions were at work).
 
 use super::*;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
@@ -118,8 +119,8 @@ fn the_first_earlier_rows_are_drawn_when_the_list_is_scrolled_to_the_join_under_
     let running_foot = running.values().map(|spot| spot[1] + spot[3]).fold(0.0f32, f32::max);
     let row_h = calm::session_row_height();
 
-    // The join: the list is scrolled so that the foot of Running is a little over its top, and the heading of the earlier sessions and
-    // their first rows are what is seen there.
+    // The join: the list is scrolled so that the foot of the rows at work is a little over its top, and the first rows of the earlier
+    // sessions are what is seen there.
     scroll_to(cx, handle, &view, running_foot - list_top - 16.0);
     let rows = spots(cx, handle, "session-earlier-");
     let first = rows.get("session-earlier-0").unwrap_or_else(|| panic!("the first earlier row is not drawn, only {:?}", rows.keys().collect::<Vec<_>>()));

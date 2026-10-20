@@ -218,8 +218,8 @@ pub(super) struct Card {
     sessions_at_end: std::cell::Cell<bool>,
     /// The height of `#card-sessions-list` on the previous frame of `card_sessions`.
     sessions_list_h: std::cell::Cell<f32>,
-    /// How many children of `#card-sessions-list` stood over the section of the earlier sessions on the previous frame (the `Running`
-    /// head, its rows and their feeds): the layout of that frame says where the section began only while the same number stands over it.
+    /// How many children of `#card-sessions-list` stood over the section of the earlier sessions on the previous frame (the rows of the
+    /// agents at work and their feeds): the layout of that frame says where the section began only while the same number stands over it.
     sessions_before: std::cell::Cell<Option<usize>>,
     /// When a press of Archive or Pin last moved the rows of the list, and where the pointer was: the buttons of the rows are held back
     /// (`session_buttons::held`) until the pointer has left that spot or has rested on it.
@@ -790,16 +790,6 @@ const GROUP: f32 = 34.0;
 
 /// The words over a group of rows: a quiet caption, level with the tiles of the rows under it.
 pub(super) fn heading(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
-    heading_with(None, text, theme)
-}
-
-/// The same with a dot before the words that says the group is live: it is lit while something is going on in it. It
-/// does not breathe: a window that is idle stays idle.
-fn heading_live(text: &'static str, live: bool, theme: Theme) -> gpui_kit::Div {
-    heading_with(Some(widgets::dot(if live { theme.working() } else { theme.text_faint }, 6.0)), text, theme)
-}
-
-fn heading_with(lead: Option<gpui_kit::Div>, text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
     div()
         .flex_none()
         .h(px(GROUP))
@@ -811,7 +801,6 @@ fn heading_with(lead: Option<gpui_kit::Div>, text: impl Into<SharedString>, them
         .text_size(px(11.0))
         .font_weight(gpui_kit::FontWeight::MEDIUM)
         .text_color(theme.text_faint)
-        .children(lead)
         .child(text.into())
 }
 
@@ -887,42 +876,6 @@ fn fold_row(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
         .gap(px(10.0))
         .child(div().size(px(22.0)).flex_none().flex().items_center().justify_center().child(glyph(assets::MORE, crate::controls::ICON_SMALL, theme.text_faint)))
         .child(div().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_faint).child(text.into()))
-}
-
-/// Which heading of the Earlier list a session is under, by the day it was last at work on the clock of the one who looks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Day {
-    Today,
-    Yesterday,
-    ThisWeek,
-    Older,
-}
-
-impl Day {
-    fn label(self) -> &'static str {
-        match self {
-            Day::Today => "Today",
-            Day::Yesterday => "Yesterday",
-            Day::ThisWeek => "Earlier this week",
-            Day::Older => "Older",
-        }
-    }
-
-    /// The group of what happened at `then`, as `now` sees it: by calendar days of a clock `offset` seconds ahead of UTC,
-    /// so that what was done at one in the night is yesterday's for the one who sits up, and not a day and a half old.
-    /// What is in the future (two clocks that differ) is today's; two to six days back is this week's; the rest is older.
-    fn of(now: SystemTime, then: SystemTime, offset: i64) -> Day {
-        let day = |at: SystemTime| {
-            let secs = at.duration_since(SystemTime::UNIX_EPOCH).map_or(0, |since| since.as_secs() as i64);
-            (secs + offset).div_euclid(86_400)
-        };
-        match day(now) - day(then) {
-            ..=0 => Day::Today,
-            1 => Day::Yesterday,
-            2..=6 => Day::ThisWeek,
-            _ => Day::Older,
-        }
-    }
 }
 
 /// A thin bar that is `fill` (of 0 to 1) full: in the colour of a window that is nearly used up, from 80 and from 95 percent.
@@ -2075,7 +2028,7 @@ impl Workspace {
 
     /// The sessions panel's body: the head (the filter, the scope), the list under it, and the foot of what was used. `rect` is
     /// where the panel is, which says how much room a title has before it is cut short. `in_sidebar` is that it is a section of
-    /// the sidebar: the tabs over it are the agents at work, so it has no Running block of its own.
+    /// the sidebar: the tabs over it are the agents at work, so it has no rows of its own for them.
     ///
     /// Layout rule: the panel is a column (`flex_col`, `flex_1`, `min_h_0`); the Sessions list is the flexible part (`flex_1`,
     /// `min_h_0`, `overflow_y_scroll`, scrolling inside itself) and the Usage block is the fixed foot under it (`flex_none`),
@@ -2120,11 +2073,12 @@ impl Workspace {
         self.files.card.sessions_at_end.set(max_y <= 1.0 || -cur_y >= max_y - 2.0);
 
         let list_focus = self.card_stop_handle("sessions-list", cx);
-        // The ring is for the row that has the keyboard, once a key was pressed: a click takes the focus for the list too (a click on a
-        // heading, on Load, on the fold), and a ring round the top session would say that it is picked and that Enter opens it.
+        // The ring is for the row that has the keyboard, once a key was pressed: a click takes the focus for the list too (a click on Load,
+        // on the fold, on the room under the last row), and a ring round the top session would say that it is picked and that Enter opens it.
         let ringed = list_focus.is_focused(window) && window.last_input_was_keyboard();
-        // What is at work in the project: the panes that an agent began stand under it, and are left out while they are folded.
-        let running = if in_sidebar { Vec::new() } else { self.running_lines(&root, cx) };
+        // What is at work in the project and what the field lets through: the panes that an agent began stand under it, and are left out
+        // while they are folded.
+        let running = if in_sidebar { Vec::new() } else { self.running_shown(&root, cx) };
         let running_len = running.len();
         let mut list = div()
             .id("card-sessions-list")
@@ -2148,24 +2102,20 @@ impl Workspace {
             .flex()
             .flex_col();
         // How many children of the list stand over the earlier sessions: the section below is told where it begins by them (`section_above`).
+        // No word stands over the rows that are at work: they come first, with the state word at their end.
         let mut before = 0usize;
-        if !running.is_empty() {
-            list = list.child(heading_live("Running", true, theme));
-            before += 1;
-            for (ix, line) in running.iter().enumerate() {
-                let row_focused = ringed && self.files.card.session_pick == ix;
-                list = list.child(self.running_row(ix, line, row_focused, cx));
-                // A manager has what its panes did under its row, before the panes themselves.
-                let feed = self.feed_section(ix, line, rect.w, window, cx);
-                before += 1 + usize::from(feed.is_some());
-                list = list.children(feed);
-            }
+        for (ix, line) in running.iter().enumerate() {
+            let row_focused = ringed && self.files.card.session_pick == ix;
+            list = list.child(self.running_row(ix, line, row_focused, cx));
+            // A manager has what its panes did under its row, before the panes themselves.
+            let feed = self.feed_section(ix, line, rect.w, window, cx);
+            before += 1 + usize::from(feed.is_some());
+            list = list.children(feed);
         }
         let above = self.files.card.section_above(before);
-        // What was before is under the day it was last at work (the rows are the newest first, so a day is a run).
+        // What was before follows, the pinned ones first and then the others, the newest first: one list with no word over a part of it.
         let mut items = std::rc::Rc::new(Vec::new());
         if self.machine.is_some() && self.far.is_none() {
-            list = list.child(heading("Earlier", theme));
             let machine = self.machine.clone().unwrap_or_default();
             list = list.child(computer_gone(&machine, "sessions", "sessions-open-computers", theme, cx));
         } else {
@@ -2368,7 +2318,7 @@ impl Workspace {
                 .hover_tone(&theme, Tone::Sunken)
                 .pressed_tone(&theme, Tone::Sunken)
                 .on_click(move |event, window, cx| toggle(event, window, cx))
-                // The word of a head like the words over the groups of the list above (`heading_with`).
+                // The word of a head, in the size and ink of the words over the groups of the Changes list (`heading`).
                 .child(div().text_size(px(11.0)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text_faint).child("Usage"))
                 .child(
                     div()
@@ -2438,6 +2388,16 @@ impl Workspace {
         Some(foot.into_any_element())
     }
 
+    /// What an agent at work is called in the list: the name of its tab or the one it was started with (a pane that stands beside its
+    /// parent has no tab of its own: `own_name`), and the title of its row, which that name is the first of.
+    pub(super) fn running_names(&self, agent: &rail::Agent) -> (Option<String>, String) {
+        let pane = agent.key.1;
+        let tab = self.tabs.iter().find(|tab| tab.root.leaves().contains(&pane));
+        let named = self.own_name(pane).map(str::to_string).or_else(|| tab.and_then(|tab| tabs::non_empty(tab.name.as_deref()).map(str::to_string)));
+        let title = running_title(named.as_deref(), agent);
+        (named, title)
+    }
+
     /// An agent at work in this project: its tile (ringed while it works or waits), what it is doing in one line, and, at the end,
     /// the state and how long it has been in it. A click goes to its pane. While the row is pointed at, the slot of the state is
     /// the pencil that names its tab. A row of a family (`family_rows`) says more under its name, and has its menu.
@@ -2469,9 +2429,7 @@ impl Workspace {
         // doing, and by the agent's own name when it is doing nothing that it says.
         let tab = self.tabs.iter().find(|tab| tab.root.leaves().contains(&pane));
         let tab_id = tab.map(|tab| tab.id);
-        // A pane that stands beside its parent has no tab of its own: it is called what it was started with (`own_name`).
-        let named = self.own_name(pane).map(str::to_string).or_else(|| tab.and_then(|tab| tabs::non_empty(tab.name.as_deref()).map(str::to_string)));
-        let title = running_title(named.as_deref(), agent);
+        let (named, title) = self.running_names(agent);
         let drag_label = SharedString::from(title.clone());
         let field = tab_id.and_then(|id| self.naming_field(&NameFor::Tab(id), cx));
         let naming = field.is_some();
@@ -2903,7 +2861,7 @@ impl Workspace {
             View::Sessions => {
                 let sessions_root = self.sessions_root();
                 if let Some(root) = &sessions_root {
-                    let running = self.running_lines(root, cx);
+                    let running = self.running_shown(root, cx);
                     let told: Vec<String> =
                         running.iter().map(|line| format!("{} ({})", line.agent.title(), line.agent.look.word())).collect();
                     out.push_str(&format!("sessions running: {}: {}\n", running.len(), told.join(", ")));
@@ -3227,42 +3185,6 @@ mod tests {
         assert!(older.older && older.askers.is_empty());
         assert!(older.said.as_deref().is_some_and(|line| line.starts_with("Cursio on macmini is older than this one")));
         assert!(!older.stale_after(secs(599)) && older.stale_after(secs(600)));
-    }
-
-    #[test]
-    fn earlier_sessions_are_grouped_by_the_calendar_day_of_the_one_who_looks() {
-        // 2026-10-12 12:00:00 UTC, a Monday.
-        let at = |secs: u64| SystemTime::UNIX_EPOCH + Duration::from_secs(secs);
-        let noon = 1_791_806_400;
-        let now = at(noon);
-        let hours = |count: u64| count * 3600;
-        let day = |ago: u64, offset: i64| Day::of(now, at(noon - ago), offset);
-        // This morning and a minute ago are today; the night before is yesterday, and so is the same hour a day back.
-        assert_eq!(day(60, 0), Day::Today);
-        assert_eq!(day(hours(11), 0), Day::Today);
-        assert_eq!(day(hours(13), 0), Day::Yesterday);
-        assert_eq!(day(hours(36), 0), Day::Yesterday);
-        // Two to six days back is this week's, a week and more is older.
-        assert_eq!(day(hours(36 + 1), 0), Day::ThisWeek);
-        assert_eq!(day(hours(24 * 6), 0), Day::ThisWeek);
-        assert_eq!(day(hours(24 * 7), 0), Day::Older);
-        assert_eq!(day(hours(24 * 90), 0), Day::Older);
-        // What is in the future (two clocks that differ) is today's.
-        assert_eq!(Day::of(now, at(noon + hours(5)), 0), Day::Today);
-        // At half past one in the night in Moscow (UTC+3) what was done at ten in the evening is yesterday's, though it is
-        // three hours and a half old: the day is the one on the wall of the one who sits up, not 24 hours.
-        let late = at(1_791_757_800); // 2026-10-12 01:30 on the clock of UTC+3 is 22:30 UTC the day before
-        let before = at(1_791_745_200); // 22:00 on that wall, the 11th: 19:00 UTC
-        assert_eq!(Day::of(late, before, 3 * 3600), Day::Yesterday);
-        assert_eq!(Day::of(late, before, 0), Day::Today);
-        // A file with no date at all (the epoch) is older, and is not a reason to panic.
-        assert_eq!(Day::of(now, SystemTime::UNIX_EPOCH, 0), Day::Older);
-    }
-
-    #[test]
-    fn the_headings_of_the_days_are_in_the_order_they_come_in_the_list() {
-        let words: Vec<&str> = [Day::Today, Day::Yesterday, Day::ThisWeek, Day::Older].into_iter().map(Day::label).collect();
-        assert_eq!(words, ["Today", "Yesterday", "Earlier this week", "Older"]);
     }
 
     #[test]

@@ -162,13 +162,13 @@ pub(super) fn arrange(items: &[Item], marks: &Marks, filter: &Filter, home: Opti
 }
 
 /// The part of the section of the earlier sessions that is seen, as the top and the bottom of it counted from the top of the section, in
-/// design points. The list is ONE scroll area and `Running` stands over this section in it, so what the list was scrolled to (`scroll_top`)
-/// is `above` too much: how far down the list the section begins. `viewport` is the height of what is seen and `overscan` is the room that
+/// design points. The list is ONE scroll area and the rows that are at work stand over this section in it, so what the list was scrolled to
+/// (`scroll_top`) is `above` too much: how far down the list the section begins. `viewport` is the height of what is seen and `overscan` is the room that
 /// is built beyond it on both sides, so that the first turn of a wheel finds rows.
 ///
-/// `None` is a section whose place was not measured (the first frame, or a frame after the `Running` block grew or shrank): it may begin
-/// anywhere from the top of the list down, so everything from its top to the foot of what could be seen is built, which is more than needed
-/// for a frame and never less (a guess that is too small leaves an empty gap under the heading).
+/// `None` is a section whose place was not measured (the first frame, or a frame after the rows at work grew or shrank in number): it may
+/// begin anywhere from the top of the list down, so everything from its top to the foot of what could be seen is built, which is more than
+/// needed for a frame and never less (a guess that is too small leaves an empty gap under the rows at work).
 pub(super) fn seen_of_section(scroll_top: f32, viewport: f32, above: Option<f32>, overscan: f32) -> (f32, f32) {
     match above {
         Some(above) => ((scroll_top - above - overscan).max(0.0), scroll_top - above + viewport + overscan),
@@ -485,12 +485,6 @@ pub(super) fn menu_lines(
 
 // ---- what is drawn -----------------------------------------------------------------------------------------------------
 
-/// The words over a group of the list (a day, or "Earlier" over what is said instead of rows), known to the scripts and the
-/// tests as `sessions-heading-NAME`: which words a panel puts over its groups is the thing to ask when a group is empty.
-fn group_heading(text: &'static str, theme: Theme) -> gpui_kit::Div {
-    probe::named(heading(text, theme), move || format!("sessions-heading-{}", probe::slug(text, || "group".to_string())))
-}
-
 /// The menu of a session, open where it was asked for.
 pub(super) struct SessionMenu {
     pub(super) at: (f32, f32),
@@ -678,7 +672,7 @@ impl Workspace {
     }
 
     /// What the head of the list asks for.
-    fn session_filter(&self, cx: &gpui_kit::App) -> Filter {
+    pub(super) fn session_filter(&self, cx: &gpui_kit::App) -> Filter {
         let card = &self.files.card;
         Filter { text: self.session_query(cx), agents: card.chips.clone(), archived: card.show_archived }
     }
@@ -1052,10 +1046,11 @@ impl Workspace {
         cx.notify();
     }
 
-    // ---- the section: the rows under "Earlier" ---------------------------------------------------------------------------
+    // ---- the section: the rows of the sessions that are over ---------------------------------------------------------------
 
-    /// The sessions that are over, as the list shows them: the pinned ones, then the days, and at the foot the archived ones, and
-    /// what the agents that are asked have to say. The rows are what was read (`earlier_all`) arranged by the marks and the filter.
+    /// The sessions that are over, as the list shows them: one list with no word over a part of it, the pinned ones first and then the
+    /// others, the newest first, and at the foot the archived ones, and what the agents that are asked have to say. The rows are what
+    /// was read (`earlier_all`) arranged by the marks and the filter.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn earlier_section(
         &self,
@@ -1073,7 +1068,7 @@ impl Workspace {
         let Some(cached) = self.cached_sessions(root, cx) else {
             card.sessions_rows_drawn.set(0);
             let looking = state_block(Phase::Loading, Room::Panel, "Looking\u{2026}", &theme).named("state-sessions-loading");
-            return (list.child(group_heading("Earlier", theme)).child(looking), std::rc::Rc::new(Vec::new()));
+            return (list.child(looking), std::rc::Rc::new(Vec::new()));
         };
         let rows = &cached.rows;
         let items = &cached.items;
@@ -1083,9 +1078,7 @@ impl Workspace {
             // What the reading said is the line under the sentence, and the button asks again.
             let why = Why::said(&trouble, SharedString::from(self.config.font.family.clone()));
             let again = Way::retry("sessions-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.card_again(cx)));
-            list = list
-                .child(group_heading("Earlier", theme))
-                .child(StateBlock::failed(Room::Panel, "The earlier sessions did not load", why, again, &theme).named("state-sessions-failed"));
+            list = list.child(StateBlock::failed(Room::Panel, "The earlier sessions did not load", why, again, &theme).named("state-sessions-failed"));
         } else if rows.is_empty() && !card.asking.iter().any(|asking| asking.root == root) {
             let others = !self.card_askers().is_empty();
             let empty = quiet(
@@ -1097,14 +1090,12 @@ impl Workspace {
                 },
                 theme,
             );
-            // What the list is for, and the one thing to do from an empty one: the plus of the head does the same. No word is
-            // over it: "Earlier" names a group of sessions that are over, and there is none.
+            // What the list is for, and the one thing to do from an empty one: the plus of the head does the same.
             let new_thread = |this: &mut Self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>| this.toggle_palette(window, cx);
             list = list.child(
                 empty.hint(SESSIONS_ARE_FOR).action("sessions-new-thread", "New Thread", cx.listener(new_thread)).named("state-sessions-empty"),
             );
         } else if arranged.pinned.is_empty() && arranged.rest.is_empty() && !items.is_empty() {
-            list = list.child(group_heading("Earlier", theme));
             list = list.child(if only_in_archived(filter, arranged) {
                 // What was searched for is among the archived sessions only: a line that says so, and a press of it lists them. "No session
                 // goes with that" would read as gone, with the fold under it counting exactly that session.
@@ -1114,7 +1105,6 @@ impl Workspace {
             });
         }
         let now = sessions::wall_now();
-        let offset = sessions::utc_offset(now);
         let row_h = calm::session_row_height();
         // What the window says (the scroll, the box of the list) is in real points; the rows are counted in design points.
         let scroll_top = crate::scale::design((-f32::from(card.scroll_sessions.offset().y)).max(0.0));
@@ -1125,70 +1115,30 @@ impl Workspace {
             rect.h.max(crate::scale::design(f32::from(window.viewport_size().height))).max(400.0)
         };
         let overscan = 2.0 * row_h;
-        // The list is ONE scroll area and `Running` stands over this section in it, so the part that is seen is `above` less than what the
-        // list was scrolled to, counted from the top of the section (`seen_of_section`).
+        // The list is ONE scroll area and the rows that are at work stand over this section in it, so the part that is seen is `above` less
+        // than what the list was scrolled to, counted from the top of the section (`seen_of_section`).
         let (vis_top, vis_bottom) = seen_of_section(scroll_top, viewport_h, above, overscan);
-        let mut cursor_y = 0.0f32;
-        let mut built_rows = 0usize;
-        let mut ix = 0usize;
-        if !arranged.pinned.is_empty() {
-            list = list.child(heading_with(Some(div().flex_none().child(glyph(assets::PIN, controls::ICON_SMALL, theme.text_faint))), "Pinned", theme));
-            cursor_y += GROUP;
-            let count = arranged.pinned.len();
-            let (first, last) = ship_view::visible_group_rows(vis_top - cursor_y, vis_bottom - cursor_y, row_h, count);
-            if first > 0 {
-                list = list.child(div().h(px(first as f32 * row_h)).flex_none());
-            }
-            for (local, &at) in arranged.pinned[first..last].iter().enumerate() {
-                built_rows += 1;
-                let row_ix = ix + first + local;
-                let row_focused = ringed && card.session_pick == running_len + row_ix;
-                list = list.child(self.session_row(row_ix, &items[at], &rows[at], now, rect, row_focused, window, cx));
-            }
-            if last < count {
-                list = list.child(div().h(px((count - last) as f32 * row_h)).flex_none());
-            }
-            ix += count;
-            cursor_y += count as f32 * row_h;
-        }
-        // What was before is under the day it was last at work (the rows are the newest first, so a day is a run). Only the
-        // first rows show until more are asked for, unless the filter is at work: it looks through all.
+        // The pinned ones first (a quiet pin stands before their title), then the others newest first, as one run of rows of one height: the
+        // rows out of sight are a space, not rows. Only the first of the others show until more are asked for, unless the filter is at
+        // work: it looks through all.
         let most = rest_shown(card.more, filter, arranged.rest.len());
-        let shown_rest = &arranged.rest[..most];
-        let mut run_start = 0usize;
-        while run_start < shown_rest.len() {
-            let first_at = shown_rest[run_start];
-            let day = items[first_at].at.map_or(Day::Older, |at| Day::of(now, at, offset));
-            let mut run_end = run_start + 1;
-            while run_end < shown_rest.len() {
-                let next_at = shown_rest[run_end];
-                let next_day = items[next_at].at.map_or(Day::Older, |at| Day::of(now, at, offset));
-                if next_day != day {
-                    break;
-                }
-                run_end += 1;
-            }
-            list = list.child(group_heading(day.label(), theme));
-            cursor_y += GROUP;
-            let group_slice = &shown_rest[run_start..run_end];
-            let count = group_slice.len();
-            let (first, last) = ship_view::visible_group_rows(vis_top - cursor_y, vis_bottom - cursor_y, row_h, count);
-            if first > 0 {
-                list = list.child(div().h(px(first as f32 * row_h)).flex_none());
-            }
-            for (local, &at) in group_slice[first..last].iter().enumerate() {
-                built_rows += 1;
-                let row_ix = ix + first + local;
-                let row_focused = ringed && card.session_pick == running_len + row_ix;
-                list = list.child(self.session_row(row_ix, &items[at], &rows[at], now, rect, row_focused, window, cx));
-            }
-            if last < count {
-                list = list.child(div().h(px((count - last) as f32 * row_h)).flex_none());
-            }
-            ix += count;
-            cursor_y += count as f32 * row_h;
-            run_start = run_end;
+        let listed: Vec<usize> = arranged.pinned.iter().chain(&arranged.rest[..most]).copied().collect();
+        let count = listed.len();
+        let (first, last) = ship_view::visible_group_rows(vis_top, vis_bottom, row_h, count);
+        if first > 0 {
+            list = list.child(div().h(px(first as f32 * row_h)).flex_none());
         }
+        let mut built_rows = 0usize;
+        for (local, &at) in listed[first..last].iter().enumerate() {
+            built_rows += 1;
+            let row_ix = first + local;
+            let row_focused = ringed && card.session_pick == running_len + row_ix;
+            list = list.child(self.session_row(row_ix, &items[at], &rows[at], now, rect, row_focused, window, cx));
+        }
+        if last < count {
+            list = list.child(div().h(px((count - last) as f32 * row_h)).flex_none());
+        }
+        let ix = count;
         card.sessions_rows_drawn.set(built_rows);
         // The rows under the last session that a key stops at, and the one that has the ring: they come after the sessions in the walk
         // (`sessions_list_key`), in the order that they are drawn here.
@@ -1299,8 +1249,8 @@ impl Workspace {
             Seen::File(past) => card.earlier.as_ref().and_then(|earlier| earlier.digests.get(&past.id)),
             Seen::Said(_) => None,
         };
-        // The one thing besides the title: when, or in the list of all folders where (the day is the heading over the row). A session that
-        // was in a copy of the project (a task's) says which copy, before when.
+        // The one thing besides the title: when, or in the list of all folders where (no word of a day stands over the rows any more: the
+        // list is one run, newest first). A session that was in a copy of the project (a task's) says which copy, before when.
         let when = item.at.map(|at| crate::elapsed::ago_at(now, at)).unwrap_or_default();
         let meta = if self.session_all() {
             projects::name_of(&item.cwd)
@@ -1523,7 +1473,7 @@ impl Workspace {
         self.card_open(super::View::Sessions, window, cx);
         let in_sidebar = self.config.tabs == crate::config::TabsLayout::Vertical;
         if let Some(root) = self.sessions_root() {
-            let running = if in_sidebar { Vec::new() } else { self.running_lines(&root, cx) };
+            let running = if in_sidebar { Vec::new() } else { self.running_shown(&root, cx) };
             let earlier = self.shown_earlier_rows(&root, cx);
             let total = running.len() + earlier.len() + self.sessions_tail(&root, cx).len();
             if total > 0 {
@@ -1558,7 +1508,7 @@ impl Workspace {
         let Some(root) = self.sessions_root() else {
             return;
         };
-        let running = if in_sidebar { Vec::new() } else { self.running_lines(&root, cx) };
+        let running = if in_sidebar { Vec::new() } else { self.running_shown(&root, cx) };
         let earlier = self.shown_earlier_rows(&root, cx);
         // The rows under the last session that are a press and no session (More, Load, Archived) are stops of the walk after it.
         let tail = self.sessions_tail(&root, cx);
@@ -1646,7 +1596,7 @@ impl Workspace {
     pub(in crate::workspace) fn open_focused_session_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(root) = self.sessions_root() else { return };
         let in_sidebar = self.vertical() && self.side_width(f32::from(crate::scale::viewport(window).width)) > 0.0;
-        let running = if in_sidebar { Vec::new() } else { self.running_lines(&root, cx) };
+        let running = if in_sidebar { Vec::new() } else { self.running_shown(&root, cx) };
         let earlier = self.shown_earlier_rows(&root, cx);
         // A stop of the foot of the list (`Tail`) has no menu, and a pick on it is not the last session's.
         let total = running.len() + earlier.len() + self.sessions_tail(&root, cx).len();
@@ -2256,6 +2206,10 @@ mod empty_sessions_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_archive_tests.rs"]
 mod session_archive_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_flat_tests.rs"]
+mod session_flat_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_head_tests.rs"]

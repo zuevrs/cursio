@@ -1,5 +1,5 @@
-//! What the Sessions panel puts over its groups: no word over a list that has nothing in it, and the day over a list that has
-//! sessions (`session_rows.rs`).
+//! What the Sessions panel puts over its rows: no word over a list that has nothing in it, and, since the flat list
+//! (build4_left_sidebar), none over a list that has sessions either: its first row is the first thing in it (`session_rows.rs`).
 
 use super::*;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
@@ -15,7 +15,7 @@ fn read(ws: &mut Workspace, list: Vec<sessions::Past>) {
     ws.files.card.set_test_earlier(root, list);
 }
 
-/// A session of Claude Code that was last at work long ago, so that the day it is listed under is "Older" whatever the clock says.
+/// A session of Claude Code that was last at work long ago, whatever the clock says.
 fn old_session(root: &str) -> sessions::Past {
     sessions::Past {
         product: sessions::Product::Claude,
@@ -45,7 +45,7 @@ fn an_empty_sessions_panel_has_no_heading(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_sessions_panel_with_sessions_names_the_day_over_them(cx: &mut TestAppContext) {
+fn a_sessions_panel_with_sessions_has_no_word_over_them(cx: &mut TestAppContext) {
     let (_guard, handle, _view) = window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         tab_of(&mut ws, &[1], "main", window, cx);
@@ -53,7 +53,9 @@ fn a_sessions_panel_with_sessions_names_the_day_over_them(cx: &mut TestAppContex
         read(&mut ws, vec![old_session("/tmp/sessions-panel-headings")]);
         ws
     });
+    // the flat list (build4_left_sidebar): the day words (`Older` here) and `Earlier` are gone, each row says its own age.
     let headings = drawn(cx, handle, "sessions-heading-");
-    assert_eq!(headings, ["sessions-heading-older"], "a list of sessions is told by the day of its rows, and not by 'Earlier'");
+    assert!(headings.is_empty(), "a list of sessions is one run of rows with no word over any part of it; headings drawn: {headings:?}");
+    assert_eq!(drawn(cx, handle, "session-earlier-"), ["session-earlier-0"], "the session is the first thing in the list");
     assert!(drawn(cx, handle, "state-sessions-empty").is_empty(), "a panel with a session is not an empty one");
 }
