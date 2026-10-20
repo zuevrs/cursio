@@ -132,6 +132,7 @@ mod fold_failures;
 mod keyboard;
 mod undo_turns;
 mod edits_card_undo;
+mod suggested_files;
 mod perf_thread;
 mod dead_ends;
 mod history_rail;
