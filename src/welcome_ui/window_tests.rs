@@ -808,7 +808,8 @@ fn what_exactly_opens_a_table_of_what_each_agent_gets_and_is_scrolled_into_view_
 
 #[gpui_kit::test]
 fn in_a_low_window_the_body_scrolls_under_a_fixed_footer_and_says_so_with_a_fade_where_it_goes_on(cx: &mut TestAppContext) {
-    let rows = vec![ready(Agent::Claude), ready(Agent::Codex), ready(Agent::Gemini), ready(Agent::Dsh)];
+    // The mix of the drawing: two agents that are watched and not taught and one that tells Cursio by itself add a line each to the box.
+    let rows = vec![ready(Agent::Claude), ready(Agent::Codex), ready(Agent::Gemini), ready(Agent::Dsh), ready(Agent::Omp)];
     let (_guard, handle, view) = welcome_window(cx, rows, None, LOW);
     let at_rest = spots(cx, handle);
     assert!(describe(cx, &view).contains("  scroll: more below\n"), "{}", describe(cx, &view));
@@ -833,6 +834,23 @@ fn in_a_low_window_the_body_scrolls_under_a_fixed_footer_and_says_so_with_a_fade
     let (handle, small) = open_welcome_window(cx, vec![ready(Agent::Claude)], None, WIDE);
     spots(cx, handle);
     assert!(!describe(cx, &small).contains("  scroll:"), "{}", describe(cx, &small));
+}
+
+#[gpui_kit::test]
+fn in_the_smallest_window_the_marks_the_switch_with_its_sentence_what_exactly_and_continue_are_all_in_the_first_view(cx: &mut TestAppContext) {
+    // Three agents, one of them with nothing to say but that it is here: the screen of the owner's own Mac.
+    let rows = vec![ready(Agent::Claude), ready(Agent::Codex), ready(Agent::Pi), away(Agent::Cursor)];
+    let (_guard, handle, view) = welcome_window(cx, rows, None, LOW);
+    let at_rest = spots(cx, handle);
+    assert!(!describe(cx, &view).contains("  scroll:"), "nothing is below the fold, so no fade says so: {}", describe(cx, &view));
+    let [_, next_y, _, _] = at_rest["welcome-next"];
+    let [_, switch_y, _, switch_h] = at_rest["welcome-switch-words"];
+    let [_, exactly_y, _, exactly_h] = at_rest["welcome-exactly"];
+    assert!(exactly_y + exactly_h <= next_y, "What exactly? is above Continue: {:?} and {:?}", at_rest["welcome-exactly"], at_rest["welcome-next"]);
+    // The sentence under the switch is a part of the box that begins with the switch: all of it is above What exactly?.
+    assert!(switch_y + switch_h < exactly_y, "the switch is above What exactly?");
+    let (_, bottom) = seen_through(cx, &view);
+    assert!(exactly_y + exactly_h <= bottom + 1.0, "What exactly? is wholly in what the body shows: {exactly_y}+{exactly_h} in a body to {bottom}");
 }
 
 #[gpui_kit::test]

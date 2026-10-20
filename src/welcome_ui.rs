@@ -76,6 +76,11 @@ impl EventEmitter<WelcomeEvent> for WelcomeView {}
 
 const WIDTH: f32 = 560.0;
 
+/// A window lower than this is short: the card is given less air (a smaller head and foot, less between its parts and from the edge of the
+/// window), so that in 560 x 360 the marks, the line, the switch with its sentence and Continue are all in the first view and "What
+/// exactly?" with them, and a body that goes on does so only for what is added to it.
+const SHORT: f32 = 440.0;
+
 /// How big the mark of an agent is.
 const MARK: f32 = 36.0;
 
@@ -209,6 +214,8 @@ pub struct WelcomeView {
     exactly_at: usize,
     /// Whether the body had more above and below what it showed, when it was last drawn: what the fades at its edges say (none yet).
     edges_seen: Rc<Cell<Option<(bool, bool)>>>,
+    /// Whether the window of the last frame was short (see `SHORT`).
+    short: bool,
 }
 
 impl WelcomeView {
@@ -239,6 +246,7 @@ impl WelcomeView {
             scroll: ScrollHandle::new(),
             exactly_at: 0,
             edges_seen: Rc::new(Cell::new(None)),
+            short: false,
         };
         window.focus(&view.focus, cx);
         view
@@ -552,7 +560,7 @@ impl WelcomeView {
     fn line(&self, text: impl Into<SharedString>) -> Div {
         div()
             .flex_none()
-            .pt(px(14.0))
+            .pt(px(if self.short { 10.0 } else { 14.0 }))
             .text_size(px(13.5))
             .font_weight(gpui_kit::FontWeight::MEDIUM)
             .text_color(self.theme.text)
@@ -626,7 +634,7 @@ impl WelcomeView {
         let all = plan::plan(&self.rows, true);
         div()
             .flex_none()
-            .mt(px(controls::LG))
+            .mt(px(if self.short { controls::SM } else { controls::LG }))
             .p(px(controls::MD))
             .rounded(px(controls::RADIUS_CARD))
             .tone(&theme, Tone::Sunken)
@@ -763,13 +771,20 @@ impl Render for WelcomeView {
         probe::forget();
         let theme = self.theme;
         let viewport = crate::scale::viewport(window);
-        let height = (f32::from(viewport.height) * 0.9).min(720.0);
+        self.short = f32::from(viewport.height) < SHORT;
+        let short = self.short;
+        // The card stands 5 % down and is 90 % high; in a short window it takes what is left between two small margins.
+        let (top, height) = if short {
+            (12.0, f32::from(viewport.height) - 24.0)
+        } else {
+            ((f32::from(viewport.height) * 0.05).max(24.0), (f32::from(viewport.height) * 0.9).min(720.0))
+        };
         let readiness = plan::readiness(&self.rows);
         let settled = !self.asking;
         let none = settled && readiness.none_found();
 
         // The body, piece by piece: the child that "What exactly?" is, is remembered, for where the body goes when the table opens.
-        let mut parts: Vec<AnyElement> = vec![div().flex_none().pt(px(4.0)).child(self.marks()).into_any_element()];
+        let mut parts: Vec<AnyElement> = vec![div().flex_none().pt(px(if short { 0.0 } else { 4.0 })).child(self.marks()).into_any_element()];
         if !settled {
             parts.push(self.line(LOOKING).text_color(theme.text_dim).into_any_element());
         } else if none {
@@ -825,7 +840,7 @@ impl Render for WelcomeView {
             .flex()
             .justify_center()
             .items_start()
-            .pt(px((f32::from(viewport.height) * 0.05).max(24.0)))
+            .pt(px(top))
             .bg(theme.scrim)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key_down))
@@ -858,8 +873,8 @@ impl Render for WelcomeView {
                         div()
                             .flex_none()
                             .px(px(controls::XL))
-                            .pt(px(22.0))
-                            .pb(px(12.0))
+                            .pt(px(if short { 14.0 } else { 22.0 }))
+                            .pb(px(if short { 6.0 } else { 12.0 }))
                             .flex()
                             .items_start()
                             .gap(px(12.0))
@@ -881,7 +896,7 @@ impl Render for WelcomeView {
                     .child(widgets::scrolling(body, &self.scroll).child(fades))
                     .child(
                         div()
-                            .h(px(56.0))
+                            .h(px(if short { 48.0 } else { 56.0 }))
                             .flex_none()
                             .px(px(controls::XL))
                             .flex()
