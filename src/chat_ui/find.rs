@@ -126,18 +126,15 @@ impl Find {
             return;
         }
         let needle = self.query.to_lowercase();
+        let pairs = super::govern::PermissionPairs::of(items);
         let can_narrow = !self.last_needle.is_empty()
             && needle.contains(&self.last_needle)
             && items.len() >= self.last_items_len
-            && first_sig == self.last_first_sig;
+            && first_sig == self.last_first_sig
+            && self.last_items_len > 0
+            && items.get(self.last_items_len - 1).map(quick_item_sig) == self.last_tail_sig;
         if can_narrow {
-            let unchanged_end = if self.last_items_len > 0
-                && items.get(self.last_items_len - 1).map(quick_item_sig) == self.last_tail_sig
-            {
-                self.last_items_len
-            } else {
-                self.last_items_len.saturating_sub(1)
-            };
+            let unchanged_end = self.last_items_len;
             let mut next = Vec::with_capacity(self.matches.len());
             if needle == self.last_needle {
                 next.extend(self.matches.iter().copied().take_while(|&at| at < unchanged_end));
@@ -147,14 +144,14 @@ impl Find {
                     if at >= unchanged_end {
                         break;
                     }
-                    if self.item_matches(at, &items[at], &needle) {
+                    if self.item_matches(at, &items[at], items, &pairs, &needle) {
                         next.push(at);
                     }
                 }
             }
             for (offset, item) in items[unchanged_end..].iter().enumerate() {
                 let at = unchanged_end + offset;
-                if self.item_matches(at, item, &needle) {
+                if self.item_matches(at, item, items, &pairs, &needle) {
                     next.push(at);
                 }
             }
@@ -162,7 +159,7 @@ impl Find {
         } else {
             let mut next = Vec::new();
             for (at, item) in items.iter().enumerate() {
-                if self.item_matches(at, item, &needle) {
+                if self.item_matches(at, item, items, &pairs, &needle) {
                     next.push(at);
                 }
             }
@@ -192,7 +189,14 @@ impl Find {
         &self.said_plain[at].as_ref().unwrap().plain
     }
 
-    fn item_matches(&mut self, at: usize, item: &Item, needle: &str) -> bool {
+    fn item_matches(
+        &mut self,
+        at: usize,
+        item: &Item,
+        items: &[Item],
+        pairs: &super::govern::PermissionPairs,
+        needle: &str,
+    ) -> bool {
         if self.skip_thoughts && matches!(item, Item::Thought(_)) {
             return false;
         }
@@ -201,7 +205,7 @@ impl Find {
             return contains_folded(plain, needle);
         }
         if needle.contains('\n') {
-            return contains_folded(&words(item), needle);
+            return contains_folded(&words_at(items, at, item, pairs), needle);
         }
         match item {
             Item::User { queued: true, .. } | Item::Footer { .. } | Item::Checkpoint { .. } => false,
@@ -218,6 +222,7 @@ impl Find {
             Item::Tool(tool) => {
                 contains_folded(&tool.title, needle)
                     || tool.args.as_deref().is_some_and(|args| contains_folded(args, needle))
+                    || pairs.tool_allowed_words(items, at, None).is_some_and(|allowed| contains_folded(&allowed, needle))
                     || tool
                         .details
                         .iter()
@@ -227,7 +232,15 @@ impl Find {
             }
             Item::Plan(steps) => steps.iter().any(|step| contains_folded(&step.what, needle)),
             Item::Ask(ask) => {
+                if pairs.permission_hidden(items, at) {
+                    return false;
+                }
+                let skipped = (ask.what == crate::chat::AskKind::Permission
+                    && ask.shape.head.is_none()
+                    && ask.answer.as_ref().is_some_and(|a| !a.ok))
+                .then(|| format!("Skipped {}", super::ask_card::skipped_permission_command(ask)));
                 contains_folded(&ask.title, needle)
+                    || skipped.as_deref().is_some_and(|s| contains_folded(s, needle))
                     || ask.offers.iter().any(|offer| contains_folded(offer, needle))
                     || ask
                         .details
@@ -340,13 +353,44 @@ fn quick_item_sig(item: &Item) -> u64 {
         Item::Thought(text) => (2u8, text.len()).hash(&mut hasher),
         Item::Tool(tool) => (3u8, tool.id.len(), tool.title.len(), tool.details.len(), tool.whole.len()).hash(&mut hasher),
         Item::Plan(steps) => (4u8, steps.len()).hash(&mut hasher),
-        Item::Ask(ask) => (5u8, ask.id, ask.title.len(), ask.offers.len(), ask.details.len()).hash(&mut hasher),
+        Item::Ask(ask) => (
+            5u8,
+            ask.id,
+            ask.title.len(),
+            ask.offers.len(),
+            ask.details.len(),
+            ask.answer.as_ref().map(|a| (a.ok, a.label.as_deref().unwrap_or("").len())),
+        )
+            .hash(&mut hasher),
         Item::Footer { how, words, secs } => (6u8, *how as u8, words.len(), *secs).hash(&mut hasher),
         Item::Note { text, bad } => (7u8, text.len(), *bad).hash(&mut hasher),
         Item::Checkpoint { turn, files, .. } => (8u8, *turn, *files).hash(&mut hasher),
         Item::Undone { turn, again, words, .. } => (9u8, *turn, *again, words.len()).hash(&mut hasher),
     }
     hasher.finish()
+}
+
+fn words_at(items: &[Item], at: usize, item: &Item, pairs: &super::govern::PermissionPairs) -> String {
+    if matches!(item, Item::Ask(_)) && pairs.permission_hidden(items, at) {
+        return String::new();
+    }
+    let mut out = words(item);
+    match item {
+        Item::Tool(_) => {
+            if let Some(allowed) = pairs.tool_allowed_words(items, at, None) {
+                line(&mut out, &allowed);
+            }
+        }
+        Item::Ask(ask)
+            if ask.what == crate::chat::AskKind::Permission
+                && ask.shape.head.is_none()
+                && ask.answer.as_ref().is_some_and(|a| !a.ok) =>
+        {
+            line(&mut out, &format!("Skipped {}", super::ask_card::skipped_permission_command(ask)));
+        }
+        _ => {}
+    }
+    out
 }
 
 /// What an item says that can be looked for, as one text: what a person said (and the names of the files that went along), what the agent

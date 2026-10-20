@@ -1383,10 +1383,39 @@ pub(crate) fn room_of(window_height: f32) -> f32 {
     (window_height - ROOM_KEPT).clamp(ROOM_LEAST, ROOM_MOST)
 }
 
+/// The command or target of a refused permission, for its `Skipped <command>` line.
+pub(crate) fn skipped_permission_command(ask: &Ask) -> String {
+    if let Some(cmd) = govern::command_of(&ask.details).map(first_line).filter(|cmd| !cmd.is_empty()) {
+        return cut_to(crate::chat_tools::clean_shell(cmd), 90);
+    }
+    let cleaned = crate::chat_tools::clean_shell(first_line(&ask.title).trim_end_matches('?'));
+    cut_to(cleaned, 90)
+}
+
 /// The line that is left of an ask that was answered: the question in the quiet words, the answer in the plain ones. A script finds it by
 /// the number of the ask.
 pub(crate) fn line(ask: &Ask, answer: &chat::Answer, kind: &str, from: Option<String>, theme: Theme) -> AnyElement {
     let id = ask.id;
+    if ask.what == AskKind::Permission && ask.shape.head.is_none() && !answer.ok {
+        let skipped = line_words("Skipped", from);
+        let cmd = skipped_permission_command(ask);
+        return named(
+            div()
+                .id(("answered", id as usize))
+                .w_full()
+                .flex()
+                .items_baseline()
+                .gap(px(design::SM))
+                .px(px(design::SM))
+                .py(px(design::XS))
+                .text_size(px(ROW))
+                .text_color(dim(theme))
+                .child(div().flex_none().child(SharedString::from(skipped)))
+                .when(!cmd.is_empty(), |this| this.child(div().min_w_0().truncate().child(SharedString::from(cmd)))),
+            move || format!("chat-answered-{id}"),
+        )
+        .into_any_element();
+    }
     let said = line_words(&answer_words(ask, answer), from);
     let question = line_question(ask, kind);
     named(

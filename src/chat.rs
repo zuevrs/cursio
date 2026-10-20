@@ -176,6 +176,9 @@ pub struct Shape {
     /// The words of the user's own that went with that answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub typed: Option<String>,
+    /// The id of the `Tool` call this permission is about, when the agent's protocol names it (`toolCall.toolCallId`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call: Option<String>,
 }
 
 fn is_zero(count: &usize) -> bool {
@@ -910,6 +913,26 @@ pub struct Ask {
     pub answer: Option<Answer>,
 }
 
+impl Ask {
+    /// The id of the `Tool` call this permission is about, when known.
+    pub fn call(&self) -> Option<&str> {
+        self.shape.call.as_deref().filter(|id| !id.is_empty())
+    }
+}
+
+fn clean_shell_for_pair(text: &str) -> &str {
+    let text = text.trim();
+    let first = text.split_whitespace().next().map(|w| w.trim_end_matches(':').to_ascii_lowercase());
+    let rest = match first.as_deref() {
+        Some("run" | "running" | "ran" | "bash" | "shell" | "execute" | "$") => {
+            text[text.find(char::is_whitespace).unwrap_or(text.len())..].trim()
+        }
+        _ => text,
+    };
+    let rest = rest.trim_matches('`').trim();
+    if rest.is_empty() { text } else { rest }
+}
+
 /// One thing in the conversation, as it is shown.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
@@ -1193,13 +1216,53 @@ impl ChatLog {
                     None => self.add(Item::Plan(steps)),
                 }
             }
-            Event::Ask { id, what, title, details, offers, shape } => match self.ask_mut(id) {
-                None => self.add(Item::Ask(Ask { id, what, title, details, offers, shape, answer: None })),
-                // Told again while it waits, it is the same ask: it has more or fewer behind it, or (a set of questions that the person
-                // pages through) it is at another question, with the words of that one.
-                Some(ask) if ask.answer.is_none() => *ask = Ask { id, what, title, details, offers, shape, answer: None },
-                Some(_) => {}
-            },
+            Event::Ask { id, what, title, details, offers, mut shape } => {
+                if what == AskKind::Permission && shape.call.is_none() {
+                    let turn = self.turn_start();
+                    let claimed: std::collections::HashSet<&str> = self.items[turn..]
+                        .iter()
+                        .filter_map(|item| match item {
+                            Item::Ask(other) if other.id != id => other.call(),
+                            _ => None,
+                        })
+                        .collect();
+                    let ask_clean = clean_shell_for_pair(title.trim().trim_end_matches('?'));
+                    let ask_cmd = details
+                        .iter()
+                        .find_map(|d| match d {
+                            Detail::Output(line) => line.strip_prefix("$ "),
+                            _ => None,
+                        })
+                        .map(clean_shell_for_pair)
+                        .unwrap_or("");
+                    if let Some(tool_id) = self.items[turn..].iter().rev().find_map(|item| match item {
+                        Item::Tool(tool) if !tool.id.is_empty() && !claimed.contains(tool.id.as_str()) => {
+                            let tool_clean = clean_shell_for_pair(tool.title.trim());
+                            let same_title = !title.is_empty() && tool.title == title;
+                            let same_clean = (!ask_clean.is_empty()
+                                && (tool_clean == ask_clean || tool.args.as_deref().map(clean_shell_for_pair) == Some(ask_clean)))
+                                || (!ask_cmd.is_empty()
+                                    && (tool_clean == ask_cmd || tool.args.as_deref().map(clean_shell_for_pair) == Some(ask_cmd)));
+                            (same_title || same_clean).then(|| tool.id.clone())
+                        }
+                        _ => None,
+                    }) {
+                        shape.call = Some(tool_id);
+                    }
+                }
+                match self.ask_mut(id) {
+                    None => self.add(Item::Ask(Ask { id, what, title, details, offers, shape, answer: None })),
+                    // Told again while it waits, it is the same ask: it has more or fewer behind it, or (a set of questions that the person
+                    // pages through) it is at another question, with the words of that one.
+                    Some(ask) if ask.answer.is_none() => {
+                        if shape.call.is_none() {
+                            shape.call = ask.shape.call.take();
+                        }
+                        *ask = Ask { id, what, title, details, offers, shape, answer: None };
+                    }
+                    Some(_) => {}
+                }
+            }
             Event::Answered { id, label, ok } => {
                 if let Some(ask) = self.ask_mut(id) {
                     ask.answer = Some(Answer { label, ok });
@@ -2147,6 +2210,7 @@ mod tests {
                     kept: true,
                     picked: vec![1],
                     typed: Some("and more".into()),
+                    call: None,
                 },
             },
             Event::Over,

@@ -119,6 +119,19 @@ fn first_word(title: &str) -> Option<String> {
     title.split_whitespace().next().map(|word| word.trim_end_matches(':').to_lowercase())
 }
 
+/// Strips any leading shell/execute verb (`Run`, `Running`, `Ran`, `Bash`, `Shell`, `Execute`, `$`) and surrounding backticks.
+pub fn clean_shell(text: &str) -> &str {
+    let text = text.trim();
+    let rest = match first_word(text).as_deref() {
+        Some("run" | "running" | "ran" | "bash" | "shell" | "execute" | "$") => {
+            text[text.find(char::is_whitespace).unwrap_or(text.len())..].trim()
+        }
+        _ => text,
+    };
+    let rest = rest.trim_matches('`').trim();
+    if rest.is_empty() { text } else { rest }
+}
+
 /// A path as the folder it is in, with its last slash, and the name of the file: the folder is said quietly and the name is not.
 pub fn split_path(path: &str) -> (&str, &str) {
     let path = path.trim_matches(|c: char| matches!(c, '`' | '\'' | '"'));

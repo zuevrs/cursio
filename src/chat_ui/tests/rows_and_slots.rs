@@ -435,22 +435,29 @@ use super::*;
     #[test]
     fn a_tool_that_a_question_stands_for_is_not_in_a_run() {
         let done = |at: usize| tool(&at.to_string(), "Read", "read", ToolState::Done);
-        // A tool that a question asks to let has no row: the question is its row, answered or not.
-        for answered in [false, true] {
-            let items = vec![user("a"), done(1), done(2), tool("w", "Edit a.rs", "edit", ToolState::Done), permission("Edit a.rs", answered), done(3)];
-            let slots = slots(&items, &[]);
-            assert_eq!(slots[3].shown, Shown::Hidden);
-            assert_eq!(slots[1].shown, Shown::Run(2), "the run is what comes before it");
-            assert_eq!(slots[5].shown, Shown::Run(1), "and what comes after it is another");
-        }
+        // While a permission is unanswered, the docked card stands for its empty tool; once allowed, the tool row stands in its place inside
+        // the one run of work and the permission row is hidden.
+        let waiting = vec![user("a"), done(1), done(2), tool("w", "Edit a.rs", "edit", ToolState::Done), permission("Edit a.rs", false), done(3)];
+        let slots = super::slots(&waiting, &[]);
+        assert_eq!(slots[3].shown, Shown::Hidden);
+        assert_eq!(slots[1].shown, Shown::Run(2), "the run is what comes before the waiting permission");
+        assert_eq!(slots[5].shown, Shown::Run(1), "and what comes after it is another");
+
+        let allowed = vec![user("a"), done(1), done(2), tool("w", "Edit a.rs", "edit", ToolState::Done), permission("Edit a.rs", true), done(3)];
+        let slots = super::slots(&allowed, &[]);
+        assert_eq!(slots[1].shown, Shown::Run(5), "an allowed permission does not split the run");
+        assert_eq!(slots[3].shown, Shown::Inside(1), "the tool row stays inside the run");
+        assert_eq!(slots[4].shown, Shown::Hidden, "the allowed permission has no row of its own");
+        assert_eq!(slots[5].shown, Shown::Inside(1), "what follows stays in the same run");
+
         // A tool that printed something keeps its row beside the question.
         let mut printed = tool("w", "Edit a.rs", "edit", ToolState::Done);
         if let Item::Tool(tool) = &mut printed {
             tool.details.push(Detail::Output("ok".into()));
         }
-        assert_eq!(slots(&[printed, permission("Edit a.rs", true)], &[])[0].shown, Shown::Run(1));
+        assert_eq!(super::slots(&[printed, permission("Edit a.rs", true)], &[])[0].shown, Shown::Run(1));
         // The question of another tool is not for it.
-        let slots = slots(&[tool("w", "Edit a.rs", "edit", ToolState::Done), permission("Edit b.rs", false)], &[]);
+        let slots = super::slots(&[tool("w", "Edit a.rs", "edit", ToolState::Done), permission("Edit b.rs", false)], &[]);
         assert_eq!(slots[0].shown, Shown::Run(1));
     }
 
@@ -615,32 +622,47 @@ use super::*;
         // What the agent said while it worked in a turn that is over, which the fold takes in (`turn::folded_narration`), found with a
         // look over the rest of the turn from each thing it said: the turn ends in a footer, and the first thing after it that is not
         // more of its words is work.
+        let pairs = govern::PermissionPairs::of(items);
         let narration: Vec<bool> = (0..count)
             .map(|at| {
                 if !matches!(items[at], Item::Said(_)) {
                     return false;
                 }
-                let next = items[at + 1..].iter().position(|item| !matches!(item, Item::Said(_))).map(|place| at + 1 + place);
+                let next = items[at + 1..]
+                    .iter()
+                    .enumerate()
+                    .position(|(off, item)| !matches!(item, Item::Said(_)) && !pairs.permission_hidden(items, at + 1 + off))
+                    .map(|place| at + 1 + place);
                 let over = items[at + 1..].iter().find_map(|item| match item {
                     Item::Footer { .. } => Some(true),
                     Item::User { queued: false, .. } => Some(false),
                     _ => None,
                 });
-                over == Some(true) && next.is_some_and(|next| works(items, next))
+                over == Some(true) && next.is_some_and(|next| works_with(items, next, &pairs))
             })
             .collect();
         let mut runs: Vec<(usize, usize)> = Vec::new();
         let mut at = 0;
         while at < count {
-            if paired(items, at) || waits(items, at) || parked(items, at) {
+            if pairs.tool_hidden(items, at) || pairs.permission_hidden(items, at) || waits(items, at) || parked(items, at) {
                 shown[at] = Shown::Hidden;
             }
             let mut end = at;
-            while works(items, end) || narration.get(end).copied().unwrap_or(false) {
+            while works_with(items, end, &pairs)
+                || narration.get(end).copied().unwrap_or(false)
+                || (end > at && pairs.permission_hidden(items, end))
+            {
+                if pairs.permission_hidden(items, end) {
+                    shown[end] = Shown::Hidden;
+                }
                 end += 1;
             }
-            if end > at {
-                runs.push((at, end));
+            let mut run_end = end;
+            while run_end > at && pairs.permission_hidden(items, run_end - 1) {
+                run_end -= 1;
+            }
+            if run_end > at {
+                runs.push((at, run_end));
             }
             at = end.max(at + 1);
         }
@@ -659,7 +681,11 @@ use super::*;
             }
             let alone = runs.iter().filter(|(other, _)| turns[*other] == turns[first]).count() == 1;
             shown[first] = Shown::Run(end - first);
-            shown[first + 1..end].fill(Shown::Inside(first));
+            for at in first + 1..end {
+                if shown[at] != Shown::Hidden {
+                    shown[at] = Shown::Inside(first);
+                }
+            }
             shut[first..end].fill(over.is_some() && said);
             worked[first] = over.filter(|_| alone);
         }

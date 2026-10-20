@@ -472,6 +472,9 @@ impl Engine {
         // whether it takes several answers were told by whoever asked: `question_pending`, `field_pending`).
         if matches!(pending.what, What::Permission) {
             shape.ways = pending.ask.offers.iter().map(|offer| offer.way.word().to_string()).collect();
+            if shape.call.is_none() && !pending.ask.call.is_empty() {
+                shape.call = Some(pending.ask.call.clone());
+            }
         }
         if shape.pictures.is_empty() {
             shape.pictures = pending.ask.pictures.clone();

@@ -268,7 +268,9 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
     let (theme, ix, root) = (look.theme, look.ix, look.root);
     let dim = dim(theme);
     let key = format!("tool-{ix}");
-    let (open, moving) = match parts.usual {
+    let allowed = look.view.read_with(cx, |this, cx| this.tool_allowed_words(ix, cx)).ok().flatten();
+    let usual = parts.usual.or_else(|| allowed.is_some().then_some(false));
+    let (open, moving) = match usual {
         Some(usual) => look.view.read_with(cx, |this, _| this.disclosure(&key, usual, widgets::Tempo::OPEN)).unwrap_or((usual, None)),
         None => (false, None),
     };
@@ -282,7 +284,7 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
     let mut said = parts.chips;
     said.extend(ended.map(|ended| ended_chip(ended, ix, theme, look.mono).into_any_element()));
     said.extend(time.map(|time| div().flex_none().text_size(px(META)).text_color(dim).child(SharedString::from(time)).into_any_element()));
-    let more = parts.usual.is_some();
+    let more = usual.is_some();
     let toggle = look.view.clone();
     // What it says of a failure goes while the row is open (the card then has all that it printed) and comes as the row shuts.
     let failure = failure.filter(|_| !open || moving.is_some());
@@ -336,11 +338,32 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
     // The card hangs out to the left by the room that the header has round its picture, so that what it opens to is in line with it.
     let mut card = div().relative().flex().flex_col().ml(px(-S2)).child(header);
     let all_open = all.as_ref().is_some_and(|(can, _)| *can) && look.view.read_with(cx, |this, _| this.is_open(&format!("all-{ix}"), false)).unwrap_or(false);
-    if (open || moving.is_some()) && let Some(body) = body(all_open) {
-        let content = named(div().w_full().px(px(S2)).py(px(S1)).child(body), move || format!("chat-tool-body-{ix}"));
-        // What opens grows from its header and comes clear as it grows, and goes back the same way.
-        card = card.child(motion::reveal(content, ("tool-body", ix), moving, widgets::Tempo::OPEN));
+    if open || moving.is_some() {
+        let allowed_line = allowed.map(|words| {
+            named(
+                div().w_full().text_size(px(META)).text_color(dim).child(SharedString::from(words)),
+                move || format!("chat-tool-allowed-{ix}"),
+            )
+            .into_any_element()
+        });
+        if allowed_line.is_none() {
+            forget_named(&format!("chat-tool-allowed-{ix}"));
+        }
+        let inner = match (allowed_line, body(all_open)) {
+            (Some(allowed), Some(body)) => Some(div().w_full().flex().flex_col().gap(px(S1)).px(px(S2)).py(px(S1)).child(allowed).child(body)),
+            (Some(allowed), None) => Some(div().w_full().px(px(S2)).py(px(S1)).child(allowed)),
+            (None, Some(body)) => Some(div().w_full().px(px(S2)).py(px(S1)).child(body)),
+            (None, None) => None,
+        };
+        if let Some(inner) = inner {
+            let content = named(inner, move || format!("chat-tool-body-{ix}"));
+            // What opens grows from its header and comes clear as it grows, and goes back the same way.
+            card = card.child(motion::reveal(content, ("tool-body", ix), moving, widgets::Tempo::OPEN));
+        } else {
+            forget_named(&format!("chat-tool-body-{ix}"));
+        }
     } else {
+        forget_named(&format!("chat-tool-allowed-{ix}"));
         forget_named(&format!("chat-tool-body-{ix}"));
     }
     let (can, words) = all.unwrap_or((false, String::new()));
