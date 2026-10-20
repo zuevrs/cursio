@@ -801,6 +801,38 @@ impl ChatView {
         true
     }
 
+    /// A card of the Board answers this Thread's ask in place: the card draws the offers that the queue has of the ask (`waiting::choices`, in
+    /// the agent's order, each with what it costs to say yes) and a press comes here with the offer's place and its cost. It does what the
+    /// buttons of this Thread's own card do (`ask_act`), so that the Thread says the answer itself, as it does for a press of its own: a
+    /// permission is let once, let for good or refused, and a row of a question is pressed, which sends when one pick is all the question takes.
+    /// Whether it was taken: not when the Thread asks nothing now, has not that button, or is a question that a press cannot answer alone
+    /// (several picks, a set, words to write); the card then takes the person to the Thread.
+    pub fn answer_from_board(&mut self, option: usize, risk: crate::waiting::Risk, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        use crate::waiting::Risk;
+        let Some((ask, ix)) = self.ask_now(cx) else { return false };
+        let spec = self.ask_spec(&ask, ix, cx);
+        let act = if spec.permits() {
+            match risk {
+                Risk::Allow => Act::Allow,
+                Risk::Always => Act::Always,
+                Risk::Deny => Act::Reject,
+                Risk::Neutral => return false,
+            }
+        } else if spec.answers_by_pick() {
+            match spec.rows.iter().position(|row| row.offer == option) {
+                Some(at) => Act::Row(at),
+                None => return false,
+            }
+        } else {
+            return false;
+        };
+        if spec.permits() && !spec.permit_acts().contains(&act) {
+            return false;
+        }
+        self.ask_act(act, window, cx);
+        true
+    }
+
     /// Where the keyboard is, for a test of the window that holds the thread: on the card, whether the keyboard has been used in the card (the
     /// ring is on a button then), and in the field of the message.
     #[cfg(all(test, feature = "offscreen"))]

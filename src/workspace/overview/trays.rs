@@ -1955,3 +1955,8 @@ mod lanes_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "trays_height_tests.rs"]
 mod height_tests;
+
+/// The decision of a Thread pressed in its card: the Thread's own answer, and the card that moves on.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "trays_decide_tests.rs"]
+mod decide_tests;
