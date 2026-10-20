@@ -315,6 +315,16 @@ fn foot_glyph(column: Column, asks: bool, failed: bool, family: Count) -> &'stat
     }
 }
 
+/// The picture that a card is drawn with at its foot: `foot_glyph`, except that the check is for an agent that finished (S3-12: a card
+/// with a check and nothing else was a plain shell). An agent that has said nothing (`idle`: no turn behind it) has a dash, the picture
+/// of nothing yet, where it would have had the check.
+fn foot_picture(column: Column, asks: bool, failed: bool, idle: bool, family: Count) -> &'static str {
+    match foot_glyph(column, asks, failed, family) {
+        assets::CHECK if idle => assets::MINUS,
+        glyph => glyph,
+    }
+}
+
 /// Which pane a card tells of and how it stands: what asks, else what failed, else what is at work, as every list of agents puts them
 /// (`activity::rank`); of two alike the first of `looks`, which is the pane in front. `looks` are the looks of the dots of the tab, and
 /// a failure that was seen is over for a dot (`badges_as` takes it for idle) but not for a card: a card that has nothing that asks, fails
@@ -335,6 +345,7 @@ fn foot_glyph_name(glyph: &str) -> &'static str {
         assets::CHECK => "check",
         assets::PLAY => "play",
         assets::EYE => "eye",
+        assets::MINUS => "dash",
         _ => "other",
     }
 }
@@ -475,6 +486,8 @@ struct Face {
     asks: bool,
     /// It stopped with an error.
     failed: bool,
+    /// Its agent has said nothing and none of its panes asks, fails or works: there is no turn behind it, so its foot has no check.
+    idle: bool,
     reading: Option<Act>,
     /// How the panes under the card stand, when it is the head of a family: the picture at its foot says it (`foot_glyph`).
     family: Count,
@@ -513,9 +526,15 @@ impl Workspace {
             Kin::Head(_) => !laid.kids[ix].is_empty(),
             Kin::Alone => false,
         };
+        with_family.then(|| steps::state_word(stand.look, self.card_rest(ix, stand, agents)))
+    }
+
+    /// How the agent of the pane that a card tells of stands, queue and all, whatever the card says of the tab: what the foot and the
+    /// word of the card fall back to when no pane of the tab asks, failed or works (it finished, or has said nothing). None for a card with
+    /// no agent in it.
+    fn card_rest(&self, ix: usize, stand: &Stand, agents: &[rail::Agent]) -> Option<rail::Look> {
         let pane = stand.pane.unwrap_or(self.tabs[ix].focused);
-        let rest = self.card_agent(pane, agents).map(|agent| rail::look_by_queue(agent.look, self.queue_view.get(&pane)));
-        with_family.then(|| steps::state_word(stand.look, rest))
+        self.card_agent(pane, agents).map(|agent| rail::look_by_queue(agent.look, self.queue_view.get(&pane)))
     }
 
     /// What the card of the tab at `ix` says at the end of its title for how its agent stands, in words for a script (`describe`): the word,
@@ -535,6 +554,7 @@ impl Workspace {
         let glance = self.board_glance(ix, column, &stand, agents, overview, cx);
         let agent = stand.pane.or(Some(tab.focused)).and_then(|pane| self.card_agent(pane, agents));
         let failed = stand.look == Some(rail::Look::Error);
+        let idle = stand.look.or(self.card_rest(ix, &stand, agents)) == Some(rail::Look::Idle);
         let foot = self.card_foot(ix, column, &kin, &stand, agents);
         let word = self.card_word(ix, &kin, laid, &stand, agents);
         let family = match &kin {
@@ -573,6 +593,7 @@ impl Workspace {
             agent: agent.map(|agent| agent.name.clone()),
             asks: stand.asks,
             failed,
+            idle,
             reading: overview.board.reading(tab.id),
             family,
         }
@@ -613,7 +634,9 @@ impl Workspace {
             return count.words();
         }
         let agent = stand.pane.or(Some(self.tabs[ix].focused)).and_then(|pane| self.card_agent(pane, agents));
-        steps::foot_words(column, stand.look, agent.map(|agent| agent.for_secs))
+        // What the agent says when nothing in the tab asks, failed or works decides between `Done` and `Idle`: an agent that has said
+        // nothing has finished nothing.
+        steps::foot_words(column, stand.look.or(self.card_rest(ix, stand, agents)), agent.map(|agent| agent.for_secs))
             .or_else(|| quiet_foot(column).map(str::to_string))
             .unwrap_or_default()
     }
@@ -627,7 +650,8 @@ impl Workspace {
             Kin::Head(count) => *count,
             Kin::Alone | Kin::Kid => Count::default(),
         };
-        let glyph = foot_glyph(column, stand.asks, stand.look == Some(rail::Look::Error), family);
+        let idle = stand.look.or(self.card_rest(ix, &stand, agents)) == Some(rail::Look::Idle);
+        let glyph = foot_picture(column, stand.asks, stand.look == Some(rail::Look::Error), idle, family);
         format!("{} | {}", foot_glyph_name(glyph), self.card_foot(ix, column, &kin, &stand, agents))
     }
 
@@ -761,7 +785,7 @@ impl Workspace {
             .text_size(px(11.5))
             // The project and the counts are quiet beside the picture and the words, which are the card's state and take its ink.
             .text_color(theme.text_faint)
-            .child(glyph(foot_glyph(column, face.asks, face.failed, face.family), controls::ICON_SMALL, ink))
+            .child(glyph(foot_picture(column, face.asks, face.failed, face.idle, face.family), controls::ICON_SMALL, ink))
             .child(div().min_w_0().truncate().text_color(ink).child(SharedString::from(face.foot.clone())))
             .child(div().flex_1())
             .children(face.project.clone().map(|name| div().max_w(px(96.0)).flex_shrink(2.0).truncate().child(SharedString::from(name))))
@@ -1796,4 +1820,10 @@ mod narrow_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "family_trays_tests.rs"]
 mod family_tests;
+
+/// One word for an agent that has finished (S3-6): `Done` and how long ago on the Board's foot, `Done` in the Timeline's lane chip, and
+/// `Idle` for an agent that has said nothing.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "done_word_tests.rs"]
+mod done_word_tests;
 
