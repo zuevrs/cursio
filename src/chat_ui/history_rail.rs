@@ -186,22 +186,88 @@ const WORDS: usize = 160;
 /// How much of a long answer is read to find the words of its row: it can be tens of thousands of characters, and a row shows two lines.
 const READ: usize = 1_000;
 
-/// The first two lines of `text` that have words in them, run together on one line and cut to `WORDS` characters.
+/// What a row puts between the two lines of a message: a row is one line of words and has no break, and the end of the first line run into
+/// the start of the second read as one sentence (`...the chat_tools key It must read...`).
+const LINE_BREAK: &str = " \u{b7} ";
+
+/// The first two lines of `text` that have words in them, on one line with a dot between them, and cut to `WORDS` characters.
 fn two_lines(text: &str) -> String {
     let mut out = String::new();
     let mut chars = 0;
-    for word in text.lines().map(str::trim).filter(|line| !line.is_empty()).take(2).flat_map(str::split_whitespace) {
+    for (at, line) in text.lines().map(str::trim).filter(|line| !line.is_empty()).take(2).enumerate() {
         if chars >= WORDS {
             break;
         }
-        if !out.is_empty() {
-            out.push(' ');
-            chars += 1;
+        if at > 0 {
+            out.push_str(LINE_BREAK);
+            chars += LINE_BREAK.chars().count();
         }
-        out.push_str(word);
-        chars += word.chars().count();
+        for (n, word) in line.split_whitespace().enumerate() {
+            if chars >= WORDS {
+                break;
+            }
+            if n > 0 {
+                out.push(' ');
+                chars += 1;
+            }
+            out.push_str(word);
+            chars += word.chars().count();
+        }
     }
     out.chars().take(WORDS).collect()
+}
+
+/// A run of the lines of an answer that a row reads from: the lines between two blank lines or two fences, which are a paragraph, a list
+/// or a quote, or the lines inside one fence, which are code. Code is a block of its own so that it never joins the sentence before it.
+struct Block<'a> {
+    code: bool,
+    lines: Vec<&'a str>,
+}
+
+/// The blocks of `markdown`, in order. A fence that is not shut (the text is cut where it is read) takes the rest of the text.
+fn blocks_of(markdown: &str) -> Vec<Block<'_>> {
+    let mut blocks = Vec::new();
+    let mut prose: Vec<&str> = Vec::new();
+    let mut code: Option<(String, Vec<&str>)> = None;
+    for line in markdown.lines() {
+        if let Some((fence, lines)) = code.as_mut() {
+            if super::code_blocks::fence_close(line, fence) {
+                blocks.push(Block { code: true, lines: std::mem::take(lines) });
+                code = None;
+            } else {
+                lines.push(line);
+            }
+        } else if let Some((fence, _)) = fence_open(line) {
+            if !prose.is_empty() {
+                blocks.push(Block { code: false, lines: std::mem::take(&mut prose) });
+            }
+            code = Some((fence, Vec::new()));
+        } else if line.trim().is_empty() {
+            if !prose.is_empty() {
+                blocks.push(Block { code: false, lines: std::mem::take(&mut prose) });
+            }
+        } else {
+            prose.push(line);
+        }
+    }
+    if let Some((_, lines)) = code {
+        blocks.push(Block { code: true, lines });
+    }
+    if !prose.is_empty() {
+        blocks.push(Block { code: false, lines: prose });
+    }
+    blocks
+}
+
+/// The lines of a block as a row says them: the words of a paragraph with the marks of a heading, a list, a quote and the emphasis taken
+/// off, and the lines of code as they are. A block with nothing to say (a lone `-`, an empty fence) has none.
+fn block_lines(block: &Block<'_>) -> Vec<String> {
+    let lines: Vec<String> = if block.code {
+        block.lines.iter().map(|line| line.to_string()).collect()
+    } else {
+        chat_msgs::plain_of(&block.lines.join("\n")).lines().map(|line| without_list_mark(line).to_string()).collect()
+    };
+    lines.into_iter().filter(|line| !line.trim().is_empty()).collect()
 }
 
 /// What the row of a message of the person says: its first two lines, or, for a message with no words, what went along with it (the
@@ -220,25 +286,25 @@ pub(super) fn your_words(text: &str, files: &[String]) -> String {
     }
 }
 
-/// What the row of an answer of the agent says: its first two lines with the marks of the words taken off (a heading's mark, `**`, a
-/// link's brackets) and a block of code's fence and the word after it (`rust`) cut, so that a row never says "```rust pub fn".
+/// What the row of an answer of the agent says: the first two lines of its first paragraph, list or quote with the marks of the words taken
+/// off (a heading's mark, `**`, a link's brackets, a list's dash), and nothing from the block after it. A block of code is a block of its own:
+/// an answer that begins with one says its lines, with no fence and no word after it (`rust`), and a sentence that comes before one never
+/// has the first line of the code run on to it. A heading is the title of what is under it, so its row says both.
 pub(super) fn answer_words(markdown: &str) -> String {
     let head: String = markdown.chars().take(READ).collect();
-    let plain = chat_msgs::plain_of(&head);
-    let words = two_lines(&plain.lines().map(without_list_mark).collect::<Vec<_>>().join("\n"));
-    if !words.is_empty() {
-        return words;
+    let mut blocks = blocks_of(&head).into_iter().peekable();
+    while let Some(block) = blocks.next() {
+        let mut lines = block_lines(&block);
+        if lines.is_empty() {
+            continue;
+        }
+        let heading = !block.code && block.lines.len() == 1 && heading_of(block.lines[0]).is_some();
+        if heading && let Some(under) = blocks.next_if(|next| !next.code) {
+            lines.extend(block_lines(&under));
+        }
+        return two_lines(&lines.join("\n"));
     }
-    let without_fences: String = head
-        .lines()
-        .filter(|line| {
-            let trimmed = line.trim();
-            fence_open(line).is_none()
-                && !(trimmed.len() >= 3 && (trimmed.bytes().all(|b| b == b'`') || trimmed.bytes().all(|b| b == b'~')))
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    two_lines(&without_fences)
+    String::new()
 }
 
 /// A line without the mark of a list or a quote that it begins with (`- `, `* `, `+ `, `1. `, `2) `, `> `): a row says the words and not how
