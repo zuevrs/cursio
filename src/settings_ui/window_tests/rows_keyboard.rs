@@ -7,7 +7,7 @@ use super::*;
 
 /// A key as a hand presses it: down and up, through the window's own dispatch. Enter and Space on the one that has the keyboard are a
 /// click when the key comes up, so a key that only went down would not be a press.
-fn tap(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
+pub(super) fn tap(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
     cx.update_window(handle, |_, window, cx| {
         let keystroke = gpui_kit::Keystroke::parse(keys).expect("a keystroke");
         window.dispatch_event(
@@ -21,7 +21,7 @@ fn tap(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
 }
 
 /// Who has the keyboard, as the window says it, and whether its ring is drawn.
-fn keyboard_is(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> (String, bool) {
+pub(super) fn keyboard_is(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> (String, bool) {
     let said = said(cx, view);
     let line = said.lines().find_map(|line| line.trim().strip_prefix("keyboard: ")).expect("the window says where the keyboard is");
     match line.strip_suffix(" (ring)") {
@@ -45,7 +45,7 @@ fn walk(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Settings
 }
 
 /// Tab until the keyboard is on `name`, as far as `most` presses: whether it got there.
-fn tab_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str, most: usize) -> bool {
+pub(super) fn tab_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str, most: usize) -> bool {
     (0..most).any(|_| {
         tap(cx, handle, "tab");
         keyboard_is(cx, view).0 == name

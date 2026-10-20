@@ -153,19 +153,45 @@ impl SettingsView {
     /// One choice: a picture over the word for it, raised in its track when it is the one that is chosen. A click makes the choice.
     /// `id` and the word make its name to the scripts, as the choices of a bar of segments have theirs (`theme-dark`,
     /// `tabs-layout-vertical`).
-    fn preset(&self, id: &'static str, label: &'static str, chosen: bool, picture: Div, pick: Pick, cx: &mut Context<Self>) -> AnyElement {
-        let name = format!("{id}-{}", probe::slug(label, String::new));
+    ///
+    /// `group` is the whole row of cards, as the word of each and what choosing it does, and `at` is this card's place in it: the arrows
+    /// go from card to card and choose, as they do in a row of segments (P2-9 of the second audit: they did nothing here, and the
+    /// three cards were three stops of the Tab key that took only Enter and Space).
+    fn preset(
+        &self,
+        id: &'static str,
+        group: &[(&'static str, Pick)],
+        at: usize,
+        chosen: bool,
+        picture: Div,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (label, pick) = group[at].clone();
+        let name_of = |label: &str| format!("{id}-{}", probe::slug(label, String::new));
+        let name = name_of(label);
         // A stop of the Tab key: Enter and Space choose it, as a click does.
         let stop = self.stop(&name, cx);
         let ring = self.ringed(&stop);
         let (theme, keyed) = (self.theme, pick.clone());
+        let row: Vec<(String, Pick)> = group.iter().map(|(label, pick)| (name_of(label), pick.clone())).collect();
         named(
             controls::picture_choice(SharedString::from(name.clone()), label, chosen, picture, &self.theme)
                 .relative()
                 .track_focus(&stop.tab_stop(true))
-                .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
-                    if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                    let key = event.keystroke.key.as_str();
+                    if matches!(key, "enter" | "space") {
                         this.pick(keyed.clone(), cx);
+                        cx.stop_propagation();
+                    } else if let Some(to) = keys::choice_key(key, at, row.len(), event.is_held) {
+                        // The card that the key goes to is chosen and has the keyboard; a key that goes nowhere is still the row's, so
+                        // that it does not go on to turn the page.
+                        if to != at {
+                            let (next, pick) = &row[to];
+                            this.pick(pick.clone(), cx);
+                            let handle = this.stop(next, cx);
+                            window.focus(&handle, cx);
+                        }
                         cx.stop_propagation();
                     }
                 }))
@@ -181,23 +207,22 @@ impl SettingsView {
         let (dark, light) = (mode_theme(Appearance::Dark), mode_theme(Appearance::Light));
         let blocks = window(config::TabsLayout::Horizontal);
         let chosen = self.chosen;
+        let group = [("Dark", Pick::Theme(ThemeChoice::Dark)), ("Light", Pick::Theme(ThemeChoice::Light)), ("Auto", Pick::Theme(ThemeChoice::Auto))];
         controls::picture_track(&self.theme).children([
-            self.preset("theme", "Dark", chosen == ThemeChoice::Dark, mock(&blocks, &dark), Pick::Theme(ThemeChoice::Dark), cx),
-            self.preset("theme", "Light", chosen == ThemeChoice::Light, mock(&blocks, &light), Pick::Theme(ThemeChoice::Light), cx),
-            self.preset("theme", "Auto", chosen == ThemeChoice::Auto, mock_halves(&blocks, &dark, &light), Pick::Theme(ThemeChoice::Auto), cx),
+            self.preset("theme", &group, 0, chosen == ThemeChoice::Dark, mock(&blocks, &dark), cx),
+            self.preset("theme", &group, 1, chosen == ThemeChoice::Light, mock(&blocks, &light), cx),
+            self.preset("theme", &group, 2, chosen == ThemeChoice::Auto, mock_halves(&blocks, &dark, &light), cx),
         ])
     }
 
     /// Where the tabs are, as two small windows of the look that is in use: along the top, or down the left side.
     pub(super) fn tabs_presets(&self, cx: &mut Context<Self>) -> Div {
         let chosen = self.config.tabs;
-        let card = |this: &Self, label: &'static str, layout: config::TabsLayout, cx: &mut Context<Self>| {
-            this.preset("tabs-layout", label, chosen == layout, mock(&window(layout), &this.theme), Pick::Tabs(layout), cx)
+        let group = [("Horizontal", Pick::Tabs(config::TabsLayout::Horizontal)), ("Vertical", Pick::Tabs(config::TabsLayout::Vertical))];
+        let card = |this: &Self, at: usize, layout: config::TabsLayout, cx: &mut Context<Self>| {
+            this.preset("tabs-layout", &group, at, chosen == layout, mock(&window(layout), &this.theme), cx)
         };
-        controls::picture_track(&self.theme).children([
-            card(self, "Horizontal", config::TabsLayout::Horizontal, cx),
-            card(self, "Vertical", config::TabsLayout::Vertical, cx),
-        ])
+        controls::picture_track(&self.theme).children([card(self, 0, config::TabsLayout::Horizontal, cx), card(self, 1, config::TabsLayout::Vertical, cx)])
     }
 
     /// The colours of the scheme that is in use, as a row of dots in a well: the pane's, its text, the accent, and three of the

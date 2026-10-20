@@ -28,6 +28,7 @@ mod one_place;
 mod page_fits;
 mod pages;
 mod plugins;
+mod preset_arrows;
 mod projects_page;
 mod refused_rule;
 mod rows_keyboard;
