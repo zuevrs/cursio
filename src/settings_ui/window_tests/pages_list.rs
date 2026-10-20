@@ -50,3 +50,29 @@ fn in_a_window_that_is_high_enough_the_list_does_not_move(cx: &mut TestAppContex
     assert!(same(row(&after, Page::Appearance).y, first), "all the pages fit: nothing scrolls ({first} -> {})", row(&after, Page::Appearance).y);
     assert!(row(&after, Page::Plugins).bottom() <= after.at("open-config").y);
 }
+
+#[test]
+fn a_list_goes_on_above_when_it_was_taken_up_and_below_when_it_can_go_further() {
+    assert_eq!(page_list_edges(0.0, 0.0), (false, false), "it fits");
+    assert_eq!(page_list_edges(0.0, 120.0), (false, true), "at the top of a list that is longer");
+    assert_eq!(page_list_edges(-60.0, 120.0), (true, true), "in the middle");
+    assert_eq!(page_list_edges(-120.0, 120.0), (true, false), "at the foot");
+    assert_eq!(page_list_edges(-0.5, 0.5), (false, false), "a half point is not a row that goes on");
+}
+
+#[gpui_kit::test]
+fn the_list_of_pages_in_a_low_window_goes_on_below_at_first_and_above_at_its_foot(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    narrow(cx, handle, 900.0, 420.0);
+    let edges = |cx: &mut TestAppContext| {
+        view.read_with(cx, |view, _| page_list_edges(f32::from(view.pages_scroll.offset().y), f32::from(view.pages_scroll.max_offset().y)))
+    };
+    assert_eq!(edges(cx), (false, true), "the first page is open and six are under the last row that fits");
+    go(cx, handle, &view, Page::Plugins);
+    assert_eq!(edges(cx), (true, false), "the last page is open: the list was taken to its foot");
+    go(cx, handle, &view, Page::Appearance);
+    assert_eq!(edges(cx), (false, true), "and back to the top");
+    let tall = narrow(cx, handle, 900.0, 900.0);
+    drop(tall);
+    assert_eq!(edges(cx), (false, false), "a window that holds every page has nothing to say");
+}
