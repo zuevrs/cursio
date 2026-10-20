@@ -140,7 +140,9 @@ fn a_scrolled_up_reader_keeps_their_place_and_unread_counts_a_taken_queued_messa
 #[gpui_kit::test]
 fn new_line_divider_tracks_unread_turn_carrier_and_clears_on_user_send(cx: &mut TestAppContext) {
     let mut initial = Vec::new();
-    for i in 0..8 {
+    // Twelve turns where there were eight: an older answer has no room under it for its copy line since fix8_copy_overlay (24 points less
+    // each), and the thread of eight was then no taller than its window, so that a reader who is not at its end had nowhere to be.
+    for i in 0..12 {
         initial.push(Event::User { text: format!("Loaded turn {i}"), queued: false, files: Vec::new() });
         initial.push(Event::Started);
         initial.push(Event::Said { text: format!("History paragraph {i}: {}", "word ".repeat(24)), fresh: true });
