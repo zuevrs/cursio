@@ -954,7 +954,7 @@ impl Shell {
                 if let Some(told) = told {
                     // Said in the window, at the foot of the first tab, and not as a banner of the system: on a first run that would be
                     // one more thing asking for attention, and the first of them may be the system's own question about banners.
-                    self.local().update(cx, |workspace, cx| workspace.tell(told.clone(), cx));
+                    self.local().update(cx, |workspace, cx| workspace.tell_to_read(told.clone(), cx));
                 }
             }
             WelcomeEvent::SignIn(agent) => {

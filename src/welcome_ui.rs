@@ -159,10 +159,12 @@ fn tail(text: &str, most: usize) -> String {
 }
 
 /// What went wrong with one agent, as a sentence a person can use: the first of the lines that the writing gave, with the agent's name
-/// not said twice and the number of the system's error left off (the words before it say the same).
+/// not said twice, the name of the program that said it left off (the line is the command line's) and the number of the system's error
+/// left off (the words before it say the same).
 fn why_not(agent: Agent, lines: &[String]) -> String {
     let title = agent.title();
     let first = lines.first().map(String::as_str).unwrap_or("its settings could not be written");
+    let first = first.strip_prefix("cursio: ").unwrap_or(first);
     let cause = first.strip_prefix(&format!("{title}: ")).unwrap_or(first);
     let cause = cause.find(" (os error").map_or(cause, |at| &cause[..at]);
     format!("{title} could not be set up: {}.", cause.trim().trim_end_matches('.'))
@@ -970,5 +972,10 @@ mod tests {
             "Claude Code could not be set up: cannot link the skill: File exists."
         );
         assert_eq!(why_not(Agent::Pi, &[]), "pi could not be set up: its settings could not be written.");
+        // The command line's own name for itself is not said to a person in a window.
+        assert_eq!(
+            why_not(Agent::Claude, &["cursio: cannot link ~/.claude/skills/cursio: Permission denied (os error 13)".to_string()]),
+            "Claude Code could not be set up: cannot link ~/.claude/skills/cursio: Permission denied."
+        );
     }
 }
