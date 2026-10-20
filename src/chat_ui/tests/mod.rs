@@ -13,5 +13,6 @@ mod perf_thread;
 mod history_rail;
 mod new_page;
 mod thoughts_off;
+mod page_fold;
 use rows_and_slots::*;
 use code_and_blocks::*;

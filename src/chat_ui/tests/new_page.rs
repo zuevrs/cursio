@@ -19,7 +19,7 @@ fn said(text: &str) -> Item {
 /// A frame in which the message is at its line (`S4` under the top of the box) and is `height` tall, the answer under it ends at
 /// `end`, and the conversation has six items.
 fn frame(owner: Option<(f32, f32)>, end: Option<f32>, working: bool) -> Frame {
-    Frame { top: TOP, bottom: BOTTOM, owner, end, items: 6, working }
+    Frame { top: TOP, bottom: BOTTOM, owner, end, items: 6, working, folds: false, low: None, now: Instant::now(), moves: false }
 }
 
 fn at_line(height: f32) -> Option<(f32, f32)> {

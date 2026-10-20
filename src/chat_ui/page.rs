@@ -25,6 +25,14 @@
 //!   `RESERVE` points further than the text goes, and that the kit's own `is_scrolled_up` is true while the page holds (the pill, the
 //!   count of what is new and the line that says `New` are told by `reads_end` instead: see `ChatView::sync` and `render`).
 //!
+//! * The end of a turn shuts the work of it into one line (`Worked for 6m`), and the rows after the message give up their height at
+//!   once or over `Tempo::OPEN`. A room worked out from where the end was before that is not enough: what is left is shorter than the box
+//!   and the list slides its top up to fill it, the message with it (`fix4_page_fold`: 155 pt to 517 in 270 ms in the scene of
+//!   `new_page_fold_gui.sh`, of which the room's own release was 96). The kit gives no way to anchor on a row or to stop that slide
+//!   after the fact, so the room is the one thing the page controls: while the fold goes on it is the whole box (`Held::fold_room`),
+//!   until the lowest row has stood still for `STILL` frames and the time of the move has gone by, and only then is it worked out from
+//!   the end again, which is how a turn that has no fold to wait for was always done.
+//!
 //! The rule is written once, on `gives_a_page`. The rest of the window asks this module two things: whether a page holds (`holds`) and
 //! how much room the end has (`ChatView::page_room`, which `rest::ChatView::room_now` asks first).
 
@@ -47,6 +55,22 @@ const BLIND: u8 = 3;
 
 /// The end of the last row is in sight when it is no further below the bottom of the box than this, in points.
 const SIGHT: f32 = 0.5;
+
+/// How long the work of a turn takes to fold when the fold is a move of the window: its time (`Tempo::OPEN`), the moment that the last frame
+/// of a move is drawn in (`Disclosures::look`) and a frame more. Where motion is not wanted the fold is a step of one frame and there is
+/// no time to wait for.
+fn fold_time() -> Duration {
+    widgets::Tempo::OPEN.time + widgets::Dur::INSTANT + Duration::from_millis(16)
+}
+
+/// How many frames in a row the lowest row that was drawn has to end where it ended for the rows of the list to stand still.
+const STILL: u8 = 2;
+
+/// How far the lowest row may move between two frames and still be where it was, in points.
+const STAND: f32 = 0.5;
+
+/// How long the page waits for the rows to stand still after the work of a turn folded, at the most.
+const GIVE_UP: Duration = Duration::from_secs(2);
 
 /// What the rule of the page is asked about a message that the reader is sending.
 pub(super) struct Sent {
@@ -114,6 +138,66 @@ struct Held {
     /// drawn yet in the frame that lays it out (see `frame`).
     room: f32,
     items: usize,
+    /// The turn is over and the work of it folds into one line: the room is the whole box until the rows stand still (`fold_room`).
+    folding: Option<Folding>,
+    /// The fold of the work of this turn is over, or there was none: it is not waited for again.
+    folded: bool,
+}
+
+/// What the page waits for after the turn of a message whose work folds: the clock of the frame that saw the turn over, where the lowest row
+/// ended in the frame before, and for how many frames in a row it has ended there.
+struct Folding {
+    since: Instant,
+    low: Option<(usize, f32)>,
+    still: u8,
+}
+
+/// What `Held::fold_room` says of the fold of the work of a turn that is over.
+enum Fold {
+    /// There is none: the work of the turn stays in rows, or there was none.
+    Never,
+    /// It is on its way, or the rows have not stood still yet: the room is this.
+    Waiting(f32),
+    /// The rows stand still, in this very frame: what is left of the list is where the end is.
+    Settled,
+}
+
+impl Held {
+    /// The turn is over: whether the work of it folds, and the room that the page leaves while it does. When the work of a turn folds into one
+    /// line (`Frame::folds`) the rows after the message give up their height, at once where motion is not wanted and over `Tempo::OPEN` where
+    /// it is, and what the answer is comes up under the message. A list whose content is shorter than its box moves its top up until the
+    /// content fills it (list.rs 1132-1175), and a room that was worked out from where the end was before the fold (`room_for`) is what that
+    /// takes away: the message would fall from the top of the box to the end of what is left. So while the work folds the room is the whole
+    /// box, which keeps the content from the message on taller than the box whatever is left of the rows, and the fold is waited for until
+    /// the lowest row that was drawn has ended in the same place for `STILL` frames and the time of the move (`fold_time`) has gone by on
+    /// the clock that the move reads: only then is the room worked out again from where the end is (`frame`), or the page let go of when the
+    /// answer is longer than the box. The clock is waited for as well as the rows because a clock that is stepped by hand does not move
+    /// between the frames that a script draws, and the rows stand still at the very beginning of a move.
+    fn fold_room(&mut self, frame: &Frame) -> Fold {
+        if self.folded {
+            return Fold::Never;
+        }
+        if self.folding.is_none() {
+            if !frame.folds {
+                return Fold::Never;
+            }
+            self.folding = Some(Folding { since: frame.now, low: None, still: 0 });
+        }
+        let Some(folding) = self.folding.as_mut() else {
+            return Fold::Never;
+        };
+        let stands = folding.low.zip(frame.low).is_some_and(|(before, now)| before.0 == now.0 && (before.1 - now.1).abs() <= STAND);
+        folding.still = if stands { folding.still.saturating_add(1) } else { 0 };
+        folding.low = frame.low;
+        let waited = frame.now.saturating_duration_since(folding.since);
+        let settled = folding.still >= STILL && (!frame.moves || waited >= fold_time());
+        // A move that has not stood still by now (a row that grows on its own, a frame that is never drawn) is not waited for for ever.
+        if !settled && waited < GIVE_UP {
+            return Fold::Waiting(frame.bottom - frame.top);
+        }
+        (self.folding, self.folded) = (None, true);
+        Fold::Settled
+    }
 }
 
 /// What the view keeps of the page between frames.
@@ -139,6 +223,15 @@ pub(super) struct Frame {
     pub(super) items: usize,
     /// The turn is at work.
     pub(super) working: bool,
+    /// The work of the turn folds into one line when the turn is over: a run of work after the message is shut (`Slot::shut`).
+    pub(super) folds: bool,
+    /// The lowest row that was drawn, and where it ends: it moves while rows above it give up height (a fold) and stands where it was when
+    /// nothing does, which the end of the last row cannot say while that end is below the box and not drawn.
+    pub(super) low: Option<(usize, f32)>,
+    /// The clock that the moves of the window read, and whether motion is wanted (the fold of the work is a move of `fold_time` where it is, and a
+    /// step where it is not).
+    pub(super) now: Instant,
+    pub(super) moves: bool,
 }
 
 impl Page {
@@ -206,7 +299,24 @@ impl Page {
 
     /// The list was put to stand on the item `owner`, which says `text`: the page holds.
     pub(super) fn begin(&mut self, owner: usize, text: &str) {
-        self.held = Some(Held { owner, text: text.to_string(), landed: false, blind: 0, worked: false, over: false, room: 0.0, items: 0 });
+        self.held = Some(Held {
+            owner,
+            text: text.to_string(),
+            landed: false,
+            blind: 0,
+            worked: false,
+            over: false,
+            room: 0.0,
+            items: 0,
+            folding: None,
+            folded: false,
+        });
+    }
+
+    /// Whether the page is waiting for the work of the turn to finish folding: a frame is asked for until it has (`ChatView::room_now`), so that
+    /// the room is worked out again from where the end is when the rows stand still, and not at the next time that something else is drawn.
+    pub(super) fn folding(&self) -> bool {
+        self.held.as_ref().is_some_and(|held| held.folding.is_some())
     }
 
     /// The Thread was cut or began again, or is another one: nothing that was held or waited for is there.
@@ -227,7 +337,7 @@ impl Page {
     /// The frame of the list that is being made: the room that the page wants under the end, or none when it holds no more (it let go in
     /// this frame, or did not hold). The message is where its line is until the reader moves the list; a turn that is over leaves the
     /// room that it did not use, if the end of it is in sight, and lets go if it is not (an answer that is longer than the box has no
-    /// room under it to keep).
+    /// room under it to keep). Where the work of the turn folds, that is decided only after the fold (`Held::fold_room`).
     pub(super) fn frame(&mut self, frame: &Frame) -> Option<f32> {
         let held = self.held.as_mut()?;
         if held.owner >= frame.items {
@@ -251,15 +361,27 @@ impl Page {
         }
         if frame.working {
             held.worked = true;
+            // A turn that goes on (a message that waited has its turn) has a fold of its own to wait for.
+            (held.folding, held.folded) = (None, false);
         } else if held.worked && !held.over {
-            match frame.end {
-                Some(end) if end <= frame.bottom + SIGHT => held.over = true,
-                // The row that ends the turn (its footer) is the last, and has not been drawn: it is looked at in the next frame.
-                None if frame.items != held.items => {}
-                _ => {
-                    self.let_go(Why::Over);
-                    return None;
+            match held.fold_room(frame) {
+                // The work of the turn is folding: the whole box is the room until it has, whatever the end was before.
+                Fold::Waiting(room) => {
+                    (held.room, held.items) = (room, frame.items);
+                    return Some(room);
                 }
+                // The rows stand still: the room is worked out from where the end is, and what the end is says in the next frame whether
+                // the answer is in sight (the room that it did not use is kept) or the page is let go of.
+                Fold::Settled => {}
+                Fold::Never => match frame.end {
+                    Some(end) if end <= frame.bottom + SIGHT => held.over = true,
+                    // The row that ends the turn (its footer) is the last, and has not been drawn: it is looked at in the next frame.
+                    None if frame.items != held.items => {}
+                    _ => {
+                        self.let_go(Why::Over);
+                        return None;
+                    }
+                },
             }
         }
         let room = match frame.end {
@@ -278,7 +400,7 @@ impl Page {
 
 impl ChatView {
     /// The room that a page that holds wants under the end of the list in this frame; none while there is no page (see `Page::frame`).
-    pub(super) fn page_room(&mut self, working: bool) -> Option<f32> {
+    pub(super) fn page_room(&mut self, working: bool, now: Instant) -> Option<f32> {
         if !self.rest.page.holds() {
             return None;
         }
@@ -289,6 +411,10 @@ impl ChatView {
             let end = last
                 .filter(|last| spans.end_of(*last).is_some())
                 .and_then(|last| spans.rows().iter().rfind(|(ix, ..)| *ix == last).map(|(_, _, bottom)| *bottom));
+            // The work after the message folds when a run of it is shut: the turn is over and the agent said something after the work.
+            let folds = self.slots.get(owner + 1..).is_some_and(|after| {
+                after.iter().any(|slot| slot.shut && matches!(slot.shown, Shown::Run(_) | Shown::Inside(_)))
+            });
             Frame {
                 top: spans.top(),
                 bottom: self.rest.marks.list_bottom(),
@@ -296,6 +422,10 @@ impl ChatView {
                 end,
                 items: self.slots.len(),
                 working,
+                folds,
+                low: spans.rows().last().map(|(ix, _, bottom)| (*ix, *bottom)),
+                now,
+                moves: widgets::moves(),
             }
         };
         self.rest.page.frame(&frame)
