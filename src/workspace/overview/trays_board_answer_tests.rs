@@ -78,8 +78,11 @@ fn board_with_a_dialog(cx: &mut TestAppContext, pane: PaneId) -> Opened {
     opened
 }
 
+/// The answers that the workspace said to the shell: the pane, the offer and the words it was drawn with.
+type Said = Rc<RefCell<Vec<(PaneId, usize, String)>>>;
+
 /// What the workspace said to the shell: the answers that a card of the Board pressed.
-fn listen(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> (Rc<RefCell<Vec<(PaneId, usize, String)>>>, gpui_kit::Subscription) {
+fn listen(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> (Said, gpui_kit::Subscription) {
     let said = Rc::new(RefCell::new(Vec::new()));
     let log = said.clone();
     let subscription = cx.update(|cx| {
@@ -120,7 +123,7 @@ fn the_keys_of_a_three_offer_dialog_are_made_from_the_screen_as_it_is_now_and_a_
 
     // What is typed is the first of them, then the rest a moment later: the first is what a test sees.
     let _ = take_interrupted_bytes();
-    let answer = opened.2.read_with(cx, |ws, cx| ws.answer_keys(361, 1, Some(OFFERS[1]), cx)).ok().expect("the dialog is there");
+    let answer = opened.2.read_with(cx, |ws, cx| ws.answer_keys(361, 1, Some(OFFERS[1]), cx)).expect("the dialog is there");
     opened.2.update(cx, |ws, cx| ws.press_in(361, answer.keys, cx));
     assert_eq!(take_interrupted_bytes(), vec![(361, b"\x1b[B".to_vec())], "the second offer begins with one step down");
 
