@@ -27,7 +27,7 @@ fn the_box_of_a_thread_that_did_not_open_keeps_what_was_typed(cx: &mut TestAppCo
         window.render_frame(cx);
         assert_eq!(
             view.read(cx).says,
-            "Open the thread first",
+            "Open the Thread first",
             "placeholder says the thread is not open"
         );
 

@@ -1382,7 +1382,7 @@ impl ChatView {
                     chips.push(chip.into_any_element());
                 }
                 super::strip::StripItem::Tools => {
-                    let words = self.tools.clone().unwrap_or_else(|| "off for this thread".to_string());
+                    let words = self.tools.clone().unwrap_or_else(|| "off for this Thread".to_string());
                     let look = ButtonCustomVariant::new(cx).color(theme.chip).foreground(dim).hover(theme.pill_hover).active(crate::design::press(&theme));
                     let button = Button::new("chat-footer-tools-pill")
                         .custom(look)

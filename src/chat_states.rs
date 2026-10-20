@@ -70,7 +70,7 @@ pub(crate) mod words {
     pub const SIGN_IN_FAILED: &str = "Signing in failed";
     pub const CONNECTION_LOST: &str = "The connection was lost";
     pub const SERVICE_BUSY: &str = "The service is busy";
-    pub const IN_USE: &str = "Another program has this thread open";
+    pub const IN_USE: &str = "Another program has this Thread open";
     pub const SESSION_GONE: &str = "The agent no longer has this session";
     pub const NOT_LOADED: &str = "The agent could not load this session";
     pub const REFUSED: &str = "The agent declined to answer";
@@ -86,10 +86,10 @@ pub(crate) mod words {
     pub const LESS: &str = "less";
 
     // A session that another program has open: what the room says while it is waited for.
-    pub const WAITING_FOR_ANOTHER: &str = "Waiting for another program to let go of this thread. It can take a minute";
+    pub const WAITING_FOR_ANOTHER: &str = "Waiting for another program to let go of this Thread. It can take a minute";
 
     // A Thread that did not open: what the card says, and its buttons.
-    pub const DID_NOT_OPEN: &str = "This thread did not open";
+    pub const DID_NOT_OPEN: &str = "This Thread did not open";
     pub const OPEN_IN_TERMINAL: &str = "Open in Terminal";
     pub const DETAILS: &str = "Details";
 
@@ -270,7 +270,7 @@ pub fn silent_line(who: &str) -> String {
 /// The one quiet line of a thread that began anew, for want of the id of the session it came from.
 pub fn anew_line(who: &str) -> String {
     let who = if who.is_empty() { "The agent" } else { who };
-    format!("{who} began a new thread: the earlier one was not known by its id.")
+    format!("{who} began a new Thread: the earlier one was not known by its id.")
 }
 
 /// How many conversation items have arrived so far during a session replay, and the total expected when known.
@@ -289,7 +289,7 @@ pub fn loading_words(waiting: Option<&str>, loaded: usize, total: Option<u64>) -
             Some(total) => format!("Loading {} of {}", crate::chat::grouped(loaded as u64), crate::chat::grouped(total)),
             None => format!("Loading {}", crate::chat::grouped(loaded as u64)),
         },
-        _ => "Loading thread".to_string(),
+        _ => "Loading Thread".to_string(),
     }
 }
 
@@ -789,7 +789,7 @@ impl States {
                     buttons.push(self.button("chat-state-retry", words::TRY_AGAIN, Way::Resume(session.clone()), cx));
                 }
                 DeadEndButton::ResumeThread => {
-                    buttons.push(self.button("chat-ended-resume", "Resume thread", Way::Resume(session.clone()), cx));
+                    buttons.push(self.button("chat-ended-resume", "Resume Thread", Way::Resume(session.clone()), cx));
                 }
                 DeadEndButton::ShowInstall => {
                     buttons.push(
@@ -1394,7 +1394,7 @@ mod tests {
             }
         );
         // The card says it did not open and why in plain words, and counts what is behind `Details`: what the program said, and what it printed.
-        assert_eq!(describe(&state_of(&failed, None, false), "Claude Code"), "failed: This thread did not open: The agent could not load this session [4 lines]");
+        assert_eq!(describe(&state_of(&failed, None, false), "Claude Code"), "failed: This Thread did not open: The agent could not load this session [4 lines]");
         // Without the quiet note there are no details; without any note, a failure is still one.
         let bare = log(vec![hello(false, Some("old-1")), note("the agent ended (exit code 1)", true), Event::Over]);
         assert_eq!(state_of(&bare, None, false), State::Failed { words: "the agent ended (exit code 1)".into(), details: vec![] });
@@ -1508,8 +1508,8 @@ mod tests {
         assert_eq!(state_of(&said, None, true), State::Plain);
         let ended = log(vec![hello(true, Some("new-1")), Event::Over]);
         assert_eq!(state_of(&ended, None, true), State::Plain);
-        assert_eq!(anew_line("Codex"), "Codex began a new thread: the earlier one was not known by its id.");
-        assert_eq!(describe(&State::Anew, ""), "new: The agent began a new thread: the earlier one was not known by its id.");
+        assert_eq!(anew_line("Codex"), "Codex began a new Thread: the earlier one was not known by its id.");
+        assert_eq!(describe(&State::Anew, ""), "new: The agent began a new Thread: the earlier one was not known by its id.");
     }
 
     #[test]
@@ -1552,7 +1552,7 @@ mod tests {
     fn a_state_is_told_in_a_line() {
         assert_eq!(describe(&State::Plain, "A"), "plain");
         assert_eq!(describe(&State::Loading { waiting: None }, "A"), "loading");
-        assert_eq!(describe(&State::Failed { words: "boom".into(), details: vec!["x".into()] }, "A"), "failed: This thread did not open: Boom [1 lines]");
+        assert_eq!(describe(&State::Failed { words: "boom".into(), details: vec!["x".into()] }, "A"), "failed: This Thread did not open: Boom [1 lines]");
         assert_eq!(describe(&State::Silent { only_resumed: true }, "Codex"), "silent: Codex does not show the earlier messages, but it remembers them");
         assert_eq!(capitalised("waiting for it"), "Waiting for it");
         assert_eq!(capitalised(""), "");
@@ -1592,7 +1592,7 @@ mod tests {
             ("HTTP 502 Bad Gateway: upstream server error", None, "The service is busy", again.clone()),
             ("overloaded_error: Overloaded", None, "The service is busy", again.clone()),
             // A session that another program holds, one that is gone, one that did not load.
-            ("the session is in use (s-1)", None, "Another program has this thread open", again.clone()),
+            ("the session is in use (s-1)", None, "Another program has this Thread open", again.clone()),
             ("No conversation found with session ID: 5c2e", None, "The agent no longer has this session", again.clone()),
             ("ACP session load was cancelled", None, "The agent could not load this session", again.clone()),
             ("it refused", None, "The agent declined to answer", again.clone()),
@@ -1664,8 +1664,8 @@ mod tests {
 
     #[test]
     fn loading_words_shows_grouped_progress_while_session_replay_arrives() {
-        assert_eq!(loading_words(None, 0, None), "Loading thread");
-        assert_eq!(loading_words(None, 0, Some(1_000)), "Loading thread");
+        assert_eq!(loading_words(None, 0, None), "Loading Thread");
+        assert_eq!(loading_words(None, 0, Some(1_000)), "Loading Thread");
         assert_eq!(loading_words(None, 240, None), "Loading 240");
         assert_eq!(loading_words(None, 240, Some(1_000)), "Loading 240 of 1,000");
         assert_eq!(loading_words(None, 1_250, Some(10_000)), "Loading 1,250 of 10,000");
@@ -1684,7 +1684,7 @@ mod tests {
 
     #[test]
     fn loading_words_says_a_held_session_in_one_sentence_and_does_not_put_the_engines_words_in_another() {
-        let sentence = "Waiting for another program to let go of this thread. It can take a minute";
+        let sentence = "Waiting for another program to let go of this Thread. It can take a minute";
         assert_eq!(words::WAITING_FOR_ANOTHER, sentence);
         // What the engine says is only what tells that the session is held, in the words of the program that has it (today's, an older
         // one's, or a bare prefix): the sentence is the window's own and has no brackets, no ellipsis and nothing in front of it.
@@ -1700,7 +1700,7 @@ mod tests {
             }
         }
         // A blank is nothing that is waited for: the count is what is said, or the plain wait.
-        assert_eq!(loading_words(Some("  "), 0, None), "Loading thread");
+        assert_eq!(loading_words(Some("  "), 0, None), "Loading Thread");
         assert_eq!(loading_words(Some(""), 240, None), "Loading 240");
         // A script reads the state in a line, and it is the sentence.
         let held = log(vec![hello(false, Some("old-1")), note("waiting for the program that has this session open to let go of it (it can take a minute)\u{2026}", false)]);

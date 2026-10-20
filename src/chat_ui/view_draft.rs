@@ -36,7 +36,7 @@ impl ChatView {
         }
         // While the thread is not open, the field says so: no prompt goes anywhere until it is.
         let open = self.restarting || self.terminal.read(cx).chat().is_some_and(|log| log.ready && !log.over);
-        let placeholder = if open { hint_words(has_commands, self.local) } else { "Open the thread first".to_string() };
+        let placeholder = if open { hint_words(has_commands, self.local) } else { "Open the Thread first".to_string() };
         if placeholder != self.says {
             self.composer.update(cx, |input, cx| input.set_placeholder(placeholder.clone(), window, cx));
             self.says = placeholder;
