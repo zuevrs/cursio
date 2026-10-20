@@ -5989,7 +5989,7 @@ modelPresets:
             if let Out::Chat(chat::Event::Hello { ready: true, .. }) = out {
                 saw_ready = true;
             } else if let Out::Chat(chat::Event::Note { text, bad: false }) = out
-                && text == "omp --mode rpc ended before answering; running omp acp for this thread."
+                && text == "omp --mode rpc ended before answering; running omp acp for this Thread."
             {
                 assert!(saw_ready, "fallback note must be emitted after Hello {{ ready: true }}");
                 saw_note_after_ready = true;

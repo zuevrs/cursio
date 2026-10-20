@@ -98,7 +98,7 @@ impl Engine {
         self.not_read_said = false;
         self.forked = None;
         self.fork_fallback_note = Some(
-            "omp --mode rpc ended before answering; running omp acp for this thread.".to_string(),
+            "omp --mode rpc ended before answering; running omp acp for this Thread.".to_string(),
         );
         let mut out = Vec::new();
         if self.chat.on {
