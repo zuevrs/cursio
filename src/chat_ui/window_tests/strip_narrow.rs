@@ -6,7 +6,9 @@ use super::*;
 use crate::chat_ui::history_rail::{AIR, FRAME, NARROWEST, REACH, TRACK};
 use std::collections::BTreeMap;
 
-type Boxes = BTreeMap<String, (f32, f32, f32, f32)>;
+/// One drawn box: x, y, width, height.
+type Square = (f32, f32, f32, f32);
+type Boxes = BTreeMap<String, Square>;
 
 /// `count` turns as the window hears them: a message of the person (`message N`), an answer of `paragraphs` paragraphs, the end of the turn.
 fn turns(count: usize, paragraphs: usize) -> Vec<Event> {
@@ -46,7 +48,7 @@ fn dashes_in(boxes: &Boxes) -> usize {
 }
 
 /// The boxes of the words of the Thread that are in view: what the agent said and the cards of the person's own messages.
-fn words_of(boxes: &Boxes) -> Vec<(&String, &(f32, f32, f32, f32))> {
+fn words_of(boxes: &Boxes) -> Vec<(&String, &Square)> {
     boxes.iter().filter(|(name, _)| name.starts_with("chat-said-") || name.starts_with("msg-box-")).collect()
 }
 
