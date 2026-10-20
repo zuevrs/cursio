@@ -283,9 +283,12 @@ impl PromptBar {
     }
 
     fn draft_save_now(&mut self, cx: &App) {
+        let Some(state_dir) = crate::scrollsave::draft_state_dir() else {
+            return;
+        };
         let keys = self.draft_keys(cx);
         let value = self.editor.read(cx).value().to_string();
-        let _ = crate::scrollsave::write_draft_in(&crate::config::data_dir(), &keys, &value);
+        let _ = crate::scrollsave::write_draft_in(&state_dir, &keys, &value);
     }
 
     fn draft_touch(&mut self, cx: &mut Context<Self>) {
@@ -307,8 +310,11 @@ impl PromptBar {
         if !self.editor.read(cx).value().trim().is_empty() {
             return;
         }
+        let Some(state_dir) = crate::scrollsave::draft_state_dir() else {
+            return;
+        };
         let keys = self.draft_keys(cx);
-        if let Some(saved) = crate::scrollsave::read_draft_in(&crate::config::data_dir(), &keys) {
+        if let Some(saved) = crate::scrollsave::read_draft_in(&state_dir, &keys) {
             self.editor
                 .update(cx, |editor, cx| editor.set_value(saved, window, cx));
         }
@@ -424,7 +430,9 @@ impl PromptBar {
         self.draft_before_history.clear();
         self.completions.clear();
         self.draft_task = None;
-        crate::scrollsave::clear_draft_in(&crate::config::data_dir(), &self.draft_keys(cx));
+        if let Some(state_dir) = crate::scrollsave::draft_state_dir() {
+            crate::scrollsave::clear_draft_in(&state_dir, &self.draft_keys(cx));
+        }
         self.editor
             .update(cx, |editor, cx| editor.set_value("", window, cx));
         match self.mode {

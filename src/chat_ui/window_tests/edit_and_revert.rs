@@ -261,6 +261,7 @@ fn escape_and_cancel_close_the_box_and_what_was_written_in_it_is_gone(cx: &mut T
 
 #[gpui_kit::test]
 fn edit_draft_survives_escape_and_click_at_another_message_and_unchanged_leaves_no_trace(cx: &mut TestAppContext) {
+    let drafts = crate::scrollsave::use_test_draft_dir("edit-escape");
     let (_guard, handle, _terminal, view) = chat_window(cx, true, three_turns(false));
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
@@ -274,7 +275,7 @@ fn edit_draft_survives_escape_and_click_at_another_message_and_unchanged_leaves_
         assert!(view.read(cx).edit_drafts.is_empty(), "unchanged edit leaves no edit draft");
         let keys = view.read(cx).current_draft_keys(cx);
         assert!(
-            crate::scrollsave::read_chat_draft_in(&crate::config::data_dir(), &keys).is_none(),
+            crate::scrollsave::read_chat_draft_in(drafts.path(), &keys).is_none(),
             "unchanged edit leaves no file in the draft store"
         );
 
@@ -325,6 +326,7 @@ fn edit_draft_survives_escape_and_click_at_another_message_and_unchanged_leaves_
 
 #[gpui_kit::test]
 fn open_edit_survives_a_switch_and_a_restart(cx: &mut TestAppContext) {
+    let _drafts = crate::scrollsave::use_test_draft_dir("open-edit-switch");
     let mut events = vec![Event::Hello {
         who: "Claude".into(),
         cwd: "/w-edit-persist".into(),

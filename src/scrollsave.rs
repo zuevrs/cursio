@@ -316,6 +316,60 @@ pub fn drafts_folder(state: &Path) -> PathBuf {
     state.join("drafts")
 }
 
+#[cfg(test)]
+std::thread_local! {
+    static TEST_DRAFT_DIR: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The state folder where composer and Thread drafts are read and written: `config::data_dir()` in the app, and in
+/// `#[cfg(test)]` only the thread-local folder that a draft-persistence test explicitly set (`None` by default so
+/// concurrent tests never share or touch a process-wide `drafts/` directory).
+pub fn draft_state_dir() -> Option<PathBuf> {
+    #[cfg(not(test))]
+    {
+        Some(crate::config::data_dir())
+    }
+    #[cfg(test)]
+    {
+        TEST_DRAFT_DIR.with(|slot| slot.borrow().clone())
+    }
+}
+
+#[cfg(test)]
+pub struct TestDraftDirGuard {
+    prev: Option<PathBuf>,
+    dir: PathBuf,
+}
+
+#[cfg(test)]
+impl TestDraftDirGuard {
+    pub fn path(&self) -> &Path {
+        &self.dir
+    }
+}
+
+#[cfg(test)]
+impl Drop for TestDraftDirGuard {
+    fn drop(&mut self) {
+        let prev = self.prev.take();
+        TEST_DRAFT_DIR.with(|slot| *slot.borrow_mut() = prev);
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// Gives the current test thread its own isolated draft state folder for the lifetime of the returned guard.
+#[cfg(test)]
+pub fn use_test_draft_dir(label: &str) -> TestDraftDirGuard {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let n = SEQ.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("cursio-test-drafts-{}-{label}-{n}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("create isolated test draft dir");
+    let prev = TEST_DRAFT_DIR.with(|slot| slot.replace(Some(dir.clone())));
+    TestDraftDirGuard { prev, dir }
+}
+
 /// The file of a draft, named by the hex FNV-1a checksum of its key so no path or session characters reach the filesystem.
 pub fn draft_path(state: &Path, key: &str) -> PathBuf {
     drafts_folder(state).join(format!("{:016x}.draft", checksum(key.as_bytes())))

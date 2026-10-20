@@ -664,6 +664,7 @@ fn a_picture_for_an_agent_that_takes_none_is_offered_as_its_path_and_a_large_fil
 
 #[gpui_kit::test]
 fn composer_draft_persists_across_chat_view_reopen_with_caret_at_end_and_clears_on_send(cx: &mut TestAppContext) {
+    let _drafts = crate::scrollsave::use_test_draft_dir("persist-reopen");
     let sess_id = format!("s-draft-restore-{}", std::process::id());
     let (_guard, handle, terminal, view) = chat_window(
         cx,
@@ -722,6 +723,7 @@ fn composer_draft_persists_across_chat_view_reopen_with_caret_at_end_and_clears_
 
 #[gpui_kit::test]
 fn two_threads_in_one_folder_never_share_a_draft(cx: &mut TestAppContext) {
+    let _drafts = crate::scrollsave::use_test_draft_dir("two-threads");
     let (_guard, handle, _terminal1, view1) = chat_window(
         cx,
         true,
@@ -789,6 +791,7 @@ fn two_threads_in_one_folder_never_share_a_draft(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_restart_with_the_old_pane_id_restores_the_old_draft(cx: &mut TestAppContext) {
+    let _drafts = crate::scrollsave::use_test_draft_dir("revive");
     let (_guard, handle, _terminal1, view1) = chat_window(
         cx,
         true,
@@ -843,6 +846,7 @@ fn a_restart_with_the_old_pane_id_restores_the_old_draft(cx: &mut TestAppContext
 
 #[gpui_kit::test]
 fn draft_and_attached_files_survive_a_switch(cx: &mut TestAppContext) {
+    let _drafts = crate::scrollsave::use_test_draft_dir("switch");
     let first = a_file("first_switch.rs");
     let second = a_file("second_switch.txt");
     let (_guard, handle, terminal1, view1) = chat_window(
@@ -907,6 +911,7 @@ fn draft_and_attached_files_survive_a_switch(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_close_within_300ms_of_the_last_key_keeps_the_last_key(cx: &mut TestAppContext) {
+    let _drafts = crate::scrollsave::use_test_draft_dir("fast-close");
     let (_guard, handle, terminal1, view1) = chat_window(
         cx,
         true,
