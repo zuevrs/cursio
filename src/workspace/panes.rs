@@ -1160,7 +1160,8 @@ impl Workspace {
     /// What the rows of a pane need to know of it besides its processes (`proc_rows::rows_of`).
     pub(super) fn proc_facts(&self, id: PaneId, cx: &gpui_kit::App) -> proc_rows::PaneFacts {
         let cwd = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).cwd.clone()).map(|cwd| cwd.display().to_string());
-        proc_rows::PaneFacts { cwd, home: crate::procinfo::home().map(|home| home.display().to_string()) }
+        let thread = self.panes.get(&id).is_some_and(Pane::shows_chat);
+        proc_rows::PaneFacts { cwd, home: crate::procinfo::home().map(|home| home.display().to_string()), thread }
     }
 
     /// The rows of what runs in a pane, from the sample that the window keeps of it (`cached_pane_procs`).
