@@ -211,13 +211,15 @@ fn column_slug(column: Column) -> &'static str {
 
 /// How many cards a tray has, as a pill: raised on the tray's well, the number in the quiet text. A fill and no stroke or shadow, for a
 /// count is not a surface that stands off its tray. A single digit is a round dot (the digit is centred in the height); a number of two
-/// or more has air at its sides and is longer.
-fn count_chip(theme: &Theme, count: usize) -> Div {
+/// or more, and `2 of 4` (`head_count`: the tray holds more cards than the number says, the rest being there with their family), has air at
+/// its sides and is longer.
+fn count_chip(theme: &Theme, number: usize, cards: usize) -> Div {
+    let words = head_count(number, cards);
     div()
         .h(px(CHIP_H))
         .min_w(px(CHIP_H))
         .flex_none()
-        .px(px(if count < 10 { 0.0 } else { design::SM - 2.0 }))
+        .px(px(if words.chars().count() < 2 { 0.0 } else { design::SM - 2.0 }))
         .flex()
         .items_center()
         .justify_center()
@@ -225,7 +227,7 @@ fn count_chip(theme: &Theme, count: usize) -> Div {
         .bg(design::fill(theme, Tone::Raised))
         .text_size(px(11.0))
         .text_color(theme.text_dim)
-        .child(SharedString::from(count.to_string()))
+        .child(SharedString::from(words))
 }
 
 /// The least contrast that small words need to be read, as the web counts it.
@@ -458,6 +460,9 @@ struct Face {
     tile: Option<Div>,
     /// The foot's words: how long it has been so.
     foot: String,
+    /// How its own agent stands, in the one set of words of every list of agents, for a card that stands with its family (`card_word`): its
+    /// tray is its family's most urgent member's, and only this tells the card's own state. None for a card that is in the tray of its own.
+    word: Option<&'static str>,
     /// The last steps of the agent, each with how long ago; none is the agent said nothing that is kept.
     steps: Vec<(String, String)>,
     /// What the agent is, for the line a grown card has under its rule.
@@ -494,6 +499,27 @@ impl Workspace {
         }
     }
 
+    /// The word that the card of the tab at `ix` says at the end of its title for how its own agent stands, when it stands with a family: a
+    /// card under its head, and the head of a family that has cards under it, since the tray of those is the family's and not their own.
+    /// Any other card is in the tray of its own state, which says it.
+    fn card_word(&self, ix: usize, kin: &Kin, laid: &Laid, stand: &Stand, agents: &[rail::Agent]) -> Option<&'static str> {
+        let with_family = match kin {
+            Kin::Kid => true,
+            Kin::Head(_) => !laid.kids[ix].is_empty(),
+            Kin::Alone => false,
+        };
+        let pane = stand.pane.unwrap_or(self.tabs[ix].focused);
+        let rest = self.card_agent(pane, agents).map(|agent| rail::look_by_queue(agent.look, self.queue_view.get(&pane)));
+        with_family.then(|| steps::state_word(stand.look, rest))
+    }
+
+    /// What the card of the tab at `ix` says at the end of its title for how its agent stands, in words for a script (`describe`): the word,
+    /// or `-` for a card in the tray of its own state, which says none.
+    pub(in crate::workspace) fn word_words(&self, ix: usize, laid: &Laid, agents: &[rail::Agent]) -> String {
+        let (kin, stand) = (self.card_kin(ix, laid, agents), self.card_stand(ix, agents));
+        self.card_word(ix, &kin, laid, &stand, agents).unwrap_or("-").to_string()
+    }
+
     /// What the card of the tab at `ix` says, in the column and with the kin that the layout gave it. `titles` are what the tabs are called
     /// (`tab_titles`: the strip's words), the same for every card and row of a frame.
     #[allow(clippy::too_many_arguments)]
@@ -505,6 +531,7 @@ impl Workspace {
         let agent = stand.pane.or(Some(tab.focused)).and_then(|pane| self.card_agent(pane, agents));
         let failed = stand.look == Some(rail::Look::Error);
         let foot = self.card_foot(ix, column, &kin, &stand, agents);
+        let word = self.card_word(ix, &kin, laid, &stand, agents);
         let family = match &kin {
             Kin::Head(count) => *count,
             Kin::Alone | Kin::Kid => Count::default(),
@@ -534,6 +561,7 @@ impl Workspace {
             glance,
             tile: stand.disc,
             foot,
+            word,
             steps: said,
             agent: agent.map(|agent| agent.name.clone()),
             asks: stand.asks,
@@ -704,8 +732,9 @@ impl Workspace {
                     .child(SharedString::from(face.title)),
             )
             .when(face.manager, |row| row.child(glyph(assets::CROWN, controls::ICON_SMALL, theme.text_faint)))
-            // A card that has no foot says how it stands at the end of its title.
-            .when(kid, |row| row.child(div().flex_none().text_size(px(11.0)).text_color(ink).child(SharedString::from(face.foot.clone()))))
+            // A card that stands with its family says how it stands itself at the end of its title, in the words of every list of agents: its
+            // tray is the family's most urgent member's and not its own, and a kid has no foot to say it in.
+            .children(face.word.map(|word| div().flex_none().text_size(px(11.0)).text_color(ink).child(word)))
             .when(face.asks, |row| row.child(widgets::dot(ink, 6.0)));
         let summary = div()
             .h(px(if kid { KID_SUMMARY_H } else { SUMMARY_H }))
@@ -950,7 +979,7 @@ impl Workspace {
                     .pt(px(TRAY_PAD))
                     .rounded_t(px(TRAY_CORNER))
                     .tone(&theme, Tone::Sunken)
-                    .child(self.tray_heading(column, laid.head(slot)));
+                    .child(self.tray_heading(column, laid.head(slot), laid.by_col[slot].len()));
                 probe::named(head, move || column.head_name().to_string()).into_any_element()
             })
             .collect();
@@ -972,9 +1001,9 @@ impl Workspace {
     }
 
     /// The word over a tray, in plain words and read first (13 pt, 600), and how many cards it has in a small pill beside it (`count_chip`;
-    /// for the first tray the cards that call for the person, `Laid::head`). The Board pins it over its tray (`board_heads`) and the List
-    /// puts it over its rows, so that both say it in one way.
-    fn tray_heading(&self, column: Column, count: usize) -> Div {
+    /// for the first tray the cards that call for the person, `Laid::head`, and of how many when its cards are more). The Board pins it
+    /// over its tray (`board_heads`) and the List puts it over its rows, so that both say it in one way.
+    fn tray_heading(&self, column: Column, count: usize, cards: usize) -> Div {
         let theme = self.theme;
         let slug = column_slug(column);
         let word = div().flex_none().text_size(px(13.0)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text).child(column.label());
@@ -985,7 +1014,7 @@ impl Workspace {
             .items_center()
             .gap(px(HEAD_GAP))
             .child(probe::named(word, move || format!("overview-word-{slug}")))
-            .child(probe::named(count_chip(&theme, count), move || format!("overview-count-{slug}")))
+            .child(probe::named(count_chip(&theme, count, cards), move || format!("overview-count-{slug}")))
     }
 
     /// The line over the trays: "New task", what waits for the person in a few words, and how the tabs are told, in a window `width` wide.
@@ -1066,7 +1095,7 @@ impl Workspace {
                     .id(column.probe_name())
                     .flex()
                     .flex_col()
-                    .child(div().h(px(LIST_HEAD)).flex_none().px(px(design::MD)).flex().items_center().child(self.tray_heading(column, laid.head(slot))))
+                    .child(div().h(px(LIST_HEAD)).flex_none().px(px(design::MD)).flex().items_center().child(self.tray_heading(column, laid.head(slot), members.len())))
                     .when(members.is_empty(), |section| {
                         section.child(div().px(px(design::MD)).pb(px(design::SM)).text_size(px(12.0)).text_color(theme.text_faint).child(empty_line(column)))
                     })
@@ -1743,4 +1772,10 @@ pub(super) mod names_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "trays_narrow_tests.rs"]
 mod narrow_tests;
+
+/// A Manager's family on the Board and in the List: whole in one tray with each card saying how it stands, the number on the head that can
+/// be checked against the cards, and the List's rows each under its own state.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "family_trays_tests.rs"]
+mod family_tests;
 

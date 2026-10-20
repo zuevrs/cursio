@@ -303,7 +303,7 @@ impl Laid {
     /// The number that the head of the tray in `slot` shows: for the first tray the cards that call for the person, and not the ones that
     /// are only there with their family (the manager's own card and the panes of its family that did not ask, which stand under their head
     /// and say how they stand themselves), so that it is the number that the bar and the Board's button say; for the others all of their
-    /// cards. A head used to add `+2 manager's` for those: words that no one knew and that were cut at the narrowest tray.
+    /// cards. The head says it with the number of cards the tray holds when that is more (`head_count`: `2 of 4`).
     pub(super) fn head(&self, slot: usize) -> usize {
         let cards = &self.by_col[slot];
         if slot != 0 {
@@ -313,9 +313,22 @@ impl Laid {
     }
 }
 
-/// What the head of a tray says of its cards in one line, for a script: the label and the number.
+/// The number in the pill of a head: how many of the tray's cards are what the head says (`Laid::head`), and where the tray holds more cards
+/// than that, `2 of 4`. The rest are there with their family and each of them says how it stands itself (`Face::word`), so the number is
+/// one that can be checked against the cards under it, and no more words than that follow it (a head used to add `+2 manager's`).
+pub(super) fn head_count(number: usize, cards: usize) -> String {
+    if cards > number { format!("{number} of {cards}") } else { number.to_string() }
+}
+
+/// What the head of a tray says of its cards in one line, for a script, as it is drawn: the label and `head_count`.
+pub(super) fn head_as_drawn(column: Column, number: usize, cards: usize) -> String {
+    format!("{} {}", column.label(), head_count(number, cards))
+}
+
+/// The head of a tray whose cards are all of its own state, in one line: the label and the number.
+#[cfg(test)]
 pub(super) fn head_words(column: Column, count: usize) -> String {
-    format!("{} {count}", column.label())
+    head_as_drawn(column, count, count)
 }
 
 /// For each of the tabs, whose panes are `tabs`, the tab that holds a pane which began one of its panes, when that is another tab: the
@@ -1599,7 +1612,7 @@ impl Workspace {
             let heads: Vec<String> = Column::ALL
                 .iter()
                 .enumerate()
-                .map(|(slot, column)| head_words(*column, laid.head(slot)))
+                .map(|(slot, column)| head_as_drawn(*column, laid.head(slot), laid.by_col[slot].len()))
                 .collect();
             out.push_str(&format!("overview heads: {}\n", heads.join(" | ")));
             let alerts = Alerts::of(laid);
@@ -1630,6 +1643,8 @@ impl Workspace {
                 out.push_str(&format!("      said: {}\n", if glance.said.is_empty() { "-" } else { glance.said.as_str() }));
                 if let Some(laid) = &laid {
                     out.push_str(&format!("      kin: {}, own tray {}\n", self.kin_words(ix, laid, &agents), laid.own[ix].label()));
+                    // How a card of a family says it stands itself at the end of its title (`-` for a card in the tray of its own state).
+                    out.push_str(&format!("      word: {}\n", self.word_words(ix, laid, &agents)));
                     out.push_str(&format!("      foot: {}\n", self.foot_words(ix, laid, &agents)));
                     // What the foot is set in: the colour of what asks for the person, or the quiet one (`FootInk`).
                     out.push_str(&format!("      ink: {}\n", self.foot_ink_words(ix, &agents)));

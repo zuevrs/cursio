@@ -1,0 +1,189 @@
+//! A Manager's family on the Board and in the List (`build4_orch_small`): on the Board the family stays whole in the tray of the member that
+//! most wants the person, each card of it says how it stands itself, and the number on the head of that tray is one that can be checked against
+//! the cards under it (`2 of 4`); the pure parts are tested on plain tabs, the rest in windows of GPUI's test platform whose panes say how they
+//! stand (no program starts).
+
+use super::names_tests::{Opened, attach_tab, open, pane_info, quiet_workspace, status_of};
+use super::*;
+use crate::activity::Stand::{self, *};
+use crate::rail::Look;
+use crate::wire::AgentState;
+use crate::workspace::popover_kit;
+use Column::*;
+use gpui_kit::TestAppContext;
+
+fn laid(tabs: &[(Column, Stand, Option<usize>)]) -> Laid {
+    let placed: Vec<Placed> = tabs.iter().map(|&(column, stand, head)| Placed { column, stand, head }).collect();
+    lay_out(&placed)
+}
+
+/// The family of the task: tab 0 is the Manager at work, 1 asks, 2 failed, 3 finished and was seen.
+fn four() -> Laid {
+    laid(&[(Working, Running, None), (NeedsInput, NeedsYou, Some(0)), (NeedsInput, Failed, Some(0)), (IdleDone, Done, Some(0))])
+}
+
+#[test]
+fn a_family_with_a_child_in_every_state_stays_whole_in_the_tray_of_what_wants_the_person() {
+    let family = four();
+    assert_eq!(
+        family.by_col,
+        [vec![0, 1, 2, 3], vec![], vec![], vec![]],
+        "the Manager, then the child that asks, the one that failed and the one that finished: one family in one tray, the other three empty"
+    );
+    assert_eq!(family.kids[0], [1, 2, 3]);
+    assert_eq!(family.own, [Working, NeedsInput, NeedsInput, IdleDone], "each card keeps its own state, which its word says");
+    // No tray is filled with a card that is not in the family, and none of the four holds a card twice.
+    let mut all: Vec<usize> = family.by_col.iter().flatten().copied().collect();
+    all.sort();
+    assert_eq!(all, [0, 1, 2, 3]);
+}
+
+#[test]
+fn a_family_is_never_split_over_the_trays_whatever_state_each_of_its_cards_is_in() {
+    let states = [(NeedsInput, NeedsYou), (NeedsInput, Failed), (NeedsInput, Unread), (Working, Running), (ReviewReady, Done), (IdleDone, Done)];
+    for &head in &states {
+        for &first in &states {
+            for &second in &states {
+                let family = laid(&[(head.0, head.1, None), (first.0, first.1, Some(0)), (second.0, second.1, Some(0))]);
+                let used: Vec<usize> = (0..4).filter(|&slot| !family.by_col[slot].is_empty()).collect();
+                assert_eq!(used.len(), 1, "{head:?} with {first:?} and {second:?} lies in {used:?}");
+                let slot = used[0];
+                assert_eq!(family.by_col[slot].len(), 3);
+                // The tray is that of the member that most wants the person, and the number on its head is one that is there to be counted.
+                let most = [head, first, second].iter().map(|state| Column::ALL.iter().position(|&one| one == state.0).unwrap()).min().unwrap();
+                assert_eq!(slot, most, "{head:?} with {first:?} and {second:?}");
+                assert!(family.head(slot) >= 1 && family.head(slot) <= 3, "{head:?} with {first:?} and {second:?}: {}", family.head(slot));
+            }
+        }
+    }
+}
+
+#[test]
+fn the_number_on_the_head_is_the_cards_that_call_for_the_person_and_the_head_says_of_how_many() {
+    let family = four();
+    assert_eq!((family.head(0), family.by_col[0].len()), (2, 4), "two cards call for the person and the family has four");
+    assert_eq!(Alerts::of(&family).asking, 2, "the bar and the button say the same two");
+    assert_eq!(head_count(2, 4), "2 of 4");
+    assert_eq!(head_as_drawn(NeedsInput, 2, 4), "Needs you 2 of 4");
+    // The other three trays have nothing and say what they always said.
+    for slot in 1..4 {
+        assert_eq!((family.head(slot), family.by_col[slot].len()), (0, 0));
+        assert_eq!(head_as_drawn(Column::ALL[slot], 0, 0), format!("{} 0", Column::ALL[slot].label()));
+    }
+}
+
+#[test]
+fn a_head_whose_cards_all_call_says_only_the_number_as_it_always_did() {
+    let plain = laid(&[(NeedsInput, NeedsYou, None), (NeedsInput, Failed, None), (Working, Running, None)]);
+    assert_eq!(head_as_drawn(NeedsInput, plain.head(0), plain.by_col[0].len()), "Needs you 2");
+    assert_eq!(head_as_drawn(Working, plain.head(1), plain.by_col[1].len()), "Running 1");
+    assert_eq!(head_count(0, 0), "0");
+    assert_eq!(head_count(14, 14), "14");
+    // A family whose members all call has no card that is only there with the others: still the number alone.
+    let calling = laid(&[(NeedsInput, NeedsYou, None), (NeedsInput, Failed, Some(0)), (NeedsInput, NeedsYou, Some(0))]);
+    assert_eq!((calling.head(0), calling.by_col[0].len()), (3, 3));
+    assert_eq!(head_as_drawn(NeedsInput, calling.head(0), calling.by_col[0].len()), "Needs you 3");
+}
+
+#[test]
+fn the_head_never_says_a_number_that_is_more_than_the_cards_or_a_second_number_that_is_not_more_than_the_first() {
+    for number in 0..=12 {
+        for cards in number..=14 {
+            let words = head_count(number, cards);
+            assert_eq!(words.contains(" of "), cards > number, "{number} of {cards}: {words:?}");
+            assert!(words.starts_with(&number.to_string()), "{words:?}");
+            assert!(words.chars().all(|letter| letter.is_ascii_digit() || letter == ' ' || letter == 'o' || letter == 'f'), "only digits and `of`: {words:?}");
+        }
+    }
+}
+
+#[test]
+fn the_word_of_a_card_of_a_family_is_one_of_the_five_words_of_every_list_of_agents() {
+    // What the panes of the tab make of it (what asks, failed or works) is the word, whatever the front pane's agent says besides.
+    assert_eq!(steps::state_word(Some(Look::Waiting), None), "Needs you");
+    assert_eq!(steps::state_word(Some(Look::Error), Some(Look::Done)), "Failed");
+    assert_eq!(steps::state_word(Some(Look::Working), Some(Look::Idle)), "Working");
+    // Where none of those is so it is how the agent of the front pane stands: it finished, or it has said nothing.
+    assert_eq!(steps::state_word(None, Some(Look::Done)), "Done");
+    assert_eq!(steps::state_word(None, Some(Look::Idle)), "Idle");
+    // A tab that has no agent at all (a shell) is idle, and its word is not empty.
+    assert_eq!(steps::state_word(None, None), "Idle");
+    // They are the words that the rail, the Sessions panel and the tabs use.
+    for look in [Look::Waiting, Look::Error, Look::Working, Look::Done, Look::Idle] {
+        assert_eq!(steps::state_word(Some(look), None), look.word());
+    }
+}
+
+// ---- the Board, in a window ---------------------------------------------------------------------------------------------------------
+
+/// A window of the family of the task: the Manager at work in the first tab and the three tabs of the panes that it began, one that asks, one that
+/// failed and one that finished. The first tab is the one in front, so that what finished behind it has not been looked at.
+fn family_window(cx: &mut TestAppContext) -> Opened {
+    popover_kit::window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        let manager = pane_info(1, "claude", Some(status_of(AgentState::Working, "Leading the release", "Lead the release, start the others", 1)));
+        attach_tab(&mut ws, &manager, Some("claude"), window, cx);
+        let kids = [
+            (2, "reviewer", AgentState::Waiting, "Run the tests before I merge?"),
+            (3, "fixer", AgentState::Error, "Build failed: missing semicolon in settings.rs"),
+            (4, "builder", AgentState::Done, "Settings page written"),
+        ];
+        for (id, name, state, said) in kids {
+            let info = pane_info(id, "claude", Some(status_of(state, said, said, 1)));
+            attach_tab(&mut ws, &info, Some(name), window, cx);
+            ws.session.set_parent_pane(id, 1);
+        }
+        ws.active = 0;
+        ws
+    })
+}
+
+/// What the overview says of itself, as a script reads it.
+fn described(cx: &mut TestAppContext, (_, _, workspace): &Opened) -> String {
+    workspace.update(cx, |ws, cx| {
+        let mut out = String::new();
+        ws.overview_describe(&mut out, cx);
+        out
+    })
+}
+
+/// The line `      word: ...` of each card of the dump, in the order of the tabs.
+fn words_of(dump: &str) -> Vec<String> {
+    dump.lines().filter_map(|line| line.trim_start().strip_prefix("word: ")).map(str::to_string).collect()
+}
+
+#[gpui_kit::test]
+fn the_board_keeps_the_family_in_one_tray_and_each_card_of_it_says_how_it_stands(cx: &mut TestAppContext) {
+    let opened = family_window(cx);
+    open(cx, &opened, ViewMode::Board);
+    let dump = described(cx, &opened);
+    // The trays: the family whole in the first, in its order (the head, then what asks, what failed, what finished), and the other three bare.
+    assert!(dump.contains("overview trays: Needs you [0, 1, 2, 3] | Running [] | Review [] | Done []"), "{dump}");
+    // The head says how many of the four cards call for the person: the cards that ask or failed, and not the Manager at work or the child that finished.
+    assert!(dump.contains("overview heads: Needs you 2 of 4 | Running 0 | Review 0 | Done 0"), "{dump}");
+    assert!(dump.contains("overview hint: 2 tabs need you (badge 2)"), "the bar still says the two: {dump}");
+    // Each card of the family says how it stands itself, in the words of every list of agents.
+    assert_eq!(words_of(&dump), ["Working", "Needs you", "Failed", "Done"], "{dump}");
+}
+
+#[gpui_kit::test]
+fn the_pill_of_the_head_is_drawn_wide_enough_for_of_four_and_a_plain_number_is_still_a_dot(cx: &mut TestAppContext) {
+    let family = family_window(cx);
+    open(cx, &family, ViewMode::Board);
+    let wide = popover_kit::spots(cx, family.1, "overview-")["overview-count-needs-input"];
+    // One window at a time: the lock of the test platform is let go before the next is opened.
+    drop(family);
+    // A card that stands alone in its tray has a plain number in a round pill, which is what the head has always been.
+    let alone = popover_kit::window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        let asking = pane_info(1, "claude", Some(status_of(AgentState::Waiting, "Run the tests?", "Run the tests", 1)));
+        attach_tab(&mut ws, &asking, Some("alone"), window, cx);
+        ws.active = 0;
+        ws
+    });
+    open(cx, &alone, ViewMode::Board);
+    let dot = popover_kit::spots(cx, alone.1, "overview-")["overview-count-needs-input"];
+    assert!((dot[2] - CHIP_H).abs() < 0.5, "a single digit is a round pill, {} wide", dot[2]);
+    assert!(wide[2] > 1.5 * CHIP_H, "`2 of 4` is drawn in a pill of {} points, not in a dot that cuts it", wide[2]);
+    assert!((wide[3] - CHIP_H).abs() < 0.5, "and it is as high as the dot, {}", wide[3]);
+}
