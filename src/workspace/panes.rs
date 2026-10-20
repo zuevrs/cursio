@@ -149,6 +149,7 @@ impl Workspace {
             queue_view: HashMap::new(),
             last_find: String::new(),
             overview: None,
+            overview_last: overview::ViewMode::Board,
             gallery: false,
             palette: None,
             palette_events: None,

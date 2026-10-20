@@ -29,6 +29,9 @@ mod fit;
 /// A form that comes up over the overview and goes, in a window of GPUI's test platform.
 #[cfg(all(test, feature = "offscreen"))]
 mod form_over;
+/// The bar's one door: what a press does from each form, the key of Show All Tabs, and when the glyph is lit.
+#[cfg(all(test, feature = "offscreen"))]
+mod bar_door_tests;
 /// The Answer and the Open of the Board and the Timeline, and where the keyboard is in the thread they bring up.
 #[cfg(all(test, feature = "offscreen"))]
 mod answer_tests;
@@ -483,6 +486,16 @@ impl ViewMode {
         self != ViewMode::Grid
     }
 
+    /// What the bar's button says it opens.
+    pub(super) fn title(self) -> &'static str {
+        match self {
+            ViewMode::Grid => "Grid",
+            ViewMode::Board => "Board",
+            ViewMode::List => "List",
+            ViewMode::Timeline => "Timeline",
+        }
+    }
+
     /// What a script's `describe` calls it.
     pub(super) fn word(self) -> &'static str {
         match self {
@@ -494,14 +507,14 @@ impl ViewMode {
     }
 }
 
-/// The two ways into the overview. Each has a view of its own and opens that one, never the one a person used last: whoever found
-/// the Board by its button and later asks for a live picture of every tab is not shown the Board again, and nothing is kept
-/// between one opening and the next. The three-way switch inside the window stays, to move about once in.
+/// The two ways into the overview. The bar has ONE button (the owner, 2026-10-20: two icons that led to the Board or the Grid were
+/// one too many): it opens the form that was used last, the Board the first time, and puts the overview away from any form. Show All
+/// Tabs (the key, the palette) still opens the Grid, one of the four forms the switch inside the window moves between.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Door {
-    /// Show All Tabs (the key, the palette, the button of the tab strip): a live picture of every tab.
+    /// Show All Tabs (the key, the palette): a live picture of every tab.
     AllTabs,
-    /// The Board button of the bar: the agents by what each is doing.
+    /// The button of the bar: the form that was used last.
     Board,
 }
 
@@ -517,27 +530,31 @@ pub(super) enum Pressed {
 }
 
 impl Door {
-    /// The view this door opens, and the only one it ever opens.
-    pub(super) fn view(self) -> ViewMode {
+    /// The view this door opens: the Grid for Show All Tabs, and for the bar's button the form that was `last` used.
+    pub(super) fn view(self, last: ViewMode) -> ViewMode {
         match self {
             Door::AllTabs => ViewMode::Grid,
-            Door::Board => ViewMode::Board,
+            Door::Board => last,
         }
     }
 
-    /// What pressing it does while `open` is the view on the screen (`None`: the overview is not open, or is on its way out).
-    pub(super) fn pressed(self, open: Option<ViewMode>) -> Pressed {
-        match open {
-            None => Pressed::Open(self.view()),
-            Some(now) if now == self.view() => Pressed::Close,
-            Some(_) => Pressed::Switch(self.view()),
+    /// What pressing it does while `open` is the view on the screen (`None`: the overview is not open, or is on its way out). The bar's
+    /// button puts the overview away from any of its forms; the key of Show All Tabs puts the Grid away and goes over to it from the rest.
+    pub(super) fn pressed(self, open: Option<ViewMode>, last: ViewMode) -> Pressed {
+        match (self, open) {
+            (_, None) => Pressed::Open(self.view(last)),
+            (Door::Board, Some(_)) => Pressed::Close,
+            (Door::AllTabs, Some(ViewMode::Grid)) => Pressed::Close,
+            (Door::AllTabs, Some(_)) => Pressed::Switch(ViewMode::Grid),
         }
     }
 
-    /// Whether the button of this door is lit while `open` is the view on the screen: when its own view is, which is when pressing it
-    /// puts the overview away. Both buttons are never lit at once.
+    /// Whether the button of this door is lit while `open` is the view on the screen: when pressing it puts the overview away.
     pub(super) fn lit(self, open: Option<ViewMode>) -> bool {
-        open == Some(self.view())
+        match self {
+            Door::Board => open.is_some(),
+            Door::AllTabs => open == Some(ViewMode::Grid),
+        }
     }
 }
 
@@ -779,14 +796,14 @@ impl Workspace {
         self.run_command(Command::ShowAllTabs, window, cx);
     }
 
-    /// Show All Tabs, from the key, the palette and the button of the tab strip: the live pictures of every tab. The key that opens
-    /// them puts them away too, and from the Board it goes over to them.
+    /// Show All Tabs, from the key and the palette (the bar has no button for it since its one door): the live pictures of every tab.
+    /// The key that opens them puts them away too, and from any other form it goes over to them.
     pub(super) fn toggle_overview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.press_door(Door::AllTabs, window, cx);
     }
 
-    /// The Board button of the bar: the agents by state. The button that opens it puts it away too, and from the grid or the List
-    /// it goes over to it.
+    /// The bar's one button: the overview in the form that was used last (the Board until another is chosen). The same button puts the
+    /// overview away from any of its forms.
     pub(super) fn open_board(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.press_door(Door::Board, window, cx);
     }
@@ -802,7 +819,7 @@ impl Workspace {
     }
 
     fn press_door(&mut self, door: Door, window: &mut Window, cx: &mut Context<Self>) {
-        match door.pressed(self.open_view()) {
+        match door.pressed(self.open_view(), self.overview_last) {
             Pressed::Open(mode) => self.open_overview_in(mode, window, cx),
             Pressed::Switch(mode) => self.set_overview_mode(mode, window, cx),
             Pressed::Close => self.close_overview(window, cx),
@@ -814,6 +831,7 @@ impl Workspace {
         if self.tabs.is_empty() {
             return;
         }
+        self.overview_last = mode;
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         // The tick is the only thing that runs while it is open, and it goes with it.
@@ -957,12 +975,13 @@ impl Workspace {
         true
     }
 
-    /// The overview is laid out another way, for as long as it is open: the next opening is the one a door asks for. The keys stay in it.
+    /// The overview is laid out another way, for as long as it is open, and the bar's door opens this form the next time. The keys stay in it.
     fn set_overview_mode(&mut self, mode: ViewMode, window: &mut Window, cx: &mut Context<Self>) {
         let tabs = self.tabs.len();
         let Some(overview) = self.overview.as_mut() else {
             return;
         };
+        self.overview_last = mode;
         if overview.mode != mode {
             // All four ways of telling the tabs share one scroll area, so the one that is picked would begin wherever the last was left (a
             // Board of two cards under a Grid that was scrolled to its fifth row shows nothing at all): each begins at its top.
@@ -2268,63 +2287,52 @@ mod tests {
         }
     }
 
-    /// What is on the screen after `door` was pressed with `open` on it, as the window does it: opened or switched to the door's view, or put away.
-    fn after(open: Option<ViewMode>, door: Door) -> Option<ViewMode> {
-        match door.pressed(open) {
+    /// What is on the screen after `door` was pressed with `open` on it and `last` the form used last, as the window does it: opened or
+    /// switched to the door's view, or put away.
+    fn after(open: Option<ViewMode>, door: Door, last: ViewMode) -> Option<ViewMode> {
+        match door.pressed(open, last) {
             Pressed::Open(view) | Pressed::Switch(view) => Some(view),
             Pressed::Close => None,
         }
     }
 
     #[test]
-    fn each_door_opens_its_own_view() {
-        assert_eq!(Door::AllTabs.pressed(None), Pressed::Open(ViewMode::Grid));
-        assert_eq!(Door::Board.pressed(None), Pressed::Open(ViewMode::Board));
-        assert_eq!((Door::AllTabs.view(), Door::Board.view()), (ViewMode::Grid, ViewMode::Board));
+    fn the_bars_one_door_opens_the_form_that_was_used_last_and_show_all_tabs_opens_the_grid() {
+        for last in [ViewMode::Board, ViewMode::List, ViewMode::Grid, ViewMode::Timeline] {
+            assert_eq!(Door::Board.pressed(None, last), Pressed::Open(last));
+            assert_eq!(Door::AllTabs.pressed(None, last), Pressed::Open(ViewMode::Grid));
+            assert_eq!((Door::AllTabs.view(last), Door::Board.view(last)), (ViewMode::Grid, last));
+        }
     }
 
     #[test]
-    fn a_door_whose_own_view_is_open_puts_it_away() {
-        assert_eq!(Door::AllTabs.pressed(Some(ViewMode::Grid)), Pressed::Close);
-        assert_eq!(Door::Board.pressed(Some(ViewMode::Board)), Pressed::Close);
+    fn the_bars_door_puts_the_overview_away_from_any_of_its_forms() {
+        for open in [ViewMode::Board, ViewMode::List, ViewMode::Grid, ViewMode::Timeline] {
+            assert_eq!(Door::Board.pressed(Some(open), ViewMode::Board), Pressed::Close, "{open:?}");
+        }
     }
 
     #[test]
-    fn a_door_pressed_while_another_view_is_open_goes_over_to_its_own_and_does_not_close() {
-        assert_eq!(Door::AllTabs.pressed(Some(ViewMode::Board)), Pressed::Switch(ViewMode::Grid));
-        assert_eq!(Door::AllTabs.pressed(Some(ViewMode::List)), Pressed::Switch(ViewMode::Grid));
-        assert_eq!(Door::Board.pressed(Some(ViewMode::Grid)), Pressed::Switch(ViewMode::Board));
-        assert_eq!(Door::Board.pressed(Some(ViewMode::List)), Pressed::Switch(ViewMode::Board));
-        // The Timeline has no door of its own: both doors go over from it to their own view.
-        assert_eq!(Door::AllTabs.pressed(Some(ViewMode::Timeline)), Pressed::Switch(ViewMode::Grid));
-        assert_eq!(Door::Board.pressed(Some(ViewMode::Timeline)), Pressed::Switch(ViewMode::Board));
+    fn the_bars_door_after_the_list_was_used_is_the_list_and_after_the_grid_is_the_grid() {
+        // The owner's words (2026-10-20): one door, and it opens where the person was last.
+        assert_eq!(after(None, Door::Board, ViewMode::Board), Some(ViewMode::Board), "the first time it is the Board");
+        assert_eq!(after(None, Door::Board, ViewMode::List), Some(ViewMode::List));
+        assert_eq!(after(None, Door::Board, ViewMode::Grid), Some(ViewMode::Grid));
+        assert_eq!(after(Some(ViewMode::List), Door::Board, ViewMode::List), None, "and the same button puts it away");
     }
 
     #[test]
-    fn show_all_tabs_after_the_board_was_used_is_the_grid_and_not_the_board() {
-        // The owner's words: after the Board had been used once, both doors opened the Board.
-        let board = after(None, Door::Board);
-        assert_eq!(board, Some(ViewMode::Board));
-        let closed = after(board, Door::Board);
-        assert_eq!(closed, None, "the Board's own door puts the Board away");
-        assert_eq!(after(closed, Door::AllTabs), Some(ViewMode::Grid), "and Show All Tabs is the grid, not what was open last");
-        // The other way round: the Board after the grid was used is the Board.
-        let grid = after(None, Door::AllTabs);
-        assert_eq!(after(after(grid, Door::AllTabs), Door::Board), Some(ViewMode::Board));
-    }
-
-    #[test]
-    fn a_door_is_lit_only_while_its_own_view_is_the_one_open_so_that_a_lit_door_is_the_one_that_puts_it_away() {
+    fn the_bars_door_is_lit_while_any_form_is_open_and_show_all_tabs_only_for_the_grid() {
         for (open, all_tabs, board) in [
             (None, false, false),
-            (Some(ViewMode::Grid), true, false),
+            (Some(ViewMode::Grid), true, true),
             (Some(ViewMode::Board), false, true),
-            (Some(ViewMode::List), false, false),
-            (Some(ViewMode::Timeline), false, false),
+            (Some(ViewMode::List), false, true),
+            (Some(ViewMode::Timeline), false, true),
         ] {
             assert_eq!((Door::AllTabs.lit(open), Door::Board.lit(open)), (all_tabs, board), "{open:?}");
             for door in [Door::AllTabs, Door::Board] {
-                assert_eq!(door.lit(open), door.pressed(open) == Pressed::Close, "{door:?} with {open:?}");
+                assert_eq!(door.lit(open), door.pressed(open, ViewMode::Board) == Pressed::Close, "{door:?} with {open:?}");
             }
         }
     }
