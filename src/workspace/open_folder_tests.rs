@@ -97,10 +97,28 @@ fn a_folder_with_no_git_that_was_opened_is_a_new_tab_in_it_and_a_project_that_is
         assert!(ws.describe(cx).contains("bar: projects chip: Notes\n"), "{}", ws.describe(cx));
         // What is inside it is in it, the nearest being the folder itself.
         let inside = notes.join("daily");
+        std::fs::create_dir_all(&inside).expect("a subfolder");
         let found = ws.find_project(&inside, None).expect("what is in an opened folder is in the project");
         assert_eq!((found.root, found.kind), (notes.clone(), projects::Kind::Folder));
         // A neighbour nobody opened is no project, and a plain cd into it is not a way to make it one.
         assert_eq!(ws.find_project(&notes.parent().expect("a parent").join("Elsewhere"), None), None);
+    });
+    // When the pane moves into a subfolder of the remembered non-git project, the Files panel keeps the project root (`Notes`)
+    // rather than re-rooting at `Notes/daily`, matching the top-bar chip and the left panel.
+    with(cx, handle, &workspace, |ws, _window, cx| {
+        ws.files.open = true;
+        let focused = ws.tabs[ws.active].focused;
+        let pane = ws.panes.get(&focused).expect("focused pane").terminal.clone();
+        pane.update(cx, |terminal, _cx| {
+            terminal.cwd = Some(notes.join("daily"));
+        });
+        ws.follow_projects(cx);
+        ws.follow_files(cx);
+        assert_eq!(
+            ws.files.tree.as_ref().map(files::Tree::root),
+            Some(notes.as_path()),
+            "the Files panel stays rooted at the remembered folder when the pane moves into a subfolder"
+        );
     });
     assert!(told.borrow().is_empty(), "a folder that opens says nothing: {:?}", told.borrow());
     gone(&notes);

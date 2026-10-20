@@ -173,6 +173,13 @@ pub fn find_among(dir: &Path, remembered: &[PathBuf], home: Option<&Path>) -> Op
     find_in(dir, nearest_folder(dir, remembered), home)
 }
 
+/// The folder whose files belong to `dir`, by the same rule `find_among` uses for the top-bar chip and the left panel:
+/// the worktree of the project `find_among` finds (the repository, its linked worktree copy, or the nearest remembered
+/// folder), or `dir` itself when it is in no project.
+pub fn files_root_of(dir: &Path, remembered: &[PathBuf], home: Option<&Path>) -> PathBuf {
+    find_among(dir, remembered, home).map_or_else(|| dir.to_path_buf(), |found| found.worktree().to_path_buf())
+}
+
 /// Of the remembered folders, the one that holds `dir` and is the deepest, which is the nearest to it (the one that was
 /// remembered first among two as deep, and so the later in the list).
 pub fn nearest_folder<'a>(dir: &Path, remembered: &'a [PathBuf]) -> Option<&'a Path> {
@@ -1019,5 +1026,28 @@ mod tests {
         assert!(recents.forget(Path::new("/a")));
         assert!(!recents.forget(Path::new("/a")));
         assert_eq!(paths(&recents), ["/b"]);
+    }
+
+    #[test]
+    fn the_files_root_follows_remembered_folders_as_well_as_repositories_and_worktrees() {
+        let dir = folder("files-root");
+        let home = dir.join("home");
+        fs::create_dir_all(home.join(".git")).unwrap();
+        fs::create_dir_all(home.join("Downloads")).unwrap();
+        let repo = dir.join("repo");
+        fs::create_dir_all(repo.join(".git")).unwrap();
+        fs::create_dir_all(repo.join("src/deep")).unwrap();
+        let notes = dir.join("notes");
+        fs::create_dir_all(notes.join("daily/oct")).unwrap();
+        let stray = dir.join("stray/sub");
+        fs::create_dir_all(&stray).unwrap();
+
+        let remembered = [notes.clone()];
+        assert_eq!(files_root_of(&repo.join("src/deep"), &remembered, Some(&home)), repo);
+        assert_eq!(files_root_of(&notes.join("daily/oct"), &remembered, Some(&home)), notes);
+        assert_eq!(files_root_of(&stray, &remembered, Some(&home)), stray);
+        assert_eq!(files_root_of(&home.join("Downloads"), &remembered, Some(&home)), home.join("Downloads"));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

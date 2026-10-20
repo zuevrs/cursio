@@ -356,6 +356,7 @@ impl Workspace {
             && let Some(found) = projects::find_in(dir, Some(dir), crate::procinfo::home().as_deref())
             && self.projects.recents.touch(&found.root)
         {
+            self.files.following = None;
             self.touch(cx);
         }
     }
