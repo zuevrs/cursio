@@ -49,8 +49,10 @@ const PANEL_PAD: f32 = 24.0;
 const GRID_TOP: f32 = trays::HEADER_H;
 /// The room under the last row, for the line of keys.
 const FOOT_ROOM: f32 = PANEL_PAD + 14.0;
-/// How much of the panes behind the panel hides: all but a shade.
-const VEIL: f32 = 0.95;
+/// How much of the panes behind the Grid hides once it has come: all of it. The panes are still drawn under it (the panel fades in over
+/// them and out again), but a ground that let five parts in a hundred through showed the head and the first line of the active pane above
+/// the cards, like a layer that did not go away (audit of 2026-10-20, S3-16).
+const VEIL: f32 = 1.0;
 /// The row under the picture: the mark, the title, how it stands, the close button.
 const TITLE_HEIGHT: f32 = 34.0;
 /// The picture of a card is 16 wide to 10 high.
@@ -80,6 +82,15 @@ pub(super) fn card_way(on: bool, entered: Duration, leaving: Option<Duration>, i
             let done = (entered.as_secs_f32() / total.as_secs_f32()).min(1.0);
             widgets::stagger(done, ix, ENTER_STAGGERED, ENTER_STEP, widgets::FADE)
         }
+    }
+}
+
+/// What the Grid stands on when it is whole: black on a dark window, and on a light one the paper a little greyed so that the cards
+/// stand out of it (dark text on a black veil would stay dark). Opaque, so that no text of the pane under it is among what the Grid shows.
+pub(super) fn grid_ground(theme: &Theme) -> Hsla {
+    match theme.appearance {
+        Appearance::Dark => gpui_kit::black().opacity(VEIL),
+        Appearance::Light => mix(to_hsla(theme.term.bg), gpui_kit::black(), 0.07).opacity(VEIL),
     }
 }
 
@@ -1269,15 +1280,10 @@ impl Workspace {
             // The Board and the List stand on the ground of the window, and nothing of the panes shows through.
             root.bg(design::fill(&theme, Tone::Ground)).opacity(veil)
         } else {
-            // The panes stay, dimmed so far that their text does not run between the cards: what is behind is still what the
-            // tabs are doing. Black does that on a dark window, but not on a light one, where dark text stays dark: there it
-            // is the paper, a little greyed so that the cards stand out of it. At 92 percent the prompt of the pane behind
-            // could still be read in the gaps; at 95 it is a shade.
-            let dim = match theme.appearance {
-                Appearance::Dark => gpui_kit::black().opacity(VEIL),
-                Appearance::Light => mix(to_hsla(theme.term.bg), gpui_kit::black(), 0.07).opacity(VEIL),
-            };
-            root.bg(Hsla { a: dim.a * veil, ..dim })
+            // The panes stay under it, so that the panel can fade in over them and out again; once it is whole nothing of them shows,
+            // not in the gaps and not above the cards (it was a shade at 95 percent, and the shade was the pane's head and first line).
+            let ground = grid_ground(&theme);
+            root.bg(Hsla { a: ground.a * veil, ..ground })
         };
         if inbox {
             crate::probe::with_opacity(veil, (0.0, 0.0), root.child(content))
@@ -2404,6 +2410,10 @@ mod perf_tests;
 #[cfg(test)]
 #[path = "overview/sentences_tests.rs"]
 mod sentences_tests;
+
+#[cfg(test)]
+#[path = "overview/grid_ground_tests.rs"]
+mod grid_ground_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "overview/hits_tests.rs"]
