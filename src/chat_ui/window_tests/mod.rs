@@ -131,6 +131,7 @@ mod light_rows;
 mod fold_failures;
 mod keyboard;
 mod undo_turns;
+mod edits_card_undo;
 mod perf_thread;
 mod dead_ends;
 mod history_rail;

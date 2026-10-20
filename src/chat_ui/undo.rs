@@ -135,15 +135,25 @@ pub(super) fn footer_undone(footer_ix: usize, view: &WeakEntity<ChatView>, cx: &
 }
 
 /// The active undo line for the turn that ends at `footer_ix`, when `checkpoint_row` yielded to `edits_card`.
+fn footer_line_for(items: &[Item], footer_ix: usize, state: chat_tools::HunkState, undo: Option<&Undoing>) -> Option<(usize, Line)> {
+    if state != chat_tools::HunkState::Pending {
+        return None;
+    }
+    let Some(Item::Checkpoint { turn, scope, root, .. }) = items.get(footer_ix + 1) else {
+        return None;
+    };
+    if put_back(items, *turn) {
+        return None;
+    }
+    let going = undo.filter(|going| going.turn.n == *turn && going.turn.scope == *scope && going.turn.root == Path::new(root.as_str()))?;
+    Some((*turn as usize, going.line()))
+}
+
 pub(super) fn footer_line(footer_ix: usize, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> Option<Div> {
     let (n, line) = view
         .read_with(cx, |this, cx| {
             let log = this.terminal.read(cx).chat()?;
-            let Some(Item::Checkpoint { turn, scope, root, .. }) = log.items.get(footer_ix + 1) else {
-                return None;
-            };
-            let going = this.undo.as_ref().filter(|going| going.turn.n == *turn && going.turn.scope == *scope && going.turn.root == Path::new(root.as_str()))?;
-            Some((*turn as usize, going.line()))
+            footer_line_for(&log.items, footer_ix, this.turn_change_state(footer_ix), this.undo.as_ref())
         })
         .ok()
         .flatten()?;
@@ -327,6 +337,23 @@ impl ChatView {
         }
     }
 
+    /// Clears any active `self.undo` belonging to the turn that ends at `footer_ix` (unless it is already writing).
+    pub(super) fn clear_undo_for_footer(&mut self, footer_ix: usize, cx: &mut Context<Self>) {
+        if self.undo.as_ref().is_none_or(|going| matches!(going.stage, Stage::Working)) {
+            return;
+        }
+        let matches = self.terminal.read(cx).chat().is_some_and(|log| {
+            matches!(
+                (log.items.get(footer_ix + 1), self.undo.as_ref()),
+                (Some(Item::Checkpoint { turn, scope, root, .. }), Some(going))
+                    if going.turn.n == *turn && going.turn.scope == *scope && going.turn.root == Path::new(root.as_str())
+            )
+        });
+        if matches && let Some(going) = self.undo.take() {
+            self.remeasure_undo(&going.turn, cx);
+        }
+    }
+
     /// Puts the line away, unless the files are being put back: that is done whatever the window does.
     fn close_undo(&mut self, cx: &mut Context<Self>) {
         if self.undo.as_ref().is_none_or(|going| matches!(going.stage, Stage::Working)) {
@@ -344,6 +371,19 @@ impl ChatView {
             return;
         }
         let Some(going) = self.undo.as_ref() else { return };
+        if self.terminal.read(cx).chat().is_some_and(|log| {
+            put_back(&log.items, going.turn.n)
+                || log
+                    .items
+                    .iter()
+                    .position(|item| {
+                        matches!(item, Item::Checkpoint { turn: n, scope, root, .. } if *n == going.turn.n && *scope == going.turn.scope && Path::new(root.as_str()) == going.turn.root)
+                    })
+                    .and_then(|at| at.checked_sub(1))
+                    .is_some_and(|footer_ix| self.turn_change_state(footer_ix) != chat_tools::HunkState::Pending)
+        }) {
+            return;
+        }
         let Stage::Asked(reading) = &going.stage else { return };
         if reading.would_write(false) == 0 {
             return;
@@ -414,5 +454,66 @@ mod tests {
         assert!(!put_back(&items, 2), "the one after it was not");
         assert!(!put_back(&[kept(1)], 1), "a kept turn that nobody undid");
         assert!(!put_back(&[], 1));
+    }
+
+    #[test]
+    fn footer_line_is_absent_when_the_edits_card_is_kept_or_undone() {
+        let kept_cp = Item::Checkpoint { turn: 1, scope: "chat-s".into(), root: "/r".into(), files: 2 };
+        let footer = Item::Footer { how: chat::How::Fine, words: "done".into(), secs: 1 };
+        let turn = Turn { root: PathBuf::from("/r"), scope: "chat-s".into(), n: 1 };
+        let reading = Reading {
+            start: crate::checkpoint::Checkpoint {
+                scope: "chat-s".into(),
+                n: 1,
+                label: "1-start".into(),
+                kind: crate::checkpoint::Kind::Start,
+                turn: Some(1),
+                commit: "c1".into(),
+                tree: "t1".into(),
+                at: 0,
+                left_out: vec![],
+                notes: vec![],
+            },
+            end: crate::checkpoint::Checkpoint {
+                scope: "chat-s".into(),
+                n: 2,
+                label: "1-end".into(),
+                kind: crate::checkpoint::Kind::End,
+                turn: Some(1),
+                commit: "c2".into(),
+                tree: "t2".into(),
+                at: 0,
+                left_out: vec![],
+                notes: vec![],
+            },
+            put_back: vec!["b.txt".into()],
+            delete: vec![],
+            conflicts: vec!["a.txt".into()],
+            left: 0,
+        };
+        let active = Some(Undoing { id: 1, turn, stage: Stage::Asked(Box::new(reading)) });
+        let items = vec![footer, kept_cp.clone()];
+
+        assert!(
+            footer_line_for(&items, 0, chat_tools::HunkState::Pending, active.as_ref()).is_some(),
+            "while pending, the conflict line is shown"
+        );
+        assert!(
+            footer_line_for(&items, 0, chat_tools::HunkState::Accepted, active.as_ref()).is_none(),
+            "a Kept card shows no conflict line"
+        );
+        assert!(
+            footer_line_for(&items, 0, chat_tools::HunkState::Rejected, active.as_ref()).is_none(),
+            "an Undone card shows no conflict line"
+        );
+        let undone_items = vec![
+            Item::Footer { how: chat::How::Fine, words: "done".into(), secs: 1 },
+            kept_cp,
+            Item::Undone { turn: 1, again: false, words: "1 file restored".into(), root: "/r".into(), around: None },
+        ];
+        assert!(
+            footer_line_for(&undone_items, 0, chat_tools::HunkState::Pending, active.as_ref()).is_none(),
+            "a turn with an Undone item shows no conflict line"
+        );
     }
 }
