@@ -2459,18 +2459,10 @@ pub fn resolve_omp_rpc_command(command: &[String], flag_omp_rpc: bool) -> Option
     }
     let has_mode_rpc = command.windows(2).any(|w| w[0] == "--mode" && w[1] == "rpc")
         || command.iter().any(|arg| arg == "--mode=rpc");
-    let first_name = std::path::Path::new(&command[0])
+    let is_omp_bin = std::path::Path::new(&command[0])
         .file_name()
         .and_then(|s| s.to_str())
-        .unwrap_or_default();
-    let second_is_fake_omp = first_name.starts_with("python")
-        && command
-            .get(1)
-            .and_then(|arg| std::path::Path::new(arg).file_name())
-            .and_then(|s| s.to_str())
-            == Some("fake_omp_chat.py");
-    let is_omp_bin = first_name == "omp" || first_name == "fake_omp_chat.py" || second_is_fake_omp;
-    let sub_idx = if second_is_fake_omp { 2 } else { 1 };
+        .is_some_and(|name| name == "omp");
     let has_other_mode = command
         .windows(2)
         .any(|w| w[0] == "--mode" && w[1] != "rpc")
@@ -2479,7 +2471,7 @@ pub fn resolve_omp_rpc_command(command: &[String], flag_omp_rpc: bool) -> Option
             .any(|arg| arg.starts_with("--mode=") && arg != "--mode=rpc");
     let is_omp_default = is_omp_bin
         && !has_other_mode
-        && command.get(sub_idx).map(String::as_str) != Some("config");
+        && command.get(1).map(String::as_str) != Some("config");
     if !flag_omp_rpc && !has_mode_rpc && !is_omp_default {
         return None;
     }
@@ -2493,11 +2485,10 @@ pub fn resolve_omp_rpc_command(command: &[String], flag_omp_rpc: bool) -> Option
         }
     }
     if !has_mode_rpc {
-        let insert_at = sub_idx.min(out.len());
-        if out.get(insert_at).map(String::as_str) == Some("acp") {
-            out.splice(insert_at..insert_at + 1, ["--mode".to_string(), "rpc".to_string()]);
+        if out.get(1).map(String::as_str) == Some("acp") {
+            out.splice(1..2, ["--mode".to_string(), "rpc".to_string()]);
         } else {
-            out.splice(insert_at..insert_at, ["--mode".to_string(), "rpc".to_string()]);
+            out.splice(1..1, ["--mode".to_string(), "rpc".to_string()]);
         }
     }
     Some(out)

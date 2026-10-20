@@ -697,14 +697,7 @@ fn run(mut options: Options) -> i32 {
     let mut raw = if options.interactive { ttyio::Raw::on(0) } else { None };
     options.interactive = raw.is_some();
     let interactive = options.interactive;
-    let is_fake_omp_standin = options.command.iter().any(|arg| {
-        std::path::Path::new(arg).file_name().and_then(|s| s.to_str()) == Some("fake_omp_chat.py")
-    });
-    let allow_auto_rpc = !is_fake_omp_standin
-        || (options.name.as_deref().is_none_or(|n| n.eq_ignore_ascii_case("omp")) && options.fork.is_none());
-    if (options.omp_rpc || allow_auto_rpc)
-        && let Some(resolved_cmd) = super::omp_rpc::resolve_omp_rpc_command(&options.command, options.omp_rpc)
-    {
+    if let Some(resolved_cmd) = super::omp_rpc::resolve_omp_rpc_command(&options.command, options.omp_rpc) {
         options.command = resolved_cmd;
         options.omp_rpc = true;
     }
