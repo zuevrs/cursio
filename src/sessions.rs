@@ -279,6 +279,16 @@ impl Product {
                 idx += 1;
                 continue;
             }
+            // `--mode rpc` is how a Thread runs omp (its native protocol): it is the adapter's own word, so it never
+            // goes into omp's screen, where it would start the screen in a mode that has no screen.
+            if self == Product::Omp && token == "--mode" && slice.get(idx + 1) == Some(&"rpc") {
+                idx += 2;
+                continue;
+            }
+            if self == Product::Omp && token == "--mode=rpc" {
+                idx += 1;
+                continue;
+            }
             if self == Product::Codex && token == "resume" {
                 idx += 1;
                 if slice.get(idx).is_some_and(|next| valid_session_id(next)) {
@@ -3399,6 +3409,20 @@ mod tests {
             Product::Codex.preserve_native_args(&codex_argv),
             vec!["-s".to_string(), "workspace-write".to_string(), "-m".to_string(), "o3".to_string()]
         );
+    }
+
+    #[test]
+    fn omps_native_protocol_word_is_the_adapters_and_never_goes_into_its_screen() {
+        // A Thread runs `omp --mode rpc`; the same tab in its Terminal form has to start omp's own screen, and a Thread
+        // started from a screen's flags has the word once.
+        let thread = ["omp", "--mode", "rpc", "--thinking", "high"];
+        assert_eq!(Product::Omp.resume_args("omp_7", &thread).unwrap(), ["omp", "--resume", "omp_7", "--thinking", "high"]);
+        assert_eq!(Product::Omp.resume_with_args("omp_7", &["--mode=rpc", "--thinking", "high"]).unwrap(), "omp --resume omp_7 --thinking high");
+        let chat = Product::Omp.chat_with_args(Some("omp_7"), &thread).unwrap();
+        assert!(chat.ends_with("-- omp --mode rpc --thinking high"), "{chat}");
+        // Another agent's `--mode` is its own flag, and omp's other modes are not the adapter's.
+        assert_eq!(Product::Claude.preserve_native_args(&["claude", "--mode", "rpc"]), ["--mode", "rpc"]);
+        assert_eq!(Product::Omp.preserve_native_args(&["omp", "--mode", "json"]), ["--mode", "json"]);
     }
 
     #[test]
