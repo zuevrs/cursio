@@ -57,6 +57,23 @@ fn a_note_after_an_older_answer_is_a_row_that_follows() {
     assert_eq!(overs(&items), [false, true, false, false, false, false, false]);
 }
 
+fn kept(files: usize) -> Item {
+    Item::Checkpoint { turn: 1, scope: "s".into(), root: "/r".into(), files }
+}
+
+#[test]
+fn the_checkpoint_of_a_turn_that_changed_no_file_is_an_end_of_no_height_and_the_room_goes_past_it() {
+    // The end that a Thread in a git folder gives every turn: the footer, and the checkpoint of the turn, which has no line when no file
+    // changed. The pictures of the first run showed the next row 38 points from the answer: the checkpoint was taken for a visible end.
+    let turn = |answer: &str, files| vec![user(), said(answer), footer(How::Fine), kept(files)];
+    let none = [turn("one", 0), turn("two", 0)].concat();
+    // 0 user, 1 the older answer, 2 its footer, 3 its checkpoint, 4 user, 5 the last answer, 6 its footer, 7 its checkpoint.
+    assert_eq!(overs(&none), [false, true, false, false, false, false, false, false], "past a checkpoint of no file the older answer is over its edge");
+    // A checkpoint of files that no card of the footer speaks for is a line of its own (`Undo`), and the answer keeps the room above it.
+    let some = [turn("one", 2), turn("two", 0)].concat();
+    assert!(!overs(&some)[1], "a checkpoint with a line is a visible end");
+}
+
 #[test]
 fn a_visible_end_of_a_turn_keeps_the_room_of_its_answer_for_what_hangs_over_would_cover_it() {
     // A turn that failed has its own line, with the way to try again, right under the answer.
