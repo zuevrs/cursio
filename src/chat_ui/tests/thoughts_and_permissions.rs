@@ -108,3 +108,44 @@ fn rows_set_again_from_the_last_turn_are_the_rows_set_from_the_start() {
         assert_eq!(again, full, "{thoughts:?}: setting the last turn again must give what setting all of it gave");
     }
 }
+
+/// The select of an extension (pi's `Extension UI`) reaches the window as a permission, with a head. It is a question: what the user picked is
+/// theirs and stays as a line of its own, and the call that stands before it is not marked `Allowed` by the pick.
+fn extension_select(title: &str, picked: &str) -> Item {
+    Item::Ask(Ask {
+        id: 2,
+        what: AskKind::Permission,
+        title: title.into(),
+        details: Vec::new(),
+        offers: vec!["Rust CLI".into(), "Rust library".into(), "Cancel".into()],
+        shape: chat::Shape {
+            head: Some("Extension UI".into()),
+            ways: vec!["allow_once".into(), "allow_once".into(), "reject_once".into()],
+            ..Default::default()
+        },
+        answer: Some(chat::Answer { label: Some(picked.into()), ok: true }),
+    })
+}
+
+#[test]
+fn the_pick_of_an_extensions_select_keeps_its_line_where_an_allowed_permission_has_none() {
+    let title = "Extension Ask: Pick a template";
+    let items = vec![user("go"), tool("1", title), extension_select(title, "Rust library"), said("Done."), footer()];
+    let pairs = crate::chat_ui::govern::PermissionPairs::of(&items);
+    assert_eq!(pairs.tool_for_ask(2), None, "a select is no permission for the call that stands before it");
+    assert!(!pairs.permission_hidden(&items, 2), "what was picked is not left out");
+    assert!(pairs.tool_allowed_words(&items, 1, None).is_none(), "the call is not marked Allowed by a pick");
+    for thoughts in [Thoughts::On, Thoughts::Off] {
+        let slots = set(thoughts, &items, 0, &[]);
+        assert_ne!(slots[2].shown, Shown::Hidden, "{thoughts:?}: what the user picked keeps its line");
+    }
+}
+
+#[test]
+fn a_select_beside_an_allowed_permission_does_not_bring_the_permission_back() {
+    let title = "Extension Ask: Pick a template";
+    let items = vec![user("go"), tool("1", "Edit a.rs"), allowed("Edit a.rs"), tool("2", title), extension_select(title, "Rust library"), said("Done."), footer()];
+    let slots = set(Thoughts::On, &items, 0, &[]);
+    assert_eq!(slots[2].shown, Shown::Hidden, "the allowed permission still has no row");
+    assert_ne!(slots[4].shown, Shown::Hidden, "the pick of the select keeps its row");
+}

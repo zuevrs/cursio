@@ -200,11 +200,18 @@ pub(super) fn allow_option(offers: &[String]) -> Option<usize> {
     })
 }
 
-/// The 1-to-1 pairing between each `AskKind::Permission` and the `Tool` call in its turn that it governs.
+/// The 1-to-1 pairing between each plain `AskKind::Permission` and the `Tool` call in its turn that it governs.
 #[derive(Clone, Debug, Default)]
 pub(super) struct PermissionPairs {
     tool_to_ask: HashMap<usize, usize>,
     ask_to_tool: HashMap<usize, usize>,
+}
+
+/// Whether an ask is a plain permission to run a call. The select of an extension (`Extension UI`, which has a head: `vendors/pi.rs`)
+/// reaches the window as a permission too, but it is a question: what the user picked is theirs and stays as its own line, and its call is
+/// not marked `Allowed`. `ask_card::answer_words` tells the two apart by the same head.
+fn is_plain_permission(ask: &Ask) -> bool {
+    ask.what == AskKind::Permission && ask.shape.head.is_none()
 }
 
 fn tool_matches_permission(tool: &Tool, ask: &Ask) -> bool {
@@ -232,7 +239,7 @@ fn tool_matches_permission(tool: &Tool, ask: &Ask) -> bool {
 
 impl PermissionPairs {
     pub(super) fn of(items: &[Item]) -> Self {
-        if !items.iter().any(|item| matches!(item, Item::Ask(ask) if ask.what == AskKind::Permission)) {
+        if !items.iter().any(|item| matches!(item, Item::Ask(ask) if is_plain_permission(ask))) {
             return Self::default();
         }
         let mut tool_to_ask = HashMap::new();
@@ -245,7 +252,7 @@ impl PermissionPairs {
             }
             for ask_ix in turn_start..turn_end {
                 let Item::Ask(ask) = &items[ask_ix] else { continue };
-                if ask.what != AskKind::Permission {
+                if !is_plain_permission(ask) {
                     continue;
                 }
                 let Some(call_id) = ask.call() else { continue };
@@ -260,7 +267,7 @@ impl PermissionPairs {
             }
             for ask_ix in turn_start..turn_end {
                 let Item::Ask(ask) = &items[ask_ix] else { continue };
-                if ask.what != AskKind::Permission || ask.call().is_some() || ask_to_tool.contains_key(&ask_ix) {
+                if !is_plain_permission(ask) || ask.call().is_some() || ask_to_tool.contains_key(&ask_ix) {
                     continue;
                 }
                 if let Some(tool_ix) = (turn_start..ask_ix)
