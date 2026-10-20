@@ -52,7 +52,7 @@ class Look:
 
 
 LIGHT = Look("mascot_light.png", (255, 255, 255), (240, 241, 244), glow=(0.0, 0.5), rim=0.9, under=0.22, eyes_dark=False)
-DARK = Look("mascot_dark.png", (30, 30, 35), (11, 11, 13), glow=(0.07, 0.5), rim=0.16, under=0.0, eyes_dark=True)
+DARK = Look("mascot_dark.png", (27, 27, 31), (11, 11, 13), glow=(0.07, 0.5), rim=0.16, under=0.0, eyes_dark=True)
 
 
 def squircle(size, inset, exponent=5.0):
