@@ -9,6 +9,7 @@ mod options;
 mod plans;
 pub(crate) mod sessions;
 mod steering;
+mod tool_titles;
 mod tools;
 mod turns;
 mod perf_thread;

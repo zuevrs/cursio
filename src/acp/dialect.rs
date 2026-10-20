@@ -203,7 +203,11 @@ pub(super) fn shown_of(content: &[Value], raw_output: Option<&Value>, input: Opt
     {
         return Shown { content, exit };
     }
-    let mut shown = Shown { content: unwrapped(content), exit: raw.and_then(exit_of) };
+    let unwrapped_blocks: Vec<Value> = unwrapped(content)
+        .into_iter()
+        .filter(|block| words_of(block).is_none_or(|words| parse_echoed_command_input(words, input).is_none()))
+        .collect();
+    let mut shown = Shown { content: unwrapped_blocks, exit: raw.and_then(exit_of) };
     if !has_diff(&shown.content) {
         let diffs = diffs_of(raw, input, status);
         if !diffs.is_empty() {
@@ -215,10 +219,57 @@ pub(super) fn shown_of(content: &[Value], raw_output: Option<&Value>, input: Opt
         && let Some(printed) = raw
             .and_then(output_of)
             .or_else(|| raw_output.and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string))
+            .filter(|printed| parse_echoed_command_input(printed, input).is_none())
     {
         shown.content.push(text_block(&printed));
     }
     shown
+}
+
+fn command_in_value(val: &Value) -> Option<&str> {
+    some(text(val, "command"))
+        .or_else(|| some(text(val, "cmd")))
+        .or_else(|| some(text(val, "commandLine")))
+}
+
+/// When a vendor echoes a shell call's raw input JSON (`{"command": "..."}`) into `content` instead of (or alongside)
+/// `rawInput`, extracts that JSON object so `normalize_title` can read the command and `shown_of` can omit the raw JSON.
+pub(super) fn echoed_command_input_in_content(content: &[Value], input: Option<&Value>) -> Option<Value> {
+    for block in content {
+        let Some(words) = words_of(block) else {
+            continue;
+        };
+        let candidate = unfenced(words).unwrap_or_else(|| words.to_string());
+        if let Some(parsed) = parse_echoed_command_input(&candidate, input) {
+            return Some(parsed);
+        }
+    }
+    None
+}
+
+fn parse_echoed_command_input(words: &str, input: Option<&Value>) -> Option<Value> {
+    let trimmed = words.trim();
+    if !trimmed.starts_with('{') || !trimmed.ends_with('}') {
+        return None;
+    }
+    let Ok(Value::Object(map)) = serde_json::from_str::<Value>(trimmed) else {
+        return None;
+    };
+    let val = Value::Object(map.clone());
+    let cmd = command_in_value(&val)?;
+    if let Some(inp) = input.filter(|v| v.as_object().is_some_and(|m| !m.is_empty())) {
+        if &val == inp || command_in_value(inp) == Some(cmd) {
+            return Some(val);
+        }
+        return None;
+    }
+    let only_input_keys = map.keys().all(|k| {
+        matches!(
+            k.as_str(),
+            "command" | "cmd" | "commandLine" | "description" | "workdir" | "cwd" | "timeout" | "shell" | "login"
+        )
+    });
+    only_input_keys.then_some(val)
 }
 
 // ---- dialect normalization across Cursor Agent, Codex, OpenCode, and Pi -----------------------
@@ -273,7 +324,7 @@ pub(super) fn canonical_tool_name(raw: &str) -> &'static str {
         | "notebook_edit" => "Edit",
         "write" | "write_file" | "create_file" | "delete_file" => "Write",
         "execute" | "bash" | "powershell" | "sh" | "zsh" | "shell" | "shell_command" | "run_terminal_cmd" | "run_terminal_command"
-        | "exec_command" | "run_command" | "write_stdin" | "terminal" | "command" => "Bash",
+        | "exec_command" | "run_command" | "write_stdin" | "terminal" | "command" | "run" | "running" | "ran" => "Bash",
         "search" | "grep" | "grep_files" | "search_query" | "find_in_files" | "ripgrep" | "rg" | "codebase_search" | "semantic_search"
         | "codesearch" => "Grep",
         "glob" | "find" | "find_by_name" | "file_search" | "list_dir" | "list_directory" | "ls" => "Glob",
@@ -306,7 +357,7 @@ pub(super) fn canonical_kind(raw_kind: Option<&str>, tool_name: Option<&str>, ti
     match raw {
         "read" | "edit" | "execute" | "search" | "fetch" | "subagent" | "think" | "delete" => return raw.to_string(),
         "write" | "patch" | "apply_patch" | "file_edit" | "str_replace" | "multiedit" => return "edit".to_string(),
-        "bash" | "sh" | "shell" | "command" | "terminal" | "exec" | "exec_command" | "run_terminal_cmd" => return "execute".to_string(),
+        "bash" | "sh" | "shell" | "command" | "terminal" | "exec" | "exec_command" | "run_terminal_cmd" | "run" => return "execute".to_string(),
         "grep" | "glob" | "find" | "ls" | "list_dir" | "codebase_search" => return "search".to_string(),
         "webfetch" | "web_fetch" | "websearch" | "web_search" => return "fetch".to_string(),
         "task" | "agent" | "spawn_agent" | "spawnagent" | "delegate" => return "subagent".to_string(),
@@ -532,9 +583,12 @@ pub(super) fn file_span_of(input: Option<&Value>, output: Option<&Value>) -> Opt
     Some(span)
 }
 
-fn is_bare_tool_title(title: &str, tool_name: Option<&str>) -> bool {
+pub(super) fn is_bare_tool_title(title: &str, tool_name: Option<&str>) -> bool {
     let trimmed = title.trim();
-    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("tool call") {
+    if trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case("tool call")
+        || trimmed.eq_ignore_ascii_case("a tool call")
+    {
         return true;
     }
     if tool_name.is_some_and(|name| trimmed.eq_ignore_ascii_case(name)) {
@@ -577,10 +631,9 @@ pub(super) fn normalize_title(
             }
             "execute" => {
                 if let Some(cmd) = input
-                    .and_then(|inp| some(text(inp, "command")).or_else(|| some(text(inp, "cmd"))))
-                    .and_then(|cmd| cmd.lines().next())
-                    .map(str::trim)
-                    .filter(|cmd| !cmd.is_empty())
+                    .and_then(command_in_value)
+                    .or_else(|| output.and_then(command_in_value))
+                    .and_then(|cmd| cmd.lines().map(str::trim).find(|line| !line.is_empty()))
                 {
                     return cmd.to_string();
                 }

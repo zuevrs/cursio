@@ -1006,7 +1006,11 @@ impl Transcript {
             return draws;
         }
         let tool = self.tools.entry(id.to_string()).or_default();
-        if let Some(title) = text(update, "title").or_else(|| text(update, "name")) {
+        if let Some(title) = text(update, "title").or_else(|| text(update, "name"))
+            && (new
+                || dialect::is_bare_tool_title(&tool.title, tool.name.as_deref())
+                || !dialect::is_bare_tool_title(title, tool.name.as_deref()))
+        {
             tool.title = title.to_string();
         }
         if let Some(kind) = text(update, "kind") {
@@ -1020,6 +1024,11 @@ impl Transcript {
         }
         if let Some(input) = update.get("rawInput").filter(|input| !input.is_null()) {
             tool.input = Some(input.clone());
+        }
+        if tool.input.as_ref().is_none_or(|v| v.as_object().is_some_and(|m| m.is_empty()))
+            && let Some(echoed) = dialect::echoed_command_input_in_content(&tool.content, tool.input.as_ref())
+        {
+            tool.input = Some(echoed);
         }
         if let Some(output) = update.get("rawOutput").filter(|output| !output.is_null()) {
             tool.output = Some(output.clone());
@@ -1061,7 +1070,11 @@ impl Transcript {
         }
         let span_in = tool.input.as_ref().or(tool.locations.as_ref());
         let span_out = tool.output.as_ref().or(tool.locations.as_ref());
-        if new || text(update, "title").is_some() || dialect::file_span_of(span_in, span_out).is_some() {
+        if new
+            || text(update, "title").is_some()
+            || dialect::file_span_of(span_in, span_out).is_some()
+            || (dialect::is_bare_tool_title(&tool.title, tool.name.as_deref()) && (span_in.is_some() || span_out.is_some()))
+        {
             tool.title = dialect::normalize_title(&tool.title, &tool.kind, tool.name.as_deref(), span_in, span_out);
         }
         if let Some(parent) = child::parent_of(update) {
@@ -1096,14 +1109,22 @@ impl Transcript {
         }
         let is_root_subagent = tool.parent.is_none() && (tool.agent.is_some() || tool.kind == child::KIND);
         let facts = tool.facts();
+        let upgraded_from_bare = tool
+            .told
+            .as_ref()
+            .is_some_and(|prev| dialect::is_bare_tool_title(&prev.0, tool.name.as_deref()) && prev.0 != facts.0);
         if new {
             // What it is called on its first mention is what it is shown as.
             tool.told = Some(facts.clone());
             let (title, kind, parent, agent, args) = facts;
             draws.push(Draw::Began { id: id.to_string(), title, kind, parent, agent, args });
-        } else if !tool.ended && (facts.2.is_some() || facts.3.is_some() || facts.4.is_some()) && tool.told.as_ref() != Some(&facts) {
-            // A call of a child agent, or that starts one, or of a tool of a server, is told again when it becomes better known: the window
-            // shows it as a tree, or with what it was given. Any other is not: what it was called on its first mention is what it is.
+        } else if !tool.ended
+            && (facts.2.is_some() || facts.3.is_some() || facts.4.is_some() || upgraded_from_bare)
+            && tool.told.as_ref() != Some(&facts)
+        {
+            // A call of a child agent, or that starts one, or of a tool of a server, or whose first mention had only a
+            // bare placeholder title, is told again when it becomes better known: the window shows it as a tree, with
+            // what it was given, or with its real command. Any other is not: what it was called on its first mention is what it is.
             tool.told = Some(facts.clone());
             let (title, kind, parent, agent, args) = facts;
             draws.push(Draw::Info { id: id.to_string(), title, kind, parent, agent, args });
