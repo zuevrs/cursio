@@ -1453,3 +1453,80 @@ fn a_path_that_an_ignore_rule_begins_or_ceases_to_cover_is_neither_deleted_nor_o
     }
 }
 
+#[test]
+fn undo_neighbours_hand_edits_mode_changes_directories_and_renames_in_git_and_shadow() {
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
+
+    for kind in ["shadow", "git"] {
+        let Some(p) = (if kind == "shadow" { Project::folder("neighbours") } else { Project::new("neighbours") }) else { return };
+        p.write("clean.txt", "c0\n");
+        p.write("edited.txt", "e0\n");
+        p.write("script.sh", "#!/bin/sh\necho 0\n");
+        p.write("turn_ into_dir.txt", "d0\n");
+        p.write("vanish_into_dir.txt", "v0\n");
+        p.write("from.txt", "line1\nline2\nline3\n");
+        p.write("from_reborn.txt", "alpha\nbeta\ngamma\n");
+
+        // Turn 1 modifies clean.txt, edited.txt, script.sh, turn_ into_dir.txt,
+        // deletes vanish_into_dir.txt, and renames from.txt -> to.txt and from_reborn.txt -> to_reborn.txt.
+        let s1 = on_turn_start("s", &p.dir).unwrap().unwrap();
+        p.write("clean.txt", "c1\n");
+        p.write("edited.txt", "e1\n");
+        p.write("script.sh", "#!/bin/sh\necho 1\n");
+        p.write("turn_ into_dir.txt", "d1\n");
+        p.remove("vanish_into_dir.txt");
+        p.remove("from.txt");
+        p.write("to.txt", "line1\nline2\nline3\n");
+        p.remove("from_reborn.txt");
+        p.write("to_reborn.txt", "alpha\nbeta\ngamma\n");
+        let e1 = on_turn_end("s", &p.dir).unwrap().unwrap();
+
+        // After Turn 1, the person:
+        // (a) edits edited.txt by hand;
+        p.write("edited.txt", "e2-by-hand\n");
+        // (b) changes the executable mode of script.sh (`chmod +x`) without changing its bytes;
+        #[cfg(unix)]
+        std::fs::set_permissions(p.dir.join("script.sh"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        // (c) replaces turn_ into_dir.txt with a non-empty directory, and vanish_into_dir.txt with an empty directory;
+        p.remove("turn_ into_dir.txt");
+        p.write("turn_ into_dir.txt/inside.txt", "keep-dir\n");
+        std::fs::create_dir_all(p.dir.join("vanish_into_dir.txt")).unwrap();
+        // (d) edits the rename destination to.txt, and recreates the rename source from_reborn.txt with new content.
+        p.write("to.txt", "line1\nline2\nline3\nhand-edit\n");
+        p.write("from_reborn.txt", "recreated-by-hand\n");
+
+        let report = undo(&p.dir, &s1, &e1, &[]).unwrap();
+
+        // Untouched paths are undone: clean.txt and from.txt are restored, to_reborn.txt is removed.
+        assert_eq!(report.restored, ["clean.txt", "from.txt"], "{kind}");
+        assert_eq!(report.deleted, ["to_reborn.txt"], "{kind}");
+        assert_eq!(p.read("clean.txt"), "c0\n", "{kind}");
+        assert_eq!(p.read("from.txt"), "line1\nline2\nline3\n", "{kind}");
+        assert!(!p.exists("to_reborn.txt"), "{kind}");
+
+        // Every post-turn change is reported as a conflict and left intact on disk.
+        let mut expected_conflicts = vec![
+            "edited.txt",
+            "from_reborn.txt",
+            #[cfg(unix)]
+            "script.sh",
+            "to.txt",
+            "turn_ into_dir.txt",
+            "vanish_into_dir.txt",
+        ];
+        expected_conflicts.sort();
+        let mut got_conflicts = report.conflicts();
+        got_conflicts.sort();
+        assert_eq!(got_conflicts, expected_conflicts, "{kind}: {:?}", report.skipped);
+        assert_eq!(p.read("edited.txt"), "e2-by-hand\n", "{kind}");
+        #[cfg(unix)]
+        assert!(std::fs::metadata(p.dir.join("script.sh")).unwrap().permissions().mode() & 0o111 != 0, "{kind}: chmod +x preserved");
+        assert_eq!(p.read("turn_ into_dir.txt/inside.txt"), "keep-dir\n", "{kind}: non-empty directory preserved");
+        assert!(p.dir.join("vanish_into_dir.txt").is_dir(), "{kind}: empty directory preserved");
+        assert_eq!(p.read("to.txt"), "line1\nline2\nline3\nhand-edit\n", "{kind}: edited rename destination preserved");
+        assert_eq!(p.read("from_reborn.txt"), "recreated-by-hand\n", "{kind}: recreated rename source preserved");
+    }
+}
+
+

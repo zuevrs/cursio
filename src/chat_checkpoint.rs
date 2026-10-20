@@ -79,6 +79,7 @@ pub fn read(turn: &Turn) -> Result<Reading, String> {
 pub fn read_many(turns: &[Turn]) -> Vec<(Turn, Reading)> {
     let mut out = Vec::new();
     let mut after_newer: std::collections::HashMap<(PathBuf, String), Checkpoint> = std::collections::HashMap::new();
+    let mut newer_conflicts: std::collections::HashSet<(PathBuf, String)> = std::collections::HashSet::new();
     for turn in turns.iter().rev() {
         let Ok(mut reading) = read(turn) else {
             continue;
@@ -87,33 +88,53 @@ pub fn read_many(turns: &[Turn]) -> Vec<(Turn, Reading)> {
             && let Ok(turn_changes) = checkpoint::turn_diff(&turn.root, &reading.start.tree, &reading.end.tree)
         {
             for change in turn_changes {
-                let path = change.path;
-                let Some(newer_start) = after_newer.get(&(turn.root.clone(), path.clone())) else {
-                    continue;
-                };
-                let changed_between = checkpoint::turn_diff(&turn.root, &reading.end.tree, &newer_start.tree)
-                    .map(|diff| diff.iter().any(|c| c.path == path || c.from.as_deref() == Some(path.as_str())))
-                    .unwrap_or(true);
-                if changed_between {
-                    reading.put_back.retain(|p| p != &path);
-                    reading.delete.retain(|p| p != &path);
-                    if !reading.conflicts.contains(&path) {
-                        reading.conflicts.push(path);
+                let mut entries: Vec<(String, bool)> = Vec::with_capacity(2);
+                match (change.from, change.kind) {
+                    (Some(from), checkpoint::ChangeKind::Renamed) => {
+                        entries.push((from, false));
+                        entries.push((change.path, true));
                     }
-                } else {
-                    reading.conflicts.retain(|p| p != &path);
-                    if change.kind == checkpoint::ChangeKind::Added {
-                        if !reading.delete.contains(&path) {
-                            reading.delete.push(path);
+                    (_, kind) => {
+                        entries.push((change.path, kind == checkpoint::ChangeKind::Added));
+                    }
+                }
+                for (path, is_delete) in entries {
+                    let key = (turn.root.clone(), path.clone());
+                    let Some(newer_start) = after_newer.get(&key) else {
+                        continue;
+                    };
+                    let changed_between = newer_conflicts.contains(&key)
+                        || checkpoint::turn_diff(&turn.root, &reading.end.tree, &newer_start.tree)
+                            .map(|diff| diff.iter().any(|c| c.path == path || c.from.as_deref() == Some(path.as_str())))
+                            .unwrap_or(true);
+                    if changed_between {
+                        reading.put_back.retain(|p| p != &path);
+                        reading.delete.retain(|p| p != &path);
+                        if !reading.conflicts.contains(&path) {
+                            reading.conflicts.push(path);
                         }
-                    } else if !reading.put_back.contains(&path) {
-                        reading.put_back.push(path);
+                    } else {
+                        reading.conflicts.retain(|p| p != &path);
+                        if is_delete {
+                            if !reading.delete.contains(&path) {
+                                reading.delete.push(path);
+                            }
+                        } else if !reading.put_back.contains(&path) {
+                            reading.put_back.push(path);
+                        }
                     }
                 }
             }
         }
+        for path in &reading.conflicts {
+            let key = (turn.root.clone(), path.clone());
+            after_newer.insert(key.clone(), reading.start.clone());
+            newer_conflicts.insert(key);
+        }
         for path in reading.put_back.iter().chain(reading.delete.iter()) {
-            after_newer.insert((turn.root.clone(), path.clone()), reading.start.clone());
+            let key = (turn.root.clone(), path.clone());
+            after_newer.insert(key.clone(), reading.start.clone());
+            newer_conflicts.remove(&key);
         }
         out.push((turn.clone(), reading));
     }
@@ -476,6 +497,94 @@ mod tests {
             undo(&turn.root, &reading.start, &reading.end, &[]).unwrap();
         }
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "v0\n");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_many_handles_renames_and_conflicts_across_turns_without_false_conflict_or_lost_conflict() {
+        let dir = std::env::temp_dir().join(format!("cursio-read-many-rename-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(std::process::Command::new("git").args(["init", "-q"]).current_dir(&dir).status().unwrap().success());
+
+        let scope = "chat-multi-rename";
+        std::fs::write(dir.join("a.rs"), "line1\nline2\nline3\n").unwrap();
+        std::fs::write(dir.join("stay.rs"), "s0\n").unwrap();
+
+        // Turn 1: renames a.rs -> b.rs, and edits stay.rs s0 -> s1.
+        checkpoint::on_turn_start(scope, &dir).unwrap();
+        std::fs::remove_file(dir.join("a.rs")).unwrap();
+        std::fs::write(dir.join("b.rs"), "line1\nline2\nline3\n").unwrap();
+        std::fs::write(dir.join("stay.rs"), "s1\n").unwrap();
+        checkpoint::on_turn_end(scope, &dir).unwrap();
+
+        // Turn 2: edits b.rs and edits stay.rs s1 -> s2.
+        checkpoint::on_turn_start(scope, &dir).unwrap();
+        std::fs::write(dir.join("b.rs"), "line1\nline2\nline3\nline4\n").unwrap();
+        std::fs::write(dir.join("stay.rs"), "s2\n").unwrap();
+        checkpoint::on_turn_end(scope, &dir).unwrap();
+
+        let t1 = Turn { root: dir.clone(), scope: scope.into(), n: 1 };
+        let t2 = Turn { root: dir.clone(), scope: scope.into(), n: 2 };
+
+        // 1. With no hand edit after Turn 2, rolling back [t1, t2] has no conflicts on either b.rs or stay.rs,
+        //    and t1's reading records b.rs in `delete` (since t1 created b.rs via rename) and a.rs in `put_back`.
+        let clean = read_many(&[t1.clone(), t2.clone()]);
+        assert_eq!(clean.len(), 2);
+        assert!(clean[0].1.conflicts.is_empty(), "t2 has no conflicts: {:?}", clean[0].1.conflicts);
+        assert!(clean[1].1.conflicts.is_empty(), "t1 must not false-conflict on b.rs renamed in t1 and edited in t2: {:?}", clean[1].1.conflicts);
+        assert!(clean[1].1.delete.contains(&"b.rs".to_string()), "b.rs (created by rename in t1) belongs in t1.delete, not put_back: {:?}", clean[1].1);
+        assert!(!clean[1].1.put_back.contains(&"b.rs".to_string()), "b.rs must not be in t1.put_back: {:?}", clean[1].1);
+        assert!(clean[1].1.put_back.contains(&"a.rs".to_string()), "a.rs (renamed from in t1) belongs in t1.put_back: {:?}", clean[1].1);
+
+        // 2. If the person edits stay.rs after Turn 2 (so Turn 2 has a conflict on stay.rs and will NOT roll it back),
+        //    OR if Turn 3 touched stay.rs after a hand edit between Turn 1 and Turn 2, Turn 1 keeps stay.rs in its conflicts.
+        std::fs::write(dir.join("stay.rs"), "s3-by-hand\n").unwrap();
+        let with_conflict = read_many(&[t1.clone(), t2.clone()]);
+        assert_eq!(with_conflict[0].1.conflicts, ["stay.rs"], "t2 conflicts on stay.rs");
+        assert_eq!(with_conflict[1].1.conflicts, ["stay.rs"], "t1 also conflicts on stay.rs because t2 did not roll it back");
+
+        for (turn, reading) in &with_conflict {
+            undo(&turn.root, &reading.start, &reading.end, &[]).unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(dir.join("a.rs")).unwrap(), "line1\nline2\nline3\n", "a.rs was restored across the rename");
+        assert!(!dir.join("b.rs").exists(), "b.rs was removed");
+        assert_eq!(std::fs::read_to_string(dir.join("stay.rs")).unwrap(), "s3-by-hand\n", "person's edit in stay.rs was preserved");
+
+        // 3. Reverse rename direction: Turn 3 creates x.rs, Turn 4 renames x.rs -> y.rs.
+        //    Between Turn 3 and Turn 4, the person edited x.rs by hand!
+        //    Rolling back [t3, t4] must detect that x.rs changed between t3.end and t4.start and flag x.rs as a conflict on t3.
+        checkpoint::on_turn_start(scope, &dir).unwrap();
+        std::fs::write(dir.join("x.rs"), "one\ntwo\nthree\n").unwrap();
+        checkpoint::on_turn_end(scope, &dir).unwrap();
+        std::fs::write(dir.join("x.rs"), "one\ntwo\nthree\nhand-between\n").unwrap();
+        checkpoint::on_turn_start(scope, &dir).unwrap();
+        std::fs::remove_file(dir.join("x.rs")).unwrap();
+        std::fs::write(dir.join("y.rs"), "one\ntwo\nthree\nhand-between\n").unwrap();
+        checkpoint::on_turn_end(scope, &dir).unwrap();
+        let t3 = Turn { root: dir.clone(), scope: scope.into(), n: 3 };
+        let t4 = Turn { root: dir.clone(), scope: scope.into(), n: 4 };
+        let mid_conflict = read_many(&[t3, t4]);
+        assert!(mid_conflict[0].1.conflicts.is_empty(), "t4 itself has no post-t4 conflict");
+        assert_eq!(mid_conflict[1].1.conflicts, ["x.rs"], "t3 conflicts on x.rs because person edited x.rs before t4 renamed it");
+
+        // 4. What if Turn 5 renames p.rs -> q.rs, and Turn 6 creates a new file p.rs (or edits p.rs)?
+        //    Then p.rs is in `t5`'s `change.from` (not `change.path`!), and on disk p.rs has Turn 6's content (not t5.end where p.rs was absent).
+        std::fs::write(dir.join("p.rs"), "p-one\np-two\np-three\n").unwrap();
+        checkpoint::on_turn_start(scope, &dir).unwrap();
+        std::fs::remove_file(dir.join("p.rs")).unwrap();
+        std::fs::write(dir.join("q.rs"), "p-one\np-two\np-three\n").unwrap();
+        checkpoint::on_turn_end(scope, &dir).unwrap();
+        checkpoint::on_turn_start(scope, &dir).unwrap();
+        std::fs::write(dir.join("p.rs"), "p-reborn-in-t6\n").unwrap();
+        checkpoint::on_turn_end(scope, &dir).unwrap();
+        let t5 = Turn { root: dir.clone(), scope: scope.into(), n: 5 };
+        let t6 = Turn { root: dir.clone(), scope: scope.into(), n: 6 };
+        let from_touched = read_many(&[t5, t6]);
+        assert!(from_touched[0].1.conflicts.is_empty(), "t6 has no conflicts: {:?}", from_touched[0].1.conflicts);
+        assert!(from_touched[1].1.conflicts.is_empty(), "t5 must not false-conflict on p.rs (its rename source) recreated by t6: {:?}", from_touched[1].1.conflicts);
+        assert!(from_touched[1].1.put_back.contains(&"p.rs".to_string()), "p.rs belongs in t5.put_back: {:?}", from_touched[1].1);
 
         let _ = std::fs::remove_dir_all(&dir);
     }
