@@ -508,6 +508,23 @@ impl Workspace {
         looks
     }
 
+    /// Whether the menu of a tab has the line that adds its agent under a Manager: the pane's own menu has it (a Manager that the agent is not
+    /// under, and a server that can take the add), and the tab's has it by the same rule.
+    pub(super) fn hook_line_ok(&self, pane: PaneId, cx: &gpui_kit::App) -> bool {
+        self.manager_lines(pane, cx).iter().any(|line| line.what == super::managers::ManagerDo::Adopt && line.why_not.is_none())
+    }
+
+    /// The line of the menu of a tab: the list of the Managers that the agent in `pane` could go under opens, and the one that is picked
+    /// adds it as a drop on its row does, so that the pane stands beside it.
+    pub(super) fn hook_pick(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        self.sidebar.asked = Some(Asked { pane, manager: None, made: false, at: Instant::now() });
+        self.pick_manager_for(pane, window, cx);
+        // With no list opened (a note says there is no Manager) nothing waits for a pick.
+        if self.pick.is_none() {
+            self.sidebar.asked = None;
+        }
+    }
+
     /// A tab was let go over the row at `ix`: what the pointer last said about that row is what is done. A drop that no pointer was seen over
     /// (the drag began on this very row) is the old drop on a row.
     pub(super) fn hook_drop(&mut self, carried: &DraggedTab, ix: usize, cx: &mut Context<Self>) {
@@ -704,6 +721,25 @@ mod tests {
     // A pointer at the upper half and at the lower half of the middle, and in the gap at either edge.
     const UPPER: f32 = 0.35;
     const LOWER: f32 = 0.65;
+
+    // The line of the menu of a tab.
+
+    #[test]
+    fn the_menu_line_comes_after_mark_agent_when_there_is_a_manager_and_is_not_there_otherwise() {
+        use super::super::sidebar::{tab_menu_items, with_hook_line, TabDo};
+        let plain = tab_menu_items(false, false, false, true);
+        assert_eq!(with_hook_line(plain.clone(), false), plain, "no Manager to add it to: the menu is as it was");
+        let with = with_hook_line(plain.clone(), true);
+        let labels: Vec<&str> = with.iter().map(|(label, _, _)| *label).collect();
+        assert_eq!(&labels[..4], ["Rename tab", "Mark agent\u{2026}", "Add to Manager\u{2026}", "Pin tab"]);
+        assert_eq!(with[2], ("Add to Manager\u{2026}", "adopt", TabDo::Hook));
+        assert_eq!(with.len(), plain.len() + 1);
+        // The keys of the lines stay what the scripts know them by: one each.
+        let mut keys: Vec<&str> = with.iter().map(|(_, key, _)| *key).collect();
+        keys.sort_unstable();
+        keys.dedup();
+        assert_eq!(keys.len(), with.len());
+    }
 
     #[test]
     fn the_gap_is_the_top_and_the_bottom_fifth_and_a_hold_that_is_over_shrinks_it_to_a_tenth() {

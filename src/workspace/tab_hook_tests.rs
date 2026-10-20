@@ -784,3 +784,88 @@ fn a_refusal_of_an_add_that_marked_nothing_leaves_the_marks_as_they_are(cx: &mut
     tell_refused(cx, &world, world.lead);
     assert!(is_manager(cx, &world, world.lead), "a Manager that was a Manager before the drop is not unmade by a refusal");
 }
+
+// The line of the menu of a tab: the way of the keyboard to the same add.
+
+/// The menu of the tab at `ix` is opened where a right click would open it, and the places of its lines are read.
+fn menu_of(cx: &mut TestAppContext, world: &World, ix: usize) -> std::collections::BTreeMap<String, [f32; 4]> {
+    cx.update_window(world.handle(), |_, window, cx| {
+        world.workspace().update(cx, |ws, cx| {
+            let tab = ws.tabs[ix].id;
+            ws.open_tab_menu(tab, point(200.0, 120.0), window, cx);
+        });
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    super::super::popover_kit::spots(cx, world.handle(), "tab-menu-")
+}
+
+#[gpui_kit::test]
+fn the_menu_of_an_agents_tab_has_the_line_between_mark_agent_and_pin_tab(cx: &mut TestAppContext) {
+    let world = world(cx, 9600);
+    let lines = menu_of(cx, &world, 1);
+    let (mark, adopt, pin) = (lines.get("tab-menu-mark"), lines.get("tab-menu-adopt"), lines.get("tab-menu-pin"));
+    let (Some(mark), Some(adopt), Some(pin)) = (mark, adopt, pin) else { panic!("the lines of the menu: {:?}", lines.keys().collect::<Vec<_>>()) };
+    assert!(mark[1] < adopt[1] && adopt[1] < pin[1], "after Mark agent and before Pin tab: {mark:?} {adopt:?} {pin:?}");
+    assert!(adopt[3] >= 24.0, "a line of a menu is as high as a control: {adopt:?}");
+}
+
+#[gpui_kit::test]
+fn the_menu_of_a_manager_a_shell_or_a_list_with_no_manager_has_no_such_line(cx: &mut TestAppContext) {
+    let world = world(cx, 9610);
+    // The only Manager has none to go under, and a shell has no agent to add.
+    assert!(!menu_of(cx, &world, 0).contains_key("tab-menu-adopt"), "the Manager's own tab");
+    assert!(!menu_of(cx, &world, 3).contains_key("tab-menu-adopt"), "a shell's tab");
+    // With the mark taken away there is no Manager at all.
+    cx.update(|cx| world.workspace().read(cx).session.set_manager(world.lead, false));
+    assert!(!menu_of(cx, &world, 1).contains_key("tab-menu-adopt"), "no Manager to add it to");
+}
+
+#[gpui_kit::test]
+fn the_menu_of_a_tab_whose_agent_is_under_the_only_manager_has_no_such_line(cx: &mut TestAppContext) {
+    let world = world(cx, 9620);
+    cx.update(|cx| world.workspace().read(cx).session.set_parent_for_test(world.codex, Some(world.lead)));
+    assert!(!menu_of(cx, &world, 1).contains_key("tab-menu-adopt"), "it is under the only Manager already");
+}
+
+#[gpui_kit::test]
+fn the_line_opens_the_list_of_managers_and_the_first_key_adds_the_agent_beside_its_manager(cx: &mut TestAppContext) {
+    let world = world(cx, 9630);
+    menu_of(cx, &world, 1);
+    super::super::popover_kit::click(cx, world.handle(), "tab-menu-", "tab-menu-adopt");
+    cx.update(|cx| {
+        let ws = world.workspace().read(cx);
+        assert!(matches!(ws.pick.as_ref().map(|pick| &pick.send), Some(Send::Adopt(pane)) if *pane == world.codex), "the list of Managers is open");
+        assert_eq!(ws.pick.as_ref().map(|pick| pick.choices.len()), Some(1), "one Manager to pick");
+        assert!(ws.sidebar.menu.is_none(), "the menu is closed");
+    });
+    cx.update_window(world.handle(), |_, window, cx| {
+        window.render_frame(cx);
+        window.press("1", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(asking(cx, &world), Some((world.codex, world.lead)), "key 1 picks the first Manager");
+    tell_parent(cx, &world, world.codex, world.lead);
+    assert_eq!(panes_of(cx, &world, 0), vec![world.lead, world.codex], "and the pane stands beside it, as after a drop");
+    cx.update(|cx| assert_eq!(world.workspace().read(cx).tabs[0].focused, world.lead));
+}
+
+#[gpui_kit::test]
+fn a_list_that_is_closed_with_none_picked_leaves_nothing_that_moves_a_pane(cx: &mut TestAppContext) {
+    let world = world(cx, 9640);
+    menu_of(cx, &world, 1);
+    super::super::popover_kit::click(cx, world.handle(), "tab-menu-", "tab-menu-adopt");
+    cx.update_window(world.handle(), |_, window, cx| {
+        world.workspace().update(cx, |ws, cx| ws.close_pick(window, cx));
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.update(|cx| assert!(world.workspace().read(cx).sidebar.asked.is_none(), "the wish of the line went with the list"));
+    // The pane's own list adds it later: that door never moved a pane.
+    cx.update_window(world.handle(), |_, _, cx| world.workspace().update(cx, |ws, cx| ws.adopt_under(world.codex, world.lead, cx))).unwrap();
+    tell_parent(cx, &world, world.codex, world.lead);
+    assert_eq!(order(cx, &world), vec![world.lead, world.codex, world.plain, world.shell]);
+}
