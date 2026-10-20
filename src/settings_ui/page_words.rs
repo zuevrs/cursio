@@ -16,8 +16,11 @@ pub(super) const TOOLS_FOR_THREADS_WORDS: &str = "mcp tools thread threads chat 
 /// The words over the card that lists the agents and what each has of Cursio's tools: drawn over the card, and what a search lists it as.
 pub(super) const AGENTS_WITH_THE_TOOLS: &str = "Which agents have the tools";
 
-/// The words that find that card.
-pub(super) const AGENTS_WITH_THE_TOOLS_WORDS: &str = "mcp tools claude codex cursor omp pi opencode give update take away";
+/// The words that find that card, and the note under it.
+pub(super) const AGENTS_WITH_THE_TOOLS_WORDS: &str = "mcp tools claude codex cursor omp pi opencode give update take away restart start running finds knows learns";
+
+/// The note under that card: when an agent finds the tools, which is what a person who gave them and sees nothing is looking for.
+pub(super) const TOOLS_FOUND_AT_START: &str = "An agent finds the tools when it starts: restart one that is running.";
 
 /// What the one box of a new computer says while it is empty. It is read whole in the box at the width of a small window (640 points),
 /// where the one it had before ("me@mini.local, or a name from your ssh config", with a box for the name beside it) was cut in the middle

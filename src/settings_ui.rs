@@ -2999,7 +2999,7 @@ impl SettingsView {
             .map(|(ix, (shown, _))| {
                 let take = shown.clone();
                 named(
-                    roots::suggestion(("root-suggest", ix), SharedString::from(shown), theme).on_click(cx.listener(
+                    roots::suggestion(("root-suggest", ix), SharedString::from(roots::suggestion_words(&shown)), theme).on_click(cx.listener(
                         move |this, _: &ClickEvent, window, cx| this.add_root_named(take.clone(), window, cx),
                     )),
                     move || format!("root-suggest-{ix}"),
@@ -3056,7 +3056,7 @@ impl SettingsView {
                         .flex_wrap()
                         .items_center()
                         .gap(px(6.0))
-                        .child(div().ml(px(controls::MD)).mr(px(4.0)).text_size(px(12.0)).text_color(theme.text_dim).child("Look in"))
+                        .child(div().ml(px(controls::MD)).mr(px(4.0)).text_size(px(12.0)).text_color(theme.text_dim).child(roots::SUGGESTED))
                         .children(suggestions),
                 )
             })
@@ -3144,16 +3144,16 @@ impl SettingsView {
                     .gap(px(controls::SM))
                     .child(self.block_title(page_words::AGENTS_WITH_THE_TOOLS, ""))
                     .child(self.tools_agents(cx))
-                    .into_any_element(),
-            },
-            Item::Block {
-                label: "How an agent finds the tools",
-                words: "mcp tools how agent knows finds learns own browser overlap duplicate instructions ask",
-                body: self
-                    .block_title(
-                        "How an agent knows",
-                        "An agent finds the tools when it starts: restart one that is running.",
-                    )
+                    // What goes with the list is a note under it, and not a heading over nothing (P3-15 of the third audit).
+                    .child(named(
+                        div()
+                            .px(px(controls::MD))
+                            .text_size(px(12.0))
+                            .line_height(px(17.0))
+                            .text_color(self.theme.text_dim)
+                            .child(page_words::TOOLS_FOUND_AT_START),
+                        || "tools-restart-note".to_string(),
+                    ))
                     .into_any_element(),
             },
             Item::Heading("Show an agent something"),
@@ -3921,12 +3921,6 @@ impl SettingsView {
                         None,
                     ),
                     (page_words::AGENTS_WITH_THE_TOOLS, String::new(), page_words::AGENTS_WITH_THE_TOOLS_WORDS, None),
-                    (
-                        "How an agent finds the tools",
-                        String::new(),
-                        "mcp tools how agent knows finds learns own browser overlap duplicate instructions ask",
-                        None,
-                    ),
                     ("Try it now", String::new(), "point screen frame picture region screenshot show agent button", None),
                     (
                         "Open browser panel",

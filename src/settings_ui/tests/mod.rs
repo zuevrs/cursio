@@ -7,4 +7,5 @@ mod key_labels;
 mod one_place;
 mod pages;
 mod projects_line;
+mod small_words;
 mod terminal;
