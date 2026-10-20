@@ -813,8 +813,9 @@ impl Workspace {
     }
 
     /// What the bar keeps for the person's own flows, next to the search: a new task (a worktree of its own, and an agent started in
-    /// it), a live picture of every tab (the key `Show All Tabs` has), and the Board of what the agents are doing, with the number of what
-    /// waits for the person said on it in words and in the colour of what it is, and no fill. The browser, the
+    /// it), and ONE door to the agents' overview, which opens the form that was used last (the Board the first time) with the number of
+    /// what waits for the person said on it in words and in the colour of what it is, and no fill. The Grid is one of the four forms
+    /// (the switch inside the overview), and the key `Show All Tabs` and its palette line still open it. The browser, the
     /// schedules and the rest are in the bar's one menu (`bar_menu.rs`).
     fn cockpit_strip(&self, alerts: Alerts, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;
@@ -851,7 +852,7 @@ impl Workspace {
             board
                 .child(glyph(BOARD_ICON, controls::ICON, ink))
                 .children(count)
-                .tip_beside(widgets::tip_with("Board".to_string(), board_hint(alerts), theme))
+                .tip_beside(widgets::tip_with(self.overview_last.title().to_string(), board_hint(alerts), theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_board(window, cx))),
             || "bar-board".to_string(),
         );
@@ -871,21 +872,6 @@ impl Workspace {
             .items_center()
             .gap(px(controls::XS))
             .child(probe::named(new_task, || "bar-new-task".to_string()))
-            // A live picture of every tab, which the key (and the palette) had and the bar did not. It is lit while the grid is up and
-            // the same click puts it away; the Board's button next to it is lit only for the Board, for the two are two doors.
-            .child(probe::named(
-                controls::icon_button("bar-all-tabs", ALL_TABS_ICON, theme)
-                    .on(Tone::Ground)
-                    .selected(self.door_is_open(Door::AllTabs))
-                    .tooltip(widgets::tip(
-                        "Show all tabs",
-                        Some("Live pictures of every tab"),
-                        Command::ShowAllTabs.shortcut().map(str::to_string),
-                        theme,
-                    ))
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.run_command(Command::ShowAllTabs, window, cx))),
-                || "bar-all-tabs".to_string(),
-            ))
             .child(board)
     }
 
@@ -1109,12 +1095,8 @@ impl Workspace {
 const BOARD_ICON: &str = assets::KANBAN;
 /// A new task is written to an agent: the pen on a square. The branch is the picture of a branch.
 const NEW_TASK_ICON: &str = assets::SQUARE_PEN;
-/// Every tab as a card: a card with two behind it (Lucide's gallery-vertical-end, in the kit's default set), for the cards that Show
-/// All Tabs opens. The kit's four panels are not it: they would be taken for the Board's.
-const ALL_TABS_ICON: &str = "icons/gallery-vertical-end.svg";
 
-/// What the Board button says when it is rested on: what waits for the person, or else what the Board is (and not what Show All Tabs
-/// is: the two are two doors).
+/// What the one button of the overview says when it is rested on: what waits for the person, or else what the overview is.
 fn board_hint(alerts: Alerts) -> String {
     if alerts.total() == 0 { "Agents by state".to_string() } else { alerts.words() }
 }
@@ -1208,7 +1190,7 @@ mod tests {
 
     #[test]
     fn the_cockpit_buttons_have_their_pictures_in_the_kits_set() {
-        let icons = [BOARD_ICON, NEW_TASK_ICON, ALL_TABS_ICON];
+        let icons = [BOARD_ICON, NEW_TASK_ICON];
         for path in icons {
             let svg = crate::assets::Assets.load(path).unwrap().unwrap_or_else(|| panic!("{path} is not in the kit's set"));
             let svg = std::str::from_utf8(&svg).unwrap();

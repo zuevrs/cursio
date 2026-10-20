@@ -104,7 +104,7 @@ fn the_tooltips_of_the_board_button_the_sessions_plus_and_a_tabs_tile_stand_besi
         window.render_frame(cx);
     })
     .expect("the window is open");
-    for (prefix, name) in [("bar-", "bar-board"), ("session-", "session-new"), ("tab-disc-", "tab-disc-0-0"), ("bar-", "bar-all-tabs")] {
+    for (prefix, name) in [("bar-", "bar-board"), ("session-", "session-new"), ("tab-disc-", "tab-disc-0-0")] {
         let (card, control) = rest_on(cx, handle, prefix, name);
         let card = card.get("tooltip").copied().unwrap_or_else(|| panic!("{name} has no tooltip when it is rested on"));
         let gap = gap_between(card, control);
