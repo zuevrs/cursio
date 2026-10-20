@@ -122,12 +122,12 @@ impl Workspace {
             .enumerate()
             .map(|(at, choice)| {
                 let kind = if Some(at) == primary { widgets::Kind::Primary } else { widgets::Kind::Secondary };
-                let risk = choice.risk;
+                let pressed = Pressed { option: at, risk: choice.risk, label: choice.label.clone(), thread: asked.thread };
                 let label = SharedString::from(widgets::tip_words(&choice.label, OPTION_MOST));
                 let button = widgets::button(("board-choose", ix * 16 + at.min(15)), label, kind, theme).max_w(px(inner_w)).on_click(cx.listener(
                     move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
-                        this.board_choose(ix, pane, at, risk, window, cx);
+                        this.board_choose(ix, pane, &pressed, window, cx);
                     },
                 ));
                 probe::named(button, move || format!("board-choose-{ix}-{at}")).into_any_element()

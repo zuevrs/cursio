@@ -38,6 +38,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 mod schedules;
 mod asking;
+mod board_answer;
 mod watching;
 mod quick;
 use watching::{FarJob, Watching};
@@ -870,6 +871,7 @@ impl Shell {
                     settings.update(cx, |settings, cx| settings.show_plugins(window, cx));
                 }
             }
+            WorkspaceEvent::BoardAnswer { pane, option, label } => self.answer_from_board(source, *pane, *option, label, window, cx),
         }
     }
 
@@ -2299,38 +2301,10 @@ impl Shell {
     /// when the choice is not the one that was picked (`label` says what it
     /// was), nothing is sent. Whether the question goes on after the answer
     /// (a box that was ticked, the first of several questions) is what comes
-    /// back: the card that shows it is to stay then.
+    /// back: the card that shows it is to stay then. What `answer_menu` says
+    /// of an answer that was not typed (and why) is not told here.
     fn send_answer(&mut self, key: &rail::Key, option: usize, label: Option<&str>, cx: &mut Context<Self>) -> bool {
-        let Some(workspace) = self.workspace_of(&key.0) else {
-            return false;
-        };
-        let tsp_ask = workspace.read(cx).pane_ask(key.1, cx);
-        let screen = workspace.read(cx).pane_screen_marked(key.1, cx).unwrap_or_default();
-        let Some(menu) = tsp_ask.as_ref().and_then(crate::tsp::Ask::menu).or_else(|| menu::find(&screen)) else {
-            return false;
-        };
-        if label.is_some_and(|label| menu.options.get(option).map(String::as_str) != Some(label)) {
-            return false;
-        }
-        let keys = match &tsp_ask {
-            Some(ask) => ask.answer(option),
-            None => menu::answer(&menu, option),
-        };
-        if keys.is_empty() {
-            return false;
-        }
-        let stays_open = menu::leaves_it_open(&menu, option);
-        // The queue takes the answer before it is typed: one that was given a moment ago, or an ask that is gone, is not typed over.
-        // A step that leaves the dialog open (ticking a box, going on to the next page, opening the box for one's own words) is not
-        // the end of the ask: the ask stays in the queue until the choice that sends it.
-        if !stays_open && !self.take_ask(key, option, cx) {
-            return false;
-        }
-        if stays_open {
-            self.rail_asked = None;
-        }
-        workspace.update(cx, |workspace, cx| workspace.press_in(key.1, keys, cx));
-        stays_open
+        matches!(self.answer_menu(key, option, label, cx), board_answer::Typed::Stays)
     }
 
     /// A choice was picked on the card: it is held for `[rail] undo` seconds,
@@ -2358,6 +2332,15 @@ impl Shell {
         let Some((label, title)) = picked else {
             return;
         };
+        self.hold_answer(key, option, label, title, window, cx);
+    }
+
+    /// An answer that was picked is held for `[rail] undo` seconds, and then sent (`send_held`), unless it is taken back or another is
+    /// picked first. It is what a press on the rail's card comes to (`answer_later`) and what a press on a card of the Board comes to
+    /// (`answer_from_board`): the one place that holds an answer, so that the two cannot disagree on how long, on one at a time, or on
+    /// which ask it is for. With no hold (`undo = 0`) it is sent at once.
+    fn hold_answer(&mut self, key: &rail::Key, option: usize, label: String, title: String, window: &mut Window, cx: &mut Context<Self>) {
+        let far = self.is_far(key, cx);
         self.send_held(window, cx);
         let hold = self.config.rail.undo;
         self.rail_answers += 1;
@@ -2368,9 +2351,13 @@ impl Shell {
             if far {
                 let held = rail::Pending { key: key.clone(), title, option, label, hold, serial, stage: rail::Stage::Held };
                 self.send_held_far(held, window, cx);
-            } else if !self.send_answer(key, option, Some(&label), cx) {
-                self.rail_card = None;
-                self.move_on(key, cx);
+            } else {
+                let typed = self.answer_menu(key, option, Some(&label), cx);
+                self.told_the_board(key, &typed, cx);
+                if !matches!(typed, board_answer::Typed::Stays) {
+                    self.rail_card = None;
+                    self.move_on(key, cx);
+                }
             }
             return;
         }
@@ -2417,7 +2404,10 @@ impl Shell {
         }
         // Answered, and the question over: the card of the one that asked has said what it had to. A question that goes on
         // (a box ticked, the next of several) keeps its card, which shows what comes next.
-        if self.send_answer(&held.key, held.option, Some(&held.label), cx) {
+        let typed = self.answer_menu(&held.key, held.option, Some(&held.label), cx);
+        // A card of the Board that pressed it is told what became of it: the note of the hold goes, or the words say why it was not typed.
+        self.told_the_board(&held.key, &typed, cx);
+        if matches!(typed, board_answer::Typed::Stays) {
             return;
         }
         if self.rail_card.as_ref() == Some(&held.key) {
@@ -2427,7 +2417,7 @@ impl Shell {
     }
 
     /// Takes back the answer that was held: nothing is sent.
-    fn take_back(&mut self) {
+    fn take_back(&mut self, cx: &mut Context<Self>) {
         // An answer that is on its way to another computer cannot be taken back: the card goes on saying so until it is
         // there, or says why it is not.
         if self.rail_pending.as_ref().is_some_and(|held| held.stage == rail::Stage::Sending) {
@@ -2437,7 +2427,10 @@ impl Shell {
         if let Some(key) = self.rail_card.clone() {
             self.asks.forget_kept(&key);
         }
-        self.rail_pending = None;
+        // A card of the Board that said it was sending it says so no more.
+        if let Some(held) = self.rail_pending.take() {
+            self.told_the_board(&held.key, &board_answer::Typed::Over, cx);
+        }
         self.rail_pending_task = None;
         self.rail_asked = None;
     }
@@ -2868,7 +2861,7 @@ impl Shell {
                 self.send_answer(key, *option, None, cx);
             }
             RailEvent::Answer(key, option) => self.answer_later(key, *option, window, cx),
-            RailEvent::Undo => self.take_back(),
+            RailEvent::Undo => self.take_back(cx),
             RailEvent::Step(by) => {
                 // Along the queue of what waits for the user while the card is of an agent that asks; else, and past its ends, along the rail.
                 let agents = self.rail_entries(cx);

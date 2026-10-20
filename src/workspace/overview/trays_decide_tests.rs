@@ -1,7 +1,8 @@
 //! The decision of a Thread, pressed in its card on the Board (build6_board_lanes, S6): each offer of the ask is a button of the card, and a
 //! press is the Thread's own answer (`ChatView::answer_from_board` calls what the buttons of the Thread's own card call), so the agent is
 //! told what its own card would tell it, and the card goes where the agent's state puts it once it has taken the answer. A card that cannot
-//! be pressed (a Terminal agent) keeps its `Open`, in the one place that says it (`Workspace::board_choose`).
+//! be pressed (an agent that is not in the window) keeps its `Open`, in the one place that says it (`Workspace::board_choose`); a Terminal agent's
+//! decision is pressed in its card too, and goes to the shell (a Terminal agent's decision pressed in the card, build6_board_decide).
 
 use super::height_tests::window_with_threads;
 use super::lanes_tests::{boxes, described};
@@ -82,8 +83,12 @@ fn reject_pressed_in_the_card_is_what_the_threads_own_reject_tells_its_agent(cx:
 }
 
 #[gpui_kit::test]
-fn an_offer_that_the_thread_cannot_press_for_the_card_and_a_terminal_agents_offer_open_the_tab_as_ever(cx: &mut TestAppContext) {
-    // A Terminal agent that waits (its dialog is on its screen) and a Thread that asks nothing: pressing an offer of either opens the tab.
+fn an_offer_that_no_agent_in_the_window_can_take_opens_the_tab_as_ever(cx: &mut TestAppContext) {
+    // a Terminal agent's decision pressed in the card (build6_board_decide): the old pin said a Terminal agent's offer opens the tab; it goes to
+    // the shell now, and what opens the tab is what no agent in the window can take.
+    // A pane that is not in the window (the card's agent went away between the frame and the press) and a Thread that asks nothing: pressing
+    // an offer of either opens the tab, as every offer that cannot be pressed from here does. A Terminal agent that is in the window is not
+    // this case since the Board sends its press to the shell (`trays_board_answer_tests.rs`).
     let opened = crate::workspace::popover_kit::window(cx, |window, cx| {
         let mut ws = super::names_tests::quiet_workspace(window, cx);
         let waits = pane_info(350, "claude", Some(status_of(AgentState::Waiting, "Needs approval: Run cargo test", "Run the tests", 350)));
@@ -95,13 +100,12 @@ fn an_offer_that_the_thread_cannot_press_for_the_card_and_a_terminal_agents_offe
     });
     open(cx, &opened, ViewMode::Board);
     ChatView::forget_told();
-    for (ix, pane) in [(0, 350), (0, 999)] {
+    // a Terminal agent's offer for a pane that is gone, and a Thread's offer for a pane whose Thread does not take it (it asks nothing)
+    for (ix, pane, thread) in [(0, 999, false), (0, 350, true)] {
         opened.2.update(cx, |ws, _| ws.active = 1);
-        opened
-            .1
-            .update(cx, |_, window, cx| opened.2.update(cx, |ws, cx| ws.board_choose(ix, Some(pane), 0, crate::waiting::Risk::Allow, window, cx)))
-            .expect("the window is open");
-        assert_eq!(opened.2.read_with(cx, |ws, _| ws.active), 0, "the press on the card of a Terminal agent took the person to its tab");
+        let pressed = Pressed { option: 0, risk: crate::waiting::Risk::Allow, label: "Yes".to_string(), thread };
+        opened.1.update(cx, |_, window, cx| opened.2.update(cx, |ws, cx| ws.board_choose(ix, Some(pane), &pressed, window, cx))).expect("the window is open");
+        assert_eq!(opened.2.read_with(cx, |ws, _| ws.active), 0, "the press on the card took the person to its tab");
     }
     assert!(ChatView::said_so().is_empty(), "and nothing was told to any agent");
 }

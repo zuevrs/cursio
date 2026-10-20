@@ -617,6 +617,27 @@ impl Workspace {
         }
     }
 
+    /// The keys that answer the dialog a pane's agent shows with its offer `option`, made from what the pane shows NOW: its own ask when
+    /// it speaks TSP, else the dialog on its screen. `label` is what the offer said when it was picked (the rail's card and the Board's
+    /// card both draw it): when the offer that stands at `option` is another word now, nothing is made, since keys for a question that
+    /// is not there would be typed into whatever the agent shows instead. The shell types what comes back (`Shell::answer_menu`).
+    pub fn answer_keys(&self, id: PaneId, option: usize, label: Option<&str>, cx: &gpui_kit::App) -> Result<AnswerKeys, Unsent> {
+        let tsp_ask = self.pane_ask(id, cx);
+        let screen = self.pane_screen_marked(id, cx).unwrap_or_default();
+        let menu = tsp_ask.as_ref().and_then(crate::tsp::Ask::menu).or_else(|| crate::menu::find(&screen)).ok_or(Unsent::NoDialog)?;
+        if label.is_some_and(|label| menu.options.get(option).map(String::as_str) != Some(label)) {
+            return Err(Unsent::Moved);
+        }
+        let keys = match &tsp_ask {
+            Some(ask) => ask.answer(option),
+            None => crate::menu::answer(&menu, option),
+        };
+        if keys.is_empty() {
+            return Err(Unsent::NoKeys);
+        }
+        Ok(AnswerKeys { keys, stays_open: crate::menu::leaves_it_open(&menu, option) })
+    }
+
     /// Presses keys in a pane one after another, as a person would: a menu
     /// that is read one key at a time would take them all at once for one.
     pub fn press_in(&mut self, id: PaneId, keys: Vec<Press>, cx: &mut Context<Self>) {
@@ -764,6 +785,34 @@ impl Workspace {
     pub fn note_answered_from(&mut self, id: PaneId, ask: u64, from: &str, cx: &mut Context<Self>) {
         if let Some(pane) = self.panes.get(&id) {
             pane.terminal.update(cx, |terminal, cx| terminal.note_answered_from(ask, from, cx));
+        }
+    }
+}
+
+/// The keys of an answer to a dialog, and whether the dialog is still there after them (a box ticked, the first of several questions).
+pub struct AnswerKeys {
+    pub keys: Vec<Press>,
+    pub stays_open: bool,
+}
+
+/// Why the keys of an answer were not made: what the pane shows is not what the answer was picked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unsent {
+    /// No dialog is on the screen any more: it was answered in the pane, or the agent went on.
+    NoDialog,
+    /// The offer at that place says other words now: the dialog is another one, or its offers moved.
+    Moved,
+    /// The offer has no keys (where the cursor is is not known): it cannot be made from here.
+    NoKeys,
+}
+
+impl Unsent {
+    /// What a card says of it, in a line of its own.
+    pub fn words(self) -> &'static str {
+        match self {
+            Unsent::NoDialog => "Not sent: its question is not on the screen any more",
+            Unsent::Moved => "Not sent: its question has changed",
+            Unsent::NoKeys => "Not sent: that choice cannot be pressed from here",
         }
     }
 }
