@@ -1786,7 +1786,7 @@ fn ship_line(line: &ShipLine, theme: Theme) -> gpui_kit::Div {
 mod tests {
     use crate::config::{Density, UiScale};
 
-    /// In `heading_with` (height 34 pt, top padding 12 pt, `items_center`), both the group label (11.0 pt text) and the
+    /// In `heading` (height 34 pt, top padding 12 pt, `items_center`), both the group label (11.0 pt text) and the
     /// `foot_button` (height 22 pt, `items_center`, 11.5 pt text) are centered on the content box's vertical midline unless the
     /// button carries a bottom margin (`mb`), which shifts the button's midline up by `mb / 2`.
     fn group_head_baseline_delta(pct: u32, button_margin_bottom_design: f32) -> f32 {

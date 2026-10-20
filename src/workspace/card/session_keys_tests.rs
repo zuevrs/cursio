@@ -4,7 +4,7 @@
 
 use super::session_archive_tests::{described, key, panel, past};
 use super::*;
-use crate::workspace::popover_kit::{click, spots};
+use crate::workspace::popover_kit::{click, click_at, spots};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 
@@ -39,9 +39,12 @@ fn pick(cx: &mut TestAppContext, view: &Entity<Workspace>) -> usize {
 fn a_click_in_the_list_gives_it_the_keyboard_and_no_ring_and_the_first_key_draws_the_ring(cx: &mut TestAppContext) {
     let list = vec![past("ring-1", "Fix the loader", 30), past("ring-2", "Write the changelog", 90), past("ring-3", "Tune the build", 150)];
     let (_guard, handle, _view) = panel(cx, 244.0, list);
-    // A click on a heading, which is no row: the list takes the keyboard for any click inside it.
-    let heading = spots(cx, handle, "sessions-heading-").into_keys().next().expect("the days have headings");
-    click(cx, handle, "sessions-heading-", &heading);
+    // A click on the room under the last row, which is no row (a flat list has no heading to click on, build4_left_sidebar): the list
+    // takes the keyboard for any click inside it.
+    let rows = spots(cx, handle, "session-earlier-");
+    let last = rows["session-earlier-2"];
+    let room = (last[0] + last[2] / 2.0, last[1] + last[3] + 40.0);
+    click_at(cx, handle, room.0, room.1);
     let here = cx.update_window(handle, |_, window, _| controls::stop_here(window)).expect("the window is open");
     assert_eq!(here.as_deref(), Some("sessions-list"), "the click gave the list the keyboard");
     assert!(ringed(cx, handle).is_none(), "no key was pressed: a ring would say that a session is picked and that Enter opens it");
@@ -52,7 +55,7 @@ fn a_click_in_the_list_gives_it_the_keyboard_and_no_ring_and_the_first_key_draws
     assert_eq!(ring[1], rows["session-earlier-1"][1], "the ring is on the row that the key went to: {ring:?} and {rows:?}");
 
     // The mouse is what was used last: the ring goes, the keyboard stays where it is.
-    click(cx, handle, "sessions-heading-", &heading);
+    click_at(cx, handle, room.0, room.1);
     assert!(ringed(cx, handle).is_none(), "a click takes the ring away");
 }
 
