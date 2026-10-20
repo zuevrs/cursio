@@ -120,3 +120,105 @@ fn undo_all_drops_new_files_of_the_turn_from_suggestion_chips_and_pressing_a_van
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[gpui_kit::test]
+fn home_folder_thread_draws_and_attaches_relative_suggested_file_chip(cx: &mut TestAppContext) {
+    let fake_home = std::env::temp_dir().join(format!("cursio-suggest-tilde-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&fake_home);
+    let project = fake_home.join("work").join("app");
+    std::fs::create_dir_all(project.join("src")).unwrap();
+    let rel_path = "src/home_widget.rs";
+    let full_path = project.join(rel_path);
+    let content = "pub fn home_widget() -> usize {\n    42\n}\n";
+    std::fs::write(&full_path, content).unwrap();
+
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    let prev_home = std::env::var_os("HOME");
+    unsafe {
+        std::env::set_var("HOME", &fake_home);
+    }
+
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(860.0), px(760.0)));
+            window.bounds_changed(cx);
+            terminal.update(cx, |term, cx| {
+                term.hears(
+                    &[
+                        Event::Reset,
+                        Event::Hello {
+                            who: "Claude".into(),
+                            cwd: "~/work/app".into(),
+                            ready: true,
+                            session: Some("s-home".into()),
+                        },
+                        Event::User {
+                            text: "inspect home_widget.rs".into(),
+                            queued: false,
+                            files: Vec::new(),
+                        },
+                        Event::ToolBegan {
+                            id: "t-read-rel".into(),
+                            title: format!("Read {rel_path}"),
+                            kind: "read".into(),
+                            parent: None,
+                            agent: None,
+                            args: None,
+                        },
+                        Event::ToolEnded {
+                            id: "t-read-rel".into(),
+                            title: format!("Read {rel_path}"),
+                            ok: true,
+                            details: vec![Detail::File(rel_path.into())],
+                            stopped: false,
+                        },
+                        Event::Said { text: "Read it.".into(), fresh: true },
+                        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+                    ],
+                    cx,
+                );
+            });
+
+            let drawn = frames_of(window, cx);
+            assert_eq!(
+                view.read(cx).active_suggestions(cx).0,
+                vec![rel_path.to_string()],
+                "a relative tool file in a `~/...` Thread must be in active_suggestions"
+            );
+            assert!(
+                drawn.contains_key("chat-suggest-file-0"),
+                "chat-suggest-file-0 must be drawn for a relative tool file in a `~/...` Thread: {drawn:?}"
+            );
+
+            // Pressing the chip attaches the file from the expanded folder under HOME.
+            click_named(window, cx, "chat-suggest-file-0");
+            let after = frames_of(window, cx);
+            assert!(
+                !after.contains_key("chat-suggest-file-0"),
+                "the suggestion chip is gone once accepted"
+            );
+            assert!(
+                after.contains_key("chat-file-0"),
+                "pressing the suggestion chip must draw the attached file card chat-file-0: {after:?}"
+            );
+            assert_eq!(
+                view.read(cx).attached(),
+                vec![full_path.to_string_lossy().into_owned()],
+                "pressing the suggestion chip must attach the expanded path under HOME"
+            );
+            assert_eq!(view.read(cx).files[0].size, content.len() as u64);
+            assert_eq!(view.read(cx).files[0].lines, Some(3));
+        })
+        .unwrap();
+    }));
+
+    match prev_home {
+        Some(val) => unsafe { std::env::set_var("HOME", val) },
+        None => unsafe { std::env::remove_var("HOME") },
+    }
+    let _ = std::fs::remove_dir_all(&fake_home);
+    if let Err(payload) = result {
+        std::panic::resume_unwind(payload);
+    }
+}
+

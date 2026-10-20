@@ -54,3 +54,91 @@ fn derive_suggestions_only_offers_paths_that_are_files_on_disk() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn derive_suggestions_expands_tilde_cwd_for_relative_tool_paths() {
+    let fake_home = std::env::temp_dir().join(format!("cursio-suggest-home-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&fake_home);
+    let project = fake_home.join("work").join("app");
+    std::fs::create_dir_all(project.join("src")).unwrap();
+    let rel_tool = "src/only_under_home.rs";
+    let rel_title = "src/from_title.rs";
+    std::fs::write(project.join(rel_tool), "pub fn under_home() {}\n").unwrap();
+    std::fs::write(project.join(rel_title), "pub fn from_title() {}\n").unwrap();
+
+    let prev_home = std::env::var_os("HOME");
+    unsafe {
+        std::env::set_var("HOME", &fake_home);
+    }
+
+    let mut log = chat::ChatLog { cwd: "~/work/app".into(), ..Default::default() };
+    log.apply(chat::Event::ToolBegan {
+        id: "t-title".into(),
+        title: format!("Read {rel_title}:12"),
+        kind: "read".into(),
+        parent: None,
+        agent: None,
+        args: None,
+    });
+    log.apply(chat::Event::ToolEnded {
+        id: "t-title".into(),
+        title: format!("Read {rel_title}:12"),
+        ok: true,
+        details: Vec::new(),
+        stopped: false,
+    });
+    log.apply(chat::Event::ToolBegan {
+        id: "t-rel".into(),
+        title: format!("Read {rel_tool}"),
+        kind: "read".into(),
+        parent: None,
+        agent: None,
+        args: None,
+    });
+    log.apply(chat::Event::ToolEnded {
+        id: "t-rel".into(),
+        title: format!("Read {rel_tool}"),
+        ok: true,
+        details: vec![Detail::File(rel_tool.into())],
+        stopped: false,
+    });
+    let (files, _) = derive_suggestions(&log);
+
+    // Also verify a Thread whose `cwd` is bare `"~"` (the home folder itself).
+    std::fs::write(fake_home.join("top_home_file.rs"), "pub fn at_home() {}\n").unwrap();
+    let mut home_log = chat::ChatLog { cwd: "~".into(), ..Default::default() };
+    home_log.apply(chat::Event::ToolBegan {
+        id: "t-home".into(),
+        title: "Read top_home_file.rs".into(),
+        kind: "read".into(),
+        parent: None,
+        agent: None,
+        args: None,
+    });
+    home_log.apply(chat::Event::ToolEnded {
+        id: "t-home".into(),
+        title: "Read top_home_file.rs".into(),
+        ok: true,
+        details: vec![Detail::File("top_home_file.rs".into())],
+        stopped: false,
+    });
+    let (home_files, _) = derive_suggestions(&home_log);
+
+    match prev_home {
+        Some(val) => unsafe { std::env::set_var("HOME", val) },
+        None => unsafe { std::env::remove_var("HOME") },
+    }
+    let _ = std::fs::remove_dir_all(&fake_home);
+
+    assert_eq!(
+        files,
+        vec![rel_tool.to_string(), rel_title.to_string()],
+        "relative paths under a `~/...` Thread cwd must be offered by derive_suggestions"
+    );
+    assert_eq!(
+        home_files,
+        vec!["top_home_file.rs".to_string()],
+        "relative paths under a `~` Thread cwd must be offered by derive_suggestions"
+    );
+}
+
