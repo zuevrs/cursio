@@ -1087,7 +1087,7 @@ impl Workspace {
     /// for names. Tabs of one name (three Threads of one agent are three `claude`) are told apart by what each was asked, as the strip
     /// tells them, so a tab does not have one name in the strip and another on its card.
     pub(super) fn tab_titles(&self, agents: &[rail::Agent], cx: &gpui_kit::App) -> Vec<String> {
-        self.strip_tab_words(agents, cx).1.into_iter().map(|(title, _)| title).collect()
+        self.strip_tab_words(agents, cx).1.into_iter().map(tabs::title_for_card).collect()
     }
 
     /// Which Kanban column the tab at `ix` belongs to.

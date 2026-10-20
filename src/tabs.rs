@@ -361,11 +361,14 @@ pub struct Wording<'a> {
 /// - a tab nobody named, whose agent has a task, says the task (twelve agents in one project are twelve `claude` in one
 ///   folder, and what each is for is what sets them apart);
 /// - another says its folder, but only when the tabs called like it are not all in that one: a folder that every one of them
-///   has is width spent on nothing, and the name gets it.
+///   has is width spent on nothing, and the name gets it;
+/// - when two tabs still share their title and folder (or have no folder), the second and later ones add `· 2`, `· 3`… in the
+///   same quiet text after the title (or after the folder when across folders).
 pub fn strip_words(tabs: &[Wording]) -> Vec<(String, Option<String>)> {
     let titles: Vec<&str> = tabs.iter().map(|tab| tab.title).collect();
     let twins = shared_names(&titles);
-    tabs.iter()
+    let primary: Vec<(String, Option<&str>)> = tabs
+        .iter()
         .enumerate()
         .map(|(ix, tab)| {
             if !twins[ix] {
@@ -374,11 +377,58 @@ pub fn strip_words(tabs: &[Wording]) -> Vec<(String, Option<String>)> {
             if let Some(task) = tab.task.filter(|_| !tab.named).and_then(clean_name) {
                 return (task, None);
             }
-            let elsewhere =
-                tabs.iter().enumerate().any(|(at, other)| at != ix && other.title == tab.title && other.folder != tab.folder);
-            (tab.title.to_string(), tab.folder.filter(|_| elsewhere).map(str::to_string))
+            (tab.title.to_string(), tab.folder)
+        })
+        .collect();
+    let primary_titles: Vec<&str> = primary.iter().map(|(title, _)| title.as_str()).collect();
+    let still_twins = shared_names(&primary_titles);
+    let mut seen: Vec<(&str, Option<&str>, usize)> = Vec::new();
+    primary
+        .iter()
+        .enumerate()
+        .map(|(ix, (title, folder))| {
+            if !still_twins[ix] {
+                return (title.clone(), None);
+            }
+            let elsewhere = primary
+                .iter()
+                .enumerate()
+                .any(|(at, (other_title, other_folder))| at != ix && other_title == title && other_folder != folder);
+            let nth = match seen.iter_mut().find(|(t, f, _)| *t == title.as_str() && *f == *folder) {
+                Some((_, _, count)) => {
+                    *count += 1;
+                    *count
+                }
+                None => {
+                    seen.push((title.as_str(), *folder, 1));
+                    1
+                }
+            };
+            let place = match (folder.filter(|_| elsewhere), nth) {
+                (Some(folder), 1) => Some(folder.to_string()),
+                (Some(folder), n) => Some(format!("{folder} \u{b7} {n}")),
+                (None, 1) => None,
+                (None, n) => Some(format!("\u{b7} {n}")),
+            };
+            (title.clone(), place)
         })
         .collect()
+}
+
+/// What a card of the Board, a row of the List or a lane of the Timeline calls a tab from the `(title, place)` that `strip_words`
+/// gave it: the title, and when two tabs in the same folder share that title, the `· 2` that tells the second one from the first
+/// (a folder name is left to the card's foot, which already names the project when more than one is open).
+pub fn title_for_card((title, place): (String, Option<String>)) -> String {
+    let Some(place) = place else {
+        return title;
+    };
+    if place.starts_with("\u{b7} ") {
+        format!("{title} {place}")
+    } else if let Some((_, nth)) = place.rsplit_once(" \u{b7} ") {
+        format!("{title} \u{b7} {nth}")
+    } else {
+        title
+    }
 }
 
 /// What a row of the sidebar says after its title when another row has that title: the folder its tab is in, else the name of
@@ -930,9 +980,14 @@ mod tests {
         let titles: Vec<&str> = words.iter().map(|(title, _)| title.as_str()).collect();
         assert_eq!(titles, tasks, "the width goes to what each tab is for");
         assert!(words.iter().all(|(_, place)| place.is_none()), "the folder is the same on every one: it is not said");
-        // Without a task the twelve are one word twelve times, and it is the whole word, with no folder after it to cut it.
+        // Without a task the twelve are one word twelve times: the folder is not said, and the second and later ones are numbered (`· 2`..`· 12`).
         let bare: Vec<Wording> = (0..12).map(|_| tab("claude", Some("alpha"), None)).collect();
-        assert!(strip_words(&bare).iter().all(|(title, place)| title == "claude" && place.is_none()));
+        let bare_words = strip_words(&bare);
+        assert!(bare_words.iter().all(|(title, _)| title == "claude"));
+        assert_eq!(bare_words[0].1, None);
+        for (ix, (_, place)) in bare_words.iter().enumerate().skip(1) {
+            assert_eq!(place.as_deref(), Some(format!("\u{b7} {}", ix + 1).as_str()));
+        }
     }
 
     #[test]
@@ -949,15 +1004,30 @@ mod tests {
         // Two plain shells in two folders: the folder is what tells them apart, and each says its own.
         let apart = [tab("shell", Some("alpha"), None), tab("shell", Some("beta"), None)];
         assert_eq!(strip_words(&apart), [("shell".to_string(), Some("alpha".to_string())), ("shell".to_string(), Some("beta".to_string()))]);
-        // Two in one folder and a third in another: all three say theirs (the pair is told from the third by it).
+        // Two in one folder and a third in another: all three say theirs, and the second in alpha is numbered.
         let mixed = [tab("shell", Some("alpha"), None), tab("shell", Some("alpha"), None), tab("shell", Some("beta"), None)];
         assert_eq!(
             strip_words(&mixed).into_iter().map(|(_, place)| place).collect::<Vec<_>>(),
-            [Some("alpha".to_string()), Some("alpha".to_string()), Some("beta".to_string())]
+            [Some("alpha".to_string()), Some("alpha \u{b7} 2".to_string()), Some("beta".to_string())]
         );
-        // All in one folder: it is on every tab, and none says it.
+        // All in one folder: the folder is not said, and the second and third are numbered (`· 2`, `· 3`).
         let together = [tab("shell", Some("alpha"), None), tab("shell", Some("alpha"), None), tab("shell", Some("alpha"), None)];
-        assert!(strip_words(&together).iter().all(|(title, place)| title == "shell" && place.is_none()));
+        assert_eq!(
+            strip_words(&together),
+            [
+                ("shell".to_string(), None),
+                ("shell".to_string(), Some("\u{b7} 2".to_string())),
+                ("shell".to_string(), Some("\u{b7} 3".to_string())),
+            ]
+        );
+        assert_eq!(
+            strip_words(&together).into_iter().map(title_for_card).collect::<Vec<_>>(),
+            ["shell".to_string(), "shell \u{b7} 2".to_string(), "shell \u{b7} 3".to_string()]
+        );
+        assert_eq!(
+            strip_words(&mixed).into_iter().map(title_for_card).collect::<Vec<_>>(),
+            ["shell".to_string(), "shell \u{b7} 2".to_string(), "shell".to_string()]
+        );
         // A twin that is somewhere nobody knows is somewhere else, too.
         let unknown = [tab("shell", Some("alpha"), None), tab("shell", None, None)];
         assert_eq!(strip_words(&unknown), [("shell".to_string(), Some("alpha".to_string())), ("shell".to_string(), None)]);
