@@ -187,8 +187,8 @@ pub(super) fn allow_option(offers: &[String]) -> Option<usize> {
         "never ask",
         "from now on",
         "permanent",
-        "this chat",
-        "this conversation",
+        "this chat", // words-allow: A phrase that an agent's own offer may say ("Always allow in this chat"): it is looked for in the agent's words, never shown
+        "this conversation", // words-allow: A phrase that an agent's own offer may say ("Always allow in this conversation"): it is looked for in the agent's words, never shown
         "this project",
         "for all",
     ];

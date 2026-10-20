@@ -1029,6 +1029,7 @@ impl Clicks {
 
 /// What the head of the fold says while it is shut: what was used today and in the days that it is told for. It is one short line.
 fn usage_line(spend: &sessions::Spend, spent_said: &dyn Fn(&sessions::Kinds) -> String) -> String {
+    // words-allow: A count of the days that the usage window holds (7 or 30), not how long ago anything was
     format!("{} today \u{b7} {} in {} days", sessions::tokens_said(spend.today().total()), spent_said(&spend.all()), spend.days.len())
 }
 

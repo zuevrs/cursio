@@ -545,11 +545,11 @@ pub struct Recent {
 /// Automation, the two task commands are Title Case now and "End All Sessions" ends panes): a pick under the old title is the pick of
 /// the command that has the new one, so that what was picked lately is still there after the change.
 pub(crate) const RENAMED: &[(&str, &str)] = &[
-    ("cmd:New Chat", "cmd:New Thread"),
-    ("cmd:New Chat with...", "cmd:New Thread with..."),
-    ("cmd:Add a Chat Agent...", "cmd:Add a Thread Agent..."),
-    ("cmd:Run a Schedule...", "cmd:Run an Automation..."),
-    ("cmd:Show Schedule Runs", "cmd:Show Automation Runs"),
+    ("cmd:New Chat", "cmd:New Thread"), // words-allow: The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
+    ("cmd:New Chat with...", "cmd:New Thread with..."), // words-allow: The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
+    ("cmd:Add a Chat Agent...", "cmd:Add a Thread Agent..."), // words-allow: The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
+    ("cmd:Run a Schedule...", "cmd:Run an Automation..."), // words-allow: The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
+    ("cmd:Show Schedule Runs", "cmd:Show Automation Runs"), // words-allow: The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
     ("cmd:Quit and End All Sessions", "cmd:Quit and End All Panes"),
     ("cmd:New task", "cmd:New Task..."),
     ("cmd:Archive task", "cmd:Archive Task"),

@@ -1087,6 +1087,7 @@ fn first_sentence(said: &str) -> String {
     let said = said.trim();
     let said = said.strip_prefix("Internal error (").and_then(|rest| rest.strip_suffix(')')).unwrap_or(said);
     let line = said.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default();
+    // words-allow: The prefixes of a program's own error line that are cut off, so that the sentence is what is shown: they are matched, not said
     let line = ["Error:", "error:", "ERROR:"].into_iter().find_map(|prefix| line.strip_prefix(prefix)).map_or(line, str::trim);
     let end = line.find(". ").map_or(line.len(), |at| at + 1);
     let sentence = line[..end].trim().trim_end_matches('.').trim_end();
