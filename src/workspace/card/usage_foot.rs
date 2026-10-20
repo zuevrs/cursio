@@ -30,6 +30,8 @@ pub(super) struct Usage {
     pub(super) folders_all: bool,
     /// The top edge of the foot, in the pixels of the window, as it was last painted: the card is no taller than the room above it.
     pub(super) top: Rc<std::cell::Cell<Option<f32>>>,
+    /// The width of the foot's block, in the same pixels: what of the foot there is room for in a narrow panel (`usage_words::fit`).
+    pub(super) width: Rc<std::cell::Cell<Option<f32>>>,
 }
 
 /// What the foot and the card are made of, taken once for a frame.
@@ -242,6 +244,11 @@ impl Workspace {
         let aside = words::aside(near.as_ref(), facts.spend.map(|spend| spend.today().total()), facts.trouble);
         let says_usage = words::says_usage(near.as_ref());
         let place = self.machine.as_deref();
+        // What there is room for: the room of the frame before, in design points, inside the padding of the row.
+        let width = self.files.card.usage.width.clone();
+        let room = width.get().map(|real| crate::scale::design(real) - 2.0 * design::SM);
+        let meter_w = near.as_ref().map(|near| words::meter_width(MARK + SCALE_W, near.part.percent));
+        let fit = words::fit(room, says_usage, meter_w, aside.as_ref());
 
         let meter = near.as_ref().map(|near| {
             probe::named(
@@ -259,7 +266,7 @@ impl Workspace {
                 || "card-usage-meter".to_string(),
             )
         });
-        let words_cell = aside.as_ref().map(|aside| {
+        let words_cell = aside.as_ref().filter(|_| fit.words).map(|aside| {
             probe::named(
                 div()
                     .id("card-usage-words")
@@ -293,7 +300,12 @@ impl Workspace {
                 .hover_tone(&theme, Tone::Ground)
                 .pressed_tone(&theme, Tone::Ground)
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.usage_toggle(window, cx)))
-                .children(says_usage.then(|| div().flex_none().font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text_faint).child("Usage")))
+                .children(fit.label.then(|| {
+                    probe::named(
+                        div().flex_none().font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text_faint).child("Usage"),
+                        || "card-usage-label".to_string(),
+                    )
+                }))
                 .children(meter)
                 // Words that are not there leave the room to the chevron at the far end.
                 .child(words_cell.unwrap_or_else(|| div().flex_1().into_any_element()))
@@ -314,14 +326,17 @@ impl Workspace {
             .mb(px(design::XS))
             .when(in_sidebar, |this| this.ml(px(SIDE_ROWS_LEFT)).mr(px(SIDE_ROWS_RIGHT)))
             .when(!in_sidebar, |this| this.mx(px(USAGE_INSET)))
-            // Where the foot is, in the pixels of the window: the card stands on its top edge and is no taller than the room over it. A
-            // change of it draws one more frame, so that a window that is resized does not keep the old height.
+            // Where the foot is and how wide, in the pixels of the window: the card stands on its top edge and is no taller than the room
+            // over it, and the foot says what there is room for (`usage_words::fit`). A change of either draws one more frame, so that a
+            // window that is resized does not keep the old height.
             .child(
                 gpui_kit::canvas(
                     move |bounds, window, _| {
                         let at = f32::from(bounds.origin.y);
-                        if top.get().is_none_or(|was| (was - at).abs() > 0.5) {
+                        let across = f32::from(bounds.size.width);
+                        if top.get().is_none_or(|was| (was - at).abs() > 0.5) || width.get().is_none_or(|was| (was - across).abs() > 0.5) {
                             top.set(Some(at));
+                            width.set(Some(across));
                             window.request_animation_frame();
                         }
                     },

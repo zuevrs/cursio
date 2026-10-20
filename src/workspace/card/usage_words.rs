@@ -102,6 +102,54 @@ pub(super) fn says_usage(near: Option<&Nearest>) -> bool {
     near.is_none_or(|near| near.part.percent < NEAR_LIMIT)
 }
 
+/// What of the foot there is room for in a narrow panel: the word `Usage` goes first, and then the words after the meter; the meter, which
+/// is what matters, and the chevron stay. It is a matter of counting, not of measuring (a foot that is a few points off shows its words
+/// cut by `truncate`, never over the chevron): the widths are those of the text at 11 points, in design points.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Fit {
+    pub(super) label: bool,
+    pub(super) words: bool,
+}
+
+/// The room between the foot's parts, and what the parts that are not drawn text take.
+const FOOT_GAP: f32 = 8.0;
+const FOOT_CHEVRON: f32 = 12.0;
+const FOOT_LABEL: f32 = 33.0;
+/// What a letter, a digit and the sign of a percent take, on the average.
+const LETTER_W: f32 = 5.6;
+const DIGIT_W: f32 = 6.4;
+const PERCENT_W: f32 = 9.0;
+
+/// How wide the meter is: its mark and scale (`fixed`), the two small gaps, and the percent counted by its digits.
+pub(super) fn meter_width(fixed: f32, percent: u32) -> f32 {
+    fixed + 2.0 * 5.0 + PERCENT_W + DIGIT_W * percent.to_string().len() as f32
+}
+
+/// The letters of a sentence of trouble that the foot shows before it cuts it with an ellipsis (its tip says it whole).
+const TROUBLE_LEAST: f32 = 48.0;
+
+/// Which of `Usage` (when it is wanted at all) and the words there is room for in `room` design points (what the row has inside its
+/// padding; none until a frame has measured it: then all of it). `meter` is the width of the meter when there is one.
+pub(super) fn fit(room: Option<f32>, label: bool, meter: Option<f32>, aside: Option<&Aside>) -> Fit {
+    let wanted = Fit { label, words: aside.is_some() };
+    let Some(room) = room else { return wanted };
+    // A number or a time is whole or it is not there; a sentence of trouble is cut by an ellipsis once a few of its letters are left.
+    let words_w = aside.map_or(0.0, |aside| match aside {
+        Aside::Trouble(_) => TROUBLE_LEAST,
+        Aside::Today(words) | Aside::Resets(words) => words.chars().count() as f32 * LETTER_W,
+    });
+    // The parts of the row, each after a gap: the word, the meter, the cell of the words (which is there, empty, when there are none), the chevron.
+    let width = |fit: Fit| {
+        let parts = [fit.label.then_some(FOOT_LABEL), meter, Some(if fit.words { words_w } else { 0.0 }), Some(FOOT_CHEVRON)];
+        let parts: Vec<f32> = parts.into_iter().flatten().collect();
+        parts.iter().sum::<f32>() + FOOT_GAP * parts.len().saturating_sub(1) as f32
+    };
+    [wanted, Fit { label: false, ..wanted }, Fit { label: false, words: false }]
+        .into_iter()
+        .find(|fit| width(*fit) <= room)
+        .unwrap_or(Fit { label: false, words: false })
+}
+
 /// What the foot says after its meter.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Aside {
@@ -321,6 +369,37 @@ mod tests {
         assert!(text.contains("5-hour: 60% left") && text.contains("Weekly: 9% left"), "{text}");
         // Trouble is said whole where the words had to be cut.
         assert_eq!(aside_tip(&Aside::Trouble("Cursio on me@older is older than this one".into()), None, None).1, "Cursio on me@older is older than this one");
+    }
+
+    #[test]
+    fn the_foot_gives_up_the_word_usage_and_then_its_words_as_the_panel_narrows_and_never_cuts_a_number() {
+        // The row's room is the panel's width less the block's two insets (6) and the row's two paddings (8): 244 is the width the app
+        // starts with, 180 the least of a panel. The meter is a mark of 14, a scale of 36 and a percent.
+        let room = |panel: f32| Some(panel - 2.0 * 6.0 - 2.0 * 8.0);
+        let meter = Some(meter_width(14.0 + 36.0, 71));
+        let today_said = Aside::Today("211k today".into());
+        let today = Some(&today_said);
+        let all = Fit { label: true, words: true };
+        assert_eq!(fit(room(244.0), true, meter, today), all);
+        assert_eq!(fit(room(244.0), true, Some(meter_width(50.0, 100)), today), all, "three digits still fit the default panel");
+        assert_eq!(fit(room(200.0), true, meter, today), Fit { label: false, words: true }, "the word goes before the number");
+        assert_eq!(fit(room(180.0), true, meter, today), Fit { label: false, words: false }, "and then the words: never `2...`");
+        // From NEAR_LIMIT there is no `Usage` and the reset needs the room: it fits the default panel, not a panel of 200.
+        let resets_said = Aside::Resets("resets Sun 21:32".into());
+        let resets = Some(&resets_said);
+        assert_eq!(fit(room(244.0), false, meter, resets), Fit { label: false, words: true });
+        assert_eq!(fit(room(200.0), false, meter, resets), Fit { label: false, words: false });
+        // A foot of spend alone (no limits, so no meter) has the room for all of it down to the least panel.
+        assert_eq!(fit(room(180.0), true, None, today), all);
+        // A foot that has not been measured yet is drawn whole, and with nothing to say it stays without.
+        assert_eq!(fit(None, true, meter, today), all);
+        assert_eq!(fit(room(200.0), true, meter, None), Fit { label: true, words: false });
+        // A sentence of trouble is not a number: it is cut by an ellipsis and told whole by its tip, so it keeps its place in the panels that
+        // have the room for a few of its letters (a computer that is not this one has no meter).
+        let trouble_said = Aside::Trouble("Cursio on me@older is older than this one".into());
+        let trouble = Some(&trouble_said);
+        assert_eq!(fit(room(244.0), true, None, trouble), all);
+        assert_eq!(fit(room(180.0), true, None, trouble), all);
     }
 
     #[test]
