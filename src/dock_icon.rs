@@ -3,8 +3,9 @@
 //! (`NSApplication.effectiveAppearance` is key-value observable; the windows' own look is forced by `macos::apply_appearance`
 //! and does not follow the system, so it is the app's that is watched). The two files are drawn by `icon/make_icon.py` and put
 //! in Resources by `bundle.sh`. Outside a bundle (`cargo run`) there is no such file and the Dock keeps what it has; and when the
-//! bundle names an icon of the new form (`CFBundleIconName`, from Icon Composer) the system follows the look by itself, so this
-//! does nothing. A scripted run never gets here (`Shell::set_up_summoning` returns first).
+//! bundle names an icon of the new form (`CFBundleIconName`, from Icon Composer) macOS 26 and later follow the look by
+//! themselves, so this does nothing there; older systems do not read that form and still get the file for their look from here.
+//! A scripted run never gets here (`Shell::set_up_summoning` returns first).
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
@@ -17,6 +18,32 @@ use std::sync::Once;
 /// The file in the bundle's Resources, without its `.icns`, that the Dock shows when the Mac is `dark`.
 pub fn app_icon_for(dark: bool) -> &'static str {
     if dark { "AppIconDark" } else { "AppIcon" }
+}
+
+/// The system's major version (26 for macOS 26.5) from the kernel's product version, or `None` when it cannot be read.
+fn system_major() -> Option<u32> {
+    let mut text = [0u8; 32];
+    let mut size = text.len();
+    // SAFETY: `kern.osproductversion` writes a NUL-terminated string of at most `size` bytes into `text`, and `size` is its length.
+    let failed = unsafe {
+        libc::sysctlbyname(c"kern.osproductversion".as_ptr(), text.as_mut_ptr().cast::<libc::c_void>(), &mut size, std::ptr::null_mut(), 0)
+    } != 0;
+    if failed {
+        return None;
+    }
+    major_of(std::str::from_utf8(&text[..size]).ok()?.trim_end_matches('\0'))
+}
+
+/// The number before the first dot: "26.5" gives 26 and "15.6.1" gives 15.
+fn major_of(version: &str) -> Option<u32> {
+    version.split('.').next()?.parse().ok()
+}
+
+/// Whether the system draws an icon of the new form in the Mac's look by itself: macOS 26 and later read the `CFBundleIconName`
+/// and the `Assets.car` it names, older ones show the plain file whatever the look. A version that is not known counts as an old
+/// one, which only costs the file that the app sets itself.
+fn draws_new_icon_itself(major: Option<u32>) -> bool {
+    major.is_some_and(|major| major >= 26)
 }
 
 /// Puts the Dock's icon right for the look the Mac has now. Nothing is done when the file is not there.
@@ -64,7 +91,8 @@ pub fn follow_appearance() {
         return;
     };
     ONCE.call_once(|| {
-        if NSBundle::mainBundle().objectForInfoDictionaryKey(ns_string!("CFBundleIconName")).is_some() {
+        let named = NSBundle::mainBundle().objectForInfoDictionaryKey(ns_string!("CFBundleIconName")).is_some();
+        if named && draws_new_icon_itself(system_major()) {
             return;
         }
         set_icon(mtm);
@@ -98,5 +126,29 @@ mod tests {
             assert!(std::path::Path::new(&format!("{root}/icon/{name}.icns")).is_file(), "icon/{name}.icns is drawn");
             assert!(bundle.contains(&format!("Resources/{name}.icns")), "bundle.sh puts {name}.icns in Resources");
         }
+        let package = std::path::Path::new(&format!("{root}/icon/{}.icon/icon.json", app_icon_for(false))).is_file();
+        assert!(package, "icon/{}.icon is the package that actool compiles", app_icon_for(false));
+        assert!(
+            bundle.contains(&format!("<key>CFBundleIconName</key><string>{}</string>", app_icon_for(false))),
+            "bundle.sh names the compiled icon as the package and the plain file are named"
+        );
+    }
+
+    /// The new form of the icon is the system's to draw on macOS 26 and later only: an older system has to be given the file for
+    /// the look it is in, so the app does not step aside there.
+    #[test]
+    fn only_macos_26_and_later_draws_the_new_icon_itself() {
+        assert_eq!(major_of("26.5"), Some(26));
+        assert_eq!(major_of("15.6.1"), Some(15));
+        assert_eq!(major_of(""), None);
+        assert_eq!(major_of("beta"), None);
+        assert!(draws_new_icon_itself(Some(26)) && draws_new_icon_itself(Some(27)));
+        assert!(!draws_new_icon_itself(Some(15)) && !draws_new_icon_itself(Some(13)) && !draws_new_icon_itself(None));
+    }
+
+    /// The Mac that runs the test says its own version (a failed read would silently count as an old system).
+    #[test]
+    fn the_system_says_its_major_version() {
+        assert!(system_major().is_some_and(|major| major >= 11), "{:?}", system_major());
     }
 }
