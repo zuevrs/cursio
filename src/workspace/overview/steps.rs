@@ -86,7 +86,9 @@ pub(in crate::workspace) fn foot_words(column: super::Column, look: Option<rail:
     Some(match (column, look) {
         (_, Some(rail::Look::Error)) => format!("stopped {}", ago(secs)),
         (Column::NeedsInput, Some(rail::Look::Waiting)) => format!("waiting for {}", span(secs)),
-        (Column::Working, _) => format!("running {}", span(secs)),
+        // An agent at work says so in whatever tray its card stands in (a pane that rang puts it in the first, with what wants a look): it
+        // is not `Done`, which is what the last arm says.
+        (Column::Working, _) | (_, Some(rail::Look::Working)) => format!("running {}", span(secs)),
         // Under a minute there is nothing to say of how long (as the tip of a tab in the rail has it): the word alone.
         (_, Some(rail::Look::Idle)) if secs < 60 => rail::Look::Idle.word().to_string(),
         (_, Some(rail::Look::Idle)) => format!("{} for {}", rail::Look::Idle.word(), span(secs)),
@@ -216,6 +218,7 @@ mod tests {
             ("board, asks", Column::NeedsInput, Some(Waiting), Some(2), Some("waiting for 2s")),
             ("board, ended well and not seen", Column::NeedsInput, Some(Done), Some(2), Some("Done just now")),
             ("board, at work", Column::Working, Some(Working), Some(2), Some("running 2s")),
+            ("board, at work and a pane of it rang (first column)", Column::NeedsInput, Some(Working), Some(2), Some("running 2s")),
             ("board, ended well and seen", Column::ReviewReady, None, Some(2), Some("Done just now")),
             ("board, done", Column::IdleDone, None, Some(2), Some("Done just now")),
             ("board, a shell has no agent to ask", Column::IdleDone, None, None, None),

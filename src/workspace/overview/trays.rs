@@ -316,12 +316,14 @@ fn foot_glyph(column: Column, asks: bool, failed: bool, family: Count) -> &'stat
 }
 
 /// The picture that a card is drawn with at its foot: `foot_glyph`, except that the check is for an agent that finished (S3-12: a card
-/// with a check and nothing else was a plain shell). An agent that has said nothing (`idle`: no turn behind it) has a dash, the picture
-/// of nothing yet, where it would have had the check.
-fn foot_picture(column: Column, asks: bool, failed: bool, idle: bool, family: Count) -> &'static str {
-    match foot_glyph(column, asks, failed, family) {
-        assets::CHECK if idle => assets::MINUS,
-        glyph => glyph,
+/// with a check and nothing else was a plain shell). `state` is how the agent that the card tells of stands. One that has said nothing (no
+/// turn behind it) has a dash, the picture of nothing yet, where it would have had the check, and one that is at work has the play of the
+/// tray of what is at work, also in the first tray where a pane that rang puts it with the others that want a look.
+fn foot_picture(column: Column, asks: bool, failed: bool, state: Option<rail::Look>, family: Count) -> &'static str {
+    match (foot_glyph(column, asks, failed, family), state) {
+        (assets::CHECK, Some(rail::Look::Idle)) => assets::MINUS,
+        (assets::CHECK, Some(rail::Look::Working)) => assets::PLAY,
+        (glyph, _) => glyph,
     }
 }
 
@@ -486,8 +488,9 @@ struct Face {
     asks: bool,
     /// It stopped with an error.
     failed: bool,
-    /// Its agent has said nothing and none of its panes asks, fails or works: there is no turn behind it, so its foot has no check.
-    idle: bool,
+    /// How the agent that the card tells of stands: what asks, failed or works, else its own look at rest (`Done`, or `Idle` when it has said
+    /// nothing and there is no turn behind it). None for a card with no agent in it. The foot's words and picture say it.
+    state: Option<rail::Look>,
     reading: Option<Act>,
     /// How the panes under the card stand, when it is the head of a family: the picture at its foot says it (`foot_glyph`).
     family: Count,
@@ -554,7 +557,7 @@ impl Workspace {
         let glance = self.board_glance(ix, column, &stand, agents, overview, cx);
         let agent = stand.pane.or(Some(tab.focused)).and_then(|pane| self.card_agent(pane, agents));
         let failed = stand.look == Some(rail::Look::Error);
-        let idle = stand.look.or(self.card_rest(ix, &stand, agents)) == Some(rail::Look::Idle);
+        let state = stand.look.or(self.card_rest(ix, &stand, agents));
         let foot = self.card_foot(ix, column, &kin, &stand, agents);
         let word = self.card_word(ix, &kin, laid, &stand, agents);
         let family = match &kin {
@@ -593,7 +596,7 @@ impl Workspace {
             agent: agent.map(|agent| agent.name.clone()),
             asks: stand.asks,
             failed,
-            idle,
+            state,
             reading: overview.board.reading(tab.id),
             family,
         }
@@ -650,8 +653,8 @@ impl Workspace {
             Kin::Head(count) => *count,
             Kin::Alone | Kin::Kid => Count::default(),
         };
-        let idle = stand.look.or(self.card_rest(ix, &stand, agents)) == Some(rail::Look::Idle);
-        let glyph = foot_picture(column, stand.asks, stand.look == Some(rail::Look::Error), idle, family);
+        let state = stand.look.or(self.card_rest(ix, &stand, agents));
+        let glyph = foot_picture(column, stand.asks, stand.look == Some(rail::Look::Error), state, family);
         format!("{} | {}", foot_glyph_name(glyph), self.card_foot(ix, column, &kin, &stand, agents))
     }
 
@@ -785,7 +788,7 @@ impl Workspace {
             .text_size(px(11.5))
             // The project and the counts are quiet beside the picture and the words, which are the card's state and take its ink.
             .text_color(theme.text_faint)
-            .child(glyph(foot_picture(column, face.asks, face.failed, face.idle, face.family), controls::ICON_SMALL, ink))
+            .child(glyph(foot_picture(column, face.asks, face.failed, face.state, face.family), controls::ICON_SMALL, ink))
             .child(div().min_w_0().truncate().text_color(ink).child(SharedString::from(face.foot.clone())))
             .child(div().flex_1())
             .children(face.project.clone().map(|name| div().max_w(px(96.0)).flex_shrink(2.0).truncate().child(SharedString::from(name))))
