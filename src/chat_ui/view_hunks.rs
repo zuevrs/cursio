@@ -333,6 +333,7 @@ impl ChatView {
             }
         }
         self.kept_turns.insert(footer_ix, chat_tools::HunkState::Accepted);
+        self.clear_undo_for_footer(footer_ix, cx);
         if let Some(rows) = self.list_rows_of(footer_ix) {
             self.list.update(cx, |list, cx| {
                 list.remeasure_items(rows, cx);
@@ -359,6 +360,12 @@ impl ChatView {
         {
             if reading.is_back() {
                 self.kept_turns.insert(footer_ix, chat_tools::HunkState::Rejected);
+                self.clear_undo_for_footer(footer_ix, cx);
+                if let Some(rows) = self.list_rows_of(footer_ix) {
+                    self.list.update(cx, |list, cx| {
+                        list.remeasure_items(rows, cx);
+                    });
+                }
                 cx.notify();
                 return;
             }
@@ -376,6 +383,12 @@ impl ChatView {
                 };
                 self.terminal.update(cx, |terminal, cx| terminal.chat_put(said, cx));
                 self.kept_turns.insert(footer_ix, chat_tools::HunkState::Rejected);
+                self.clear_undo_for_footer(footer_ix, cx);
+                if let Some(rows) = self.list_rows_of(footer_ix) {
+                    self.list.update(cx, |list, cx| {
+                        list.remeasure_items(rows, cx);
+                    });
+                }
                 cx.notify();
                 return;
             }
@@ -450,6 +463,7 @@ impl ChatView {
             }
         }
         self.kept_turns.insert(footer_ix, chat_tools::HunkState::Rejected);
+        self.clear_undo_for_footer(footer_ix, cx);
         if let Some(rows) = self.list_rows_of(footer_ix) {
             self.list.update(cx, |list, cx| {
                 list.remeasure_items(rows, cx);
