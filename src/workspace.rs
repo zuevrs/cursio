@@ -53,6 +53,7 @@ mod git_asks;
 mod pill;
 mod notice;
 mod tab_drop;
+mod tab_hook;
 mod proc_rows;
 mod proc_card;
 mod kids_beside;
