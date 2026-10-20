@@ -551,11 +551,59 @@ impl Workspace {
             .collect()
     }
 
+    /// What each row of the sidebar says after its title when another row has that title: its folder or project (`tabs::place_after`),
+    /// and when two rows of one title are in the same place (or have no place and run an agent), `· 2`, `· 3`… so the second row is
+    /// told from the first.
+    fn sidebar_after_words(rows: &[Row]) -> Vec<Option<String>> {
+        let titles: Vec<&str> = rows.iter().map(|row| row.title.as_str()).collect();
+        let twins = tabs::shared_names(&titles);
+        let places: Vec<Option<String>> = rows
+            .iter()
+            .enumerate()
+            .map(|(ix, row)| {
+                if !twins[ix] {
+                    return None;
+                }
+                let project = row.project.as_deref().map(crate::projects::name_of);
+                tabs::place_after(&row.title, row.folder.as_deref(), project.as_deref())
+            })
+            .collect();
+        let mut seen: Vec<(&str, Option<&str>, usize)> = Vec::new();
+        rows.iter()
+            .enumerate()
+            .map(|(ix, row)| {
+                if !twins[ix] {
+                    return None;
+                }
+                let place = places[ix].as_deref();
+                if place.is_none() && row.agents == 0 {
+                    return None;
+                }
+                let nth = match seen.iter_mut().find(|(t, p, _)| *t == row.title.as_str() && *p == place) {
+                    Some((_, _, count)) => {
+                        *count += 1;
+                        *count
+                    }
+                    None => {
+                        seen.push((row.title.as_str(), place, 1));
+                        1
+                    }
+                };
+                match (place, nth) {
+                    (Some(place), 1) => Some(place.to_string()),
+                    (Some(place), n) => Some(format!("{place} \u{b7} {n}")),
+                    (None, 1) => None,
+                    (None, n) => Some(format!("\u{b7} {n}")),
+                }
+            })
+            .collect()
+    }
+
     /// One tab, as a row of the foundation's lists is: 36 high, flat on the window at rest, a tone under the pointer and a raised
     /// pill when it is the tab in front. Its tile carries the one mark of how its agent is. At the right how long it has been so
     /// gives way to the close while the pointer is on the row; all the rest a tab can do is in its menu (a right click) and in the
-    /// palette. `twin` is that another tab has its name, and then the row says where it is.
-    fn side_row(&self, row: &Row, two: bool, twin: bool, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// palette. `after` is what the row says after its title when another tab shares that title.
+    fn side_row(&self, row: &Row, two: bool, after: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let (id, ix, picked) = (row.tab, row.place, row.front);
         let group = SharedString::from(format!("side-row-{id}"));
@@ -624,21 +672,17 @@ impl Workspace {
                 )
                 // Only where another tab has the same name: which of them this is. Not the name over again: a shell is named after
                 // its folder, and the project of that folder is the same word.
-                .when(twin, |this| {
-                    let project = row.project.as_deref().map(crate::projects::name_of);
-                    let place = tabs::place_after(&row.title, row.folder.as_deref(), project.as_deref());
-                    this.when_some(place, |this, place| {
-                        this.child(
-                            div()
-                                .min_w_0()
-                                .flex_shrink(2.0)
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .text_size(px(11.5))
-                                .text_color(theme.text_faint)
-                                .child(SharedString::from(place)),
-                        )
-                    })
+                .when_some(after, |this, place| {
+                    this.child(
+                        div()
+                            .min_w_0()
+                            .flex_shrink(2.0)
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .text_size(px(11.5))
+                            .text_color(theme.text_faint)
+                            .child(SharedString::from(place.to_string())),
+                    )
                 })
                 .into_any_element(),
         };
@@ -1101,7 +1145,7 @@ impl Workspace {
         let (news, list, tabs_height, section_height) = if draw_rows {
             let rows = self.sidebar_rows(cx);
             // Which tabs have a name that another has: those say where they are.
-            let twins = tabs::shared_names(&rows.iter().map(|row| row.title.as_str()).collect::<Vec<_>>());
+            let afters = Self::sidebar_after_words(&rows);
             let news = model::unread(&rows);
             let (count, front) = {
                 let machines = self.machines.read(cx);
@@ -1229,7 +1273,7 @@ impl Workspace {
                             let renaming = self.renaming.as_ref().is_some_and(|r| r.tab == rows[*at].tab);
                             if renaming || row_in_view(y, height, view_top, view_height) {
                                 flush_spacer(&mut list, &mut spacer);
-                                list.push(self.side_row(&rows[*at], activity, twins[*at], window, cx));
+                                list.push(self.side_row(&rows[*at], activity, afters[*at].as_deref(), window, cx));
                             } else {
                                 spacer += height;
                             }
@@ -1342,7 +1386,7 @@ impl Workspace {
                     this.break_pane_out(carried.id, window, cx);
                 }))
                 // Folders carried from Finder open a tab for each.
-                .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
+                .drag_over::<ExternalPaths>(move |style, dropped, _, _| tab_drop::style_strip_drop(style, dropped, &theme))
                 .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| {
                     cx.stop_propagation();
                     this.drop_paths_on_strip(dropped.paths(), window, cx);
@@ -1361,7 +1405,7 @@ impl Workspace {
                 .track_scroll(&self.sidebar.scroll)
                 .pb(px(LIST_END))
                 .hover(|style| style)
-                .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
+                .drag_over::<ExternalPaths>(move |style, dropped, _, _| tab_drop::style_strip_drop(style, dropped, &theme))
                 .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| {
                     cx.stop_propagation();
                     this.drop_paths_on_strip(dropped.paths(), window, cx);
@@ -1706,7 +1750,7 @@ impl Workspace {
                 self.sidebar.chosen.map(|share| format!(" | split {share:.2}")).unwrap_or_default()
             ));
         }
-        let twins = tabs::shared_names(&rows.iter().map(|row| row.title.as_str()).collect::<Vec<_>>());
+        let afters = Self::sidebar_after_words(&rows);
         let machines = self.machines.read(cx);
         for (ix, chip) in machines.chips.iter().enumerate() {
             let front = ix == machines.active;
@@ -1723,11 +1767,7 @@ impl Workspace {
                     for at in &group.rows {
                         let row = &rows[*at];
                         // What a row says after its title when another has that title.
-                        let project = row.project.as_deref().map(crate::projects::name_of);
-                        let after = tabs::place_after(&row.title, row.folder.as_deref(), project.as_deref())
-                            .filter(|_| twins[*at])
-                            .map(|place| format!(" | after: {place}"))
-                            .unwrap_or_default();
+                        let after = afters[*at].as_deref().map(|place| format!(" | after: {place}")).unwrap_or_default();
                         out.push_str(&format!(
                             "      row {} tab {}: {} | {} | {}{}{}{}{}\n",
                             row.place,

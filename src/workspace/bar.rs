@@ -618,7 +618,7 @@ impl Workspace {
                             .gap(px(tabs::GAP))
                             .rounded(px(design::R_SMALL))
                             .hover(|style| style)
-                            .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
+                            .drag_over::<ExternalPaths>(move |style, dropped, _, _| tab_drop::style_strip_drop(style, dropped, &theme))
                             .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| {
                                 cx.stop_propagation();
                                 this.drop_paths_on_strip(dropped.paths(), window, cx);
@@ -647,7 +647,7 @@ impl Workspace {
                                     .track_scroll(&self.tab_scroll)
                                     .when(tab_drop::script_drag_over_strip(), |el| el.bg(design::selected(&theme, Tone::Ground)))
                                     .hover(|style| style)
-                                    .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
+                                    .drag_over::<ExternalPaths>(move |style, dropped, _, _| tab_drop::style_strip_drop(style, dropped, &theme))
                                     .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| {
                                         cx.stop_propagation();
                                         this.drop_paths_on_strip(dropped.paths(), window, cx);
@@ -703,7 +703,7 @@ impl Workspace {
                             this.break_pane_out(carried.id, window, cx);
                         }))
                         // Folders carried from Finder open a tab for each.
-                        .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
+                        .drag_over::<ExternalPaths>(move |style, dropped, _, _| tab_drop::style_strip_drop(style, dropped, &theme))
                         .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| {
                             cx.stop_propagation();
                             this.drop_paths_on_strip(dropped.paths(), window, cx);
@@ -727,7 +727,7 @@ impl Workspace {
                                 this.break_pane_out(carried.id, window, cx);
                             }))
                             // Folders carried from Finder to the free space of the strip open a tab for each.
-                            .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
+                            .drag_over::<ExternalPaths>(move |style, dropped, _, _| tab_drop::style_strip_drop(style, dropped, &theme))
                             .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| {
                                 cx.stop_propagation();
                                 this.drop_paths_on_strip(dropped.paths(), window, cx);

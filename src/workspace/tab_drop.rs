@@ -1,13 +1,48 @@
 //! Dropping folders from Finder onto the tab strip (`bar.rs`) or the vertical tab list (`sidebar.rs`).
 //!
 //! Each dropped folder opens a new tab in that folder (`Workspace::open_tab`), up to [`MOST_DROPPED_TABS`] at once so an accidental drop
-//! of dozens of folders cannot flood the window. Plain files and paths that are gone are ignored without error; a drop on a pane itself is
-//! still handled by `TerminalView::drop_paths`.
+//! of dozens of folders cannot flood the window. A drop with no folder shows a calm one-line note (`Only folders open as tabs`) and the
+//! strip lights on hover only when the carried paths include a folder; a drop on a pane itself is still handled by
+//! `TerminalView::drop_paths`.
 
 use super::*;
+use crate::design::{self, Tone};
 
 /// How many folders a single drop on the tab strip opens as tabs before leaving the rest out with a note.
 pub(super) const MOST_DROPPED_TABS: usize = 8;
+
+/// Calm note shown when external paths dropped on the tab strip or vertical tab list include no folder.
+pub(super) const ONLY_FOLDERS_NOTE: &str = "Only folders open as tabs";
+
+#[cfg(test)]
+static LAST_STRIP_DRAG_LIT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+#[cfg(test)]
+pub(super) fn take_last_strip_drag_lit() -> Option<bool> {
+    match LAST_STRIP_DRAG_LIT.swap(0, std::sync::atomic::Ordering::SeqCst) {
+        1 => Some(false),
+        2 => Some(true),
+        _ => None,
+    }
+}
+
+/// Whether dragging `paths` over the tab strip or vertical tab list should light the strip as a drop target: only when at least one carried
+/// path is a folder.
+pub(super) fn strip_lights_for_drop(paths: &[PathBuf]) -> bool {
+    let lit = paths.iter().any(|path| path.is_dir());
+    #[cfg(test)]
+    LAST_STRIP_DRAG_LIT.store(if lit { 2 } else { 1 }, std::sync::atomic::Ordering::SeqCst);
+    lit
+}
+
+/// Styles a tab-strip or sidebar drop target during an `ExternalPaths` drag: lights the target only when a folder is carried.
+pub(super) fn style_strip_drop(style: gpui_kit::StyleRefinement, dropped: &ExternalPaths, theme: &Theme) -> gpui_kit::StyleRefinement {
+    if strip_lights_for_drop(dropped.paths()) {
+        style.bg(design::selected(theme, Tone::Ground))
+    } else {
+        style
+    }
+}
 
 /// True in a scripted offscreen run when `CURSIO_FAKE_STRIP_DRAG` is set, so the tab strip can be pictured with its folder-drop highlight.
 pub(super) fn script_drag_over_strip() -> bool {
@@ -19,7 +54,7 @@ pub(super) fn script_drag_over_strip() -> bool {
 }
 
 /// What a drop of external paths on the tab strip turns into: the folders that open as tabs and, when more were dropped than the cap
-/// allows, the note to show on the focused pane.
+/// allows or no folder was dropped at all, the note to show on the focused pane.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct DroppedTabs {
     pub folders: Vec<PathBuf>,
@@ -32,10 +67,14 @@ pub(super) fn folders_for_tabs(paths: &[PathBuf]) -> DroppedTabs {
     let total = all.len();
     let folders: Vec<PathBuf> = all.into_iter().take(MOST_DROPPED_TABS).collect();
     let extra = total.saturating_sub(MOST_DROPPED_TABS);
-    let note = (extra > 0).then(|| {
+    let note = if folders.is_empty() && !paths.is_empty() {
+        Some(ONLY_FOLDERS_NOTE.to_string())
+    } else if extra > 0 {
         let verb = if extra == 1 { "was" } else { "were" };
-        format!("Opened the first {MOST_DROPPED_TABS} folders as tabs; {extra} more {verb} left out")
-    });
+        Some(format!("Opened the first {MOST_DROPPED_TABS} folders as tabs; {extra} more {verb} left out"))
+    } else {
+        None
+    };
     DroppedTabs { folders, note }
 }
 
@@ -94,10 +133,16 @@ mod tests {
                 expected_note: None,
             },
             Case {
-                name: "one file is ignored",
+                name: "one file shows calm note and opens no tab",
                 input: vec![file.clone()],
                 expected_folders: Vec::new(),
-                expected_note: None,
+                expected_note: Some(ONLY_FOLDERS_NOTE),
+            },
+            Case {
+                name: "a path that is gone alone shows calm note and opens no tab",
+                input: vec![missing.clone()],
+                expected_folders: Vec::new(),
+                expected_note: Some(ONLY_FOLDERS_NOTE),
             },
             Case {
                 name: "mix of folders and files keeps only folders in order",
@@ -136,6 +181,7 @@ mod tests {
             let got = folders_for_tabs(&case.input);
             assert_eq!(got.folders, case.expected_folders, "case: {}", case.name);
             assert_eq!(got.note.as_deref(), case.expected_note, "case note: {}", case.name);
+            assert_eq!(strip_lights_for_drop(&case.input), !case.expected_folders.is_empty(), "case light: {}", case.name);
         }
 
         let _ = std::fs::remove_dir_all(&root);
