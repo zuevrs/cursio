@@ -298,7 +298,7 @@ impl Page {
 }
 
 /// One thing on a page, which a search looks through.
-// The `words` of a block or card are read only by `searchable` (a test): a search reads the table `searchable_of` and the test keeps the two equal.
+// dead-allow: the words of a block or card are read only by searchable in tests
 #[allow(dead_code)]
 enum Item {
     /// A word over what follows, inside a page.
@@ -326,7 +326,7 @@ enum Item {
 /// What a press does that is not the press on a control itself: the row of a switch hears the press on its words as a press on the switch.
 type Flip = Rc<dyn Fn(&ClickEvent, &mut Window, &mut gpui_kit::App)>;
 
-// The `words` of a row are read only by `searchable` (a test): a search reads the table `searchable_of` and the test keeps the two equal.
+// dead-allow: the words of a row are read only by searchable in tests
 #[allow(dead_code)]
 struct Row {
     title: &'static str,
@@ -362,7 +362,7 @@ impl IntoElement for Switched {
 
 /// Settings that are seldom wanted: they sit behind one line of their own so that the page stays short, and the line opens
 /// them. A search looks through them as if nothing were hidden, and going to one of what it found opens the group it is in.
-// The `id` of a group is read only by `searchable` (a test): a search reads the table `searchable_of` and the test keeps the two equal.
+// dead-allow: the id of a group is read only by searchable in tests
 #[allow(dead_code)]
 struct Advanced {
     /// What the group is known by to the scripts (`settings-advanced-{id}`) and in `SettingsView::expanded_advanced`.

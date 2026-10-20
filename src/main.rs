@@ -5,7 +5,7 @@
 //! the server for a window on another one.
 
 // A build without the window only runs the server; the parts of the code that
-// are the window's side of talking to it are then not used.
+// dead-allow: the window's side of talking to the server is unused in headless builds
 #![cfg_attr(not(feature = "gui"), allow(dead_code))]
 
 // GPUI's macros expand to paths through a crate named `gpui`; the kit
