@@ -9,10 +9,15 @@
 //! follows the pointer, never a dialog.
 //!
 //! The decision is plain functions here (`hook_of`, `landing`, `words_of`) with the time as a small state (`Over`: the row, how far down
-//! it, since when), so that every cell of the design's table has a unit test; what the window does with them (the facts it reads, the
-//! row's look, the drop) is in the `impl Workspace` below the tests' reach and in `tab_hook_tests.rs`.
+//! it, since when), so that every cell of the design's table has a unit test. What the window does with them is the `impl Workspace`
+//! further down: the facts it reads for a row (`hook_facts`), how a row looks while a tab is carried (`RowLook`: a line, a lit row, a
+//! crown) and the pill that follows the pointer (`HookGhost`). Its tests, one for each moment, are in `tab_hook_tests.rs`.
 
 use super::*;
+use crate::design::{self, Surface as _, Tone};
+use crate::family;
+use std::cell::RefCell;
+use std::rc::Rc;
 
 /// How long the pointer must stay in the middle of a row before a drop there adds the tab: bb's `NEST_HOVER_DELAY_MS`.
 pub(super) const HOLD: Duration = Duration::from_millis(700);
@@ -227,22 +232,255 @@ pub(super) struct Carry {
     pub(super) over: Option<Over>,
     /// The `since` of the hold that a timer was started for, so that one hold has one timer.
     timer: Option<Instant>,
+    /// A drag was going on when the carry began, so the carry is over when the drag is (`keep_sidebar_menu`). A carry that was told by
+    /// hand, with no drag, is nobody's to end.
+    pub(super) dragging: bool,
 }
 
 impl Carry {
-    pub(super) fn new(tab: u64) -> Self {
-        Carry { tab, over: None, timer: None }
+    pub(super) fn new(tab: u64, dragging: bool) -> Self {
+        Carry { tab, over: None, timer: None, dragging }
+    }
+}
+
+/// The crown at the right of a row while a tab is carried over the list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub(super) enum Crown {
+    #[default]
+    None,
+    /// A Manager that could take the carried tab.
+    Faint,
+    /// The row that a drop would add the tab under (or make a Manager of, and add it under).
+    Full,
+}
+
+/// How a row of the list looks while a tab is carried over the list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub(super) struct RowLook {
+    /// The line of a move: above the row (`Some(false)`) or under it (`Some(true)`).
+    pub(super) line: Option<bool>,
+    /// The row is lit: a drop adds the tab under it.
+    pub(super) lit: bool,
+    pub(super) crown: Crown,
+}
+
+/// What the pill that follows the pointer says under the name of the tab. The window writes it each time it draws the list and the pill
+/// reads it when it is drawn, a moment later in the same frame: the pill is a view of its own that is handed no workspace.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Says {
+    pub(super) words: Option<SharedString>,
+    /// A refusal, which is said more quietly.
+    pub(super) refuses: bool,
+}
+
+impl Says {
+    pub(super) fn of(hook: Option<&Hook>) -> Says {
+        Says { words: hook.and_then(words_of), refuses: matches!(hook, Some(Hook::Refuses(_))) }
+    }
+}
+
+/// The words are shared between the window, which knows them, and the pill, which shows them.
+pub(super) type Said = Rc<RefCell<Says>>;
+
+/// What follows the pointer while a tab is carried over the list: the name of the tab as it was, and under it, in the quiet colour, what a drop
+/// there would do. It stands to the lower right of the pointer, so that it never hides the row the pointer is over, which is what has to be read.
+pub(super) struct HookGhost {
+    label: SharedString,
+    theme: Theme,
+    /// Where in its row the tab was taken: the pill is put at the lower right of the pointer from there.
+    grab: (f32, f32),
+    says: Said,
+}
+
+impl HookGhost {
+    pub(super) fn new(label: SharedString, theme: Theme, grab: (f32, f32), says: Said) -> Self {
+        HookGhost { label, theme, grab, says }
+    }
+}
+
+impl Render for HookGhost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        let Says { words, refuses } = self.says.borrow().clone();
+        // What a script reads of the pill is its words, in its name.
+        let name = format!("side-ghost-{}", probe::slug(words.as_deref().unwrap_or(""), || "plain".to_string()));
+        let pill = div()
+            .relative()
+            .left(px(self.grab.0 + 16.0))
+            .top(px(self.grab.1 + 14.0))
+            .min_h(px(crate::tabs::HEIGHT + 4.0))
+            .px(px(14.0))
+            .py(px(if words.is_some() { 5.0 } else { 0.0 }))
+            .max_w(px(220.0))
+            .flex()
+            .flex_col()
+            .justify_center()
+            .rounded(px(design::R_FULL))
+            .tone(&theme, Tone::Floating)
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .child(div().truncate().text_size(px(13.0)).text_color(theme.text).child(self.label.clone()))
+            .children(words.map(|words| {
+                div()
+                    .truncate()
+                    .text_size(px(11.5))
+                    .line_height(px(15.0))
+                    .text_color(if refuses { theme.text_faint } else { theme.text_dim })
+                    .child(words)
+            }));
+        probe::named(pill, move || name)
     }
 }
 
 impl Workspace {
+    /// The line of a move: two points of the quiet ink where the tab would stand, over the top edge of the row or under its bottom edge.
+    pub(super) fn hook_line(ix: usize, after: bool, theme: Theme) -> gpui_kit::AnyElement {
+        let line = div().absolute().left(px(8.0)).right(px(8.0)).h(px(2.0)).rounded_full().bg(theme.text_dim);
+        let line = if after { line.bottom(px(-2.0)) } else { line.top(px(-2.0)) };
+        probe::named(line, move || format!("side-line-{ix}")).into_any_element()
+    }
+
+    /// The crown at the right of a row: faint on a Manager that could take the carried tab, full (and a script's `side-crown-lit-N`) on the
+    /// row that a drop would add it under.
+    pub(super) fn hook_crown(ix: usize, crown: Crown, theme: Theme) -> gpui_kit::AnyElement {
+        let full = crown == Crown::Full;
+        let ink = if full { theme.text } else { theme.text_faint };
+        let crown = div().absolute().right(px(10.0)).top_0().bottom_0().flex().items_center().child(glyph(assets::CROWN, controls::ICON_SMALL, ink));
+        probe::named(crown, move || format!("side-crown-{}{ix}", if full { "lit-" } else { "" })).into_any_element()
+    }
+
+    /// The Manager in a tab that could lead the carried agent: the pane that has the keyboard first, then the others as they lie.
+    fn lead_in(&self, row: &Tab) -> Option<PaneId> {
+        std::iter::once(row.focused).chain(row.root.leaves()).find(|pane| self.session.is_manager(*pane))
+    }
+
+    /// The names that the pill and the notes call two panes by.
+    fn hook_names(&self, lead: PaneId, child: PaneId, cx: &gpui_kit::App) -> (SharedString, SharedString) {
+        (SharedString::from(self.pane_name(lead, cx)), SharedString::from(self.pane_name(child, cx)))
+    }
+
+    /// How many levels of agents stand above `pane`, itself counted: the family as the window has it.
+    fn levels_above(&self, pane: PaneId) -> u32 {
+        let (mut levels, mut at) = (1, pane);
+        for _ in 0..64 {
+            match self.session.parent_pane(at) {
+                Some(parent) if parent != at => {
+                    levels += 1;
+                    at = parent;
+                }
+                _ => break,
+            }
+        }
+        levels
+    }
+
+    /// How many levels of agents stand under `pane`: none for one that began nothing.
+    fn levels_below(&self, pane: PaneId, seen: &mut Vec<PaneId>) -> u32 {
+        if seen.len() > 64 || seen.contains(&pane) {
+            return 0;
+        }
+        seen.push(pane);
+        self.session.children_of(pane).into_iter().map(|child| 1 + self.levels_below(child, seen)).max().unwrap_or(0)
+    }
+
+    /// What would stop the agent in `child` from going under the agent in `target`, as far as the window can see it: what the person is told
+    /// before anything is asked, so that a Manager is never made for an add that is then refused. The server judges all the same (its caps
+    /// are those of the computer it is on), and a refusal that comes after is dealt with where it is heard.
+    fn hook_block(&self, child: PaneId, target: PaneId, cx: &gpui_kit::App) -> Option<Why> {
+        let (lead, kid) = self.hook_names(target, child, cx);
+        if self.session.parent_pane(child) == Some(target) {
+            return Some(Why::Already { lead, child: kid });
+        }
+        if family::is_under(target, child, |id| self.session.parent_pane(id)) {
+            return Some(Why::Circle { lead, child: kid });
+        }
+        if !self.session.serves_managers() {
+            return Some(Why::NotManager);
+        }
+        if !matches!(self.session.condition(), crate::session::Condition::Up) {
+            return Some(Why::Down);
+        }
+        let orchestration = &self.config.orchestration;
+        if self.levels_above(target) + self.levels_below(child, &mut Vec::new()) > orchestration.max_depth {
+            return Some(Why::TooDeep { lead, levels: orchestration.max_depth });
+        }
+        let live = |pane: &PaneId| self.panes.get(pane).is_some_and(|pane| pane.terminal.read(cx).exited.is_none());
+        let count = self.session.children_of(target).iter().filter(|pane| live(pane)).count() as u32;
+        if live(&child) && count >= orchestration.max_children {
+            return Some(Why::Full { lead, count });
+        }
+        None
+    }
+
+    /// What a drop on the row at `at` would meet, for the tab with the id `carried`: the facts that `hook_of` is given.
+    pub(super) fn hook_facts(&self, carried: u64, at: usize, cx: &gpui_kit::App) -> Option<Facts> {
+        let from = self.tabs.iter().position(|tab| tab.id == carried)?;
+        let row = self.tabs.get(at)?;
+        let child = self.tabs[from].focused;
+        let carried_agent = self.has_agent(child, cx);
+        let itself = from == at;
+        let target = |pane: PaneId, lead: bool| {
+            let name = SharedString::from(self.pane_name(pane, cx));
+            if lead { Target::Lead(pane, name) } else { Target::Plain(pane, name) }
+        };
+        let (target, block) = if itself || !carried_agent {
+            (Target::Other, None)
+        } else if let Some(lead) = self.lead_in(row) {
+            (target(lead, true), self.hook_block(child, lead, cx))
+        } else if let Some(plain) = std::iter::once(row.focused).chain(row.root.leaves()).find(|pane| self.can_make_manager(*pane, cx)) {
+            (target(plain, false), self.hook_block(child, plain, cx))
+        } else {
+            (Target::Other, None)
+        };
+        Some(Facts { from, at, itself, carried_agent, target, block })
+    }
+
+    /// What a drop does where the pointer rests now, whichever row that is.
+    pub(super) fn hook_now(&self, cx: &gpui_kit::App) -> Option<Hook> {
+        let carry = self.sidebar.carry.as_ref()?;
+        let over = carry.over?;
+        if self.tabs.get(over.at)?.id != over.tab {
+            return None;
+        }
+        let facts = self.hook_facts(carry.tab, over.at, cx)?;
+        Some(hook_of(&facts, over.rel, over.armed_at(widgets::now())))
+    }
+
+    /// How each row of the list looks now (by the place of its tab): nothing special unless a tab is carried. Every Manager that could take
+    /// the carried agent has a faint crown at the right of its row; the row under the pointer has what its `Hook` says.
+    pub(super) fn hook_looks(&self, here: Option<&Hook>, cx: &gpui_kit::App) -> Vec<RowLook> {
+        let mut looks = vec![RowLook::default(); self.tabs.len()];
+        let Some(carry) = self.sidebar.carry.as_ref() else { return looks };
+        let Some(from) = self.tabs.iter().position(|tab| tab.id == carry.tab) else { return looks };
+        let child = self.tabs[from].focused;
+        if self.has_agent(child, cx) {
+            for (ix, row) in self.tabs.iter().enumerate() {
+                let takes = ix != from && self.lead_in(row).is_some_and(|lead| self.hook_block(child, lead, cx).is_none());
+                if takes {
+                    looks[ix].crown = Crown::Faint;
+                }
+            }
+        }
+        if let (Some(over), Some(hook)) = (carry.over, here)
+            && let Some(look) = looks.get_mut(over.at)
+        {
+            look.line = hook.line();
+            look.lit = hook.lights();
+            if hook.lights() {
+                look.crown = Crown::Full;
+            }
+        }
+        looks
+    }
+
     /// The pointer moved while the tab `carried` is carried, and `inside` says whether it is in the row of the tab `tab` (at `at` in the
     /// list), `rel` down it. Every row hears every move of a drag; only the one that holds the pointer says where it rests, and the row that
     /// had it says that it has gone. The hold ends by itself, so a timer draws the window once more when it does.
     pub(super) fn hook_over(&mut self, carried: u64, tab: u64, at: usize, inside: bool, rel: f32, cx: &mut Context<Self>) {
-        let carry = self.sidebar.carry.get_or_insert_with(|| Carry::new(carried));
+        let dragging = cx.has_active_drag();
+        let carry = self.sidebar.carry.get_or_insert_with(|| Carry::new(carried, dragging));
         if carry.tab != carried {
-            *carry = Carry::new(carried);
+            *carry = Carry::new(carried, dragging);
         }
         if !inside {
             if carry.over.is_some_and(|over| over.tab == tab) {
@@ -266,6 +504,10 @@ impl Workspace {
             let _ = this.update(cx, |this, cx| {
                 let waiting = this.sidebar.carry.as_ref().and_then(|carry| carry.over).is_some_and(|over| over.since == Some(since));
                 if waiting {
+                    #[cfg(test)]
+                    {
+                        this.sidebar.hold_ends += 1;
+                    }
                     cx.notify();
                 }
             });
