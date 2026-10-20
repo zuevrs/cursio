@@ -229,6 +229,23 @@ pub(crate) fn resume_in_place_line(chat_command: Option<&str>, who: &str, sessio
     }
 }
 
+/// What a new pane is given to fork a held session in the place of the Thread that could not open it (`Continue in a copy`):
+/// the command the Thread was started with (its `--tools` and its `--name` stay), with `--fork <session>` before ` -- `, or
+/// the agent's own chat command with `--fork <session>`. None where the agent is not known or the session is not a valid id.
+pub(crate) fn fork_in_place_line(chat_command: Option<&str>, who: &str, session: Option<&str>) -> Option<String> {
+    let id = session.map(str::trim).filter(|id| !id.is_empty() && crate::sessions::valid_session_id(id))?;
+    match chat_command.map(str::trim).filter(|command| !command.is_empty()) {
+        Some(command) => {
+            let at = command.find(" -- ")?;
+            Some(format!("{} --fork {id}{}", &command[..at], &command[at..]))
+        }
+        None => {
+            let chat = Product::named(who)?.chat(Some(id))?;
+            Some(chat.replacen(&format!(" --resume {id}"), &format!(" --fork {id}"), 1))
+        }
+    }
+}
+
 impl Workspace {
     /// `Resume thread` in the band of a Thread whose program ended: the same agent is started again in the same place (the same tab,
     /// room, neighbours and mark, as the Thread | Terminal switch does it), going back to the session the Thread was in (`session`, as the
@@ -254,6 +271,36 @@ impl Workspace {
             (Some(words), _) => Some(words),
             (None, Some(line)) => {
                 self.replace_pane(id, format!("{line}\r"), cwd, session, window, cx);
+                None
+            }
+            (None, None) => Some(crate::chat_states::NOT_RESUMED_UNKNOWN),
+        };
+        if let Some(words) = said {
+            terminal.update(cx, |terminal, cx| terminal.note(words, cx));
+        }
+    }
+
+    /// `Continue in a copy` on the waiting or failed card of a held session: starts a forked copy (`--fork`) of the session in this
+    /// pane's place (same tab, room, neighbours and mark), without marking the new pane as resuming the old session id.
+    pub(super) fn fork_thread_here(&mut self, id: PaneId, session: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(terminal) = self.panes.get(&id).map(|pane| pane.terminal.clone()) else {
+            return;
+        };
+        let (refusal, command, who, known, cwd) = {
+            let terminal = terminal.read(cx);
+            (
+                terminal.resume_refusal(),
+                terminal.chat_command().map(str::to_string),
+                terminal.chat().map(|log| log.who.clone()).unwrap_or_default(),
+                terminal.session().map(str::to_string),
+                terminal.cwd.clone(),
+            )
+        };
+        let session = session.or(known);
+        let said = match (refusal, fork_in_place_line(command.as_deref(), &who, session.as_deref())) {
+            (Some(words), _) => Some(words),
+            (None, Some(line)) => {
+                self.replace_pane(id, format!("{line}\r"), cwd, None, window, cx);
                 None
             }
             (None, None) => Some(crate::chat_states::NOT_RESUMED_UNKNOWN),
@@ -1341,5 +1388,23 @@ mod tests {
 
         CHECK_DISK_IN_TEST.with(|c| c.set(false));
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn fork_in_place_line_puts_fork_before_separator_and_keeps_custom_flags() {
+        assert_eq!(
+            fork_in_place_line(
+                Some("\"$CURSIO_BIN\" acp --tools panes --name \"Codex\" -- /opt/codex-acp"),
+                "Codex",
+                Some("sess-9"),
+            ),
+            Some("\"$CURSIO_BIN\" acp --tools panes --name \"Codex\" --fork sess-9 -- /opt/codex-acp".into())
+        );
+        assert_eq!(
+            fork_in_place_line(None, "Codex", Some("sess-9")),
+            Some("\"$CURSIO_BIN\" acp --name \"Codex\" --fork sess-9 -- npx -y @zed-industries/codex-acp".into())
+        );
+        assert_eq!(fork_in_place_line(None, "Codex", None), None);
+        assert_eq!(fork_in_place_line(None, "Codex", Some("bad id")), None);
     }
 }

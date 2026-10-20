@@ -29,8 +29,8 @@ use gpui_kit::{
 mod ended;
 pub use ended::{
     DeadEnd, DeadEndButton, Ended, Why, ended_from_log, ended_line, end_thread, install_line_of,
-    is_ended_item, is_ended_note, program_missing, state_buttons, who_of_command, NOT_RESUMED_BUSY,
-    NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN,
+    is_ended_item, is_ended_note, program_missing, state_buttons_of, who_of_command,
+    NOT_RESUMED_BUSY, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN,
 };
 #[cfg(test)]
 pub use ended::ended_details_in;
@@ -90,6 +90,7 @@ pub(crate) mod words {
 
     // A Thread that did not open: what the card says, and its buttons.
     pub const DID_NOT_OPEN: &str = "This Thread did not open";
+    pub const CONTINUE_IN_COPY: &str = "Continue in a copy";
     pub const OPEN_IN_TERMINAL: &str = "Open in Terminal";
     pub const DETAILS: &str = "Details";
 
@@ -147,6 +148,17 @@ fn said_nothing(log: &ChatLog) -> bool {
 /// the card leaves to the card: the red note of the head, the band over the field, and the refusal of a press that would end the pane.
 pub fn did_not_open(log: &ChatLog) -> bool {
     !log.ready && log.session.is_some() && !log.login && log.over
+}
+
+/// Whether the Thread is waiting for another program to let go of the session it was asked for (`State::Loading { waiting: Some(_) }`).
+/// Like `did_not_open`, a press on `Try again` or `Continue in a copy` while waiting replaces the pane's own `cursio acp` in place.
+pub fn waiting_for_holder(log: &ChatLog) -> bool {
+    matches!(state_of(log, None, false), State::Loading { waiting: Some(waiting) } if !waiting.trim().is_empty())
+}
+
+/// Whether the failure words of a Thread that did not open say that another program holds the session.
+pub fn is_held_failure(words: &str) -> bool {
+    is_in_use(&clean_error_words(words).to_ascii_lowercase())
 }
 
 /// What the conversation is in. `content` is whether the session is known to have something in it, where that could be found out
@@ -380,6 +392,8 @@ pub enum Way {
     /// The program that ended is started again in this one's place, going back to the session the conversation was in (`None`: it had
     /// none yet, and a new conversation begins in the same place). See `Workspace::resume_thread_here`.
     Resume(Option<String>),
+    /// A copy of the session is started in this pane (`--fork`), when the session itself is held by another program.
+    Fork(Option<String>),
 }
 
 impl EventEmitter<Way> for States {}
@@ -714,9 +728,31 @@ impl States {
         named(button, move || name.to_string()).into_any_element()
     }
 
-    fn loading(&self, who: &str, _cwd: &str, waiting: Option<String>, loaded: usize, total: Option<u64>) -> AnyElement {
+    fn loading(&self, who: &str, _cwd: &str, waiting: Option<String>, loaded: usize, total: Option<u64>, cx: &mut Context<Self>) -> AnyElement {
+        let held = waiting.as_deref().is_some_and(|w| !w.trim().is_empty());
         let line = loading_words(waiting.as_deref(), loaded, total);
-        let room = waiting_room(Self::mark(who, 32.0, self.look.theme), line.into(), self.look, "chat-state-loading", "chat-state-spin");
+        let mut room = waiting_room(Self::mark(who, 32.0, self.look.theme), line.into(), self.look, "chat-state-loading", "chat-state-spin");
+        if held {
+            let (session, refusal) = {
+                let terminal = self.terminal.read(cx);
+                (terminal.session().map(str::to_string), terminal.chat().and_then(refusal_of))
+            };
+            let ways = div()
+                .pt(px(S1))
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_center()
+                .gap(px(S2))
+                .child(self.button("chat-state-retry", words::TRY_AGAIN, Way::Resume(session.clone()), cx))
+                .child(self.button("chat-state-fork", words::CONTINUE_IN_COPY, Way::Fork(session), cx));
+            room = room.child(ways).children(refusal.map(|said| {
+                named(
+                    div().max_w(px(420.0)).text_center().text_size(px(META)).text_color(self.look.dim).child(SharedString::from(said)),
+                    || "chat-state-refusal".to_string(),
+                )
+            }));
+        }
         // The lines to come, under the words. They are drawn only here, and when the first row is there the list is drawn and this
         // is not: they are gone in that frame, and nothing fades.
         room.child(skeleton(self.look.theme, skeleton_phase())).into_any_element()
@@ -782,11 +818,15 @@ impl States {
                 || "chat-state-detail-lines".to_string(),
             )
         });
+        let held = kind == DeadEnd::DidNotOpen && is_held_failure(words);
         let mut buttons: Vec<AnyElement> = Vec::new();
-        for button in state_buttons(kind, who, install.is_some(), missing) {
+        for button in state_buttons_of(kind, who, install.is_some(), missing, held) {
             match button {
                 DeadEndButton::TryAgain => {
                     buttons.push(self.button("chat-state-retry", words::TRY_AGAIN, Way::Resume(session.clone()), cx));
+                }
+                DeadEndButton::ContinueInCopy => {
+                    buttons.push(self.button("chat-state-fork", words::CONTINUE_IN_COPY, Way::Fork(session.clone()), cx));
                 }
                 DeadEndButton::ResumeThread => {
                     buttons.push(self.button("chat-ended-resume", "Resume Thread", Way::Resume(session.clone()), cx));
@@ -1213,7 +1253,17 @@ fn is_signed_out(lower: &str) -> bool {
 
 /// Whether another program has the session: the agent refuses a session that one other is working in.
 fn is_in_use(lower: &str) -> bool {
-    ["session is in use", "already in use", "in use by another", "locked by another", "another process is using"].iter().any(|phrase| lower.contains(phrase))
+    [
+        "session is in use",
+        "already in use",
+        "in use by another",
+        "active writer",
+        "is locked by",
+        "locked by another",
+        "another process is using",
+    ]
+    .iter()
+    .any(|phrase| lower.contains(phrase))
 }
 
 /// Whether the agent no longer has the session that was asked for, or could not read it.
@@ -1322,7 +1372,7 @@ impl Render for States {
             // The line that says why it is empty goes under the room, where it stood under the greeting.
             State::Anew if fresh => div().absolute().inset_0().child(self.room(&who, &cwd, commands, cx)).child(self.anew(&who)).into_any_element(),
             State::Anew => self.anew(&who),
-            State::Loading { waiting } => self.loading(&who, &cwd, waiting, loaded, total),
+            State::Loading { waiting } => self.loading(&who, &cwd, waiting, loaded, total, cx),
             State::Failed { words, details } => self.failed(DeadEnd::DidNotOpen, &who, &words, &details, cx),
             State::Ended(Ended { why: Why::NotInstalled, code }) => {
                 let reason = ended_line(&who, code, Why::NotInstalled);
@@ -1796,6 +1846,35 @@ mod tests {
         // The last tenth of the cycle rests, and a band that was on the bar is gone.
         assert_eq!(band(at(950)), [None, None]);
         assert_ne!(band(at(300)), band(at(600)));
+    }
+
+    #[test]
+    fn held_failure_offers_continue_in_a_copy_and_waiting_for_holder_is_detected() {
+        let waiting = log(vec![
+            hello(false, Some("sess-9")),
+            note("waiting for the program that has this session open to let go of it (it can take a minute)\u{2026}", false),
+        ]);
+        assert!(waiting_for_holder(&waiting));
+        assert!(!waiting_for_holder(&log(vec![hello(false, Some("sess-9"))])));
+
+        for raw in [
+            "no session: Internal error (Session is in use by another process)",
+            "no session: Internal error (Conversation already has an active writer)",
+            "no session: Internal error (session is locked by PID 42)",
+        ] {
+            assert!(is_held_failure(raw), "{raw}");
+        }
+        assert!(!is_held_failure("no session: Internal error (the session file is locked)"));
+        assert!(!is_held_failure("no session: Internal error (session not found)"));
+
+        assert_eq!(
+            state_buttons_of(DeadEnd::DidNotOpen, "Codex", false, false, true),
+            vec![DeadEndButton::TryAgain, DeadEndButton::ContinueInCopy, DeadEndButton::OpenInTerminal]
+        );
+        assert_eq!(
+            state_buttons_of(DeadEnd::DidNotOpen, "Codex", false, false, false),
+            vec![DeadEndButton::TryAgain, DeadEndButton::OpenInTerminal]
+        );
     }
 }
 
