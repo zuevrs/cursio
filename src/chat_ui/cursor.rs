@@ -858,39 +858,40 @@ pub(super) fn tools_words(level: crate::config::ChatTools) -> Option<String> {
 /// The popover of the Tools chip: the MCP servers the chat has used so far, with `cursio mcp` first when the chat was started with tools.
 fn tools_menu(
     servers: Vec<String>,
-    theme: Theme,
+    live: LiveTheme,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     move |mut menu, _, _| {
         menu = menu.min_w(px(220.0)).max_w(px(320.0)).max_h(px(360.0)).scrollable(true);
         menu = menu.item(PopupMenuItem::label("MCP servers"));
-        let servers = servers.clone();
-        menu.item(PopupMenuItem::element(move |_, _| {
-            let mut list = div().w_full().flex().flex_col();
-            for server in &servers {
-                let slug = crate::probe::slug(server, || "server".to_string());
-                let row = named(
-                    div()
-                        .w_full()
-                        .h(px(28.0))
-                        .flex()
-                        .items_center()
-                        .gap(px(S2))
-                        .child(glyph(assets::WRENCH, crate::controls::ICON_SMALL, dim(theme)))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .text_size(px(12.5))
-                                .text_color(theme.text)
-                                .truncate()
-                                .child(SharedString::from(server.clone())),
-                        ),
-                    move || format!("chat-footer-tools-{slug}"),
-                );
-                list = list.child(row);
-            }
-            named(list, || "chat-footer-tools-list".to_string())
-        }))
+        menu.item(PopupMenuItem::element(tools_row(servers.clone(), live.clone())))
     }
+}
+
+/// The one row of the Tools popover, as the menu draws it on every frame that it is open: it takes its colours from the look as it is at that
+/// frame (`live`), not from the look the menu was opened in, for the menu's ground follows the window at once.
+pub(super) fn tools_row(servers: Vec<String>, live: LiveTheme) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
+    move |_, _| named(tools_list(&servers, live.get()), || "chat-footer-tools-list".to_string())
+}
+
+/// The servers in a column, one line each, set in `theme`; the column's own ink is the plain one.
+fn tools_list(servers: &[String], theme: Theme) -> Div {
+    let mut list = div().w_full().flex().flex_col().text_color(theme.text);
+    for server in servers {
+        let slug = crate::probe::slug(server, || "server".to_string());
+        let row = named(
+            div()
+                .w_full()
+                .h(px(28.0))
+                .flex()
+                .items_center()
+                .gap(px(S2))
+                .child(glyph(assets::WRENCH, crate::controls::ICON_SMALL, dim(theme)))
+                .child(div().min_w_0().text_size(px(12.5)).text_color(theme.text).truncate().child(SharedString::from(server.clone()))),
+            move || format!("chat-footer-tools-{slug}"),
+        );
+        list = list.child(row);
+    }
+    list
 }
 
 /// The lines that the menu of the ring has: what the agent says of its context. Agents that speak ACP say how many tokens are used,
@@ -1402,7 +1403,7 @@ impl ChatView {
                                 .child(glyph(assets::WRENCH, crate::controls::ICON_SMALL, dim))
                                 .child("Tools"),
                         );
-                    let menu = tools_menu(mcp_servers.clone(), theme);
+                    let menu = tools_menu(mcp_servers.clone(), self.card_theme.clone());
                     let chip = named(
                         widgets::list_button("chat-footer-tools", button, Anchor::BottomLeft, menu, widgets::tip_with("Cursio tools".to_string(), words, theme)),
                         || "chat-footer-tools".to_string(),

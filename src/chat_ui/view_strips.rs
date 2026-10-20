@@ -446,44 +446,51 @@ impl ChatView {
             .child(SharedString::from(quiet.word.clone()));
         let tip = widgets::tip_with(quiet.word.clone(), quiet.reason.clone(), theme);
         let shown = name.clone();
-        let chip = named(widgets::list_button(SharedString::from(name.clone()), button, Anchor::BottomLeft, quiet_card(quiet, name, theme), tip), move || shown.clone());
+        let chip = named(widgets::list_button(SharedString::from(name.clone()), button, Anchor::BottomLeft, quiet_card(quiet, name, self.card_theme.clone()), tip), move || shown.clone());
         Some(chip.into_any_element())
     }
 }
 
 /// The card of a quiet word: why, in the words of the tooltip, then what a person can do, then the program's own words under a line that
 /// says `Details`. Plain text on the menu's ground, no buttons: it is a thing to read, and a press anywhere else shuts it.
-fn quiet_card(quiet: chat::Quiet, name: String, theme: Theme) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
-    move |menu, _, _| {
-        let (quiet, name) = (quiet.clone(), name.clone());
-        menu.min_w(px(QUIET_CARD)).max_w(px(QUIET_CARD)).item(PopupMenuItem::element(move |_, _| {
-            let line = |text: &str, ink: gpui::Hsla, size: f32, weight: FontWeight| {
-                div().w_full().text_size(px(size)).font_weight(weight).text_color(ink).line_height(relative(1.4)).child(SharedString::from(text.to_string()))
-            };
-            // A menu does not narrow what is in it to its own widest (`max_w` is its frame's), so the column is given the width that it reads at.
-            let mut card = div().w(px(QUIET_CARD - 2.0 * S2)).flex().flex_col().gap(px(S2)).py(px(S1));
-            let reason = name.clone();
-            card = card.child(named(line(&quiet.reason, theme.text, 12.5, FontWeight::NORMAL), move || format!("{reason}-reason")));
-            if !quiet.what_to_do.is_empty() {
-                let todo = name.clone();
-                card = card.child(named(line(&quiet.what_to_do, dim(theme), 12.0, FontWeight::NORMAL), move || format!("{todo}-todo")));
-            }
-            if !quiet.details.is_empty() {
-                let details = name.clone();
-                card = card.child(named(
-                    div()
-                        .w_full()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.0))
-                        .child(line("Details", theme.text_faint, META, FontWeight::MEDIUM))
-                        .child(line(&quiet.details, theme.text_faint, META, FontWeight::NORMAL)),
-                    move || format!("{details}-details"),
-                ));
-            }
-            card
-        }))
+fn quiet_card(quiet: chat::Quiet, name: String, live: LiveTheme) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    move |menu, _, _| menu.min_w(px(QUIET_CARD)).max_w(px(QUIET_CARD)).item(PopupMenuItem::element(quiet_row(quiet.clone(), name.clone(), live.clone())))
+}
+
+/// The one row of the card of a quiet word, as the menu draws it on every frame that the card is open. It takes its colours from the look as it
+/// is at that frame (`live`) and not from the look the card was opened in: the menu's ground follows the window at once, and words that kept the
+/// old look were white on white when it changed with the card open.
+pub(super) fn quiet_row(quiet: chat::Quiet, name: String, live: LiveTheme) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
+    move |_, _| quiet_body(&quiet, &name, live.get())
+}
+
+/// What the card of a quiet word says, set in `theme`; its own ink is the plain one, and each line of it names its own.
+fn quiet_body(quiet: &chat::Quiet, name: &str, theme: Theme) -> Div {
+    let line = |text: &str, ink: gpui::Hsla, size: f32, weight: FontWeight| {
+        div().w_full().text_size(px(size)).font_weight(weight).text_color(ink).line_height(relative(1.4)).child(SharedString::from(text.to_string()))
+    };
+    // A menu does not narrow what is in it to its own widest (`max_w` is its frame's), so the column is given the width that it reads at.
+    let mut card = div().w(px(QUIET_CARD - 2.0 * S2)).flex().flex_col().gap(px(S2)).py(px(S1)).text_color(theme.text);
+    let reason = name.to_string();
+    card = card.child(named(line(&quiet.reason, theme.text, 12.5, FontWeight::NORMAL), move || format!("{reason}-reason")));
+    if !quiet.what_to_do.is_empty() {
+        let todo = name.to_string();
+        card = card.child(named(line(&quiet.what_to_do, dim(theme), 12.0, FontWeight::NORMAL), move || format!("{todo}-todo")));
     }
+    if !quiet.details.is_empty() {
+        let details = name.to_string();
+        card = card.child(named(
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .child(line("Details", theme.text_faint, META, FontWeight::MEDIUM))
+                .child(line(&quiet.details, theme.text_faint, META, FontWeight::NORMAL)),
+            move || format!("{details}-details"),
+        ));
+    }
+    card
 }
 
 #[cfg(all(test, feature = "offscreen"))]
