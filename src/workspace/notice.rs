@@ -6,10 +6,12 @@
 //!
 //! A line goes by itself after `SETTLED`, or after `TROUBLED` when it says that something went wrong. A line with a button waits instead:
 //! the person answers it with the button, puts it away with Esc or by clicking it, or has it replaced by what the next thing says.
-//! What a line says and how long it stays is `Notices`, which knows no window, so that its rules are tests; the rest of this file is the
-//! window's side of it: the timer, the key, the click and the drawing.
+//! A line may have a button and go by itself as well (`Notices::offer`: what the window did and the person may take back, the Undo after
+//! Archive): it is held for as long as the pointer is on it, so that the button is not taken from under the hand, and it takes no Esc,
+//! which a pane may be waiting for. What a line says and how long it stays is `Notices`, which knows no window, so that its rules are
+//! tests; the rest of this file is the window's side of it: the timer, the key, the click, the pointer and the drawing.
 
-use super::pill::Timer;
+use super::pill::{AFTER_POINTER, Timer};
 use super::*;
 use crate::design::{self, Surface as _, Tone};
 
@@ -30,6 +32,9 @@ const READ: Duration = Duration::from_secs(8);
 pub(super) enum Action {
     /// Takes away the worktree that a task left behind when it was cancelled once it was made (`tasks.rs`).
     RemoveWorktree(PathBuf),
+    /// Puts the session that a press of Archive took out of the list back as it was (`Workspace::undo_session_archive`): `before` is how it
+    /// stood when that press came. The line that has it is the one of that press, so each press has its own.
+    UndoArchive { key: String, before: card::Archiving },
 }
 
 impl Action {
@@ -37,14 +42,44 @@ impl Action {
     pub fn label(&self) -> &'static str {
         match self {
             Action::RemoveWorktree(_) => "Remove worktree",
+            Action::UndoArchive { .. } => "Undo",
         }
+    }
+
+    /// What the button is called to a script (`ctl NAME`) and in the registry of the controls: one name for each kind of button.
+    pub fn probe(&self) -> &'static str {
+        match self {
+            Action::RemoveWorktree(_) => "window-notice-action",
+            Action::UndoArchive { .. } => "session-archive-undo",
+        }
+    }
+
+    /// Every name that `probe` gives, so that the registry forgets the ones that the line that is up has not got.
+    pub const PROBES: [&'static str; 2] = ["window-notice-action", "session-archive-undo"];
+}
+
+/// What the pointer has done to a line that is held while it is on it (`Notice::holds`). A new line starts with neither: a pointer that
+/// rests where the line before it stood is not told to it again by the frame (the hover is of the element and not of the line), and a line
+/// that is not held for a hand that was there before it is the safe way to be wrong, a line that stays for ever is not.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Hold {
+    /// The pointer is on the line now.
+    pub on: bool,
+    /// The line's time ran out while the pointer was on it: it was kept, and goes `AFTER_POINTER` after the pointer leaves.
+    pub due: bool,
+}
+
+impl Hold {
+    /// Whether the line is drawn as it is and not as its time would have it: under the pointer, and for the moment after it.
+    pub fn keeps(self) -> bool {
+        self.on || self.due
     }
 }
 
 /// The line that is up.
 #[derive(Clone, Debug)]
 pub(super) struct Notice {
-    /// Which line it is: what it fades in by, and what its timer is for. The line that replaces it is another.
+    /// Which line it is: what it fades in by, and what the pointer's news is for. The line that replaces it is another.
     pub id: u64,
     /// What it says, on one line.
     pub text: String,
@@ -52,8 +87,21 @@ pub(super) struct Notice {
     pub bad: bool,
     /// The button on it, when it has one.
     pub action: Option<Action>,
-    /// How long it stays when nobody answers it. None for a line with a button, which waits to be answered.
+    /// How long it stays when nobody answers it. None for a line with a button that was asked for (`Notices::ask`), which waits to be answered.
     pub lasts: Option<Duration>,
+    /// What the pointer has done to it, when it is held (`holds`).
+    pub hold: Hold,
+    /// The one timer that ends the line: the one that was started with it, or the later one that `Notices::pointed` starts when the
+    /// pointer leaves a line that was kept. A timer that is not this one is of a time that has passed, and takes nothing.
+    timer: u64,
+}
+
+impl Notice {
+    /// Whether the line is held while the pointer is on it: it has a button and goes by itself. Words alone are not (there is nothing on them to
+    /// reach for), and a line that waits for the person is not (it does not go).
+    pub fn holds(&self) -> bool {
+        self.action.is_some() && self.lasts.is_some()
+    }
 }
 
 /// The words on one line: a line break or a run of blanks is one space.
@@ -75,9 +123,11 @@ impl Notices {
         self.shown.as_ref()
     }
 
-    /// Whether the line that is up has a button that was not pressed: it is waiting for the person.
+    /// Whether the line that is up has a button that was asked for (`ask`) and was not pressed: it is waiting for the person, and Esc is
+    /// for it. A line that has a button and goes by itself (`offer`) does not wait for anyone, and a key that is meant for a pane is not
+    /// taken from it.
     pub fn waits(&self) -> bool {
-        self.shown.as_ref().is_some_and(|notice| notice.action.is_some())
+        self.shown.as_ref().is_some_and(|notice| notice.action.is_some() && notice.lasts.is_none())
     }
 
     /// Words for a moment: `SETTLED`, or `TROUBLED` when something went wrong. They take the place of the line that was up, and the
@@ -91,6 +141,32 @@ impl Notices {
     /// Words with a button. The line stays until the person answers it, so there is no timer.
     pub fn ask(&mut self, text: &str, action: Action) {
         self.put(text, false, Some(action), None);
+    }
+
+    /// Words with a button that go by themselves, after `SETTLED` as words do: what the window did and the person may take back (the Undo
+    /// after Archive). They are held for as long as the pointer is on them (`pointed`), so that the button is not taken from under the
+    /// hand, and they take no Esc (`waits`). They take the place of the line that was up, and the timer to start is returned.
+    pub fn offer(&mut self, text: &str, action: Action) -> Option<Timer> {
+        let id = self.put(text, false, Some(action), Some(SETTLED))?;
+        Some(Timer { serial: id, wait: SETTLED })
+    }
+
+    /// The pointer came onto the line `id` or left it (`on` says which): a line that is held (`Notice::holds`) stays while it is on. The
+    /// news of a line that is not up any more, or of one that is not held, changes nothing. Where the line's time ran out under the pointer,
+    /// leaving starts the time that the pointer's going gives it (`AFTER_POINTER`): the timer to start is returned.
+    pub fn pointed(&mut self, id: u64, on: bool) -> Option<Timer> {
+        let notice = self.shown.as_mut().filter(|notice| notice.id == id && notice.holds())?;
+        if notice.hold.on == on {
+            return None;
+        }
+        notice.hold.on = on;
+        if on || !notice.hold.due {
+            return None;
+        }
+        // The time of the line is past and the pointer was the reason it stayed: only the timer of this leaving can end it now.
+        self.notes += 1;
+        notice.timer = self.notes;
+        Some(Timer { serial: self.notes, wait: AFTER_POINTER })
     }
 
     /// What the shell was told to say (`WorkspaceEvent::Tell`): plain words for a moment. A line with a button that says just these words
@@ -116,18 +192,23 @@ impl Notices {
             return None;
         }
         self.notes += 1;
-        self.shown = Some(Notice { id: self.notes, text, bad, action, lasts });
+        self.shown = Some(Notice { id: self.notes, text, bad, action, lasts, hold: Hold::default(), timer: self.notes });
         Some(self.notes)
     }
 
     /// A timer ran out: the line goes if the timer is the one that was started for it. A line that waits for the person does not go by
-    /// a timer. True when the line went.
+    /// a timer, and a line that the pointer is on is kept: its time is marked as past, and the pointer's leaving ends it. True when the
+    /// line went.
     pub fn expire(&mut self, serial: u64) -> bool {
-        if self.shown.as_ref().is_some_and(|notice| notice.id == serial && notice.lasts.is_some()) {
-            self.shown = None;
-            return true;
+        let Some(notice) = self.shown.as_mut().filter(|notice| notice.timer == serial && notice.lasts.is_some()) else {
+            return false;
+        };
+        if notice.hold.on {
+            notice.hold.due = true;
+            return false;
         }
-        false
+        self.shown = None;
+        true
     }
 
     /// Esc, or a click on the words: the line is put away, whatever it was. True when there was one.
@@ -138,7 +219,7 @@ impl Notices {
     /// The button was pressed: the line is over, and what the button does is given back. A line that has no button gives nothing and stays
     /// (the line that was up when the press came is not always the one that was pressed).
     pub fn press(&mut self) -> Option<Action> {
-        if !self.waits() {
+        if self.shown.as_ref().is_none_or(|notice| notice.action.is_none()) {
             return None;
         }
         self.shown.take()?.action
@@ -176,6 +257,15 @@ impl Workspace {
     pub(super) fn notice_asking(&mut self, text: impl AsRef<str>, action: Action, window: &mut Window, cx: &mut Context<Self>) {
         self.notices.ask(text.as_ref(), action);
         self.listen_for_escape(window, cx);
+        cx.notify();
+    }
+
+    /// Words with a button that go by themselves and are held while the pointer is on them (`Notices::offer`): what the window did that
+    /// the person may take back. There is no Esc for it, so it needs no window.
+    pub(super) fn notice_offering(&mut self, text: impl AsRef<str>, action: Action, cx: &mut Context<Self>) {
+        if let Some(timer) = self.notices.offer(text.as_ref(), action) {
+            self.notice_timer(timer, cx);
+        }
         cx.notify();
     }
 
@@ -241,7 +331,17 @@ impl Workspace {
     fn notice_press(&mut self, cx: &mut Context<Self>) {
         match self.notices.press() {
             Some(Action::RemoveWorktree(path)) => self.remove_kept_worktree(path, cx),
+            Some(Action::UndoArchive { key, before }) => self.undo_session_archive(&key, before, cx),
             None => {}
+        }
+        cx.notify();
+    }
+
+    /// The pointer came onto the line `id` or left it: a line that is held stays while the pointer is on it, and the frame is drawn as it
+    /// is when it is kept.
+    fn notice_pointed(&mut self, id: u64, on: bool, cx: &mut Context<Self>) {
+        if let Some(timer) = self.notices.pointed(id, on) {
+            self.notice_timer(timer, cx);
         }
         cx.notify();
     }
@@ -257,17 +357,20 @@ impl Workspace {
     pub(super) fn render_notice(&mut self, area: Rect, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let Some(notice) = self.notices.shown() else {
             probe::forget_named("window-notice");
+            Action::PROBES.iter().for_each(|name| probe::forget_exact(name));
             return None;
         };
-        if notice.action.is_none() {
-            probe::forget_exact("window-notice-action");
-        }
+        // A button that the line has not got is not where it was last drawn: a script that clicks its name must not find a stale box.
+        let own = notice.action.as_ref().map(Action::probe);
+        Action::PROBES.iter().filter(|name| Some(**name) != own).for_each(|name| probe::forget_exact(name));
+        let id = notice.id;
         Some(line(
             notice,
             area,
             self.theme,
             cx.listener(|this, _: &ClickEvent, _, cx| this.notice_press(cx)),
             cx.listener(|this, _: &ClickEvent, _, cx| this.notice_away(cx)),
+            cx.listener(move |this, on: &bool, _, cx| this.notice_pointed(id, *on, cx)),
         ))
     }
 
@@ -277,10 +380,11 @@ impl Workspace {
             return String::new();
         };
         format!(
-            "window notice: \"{}\"{}{}\n",
+            "window notice: \"{}\"{}{}{}\n",
             notice.text,
             notice.action.as_ref().map(|action| format!(", button \"{}\"", action.label())).unwrap_or_default(),
             if notice.bad { " [trouble]" } else { "" },
+            if notice.hold.keeps() { " [kept]" } else { "" },
         )
     }
 }
@@ -288,23 +392,26 @@ impl Workspace {
 /// The line as it is drawn: a floating pill of 28 points with the words, and the button when there is one, at the foot of the middle of
 /// `area`. It takes the pointer where it is (what is under it is not clicked through it) and no keyboard: nothing in it can be focused.
 /// The words are not selectable. It comes in over `widgets::FADE`, and a line that goes by itself fades out over `Motion::SLOW` before it
-/// does, where motion is wanted; where it is not, the line is there and then it is not.
+/// does, where motion is wanted; where it is not, the line is there and then it is not. A line that has a button and goes by itself is told
+/// when the pointer is on it (`pointed`) and is drawn as it is for as long as it is kept: clear, and not fading under the hand.
 fn line(
     notice: &Notice,
     area: Rect,
     theme: Theme,
     press: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
     away: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
+    pointed: impl Fn(&bool, &mut Window, &mut gpui_kit::App) + 'static,
 ) -> gpui_kit::AnyElement {
     let words = SharedString::from(notice.text.clone());
     // A click on the button is not also a click on the words, which put the line away. The button stands in a well of its own, so that it
     // is not read as the last words of the sentence.
     let button = notice.action.as_ref().map(|action| {
-        let chip = controls::chip("window-notice-action", action.label(), theme).on(Tone::Sunken).bright(true).on_click(move |event, window, cx| {
+        let name = action.probe();
+        let chip = controls::chip(name, action.label(), theme).on(Tone::Sunken).bright(true).on_click(move |event, window, cx| {
             cx.stop_propagation();
             press(event, window, cx);
         });
-        div().flex_none().rounded_full().tone(&theme, Tone::Sunken).child(probe::named(chip, || "window-notice-action".to_string()))
+        div().flex_none().rounded_full().tone(&theme, Tone::Sunken).child(probe::named(chip, || name.to_string()))
     });
     let body = div()
         .id("window-notice")
@@ -322,12 +429,20 @@ fn line(
         .occlude()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(away)
+        .when(notice.holds(), |body| body.on_hover(pointed))
         .when(notice.bad, |body| body.child(glyph(assets::ALERT, controls::ICON, theme.danger)))
         .child(div().min_w_0().truncate().child(words))
         .children(button);
     let body = probe::named(body, || "window-notice".to_string());
-    let (id, lasts) = (notice.id, notice.lasts);
+    let (id, lasts, kept) = (notice.id, notice.lasts, notice.hold.keeps());
     let body = match lasts {
+        // The same coming and going as the words below, drawn so that the element keeps its place on GPUI's stack (`widgets::Eased`):
+        // `with_animation` puts its own id on it, and a pointer that is on the line when that changes is lost to the hover. While the
+        // line is kept it is clear, whatever the time of the line says.
+        Some(lasts) if notice.holds() => widgets::eased(widgets::moves(), body, ("window-notice-in", id), lasts, move |body, done| {
+            body.opacity(if kept { 1.0 } else { widgets::Motion::clear(done, lasts, widgets::FADE, widgets::Motion::SLOW) })
+        })
+        .into_any_element(),
         Some(lasts) if widgets::moves() => body
             .with_animation(("window-notice-in", id), Animation::new(lasts), move |body, delta| {
                 body.opacity(widgets::Motion::clear(delta, lasts, widgets::FADE, widgets::Motion::SLOW))
@@ -468,6 +583,127 @@ mod tests {
         assert!(notices.dismiss());
         assert!(!notices.dismiss());
     }
+
+    fn undo(key: &str) -> Action {
+        Action::UndoArchive { key: key.to_string(), before: card::Archiving::default() }
+    }
+
+    fn id_of(notices: &Notices) -> u64 {
+        notices.shown().map(|notice| notice.id).expect("a line is up")
+    }
+
+    #[test]
+    fn a_line_that_is_offered_has_a_button_and_goes_by_itself_and_keeps_esc_for_the_panes() {
+        let mut notices = Notices::default();
+        let timer = notices.offer("Archived, not deleted: it is under Archived at the foot of the list.", undo("claude:a")).expect("a timer");
+        assert_eq!(timer.wait, SETTLED, "the time of any words");
+        assert!(notices.shown().is_some_and(|notice| notice.action == Some(undo("claude:a")) && notice.lasts == Some(SETTLED) && notice.holds()));
+        assert!(!notices.waits(), "it does not wait for the person, so Esc is not taken from the pane that is waiting for it");
+        // Its time up, it is gone, with its button.
+        assert!(notices.expire(timer.serial));
+        assert!(notices.shown().is_none() && notices.press().is_none());
+        // Or the button is pressed in its time: the action is given once and the line is over, and the timer finds nothing.
+        let timer = notices.offer("Archived", undo("claude:b")).expect("a timer");
+        assert_eq!(notices.press(), Some(undo("claude:b")));
+        assert_eq!(notices.press(), None);
+        assert!(!notices.expire(timer.serial));
+    }
+
+    #[test]
+    fn a_line_that_is_offered_stays_while_the_pointer_is_on_it_and_goes_two_seconds_after_it_leaves() {
+        let mut notices = Notices::default();
+        let first = notices.offer("Archived", undo("claude:a")).expect("a timer");
+        let id = id_of(&notices);
+        assert!(notices.pointed(id, true).is_none(), "coming on to it starts no timer");
+        assert!(!notices.expire(first.serial), "its time is up under the pointer, and it stays");
+        assert_eq!(words_of(&notices), "Archived");
+        assert!(notices.shown().is_some_and(|notice| notice.hold == Hold { on: true, due: true }));
+        let after = notices.pointed(id, false).expect("the pointer leaves a line whose time is past: it gets the time that leaving gives");
+        assert_eq!(after.wait, AFTER_POINTER);
+        assert_eq!(AFTER_POINTER, Duration::from_secs(2));
+        assert!(!notices.expire(first.serial), "the first timer was of a time that has passed: it takes nothing");
+        assert_eq!(words_of(&notices), "Archived");
+        assert!(notices.expire(after.serial), "the time after the pointer left ends it");
+        assert!(notices.shown().is_none());
+    }
+
+    #[test]
+    fn a_pointer_that_leaves_before_the_time_is_up_leaves_the_time_as_it_was() {
+        let mut notices = Notices::default();
+        let timer = notices.offer("Archived", undo("claude:a")).expect("a timer");
+        let id = id_of(&notices);
+        assert!(notices.pointed(id, true).is_none());
+        assert!(notices.pointed(id, false).is_none(), "its time is not up: leaving starts no other, and its own timer ends it");
+        assert!(notices.shown().is_some_and(|notice| !notice.hold.keeps()), "it is as if nothing had touched it");
+        assert!(notices.expire(timer.serial));
+    }
+
+    #[test]
+    fn the_pointer_that_comes_back_in_the_time_after_it_left_keeps_the_line_and_only_the_last_leaving_ends_it() {
+        let mut notices = Notices::default();
+        let first = notices.offer("Archived", undo("claude:a")).expect("a timer");
+        let id = id_of(&notices);
+        notices.pointed(id, true);
+        assert!(!notices.expire(first.serial));
+        let left = notices.pointed(id, false).expect("a timer for the leaving");
+        // It is back on the line before that time is up: the timer finds the pointer on it, and the line stays.
+        assert!(notices.pointed(id, true).is_none());
+        assert!(!notices.expire(left.serial), "under the pointer again: kept");
+        let again = notices.pointed(id, false).expect("a timer for the second leaving");
+        assert_ne!(again.serial, left.serial);
+        assert!(!notices.expire(left.serial), "the first leaving's timer is of a time that is past");
+        assert_eq!(words_of(&notices), "Archived");
+        assert!(notices.expire(again.serial));
+    }
+
+    #[test]
+    fn what_the_pointer_does_to_another_line_or_to_a_line_that_is_not_held_changes_nothing() {
+        let mut notices = Notices::default();
+        notices.offer("Archived", undo("claude:a")).expect("a timer");
+        let old = id_of(&notices);
+        let next = notices.offer("Archived again", undo("claude:b")).expect("a timer");
+        assert!(notices.pointed(old, true).is_none());
+        assert!(notices.shown().is_some_and(|notice| notice.hold == Hold::default()), "the line before is not the one that was pointed at");
+        // Words are not held: they have nothing on them to reach for, and a line that waits does not go.
+        let words = notices.say("Copied", false).expect("a timer");
+        let id = id_of(&notices);
+        assert!(notices.pointed(id, true).is_none());
+        assert!(notices.shown().is_some_and(|notice| notice.hold == Hold::default()));
+        assert!(notices.expire(words.serial), "words go by their time, a pointer on them or not");
+        notices.ask("Task cancelled. Its worktree is still there", remove("/p/w"));
+        let id = id_of(&notices);
+        assert!(notices.pointed(id, true).is_none());
+        assert!(notices.shown().is_some_and(|notice| notice.hold == Hold::default() && !notice.holds()));
+        assert!(!notices.expire(next.serial), "and the timer of the offered line before takes nothing of it");
+        assert!(notices.waits());
+    }
+
+    #[test]
+    fn a_line_that_is_kept_can_still_be_pressed_and_put_away() {
+        let mut notices = Notices::default();
+        notices.offer("Archived", undo("claude:a")).expect("a timer");
+        let id = id_of(&notices);
+        notices.pointed(id, true);
+        assert_eq!(notices.press(), Some(undo("claude:a")), "the button of a line under the pointer is the one that is pressed");
+        notices.offer("Archived", undo("claude:b")).expect("a timer");
+        let id = id_of(&notices);
+        notices.pointed(id, true);
+        assert!(notices.dismiss(), "a click on the words puts it away, held or not");
+        assert!(notices.shown().is_none());
+    }
+
+    #[test]
+    fn every_button_has_a_name_for_scripts_and_the_registry_forgets_the_names_of_the_buttons_that_are_not_up() {
+        let all = [remove("/p/w"), undo("claude:a")];
+        for action in &all {
+            assert!(Action::PROBES.contains(&action.probe()), "{} is not in PROBES, and a stale box of it would stay in the registry", action.probe());
+        }
+        assert_eq!(Action::PROBES.len(), all.len(), "one name for each kind of button");
+        assert_ne!(all[0].probe(), all[1].probe());
+        assert_eq!(undo("claude:a").probe(), "session-archive-undo", "the name that scripts press: `ctl session-archive-undo`");
+        assert_eq!(undo("claude:a").label(), "Undo");
+        assert_eq!(remove("/p/w").probe(), "window-notice-action", "the name that the scripts of the cancelled task know");
+    }
 }
 
 #[cfg(all(test, feature = "offscreen"))]
@@ -488,19 +724,24 @@ mod window_tests {
     }
 
     impl Render for Stage {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             let (pressed, away) = (self.pressed.clone(), self.away.clone());
             div()
                 .size_full()
                 .relative()
                 .child(div().id("keys").track_focus(&self.keys).size_full())
                 .children(self.notices.shown().map(|notice| {
+                    let id = notice.id;
                     line(
                         notice,
                         self.area,
                         kit::theme(),
                         move |_, _, _| pressed.set(pressed.get() + 1),
                         move |_, _, _| away.set(away.get() + 1),
+                        cx.listener(move |stage, on: &bool, _, cx| {
+                            stage.notices.pointed(id, *on);
+                            cx.notify();
+                        }),
                     )
                 }))
         }

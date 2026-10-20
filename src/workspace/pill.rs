@@ -17,8 +17,9 @@ const LASTS: Duration = Duration::from_secs(8);
 /// A tab that comes this soon after the one before it is spoken of in the same note ("opened 3 tabs"), not in a note of its own: an
 /// agent that opens a row of tabs does it in one breath.
 const TOGETHER: Duration = Duration::from_secs(2);
-/// The least the note stays after the pointer leaves it: long enough to go back to it.
-const AFTER_POINTER: Duration = Duration::from_secs(2);
+/// The least the note stays after the pointer leaves it: long enough to go back to it. The line at the foot that has a button and goes by
+/// itself (`notice::Notices::offer`) is held the same way, and takes this number.
+pub(super) const AFTER_POINTER: Duration = Duration::from_secs(2);
 /// How high the note is, and how far above the foot of the panes it stands.
 const HEIGHT: f32 = 28.0;
 const ABOVE_PANES: f32 = 16.0;
