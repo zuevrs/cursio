@@ -103,6 +103,13 @@ pub(super) fn agent_mark(name: &'static str, size: f32, theme: Theme) -> gpui_ki
     widgets::disc(size, crate::mark::auto_rgb(name), face, None, theme)
 }
 
+impl Card {
+    /// The card of the foot is open over the window: Esc puts it away before it does anything else.
+    pub(in crate::workspace) fn usage_open(&self) -> bool {
+        self.usage.open
+    }
+}
+
 impl Workspace {
     /// What the agents told of their limits, with the name of each: this computer's agents, so none for another computer (their files are
     /// read here, and a number that is not of the project that is shown would be a wrong one).

@@ -68,7 +68,7 @@ fn the_foot_with_no_limit_told_has_the_tokens_and_no_meter_and_with_nothing_told
     assert_eq!(drawn, parts(&["card-usage", "card-usage-block", "card-usage-words"]));
     // A spend of 30 days says today's figure as the 7 did: today is today.
     let (line, _) = foot_in(cx, |ws| ws.files.card.usage_month = true);
-    assert_eq!(line, "usage foot: Usage, 1.4M today, card shut");
+    assert_eq!(line, "usage foot: Usage, 336k today, card shut");
     // Nothing told at all: no foot, no block, and no line.
     let (line, drawn) = foot_in(cx, |ws| ws.files.card.spend = None);
     assert_eq!(line, "");

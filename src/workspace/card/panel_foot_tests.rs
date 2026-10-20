@@ -14,12 +14,13 @@ pub(super) fn part(model: Option<&str>, fresh: u64, out: u64) -> sessions::ByMod
     sessions::ByModel { model: model.map(str::to_string), usage: sessions::Usage { fresh, out, cached: 0 } }
 }
 
-/// What the agents used in the last `days` days, in three folders, by six models: today is 336k.
+/// What the agents used in the last `days` days, in three folders, by six models: today is 336k whatever the number of days (today is
+/// today), and each day before it is 48k less than the one before.
 pub(super) fn spend_fixture(days: usize) -> sessions::Spend {
     let used = |claude: u64| sessions::Kinds { claude: sessions::Usage { fresh: claude, out: claude / 5, cached: 0 }, ..sessions::Kinds::default() };
     sessions::Spend {
         today: 20_000,
-        days: (0..days).map(|ago| used(40_000 * (days as u64 - ago as u64))).collect(),
+        days: (0..days).map(|ago| used(if ago == 0 { 280_000 } else { 40_000 * (days as u64 - ago as u64) })).collect(),
         projects: ["/work/cursio", "/work/notes", "/work/site"].iter().map(|root| (PathBuf::from(root), used(90_000))).collect(),
         models: vec![
             part(Some("claude-sonnet-5-5"), 500_000, 50_000),
@@ -152,6 +153,8 @@ pub(super) fn open(cx: &mut TestAppContext, layout: &Layout, prepare: impl FnOnc
         gpui_kit::open_window(options, cx, |window, cx| {
             crate::scale::set(UiScale(layout.scale), Density::Comfortable);
             crate::scale::apply(window);
+            // An active window, as a person's is: the keyboard that leaves a card is heard only by a window that has it.
+            window.activate_window();
             let ws = cx.new(|cx| {
                 let mut ws = quiet_workspace(window, cx);
                 tab_of(&mut ws, &[1], "main", window, cx);
