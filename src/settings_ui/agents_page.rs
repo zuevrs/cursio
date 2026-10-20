@@ -432,6 +432,7 @@ impl SettingsView {
         for entry in self.catalogue_shown() {
             let line = self.line_for(entry, &self.catalogue_state(&entry.id), self.catalogue_busy(&entry.id), &places);
             let opens = match line.opens {
+                // words-allow: The dump of the Agents page that scripts read (describe): its lines are names, and "opens as a thread" is what the scripts look for
                 Some(true) => "a thread",
                 Some(false) => "the terminal",
                 None => "one way",

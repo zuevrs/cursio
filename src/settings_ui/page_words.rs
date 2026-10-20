@@ -6,8 +6,8 @@
 /// Return after the words, which sends them" (`VoiceConfig::send`); the title already says after what, so the line says why.
 pub(super) const SENDS_AT_ONCE: &str = "Sends them at once";
 
-/// The line under the switch for the tools of threads (`mcp_setup::TOOLS_FOR_THREADS`).
-pub(super) const TOOLS_FOR_THREADS_ABOUT: &str = "New threads get them; one that is running keeps what it began with";
+/// The line under the switch for the tools of Threads (`mcp_setup::TOOLS_FOR_THREADS`).
+pub(super) const TOOLS_FOR_THREADS_ABOUT: &str = "New Threads get them; one that is running keeps what it began with";
 
 /// The words that find that switch without its name. "Cockpit" is what the Welcome still calls it ("Cockpit tools"), so a person who
 /// read the Welcome and looks for the word in the settings finds the switch.

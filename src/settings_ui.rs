@@ -3820,7 +3820,7 @@ impl SettingsView {
                         None,
                     ),
                     (
-                        "Add a thread agent",
+                        "Add a Thread agent",
                         String::new(),
                         "catalogue add own custom thread chat agent acp command program arguments environment variable name",
                         None,
