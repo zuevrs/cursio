@@ -25,8 +25,9 @@ use std::path::{Path, PathBuf};
 /// The most lines across the program that may name `.accent`. Written after taking the accent off state words,
 /// ticks, Working marks, progress and chips; each commit after it only lowers or keeps the cap (75 to 74 when the new welcome took the
 /// picture of a look, the one `.accent` line of `welcome_ui.rs`, away; 74 to 75 when the owner chose Cursor's New line, 2026-10-20: the
-/// word and its rule are the accent, for the one moment that something new is out of sight, `fix7_thread_look`).
-const ACCENT_CAP: usize = 75;
+/// word and its rule are the accent, for the one moment that something new is out of sight, `fix7_thread_look`; and 75 to 74 when the
+/// Usage block became a foot with a card, whose chart of the days has today in the ink of the text, `build6_usage_block`).
+const ACCENT_CAP: usize = 74;
 const ACCENT_MARKER: &str = "// accent:";
 const ROLES: &[&str] = &["press", "transient", "own-colour", "owed"];
 

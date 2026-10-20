@@ -241,9 +241,7 @@ fn period(month: bool, cx: &mut Context<Workspace>, theme: Theme) -> gpui_kit::A
         )
     };
     controls::segmented(theme)
-        // words-allow: the two lengths of the usage window (7 or 30 days), not how long ago anything was
         .child(choice("card-usage-7d", "7 days", !month, false))
-        // words-allow: the two lengths of the usage window (7 or 30 days), not how long ago anything was
         .child(choice("card-usage-30d", "30 days", month, true))
         .into_any_element()
 }
@@ -350,7 +348,7 @@ fn chart(spend: &sessions::Spend, spent_said: &dyn Fn(&sessions::Kinds) -> Strin
         };
         let said = if total == 0 { "nothing".to_string() } else { spent_said(kinds) };
         let tall = if total == 0 { 1.0 } else { (total as f32 / most.max(1) as f32 * (plot - 2.0)).max(2.0) };
-        let bar = div().h(px(tall)).w_full().max_w(px(if lettered { 14.0 } else { 5.0 })).rounded_t(px(2.0)).bg(day_ink(ago, total == 0, on, &theme));
+        let bar = div().h(px(tall)).w_full().max_w(px(if lettered { 14.0 } else { 5.0 })).bg(day_ink(ago, total == 0, on, &theme));
         probe::named(
             div()
                 .id(("card-usage-day", ago))
