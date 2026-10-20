@@ -90,7 +90,7 @@ pub(super) fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
 }
 
 /// How many letters of `title` a box `room` points wide shows before its ellipsis, in the size and weight a title is set in.
-fn letters_in(cx: &mut TestAppContext, handle: AnyWindowHandle, title: &str, room: f32) -> usize {
+pub(super) fn letters_in(cx: &mut TestAppContext, handle: AnyWindowHandle, title: &str, room: f32) -> usize {
     cx.update_window(handle, |_, window, _| {
         let width = |text: &str| calm::text_width(window, text, 13.0, gpui_kit::FontWeight::MEDIUM);
         let ellipsis = width("\u{2026}");
@@ -327,19 +327,24 @@ fn the_title_is_left_its_least_at_every_width_and_the_buttons_that_do_not_fit_ar
                 let name = format!("{button}{row}");
                 assert!(at[&name][2] >= controls::HIT && at[&name][3] >= controls::HIT, "{width} wide: {name} is under 24 points");
             }
-            // What the title has: at rest what the slot leaves it, and pointed at what the slot leaves it as wide as its buttons.
+            // the cover (build4_left_sidebar): the title keeps the room it has at rest, pointed at or not, and the buttons lie over its end as
+            // one piece. What stays in view of the title is what lies before the fade that begins the piece: the room that the slot as wide
+            // as the buttons would have left it, the number that the grown slot of the old panel gave.
             let at_rest = calm::title_room(panel, calm::SLOT, lead);
             assert!((rest - at_rest).abs() < 0.5, "{width} wide (panel {panel}), row {row}: at rest the title has {rest}, the rule says {at_rest}");
+            assert!((pointed - rest).abs() < 0.5, "{width} wide (panel {panel}), row {row}: the title has {pointed} pointed at and {rest} at rest: it gives way");
+            let (title_left, cover_left) = (at[&format!("session-title-{row}")][0], at[&format!("session-cover-{row}")][0]);
+            let in_view = cover_left - calm::COVER_FADE - title_left;
             let by_rule = calm::title_room(panel, session_buttons::pointed_slot(calm::SLOT, wanted.len()), lead);
-            assert!((pointed - by_rule).abs() < 0.5, "{width} wide (panel {panel}), row {row}: the title has {pointed}, the slot that grew leaves {by_rule}");
+            assert!((in_view - by_rule).abs() < 0.5, "{width} wide (panel {panel}), row {row}: {in_view} of the title is in view of the cover, the rule says {by_rule}");
             assert!(
-                pointed >= session_buttons::TITLE_LEAST.min(at_rest) - 0.5,
-                "{width} wide (panel {panel}), row {row}: the title has {pointed} points beside {} buttons (at rest it has {at_rest})",
+                in_view >= session_buttons::TITLE_LEAST.min(at_rest) - 0.5,
+                "{width} wide (panel {panel}), row {row}: {in_view} points of the title are in view beside {} buttons (at rest it has {at_rest})",
                 wanted.len()
             );
             // In letters: what the person reads of a pointed row at the narrowest panel, with a pin before the title and with none.
-            let letters = letters_in(cx, handle, long, pointed);
-            assert!(letters >= LETTERS_LEAST, "{width} wide, row {row}: {letters} letters of the title are read in {pointed} points");
+            let letters = letters_in(cx, handle, long, in_view);
+            assert!(letters >= LETTERS_LEAST, "{width} wide, row {row}: {letters} letters of the title are read in {in_view} points");
         }
     }
 }
@@ -480,9 +485,14 @@ fn a_title_that_fits_the_room_of_the_pointed_row_is_not_cut_at_the_width_the_pan
     read_again(cx, &view, vec![past("fits-1", &title, 60)]);
     settle(cx, handle);
     point_at(cx, handle, "session-earlier-0");
-    let pointed = spots(cx, handle, "session-")["session-title-0"][2];
+    let at = spots(cx, handle, "session-");
+    let pointed = at["session-title-0"][2];
     assert!(pointed >= text, "the title {title:?} needs {text} points and the pointed row leaves it {pointed}: it would be cut");
     assert!((pointed - text).abs() < 1.0, "a title that fits is as wide as its text ({text}) and not as wide as the room: {pointed}");
+    // the cover (build4_left_sidebar): the buttons lie over the end of the title's room and not over the words of a title that fits it:
+    // the fade of the cover begins after the last of its letters.
+    let (title_left, cover_left) = (at["session-title-0"][0], at["session-cover-0"][0]);
+    assert!(cover_left - calm::COVER_FADE >= title_left + text - 0.5, "the fade of the cover begins at {} and the title {title:?} ends at {}", cover_left - calm::COVER_FADE, title_left + text);
     assert!(
         !described(cx, &view).contains("session 0:") || line_of(&described(cx, &view), &title).contains(&title),
         "the title is said whole: {}",

@@ -1222,11 +1222,12 @@ impl Workspace {
 
     /// A session of an agent that is over: its tile, its title in one line (or the name it was given), and, at the end, one meta: how
     /// long ago it was, or, in the list of all folders, which folder it was in; or, for a session that its agent worked on again after
-    /// it was archived, a quiet "Back". The whole row goes back to it. While it is pointed at, the slot of the meta is as wide as its
-    /// buttons and has them: Archive, Pin and the menu (the three dots, which the right button opens too), as many as the panel has room
-    /// for (`session_buttons`); the rest, "Open as thread" and the name among them, are in that menu. No tooltip lies on
-    /// the row unless its title was cut short, or the session is back and says why: then it says the title whole, beside the panel,
-    /// with what else there is to tell of the session.
+    /// it was archived, a quiet "Back". The whole row goes back to it. While it is pointed at (or a key has it), the buttons lie over the
+    /// end of the title as one piece in the tone of the row, with a short fade at its start, and the age gives way to them: Archive, Pin
+    /// and the menu (the three dots, which the right button opens too), as many as the panel has room for (`session_buttons`); the rest,
+    /// "Open as thread" and the name among them, are in that menu. The title keeps the room it has at rest. No tooltip lies on the row
+    /// unless its title is cut short by the buttons, or the session is back and says why: then it says the title whole, beside the
+    /// panel, with what else there is to tell of the session.
     #[allow(clippy::too_many_arguments)]
     fn session_row(&self, ix: usize, item: &Item, seen: &Seen, now: SystemTime, rect: Rect, row_focused: bool, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
@@ -1281,8 +1282,8 @@ impl Workspace {
         // Where it was: the folder, which the tooltip says last, or first in the list of every folder (`row_tip`).
         let folder = format!("In {}.", projects::shown(&item.cwd, home.as_deref()));
         // What stands before the title (a pin), and what the slot at the end has at rest (the room of the time, or of the "Back" that
-        // stands for it). A pointed row has the buttons that the panel has room for (`session_buttons`), the slot is as wide as they are
-        // then, and the title is cut where that leaves it: that is the room it has to fit in, and a title that is cut has its tooltip.
+        // stands for it). A pointed row has the buttons that the panel has room for (`session_buttons`), which lie over the end of the
+        // title: `room` is what stays in view of it before they begin, the room it has to fit in, and a title that is wider has its tooltip.
         let lead = if pinned { controls::ICON_SMALL + design::XS } else { 0.0 };
         let rest = if back { back_slot(window) } else { calm::slot_width(window, &meta) };
         let buttons = session_buttons::row_buttons(rect.w, rest, lead);
@@ -1384,15 +1385,13 @@ impl Workspace {
             .child(words)
             .when(!naming, |row| {
                 let meta_at_rest = if back { back_mark(ix, theme) } else { calm::meta_words(meta.clone(), theme.text_faint) };
-                // The slot has an id of its own: a style that a group gives to a layout (its width) reaches an element that has one
-                // when the frame is laid out, and one with no id only when it is painted, a frame too late for a width. While the buttons
-                // are held back (`row_buttons_held`) the pointed row keeps its meta and its width, and the buttons are there and clear.
+                // The slot keeps the width it has at rest: the buttons of a pointed row (or of one that a key has) lie over the end of the
+                // title as one piece in the tone of the row (`calm::covering_slot`), and the title keeps its room. While the buttons are held
+                // back (`row_buttons_held`) the pointed row keeps its meta, and the buttons are there and clear.
                 let slot = if row_buttons_held {
-                    calm::slot_held(meta_at_rest, actions).id(("session-slot", ix))
+                    calm::slot_held(meta_at_rest, actions)
                 } else {
-                    calm::slot(meta_at_rest, actions, group.clone())
-                        .id(("session-slot", ix))
-                        .group_hover(group.clone(), move |style| style.min_w(px(slot_pointed)))
+                    calm::covering_slot(meta_at_rest, actions, group.clone(), ix, row_focused, theme)
                 };
                 let row = row
                     .child(slot)
@@ -2220,4 +2219,8 @@ mod session_head_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_side_tests.rs"]
 mod session_side_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_cover_tests.rs"]
+mod session_cover_tests;
 
