@@ -349,6 +349,11 @@ pub(super) const GAP: f32 = 8.0;
 const PANEL_FADE: f32 = 18.0;
 /// How long the panel stays when the pointer has left it and its frame, where motion is wanted: long enough for a hand that slipped.
 const LINGER: Duration = Duration::from_millis(150);
+/// The wash on the row of a message that a press went to while it was in sight (`go`): how long it takes to come and go, how much of the text's
+/// own colour it is at the most, and how much of a tall message it covers (the first lines, which is where the eye is brought to).
+pub(super) const FLASH: Duration = Duration::from_millis(700);
+const FLASH_LEVEL: f32 = 0.10;
+const FLASH_MAX: f32 = 72.0;
 
 /// The height of the frame for `shown` dashes: the dashes, and the room above the first and under the last.
 pub(super) fn frame_height(shown: usize) -> f32 {
@@ -478,6 +483,28 @@ pub(super) struct HistoryRail {
     /// The message the panel's list was last brought to (an index into `marks`): when the marked row changes while the panel is up (a press took the
     /// Thread to another message, a new message came), the list shows it with as little scrolling as it takes.
     shown_at: Option<usize>,
+    /// The message that a press went to, until the Thread moves on by itself: the dash that is drawn long is that one, also where the press moved
+    /// nothing (the message was in sight and the list had nowhere to go), and `was` says what was read when the press was made, to tell when the
+    /// Thread reads another message (the press took it there, or the reader moved it since).
+    picked: Option<Picked>,
+    /// The wash on the row of a message that was pressed while it was in sight, and where the strip's own box begins in the window as the last
+    /// frame drew it (the wash is put from there).
+    flash: Option<Flash>,
+    origin: Rc<Cell<(f32, f32)>>,
+}
+
+/// The message that a press went to, as an index into `marks`, and the message that was read when the press was made.
+#[derive(Clone, Copy)]
+struct Picked {
+    at: usize,
+    was: usize,
+}
+
+/// The wash on the row of the item `item`, since when it was pressed.
+#[derive(Clone, Copy)]
+struct Flash {
+    item: usize,
+    since: Instant,
 }
 
 /// Where the pointer came onto or left.
@@ -525,6 +552,9 @@ impl HistoryRail {
             handle: UniformListScrollHandle::new(),
             centred: false,
             shown_at: None,
+            picked: None,
+            flash: None,
+            origin: Rc::default(),
         })
     }
 
@@ -536,7 +566,9 @@ impl HistoryRail {
         let (marks, says, items) =
             self.terminal.read(cx).chat().map_or((Vec::new(), Vec::new(), 0), |log| (marks_of(&log.items), answers_of(&log.items), log.items.len()));
         if *self.marks != marks {
+            // A message came, went or was cut: the numbers of the messages are not what they were, and what was pressed is not known by one.
             self.marks = Rc::new(marks);
+            self.picked = None;
             changed = true;
         }
         if *self.says != says {
@@ -612,8 +644,27 @@ impl HistoryRail {
             self.cursor = Some(at);
             self.pressed = true;
         }
+        // A message of his that is pressed is the one that the strip marks, also where the press moves nothing: it was in sight and the Thread
+        // is at its end, so the list has nowhere to go and the dash that is read would stay where it was. Where motion is wanted, and the row is
+        // in sight, it flashes once, so that the press is seen to have gone somewhere.
+        if let Some(at) = self.marks.iter().position(|&ix| ix == item) {
+            self.picked = Some(Picked { at, was: self.reading.you });
+        }
+        self.flash = (widgets::moves() && self.in_sight(item)).then(|| Flash { item, since: widgets::now() });
         self.chat.update(cx, |chat, cx| chat.reveal(item, cx)).ok();
         cx.notify();
+    }
+
+    /// Whether the row of `item` is wholly in sight, as the last frame drew the list: a row that was not drawn is not.
+    fn in_sight(&self, item: usize) -> bool {
+        let spans = self.spans.borrow();
+        let (top, height) = (spans.top(), self.room.map_or(0.0, |(_, height)| height));
+        spans.rows().iter().any(|&(ix, from, to)| ix == item && from >= top - 0.5 && to <= top + height + 0.5)
+    }
+
+    /// The message that is marked in his list: the one that a press went to while the Thread has not moved on, or else the one that is read.
+    fn read_you(&self) -> usize {
+        self.picked.map_or(self.reading.you, |picked| picked.at)
     }
 
     /// A tab was pressed: the list it holds is brought to where the person is.
@@ -630,7 +681,7 @@ impl HistoryRail {
 
     /// The list that the panel shows, and the row in it that is marked: the one that the arrow keys moved to, or else the one that is read.
     fn shown_list(&self) -> (Rc<Vec<usize>>, usize) {
-        let (list, read) = if self.tab_now() == Tab::You { (self.marks.clone(), self.reading.you) } else { (self.says.clone(), self.reading.said) };
+        let (list, read) = if self.tab_now() == Tab::You { (self.marks.clone(), self.read_you()) } else { (self.says.clone(), self.reading.said) };
         let at = self.cursor.unwrap_or(read).min(list.len().saturating_sub(1));
         (list, at)
     }
@@ -676,10 +727,11 @@ impl HistoryRail {
     fn measure(&self, cx: &mut Context<Self>) -> AnyElement {
         let (rail, spans, list) = (cx.entity().downgrade(), self.spans.clone(), self.list.clone());
         let (marks, says, told) = (self.marks.clone(), self.says.clone(), self.told);
-        let (room_then, reading_then, this_pressed) = (self.room, self.reading, self.pressed);
+        let (room_then, reading_then, this_pressed, origin) = (self.room, self.reading, self.pressed, self.origin.clone());
         canvas(
             move |bounds, _, cx| {
                 let room = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+                origin.set((f32::from(bounds.origin.x), f32::from(bounds.origin.y)));
                 let scrolled_up = list.read(cx).is_scrolled_up();
                 let reading = {
                     let spans = spans.borrow();
@@ -702,6 +754,11 @@ impl HistoryRail {
                                 this.seen = if this.tab_now() == Tab::You { reading.you } else { reading.said };
                                 this.pressed = false;
                             }
+                            if this.picked.is_some_and(|picked| picked.was != reading.you) {
+                                // The Thread reads another message than it did when the press was made (the press took it there, or the reader
+                                // moved it since): the dash that is read is the dash of what is read again.
+                                this.picked = None;
+                            }
                             cx.notify();
                         })
                         .ok();
@@ -723,6 +780,31 @@ impl HistoryRail {
     /// The tab that is shown: the one asked for, where the agent has said something to list.
     fn tab_now(&self) -> Tab {
         tab_shown(self.tab, self.says.len())
+    }
+
+    /// The wash over the row of the message that a press went to while it was in sight, which says which one it was: the text's own colour at a
+    /// tenth, coming in a moment and going slowly, over the first lines of the row. It is put from where the row was drawn at the last frame,
+    /// so that it goes with the row if the press moved the list too. None when it is over, or where no motion is wanted.
+    fn wash(&mut self, room: (f32, f32), window: &mut Window) -> Option<AnyElement> {
+        let Flash { item, since } = self.flash?;
+        let done = widgets::now().saturating_duration_since(since).as_secs_f32() / FLASH.as_secs_f32();
+        if done >= 1.0 || !widgets::moves() {
+            self.flash = None;
+            return None;
+        }
+        if !widgets::step_mode() {
+            window.request_animation_frame();
+        }
+        let (from, to) = self.spans.borrow().rows().iter().find(|(ix, ..)| *ix == item).map(|&(_, from, to)| (from, to))?;
+        let top = (from - self.origin.get().1).max(0.0);
+        let bottom = (to - self.origin.get().1).min(room.1).min(top + FLASH_MAX);
+        if bottom - top < 1.0 {
+            return None;
+        }
+        let width = (room.0 - 2.0 * S4).clamp(0.0, COLUMN);
+        let tone = design::fade(self.told.theme.text, FLASH_LEVEL * widgets::Motion::clear(done, FLASH, widgets::Motion::FAST, widgets::Motion::SLOW));
+        let wash = div().absolute().top(px(top)).left(px((room.0 - width) / 2.0)).w(px(width)).h(px(bottom - top)).rounded(px(design::R_SMALL)).bg(tone);
+        Some(named(wash, || "history-rail-flash".to_string()).into_any_element())
     }
 
     /// The panel: the head with its two tabs, and the list of the tab that is shown, one row for each message or answer, of which only the rows
@@ -895,6 +977,8 @@ impl Render for HistoryRail {
             self.was_open = false;
             self.centred = false;
             self.cursor = None;
+            self.picked = None;
+            self.flash = None;
             if self.focused {
                 // The stop the keyboard was on is gone (the window lets go of a focus that has no element in the frame): it goes back to the
                 // field, where it came from, unless it has gone somewhere of its own in the meantime.
@@ -930,7 +1014,7 @@ impl Render for HistoryRail {
                 self.cursor = None;
             }
         }
-        let at = self.reading.you.min(self.marks.len() - 1);
+        let at = self.read_you().min(self.marks.len() - 1);
         let shown = thinned(self.marks.len(), at, fit_most(room.1));
         // What a press on the frame goes to: the item of the message of the dash that is nearest.
         let items: Vec<usize> = shown.iter().map(|&k| self.marks[k]).collect();
@@ -981,6 +1065,9 @@ impl Render for HistoryRail {
         if open {
             side = side.child(self.panel(room, cx));
         }
-        root.child(side)
+        match self.wash(room, window) {
+            Some(wash) => root.child(wash).child(side),
+            None => root.child(side),
+        }
     }
 }

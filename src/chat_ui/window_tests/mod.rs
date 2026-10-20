@@ -139,6 +139,7 @@ mod strip_reach;
 mod thread_calm;
 mod new_page;
 mod page_small_scroll;
+mod strip_press;
 mod omp_settings;
 mod thoughts_off;
 mod ask_one;
