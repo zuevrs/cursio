@@ -15,5 +15,6 @@ mod new_page;
 mod thoughts_off;
 mod page_fold;
 mod thoughts_and_permissions;
+mod suggested_files;
 use rows_and_slots::*;
 use code_and_blocks::*;

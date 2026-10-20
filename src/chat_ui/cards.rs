@@ -404,13 +404,30 @@ pub(super) fn offered_error(items: &[Item]) -> Option<FailedRun> {
 
 /// Extracts up to 3 recent file paths from the chat transcript, and the failed command that is still worth adding (`offered_error`).
 pub(super) fn derive_suggestions(log: &chat::ChatLog) -> (Vec<String>, Option<FailedRun>) {
-    let mut files = Vec::new();
+    let base = (!log.cwd.is_empty()).then(|| Path::new(log.cwd.as_str()));
+    let is_file = |candidate: &str| {
+        let path = Path::new(candidate);
+        if path.is_absolute() {
+            path.is_file()
+        } else {
+            match base {
+                Some(cwd) if cwd.is_dir() => cwd.join(path).is_file(),
+                _ => path.is_file(),
+            }
+        }
+    };
+    let same_file = |a: &str, b: &str| {
+        a == b
+            || (Path::new(a).file_name() == Path::new(b).file_name()
+                && (a.ends_with(b) || b.ends_with(a)))
+    };
+    let mut files: Vec<String> = Vec::new();
     for item in log.items.iter().rev() {
         let Item::Tool(tool) = item else { continue };
         for detail in &tool.details {
             if let Detail::File(path) = detail {
                 let p = path.trim();
-                if !p.is_empty() && !files.iter().any(|existing| existing == p) && files.len() < 3 {
+                if !p.is_empty() && !files.iter().any(|existing| same_file(existing, p)) && is_file(p) && files.len() < 3 {
                     files.push(p.to_string());
                 }
             }
@@ -425,7 +442,8 @@ pub(super) fn derive_suggestions(log: &chat::ChatLog) -> (Vec<String>, Option<Fa
             let clean = token.split(':').next().unwrap_or(token).trim();
             if !clean.is_empty()
                 && (clean.contains('.') || clean.contains('/'))
-                && !files.iter().any(|existing| existing == clean)
+                && !files.iter().any(|existing| same_file(existing, clean))
+                && is_file(clean)
             {
                 files.push(clean.to_string());
             }

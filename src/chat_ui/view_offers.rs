@@ -586,11 +586,33 @@ impl ChatView {
             .filter(|(cmd, code)| !self.dismissed_suggestions.contains(&error_key(cmd, *code)));
 
         let max_files = if error.is_some() { 2 } else { 3 };
+        let base = {
+            let term = self.terminal.read(cx);
+            term.chat()
+                .map(|c| c.cwd.as_str())
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from)
+                .or_else(|| term.cwd.clone())
+        };
         let mut files = Vec::new();
         for candidate in self.suggested_files.iter().chain(derived_files.iter()) {
             let trimmed = candidate.trim();
             if trimmed.is_empty() || self.dismissed_suggestions.contains(trimmed) {
                 continue;
+            }
+            if self.local {
+                let cand = Path::new(trimmed);
+                let exists = if cand.is_absolute() {
+                    cand.is_file()
+                } else {
+                    match &base {
+                        Some(cwd) if cwd.is_dir() => cwd.join(cand).is_file(),
+                        _ => cand.is_file(),
+                    }
+                };
+                if !exists {
+                    continue;
+                }
             }
             let already_attached = self.files.iter().any(|f| {
                 f.path == trimmed
@@ -611,7 +633,7 @@ impl ChatView {
     pub(crate) fn accept_suggested_file(&mut self, path: String, cx: &mut Context<Self>) {
         self.dismissed_suggestions.insert(path.clone());
         self.suggested_files.retain(|item| item != &path);
-        let (resolved, size) = if Path::new(&path).is_relative() {
+        let Some((resolved, size)) = (if Path::new(&path).is_relative() {
             let base = {
                 let term = self.terminal.read(cx);
                 term.chat()
@@ -620,16 +642,29 @@ impl ChatView {
                     .map(PathBuf::from)
                     .or_else(|| term.cwd.clone())
             };
-            match base
-                .map(|b| b.join(&path))
-                .and_then(|cand| std::fs::metadata(&cand).ok().map(|meta| (cand, meta.len())))
-            {
-                Some((cand, len)) => (cand.to_string_lossy().into_owned(), len),
-                None => (path, 0),
-            }
+            let cand = match base {
+                Some(b) => b.join(&path),
+                None => PathBuf::from(&path),
+            };
+            std::fs::metadata(&cand)
+                .ok()
+                .filter(|meta| meta.is_file())
+                .map(|meta| {
+                    let display = if cand == Path::new(&path) {
+                        path.clone()
+                    } else {
+                        cand.to_string_lossy().into_owned()
+                    };
+                    (display, meta.len())
+                })
         } else {
-            let len = std::fs::metadata(&path).map_or(0, |meta| meta.len());
-            (path, len)
+            std::fs::metadata(&path)
+                .ok()
+                .filter(|meta| meta.is_file())
+                .map(|meta| (path, meta.len()))
+        }) else {
+            cx.notify();
+            return;
         };
         if self.files.len() < MOST_FILES && !self.files.iter().any(|file| file.path == resolved) {
             let lines = count_lines(Path::new(&resolved), size);
