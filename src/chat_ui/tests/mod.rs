@@ -13,6 +13,7 @@ mod perf_thread;
 mod history_rail;
 mod strip_narrow;
 mod strip_levels;
+mod going_back;
 mod new_page;
 mod thoughts_off;
 mod page_fold;

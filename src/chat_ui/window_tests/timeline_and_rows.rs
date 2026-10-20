@@ -270,12 +270,13 @@ fn revert_to_here_rolls_back_transcript_and_checkpoints_with_dirty_conflict_pill
         // Synthesized model/agent switch chip is present.
         assert!(all.contains("chat-setting-model:"), "missing chat-setting-model in:\n{all}");
 
-        // Make app.rs dirty on disk so `Revert to here` triggers the conflict confirmation pill first.
+        // Make app.rs dirty on disk so `Go back to here` triggers the conflict confirmation pill first.
         std::fs::write(&file_path, "fn main() {\n    dirty_edit();\n}\n").unwrap();
         view.update(cx, |view, cx| {
             view.revert_to_here(3, false, window, cx);
             let (_, _, conflicts) = view.revert_confirm.as_ref().expect("dirty file should trigger confirmation pill");
-            assert!(conflicts[0].contains("Revert transcript only"), "expected transcript-only note in conflict: {conflicts:?}");
+            // Mended for T3-10: the note said "(Revert transcript only)"; going back in a Thread is no longer called Revert.
+            assert!(conflicts[0].contains("Go back in the Thread only"), "expected transcript-only note in conflict: {conflicts:?}");
         });
         window.render_frame(cx);
         crate::probe::forget();

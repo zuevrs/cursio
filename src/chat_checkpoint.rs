@@ -208,13 +208,13 @@ pub fn preview_turns(turns: &[Turn]) -> Result<Vec<(String, usize, usize)>, Stri
     Ok(changed)
 }
 
-/// What is asked before a revert, from what the preview says: "Revert 3 files (+12 -5)", or that there is nothing to put back.
+/// What is asked before the files of a turn go back, from what the preview says: "Undo 3 files (+12 -5)", or that there is nothing to put back.
 pub fn preview_words(changed: &[(String, usize, usize)]) -> String {
     if changed.is_empty() {
         return "Files already match this checkpoint".to_string();
     }
     let (added, removed) = changed.iter().fold((0, 0), |(added, removed), (_, put, taken)| (added + put, removed + taken));
-    format!("Revert {} {} (+{added} -{removed})", changed.len(), files(changed.len()))
+    format!("Undo {} {} (+{added} -{removed})", changed.len(), files(changed.len()))
 }
 
 /// Takes the turn back; the files that are `overwrite` are put back even though they were changed since. This asks git and writes the
@@ -408,9 +408,10 @@ mod tests {
     fn what_is_asked_before_a_revert_says_how_many_files_and_lines_or_that_there_is_nothing_to_put_back() {
         assert_eq!(preview_words(&[]), "Files already match this checkpoint");
         let two = [("a.rs".to_string(), 3, 1), ("b.rs".to_string(), 9, 4)];
-        assert_eq!(preview_words(&two), "Revert 2 files (+12 -5)");
-        assert_eq!(preview_words(&two[..1]), "Revert 1 file (+3 -1)");
-        assert_eq!(preview_words(&[("logo.png".to_string(), 0, 0)]), "Revert 1 file (+0 -0)", "a binary file is a change of no lines");
+        // Mended for T3-10: the question said "Revert 2 files (+12 -5)"; taking files back is called Undo, as the card at the end of a turn has it.
+        assert_eq!(preview_words(&two), "Undo 2 files (+12 -5)");
+        assert_eq!(preview_words(&two[..1]), "Undo 1 file (+3 -1)");
+        assert_eq!(preview_words(&[("logo.png".to_string(), 0, 0)]), "Undo 1 file (+0 -0)", "a binary file is a change of no lines");
     }
 
     #[test]
@@ -446,7 +447,7 @@ mod tests {
         // what the agent made goes (two lines), and what the turn did not touch is not in the list.
         let changed = preview_revert(&dir, &start.commit).unwrap();
         assert_eq!(changed, [("a.txt".to_string(), 1, 2), ("gone.txt".to_string(), 1, 0), ("new.txt".to_string(), 0, 2)]);
-        assert_eq!(preview_words(&changed), "Revert 3 files (+2 -4)");
+        assert_eq!(preview_words(&changed), "Undo 3 files (+2 -4)");
         // The same through the turn, which is how the window asks.
         assert_eq!(preview_turns(std::slice::from_ref(&turn)).unwrap(), changed);
 

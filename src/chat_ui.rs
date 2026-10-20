@@ -769,7 +769,7 @@ pub struct ChatView {
     hunk_states: HashMap<(String, usize), chat_tools::HunkState>,
     /// Footer indices of turns whose changes were marked `Keep All` or reverted.
     kept_turns: HashMap<usize, chat_tools::HunkState>,
-    /// Pending confirmation pill when `Revert to here` encounters dirty files that would conflict (`(ix, keep, conflicts)`).
+    /// Pending confirmation pill when `Go back to here` encounters dirty files that would conflict (`(ix, keep, conflicts)`).
     revert_confirm: Option<(usize, usize, Vec<String>)>,
     /// The question under a message whose revert was asked for, while what putting the files back would change is read and until the person
     /// answers (see `begin_revert`); and how many were asked, to tell a reading that comes for a question that was let go of since.

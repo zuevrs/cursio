@@ -408,7 +408,7 @@ pub enum Event {
     /// messages), the scope and the folder of the project that `checkpoint` is asked for them by, and how many files the turn
     /// changed. Told once, after the end of the turn, and only where the checkpoints are on.
     Checkpoint { turn: u32, scope: String, root: String, files: usize },
-    /// Roll the conversation transcript back so only the first `keep` items remain (`Revert to here`).
+    /// Roll the conversation transcript back so only the first `keep` items remain (`Go back to here`).
     Truncated { keep: usize },
     /// Swap two queued messages (`from` and `to` among the waiting messages).
     QueueMoved { from: usize, to: usize },
@@ -683,7 +683,7 @@ pub enum Input {
     /// A line for the conversation to keep, which is no message of anyone's: "Handed off to Codex". The program keeps it with the rest
     /// and tells it again to a window that comes later, as it tells what it said itself.
     Note { text: String },
-    /// Roll the conversation transcript back so only the first `keep` items remain (`Revert to here`).
+    /// Roll the conversation transcript back so only the first `keep` items remain (`Go back to here`).
     Truncate { keep: usize },
     /// Move a queued message from queue index `from` to `to`.
     QueueMove { from: usize, to: usize },

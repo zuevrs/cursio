@@ -41,7 +41,8 @@ impl Action {
     pub fn label(self) -> &'static str {
         match self {
             Action::Copy => "Copy",
-            Action::Revert => "Revert to here",
+            // The arrow cuts the Thread back to this message: "Go back to here" (T3-10). Taking FILES back is `Undo`; the action keeps its name `revert` for scripts.
+            Action::Revert => "Go back to here",
             Action::Fork => "Fork from here",
             Action::SendNow => "Send now",
         }
@@ -558,7 +559,8 @@ mod tests {
 
     #[test]
     fn the_arrow_is_named_and_does_not_explain_itself() {
-        assert_eq!(Action::Revert.label(), "Revert to here");
+        // Mended for T3-10: it said "Revert to here"; the arrow cuts the Thread back, and putting files back is called Undo.
+        assert_eq!(Action::Revert.label(), "Go back to here");
         assert_eq!(Action::Revert.about(), None);
     }
 
