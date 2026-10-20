@@ -42,8 +42,18 @@ impl Workspace {
                 // An agent that says nothing is read from its screen: the line
                 // that says how to stop it is work, a question is a question.
                 // One that went quiet after working is taken to want its user.
+                let chat_ended = terminal.chat().is_some_and(|chat| chat.over);
+                let chat_working = terminal
+                    .chat()
+                    .is_some_and(|chat| !chat.over && chat.working.is_some() && chat.asked().is_none() && !chat.login);
                 let (look, guessed) = match (&terminal.status, pane.seen) {
                     _ if terminal.ask.is_some() => (rail::Look::Waiting, false),
+                    _ if chat_working => (rail::Look::Working, false),
+                    (Some(status), _)
+                        if chat_ended && matches!(status.state, AgentState::Waiting | AgentState::Working) =>
+                    {
+                        (rail::Look::Idle, false)
+                    }
                     // One whose hooks do not say when it asks, and is at work by
                     // them, is asking when its screen says so.
                     (Some(status), Some(Seen::Asking)) if status.state == AgentState::Working => {
@@ -145,6 +155,34 @@ impl Workspace {
             .collect();
         rail::retain_machine_slots(self.machine.as_deref(), &live);
         agents
+    }
+
+    /// What this workspace tells the rail: a failure that the person has already looked at (`!pane.attention`) is over for
+    /// the rail too, just as it is for the tab strip (`badges_as`), so a seen tab with no red dot does not keep the rail red and untucked.
+    /// A live `Waiting` ask stays until answered or cancelled.
+    pub fn rail_agents(&self, cx: &gpui_kit::App) -> Vec<rail::Agent> {
+        let mut agents = self.agents(cx);
+        for agent in &mut agents {
+            if agent.look == rail::Look::Error
+                && self.panes.get(&agent.key.1).is_some_and(|pane| !pane.attention)
+            {
+                agent.look = rail::Look::Idle;
+            }
+        }
+        agents
+    }
+
+    /// The window is in front of the person now: whatever was waiting to be seen in the focused pane of the active tab has been seen.
+    pub fn see_focused(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if crate::notify::window_active(window)
+            && self.in_front
+            && let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused)
+            && let Some(pane) = self.panes.get_mut(&id)
+            && pane.attention
+        {
+            pane.attention = false;
+            self.report_attention(cx);
+        }
     }
 
     /// The panes of the tab in front, as the rail names them: where the person is looking, and so where the jump key does not go.
@@ -539,6 +577,10 @@ impl Workspace {
                 return;
             }
         }
+        if let Some(pane) = self.panes.get_mut(&id) {
+            pane.attention = false;
+        }
+        self.report_attention(cx);
         terminal.update(cx, |terminal, cx| {
             terminal.paste(&text);
             // A thread's own answer event clears its waiting state when the ask is really settled; a terminal has none.
@@ -585,6 +627,10 @@ impl Workspace {
         let Some(first) = iter.next() else {
             return;
         };
+        if let Some(pane) = self.panes.get_mut(&id) {
+            pane.attention = false;
+        }
+        self.report_attention(cx);
         entity.update(cx, |terminal, cx| {
             let application = terminal.mode().contains(alacritty_terminal::term::TermMode::APP_CURSOR);
             let bytes = first.bytes(application);
@@ -753,5 +799,124 @@ thread_local! {
 pub(crate) fn take_interrupted_bytes() -> Vec<(PaneId, Vec<u8>)> {
     INTERRUPTED_BYTES.with(|cell| std::mem::take(&mut *cell.borrow_mut()))
 }
+
+#[cfg(all(test, feature = "offscreen"))]
+mod tests {
+    use super::super::door_tests::{quiet_workspace, tab_of};
+    use super::super::popover_kit::window;
+    use super::*;
+    use crate::wire::{AgentState, PaneStatus};
+    use gpui_kit::TestAppContext;
+
+    fn status_of(state: AgentState, label: &str) -> PaneStatus {
+        PaneStatus {
+            state,
+            message: Some(label.to_string()),
+            serial: 1,
+            task: Some("Check the rail".to_string()),
+            activity: None,
+            agent: Some("Claude Code".to_string()),
+            subagents: Vec::new(),
+            session: None,
+            doing: None,
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_seen_failure_or_completion_leaves_the_rail_quiet_while_an_unseen_failure_and_a_live_ask_stay_urgent(cx: &mut TestAppContext) {
+        crate::notify::pretend_active(Some(true));
+        let (_guard, handle, workspace) = window(cx, |window, cx| {
+            let mut ws = quiet_workspace(window, cx);
+            tab_of(&mut ws, &[1], "dsh", window, cx);
+            tab_of(&mut ws, &[2], "Codex", window, cx);
+            for (id, prog) in [(1, "claude"), (2, "codex")] {
+                ws.panes[&id].terminal.update(cx, |term, _| term.process = Some(prog.to_string()));
+            }
+            ws.active = 1;
+            ws
+        });
+
+        // Pane 1 (`dsh`) fails in the background while the person is on tab 1 (`Codex`).
+        cx.update_window(handle, |_, window, cx| {
+            workspace.update(cx, |ws, cx| {
+                ws.panes.get_mut(&1).unwrap().attention = true;
+                ws.panes[&1].terminal.update(cx, |term, _| term.status = Some(status_of(AgentState::Error, "Error")));
+                let rail_before = ws.rail_agents(cx);
+                let tally_before = rail::Tally::of(&rail_before);
+                assert_eq!(tally_before.failed, 1, "an unseen background failure keeps its red badge on the rail");
+                assert!(!rail::tucked(rail::Show::Always, &tally_before, false, false, false));
+
+                // Looking at the failed tab clears its unseen attention, matching the tab strip (`badges_as`).
+                ws.active = 0;
+                ws.see_focused(window, cx);
+                let badge = &ws.badges(&[1], &ws.agents(cx))[0];
+                assert_eq!(badge.look, rail::Look::Idle, "the tab strip drops the red dot once seen");
+                let rail_after = ws.rail_agents(cx);
+                let dsh = rail_after.iter().find(|agent| agent.key.1 == 1).expect("dsh agent");
+                assert_eq!(dsh.look, rail::Look::Idle, "the rail drops the seen failure too");
+                let tally_after = rail::Tally::of(&rail_after);
+                assert_eq!(tally_after.urgent(), 0);
+                assert!(rail::tucked(rail::Show::Always, &tally_after, false, false, false));
+
+                // A live `Waiting` ask stays urgent even when the pane is focused, until answered.
+                ws.panes.get_mut(&1).unwrap().attention = true;
+                ws.panes[&1].terminal.update(cx, |term, _| term.status = Some(status_of(AgentState::Waiting, "Run `cargo test`?")));
+                ws.see_focused(window, cx);
+                let waiting_tally = rail::Tally::of(&ws.rail_agents(cx));
+                assert_eq!(waiting_tally.waiting, 1, "a live ask stays on the rail while the person looks at the tab");
+                assert!(!rail::tucked(rail::Show::Always, &waiting_tally, false, false, false));
+
+                // Answering from the rail clears both `terminal.status` and `pane.attention`, so `(None, None) if pane.attention` does not re-trigger.
+                ws.panes.get_mut(&1).unwrap().attention = true;
+                ws.press_in(1, vec![crate::menu::Press::Enter], cx);
+                let answered_tally = rail::Tally::of(&ws.rail_agents(cx));
+                assert_eq!(answered_tally.urgent(), 0, "answering clears pane.attention as well as terminal.status");
+            });
+        })
+        .unwrap();
+        crate::notify::pretend_active(None);
+    }
+
+    #[gpui_kit::test]
+    fn a_thread_that_starts_a_new_turn_or_ends_sheds_a_stale_hook_state(cx: &mut TestAppContext) {
+        let (_guard, _handle, workspace) = window(cx, |window, cx| {
+            let mut ws = quiet_workspace(window, cx);
+            tab_of(&mut ws, &[1], "dsh", window, cx);
+            ws.panes[&1].terminal.update(cx, |term, cx| {
+                term.process = Some("claude".to_string());
+                term.status = Some(status_of(AgentState::Error, "Error"));
+                term.hears(
+                    &[
+                        crate::chat::Event::Reset,
+                        crate::chat::Event::Hello { who: "Claude".into(), cwd: "/tmp/project".into(), ready: true, session: None },
+                        crate::chat::Event::Started,
+                        crate::chat::Event::Working { doing: Some("Thinking".into()), secs: 1 },
+                    ],
+                    cx,
+                );
+            });
+            ws
+        });
+
+        cx.update(|cx| {
+            let ws = workspace.read(cx);
+            let look = ws.agents(cx).into_iter().find(|a| a.key.1 == 1).unwrap().look;
+            assert_eq!(look, rail::Look::Working, "a Thread actively working on a turn is Working even if a hook status still says Error");
+        });
+
+        cx.update(|cx| {
+            workspace.update(cx, |ws, cx| {
+                ws.panes[&1].terminal.update(cx, |term, cx| {
+                    term.status = Some(status_of(AgentState::Waiting, "Allow tool?"));
+                    term.hears(&[crate::chat::Event::Over], cx);
+                });
+            });
+            let ws = workspace.read(cx);
+            let look = ws.agents(cx).into_iter().find(|a| a.key.1 == 1).unwrap().look;
+            assert_eq!(look, rail::Look::Idle, "a Thread that has ended does not stay stuck in Waiting from a stale hook status");
+        });
+    }
+}
+
 
 
