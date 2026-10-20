@@ -112,31 +112,22 @@ pub(super) fn setup_of(look: &Look) -> Setup {
 }
 
 /// What a row says of how far the agent is set up, and whether that is something to look at. Nothing where there is nothing to set up.
+/// A row says only how the agent stands: what the switch does is said once, in the head of the list (P3-6 of the third audit).
 pub(super) fn setup_words(can: Can, setup: &Setup) -> Option<(String, bool)> {
     let both = (can.hooks, can.skill);
-    let gives = match both {
-        (true, true) => "status and skill",
-        (true, false) => "status",
-        (false, true) => "skill",
-        (false, false) => return None,
-    };
+    if both == (false, false) {
+        return None;
+    }
     // What it lacks, so that a person is told why there is one of the two only.
     let lacks = match both {
-        (true, false) => " It has no skill to teach.",
+        (true, false) => " No skill to teach.",
         (false, true) => " It tells Cursio its status by itself.",
         _ => "",
     };
     match setup {
         Setup::Nothing => None,
-        Setup::On => Some((format!("Set up: {gives} in place.{lacks}"), false)),
-        Setup::Off => Some((
-            match both {
-                (true, true) => "Not set up. Status shows when it works or waits, and the skill teaches it about Cursio.".to_string(),
-                (true, false) => format!("Not set up. Status shows when it works or waits.{lacks}"),
-                _ => format!("Not set up. The skill teaches it about Cursio.{lacks}"),
-            },
-            false,
-        )),
+        Setup::On => Some((format!("Set up.{lacks}"), false)),
+        Setup::Off => Some((format!("Not set up.{lacks}"), false)),
         Setup::Part(missing) => Some((format!("Partly set up. Missing: {}.", missing.join(", ")), true)),
         Setup::Left(why) => Some((format!("Left alone: {why}"), true)),
     }
@@ -382,12 +373,20 @@ impl SettingsView {
             bar,
             cx,
         );
+        // What the key does with the choice is said where the choice is, and not in the head of the list (P3-3).
         div()
             .flex_none()
             .flex()
             .items_center()
             .gap(px(controls::SM))
-            .child(div().text_size(px(12.0)).text_color(theme.text_dim).child("Opens as"))
+            .child(
+                div()
+                    .id(SharedString::from(format!("opens-as-{id}")))
+                    .text_size(px(12.0))
+                    .text_color(theme.text_dim)
+                    .tooltip(widgets::tip("Enter in the palette starts the agent this way", Some("Alt-Enter starts the other"), None, theme))
+                    .child("Opens as"),
+            )
             .child(choice)
             .into_any_element()
     }

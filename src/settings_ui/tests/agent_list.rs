@@ -92,10 +92,11 @@ fn how_far_an_agent_is_set_up_is_read_from_the_state_of_its_hooks_and_of_its_ski
 #[test]
 fn a_row_says_how_far_the_agent_is_set_up_and_why_it_has_one_of_the_two_only() {
     let both = Can { hooks: true, skill: true };
+    // A row says only how the agent stands: what Set up does is said once, in the head of the list, and not again under every name (P3-6).
     let (on, look_at) = setup_words(both, &Setup::On).unwrap();
-    assert_eq!((on.as_str(), look_at), ("Set up: status and skill in place.", false));
+    assert_eq!((on.as_str(), look_at), ("Set up.", false));
     let (off, look_at) = setup_words(both, &Setup::Off).unwrap();
-    assert!(off.starts_with("Not set up.") && off.contains("Status shows when it works or waits") && off.contains("skill teaches it about Cursio"), "{off}");
+    assert_eq!(off, "Not set up.", "the sentence of the head is not said again on a row");
     assert!(!look_at, "an agent that is not set up is nothing to look at");
     let (part, look_at) = setup_words(both, &Setup::Part(vec!["status", "skill"])).unwrap();
     assert_eq!((part.as_str(), look_at), ("Partly set up. Missing: status, skill.", true));
@@ -103,14 +104,34 @@ fn a_row_says_how_far_the_agent_is_set_up_and_why_it_has_one_of_the_two_only() {
     assert_eq!((left.as_str(), look_at), ("Left alone: a folder of its own", true));
     // The agents that have the one of the two say why they have not both.
     let (gemini, _) = setup_words(Can { hooks: true, skill: false }, &Setup::On).unwrap();
-    assert!(gemini.contains("status in place") && gemini.contains("It has no skill to teach"), "{gemini}");
+    assert_eq!(gemini, "Set up. No skill to teach.");
+    let (gemini_off, _) = setup_words(Can { hooks: true, skill: false }, &Setup::Off).unwrap();
+    assert_eq!(gemini_off, "Not set up. No skill to teach.");
     let (omp, _) = setup_words(Can { hooks: false, skill: true }, &Setup::Off).unwrap();
-    assert!(omp.contains("skill teaches it about Cursio") && omp.contains("It tells Cursio its status by itself"), "{omp}");
+    assert_eq!(omp, "Not set up. It tells Cursio its status by itself.");
     let (omp_on, _) = setup_words(Can { hooks: false, skill: true }, &Setup::On).unwrap();
-    assert!(omp_on.starts_with("Set up: skill in place.") && omp_on.contains("It tells Cursio its status by itself"), "{omp_on}");
+    assert_eq!(omp_on, "Set up. It tells Cursio its status by itself.");
     // Where there is nothing to set up, a row says nothing of it.
     assert_eq!(setup_words(Can { hooks: false, skill: false }, &Setup::Nothing), None);
     assert_eq!(setup_words(both, &Setup::Nothing), None);
+}
+
+#[test]
+fn the_head_of_the_list_says_what_set_up_and_check_do_once_in_two_sentences_with_the_names_in_quotes() {
+    let about = catalogue_page::AGENT_LIST_ABOUT;
+    // The two buttons, their names in quotes (they are not words of the sentence), and a full stop at the end.
+    assert!(about.starts_with("\u{201c}Set up\u{201d} ") && about.contains(" \u{201c}Check\u{201d} "), "{about}");
+    assert!(about.ends_with('.'), "the head ends with a full stop: {about}");
+    assert_eq!(about.matches(". ").count(), 1, "two sentences, one idea in each: {about}");
+    // What the choice of how an agent opens does is said by the choice, and not in the head (it read like a slip: `Opens as is what Enter starts`).
+    assert!(!about.contains("Opens as") && !about.contains("Alt-Enter"), "{about}");
+    // And no row says it again, in any state of any of the three kinds of agent.
+    for can in [Can { hooks: true, skill: true }, Can { hooks: true, skill: false }, Can { hooks: false, skill: true }] {
+        for setup in [Setup::On, Setup::Off, Setup::Part(vec!["skill"])] {
+            let (words, _) = setup_words(can, &setup).unwrap();
+            assert!(!words.contains("teaches") && !words.contains("Status shows") && !words.contains("works or waits"), "{words}");
+        }
+    }
 }
 
 #[test]

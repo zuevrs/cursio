@@ -208,6 +208,34 @@ fn the_page_has_one_list_with_a_row_for_each_agent_that_is_here_and_no_other_pla
     let _ = std::fs::remove_dir_all(&home);
 }
 
+/// P3-7 of the third audit: how an agent opens is on a line of its own, under the buttons, in every row. It wrapped to such a line in a row
+/// that has an account chip and stood at the right end of the buttons in one that has none, so it was in a different place from row to row.
+#[gpui_kit::test]
+fn how_an_agent_opens_is_on_a_line_of_its_own_under_the_buttons_in_every_row_with_a_chip_or_without_one(cx: &mut TestAppContext) {
+    let home = home_of("opens");
+    let ids = ["claude-code", "codex", "gemini-cli", "opencode"];
+    let agents = entries_named(&["Claude Code", "Codex", "Gemini CLI", "OpenCode"]);
+    let (_guard, handle, view) = the_list(cx, &Config::default(), agents.into_iter().map(|entry| (entry, State::Found)).collect(), &home);
+    let _ = &view;
+    for width in [900.0, 640.0] {
+        let boxes = super::welcome_settings::narrow(cx, handle, width, 900.0);
+        let (mut with_chip, mut without) = (0, 0);
+        let mut left = None;
+        for id in ids {
+            let (start, thread) = (boxes.at(&format!("catalogue-start-{id}")), boxes.at(&format!("opens-{id}-thread")));
+            // Under the buttons of its row, whether that row has an account chip on the line of the buttons or none.
+            let chip = boxes.0.iter().any(|(name, spot)| name.starts_with("account-switch-") && same(spot.middle(), start.middle()));
+            if chip { with_chip += 1 } else { without += 1 }
+            assert!(thread.y >= start.bottom() - 1.0, "{width}: {id} (chip: {chip}): how it opens is under the buttons: {start:?} {thread:?}");
+            // And at the same left edge in every row: the choice is the first thing on its line.
+            let first = *left.get_or_insert(thread.x);
+            assert!(same(thread.x, first), "{width}: {id} (chip: {chip}): the choice begins at {} and not at {first}", thread.x);
+        }
+        assert!(with_chip > 0 && without > 0, "{width}: the rows are of both kinds, with a chip and without: {with_chip} {without}");
+    }
+    let _ = std::fs::remove_dir_all(&home);
+}
+
 #[gpui_kit::test]
 fn the_list_is_drawn_with_three_agents_and_with_nine_and_the_longer_one_is_longer_with_every_row_in_its_place(cx: &mut TestAppContext) {
     let names = ["Claude Code", "Codex", "Gemini CLI", "Cursor Agent", "Grok", "pi", "OpenCode", "omp", "dsh"];
