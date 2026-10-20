@@ -118,6 +118,8 @@ mod tests {
         assert_eq!(row_buttons(NARROWEST, calm::SLOT, PIN_LEAD), [Archive, More], "never fewer than two, whatever is left");
     }
 
+    // the cover (build4_left_sidebar): `title_room` of a pointed row is what stays IN VIEW of the title before the cover's fade, not the width
+    // of the title's box (that keeps `calm::title_room` of the slot at rest, pointed or not); the rule that the least is 56 is about the view.
     #[test]
     fn the_buttons_never_leave_a_title_less_than_the_least_unless_it_had_less_at_rest() {
         for panel in (NARROWEST as i32..=640).map(|width| width as f32) {
@@ -134,6 +136,8 @@ mod tests {
         }
     }
 
+    // the cover (build4_left_sidebar): the figures are what stays in view of the title at 244 (100, and 84 behind a pin), the same as when the
+    // slot grew; the title's own box is 128 (112 behind a pin) and the cover lies over the end of it.
     #[test]
     fn the_title_is_not_cut_where_it_fits_at_the_width_the_panel_begins_at() {
         // The owner's figure for the usual panel: about 96 points of title with the two buttons and the dots, not the 56 of four buttons.
@@ -144,11 +148,24 @@ mod tests {
         assert_eq!(room, title_room(BEGINS, calm::SLOT, 0.0, 4) + 28.0, "the four buttons that were left 72: a title of the first word and a half");
     }
 
+    // the cover (build4_left_sidebar): "room pointed" is the room in view; the cover reaches into the title by the 28 that the buttons take
+    // beyond the slot at rest, less nothing here (the gap before the fade is the cover test's).
     #[test]
     fn a_title_has_the_same_room_pointed_as_at_rest_when_the_buttons_fit_in_the_slot() {
         assert_eq!(title_room(NARROWEST, calm::SLOT, 0.0, 2), calm::title_room(NARROWEST, calm::SLOT, 0.0));
         assert_eq!(title_room(BEGINS, calm::SLOT, 0.0, 3), calm::title_room(BEGINS, calm::SLOT, 0.0) - 28.0, "the three take 28 more than the slot at rest");
         assert_eq!(title_room(BEGINS, 76.0, 0.0, 2), calm::title_room(BEGINS, 76.0, 0.0), "a long time already took more than two buttons");
         assert_eq!(title_room(BEGINS, 80.0, 0.0, 3), calm::title_room(BEGINS, 80.0, 0.0), "and as much as three");
+    }
+
+    // the cover (build4_left_sidebar): how far the cover reaches into the title's box is what the buttons take beyond the slot at rest; two
+    // buttons are the slot, so the cover then lies over the gap and nothing of the title's room.
+    #[test]
+    fn the_cover_reaches_into_the_title_by_what_the_buttons_take_beyond_the_slot() {
+        let reach = |panel: f32, rest: f32, lead: f32, count: usize| calm::title_room(panel, rest, lead) - title_room(panel, rest, lead, count);
+        assert_eq!(reach(BEGINS, calm::SLOT, 0.0, 3), 28.0);
+        assert_eq!(reach(BEGINS, calm::SLOT, PIN_LEAD, 3), 28.0, "a pin before the title moves both rooms alike");
+        assert_eq!(reach(BEGINS, calm::SLOT, 0.0, 2), 0.0);
+        assert_eq!(reach(NARROWEST, calm::SLOT, 0.0, 2), 0.0);
     }
 }
