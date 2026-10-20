@@ -1,0 +1,40 @@
+//! The palette's rows read in sentence case (audit of 2026-10-20, S3-8): `Rename tab`, not `Rename Tab`. Title Case is for the native menu
+//! bar alone (`src/app.rs`). A new command that is written in Title Case fails here, with the word that gave it away.
+use super::*;
+
+/// The words that keep their capitals in the middle of a title: names of products and editors, and initials.
+const KEEP: &[&str] = &["Cursio", "Cursio's", "Cursor", "Zed", "VS", "Code", "ID", "PR"];
+
+/// The words of `title` after the first that begin with a capital and are not on the list above.
+fn capitals_in(title: &str) -> Vec<&str> {
+    title
+        .split(' ')
+        .skip(1)
+        .filter(|word| word.chars().next().is_some_and(|first| first.is_uppercase()) && !KEEP.contains(&word.trim_end_matches("...")))
+        .collect()
+}
+
+#[test]
+fn every_command_title_reads_in_sentence_case() {
+    for command in Command::ALL {
+        let title = command.title();
+        assert!(capitals_in(title).is_empty(), "{title:?} is in Title Case: {:?}", capitals_in(title));
+    }
+}
+
+#[test]
+fn every_setup_row_reads_in_sentence_case() {
+    for setup in Setup::ALL {
+        let title = setup.title();
+        assert!(capitals_in(title).is_empty(), "{title:?} is in Title Case: {:?}", capitals_in(title));
+    }
+}
+
+#[test]
+fn the_check_sees_title_case_and_lets_a_sentence_through() {
+    assert_eq!(capitals_in("Rename Tab"), ["Tab"]);
+    assert_eq!(capitals_in("Set Up Agent Status"), ["Up", "Agent", "Status"]);
+    assert!(capitals_in("Rename tab").is_empty());
+    assert!(capitals_in("Open in VS Code").is_empty());
+    assert!(capitals_in("Update Cursio on a Computer").len() == 1);
+}

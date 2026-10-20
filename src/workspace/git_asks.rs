@@ -137,13 +137,13 @@ impl Ask {
     /// What the palette says for it.
     pub(super) fn title(self, git: &Git) -> String {
         match (self, &git.pull) {
-            (Ask::Commit, _) => "Ask the Agent to Commit".to_string(),
-            (Ask::CommitPush, _) => "Ask the Agent to Commit and Push".to_string(),
-            (Ask::PullRequest, Some(pull)) => format!("Ask the Agent to Update PR #{}", pull.number),
-            (Ask::PullRequest, None) => "Ask the Agent to Open the Pull Request".to_string(),
-            (Ask::Review, _) => "Ask the Agent to Review".to_string(),
-            (Ask::FixComments, _) => "Ask the Agent to Fix the Comments".to_string(),
-            (Ask::Conflicts, _) => "Ask the Agent to Resolve Conflicts".to_string(),
+            (Ask::Commit, _) => "Ask the agent to commit".to_string(),
+            (Ask::CommitPush, _) => "Ask the agent to commit and push".to_string(),
+            (Ask::PullRequest, Some(pull)) => format!("Ask the agent to update PR #{}", pull.number),
+            (Ask::PullRequest, None) => "Ask the agent to open the pull request".to_string(),
+            (Ask::Review, _) => "Ask the agent to review".to_string(),
+            (Ask::FixComments, _) => "Ask the agent to fix the comments".to_string(),
+            (Ask::Conflicts, _) => "Ask the agent to resolve conflicts".to_string(),
         }
     }
 
@@ -616,12 +616,12 @@ mod tests {
         let config = Config::default();
         let open = Git { staged: 0, changed: 0, ..dirty_on_a_branch() };
         assert_eq!(Ask::PullRequest.label(&open), "Open the pull request");
-        assert_eq!(Ask::PullRequest.title(&open), "Ask the Agent to Open the Pull Request");
+        assert_eq!(Ask::PullRequest.title(&open), "Ask the agent to open the pull request");
         let opening = Ask::PullRequest.text(&open, &config).unwrap();
         assert!(opening.starts_with("Open a pull request for feature/x into main"), "{opening}");
         let with_one = Git { pull: Some(pull(12, false)), ..open };
         assert_eq!(Ask::PullRequest.label(&with_one), "Update PR #12");
-        assert_eq!(Ask::PullRequest.title(&with_one), "Ask the Agent to Update PR #12");
+        assert_eq!(Ask::PullRequest.title(&with_one), "Ask the agent to update PR #12");
         let updating = Ask::PullRequest.text(&with_one, &config).unwrap();
         assert!(updating.starts_with("Update pull request #12 (https://github.com/o/r/pull/12)"), "{updating}");
         // The other labels and titles.
@@ -630,11 +630,11 @@ mod tests {
         assert_eq!(Ask::Review.label(&with_one), "Review against main");
         assert_eq!(Ask::FixComments.label(&with_one), "Fix the comments on #12");
         assert_eq!(Ask::Conflicts.label(&with_one), "Resolve the conflicts with main");
-        assert_eq!(Ask::Commit.title(&with_one), "Ask the Agent to Commit");
-        assert_eq!(Ask::CommitPush.title(&with_one), "Ask the Agent to Commit and Push");
-        assert_eq!(Ask::Review.title(&with_one), "Ask the Agent to Review");
-        assert_eq!(Ask::FixComments.title(&with_one), "Ask the Agent to Fix the Comments");
-        assert_eq!(Ask::Conflicts.title(&with_one), "Ask the Agent to Resolve Conflicts");
+        assert_eq!(Ask::Commit.title(&with_one), "Ask the agent to commit");
+        assert_eq!(Ask::CommitPush.title(&with_one), "Ask the agent to commit and push");
+        assert_eq!(Ask::Review.title(&with_one), "Ask the agent to review");
+        assert_eq!(Ask::FixComments.title(&with_one), "Ask the agent to fix the comments");
+        assert_eq!(Ask::Conflicts.title(&with_one), "Ask the agent to resolve conflicts");
     }
 
     #[test]
