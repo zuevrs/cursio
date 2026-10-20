@@ -93,10 +93,9 @@ struct Snapshot {
 }
 
 #[cfg(test)]
-static LIBRARY_READ_COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-#[cfg(test)]
 thread_local! {
+    static LIBRARY_READ_COUNT: std::sync::Arc<std::sync::atomic::AtomicUsize> =
+        std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     static TEST_LIBRARY_HOME: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) };
 }
 
@@ -107,12 +106,12 @@ pub(super) fn set_test_library_home(home: Option<std::path::PathBuf>) {
 
 #[cfg(test)]
 pub(super) fn reset_library_read_count() {
-    LIBRARY_READ_COUNT.store(0, std::sync::atomic::Ordering::SeqCst);
+    LIBRARY_READ_COUNT.with(|slot| slot.store(0, std::sync::atomic::Ordering::SeqCst));
 }
 
 #[cfg(test)]
 pub(super) fn library_read_count() -> usize {
-    LIBRARY_READ_COUNT.load(std::sync::atomic::Ordering::SeqCst)
+    LIBRARY_READ_COUNT.with(|slot| slot.load(std::sync::atomic::Ordering::SeqCst))
 }
 
 impl Snapshot {
@@ -317,13 +316,15 @@ impl SettingsView {
     pub(super) fn library_refresh(&mut self, cx: &mut Context<Self>) {
         #[cfg(test)]
         let test_home = TEST_LIBRARY_HOME.with(|slot| slot.borrow().clone());
+        #[cfg(test)]
+        let read_counter = LIBRARY_READ_COUNT.with(std::clone::Clone::clone);
         self.library.task = Some(cx.spawn(async move |this, cx| {
             let snap = cx
                 .background_executor()
                 .spawn(async move {
                     #[cfg(test)]
                     if let Some(home) = test_home {
-                        LIBRARY_READ_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        read_counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                         return Snapshot::read(&store::Library::at(home.join("library")), &store::Folders::under(&home));
                     }
                     Snapshot::read(&store::Library::current(), &store::Folders::current())
@@ -1129,6 +1130,28 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert!(read_elapsed < std::time::Duration::from_secs(5), "read took {read_elapsed:?}");
         assert!(apply_elapsed < std::time::Duration::from_secs(5), "apply took {apply_elapsed:?}");
+    }
+
+    #[test]
+    fn library_read_counter_is_isolated_per_test_thread() {
+        std::thread::scope(|s| {
+            let mut handles = Vec::new();
+            for t in 0..2 {
+                handles.push(s.spawn(move || {
+                    for i in 0..200 {
+                        reset_library_read_count();
+                        assert_eq!(library_read_count(), 0);
+                        for _ in 0..(t + (i % 3)) {
+                            LIBRARY_READ_COUNT.with(|c| c.fetch_add(1, std::sync::atomic::Ordering::SeqCst));
+                        }
+                        assert_eq!(library_read_count(), t + (i % 3));
+                    }
+                }));
+            }
+            for h in handles {
+                h.join().unwrap();
+            }
+        });
     }
 }
 

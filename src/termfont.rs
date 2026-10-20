@@ -180,21 +180,42 @@ impl Look {
 pub static INSTALLED: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
 
 #[cfg(test)]
-static FONT_LOOKUP_COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-#[cfg(test)]
-static MONO_TEST: std::sync::Mutex<Option<Vec<String>>> = std::sync::Mutex::new(None);
+std::thread_local! {
+    static FONT_LOOKUP_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static MONO_TEST: std::cell::RefCell<Option<Vec<String>>> = const { std::cell::RefCell::new(None) };
+}
 
 #[cfg(test)]
 pub fn font_lookup_count() -> usize {
-    FONT_LOOKUP_COUNT.load(std::sync::atomic::Ordering::SeqCst)
+    FONT_LOOKUP_COUNT.with(std::cell::Cell::get)
 }
 
 #[cfg(test)]
 pub fn reset_font_lookup_count() {
-    let mut guard = MONO_TEST.lock().unwrap_or_else(|e| e.into_inner());
-    *guard = None;
-    FONT_LOOKUP_COUNT.store(0, std::sync::atomic::Ordering::SeqCst);
+    MONO_TEST.with(|slot| *slot.borrow_mut() = None);
+    FONT_LOOKUP_COUNT.with(|slot| slot.set(0));
+}
+
+#[cfg(test)]
+fn discover_monospace_for_test(text_system: &gpui_kit::TextSystem) -> Vec<String> {
+    let _ = monospace_families(text_system, &[]);
+    MONO_TEST.with(|slot| {
+        let mut guard = slot.borrow_mut();
+        if let Some(cached) = guard.as_ref() {
+            return cached.clone();
+        }
+        FONT_LOOKUP_COUNT.with(|count| count.set(count.get() + 1));
+        let list = vec![
+            "Menlo".into(),
+            "Monaco".into(),
+            "SF Mono".into(),
+            "JetBrains Mono".into(),
+            "Fira Code".into(),
+            "Courier New".into(),
+        ];
+        *guard = Some(list.clone());
+        list
+    })
 }
 
 /// The families the system has, asked once: listing them takes a while, and a family that is installed while Cursio
@@ -216,22 +237,7 @@ pub fn installed(cx: &gpui_kit::App) -> &'static [String] {
 pub fn discover_monospace(text_system: &gpui_kit::TextSystem) -> Vec<String> {
     #[cfg(test)]
     {
-        let _ = monospace_families(text_system, &[]);
-        let mut guard = MONO_TEST.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(cached) = guard.as_ref() {
-            return cached.clone();
-        }
-        FONT_LOOKUP_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let list = vec![
-            "Menlo".into(),
-            "Monaco".into(),
-            "SF Mono".into(),
-            "JetBrains Mono".into(),
-            "Fira Code".into(),
-            "Courier New".into(),
-        ];
-        *guard = Some(list.clone());
-        list
+        discover_monospace_for_test(text_system)
     }
     #[cfg(not(test))]
     {
@@ -401,5 +407,27 @@ mod tests {
         assert_eq!(symbol_cells(16.0, 8.0, true), 2);
         assert_eq!(symbol_cells(16.0, 8.0, false), 1);
         assert_eq!(symbol_cells(9.0, 8.0, true), 1);
+    }
+
+    #[test]
+    fn font_lookup_counter_is_isolated_per_test_thread() {
+        std::thread::scope(|s| {
+            let mut handles = Vec::new();
+            for t in 0..2 {
+                handles.push(s.spawn(move || {
+                    for i in 0..200 {
+                        reset_font_lookup_count();
+                        assert_eq!(font_lookup_count(), 0);
+                        for _ in 0..(t + (i % 3)) {
+                            FONT_LOOKUP_COUNT.with(|c| c.set(c.get() + 1));
+                        }
+                        assert_eq!(font_lookup_count(), t + (i % 3));
+                    }
+                }));
+            }
+            for h in handles {
+                h.join().unwrap();
+            }
+        });
     }
 }

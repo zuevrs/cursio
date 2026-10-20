@@ -187,7 +187,16 @@ pub fn explain(why: &str, may_record: bool) -> String {
 
 /// What a test says of the system's leave to record the screen: 0 is nothing
 /// (the system is asked), 1 is yes, 2 is no.
+#[cfg(not(test))]
 static PRETEND: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+#[cfg(not(test))]
+static ASKED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+#[cfg(test)]
+std::thread_local! {
+    static PRETEND: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+    static ASKED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
 
 /// A test says what the system lets Cursio see, or that it is to be asked.
 pub fn pretend_access(allowed: Option<bool>) {
@@ -196,12 +205,19 @@ pub fn pretend_access(allowed: Option<bool>) {
         Some(true) => 1,
         Some(false) => 2,
     };
+    #[cfg(not(test))]
     PRETEND.store(value, std::sync::atomic::Ordering::SeqCst);
+    #[cfg(test)]
+    PRETEND.with(|slot| slot.set(value));
 }
 
 /// Whether macOS lets Cursio record the screen. Nothing is asked of the user.
 pub fn may_record() -> bool {
-    match PRETEND.load(std::sync::atomic::Ordering::SeqCst) {
+    #[cfg(not(test))]
+    let pretend = PRETEND.load(std::sync::atomic::Ordering::SeqCst);
+    #[cfg(test)]
+    let pretend = PRETEND.with(std::cell::Cell::get);
+    match pretend {
         1 => return true,
         2 => return false,
         _ => {}
@@ -215,7 +231,10 @@ pub fn may_record() -> bool {
 /// done.
 pub fn ask_to_record(stand_in: bool) {
     if stand_in {
+        #[cfg(not(test))]
         ASKED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        #[cfg(test)]
+        ASKED.with(|slot| slot.set(slot.get() + 1));
         return;
     }
     #[cfg(target_os = "macos")]
@@ -231,11 +250,15 @@ pub fn ask_to_record(stand_in: bool) {
 }
 
 /// How many times a test has had the system asked.
-static ASKED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-
-/// How many times a test has had the system asked.
 pub fn times_asked() -> u32 {
-    ASKED.load(std::sync::atomic::Ordering::SeqCst)
+    #[cfg(not(test))]
+    {
+        ASKED.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    #[cfg(test)]
+    {
+        ASKED.with(std::cell::Cell::get)
+    }
 }
 
 // ---- the pictures --------------------------------------------------------
@@ -668,6 +691,24 @@ mod tests {
         ask_to_record(true);
         assert_eq!(times_asked(), before + 1);
         pretend_access(None);
+        std::thread::scope(|s| {
+            let a = s.spawn(|| {
+                for _ in 0..200 {
+                    pretend_access(Some(true));
+                    assert!(may_record());
+                }
+                pretend_access(None);
+            });
+            let b = s.spawn(|| {
+                for _ in 0..200 {
+                    pretend_access(Some(false));
+                    assert!(!may_record());
+                }
+                pretend_access(None);
+            });
+            a.join().unwrap();
+            b.join().unwrap();
+        });
     }
 
     #[test]
