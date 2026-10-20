@@ -2758,9 +2758,7 @@ impl Server {
 
     /// Checks a pane's screen after output arrived (`read_pane`) or after a burst quieted down (`stop_timer`).
     fn check_stop_watch(&self, pane: &Arc<Pane>, inner: &mut PaneInner, now: Instant) -> Option<Instant> {
-        let Some((serial, before, asked)) = inner.stop_watch.armed() else {
-            return None;
-        };
+        let (serial, before, asked) = inner.stop_watch.armed()?;
         if inner.exited.is_some()
             || inner.status.as_ref().is_none_or(|status| status.serial != serial)
         {
