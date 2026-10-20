@@ -299,7 +299,9 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
         .flex_col()
         .gap(px(1.0))
         .px(px(S2))
-        .py(px(S1))
+        // The box that is pressed is 24 high (`controls::HIT`) and the row takes 22 of the list's room: Cursor's row (`fix7_thread_look`).
+        .py(px(2.0))
+        .my(px(-1.0))
         .rounded(px(design::R_SMALL))
         .when(more, |this| {
             let line = this.cursor_pointer().hover_tone(&theme, Tone::Raised).on_click({

@@ -384,12 +384,36 @@ use super::*;
         assert_eq!(heads_in(&slots_of(&[5])), vec![6], "an agent that became another has one on its first turn after that");
         let slots = slots_of(&[]);
         assert_eq!(slots[0].gap, 0.0, "the first row has nothing above it");
-        assert_eq!(slots[1].gap, S4, "the first row of the agent is near what was said to it");
-        assert_eq!(slots[2].gap, S3, "what it says after its work is a step of its own");
-        assert_eq!(slots[4].gap, S2, "the end of a turn is close to what it ends");
-        assert_eq!(slots[5].gap, S5, "the user begins a new turn");
+        // Cursor's numbers (fix7_thread_look): a step is the same 14 wherever it is, and the end of a turn has nothing above it (the strip of
+        // the answer is the room between).
+        assert_eq!(slots[1].gap, STEP, "the first row of the agent is a step from what was said to it");
+        assert_eq!(slots[2].gap, STEP, "what it says after its work is a step of its own");
+        assert_eq!(slots[4].gap, 0.0, "the end of a turn is close to what it ends");
+        assert_eq!(slots[5].gap, STEP, "the user begins a new turn");
         assert_eq!(slots[1].turn, 1);
         assert_eq!(slots[6].turn, 6, "the rows of a turn have the row that began it in common");
+    }
+
+    // Cursor's way (fix7_thread_look): every step is 14 points, calls are 4 apart (a row of a call is 22 high, so 26 from top to top), a note
+    // is 6 from what is round it, and the end of a turn has nothing above it.
+    #[test]
+    fn the_room_between_rows_is_cursors_numbers() {
+        use Kind::*;
+        assert_eq!(gap_above(None, User, false), 0.0, "nothing is above the first row");
+        assert_eq!(gap_above(Some(Voice), User, false), 14.0, "the user's message has 14 over it (it was 24)");
+        assert_eq!(gap_above(Some(End), User, false), 14.0);
+        assert_eq!(gap_above(Some(User), Work, true), 14.0, "and 14 under it (it was 16)");
+        assert_eq!(gap_above(Some(User), Voice, true), 14.0);
+        assert_eq!(gap_above(Some(End), Work, true), 14.0, "the first row of a turn after another is a step");
+        assert_eq!(gap_above(Some(Work), Work, false), 4.0, "calls are 4 apart");
+        assert_eq!(gap_above(Some(Work), Voice, false), 14.0, "the answer is 14 under the last call (it was 12)");
+        assert_eq!(gap_above(Some(Voice), Work, false), 14.0);
+        assert_eq!(gap_above(Some(Voice), Card, false), 14.0);
+        assert_eq!(gap_above(Some(Voice), End, false), 0.0, "the end of a turn has nothing above it");
+        assert_eq!(gap_above(Some(Work), End, false), 0.0);
+        assert_eq!(gap_above(Some(Voice), Note, false), 6.0, "a note is near what is round it");
+        assert_eq!(gap_above(Some(Note), Voice, false), 6.0);
+        assert_eq!((STEP, NOTE), (14.0, 6.0));
     }
 
     #[test]
@@ -404,7 +428,7 @@ use super::*;
         assert!(slots[1..=3].iter().all(|slot| slot.shut), "the turn is over and there is an answer");
         assert_eq!(slots[1].worked, Some(1), "the only work of the turn is told by how long the turn took");
         assert_eq!(slots[4].shown, Shown::Plain);
-        assert_eq!(slots[4].gap, S3, "what is said after a run is as far from it as from any work");
+        assert_eq!(slots[4].gap, STEP, "what is said after a run is as far from it as from any work");
         assert!(slots[1].gap > 0.0 && slots[1].turn == 1);
         // Cursor's way (fix7_thread_look): a single tool is its row and no line (`Ran 1 command` over the one row that says it was a fold of one).
         let one = super::slots(&[user("a"), done(1), Item::Said("x".into()), footer()], &[]);
