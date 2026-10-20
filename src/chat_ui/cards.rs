@@ -404,15 +404,28 @@ pub(super) fn offered_error(items: &[Item]) -> Option<FailedRun> {
     None
 }
 
+/// Turns a conversation's `cwd` (which `cursio acp` sends in `~` or `~/...` form under the user's home) into a real path on disk.
+pub(super) fn expand_chat_cwd(cwd: &str) -> Option<PathBuf> {
+    let trimmed = cwd.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    if trimmed == "~" {
+        return home;
+    }
+    crate::projects::expand_root(trimmed, home.as_deref()).or_else(|| Some(PathBuf::from(trimmed)))
+}
+
 /// Extracts up to 3 recent file paths from the chat transcript, and the failed command that is still worth adding (`offered_error`).
 pub(super) fn derive_suggestions(log: &chat::ChatLog) -> (Vec<String>, Option<FailedRun>) {
-    let base = (!log.cwd.is_empty()).then(|| Path::new(log.cwd.as_str()));
+    let base = expand_chat_cwd(&log.cwd);
     let is_file = |candidate: &str| {
         let path = Path::new(candidate);
         if path.is_absolute() {
             path.is_file()
         } else {
-            match base {
+            match base.as_deref() {
                 Some(cwd) if cwd.is_dir() => cwd.join(path).is_file(),
                 _ => path.is_file(),
             }
