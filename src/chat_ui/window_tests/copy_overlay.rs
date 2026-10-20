@@ -185,27 +185,42 @@ fn a_note_after_an_older_answer_stands_6_points_from_it_and_the_line_hangs_over_
 }
 
 #[gpui_kit::test]
-fn the_answer_that_was_the_last_of_the_turns_that_are_over_gives_up_its_room_when_another_turn_ends(cx: &mut TestAppContext) {
+fn an_answer_gives_up_its_room_when_a_message_comes_after_it_and_no_row_moves_when_the_turn_of_that_message_ends(cx: &mut TestAppContext) {
     let first = vec![user("first"), said(&answer("only")), end()];
     let (_guard, handle, terminal, view) = chat_window(cx, true, first);
     size_to(cx, handle, 860.0, 760.0);
     let found = boxes(cx, handle);
     let (answer_box, strip) = (at(&found, "chat-said-1"), at(&found, "msg-strip-1"));
     assert!((strip.1 - bottom(answer_box)).abs() <= 1.0, "the only answer has its line in the room under it: {strip:?} under {answer_box:?}");
-    // Another turn begins and ends: the answer is an older one, and the row is set again with its line over the edge.
-    let more = [user("second"), said(&answer("second")), end()];
-    cx.update(|cx| {
-        terminal.update(cx, |terminal, cx| terminal.hears(&more, cx));
-        view.update(cx, |view, cx| view.sync(cx));
-    });
+    // A message is sent: the answer has a row after it, and the room goes with the row that comes.
+    let hear = |cx: &mut TestAppContext, events: &[Event]| {
+        cx.update(|cx| {
+            terminal.update(cx, |terminal, cx| terminal.hears(events, cx));
+            view.update(cx, |view, cx| view.sync(cx));
+        });
+    };
+    hear(cx, &[user("second")]);
     settle(cx, handle);
-    let found = boxes(cx, handle);
-    let (answer_box, strip, next) = (at(&found, "chat-said-1"), at(&found, "msg-strip-1"), at(&found, "msg-box-3"));
+    let begun = boxes(cx, handle);
+    let (answer_box, strip, next) = (at(&begun, "chat-said-1"), at(&begun, "msg-strip-1"), at(&begun, "msg-box-3"));
     assert!(strip.1 < bottom(answer_box) - 8.0, "the line is over the answer's edge now: {strip:?} over {answer_box:?}");
     // (the line that says `New` stands over a message that came while the window was open, a few points of it: what is looked for is that the
     // 24 points of room are not there)
     let gap = next.1 - bottom(answer_box);
     assert!((STEP - 1.0..STEP + STRIP / 2.0).contains(&gap), "and the next message stands {STEP} points under the answer, and not {} as it did: {gap}", STEP + STRIP);
-    let (last, last_strip) = (at(&found, "chat-said-4"), at(&found, "msg-strip-4"));
+    let weak = view.downgrade();
+    let facts = cx.read(|cx| strip_facts(1, &Item::Said(String::new()), &weak, cx).expect("facts"));
+    assert!(facts.for_good && facts.over, "until its turn ends the line is still shown for good, and it is over the edge");
+    // The turn is answered and ends: the line of the first answer goes back to being shown when it is pointed at, and nothing moves.
+    hear(cx, &[said(&answer("second")), end()]);
+    settle(cx, handle);
+    let ended = boxes(cx, handle);
+    // (the box of the message is not looked at: the line that says `New` stands over it while the turn goes on, and goes when it ends)
+    for name in ["chat-said-1", "msg-strip-1"] {
+        assert_eq!(at(&ended, name), at(&begun, name), "{name} did not move when the turn ended");
+    }
+    let facts = cx.read(|cx| strip_facts(1, &Item::Said(String::new()), &weak, cx).expect("facts"));
+    assert!(!facts.for_good && facts.over, "the first answer is an older one now");
+    let (last, last_strip) = (at(&ended, "chat-said-4"), at(&ended, "msg-strip-4"));
     assert!((last_strip.1 - bottom(last)).abs() <= 1.0, "the new last answer has its line in the room under it: {last_strip:?} under {last:?}");
 }

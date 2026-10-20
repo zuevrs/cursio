@@ -1232,7 +1232,7 @@ pub(super) fn strip_facts(ix: usize, item: &Item, view: &WeakEntity<ChatView>, c
             log.items.iter().rposition(|item| matches!(item, Item::Footer { .. }))
         };
         let for_good = if by_user { user_box::begins_last_turn(&log.items, ix) } else { end_of_turn.is_some() && end_of_turn == last_footer };
-        let over = !by_user && !for_good && this.slots.get(ix).is_some_and(|slot| slot.over);
+        let over = !by_user && this.slots.get(ix).is_some_and(|slot| slot.over);
         Some(StripFacts { actions, copied, for_good, over, focus, confirm, stamp, asking, then, can_edit })
     })
     .ok()
