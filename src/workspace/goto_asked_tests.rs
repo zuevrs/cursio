@@ -87,7 +87,7 @@ fn the_one_search_lists_the_sessions_that_cursor_agent_keeps() {
     );
 
     // Every row becomes a `Choice::Session` entry in the one search with its resume command ready.
-    let entries = session_entries_of(&heard, &BTreeMap::new(), now);
+    let entries = session_entries_of(&heard, |_| Given::default(), now);
     assert_eq!(entries.len(), 3);
     assert_eq!(entries[0].title, "polish the search");
     match &entries[0].choice {

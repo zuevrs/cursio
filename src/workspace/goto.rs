@@ -5,7 +5,6 @@
 use super::*;
 use crate::palette::goto::Recent;
 use crate::{asked, config, sessions};
-use std::collections::BTreeMap;
 use std::time::SystemTime;
 
 /// How long what was read of the sessions is believed, and the files that this search read for itself.
@@ -20,9 +19,16 @@ const SESSIONS_ALL: usize = 60;
 const VISITED: usize = 64;
 
 /// A session of an agent, and the name of the project it is in (for the line under its title).
-struct Heard {
-    past: sessions::Past,
-    project: String,
+pub(super) struct Heard {
+    pub(super) past: sessions::Past,
+    pub(super) project: String,
+}
+
+/// What the Sessions panel keeps of a session, which the one search says too: the name the person gave it, and whether it is put away.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Given {
+    pub(super) name: Option<String>,
+    pub(super) archived: bool,
 }
 
 /// What the one search keeps between the times it is opened.
@@ -52,6 +58,12 @@ impl Goto {
             reading_files: None,
             again: None,
         }
+    }
+
+    /// The sessions that the search lists, as if they had just been read.
+    #[cfg(test)]
+    pub(super) fn set_test_heard(&mut self, heard: Vec<Heard>) {
+        self.sessions = Some((Instant::now(), Arc::new(heard)));
     }
 
     /// A tab is in front now.
@@ -203,14 +215,23 @@ impl Workspace {
         }
     }
 
-    /// The rows of the sessions that were read, newest first, called by the name the user gave them when they gave one. The window
-    /// is what asks for them to be read (`goto_sources`); these are what is there now.
+    /// The rows of the sessions that were read, newest first, called by the name the user gave them when they gave one, and the ones
+    /// that were put away after the others, saying so. The window is what asks for them to be read (`goto_sources`); these are what is
+    /// there now.
     pub(super) fn session_entries(&self) -> Vec<Entry> {
         let Some((_, heard)) = &self.goto.sessions else {
             return Vec::new();
         };
         let now = sessions::wall_now();
-        session_entries_of(heard, &self.files.card.names, now)
+        session_entries_of(heard, |past| self.given_in_the_panel(past), now)
+    }
+
+    /// What the Sessions panel keeps of a session that the search lists: the name (the marks first, then the names an older layout
+    /// kept) and whether it is in the archive. They are the panel's own readings (`session_given`, `session_archived`), so that the
+    /// search and the list never tell two stories of one session.
+    fn given_in_the_panel(&self, past: &sessions::Past) -> Given {
+        let key = sessions::name_key(past.product, &past.id);
+        Given { name: self.session_given(&key), archived: self.session_archived(&key, past.at) }
     }
 
     /// The tabs for the one search: those that ask first, then those that were in front lately (the one in front last), so that
@@ -268,13 +289,20 @@ impl Workspace {
         if let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) {
             self.pane_resumes(pane, &session, cx);
         }
-        // A session that has a name goes back to its tab with it.
-        if let Some(name) = self.files.card.names.get(&sessions::name_key(past.product, &past.id)).cloned()
+        self.found_is_open(past, beside, cx);
+    }
+
+    /// What follows a session that was opened from the one search, as it follows one that was opened from the panel: a session that has a
+    /// name goes back to its tab with it, and one that was put away is taken out of the archive (`session_taken_up`).
+    pub(super) fn found_is_open(&mut self, past: &sessions::Past, beside: bool, cx: &mut Context<Self>) {
+        let key = sessions::name_key(past.product, &past.id);
+        if let Some(name) = self.session_given(&key)
             && !beside
             && let Some(tab) = self.tabs.get_mut(self.active)
         {
             tab.name = Some(name);
         }
+        self.session_taken_up(&key, cx);
     }
 }
 
@@ -320,21 +348,24 @@ fn read_goto_sessions(
     heard
 }
 
-/// Builds the palette session entries from `heard`, applying any user-given names in `names`.
-fn session_entries_of(
-    heard: &[Heard],
-    names: &BTreeMap<String, String>,
-    now: SystemTime,
-) -> Vec<Entry> {
-    heard
-        .iter()
-        .map(|found| {
-            let named = names.get(&sessions::name_key(found.past.product, &found.past.id));
-            let title = named.map_or(found.past.title.as_str(), String::as_str);
-            Entry::session(&found.past, title, &found.project, &crate::elapsed::ago_at(now, found.past.at))
-        })
-        .collect()
+/// Builds the palette session entries from `heard`: each is called by the name the person gave it (`given`), and says how long ago it
+/// was, or, for a session that was put away, `Archived` in that place. The sessions that were put away come after the others, so that of
+/// two that match as well it is the one in the list that is first (the ranking keeps the order of those that tie).
+pub(super) fn session_entries_of(heard: &[Heard], given: impl Fn(&sessions::Past) -> Given, now: SystemTime) -> Vec<Entry> {
+    let (mut listed, mut away) = (Vec::new(), Vec::new());
+    for found in heard {
+        let given = given(&found.past);
+        let title = given.name.as_deref().unwrap_or(found.past.title.as_str());
+        let when = if given.archived { ARCHIVED_SAID.to_string() } else { crate::elapsed::ago_at(now, found.past.at) };
+        let entry = Entry::session(&found.past, title, &found.project, &when);
+        if given.archived { away.push(entry) } else { listed.push(entry) }
+    }
+    listed.extend(away);
+    listed
 }
+
+/// What the line of a session in the one search says where it says how long ago, when the session was put away.
+pub(super) const ARCHIVED_SAID: &str = "Archived";
 
 /// What is typed into a new shell to go to a folder and run a command there, with the line break that sends it. None when the name
 /// of the folder holds a control character (see `view::shell_quote`): nothing is typed for it.

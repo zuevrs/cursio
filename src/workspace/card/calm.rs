@@ -106,17 +106,22 @@ pub(in crate::workspace) fn primary_button(id: impl Into<ElementId>, label: impl
 /// The slot at the end of a row: its meta at rest, and, in the same place and as wide, up to two icon buttons while the row of
 /// `group` is pointed at. Nothing round them and nothing moves.
 pub(super) fn slot(meta: gpui_kit::AnyElement, actions: Vec<gpui_kit::AnyElement>, group: SharedString) -> gpui_kit::Div {
-    let actions = div().absolute().top_0().right_0().h_full().flex().items_center().gap(px(design::XS)).children(actions);
-    div()
-        .flex_none()
-        .relative()
-        .h_full()
-        .min_w(px(SLOT))
-        .flex()
-        .items_center()
-        .justify_end()
-        .child(when_not_pointed(div().child(meta), group.clone()))
-        .child(when_pointed(actions, group))
+    slot_of(when_not_pointed(div().child(meta), group.clone()), when_pointed(actions_in(actions), group))
+}
+
+/// The slot of a row whose buttons are held back (`session_buttons::held`): the row is pointed at and its meta stays where it is, and the
+/// buttons are laid out and clear. They take a press all the same (it is told that it is too soon, and does nothing), so that the second
+/// press of a double click does not fall through them to the row, where it would name a session.
+pub(super) fn slot_held(meta: gpui_kit::AnyElement, actions: Vec<gpui_kit::AnyElement>) -> gpui_kit::Div {
+    slot_of(div().child(meta), actions_in(actions).opacity(0.0))
+}
+
+fn actions_in(actions: Vec<gpui_kit::AnyElement>) -> gpui_kit::Div {
+    div().absolute().top_0().right_0().h_full().flex().items_center().gap(px(design::XS)).children(actions)
+}
+
+fn slot_of(meta: gpui_kit::Div, actions: gpui_kit::Div) -> gpui_kit::Div {
+    div().flex_none().relative().h_full().min_w(px(SLOT)).flex().items_center().justify_end().child(meta).child(actions)
 }
 
 /// One line that says something about a place and has at most one thing to do about it: a picture, the words, and at the end the
