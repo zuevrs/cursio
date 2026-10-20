@@ -1,6 +1,6 @@
 //! The Board and the List drawn. The Board is three soft lanes on the ground of the window (Needs you, Running, Done) and a card in
-//! the lane its tab belongs to, each lane scrolling by itself under its head (`lanes`); the List is the same cards as dense rows
-//! under four headings. A card says what the agent is doing in a title, two lines and a foot, and nothing more at rest. Pointed at (or
+//! the lane its tab belongs to, each lane scrolling by itself under its head (`lanes`); the List is the same cards as wide rows
+//! under the same three heads (`list`). A card says what the agent is doing in a title, two lines and a foot, and nothing more at rest. Pointed at (or
 //! reached by the keys) it grows under the pointer: the model, the last steps of the agent on a thin line, and one quiet button and the
 //! one thing to do. A card never has a stroke: its lane is a well, the card is raised on it, and the place it stands in says what it needs.
 //!
