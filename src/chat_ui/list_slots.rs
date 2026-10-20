@@ -132,7 +132,9 @@ fn end_is_bare(items: &[Item], slots: &[Slot], at: usize) -> bool {
                 && cards::turn_counts(items, at).is_empty()
                 && cursor::finished_children(items, at) == 0
         }
-        Item::Checkpoint { .. } => turn::checkpoint_yields(items, at),
+        // The checkpoint of a turn that changed no file has no line (`checkpoint_row` draws it with no height), and every turn of a Thread in a
+        // git folder ends with one: taking it for a line of its own left every older answer its room, and the overlay was never there.
+        Item::Checkpoint { files, .. } => *files == 0 || turn::checkpoint_yields(items, at),
         _ => false,
     }
 }

@@ -101,6 +101,26 @@ fn the_copy_line_of_an_older_answer_hangs_over_its_bottom_edge_and_the_next_row_
     assert!(bottom(strip) <= next.1 + 0.5, "the line does not reach the row after the answer: {strip:?} over {next:?}");
 }
 
+fn kept(turn: u32) -> Event {
+    Event::Checkpoint { turn, scope: "s".into(), root: "/w".into(), files: 0 }
+}
+
+#[gpui_kit::test]
+fn a_thread_that_keeps_checkpoints_has_the_same_14_points_for_the_checkpoint_of_no_file_has_no_line(cx: &mut TestAppContext) {
+    // Found by the pictures of the first run (a Thread in a git folder, which every turn ends with the footer and the checkpoint of the turn):
+    // the checkpoint of no file was taken for a line of its own, the older answer kept its room, and the next row stood 38 points from it.
+    let events = vec![user("first"), said(&answer("older")), end(), kept(1), user("second"), said(&answer("last")), end(), kept(2)];
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, events);
+    size_to(cx, handle, 860.0, 760.0);
+    let found = boxes(cx, handle);
+    // 0 the user, 1 the older answer, 2 its end, 3 its checkpoint, 4 the user, 5 the last answer, 6 its end, 7 its checkpoint.
+    let (older, strip, next) = (at(&found, "chat-said-1"), at(&found, "msg-strip-1"), at(&found, "msg-box-4"));
+    assert!((next.1 - bottom(older) - STEP).abs() <= 1.0, "the next row is {STEP} points under the older answer: {next:?} under {older:?}");
+    assert!(strip.1 < bottom(older) - 8.0, "the line of the older answer is over its edge: {strip:?} over {older:?}");
+    let (last, line) = (at(&found, "chat-said-5"), at(&found, "msg-strip-5"));
+    assert!((line.1 - bottom(last)).abs() <= 1.0, "the last answer keeps its line in the room under it: {line:?} under {last:?}");
+}
+
 #[gpui_kit::test]
 fn the_last_answer_of_a_turn_that_is_over_keeps_its_line_in_the_open_in_the_room_under_it(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, two_turns());
