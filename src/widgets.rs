@@ -315,6 +315,32 @@ static VIRTUAL_NS: AtomicU64 = AtomicU64::new(0);
 #[cfg(test)]
 std::thread_local! {
     static VIRTUAL_NS: Cell<u64> = const { Cell::new(0) };
+    static TEST_STEP_CLOCK: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+#[cfg(test)]
+pub struct TestStepClockGuard {
+    prev: Option<Instant>,
+}
+
+#[cfg(test)]
+impl Drop for TestStepClockGuard {
+    fn drop(&mut self) {
+        let prev = self.prev;
+        TEST_STEP_CLOCK.with(|slot| slot.set(prev));
+    }
+}
+
+/// Pins `widgets::now()` on the current test thread so that it advances only via `advance_clock`, never by wall-clock drift.
+#[cfg(test)]
+pub fn step_clock_in_test() -> TestStepClockGuard {
+    let base = *CLOCK_START.get_or_init(Instant::now);
+    let prev = TEST_STEP_CLOCK.with(|slot| {
+        let prev = slot.get();
+        slot.set(Some(base));
+        prev
+    });
+    TestStepClockGuard { prev }
 }
 
 fn virtual_ns() -> u64 {
@@ -332,6 +358,10 @@ fn virtual_ns() -> u64 {
 /// `advance_clock` moved it by (a test lets a pointer rest that way: the motion clock is the wall's, and the test's clock is not);
 /// in `CURSIO_MOTION=step` it is a monotonic virtual `Instant` that advances only when `advance_clock` is called.
 pub fn now() -> Instant {
+    #[cfg(test)]
+    if let Some(base) = TEST_STEP_CLOCK.with(Cell::get) {
+        return base + Duration::from_nanos(virtual_ns());
+    }
     if step_mode() {
         let base = *CLOCK_START.get_or_init(Instant::now);
         base + Duration::from_nanos(virtual_ns())

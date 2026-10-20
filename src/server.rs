@@ -216,6 +216,18 @@ struct PaneInner {
     /// Armed for a few seconds after a key is typed while the agent is working or waiting, so that
     /// a stop line or a cleared menu is noticed from the pane's output (`read_pane`).
     stop_watch: crate::stop_watch::StopWatch,
+    #[cfg(test)]
+    stop_clock: Option<Arc<Mutex<Instant>>>,
+}
+
+impl PaneInner {
+    fn stop_now(&self, wall: Instant) -> Instant {
+        #[cfg(test)]
+        if let Some(clock) = &self.stop_clock {
+            return *lock(clock);
+        }
+        wall
+    }
 }
 
 /// How many steps of an agent's turn are kept to be shown.
@@ -1695,6 +1707,7 @@ impl Server {
                 last_human_key_at: None,
                 turn_started_at: Instant::now(),
                 stop_watch: crate::stop_watch::StopWatch::new(),
+                stop_clock: None,
             }),
             master: File::open("/dev/null").unwrap(),
             input: Mutex::new(input_tx),
@@ -2000,6 +2013,8 @@ impl Server {
                 last_human_key_at: None,
                 turn_started_at: Instant::now(),
                 stop_watch: crate::stop_watch::StopWatch::new(),
+                #[cfg(test)]
+                stop_clock: None,
             }),
             master: spawned.master,
             input: Mutex::new(input_tx),
@@ -2749,8 +2764,12 @@ impl Server {
         } else {
             state == AgentState::Waiting && menu::find(&snapshot::text_marked(&inner.term, 0)).is_some()
         };
-        let now = Instant::now();
+        let now = inner.stop_now(Instant::now());
         inner.stop_watch.key(now, serial, before, asked);
+        #[cfg(test)]
+        if inner.stop_clock.is_some() {
+            return;
+        }
         if let Some(at) = inner.stop_watch.trailing_wake() {
             self.schedule_stop_watch(pane.id, at);
         }
@@ -4453,12 +4472,15 @@ fn read_pane(server: Arc<Server>, pane: Arc<Pane>, file: File) {
             inner.stop_watch.done();
             None
         } else {
-            match inner.stop_watch.heard(now) {
-                crate::stop_watch::Look::Now => server.check_stop_watch(&pane, inner, now),
+            let stop_now = inner.stop_now(now);
+            match inner.stop_watch.heard(stop_now) {
+                crate::stop_watch::Look::Now => server.check_stop_watch(&pane, inner, stop_now),
                 crate::stop_watch::Look::Later(at) => Some(at),
                 crate::stop_watch::Look::None => None,
             }
         };
+        #[cfg(test)]
+        let later = if inner.stop_clock.is_some() { None } else { later };
         if !inner.subscribers.is_empty() {
             inner.broadcast(Arc::new(wire::output(pane.id, bytes)));
         }
@@ -5606,10 +5628,24 @@ mod tests {
             "forgotten while the program still runs"
         );
 
-        // The same word again is news again: a second turn is done.
+        // A second Done without Working between is coalesced unless it upgrades the end message;
+        // after Working, Done is news again with a higher serial.
+        tell(&path, says(2, Some(AgentState::Done), None)).unwrap();
+        assert!(
+            window
+                .hear(Duration::from_millis(500), |_, status| status.is_some())
+                .is_none(),
+            "duplicate Done without Working between is coalesced"
+        );
+        tell(&path, says(2, Some(AgentState::Working), None)).unwrap();
+        assert!(window.hear(Duration::from_secs(2), |_, status| {
+            status.as_ref().is_some_and(|status| status.state == AgentState::Working)
+        }).is_some());
         tell(&path, says(2, Some(AgentState::Done), None)).unwrap();
         let (_, second) = window
-            .hear(Duration::from_secs(3), |_, status| status.is_some())
+            .hear(Duration::from_secs(3), |_, status| {
+                status.as_ref().is_some_and(|status| status.state == AgentState::Done)
+            })
             .expect("told again");
         assert!(second.unwrap().serial > 1);
 
@@ -6642,6 +6678,7 @@ sleep 6
                 last_human_key_at: None,
                 turn_started_at: Instant::now(),
                 stop_watch: crate::stop_watch::StopWatch::new(),
+                stop_clock: None,
             }),
             master: File::open("/dev/null").unwrap(),
             input: Mutex::new(input_tx),
@@ -6762,9 +6799,11 @@ sleep 6
         // Case (f): a Waiting pane with a menu on its screen goes back to Working when `read_pane` receives the clear.
         let Request::Spawn(spec2) = spawn(2, None) else { unreachable!() };
         let (pane2, _) = seated_without_pty(&server, &spec2);
+        let clock2 = Arc::new(Mutex::new(Instant::now()));
         {
             let mut guard2 = lock(&pane2.inner);
             let inner2 = &mut *guard2;
+            inner2.stop_clock = Some(clock2.clone());
             let menu_bytes = b"Do you want to proceed?\r\n \xe2\x9d\xaf 1. Yes\r\n   2. No\r\n\r\n Esc to cancel\r\n";
             osc::advance(&mut inner2.parser, &mut inner2.term, &mut inner2.taps, None, menu_bytes);
             server.apply_said(&pane2, inner2, Said::of(AgentState::Waiting, Some("needs your permission")));
@@ -6772,21 +6811,17 @@ sleep 6
         server.after_input(&pane2);
         assert_eq!(lock(&pane2.inner).stop_watch.armed().map(|(_, _, asked)| asked), Some(true));
         let (reading2, mut writing2) = UnixStream::pair().unwrap();
-        let reader_server2 = server.clone();
-        let reader_pane2 = pane2.clone();
-        let handle2 = std::thread::spawn(move || {
-            read_pane(reader_server2, reader_pane2, File::from(std::os::fd::OwnedFd::from(reading2)));
-        });
         writing2.write_all(b"\x1b[2J\x1b[Hrunning...\r\n").unwrap();
-        let started2 = Instant::now();
-        while started2.elapsed() < Duration::from_secs(2) {
-            if lock(&pane2.inner).status.as_ref().is_some_and(|s| s.state == AgentState::Working) {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(15));
-        }
         drop(writing2);
-        let _ = handle2.join();
+        read_pane(server.clone(), pane2.clone(), File::from(std::os::fd::OwnedFd::from(reading2)));
+        *lock(&clock2) += Duration::from_millis(100);
+        {
+            let now2 = *lock(&clock2);
+            let mut inner2 = lock(&pane2.inner);
+            if matches!(inner2.stop_watch.quiet(now2), crate::stop_watch::Look::Now) {
+                server.check_stop_watch(&pane2, &mut inner2, now2);
+            }
+        }
         let inner2 = lock(&pane2.inner);
         assert_eq!(
             inner2.status.as_ref().map(|s| (s.state, s.message.as_deref())),
@@ -6827,24 +6862,21 @@ sleep 6
 
         let Request::Spawn(spec5) = spawn(5, None) else { unreachable!() };
         let (pane5, _) = seated_without_pty(&server, &spec5);
+        let clock5 = Arc::new(Mutex::new(Instant::now()));
+        lock(&pane5.inner).stop_clock = Some(clock5.clone());
         server.apply_said(&pane5, &mut lock(&pane5.inner), Said::of(AgentState::Working, None));
         server.after_input(&pane5);
-        let (reading5, mut writing5) = UnixStream::pair().unwrap();
-        let reader_server5 = server.clone();
-        let reader_pane5 = pane5.clone();
-        let handle5 = std::thread::spawn(move || {
-            read_pane(reader_server5, reader_pane5, File::from(std::os::fd::OwnedFd::from(reading5)));
-        });
         for i in 0..50 {
+            let (reading5, mut writing5) = UnixStream::pair().unwrap();
             writing5.write_all(format!("line {i}\r\n").as_bytes()).unwrap();
-            std::thread::sleep(Duration::from_millis(10));
+            drop(writing5);
+            read_pane(server.clone(), pane5.clone(), File::from(std::os::fd::OwnedFd::from(reading5)));
+            *lock(&clock5) += Duration::from_millis(10);
         }
-        drop(writing5);
-        let _ = handle5.join();
         let flood_looks = pane5.stop_looks.load(Ordering::Relaxed);
-        assert!(
-            (1..=8).contains(&flood_looks),
-            "50 chunks over 500 ms (one every 10 ms) should make at most 8 looks, got {flood_looks}"
+        assert_eq!(
+            flood_looks, 5,
+            "50 chunks over 500 ms (one every 10 ms) should make 5 looks, got {flood_looks}"
         );
         assert_eq!(
             pane4.stop_looks.load(Ordering::Relaxed),

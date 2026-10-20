@@ -90,6 +90,9 @@ fn belongs_to_the_starter(name: &str) -> bool {
         "WT_SESSION",
         "WT_PROFILE_ID",
         "KONSOLE_VERSION",
+        "SSH_CONNECTION",
+        "SSH_CLIENT",
+        "SSH_TTY",
         // The app that started it; the shell is told it is Cursio instead.
         "__CFBundleIdentifier",
         // The key of the chat pane that a Cursio was started from: it is not the key of any pane here, and a pane

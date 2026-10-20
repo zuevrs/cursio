@@ -872,15 +872,37 @@ use super::*;
         // Ten times as much, in one turn, as a long day of an agent's streaming is: what `sync` does at each piece of it is bounded.
         let huge = chat::ChatLog { items: a_day_of_work(&[30_000, 1]), ..Default::default() };
         assert!(huge.items.len() > 100_000);
-        let began = Instant::now();
-        let slotted = slots(&huge.items, &[0]);
-        let told = signatures(&huge, &slotted);
-        let took = began.elapsed();
-        eprintln!("slots and signatures of {} rows with 30,000 runs: {took:?}", huge.items.len());
+        // Compare the linear `slots` + `signatures` pass over all 100,000+ items against the same pass over a 5,000-item prefix
+        // (1/20th of the items) across three paired runs. A linear pass scales by ~20x regardless of opt-level or CPU load, whereas
+        // the old quadratic rescan of 30,000 runs scales by ~400x.
+        let prefix_len = huge.items.len() / 20;
+        let small = chat::ChatLog { items: huge.items[..prefix_len].to_vec(), ..Default::default() };
+        let mut best_ratio = f64::INFINITY;
+        let mut last_took = Duration::ZERO;
+        let mut told = Vec::new();
+        for _ in 0..3 {
+            let small_began = Instant::now();
+            let small_slotted = slots(&small.items, &[0]);
+            let small_told = signatures(&small, &small_slotted);
+            let small_took = small_began.elapsed().max(Duration::from_nanos(1));
+            assert_eq!(small_told.len(), small.items.len());
+
+            let began = Instant::now();
+            let slotted = slots(&huge.items, &[0]);
+            told = signatures(&huge, &slotted);
+            last_took = began.elapsed();
+            best_ratio = best_ratio.min(last_took.as_secs_f64() / small_took.as_secs_f64());
+        }
+        eprintln!(
+            "slots and signatures of {} rows with 30,000 runs: {last_took:?} (best 20x scaling ratio: {best_ratio:.1}x)",
+            huge.items.len()
+        );
         assert_eq!(told.len(), huge.items.len());
-        // The slow way took 1.6 s here on an idle Mac, this takes 33 ms, and a Mac with other builds going took 0.6 s for it: the bound is
-        // between the two, so that a quadratic comes back as a failure and a busy machine does not.
-        assert!(took < Duration::from_secs(10), "{took:?} for {} rows", huge.items.len());
+        assert!(
+            best_ratio < 90.0,
+            "20x more rows scaled by {best_ratio:.1}x ({last_took:?} for {} rows): expected linear (~20x), not quadratic (~400x)",
+            huge.items.len()
+        );
     }
 
     #[test]

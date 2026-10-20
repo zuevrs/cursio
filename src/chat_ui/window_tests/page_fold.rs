@@ -23,11 +23,13 @@ struct Seen {
     handle: AnyWindowHandle,
     terminal: Entity<Terminal>,
     view: Entity<ChatView>,
+    _clock: crate::widgets::TestStepClockGuard,
     _guard: WindowGuard,
 }
 
 /// A window of a pane that is `height` points tall, with a Thread of `turns` turns at rest (the list follows its end).
 fn window_of(cx: &mut TestAppContext, height: f32, turns: usize) -> Seen {
+    let clock = crate::widgets::step_clock_in_test();
     let (guard, handle, terminal, view) = chat_window(cx, true, self::turns(turns));
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(height)));
@@ -35,7 +37,7 @@ fn window_of(cx: &mut TestAppContext, height: f32, turns: usize) -> Seen {
         frames(&view, window, cx, 4);
     })
     .unwrap();
-    Seen { handle, terminal, view, _guard: guard }
+    Seen { handle, terminal, view, _clock: clock, _guard: guard }
 }
 
 /// `n` frames of the window.
@@ -79,10 +81,10 @@ impl Seen {
         })
         .unwrap();
         self.hears(&[Event::User { text: words.into(), queued: false, files: Vec::new() }, Event::Started], cx);
-        // The row of a message has the time of its arrival (the real clock's: a row's box does not read a stepped one).
+        // The row of a message has the time of its arrival (`Tempo::ARRIVE`, 120 ms on `widgets::now()`).
         self.frames(cx, 2);
         cx.run_until_parked();
-        std::thread::sleep(Duration::from_millis(150));
+        crate::widgets::advance_clock(Duration::from_millis(150));
         self.frames(cx, 3);
         message
     }
@@ -116,11 +118,11 @@ impl Seen {
         self.hears(&[Event::Done { how: How::Fine, words: "done".into(), secs: 8 }], cx);
     }
 
-    /// One frame as a window draws them: 16 ms of the wall clock after the one before.
+    /// One frame as a window draws them: 16 ms of the motion clock after the one before.
     fn frame(&self, cx: &mut TestAppContext) {
         self.frames(cx, 1);
         cx.run_until_parked();
-        std::thread::sleep(Duration::from_millis(16));
+        crate::widgets::advance_clock(Duration::from_millis(16));
     }
 
     /// A moment of the clocks that the motion of the window reads.
