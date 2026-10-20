@@ -217,9 +217,10 @@ pub(super) fn step(at: usize, count: usize, cols: usize, way: Way) -> usize {
     }
 
 /// Where an arrow takes the keyboard in the List: its rows are one column, the ones that need you first, then those that run, those to
-/// review and those that are done, and every arrow goes one row, round the whole of it.
-pub(super) fn step_list(by_col: &[Vec<usize>; 4], at: usize, way: Way) -> usize {
-    let rows: Vec<usize> = by_col.iter().flatten().copied().collect();
+/// review and those that are done (`Laid::by_state`: each row under its own state, a family's rows apart where their states differ), and
+/// every arrow goes one row, round the whole of it.
+pub(super) fn step_list(by_state: &[Vec<usize>; 4], at: usize, way: Way) -> usize {
+    let rows: Vec<usize> = by_state.iter().flatten().copied().collect();
     let Some(here) = rows.iter().position(|&ix| ix == at) else {
         return rows.first().copied().unwrap_or(0);
     };
