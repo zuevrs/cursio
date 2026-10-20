@@ -303,7 +303,9 @@ impl Workspace {
                 .text_size(px(10.5))
                 .line_height(px(13.0))
                 .text_color(theme.danger)
-                .tooltip(widgets::tip_with(words.to_string(), "Open Settings, Agents.".to_string(), theme))
+                .when(!self.files.card.has_menu() && self.pane_menu.is_none(), |el| {
+                    el.tooltip(widgets::tip_with(words.to_string(), "Open Settings, Agents.".to_string(), theme))
+                })
                 .child(SharedString::from(words.to_string()))
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
@@ -364,6 +366,7 @@ impl Workspace {
     pub(super) fn fold_toggle(&self, ix: usize, agent: &rail::Agent, folded: bool, words: String, ink: Hsla, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let head = agent.key.clone();
+        let menu_open = self.files.card.has_menu() || self.pane_menu.is_some();
         let hint = if folded { "Show the panes it started." } else { "Fold the panes it started away." };
         probe::named(
             div()
@@ -377,7 +380,7 @@ impl Workspace {
                 .cursor_pointer()
                 .text_size(px(10.5))
                 .text_color(ink)
-                .tooltip(widgets::tip_with(words.clone(), hint.to_string(), theme))
+                .when(!menu_open, |el| el.tooltip(widgets::tip_with(words.clone(), hint.to_string(), theme)))
                 .child(glyph(if folded { assets::CHEVRON_RIGHT } else { assets::CHEVRON_DOWN }, crate::controls::ICON_SMALL, ink))
                 .child(div().min_w_0().truncate().child(SharedString::from(words)))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -409,6 +412,7 @@ impl Workspace {
     /// (a click on the row does so too), and the menu of the row is under the three dots. The head keeps its pencil, which names its tab.
     pub(super) fn family_actions(&self, ix: usize, line: &Line, rename: Option<gpui_kit::AnyElement>, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let (theme, pane, asks) = (self.theme, line.agent.key.1, line.agent.look == rail::Look::Waiting);
+        let menu_open = self.files.card.has_menu() || self.pane_menu.is_some();
         let mut actions: Vec<gpui_kit::AnyElement> = Vec::new();
         match &line.role {
             Role::Alone => return rename.into_iter().collect(),
@@ -416,7 +420,7 @@ impl Workspace {
                 probe::named(
                     controls::icon_button(("session-kid-open", ix), assets::OPEN, theme)
                         .lifted()
-                        .tooltip(widgets::tip_for_icon("Open", None, theme))
+                        .when(!menu_open, |btn| btn.tooltip(widgets::tip_for_icon("Open", None, theme)))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             cx.stop_propagation();
                             if asks {
@@ -435,8 +439,8 @@ impl Workspace {
             probe::named(
                 controls::icon_button(("session-family-menu", ix), assets::MORE, theme)
                     .lifted()
-                    .opens_list(false)
-                    .tooltip(widgets::tip_for_icon("More", None, theme))
+                    .opens_list(menu_open)
+                    .when(!menu_open, |btn| btn.tooltip(widgets::tip_for_icon("More", None, theme)))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.open_family_menu(pane, event.position(), window, cx);

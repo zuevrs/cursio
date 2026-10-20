@@ -1704,6 +1704,7 @@ impl Workspace {
     pub(super) fn keep_sidebar_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         probe::forget_named("tab-card");
         probe::forget_exact("tab-hover-thumb");
+        probe::forget_named("tooltip");
         // A tab that was carried is let go of when the drag is over, whichever way it ended.
         if self.sidebar.carry.as_ref().is_some_and(|carry| carry.dragging) && !cx.has_active_drag() {
             self.sidebar.carry = None;

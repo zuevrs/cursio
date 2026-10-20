@@ -241,6 +241,8 @@ pub struct Shown {
     pub chosen: Rc<HashSet<PathBuf>>,
     /// Whether the tree itself has the keyboard, so that the selected row wears the focus ring.
     pub focused: bool,
+    /// Whether the menu of a file is open over the panel, so that the mark of a row keeps out of its way.
+    pub menu_open: bool,
     /// A file was clicked.
     pub clicked: Clicked,
     /// The right button was pressed on a file or a folder.
@@ -398,7 +400,7 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown)
                     .text_size(px(11.0))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(tint.unwrap_or(theme.warn))
-                    .tooltip(widgets::tip(mark.title(), None, None, theme))
+                    .when(!shown.menu_open, |el| el.tooltip(widgets::tip(mark.title(), None, None, theme)))
                     .child(mark.letter()),
             )
         })
@@ -565,6 +567,7 @@ mod tests {
                 looks: Default::default(),
                 chosen: self.chosen.clone(),
                 focused: false,
+                menu_open: false,
                 clicked: Rc::new(move |path, click, _, _| clicks.borrow_mut().push((path.to_path_buf(), click))),
                 menu: Rc::new(|_, _, _, _, _| {}),
             };

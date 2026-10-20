@@ -829,6 +829,7 @@ impl Workspace {
         // begins (an agent is chosen, or all folders are asked for), and it is there whenever its menu has a line: on another computer,
         // where the list is of its project only, that is when there is a choice of agent.
         let all = self.session_all();
+        let menu_open = self.files.card.has_menu();
         let tip = if self.machine.is_none() { "Filter by project or agent" } else { "Filter by agent" };
         let funnel = (!funnel_lines(self.funnel_place(), Vec::new(), filter_visible(items, &card.chips)).is_empty()).then(|| {
             self.card_stop(
@@ -837,8 +838,8 @@ impl Workspace {
                     controls::icon_button("sessions-filter", assets::FILTER, theme)
                         .when(in_sidebar, |button| button.on(Tone::Ground))
                         .selected(!card.chips.is_empty() || all)
-                        .opens_list(false)
-                        .tooltip(widgets::tip_for_icon(tip, None, theme))
+                        .opens_list(menu_open)
+                        .when(!menu_open, |button| button.tooltip(widgets::tip_for_icon(tip, None, theme)))
                         .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.open_filter_menu(event.position(), window, cx))),
                     || "sessions-filter".to_string(),
                 ),
@@ -1329,6 +1330,7 @@ impl Workspace {
         let current = given.clone().unwrap_or_default();
         let key = item.key.clone();
         let (menu_item, menu_seen) = (item.clone(), seen.clone());
+        let menu_open = self.files.card.has_menu() || self.pane_menu.is_some();
         // In the slot of the meta, while the row is pointed at: the buttons that the panel has room for. Pin and Archive do what the lines of
         // the menu do (`toggle_session_pin`, `toggle_session_archive`).
         let mut actions: Vec<gpui_kit::AnyElement> = Vec::new();
@@ -1340,7 +1342,7 @@ impl Workspace {
                     controls::icon_button(("session-archive", ix), archive_icon(archived), theme)
                         .lifted()
                         .selected(archived)
-                        .tip(archive_word(archived), None)
+                        .when(!menu_open, |btn| btn.tip(archive_word(archived), None))
                         .on_click({
                             let item = item.clone();
                             cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -1357,7 +1359,7 @@ impl Workspace {
                 Button::Pin => probe::named(
                     controls::icon_button(("session-pin", ix), if pinned { assets::PINNED } else { assets::PIN }, theme)
                         .lifted()
-                        .tip(pin_word(pinned), None)
+                        .when(!menu_open, |btn| btn.tip(pin_word(pinned), None))
                         .on_click({
                             let key = item.key.clone();
                             cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -1374,8 +1376,8 @@ impl Workspace {
                 Button::More => probe::named(
                     controls::icon_button(("session-menu", ix), assets::MORE, theme)
                         .lifted()
-                        .opens_list(false)
-                        .tip("More", None)
+                        .opens_list(menu_open)
+                        .when(!menu_open, |btn| btn.tip("More", None))
                         .on_click({
                             let (item, seen) = (menu_item.clone(), menu_seen.clone());
                             cx.listener(move |this, event: &ClickEvent, window, cx| {
@@ -1424,8 +1426,9 @@ impl Workspace {
                             this.session_go_soon(go.clone(), window, cx);
                         }
                     }));
-                // A session that is back says why, whether or not its title was cut: the mark at the end of the row is a word and a dot.
-                match row_tip(back, cut, self.session_all(), tip, &hint, &folder) {
+                // A session that is back says why, whether or not its title was cut: the mark at the end of the row is a word and a dot
+                // (never while a menu of the panel is open: the menu and the tooltip are never up together).
+                match row_tip(back, cut, self.session_all(), tip, &hint, &folder).filter(|_| !menu_open) {
                     Some((label, hint)) => row.tooltip(calm::beside(rect.x + rect.w, widgets::tip_with(label, hint, theme))),
                     None => row,
                 }

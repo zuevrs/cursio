@@ -2465,12 +2465,13 @@ impl Workspace {
             .child(widgets::dot(color, 5.0))
             .child(calm::meta_words(state, color))
             .into_any_element();
+        let menu_open = self.files.card.has_menu() || self.pane_menu.is_some();
         let rename = tab_id.filter(|_| !naming).map(|id| {
             let current = named.clone().unwrap_or_default();
             probe::named(
                 controls::icon_button(("session-running-rename", ix), assets::PENCIL, theme)
                     .lifted()
-                    .tooltip(widgets::tip_for_icon("Name this tab", None, theme))
+                    .when(!menu_open, |btn| btn.tooltip(widgets::tip_for_icon("Name this tab", None, theme)))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.start_naming(NameFor::Tab(id), &current, window, cx);

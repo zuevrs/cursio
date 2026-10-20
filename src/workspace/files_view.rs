@@ -504,6 +504,7 @@ impl Workspace {
                         looks: self.files.looks.clone(),
                         chosen: Rc::new(self.files.card.chosen.iter().cloned().collect()),
                         focused: tree_focused,
+                        menu_open: self.files_menu.is_some(),
                         // A click reads the file; one with ⌘ held picks it with others to be sent to the agent together, and one with
                         // Shift held picks the run of files from the one that was clicked last.
                         clicked: Rc::new({
