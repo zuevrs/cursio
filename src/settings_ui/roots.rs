@@ -1,10 +1,31 @@
-//! The folders to look in, on the Projects page: how a folder the page offers is drawn, and the home folder it offers them from.
+//! The Projects page, as the owner chose it (A of `design6_settings_calm`, the `build6_settings_pages2` slice): one sentence, one card
+//! of the folders to look in with the usual places under it and a quiet button that shows the field of a typed path, and the Editor
+//! row with what it is for. Also how a folder the page offers is drawn, and the home folder it offers them from.
+//!
+//! `Open folder…` is not on the page: it is the palette's own command (`Command::OpenFolder`, this computer only) and the first row of
+//! the list of ⌘O (`project_follow.rs`), where a person who wants a folder that is no project yet already looks.
 
-use crate::theme::Theme;
-use crate::widgets;
+use super::*;
 use gpui_kit::component::button::Button;
-use gpui_kit::{ElementId, SharedString};
 use std::path::PathBuf;
+
+/// The page's one sentence: what a project is, and what the folders under it are for. (`projects::WHAT_A_PROJECT_IS` is the same thing
+/// said in the row of the palette that opens a folder, in other words, and stays there.)
+pub(super) const WHAT_IT_IS: &str = "A project is a folder with your code. Cursio finds yours in the folders below, so \u{2318}O opens any of them.";
+
+/// What the quiet button under the folders says while the field of a typed path is behind it, and while it is shown.
+pub(super) const TYPE_A_PATH: &str = "Type a path\u{2026}";
+pub(super) const HIDE_THE_FIELD: &str = "Hide the field";
+
+/// What a search for the card of the folders goes by, besides its name: the words of a person who looks for where projects are
+/// found, and for the way to open a folder, which is the palette's and the list of ⌘O now (`open folder` still finds this card).
+pub(super) const ROOT_WORDS: &str =
+    "projects folders roots where code repos repositories git look find known directory list palette workspace workspaces open folder choose browse";
+
+/// What the empty card says to do, by whether there is a usual place to pick: a press on a chip, or a path.
+pub(super) fn empty_hint(any_suggestion: bool) -> &'static str {
+    if any_suggestion { "Pick one of the suggestions, or type a path." } else { "Type a path to add one." }
+}
 
 /// The word before the folders that the page offers: they are suggestions, and a press adds one (P3-11 of the third audit: "Look in"
 /// over a filled chip read as a folder that is searched already, and might never be pressed).
@@ -40,4 +61,194 @@ thread_local! {
 #[cfg(test)]
 pub(super) fn set_test_home(home: Option<PathBuf>) {
     TEST_HOME.with(|slot| *slot.borrow_mut() = home);
+}
+
+impl SettingsView {
+    /// What is on the Projects page: the sentence, the card of the folders, and the Editor row (the line about another computer comes
+    /// after it only where the config has one).
+    pub(super) fn project_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
+        let theme = self.theme;
+        let rows = self.root_rows(cx);
+        let found = roots_found_line(self.roots_found.as_deref(), !self.config.project_roots.is_empty());
+        let chips = self.root_suggestions(cx);
+        let any_chip = !chips.is_empty();
+        let list = if rows.is_empty() {
+            self.list_card(vec![div().child(
+                controls::state_block(controls::Phase::Empty, controls::Room::Panel, "No folder named yet", &theme)
+                    .icon(assets::FOLDER)
+                    .hint(empty_hint(any_chip))
+                    .named("state-roots-empty"),
+            )])
+        } else {
+            self.list_card(rows)
+        };
+        let found_line = found.map(|text| {
+            div().flex_none().px(px(controls::MD)).text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(text))
+        });
+        let typing = self.roots_field_shown();
+        let type_button = named(
+            widgets::button("root-type", if typing { HIDE_THE_FIELD } else { TYPE_A_PATH }, Kind::Secondary, theme)
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_root_field(window, cx))),
+            || "root-type".to_string(),
+        );
+        // The usual places and the one way to name another stand in one line, so that the card does not grow a second control to look at.
+        let offers = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(6.0))
+            .when(any_chip, |line| {
+                line.child(div().ml(px(controls::MD)).mr(px(4.0)).text_size(px(12.0)).text_color(theme.text_dim).child(SUGGESTED))
+            })
+            .children(chips)
+            .child(type_button);
+        let mut items = vec![
+            Item::About(WHAT_IT_IS),
+            Item::Card {
+                label: "Project folders",
+                words: ROOT_WORDS,
+                body: div()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .gap(px(controls::SM + 2.0))
+                    .child(list)
+                    .children(found_line)
+                    .child(offers)
+                    .when(typing, |column| column.child(self.root_add_row(window, cx)))
+                    .into_any_element(),
+            },
+        ];
+        items.extend(self.editor_items(cx));
+        items
+    }
+
+    /// The rows the search reads for this page, in the order of `project_items`, with what each says under its name: the card of
+    /// the folders, and the Editor row (what it is for, or what to install).
+    pub(super) fn projects_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
+        vec![
+            ("Project folders", String::new(), ROOT_WORDS, None),
+            ("Editor", editor_row::editor_detail().to_string(), editor_row::EDITOR_WORDS, None),
+        ]
+    }
+
+    /// For a script: the page's sentence, whether the field of a typed path is shown, and whether the line about another computer is.
+    pub(super) fn projects_describe(&self) -> String {
+        format!(
+            "  projects: {WHAT_IT_IS} [field: {}] [ssh line: {}]\n",
+            if self.roots_field_shown() { "shown" } else { "behind Type a path" },
+            if self.config.machines.is_empty() { "none" } else { "shown" },
+        )
+    }
+
+    /// Whether the field of a typed path is on the page: the button asked for it, or a path that was refused has its reason to tell
+    /// (it is told under the field, so the field is there to be mended).
+    pub(super) fn roots_field_shown(&self) -> bool {
+        self.roots_typing || self.root_note.is_some()
+    }
+
+    /// The button under the folders: it shows the field of a typed path with the keyboard in it, or puts the field away (what was
+    /// typed stays in it for when it comes back, and a reason that was told goes).
+    fn toggle_root_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.roots_field_shown() {
+            self.roots_typing = false;
+            self.root_note = None;
+            window.focus(&self.focus, cx);
+        } else {
+            self.roots_typing = true;
+            let focus = self.root_field.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        }
+        cx.notify();
+    }
+
+    /// The folders, a row each: the path, how many projects it has (or that it is not a folder here), and the way to forget it.
+    fn root_rows(&self, cx: &mut Context<Self>) -> Vec<Div> {
+        let theme = self.theme;
+        let mono = SharedString::from(self.config.font.family.clone());
+        let home = home();
+        let folders: Vec<Option<PathBuf>> = self.config.project_roots.iter().map(|root| projects::expand_root(root, home.as_deref())).collect();
+        self.config
+            .project_roots
+            .iter()
+            .zip(&folders)
+            .enumerate()
+            .map(|(ix, (root, folder))| {
+                let forget = root.clone();
+                let there = folder.as_ref().is_some_and(|folder| !self.roots_missing.contains(folder));
+                let count = folder.as_ref().and_then(|folder| {
+                    self.roots_found.as_ref().map(|found| found.iter().filter(|project| project.starts_with(folder)).count())
+                });
+                let (words, color) = match (there, count) {
+                    (false, _) => ("not a folder here".to_string(), theme.danger),
+                    (true, Some(1)) => ("1 project".to_string(), theme.text_dim),
+                    (true, Some(count)) => (format!("{count} projects"), theme.text_dim),
+                    (true, None) => ("looking\u{2026}".to_string(), theme.text_faint),
+                };
+                self.list_row()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .font_family(mono.clone())
+                            .text_size(px(12.5))
+                            .text_color(theme.text)
+                            .child(SharedString::from(root.clone())),
+                    )
+                    .child(div().flex_none().text_size(px(12.0)).text_color(color).child(SharedString::from(words)))
+                    .child(named(
+                        controls::icon_button(("forget-root", ix), assets::CLOSE, theme)
+                            .on(Tone::Card)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.forget_root(forget.clone(), cx))),
+                        move || format!("forget-root-{ix}"),
+                    ))
+            })
+            .collect()
+    }
+
+    /// The usual places that are there and not named yet, each a chip that adds it with a press.
+    fn root_suggestions(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let theme = self.theme;
+        let home = home();
+        let named_folders: Vec<PathBuf> =
+            self.config.project_roots.iter().filter_map(|root| projects::expand_root(root, home.as_deref())).collect();
+        let usual: Vec<String> = home
+            .as_deref()
+            .map(|home| projects::usual_roots(home, &named_folders).into_iter().map(|folder| projects::shown(&folder, Some(home))).collect())
+            .unwrap_or_default();
+        usual
+            .into_iter()
+            .enumerate()
+            .map(|(ix, shown)| {
+                let take = shown.clone();
+                named(
+                    suggestion(("root-suggest", ix), SharedString::from(suggestion_words(&shown)), theme)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.add_root_named(take.clone(), window, cx))),
+                    move || format!("root-suggest-{ix}"),
+                )
+                .into_any_element()
+            })
+            .collect()
+    }
+
+    /// The field of a typed path with Add, and the line under it where a refused path is told.
+    fn root_add_row(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let field = self.text_box("root-field", &self.root_field, false, window, cx).flex_1();
+        // Pressed with nothing typed it says what a folder looks like, so it is quiet until there is one and not off.
+        let ready = !self.root_field.read(cx).text().trim().is_empty();
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .child(div().flex().items_center().gap(px(controls::SM)).child(field).child(named(
+                widgets::button("add-root", "Add", if ready { Kind::Primary } else { Kind::Secondary }, theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_root(window, cx))),
+                || "add-root".to_string(),
+            )))
+            .child(self.note_under_field(self.root_note.clone().map(SharedString::from)))
+    }
 }

@@ -1,0 +1,199 @@
+//! The calm Projects page (the owner's choice A of `design6_settings_calm`, built by `build6_settings_pages2`): one sentence, one card of
+//! the folders, a quiet button that shows the field of a typed path, and the Editor row that says what it is for. One test for each
+//! promise, named for it.
+
+use super::welcome_settings::narrow;
+use super::*;
+
+/// A home folder for the test with these folders in it (the usual places that the page offers are looked for there), set as the
+/// home of the page; `done` takes it away again.
+fn a_home(name: &str, folders: &[&str]) -> std::path::PathBuf {
+    let home = std::env::temp_dir().join(format!("cursio-projects-calm-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    for folder in folders {
+        std::fs::create_dir_all(home.join(folder)).expect("a folder in the home");
+    }
+    super::roots::set_test_home(Some(home.clone()));
+    home
+}
+
+fn done(home: &std::path::Path) {
+    super::roots::set_test_home(None);
+    let _ = std::fs::remove_dir_all(home);
+}
+
+/// The names of the controls and words that stand inside the body of the page, which is the page's own and not the window's chrome.
+pub(super) fn named_in_the_body(boxes: &Drawn) -> Vec<String> {
+    let body = boxes.at("settings-body");
+    boxes
+        .0
+        .iter()
+        .filter(|(name, spot)| {
+            name.as_str() != "settings-body"
+                && spot.x >= body.x - 0.5
+                && spot.right() <= body.right() + 0.5
+                && spot.y >= body.y - 0.5
+                && spot.bottom() <= body.bottom() + 0.5
+        })
+        .map(|(name, _)| name.clone())
+        .collect()
+}
+
+/// What the page builds, as items.
+fn items_of(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Vec<Item> {
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Projects, window, cx))).expect("the window is open")
+}
+
+fn shown_field(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> bool {
+    cx.update(|cx| view.read(cx).roots_field_shown())
+}
+
+#[gpui_kit::test]
+fn the_page_at_rest_is_a_sentence_a_card_of_folders_and_the_editor_row_with_no_field_and_no_open_folder_button(cx: &mut TestAppContext) {
+    let home = a_home("rest", &["Projects"]);
+    let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
+    let boxes = drawn(cx, handle);
+    let inside = named_in_the_body(&boxes);
+
+    // the calm Projects page (build6_settings_pages2): the page's pressable controls at rest are the usual place that is offered, the one
+    // quiet button, and the three editors (10 became 8 with the card, the row's name and the empty block, which are words and a ground).
+    let pressable: Vec<&str> = inside
+        .iter()
+        .map(String::as_str)
+        .filter(|name| name.starts_with("root-") || name.starts_with("editor-") || name.starts_with("add-") || name.starts_with("open-"))
+        .filter(|name| !name.starts_with("editor-none"))
+        .collect();
+    assert_eq!(pressable, ["editor-cursor", "editor-vs-code", "editor-zed", "root-suggest-0", "root-type"], "{inside:?}");
+    // The design's own count leaves out the words that only mark a place (the title and the hint of the empty block).
+    let counted = inside.iter().filter(|name| !name.ends_with("-title") && !name.ends_with("-hint")).count();
+    assert_eq!(counted, 8, "eight named boxes at rest, where the page had ten: {inside:?}");
+    // The field of a typed path, its Add, and the button that opened a folder are not on the page until they are asked for.
+    for gone in ["root-field", "add-root", "open-folder"] {
+        assert!(!boxes.has(gone), "{gone} is on the page at rest: {inside:?}");
+    }
+    assert!(said(cx, &view).contains("[field: behind Type a path]"), "{}", said(cx, &view));
+    done(&home);
+}
+
+#[gpui_kit::test]
+fn type_a_path_shows_the_field_with_the_keyboard_in_it_and_hide_the_field_puts_it_away_with_its_reason(cx: &mut TestAppContext) {
+    let home = a_home("typing", &["code"]);
+    let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
+    let (picked, _listening) = listen(cx, &view);
+    assert!(!drawn(cx, handle).has("root-field"));
+
+    // The quiet button shows the field and the Add beside it, and the keyboard is in the field, so that what a person types goes there.
+    click(cx, handle, "root-type");
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("root-field") && boxes.has("add-root"), "{:?}", named_in_the_body(&boxes));
+    assert!(said(cx, &view).contains("[field: shown]"), "{}", said(cx, &view));
+    assert!(cx.update_window(handle, |_, window, cx| view.read(cx).root_field.read(cx).focus.is_focused(window)).unwrap(), "the keyboard is in the field");
+    // The button is the same box, and says that a press puts the field away.
+    assert!(boxes.at("add-root").h >= 24.0 && boxes.at("root-field").h >= 24.0);
+
+    // A path that is a folder here is taken, as it was when the field was always there.
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.type_root("~/code", window, cx))).unwrap();
+    click(cx, handle, "add-root");
+    assert_eq!(*picked.borrow(), [Pick::AddProjectRoot("~/code".to_string())]);
+
+    // One that is not is refused with its reason under the field, and the field stays so that it can be mended.
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.type_root("~/nowhere", window, cx))).unwrap();
+    click(cx, handle, "add-root");
+    assert_eq!(picked.borrow().len(), 1, "a refused path is not taken");
+    assert!(said(cx, &view).contains("root note: ~/nowhere is not a folder here"), "{}", said(cx, &view));
+    assert!(shown_field(cx, &view));
+
+    // The button puts the field away (it reads `Hide the field` while it is shown), and the reason goes with it.
+    click(cx, handle, "root-type");
+    let boxes = drawn(cx, handle);
+    assert!(!boxes.has("root-field") && !boxes.has("add-root"), "{:?}", named_in_the_body(&boxes));
+    assert!(!said(cx, &view).contains("root note:"), "{}", said(cx, &view));
+    assert!(!shown_field(cx, &view));
+    // And the same press brings it back.
+    click(cx, handle, "root-type");
+    assert!(drawn(cx, handle).has("root-field"));
+    done(&home);
+}
+
+#[gpui_kit::test]
+fn a_script_that_types_a_path_finds_the_field_where_it_types(cx: &mut TestAppContext) {
+    // `type root ...` of a script is typed where it is seen: the field is behind the button until something is typed in it.
+    let home = a_home("script", &[]);
+    let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
+    assert!(!shown_field(cx, &view));
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.type_root("~/code", window, cx))).unwrap();
+    assert!(drawn(cx, handle).has("root-field"), "the field is shown for what was typed");
+    done(&home);
+}
+
+#[gpui_kit::test]
+fn the_line_about_another_computer_is_drawn_only_where_the_config_has_one(cx: &mut TestAppContext) {
+    let remote = |items: &[Item]| items.iter().filter(|item| matches!(item, Item::About(line) if *line == crate::editor::REMOTE_LINE)).count();
+
+    // the calm Projects page (build6_settings_pages2): with no `[[machine]]` the ssh paragraph is not on the page, and it is not said by
+    // the dump either; the Editor row and the sentence are.
+    let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
+    let items = items_of(cx, handle, &view);
+    assert_eq!(remote(&items), 0, "the page tells of ssh with no computer to reach");
+    assert!(items.iter().any(|item| matches!(item, Item::Row(row) if row.title == "Editor")));
+    assert!(said(cx, &view).contains("[ssh line: none]"));
+    drop(_guard);
+
+    // With one it is the last thing on the page, under the Editor row it belongs to.
+    let config = Config::parse("[[machine]]\nname = \"studio\"\nhost = \"me@studio\"\n").expect("valid config");
+    let (_guard, handle, view) = settings_window(cx, Page::Projects, &config);
+    let items = items_of(cx, handle, &view);
+    assert_eq!(remote(&items), 1, "one line about ssh");
+    assert!(matches!(items.last(), Some(Item::About(line)) if *line == crate::editor::REMOTE_LINE), "it is under the Editor row");
+    assert!(said(cx, &view).contains("[ssh line: shown]"));
+}
+
+#[gpui_kit::test]
+fn the_editor_row_says_what_it_is_for_under_its_name_and_the_search_says_the_same_words(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
+    let items = items_of(cx, handle, &view);
+    let row = items
+        .iter()
+        .find_map(|item| match item {
+            Item::Row(row) if row.title == "Editor" => Some(row),
+            _ => None,
+        })
+        .expect("the Editor row");
+    let said_under = row.detail.as_ref().map(|(text, _)| text.to_string()).expect("the row has a line under its name");
+    // One of two: what the choice is for, or, with none of the three installed, what to install.
+    assert!(said_under == super::editor_row::EDITOR_SAYS || said_under == super::editor_row::NO_EDITOR, "{said_under}");
+    assert_eq!(super::editor_row::EDITOR_SAYS, "Open in Editor uses this one.");
+    let table = cx.update_window(handle, |_, _, cx| view.update(cx, |view, _| view.searchable_of(Page::Projects))).unwrap();
+    assert!(table.iter().any(|(title, detail, ..)| *title == "Editor" && *detail == said_under), "{table:?}");
+}
+
+#[gpui_kit::test]
+fn the_page_at_the_narrowest_settings_window_shows_its_rows_whole(cx: &mut TestAppContext) {
+    let home = a_home("narrow", &["Projects"]);
+    let config = Config {
+        project_roots: vec!["~/Projects".into(), "~/a/very/long/path/to/a/folder/that/keeps/going/and/going/on/and/on/and/on".into(), "/srv/git".into()],
+        ..Config::default()
+    };
+    let (_guard, handle, _view) = settings_window(cx, Page::Projects, &config);
+    let boxes = narrow(cx, handle, 560.0, 900.0);
+    click(cx, handle, "root-type");
+    let boxes_typing = drawn(cx, handle);
+    let body = boxes.at("settings-body");
+    assert!(body.w < 560.0 && body.w > 300.0, "the page is drawn in the narrow window: {body:?}");
+    for (label, boxes) in [("at rest", &boxes), ("typing", &boxes_typing)] {
+        // Every control the page draws is whole inside the body: nothing is pushed past its right edge or cut by the left one.
+        for (name, spot) in boxes.0.iter().filter(|(name, _)| {
+            name.starts_with("forget-root-") || name.starts_with("root-") || name.starts_with("editor-") || name.as_str() == "add-root"
+        }) {
+            assert!(spot.x >= body.x - 0.5 && spot.right() <= body.right() + 0.5, "{label}: {name} {spot:?} is not whole in {body:?}");
+            assert!(spot.w >= 24.0 || name.starts_with("editor-"), "{label}: {name} is squeezed to {spot:?}");
+        }
+        // The three forget buttons are in one column, at the right of the card, and the long path did not push them out of it.
+        let forgets: Vec<Spot> = (0..3).map(|ix| boxes.at(&format!("forget-root-{ix}"))).collect();
+        assert!(forgets.windows(2).all(|pair| same(pair[0].right(), pair[1].right())), "{label}: {forgets:?}");
+    }
+    // The field has room to type in, with its Add beside it, in the window that is the narrowest.
+    let (field, add) = (boxes_typing.at("root-field"), boxes_typing.at("add-root"));
+    assert!(field.w >= 150.0 && field.right() <= add.x, "{field:?} {add:?}");
+    done(&home);
+}
