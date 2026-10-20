@@ -20,6 +20,10 @@ const MOST_CONCURRENT_CHECKS: usize = 4;
 /// Teach My Agents About Cursio goes here: setting an agent up is what teaching them is now).
 pub(super) const AGENT_LIST: &str = "Agents on this computer";
 
+/// What the head of the list says, once: what its two buttons do, with the names of the controls in quotes. A row says only how its agent
+/// stands, and how an agent opens is said by the choice itself (P3-3 and P3-6 of the third audit).
+pub(super) const AGENT_LIST_ABOUT: &str = "\u{201c}Set up\u{201d} lets an agent tell Cursio when it works or waits, and teaches it about Cursio. \u{201c}Check\u{201d} runs an agent once, with nothing to do, to see what it needs.";
+
 /// The agents that Sign in was pressed for. The sign-in is gone through in a tab, away from the settings, so the next time the
 /// page is opened each of them is asked again, which is how the chip learns that it is done.
 static SIGNING: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -570,10 +574,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(10.0))
-            .child(self.block_title(
-                AGENT_LIST,
-                "Set up shows when an agent works or waits, and teaches it about Cursio. Opens as is what Enter starts: Alt-Enter starts the other. Check runs an agent once, with nothing to do, to see what it needs",
-            ))
+            .child(self.block_title(AGENT_LIST, AGENT_LIST_ABOUT))
             .child(if empty {
                 self.list_card(vec![div().child(
                     controls::state_block(
@@ -784,19 +785,13 @@ impl SettingsView {
             column = column.child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(color).child(SharedString::from(text)));
         }
         let opens = line.opens.map(|thread| self.opens_choice(&id, &entry.name, thread, cx));
-        if !actions.is_empty() || opens.is_some() {
-            column = column.child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap_x(px(controls::MD))
-                    .gap_y(px(controls::SM))
-                    .pt(px(4.0))
-                    .child(div().flex().flex_wrap().items_center().gap(px(8.0)).children(actions))
-                    .when_some(opens, |bar, choice| bar.child(choice)),
-            );
+        if !actions.is_empty() {
+            column = column.child(div().flex().flex_wrap().items_center().gap_x(px(controls::MD)).gap_y(px(controls::SM)).pt(px(4.0)).children(actions));
+        }
+        // How it opens is on a line of its own in every row, under the buttons: it wrapped to such a line in a row that has an account chip and
+        // stood at the right end of the buttons in one that has none, so it was in a different place from row to row (P3-7).
+        if let Some(choice) = opens {
+            column = column.child(div().flex().pt(px(4.0)).child(choice));
         }
         if open {
             column = column.child(self.catalogue_more(entry, &state, cx));
