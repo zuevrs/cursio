@@ -16,6 +16,14 @@ use crate::manager::Count;
 use crate::theme::{contrast, luminance, over};
 use std::cell::RefCell;
 
+/// What a card says beyond its sentence (what it asks, what it counts, what it is titled), and the open part of a card that asks.
+#[path = "trays_says.rs"]
+mod says;
+#[path = "trays_ask.rs"]
+mod ask;
+use ask::open_room;
+use says::{Asked, Counts, card_counts};
+
 // ---- the sizes ----------------------------------------------------------------------------------------------------------
 
 /// The line over the trays: "New task", a few words, and the choice of how the tabs are told.
@@ -91,12 +99,22 @@ const REST_H: f32 = CARD_PAD + TITLE_H + design::XS + SUMMARY_H + design::SM + F
 const MODEL_H: f32 = 18.0;
 const STEP_H: f32 = 20.0;
 const BUTTONS_H: f32 = 28.0;
+/// What a finished agent concluded, in the open card: its last lines as one run of words, cut to three lines of 16 points.
+const OUTCOME_LINES: usize = 3;
+const OUTCOME_LINE_H: f32 = 16.0;
+const OUTCOME_H: f32 = OUTCOME_LINES as f32 * OUTCOME_LINE_H;
 /// A card under the card of the head that began it: in a step, and smaller. It has a line of title (where its state is said, at the end),
 /// one line of words and no foot.
 const KID_INDENT: f32 = design::MD;
 const KID_PAD: f32 = design::SM + 2.0;
 const KID_SUMMARY_H: f32 = 16.0;
 const KID_REST_H: f32 = KID_PAD + TITLE_H + design::XS + KID_SUMMARY_H + KID_PAD;
+/// How wide the words of a card are in a tray `tray_w` wide: the tray less its own room and the card's, and for a card under its head
+/// less the step it stands in. The rows of an ask's buttons are counted in it.
+fn card_inner_w(tray_w: f32, kid: bool) -> f32 {
+    if kid { tray_w - 2.0 * TRAY_PAD - KID_INDENT - 2.0 * KID_PAD } else { tray_w - 2.0 * TRAY_PAD - 2.0 * CARD_PAD }
+}
+
 /// A row of the List.
 const LIST_ROW: f32 = 36.0;
 const LIST_HEAD: f32 = 32.0;
@@ -494,6 +512,15 @@ struct Face {
     reading: Option<Act>,
     /// How the panes under the card stand, when it is the head of a family: the picture at its foot says it (`foot_glyph`).
     family: Count,
+    /// The pane whose agent the card tells of, when it is one: what its offers are pressed in.
+    pane: Option<PaneId>,
+    /// What the agent asks, when it does: the command or the file, and the offers.
+    asked: Option<Asked>,
+    /// What its turn counted: the foot says it at its right.
+    counts: Option<Counts>,
+    /// What an agent that finished said last, in its own lines, for the open card to say whole; none for any other card, and none where it
+    /// is only what the card says already.
+    outcome: Vec<String>,
 }
 
 impl Workspace {
@@ -565,20 +592,24 @@ impl Workspace {
             Kin::Alone | Kin::Kid => Count::default(),
         };
         let manager = tab.root.leaves().into_iter().any(|pane| self.session.is_manager(pane));
-        let now = Instant::now();
-        let mut said: Vec<(String, String)> = self
-            .tab_steps(ix)
-            .into_iter()
-            .map(|(when, text)| (crate::elapsed::ago(steps::seconds_since(now, when)), text))
-            .collect();
-        if said.is_empty()
-            && let Some(last) = self.tab_facts(ix, cx).last
-        {
-            said.push((String::new(), widgets::tip_words(&last.text, 80)));
-        }
-        let title = titles.get(ix).cloned().unwrap_or_else(|| self.tab_label(ix, cx).0);
+        let said = self.card_steps(ix, cx);
+        let pane = stand.pane.or(Some(tab.focused));
+        let strip = titles.get(ix).cloned().unwrap_or_else(|| self.tab_label(ix, cx).0);
+        let title = match pane {
+            Some(pane) => self.card_title_of(ix, pane, agent, strip, cx),
+            None => strip,
+        };
         let under = laid.under[ix].map(|head| titles.get(head).cloned().unwrap_or_else(|| self.tab_label(head, cx).0));
         let project = if many { self.card_project(ix, cx).filter(|name| *name != title) } else { None };
+        let asked = if stand.asks { pane.and_then(|pane| self.card_ask_of(pane, agents, cx)) } else { None };
+        let counts = agent.and_then(|agent| rail::doing_of(&agent.key)).and_then(|(doing, _)| Counts::of(&doing.tally));
+        let outcome = match agent {
+            Some(agent) if state == Some(rail::Look::Done) => {
+                let lines = agent.last_reply_lines();
+                if lines.join(" ") == glance.said { Vec::new() } else { lines }
+            }
+            _ => Vec::new(),
+        };
         Face {
             ix,
             id: tab.id,
@@ -599,7 +630,28 @@ impl Workspace {
             state,
             reading: overview.board.reading(tab.id),
             family,
+            pane,
+            asked,
+            counts,
+            outcome,
         }
+    }
+
+    /// The last steps of the agent of the tab at `ix`, each with how long ago; where it has said none that are kept, the first sentence of
+    /// what it said last. The open card lists them, and its height counts them: one place says how many there are.
+    pub(super) fn card_steps(&self, ix: usize, cx: &gpui_kit::App) -> Vec<(String, String)> {
+        let now = Instant::now();
+        let mut said: Vec<(String, String)> = self
+            .tab_steps(ix)
+            .into_iter()
+            .map(|(when, text)| (crate::elapsed::ago(steps::seconds_since(now, when)), text))
+            .collect();
+        if said.is_empty()
+            && let Some(last) = self.tab_facts(ix, cx).last
+        {
+            said.push((String::new(), widgets::tip_words(&last.text, 80)));
+        }
+        said
     }
 
     /// The pane of the tab at `ix` whose agent's last run failed, whether or not the person has seen it (the pane in front first): the
@@ -731,21 +783,19 @@ impl Workspace {
     // ---- the Board -------------------------------------------------------------------------------------------------------
 
     /// One card of a tray, `grown` of the way open, `fly` from where it is to where it was.
-    fn inbox_card(&self, face: Face, grown: f32, fly: (f32, f32), overview: &Overview, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn inbox_card(&self, face: Face, grown: f32, fly: (f32, f32), inner_w: f32, overview: &Overview, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let Face { ix, id, column, .. } = face;
         let picked = overview.cursor == ix;
         let kid = face.kin == Kin::Kid;
         let ink = FootInk::of(face.asks).colour(&theme);
-        let room = grown_room(face.steps.len(), face.glance.offer.acts().next().is_some());
+        let decides = face.asked.as_ref().is_some_and(Asked::decides);
+        let room = open_room(face.steps.len(), !face.outcome.is_empty(), face.asked.as_ref(), face.glance.offer.acts().next().is_some(), inner_w);
         let height = motion::height_of(if kid { KID_REST_H } else { REST_H }, room, grown);
         let noted = face.glance.noted;
-        let buttons = (grown > 0.0).then(|| self.inbox_buttons(&face, cx));
-        let counts = match face.glance.delta {
-            Delta::Lines(lines) => Some(format!("+{} -{}", lines.added, lines.removed)),
-            Delta::Files(files) => Some(format!("{files} {}", if files == 1 { "file" } else { "files" })),
-            Delta::Unknown | Delta::Clean => None,
-        };
+        // A card that asks with offers has them as its buttons, in the open part; any other has the buttons of its own state.
+        let buttons = (grown > 0.0 && !decides).then(|| self.inbox_buttons(&face, cx));
+        let counts = card_counts(face.counts, column, face.glance.delta);
         let title = div()
             .h(px(TITLE_H))
             .flex_none()
@@ -795,6 +845,20 @@ impl Workspace {
             .children(counts.map(|counts| div().flex_none().child(SharedString::from(counts))));
 
         let more = (grown > 0.0).then(|| {
+            let ask = face.asked.as_ref().filter(|asked| asked.decides()).map(|asked| self.ask_block(ix, face.pane, asked, inner_w, cx));
+            // What a finished agent concluded: its last lines as one run of words, cut to three lines.
+            let outcome = (!face.outcome.is_empty()).then(|| {
+                div()
+                    .flex_none()
+                    .mt(px(design::SM))
+                    .h(px(OUTCOME_H))
+                    .text_size(px(12.0))
+                    .line_height(px(OUTCOME_LINE_H))
+                    .text_color(theme.text_dim)
+                    .line_clamp(OUTCOME_LINES)
+                    .text_ellipsis()
+                    .child(SharedString::from(face.outcome.join(" ")))
+            });
             let steps_list = (!face.steps.is_empty()).then(|| {
                 let line = design::line(&theme, Tone::Raised);
                 div()
@@ -835,7 +899,9 @@ impl Workspace {
                         .child(SharedString::from(face.agent.clone().unwrap_or_else(|| "Shell".to_string()))),
                 )
                 .children(steps_list)
-                .child(div().h(px(design::MD)).flex_none())
+                .children(outcome)
+                .children(ask)
+                .children((!decides).then(|| div().h(px(design::MD)).flex_none()))
                 .children(buttons)
         });
 
@@ -954,7 +1020,8 @@ impl Workspace {
                     let face = self.inbox_face(ix, &laid, agents, &titles, overview, many, cx);
                     let id = face.id;
                     let grown = overview.inbox.grow(id, if open == Some(id) { 1.0 } else { 0.0 }, motion::takes(on, GROW), now);
-                    cards.push(self.inbox_card(face, grown, overview.inbox.flight(id, now), overview, cx));
+                    let inner_w = card_inner_w(tray_w, face.kin == Kin::Kid);
+                    cards.push(self.inbox_card(face, grown, overview.inbox.flight(id, now), inner_w, overview, cx));
                 }
                 if after > 0.0 {
                     cards.push(div().w_full().h(px(after)).flex_none().into_any_element());
@@ -1844,3 +1911,8 @@ mod done_word_tests;
 #[path = "shell_tabs_tests.rs"]
 mod shell_tabs_tests;
 
+
+/// What a card says beyond its sentence: what it counts, how an ask is worded, what it is titled, what a finished agent concluded.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "trays_says_tests.rs"]
+mod says_tests;
