@@ -80,6 +80,8 @@ mod rules_tests;
 mod open_folder_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod omp_door_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_menu_card_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
