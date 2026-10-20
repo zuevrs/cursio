@@ -20,6 +20,9 @@ const FOOT: f32 = 2.0;
 /// The most the line is wide: longer words are cut, with a mark where.
 const WIDTH_MOST: f32 = 640.0;
 
+/// How long a line stays that is a sentence or two and not a word (`Notices::tell_to_read`): about as long as it takes to read them.
+const READ: Duration = Duration::from_secs(8);
+
 // ---- what the line is -----------------------------------------------------------------------------------------------------
 
 /// What the button on a line does when it is pressed.
@@ -100,6 +103,13 @@ impl Notices {
         self.say(&words, false)
     }
 
+    /// What the shell was told to say that is more than a word or two (what a first run did, and where it is undone): plain words that stay
+    /// for `READ` and not for `SETTLED`, which is for "Copied". It takes the place of the line that was up.
+    pub fn tell_to_read(&mut self, text: &str) -> Option<Timer> {
+        let id = self.put(text, false, None, Some(READ))?;
+        Some(Timer { serial: id, wait: READ })
+    }
+
     fn put(&mut self, text: &str, bad: bool, action: Option<Action>, lasts: Option<Duration>) -> Option<u64> {
         let text = one_line(text);
         if text.is_empty() {
@@ -141,6 +151,14 @@ impl Workspace {
     /// What the shell was told to say (`WorkspaceEvent::Tell`), said in the window as well as in the banner.
     pub fn tell(&mut self, text: String, cx: &mut Context<Self>) {
         if let Some(timer) = self.notices.tell(&text) {
+            self.notice_timer(timer, cx);
+        }
+        cx.notify();
+    }
+
+    /// What the shell was told to say that takes a moment to read: the same line, for `READ`.
+    pub fn tell_to_read(&mut self, text: String, cx: &mut Context<Self>) {
+        if let Some(timer) = self.notices.tell_to_read(&text) {
             self.notice_timer(timer, cx);
         }
         cx.notify();
@@ -344,6 +362,24 @@ mod tests {
         assert!(notices.expire(timer.serial));
         assert!(notices.shown().is_none());
         assert!(!notices.expire(timer.serial), "there is nothing left for the timer to take");
+    }
+
+    #[test]
+    fn a_line_of_two_sentences_stays_long_enough_to_be_read_and_the_next_line_takes_its_place() {
+        let mut notices = Notices::default();
+        let said = notices
+            .tell_to_read("Cursio is set up for Claude Code and Codex. You can undo it in Settings, Agents.")
+            .expect("a timer");
+        assert_eq!(said.wait, READ);
+        assert!(READ > SETTLED, "more than the time of a word");
+        assert!(notices.shown().is_some_and(|notice| !notice.bad && notice.action.is_none() && notice.lasts == Some(READ)));
+        // Blanks say nothing, and what is up stays.
+        assert!(notices.tell_to_read("   ").is_none());
+        assert_eq!(words_of(&notices), "Cursio is set up for Claude Code and Codex. You can undo it in Settings, Agents.");
+        let next = notices.say("Archived", false).expect("a timer");
+        assert_eq!(words_of(&notices), "Archived");
+        assert!(!notices.expire(said.serial), "the timer of the old line takes nothing of the new one");
+        assert!(notices.expire(next.serial));
     }
 
     #[test]
