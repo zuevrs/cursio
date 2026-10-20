@@ -435,7 +435,7 @@ pub(super) fn build_rows_range(
                     (slot.head, slot.gap.to_bits(), slot.shown, slot.fresh).hash(&mut hasher);
                 }
                 if is_last {
-                    (writing && cached.ends_open, closes_last, log.working.is_some()).hash(&mut hasher);
+                    (writing && cached.ends_open, closes_last, log.working.is_some(), slot.over).hash(&mut hasher);
                 }
                 out.push(RowEntry {
                     ix,

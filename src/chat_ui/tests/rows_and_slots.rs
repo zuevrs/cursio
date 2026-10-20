@@ -740,10 +740,13 @@ use super::*;
                     }
                     let gap = gap_above(before, kind, starts);
                     before = Some(kind);
-                    Slot { gap, head, shown, shut: shut[at], worked: worked[at], turn: turns[at], fresh: false, fold: chat::Fold::Plain }
+                    Slot { gap, head, shown, shut: shut[at], worked: worked[at], turn: turns[at], fresh: false, fold: chat::Fold::Plain, over: false }
                 }
             });
         }
+        // Which answers have their copy line over their edge is a fact that came after this way of setting the rows: it is made by the
+        // one function there is for it, so that these tests go on holding the rest of the slots to what they were.
+        mark_strips_over(items, &mut slots, 0);
         slots
     }
 
@@ -764,7 +767,7 @@ use super::*;
             .map(|(at, item)| {
                 let mut hasher = DefaultHasher::new();
                 signature(item).hash(&mut hasher);
-                slots.get(at).map(|slot| (slot.head, slot.gap.to_bits(), slot.shown, slot.shut, slot.worked, slot.fresh, slot.fold)).hash(&mut hasher);
+                slots.get(at).map(|slot| (slot.head, slot.gap.to_bits(), slot.shown, slot.shut, slot.worked, slot.fresh, slot.fold, slot.over)).hash(&mut hasher);
                 if matches!(item, Item::Footer { .. }) {
                     turn_edits(&log.items, at).iter().map(|file| (&file.path, file.added, file.removed)).collect::<Vec<_>>().hash(&mut hasher);
                     // The background tasks that the turn saw through, counted back from its end to the message that began it.

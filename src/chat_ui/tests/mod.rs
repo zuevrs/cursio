@@ -20,5 +20,6 @@ mod page_fold;
 mod thoughts_and_permissions;
 mod suggested_files;
 mod thread_look;
+mod strip_over;
 use rows_and_slots::*;
 use code_and_blocks::*;

@@ -153,6 +153,7 @@ mod tool_rows;
 mod omp_sheet_kit;
 mod omp_sheet_start;
 mod omp_sheet_roles;
+mod copy_overlay;
 use composer_and_bar::*;
 use mentions_and_drafts::*;
 use edit_and_revert::*;

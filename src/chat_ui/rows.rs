@@ -223,7 +223,7 @@ pub(super) fn signature_at(
     } else {
         signature(item).hash(&mut hasher);
     }
-    slots.get(at).map(|slot| (slot.head, slot.gap.to_bits(), slot.shown, slot.shut, slot.worked, slot.fresh, slot.fold)).hash(&mut hasher);
+    slots.get(at).map(|slot| (slot.head, slot.gap.to_bits(), slot.shown, slot.shut, slot.worked, slot.fresh, slot.fold, slot.over)).hash(&mut hasher);
     // The card of what a turn changed is part of the row that ends the turn.
     if matches!(item, Item::Footer { .. }) {
         turn_counts(&log.items, at).hash(&mut hasher);

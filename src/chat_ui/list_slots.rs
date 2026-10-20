@@ -75,11 +75,15 @@ pub(super) struct Slot {
     pub(super) fresh: bool,
     /// For the end of a turn that failed and was tried again: how it is folded into the line that counts the tries (`chat::Fold`).
     pub(super) fold: chat::Fold,
+    /// For an answer: its copy line is drawn over the bottom edge of the answer and keeps no room of its own (`message_strip`), because
+    /// the answer is no longer where the eye rests (`strip_over`). It is part of what the height of the row is, so the row's signature
+    /// holds it: a row that gains or loses the room is measured again.
+    pub(super) over: bool,
 }
 
 impl Slot {
     /// A row by itself, as when nothing is known of the ones around it.
-    pub(super) const ALONE: Slot = Slot { gap: 0.0, head: false, shown: Shown::Plain, shut: false, worked: None, turn: 0, fresh: false, fold: chat::Fold::Plain };
+    pub(super) const ALONE: Slot = Slot { gap: 0.0, head: false, shown: Shown::Plain, shut: false, worked: None, turn: 0, fresh: false, fold: chat::Fold::Plain, over: false };
 }
 
 pub(super) fn kind_of(item: &Item) -> Kind {
@@ -113,6 +117,67 @@ pub(super) fn is_parked(item: &Item) -> bool {
 /// The last item that has a row: where the conversation ends for the eye, since the messages that wait at the end of the items have none.
 pub(super) fn last_drawn(slots: &[Slot]) -> Option<usize> {
     slots.iter().rposition(|slot| !matches!(slot.shown, Shown::Hidden))
+}
+
+/// How much of the copy line under an older answer hangs below the answer's own box: the room that every row has above it where a row
+/// of the agent follows (`STEP`), and no more, so that the line never lies over the row that follows.
+pub(super) const STRIP_HANG: f32 = STEP;
+
+/// The last answer of the last turn that is over: the one that keeps its copy line in the open, with the room for it under it
+/// (`StripFacts::for_good`), found from the last footer back to the first answer there.
+pub(super) fn keeper_of(items: &[Item]) -> Option<usize> {
+    let footer = items.iter().rposition(|item| matches!(item, Item::Footer { .. }))?;
+    let said = items[..footer].iter().rposition(|item| matches!(item, Item::Said(_)))?;
+    (turn_end(items, said) == Some(footer)).then_some(said)
+}
+
+/// Whether the end of a turn at `at` has nothing to show: a footer of a turn that went well and changed no file, and a checkpoint that
+/// the footer's `Undo All` speaks for. It is the end that `footer_row` and `checkpoint_row` draw as a line of no height.
+fn end_is_bare(items: &[Item], slots: &[Slot], at: usize) -> bool {
+    match &items[at] {
+        Item::Footer { how, .. } => {
+            (*how == chat::How::Fine || slots[at].fold == chat::Fold::Earlier)
+                && cards::turn_counts(items, at).is_empty()
+                && cursor::finished_children(items, at) == 0
+        }
+        Item::Checkpoint { .. } => turn::checkpoint_yields(items, at),
+        _ => false,
+    }
+}
+
+/// Whether the copy line under the answer at `at` is drawn over the bottom edge of the answer and keeps no room under it. An older answer
+/// shows the line only while the pointer is on it, and the room for a line that is not there made the next row stand 38 points from the
+/// answer's last line, where Cursor's stands 19: so the line lies half over the answer's bottom and half in the room that every row has
+/// above it, and nothing moves when it shows. The answers that keep their room are the one whose line is always shown (`keeper_of`), an
+/// answer that nothing follows (the one that is being written: its line is in the open when the turn ends, and nothing may move then), and
+/// an answer that a visible end of a turn follows (a failed turn's line, the card of the files it changed), which has no room above it.
+pub(super) fn strip_over(items: &[Item], slots: &[Slot], at: usize, keeper: Option<usize>) -> bool {
+    if !matches!(items.get(at), Some(Item::Said(_))) || matches!(slots[at].shown, Shown::Hidden | Shown::Run(_)) || keeper == Some(at) {
+        return false;
+    }
+    for next in at + 1..items.len() {
+        if matches!(slots[next].shown, Shown::Hidden) {
+            continue;
+        }
+        if kind_of(&items[next]) != Kind::End {
+            return true;
+        }
+        if !end_is_bare(items, slots, next) {
+            return false;
+        }
+    }
+    false
+}
+
+/// Says in each slot from the last answer before `from` on whether its answer's copy line is over its edge (`strip_over`). What is before
+/// that answer looks no further than it, and has what it had.
+pub(super) fn mark_strips_over(items: &[Item], slots: &mut [Slot], from: usize) {
+    let keeper = keeper_of(items);
+    let first = items[..from.min(items.len())].iter().rposition(|item| matches!(item, Item::Said(_))).unwrap_or(0);
+    for at in first..items.len() {
+        let over = strip_over(items, slots, at, keeper);
+        slots[at].over = over;
+    }
 }
 
 /// Whether the item at `at` is of the work of a turn, which is folded into one line: a thought, or a tool (whatever came of it) that no
@@ -332,7 +397,7 @@ pub(super) fn slots_when(
                     }
                     let gap = gap_above(before, kind, starts);
                     before = Some(kind);
-                    Slot { gap, head, shown, shut: shut[offset], worked: worked[offset], turn: turns[offset], fresh: false, fold: folds[offset] }
+                    Slot { gap, head, shown, shut: shut[offset], worked: worked[offset], turn: turns[offset], fresh: false, fold: folds[offset], over: false }
                 }
             });
         }
@@ -345,6 +410,7 @@ pub(super) fn slots_when(
                 slot.fresh = true;
             }
         }
+        mark_strips_over(items, &mut out, from);
         return out;
     }
     let mut shown = vec![Shown::Plain; count];
@@ -464,7 +530,7 @@ pub(super) fn slots_when(
                 }
                 let gap = gap_above(before, kind, starts);
                 before = Some(kind);
-                Slot { gap, head, shown, shut: shut[at], worked: worked[at], turn: turns[at], fresh: false, fold: folds[at] }
+                Slot { gap, head, shown, shut: shut[at], worked: worked[at], turn: turns[at], fresh: false, fold: folds[at], over: false }
             }
         });
     }
@@ -474,6 +540,7 @@ pub(super) fn slots_when(
             slot.fresh = true;
         }
     }
+    mark_strips_over(items, &mut slots, 0);
     slots
 }
 
