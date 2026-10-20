@@ -75,9 +75,9 @@ pub(super) struct Slot {
     pub(super) fresh: bool,
     /// For the end of a turn that failed and was tried again: how it is folded into the line that counts the tries (`chat::Fold`).
     pub(super) fold: chat::Fold,
-    /// For an answer: its copy line is drawn over the bottom edge of the answer and keeps no room of its own (`message_strip`), because
-    /// the answer is no longer where the eye rests (`strip_over`). It is part of what the height of the row is, so the row's signature
-    /// holds it: a row that gains or loses the room is measured again.
+    /// For an answer: its copy line keeps no room of its own under the answer (`message_strip`), because the answer is no longer where the
+    /// eye rests (`row_after_answer`): it stands in the room above the next row. It is part of what the height of the row is, so the row's
+    /// signature holds it: a row that gains or loses the room is measured again.
     pub(super) over: bool,
 }
 
@@ -119,9 +119,19 @@ pub(super) fn last_drawn(slots: &[Slot]) -> Option<usize> {
     slots.iter().rposition(|slot| !matches!(slot.shown, Shown::Hidden))
 }
 
-/// How much of the copy line under an older answer hangs below the answer's own box: the room that every row has above it where a row
-/// of the agent follows (`STEP`), and no more, so that the line never lies over the row that follows.
-pub(super) const STRIP_HANG: f32 = STEP;
+/// How much of the copy line under an older answer hangs below the answer's own box: all of it. The line of the last answer stands in the
+/// room under the answer, its top at the answer's bottom edge, and the line of an older one stands in the same place with no room of its own,
+/// so that nothing moves when a row comes after the last answer and the line goes from one to the other. Its icon is 16 points high in the
+/// middle of the line: 6 points under the answer's lowest letters and 8 over what follows (`fix8_copy_overlay`, `scenes/clear_gap.py`).
+pub(super) const STRIP_HANG: f32 = STRIP;
+
+/// The air under the line of an older answer before the row that follows it: the button is lit by a round fill as big as the line is high
+/// when the pointer is on it, and that is not to touch what follows (with none, the fill lay against the first words of the next row).
+pub(super) const STRIP_AIR: f32 = 4.0;
+
+/// The room above the row that follows an older answer: the line, which stands under the answer's edge, and the air under it. A step (14 points)
+/// is less than that, and a note's 6 a good deal less; the first row after the answer has this much above it instead.
+pub(super) const STRIP_GAP: f32 = STRIP_HANG + STRIP_AIR;
 
 /// Whether the end of a turn at `at` has nothing to show: a footer of a turn that went well and changed no file, and a checkpoint that
 /// the footer's `Undo All` speaks for. It is the end that `footer_row` and `checkpoint_row` draw as a line of no height.
@@ -139,39 +149,45 @@ fn end_is_bare(items: &[Item], slots: &[Slot], at: usize) -> bool {
     }
 }
 
-/// Whether the copy line under the answer at `at` is drawn over the bottom edge of the answer and keeps no room under it. The room for a
-/// line that is not drawn (an older answer shows it only while the pointer is on it) made the next row stand 38 points from the answer's
-/// last line, where Cursor's stands 19: so the line lies half over the answer's bottom and half in the room that every row has above it,
-/// and nothing moves when it shows. An answer keeps its room while NOTHING FOLLOWS it (the one that is being written, the last one of a
-/// turn that is over: its line is in the open there, and the room is there before the turn ends, so that nothing moves when it does) and
-/// when a visible end of a turn follows it (a failed turn's line, the card of the files it changed), which has no room above it. It gives
-/// the room up at the moment that a row comes after it, which is a row that comes new: no row that was there is moved by it, as one would
-/// be if the room went at the end of the next turn (`rest::tests`: a reader who is up does not have his rows moved when a turn ends).
-pub(super) fn strip_over(items: &[Item], slots: &[Slot], at: usize) -> bool {
+/// The row that has the copy line of the answer at `at` in the room above it, where the line has no room of its own under the answer: the
+/// first row with a place of its own after the answer, past the ends of a turn that have no line (`end_is_bare`). The room for a line that
+/// is not drawn (an older answer shows it only while the pointer is on it) made the next row stand 38 points from the answer's last line,
+/// where Cursor's stands 19: so the line stands in the room that the row after the answer has above it, which is as tall as the line and no
+/// taller. None where the answer keeps its room: it is no answer, nothing follows it (the one that is being written, the last one of a turn
+/// that is over: its line is in the open there, and the room is there before the turn ends, so that nothing moves when it does), or a
+/// visible end of a turn follows it (a failed turn's line, the card of the files it changed), which has no room above it. The answer gives
+/// its room up at the moment that a row comes after it, which is a row that comes new: no row that was there is moved by it, as one would
+/// be if the room went at the end of the next turn (`rest::tests`: a reader who is up does not have his rows moved when a turn ends), and
+/// the row that comes is where the room ended.
+fn row_after_answer(items: &[Item], slots: &[Slot], at: usize) -> Option<usize> {
     if !matches!(items.get(at), Some(Item::Said(_))) || matches!(slots[at].shown, Shown::Hidden | Shown::Run(_)) {
-        return false;
+        return None;
     }
     for next in at + 1..items.len() {
         if matches!(slots[next].shown, Shown::Hidden) {
             continue;
         }
         if kind_of(&items[next]) != Kind::End {
-            return true;
+            return Some(next);
         }
         if !end_is_bare(items, slots, next) {
-            return false;
+            return None;
         }
     }
-    false
+    None
 }
 
-/// Says in each slot from the last answer before `from` on whether its answer's copy line is over its edge (`strip_over`). What is before
+/// Says in each slot from the last answer before `from` on whether its answer's copy line has no room of its own (`row_after_answer`), and gives the
+/// row that comes after such an answer the room that the line needs above it (`STRIP_GAP`), so that the line lies over no row. What is before
 /// that answer looks no further than it, and has what it had.
 pub(super) fn mark_strips_over(items: &[Item], slots: &mut [Slot], from: usize) {
     let first = items[..from.min(items.len())].iter().rposition(|item| matches!(item, Item::Said(_))).unwrap_or(0);
     for at in first..items.len() {
-        let over = strip_over(items, slots, at);
-        slots[at].over = over;
+        let after = row_after_answer(items, slots, at);
+        slots[at].over = after.is_some();
+        if let Some(next) = after {
+            slots[next].gap = slots[next].gap.max(STRIP_GAP);
+        }
     }
 }
 

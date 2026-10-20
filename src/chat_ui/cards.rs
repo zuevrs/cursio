@@ -1193,7 +1193,7 @@ pub(super) struct StripFacts {
     /// The buttons are shown whether or not the pointer is on the message: it is the last answer of the last turn that is over, or
     /// the message that began that turn.
     pub(super) for_good: bool,
-    /// The buttons have no room of their own under the answer: they hang over its bottom edge (`Slot::over`).
+    /// The buttons have no room of their own under the answer: they stand in the room that the next row has above it (`Slot::over`).
     pub(super) over: bool,
     pub(super) focus: FocusHandle,
     pub(super) confirm: Option<Vec<String>>,
@@ -1303,11 +1303,12 @@ pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEnt
     });
     // While a question is under the message, its buttons stay in sight.
     let questions = revert_questions(ix, confirm, asking, then, theme, view);
-    // An older answer has no room for a line that is not there: the line is over its bottom edge, 10 points of it over the answer's last
-    // line and `STRIP_HANG` below it, in the room that the next row has above it, so that no row is moved when it shows (`fix8_copy_overlay`).
-    // The pointer that goes from the answer to the line stays in the answer's group where they overlap, and the line is lit by being the
-    // thing the pointer is on where it hangs below. The press that lands on it does not give it the focus: a line that is drawn over words
-    // would take the keyboard from whoever had it, and be lit for good, each time the words were pressed (the buttons are stops themselves).
+    // An older answer has no room for a line that is not there: the line stands where the line of the last answer stands in flow, its top at
+    // the answer's bottom edge, in the room that the next row has above it (`mark_strips_over` makes that room as tall as the line), so that no
+    // row is moved when it shows and the line of the last answer does not move when a row comes after it (`fix8_copy_overlay`). The pointer
+    // that goes from the answer down to the line leaves the answer's group where the line begins, and the line is lit by being the thing the
+    // pointer is on. The press that lands on it does not give it the focus: a line that is drawn in the room of the next row would take the
+    // keyboard from whoever had it, and be lit for good, each time the words were pressed (the buttons are stops themselves).
     let over = over && questions.is_none();
     let line = div().id(("msg-strip", ix)).track_focus(&focus);
     let line = if over {
