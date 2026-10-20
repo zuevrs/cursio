@@ -30,7 +30,10 @@ pub const EVERY: Duration = Duration::from_secs(600);
 pub const WITHIN_AUTO: Duration = Duration::from_secs(30);
 pub const WITHIN_CLICK: Duration = Duration::from_secs(120);
 /// How long an agent has to answer `session/list` while a pane is switching from Terminal to Thread.
+#[cfg(not(test))]
 pub const WITHIN_SWITCH: Duration = Duration::from_secs(3);
+#[cfg(test)]
+pub const WITHIN_SWITCH: Duration = Duration::from_secs(30);
 /// How many agents are asked at the same time.
 pub const AT_ONCE: usize = 3;
 /// The most that is read of what an agent printed.

@@ -881,6 +881,9 @@ impl Session {
         // A server that gives no keys to chats is one that no chat can be heard from: its panes say so, once, if one tries.
         let unheard = (!self.shared.chat_tokens.load(Ordering::Acquire)).then(|| keys_missing(self.shared.reach.as_ref().map_or("", |reach| &reach.host)));
         sink.belongs_to(pane, unheard);
+        if self.shared.closed.load(Ordering::Acquire) {
+            return;
+        }
         lock(&self.shared.sinks).insert(pane, sink);
     }
 
