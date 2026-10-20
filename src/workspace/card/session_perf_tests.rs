@@ -26,23 +26,8 @@ fn setup_workspace_with_300_sessions(ws: &mut Workspace) {
             archived: false,
         });
     }
-    ws.files.card.earlier = Some(Earlier {
-        id: 1,
-        root: root.clone(),
-        all: false,
-        list,
-        trouble: None,
-        at: Instant::now(),
-        digests: HashMap::new(),
-    });
-    ws.files.card.heard = Some(Heard {
-        id: 1,
-        root,
-        roots: vec![PathBuf::from("/tmp/perf-sessions-300")],
-        of: Vec::new(),
-        caches: Vec::new(),
-        at: Instant::now(),
-    });
+    ws.found.clear();
+    ws.files.card.set_test_earlier(root, list);
 }
 
 #[gpui_kit::test]

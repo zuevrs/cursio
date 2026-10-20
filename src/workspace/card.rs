@@ -352,16 +352,21 @@ impl Card {
     pub(super) fn set_test_earlier(&mut self, root: PathBuf, list: Vec<sessions::Past>) {
         // The number of a list is what the rows' cache is keyed by, so a list that is set by hand takes a fresh one, as a read does
         // (a fixed 1 met the 1 of the first real read of a lone run and the cache answered with the rows of the list before). A
-        // read that is still going would put its own list over this one when it ends: it is let go.
+        // read that is still going would put its own list over this one when it ends: it is let go, and the timestamps are put an
+        // hour ahead so that a slow run under load never crosses `MARKS_FOR` (3 s), `EARLIER_FOR` (20 s), `HEARD_FOR` (20 s) or
+        // `SPEND_FOR` (60 s) and replaces the test rows with a disk read of `/tmp/...`.
+        let at = Instant::now() + Duration::from_secs(3600);
         self.reading = None;
         self.hearing = None;
+        self.spending = None;
+        self.limiting = None;
         self.earlier = Some(Earlier {
             id: NEXT_EARLIER_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             root: root.clone(),
-            all: false,
+            all: self.all_folders,
             list,
             trouble: None,
-            at: Instant::now(),
+            at,
             digests: HashMap::new(),
         });
         self.heard = Some(Heard {
@@ -370,9 +375,17 @@ impl Card {
             roots: vec![root],
             of: Vec::new(),
             caches: Vec::new(),
-            at: Instant::now(),
+            at,
         });
-        self.marks_at = Some(Instant::now());
+        self.marks_at = Some(at);
+        if self.spend.is_none() {
+            self.spend = Some(Spent {
+                week: sessions::Spend::default(),
+                month: sessions::Spend::default(),
+                at,
+                trouble: None,
+            });
+        }
     }
 
     /// The place the sessions are filtered in, when it is made.

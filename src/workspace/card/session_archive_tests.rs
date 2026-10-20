@@ -39,6 +39,7 @@ pub(super) fn panel(cx: &mut TestAppContext, width: f32, list: Vec<sessions::Pas
     window(cx, move |window, cx| {
         crate::app::bind_keys(cx);
         let mut ws = quiet_workspace(window, cx);
+        ws.found.clear();
         tab_of(&mut ws, &[1], "main", window, cx);
         ws.files.following = ws.current_directory(cx);
         let root = PathBuf::from(ROOT);
@@ -518,3 +519,31 @@ fn the_middle_of_a_pointed_row_is_never_a_button_at_any_width_so_a_click_there_g
         }
     }
 }
+
+#[gpui_kit::test]
+fn seeded_panel_rows_stay_fresh_past_twenty_seconds_of_wall_clock_and_start_no_disk_read(cx: &mut TestAppContext) {
+    let list = vec![past("seeded-1", "Fix the loader", 60), past("seeded-2", "Write the changelog", 120)];
+    let (_guard, handle, view) = panel(cx, 244.0, list);
+    settle(cx, handle);
+    point_at(cx, handle, "session-earlier-0");
+    let now = Instant::now();
+    view.read_with(cx, |ws, _| {
+        let card = &ws.files.card;
+        assert!(card.reading.is_none(), "a seeded test panel must not spawn a background disk read of its earlier sessions");
+        assert!(card.hearing.is_none(), "a seeded test panel must not spawn a background agent session check");
+        assert!(card.spending.is_none(), "a seeded test panel must not spawn a background token spend scan");
+        assert!(
+            card.earlier.as_ref().is_some_and(|earlier| earlier.at > now + Duration::from_secs(1800)),
+            "seeded earlier rows stay fresh past EARLIER_FOR (20 s) under gate load"
+        );
+        assert!(
+            card.heard.as_ref().is_some_and(|heard| heard.at > now + Duration::from_secs(1800)),
+            "seeded heard state stays fresh past HEARD_FOR (20 s) under gate load"
+        );
+        assert!(
+            card.marks_at.is_some_and(|at| at > now + Duration::from_secs(1800)),
+            "seeded marks timestamp stays fresh past MARKS_FOR (3 s) under gate load"
+        );
+    });
+}
+

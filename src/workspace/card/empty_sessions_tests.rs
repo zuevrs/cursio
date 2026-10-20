@@ -9,11 +9,10 @@ use gpui_kit::TestAppContext;
 /// A panel on a folder whose sessions were read: `list` is what was found there.
 fn read(ws: &mut Workspace, list: Vec<sessions::Past>) {
     let root = PathBuf::from("/tmp/sessions-panel-headings");
+    ws.found.clear();
     ws.files.tree = Some(files::Tree::far(root.clone()));
     ws.files.sessions.open = true;
-    ws.files.card.earlier =
-        Some(Earlier { id: 1, root: root.clone(), all: false, list, trouble: None, at: Instant::now(), digests: HashMap::new() });
-    ws.files.card.heard = Some(Heard { id: 1, root: root.clone(), roots: vec![root], of: Vec::new(), caches: Vec::new(), at: Instant::now() });
+    ws.files.card.set_test_earlier(root, list);
 }
 
 /// A session of Claude Code that was last at work long ago, so that the day it is listed under is "Older" whatever the clock says.

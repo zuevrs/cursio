@@ -8,7 +8,6 @@ use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::popover_kit::spots;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AppContext as _, Bounds, Render, TestAppContext, WindowBounds, WindowOptions, point, size};
-use std::collections::HashMap;
 
 fn part(model: Option<&str>, fresh: u64, out: u64) -> sessions::ByModel {
     sessions::ByModel { model: model.map(str::to_string), usage: sessions::Usage { fresh, out, cached: 0 } }
@@ -52,27 +51,12 @@ fn seed_panel(ws: &mut Workspace, count: usize, open: bool) {
             archived: false,
         });
     }
-    ws.files.card.earlier = Some(Earlier {
-        id: 1,
-        root: root.clone(),
-        all: false,
-        list,
-        trouble: None,
-        at: Instant::now(),
-        digests: HashMap::new(),
-    });
-    ws.files.card.heard = Some(Heard {
-        id: 1,
-        root,
-        roots: vec![PathBuf::from("/tmp/panel-foot-test")],
-        of: Vec::new(),
-        caches: Vec::new(),
-        at: Instant::now(),
-    });
+    ws.found.clear();
+    ws.files.card.set_test_earlier(root, list);
     ws.files.card.spend = Some(Spent {
         week: spend_fixture(7),
         month: spend_fixture(30),
-        at: Instant::now(),
+        at: Instant::now() + Duration::from_secs(3600),
         trouble: None,
     });
 }
