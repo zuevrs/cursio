@@ -1,5 +1,9 @@
 use super::*;
 
+/// How long after the last key of an answer a pane is looked at again for a next question (`asks_again`): long enough for the
+/// program to have drawn what follows the answer, short enough that a rail with nothing left to answer is not held open for it.
+const ASKS_AGAIN_AFTER: Duration = Duration::from_millis(600);
+
 impl Workspace {
     // ---- the rail ----------------------------------------------------------
 
@@ -589,11 +593,35 @@ impl Workspace {
             }
         });
         let terminal = terminal.downgrade();
-        cx.spawn(async move |_, cx| {
+        cx.spawn(async move |this, cx| {
             cx.background_executor().timer(REPLY_DELAY).await;
             let _ = terminal.update(cx, |terminal, _| terminal.input(&b"\r"[..]));
+            cx.background_executor().timer(ASKS_AGAIN_AFTER).await;
+            let _ = this.update(cx, |ws, cx| ws.asks_again(id, cx));
         })
         .detach();
+    }
+
+    /// A moment after an answer was typed or pressed into a pane that has no word of its own on how it is (no conversation, no
+    /// hooks, no TSP ask): a dialog that stands on its screen now is the next question of the same ask (omp's second page when the
+    /// first one was answered), and it wants the person as the first one did. The answer cleared the pane's flag so that a rail with
+    /// nothing left to answer tucks (`press_in`, `reply_to`); this puts the flag back only when something is still asked.
+    fn asks_again(&mut self, id: PaneId, cx: &mut Context<Self>) {
+        let Some(pane) = self.panes.get(&id) else {
+            return;
+        };
+        let terminal = pane.terminal.read(cx);
+        if pane.attention || pane.shows_chat() || terminal.chat().is_some() || terminal.status.is_some() || terminal.ask.is_some() {
+            return;
+        }
+        if !self.pane_screen_marked(id, cx).is_some_and(|screen| crate::menu::find(&screen).is_some()) {
+            return;
+        }
+        if let Some(pane) = self.panes.get_mut(&id) {
+            pane.attention = true;
+        }
+        self.report_attention(cx);
+        cx.notify();
     }
 
     /// Stops / cancels the active agent turn in a pane: on a TSP-active terminal pane, writes `tsp::Command::Cancel`
@@ -665,11 +693,8 @@ impl Workspace {
             terminal.acknowledge(cx);
         });
         let rest: Vec<Press> = iter.collect();
-        if rest.is_empty() {
-            return;
-        }
         let terminal = entity.downgrade();
-        cx.spawn(async move |_, cx| {
+        cx.spawn(async move |this, cx| {
             for key in rest {
                 cx.background_executor().timer(KEY_DELAY).await;
                 let sent = terminal.update(cx, |terminal, cx| {
@@ -681,6 +706,9 @@ impl Workspace {
                     return;
                 }
             }
+            // The answer is given: a dialog that stands on the screen a moment later is the next question of the same ask.
+            cx.background_executor().timer(ASKS_AGAIN_AFTER).await;
+            let _ = this.update(cx, |ws, cx| ws.asks_again(id, cx));
         })
         .detach();
     }
@@ -927,6 +955,63 @@ mod tests {
             });
         })
         .unwrap();
+        crate::notify::pretend_active(None);
+    }
+
+    /// What an agent draws when it asks leave to run a command, and what it draws in its place for the next question of the ask.
+    const FIRST_QUESTION: &str = "\r\n Do you want to proceed?\r\n \u{276f} 1. Yes\r\n   2. Yes, and don't ask again for cargo commands\r\n   3. No, and tell Claude what to do differently (esc)\r\n";
+    const NEXT_QUESTION: &str = "\x1b[2J\x1b[H\r\n Edit file\r\n\r\n   src/lib.rs\r\n\r\n Make this edit?\r\n \u{276f} 1. Apply\r\n   2. Skip\r\n";
+
+    /// Writes `text` on the screen of the pane, as the program in it would.
+    fn draw(cx: &mut TestAppContext, workspace: &gpui_kit::Entity<Workspace>, pane: PaneId, text: &str) {
+        use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
+        let terminal = cx.update(|cx| workspace.read(cx).panes[&pane].terminal.clone());
+        cx.update(|cx| {
+            terminal.update(cx, |terminal, _| {
+                let mut term = terminal.term.lock();
+                Processor::<StdSyncHandler>::new().advance(&mut *term, text.as_bytes());
+            })
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_dialog_that_stands_on_the_screen_after_an_answer_is_the_next_question_and_puts_the_pane_back_on_the_rail(cx: &mut TestAppContext) {
+        crate::notify::pretend_active(Some(true));
+        let (_guard, handle, workspace) = window(cx, |window, cx| {
+            let mut ws = quiet_workspace(window, cx);
+            tab_of(&mut ws, &[1], "omp", window, cx);
+            ws.panes[&1].terminal.update(cx, |term, _| term.process = Some("omp".to_string()));
+            ws
+        });
+        let urgent = |cx: &mut TestAppContext| workspace.read_with(cx, |ws, cx| rail::Tally::of(&ws.rail_agents(cx)).urgent());
+        let answer = |cx: &mut TestAppContext| {
+            cx.update_window(handle, |_, _, cx| {
+                workspace.update(cx, |ws, cx| ws.press_in(1, vec![crate::menu::Press::Enter], cx));
+            })
+            .unwrap();
+        };
+        let settle = |cx: &mut TestAppContext| {
+            cx.executor().advance_clock(ASKS_AGAIN_AFTER * 2);
+            cx.run_until_parked();
+        };
+
+        // The first question is on the screen, and the pane wants the person.
+        draw(cx, &workspace, 1, FIRST_QUESTION);
+        workspace.update(cx, |ws, _| ws.panes.get_mut(&1).unwrap().attention = true);
+        assert_eq!(urgent(cx), 1, "a question on the screen waits for the person");
+
+        // The answer settles it at once, and the program draws its next question: a moment later the pane is asked for again.
+        answer(cx);
+        assert_eq!(urgent(cx), 0, "the answer clears the flag, so that a rail with nothing to answer tucks");
+        draw(cx, &workspace, 1, NEXT_QUESTION);
+        settle(cx);
+        assert_eq!(urgent(cx), 1, "a dialog that stands on the screen after the answer is the next question of the ask");
+
+        // The answer to that one ends the ask: nothing is on the screen a moment later, and nothing waits.
+        answer(cx);
+        draw(cx, &workspace, 1, "\x1b[2J\x1b[H\r\n Thanks, the edit is made.\r\n");
+        settle(cx);
+        assert_eq!(urgent(cx), 0, "no dialog on the screen: the rail has nothing to wait for");
         crate::notify::pretend_active(None);
     }
 
