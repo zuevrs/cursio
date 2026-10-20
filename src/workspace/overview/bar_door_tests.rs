@@ -1,8 +1,8 @@
 //! The bar's ONE door to the overview (build6_board_door, the owner's pictures of 2026-10-20): its glyph opens the overview in the form
-//! that was used last (the Board the first time in a window's life), a press while any form is open puts the overview away, and the
-//! glyph is lit exactly while the overview is open. A real window of GPUI's test platform with the bar drawn, and the clicks go through
-//! the real input path by the name that the scripts know the glyph by (`bar-board`); two tabs, for the overview has nothing to show
-//! with none.
+//! that was used last (the Board the first time in a window's life), a press while any form is open puts the overview away, the Grid
+//! is still the one form that has a key and the key goes to it from every other, and the glyph is lit exactly while the overview is
+//! open. A real window of GPUI's test platform with the bar drawn, and the clicks go through the real input path by the name that the
+//! scripts know the glyph by (`bar-board`); two tabs, for the overview has nothing to show with none.
 
 use super::*;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
@@ -46,6 +46,14 @@ fn press_the_door(cx: &mut TestAppContext, (_, handle, _): &Opened) {
 /// A form chosen in the overview's own head (the switch of four).
 fn choose(cx: &mut TestAppContext, (_, handle, _): &Opened, form: &str) {
     popover_kit::click(cx, *handle, "overview-", form);
+}
+
+/// The key of Show All Tabs, as the window's handler for it takes it (the keymap of the app is not loaded in a test window).
+fn show_all_tabs(cx: &mut TestAppContext, (_, handle, workspace): &Opened) {
+    handle
+        .update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.on_show_all_tabs(&ShowAllTabs, window, cx)))
+        .expect("the window is open");
+    popover_kit::spots(cx, *handle, "overview-");
 }
 
 fn is(open: Option<ViewMode>, next: ViewMode) -> Seen {
@@ -103,4 +111,46 @@ fn the_glyph_is_lit_while_the_overview_is_open_in_any_form_and_not_when_it_is_sh
     }
     press_the_door(cx, &opened);
     assert!(!seen(cx, &opened).lit, "put away: not lit");
+}
+
+#[gpui_kit::test]
+fn the_grid_is_still_one_of_the_four_forms_of_the_head_and_keeps_its_key_and_its_palette_line(cx: &mut TestAppContext) {
+    let opened = window_of_two(cx);
+    press_the_door(cx, &opened);
+    let head = popover_kit::drawn(cx, opened.1, "overview-");
+    for form in ["overview-board", "overview-list", "overview-grid", "overview-timeline"] {
+        assert!(head.iter().any(|name| name == form), "{form} is one of the four forms of the head: {head:?}");
+    }
+    choose(cx, &opened, "overview-grid");
+    assert_eq!(seen(cx, &opened), is(Some(ViewMode::Grid), ViewMode::Grid), "the Grid is chosen in the head as it was");
+    // What went with the stack icon is the button; the key and the palette line stay where they were.
+    assert_eq!(Command::ShowAllTabs.shortcut(), Some("⇧⌘\\"));
+    assert_eq!(Command::ShowAllTabs.title(), "Show all tabs");
+}
+
+#[gpui_kit::test]
+fn the_key_of_show_all_tabs_goes_to_the_grid_from_the_list_and_puts_it_away_from_the_grid(cx: &mut TestAppContext) {
+    let opened = window_of_two(cx);
+    press_the_door(cx, &opened);
+    choose(cx, &opened, "overview-list");
+    show_all_tabs(cx, &opened);
+    assert_eq!(seen(cx, &opened), is(Some(ViewMode::Grid), ViewMode::Grid), "the key goes over to the Grid from the List and keeps the overview open");
+    show_all_tabs(cx, &opened);
+    assert_eq!(seen(cx, &opened), is(None, ViewMode::Grid), "the key again puts the Grid away");
+    // The Grid was the form used last, so the door opens it now, and puts it away from there as from any form.
+    press_the_door(cx, &opened);
+    assert_eq!(seen(cx, &opened).open, Some(ViewMode::Grid));
+    press_the_door(cx, &opened);
+    assert_eq!(seen(cx, &opened).open, None);
+}
+
+#[gpui_kit::test]
+fn the_key_opens_the_grid_from_a_shut_overview_whatever_form_the_door_would_open(cx: &mut TestAppContext) {
+    let opened = window_of_two(cx);
+    press_the_door(cx, &opened);
+    choose(cx, &opened, "overview-timeline");
+    press_the_door(cx, &opened);
+    assert_eq!(seen(cx, &opened), is(None, ViewMode::Timeline), "shut, and the Timeline is what the door would open");
+    show_all_tabs(cx, &opened);
+    assert_eq!(seen(cx, &opened), is(Some(ViewMode::Grid), ViewMode::Grid), "the key opens the Grid, and not the Timeline");
 }
