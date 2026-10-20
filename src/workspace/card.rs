@@ -27,6 +27,9 @@ mod session_rows;
 mod session_tail;
 mod ship_view;
 mod review_ask;
+mod usage_card;
+mod usage_foot;
+mod usage_words;
 
 /// How long what was read of the sessions is believed.
 const EARLIER_FOR: Duration = Duration::from_secs(20);
@@ -178,8 +181,8 @@ pub(super) struct Card {
     /// What the agents used lately, in the projects that are worked in: read now and then.
     spend: Option<Spent>,
     spending: Option<Task<()>>,
-    /// The foot of the sessions is open: the days, and the projects.
-    spend_open: bool,
+    /// The foot of the sessions and the card that it opens (`usage_foot`).
+    usage: usage_foot::Usage,
     /// The foot of the sessions is told for the last 30 days and not the last 7 (its switch): what it was left at is kept with the
     /// layout.
     usage_month: bool,
@@ -214,8 +217,6 @@ pub(super) struct Card {
     pub(super) sessions_rebuilds: std::cell::Cell<usize>,
     /// How many session rows `#card-sessions-list` built in its most recent frame.
     pub(super) sessions_rows_drawn: std::cell::Cell<usize>,
-    /// Whether the Usage block was open on the previous frame of `card_sessions`.
-    spend_was_open: std::cell::Cell<bool>,
     /// Whether `#card-sessions-list` was scrolled to its bottom on the previous frame.
     sessions_at_end: std::cell::Cell<bool>,
     /// The height of `#card-sessions-list` on the previous frame of `card_sessions`.
@@ -880,253 +881,13 @@ fn fold_row(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
         .child(div().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_faint).child(text.into()))
 }
 
-/// A thin bar that is `fill` (of 0 to 1) full: in the colour of a window that is nearly used up, from 80 and from 95 percent.
-/// It is 44 points when there is room and gives way (to 12) when the card is narrow, so that the percentages are not pushed out of the block of the usage.
-fn limit_bar(fill: f32, percent: u32, theme: Theme) -> gpui_kit::Div {
-    const WIDTH: f32 = 44.0;
-    let colour = if percent >= 95 {
-        theme.danger
-    } else if percent >= 80 {
-        theme.warn
-    } else {
-        theme.text_dim
-    };
-    div()
-        .w(px(WIDTH))
-        .min_w(px(12.0))
-        .h(px(4.0))
-        .rounded_full()
-        .tone(&theme, Tone::Sunken)
-        .child(div().h_full().w(gpui_kit::relative(fill.clamp(0.0, 1.0))).rounded_full().bg(colour))
-}
-
-/// A line of the limits of one agent: its mark, the 5 hours and the week each with a bar and what is used (and a dot
-/// where it is going faster than its time), and then when it resets: dim, and how old it is, when it was told a while ago.
-fn limits_row(ix: usize, name: &'static str, said: &limits::Said, theme: Theme) -> gpui_kit::AnyElement {
-    let face = match crate::mark::auto_logo(name) {
-        Some(path) => widgets::Face::Logo(path),
-        None => widgets::Face::Initials(rail::monogram(name)),
-    };
-    let agent = probe::slug(name, || "agent".to_string());
-    let window = |label: &'static str, part: &Option<limits::Part>| {
-        part.as_ref().map(|part| {
-            let agent = agent.clone();
-            let cell = div()
-                .min_w_0()
-                .flex()
-                .items_center()
-                .gap(px(4.0))
-                .child(div().flex_none().text_color(theme.text_faint).child(label))
-                .child(limit_bar(part.fill, part.percent, theme))
-                .child(div().flex_none().text_color(theme.text_dim).child(SharedString::from(format!("{}%", part.percent))))
-                .when(part.pace == limits::Pace::Over, |this| this.child(div().flex_none().size(px(5.0)).rounded_full().bg(theme.warn)));
-            probe::named(cell, move || format!("card-limits-{agent}-{label}"))
-        })
-    };
-    let at = said.old.clone().or_else(|| said.resets.as_ref().map(|at| format!("resets {at}")));
-    let line = div()
-        .id(("card-limits", ix))
-        .w_full()
-        .h(px(18.0))
-        .flex_none()
-        .flex()
-        .items_center()
-        .gap(px(8.0))
-        .text_size(px(11.0))
-        .tooltip(widgets::tip_with(format!("{name}: limits"), said.text(), theme))
-        .child(widgets::disc(14.0, crate::mark::auto_rgb(name), face, None, theme))
-        .children(window("5h", &said.five))
-        .children(window("week", &said.week))
-        .children(at.map(|at| div().flex_1().min_w_0().truncate().text_color(theme.text_faint).child(SharedString::from(at))));
-    probe::named(line, move || format!("card-limits-{}", probe::slug(name, || "agent".to_string()))).into_any_element()
-}
-
-/// The chart of what the agents used in the last days (`spend_foot`) is this high all told, with the letter of the day under each bar.
-const USAGE_CHART: f32 = 32.0;
-/// The line the letter of a day takes, and the gap between it and its bar: what the chart has left is the room of the bars.
-const USAGE_LETTER: f32 = 11.0;
-const USAGE_GAP: f32 = 1.0;
-/// How far the block of the usage is from the sides and the foot of the panel: as far as the list of sessions above it is from the sides,
-/// so that the rows and the block have one edge.
+/// How far the foot of the usage is from the sides of the panel: as far as the list of sessions above it is from the sides, so that the
+/// rows and the foot have one edge.
 const USAGE_INSET: f32 = 6.0;
 /// How far in from the left and from the right of the column the sessions' rows stand when they are a section of it (the tabs' rows are
 /// inset by 8 and have 8 of their own: the pictures of the two stand over each other), and the foot of the usage under them.
 const SIDE_ROWS_LEFT: f32 = 10.0;
 const SIDE_ROWS_RIGHT: f32 = 3.0;
-
-/// How tall the bar of a day is: the day that used the most reaches the top of the room the chart has for bars (so that it never
-/// rises into the head above the chart), and a day that used nothing is still a stub, so that it is a day in the row.
-fn usage_bar(total: u64, most: u64) -> f32 {
-    (total as f32 / most.max(1) as f32 * (USAGE_CHART - USAGE_LETTER - USAGE_GAP)).max(2.0)
-}
-
-/// How tall the bar of a day is in the chart of 30 days, which has no letters under its bars: the whole room of the chart.
-fn usage_bar_plain(total: u64, most: u64) -> f32 {
-    (total as f32 / most.max(1) as f32 * USAGE_CHART).max(2.0)
-}
-
-/// What the open fold of the usage leaves of a card for what is not in it (its head, the list of sessions, the limits above the
-/// fold): the body of the fold is no taller than the card is over this, and scrolls past it, so that a short card still has a list.
-const USAGE_ROOM: f32 = 330.0;
-/// The body is at least this tall, which is the switch and the chart.
-const USAGE_BODY_LEAST: f32 = 96.0;
-/// The columns of a row of the models, as wide as `1.2M` and `$1,284` are in the type of the rows: the numbers are right-aligned in them.
-const MODEL_TOKENS: f32 = 38.0;
-const MODEL_COST: f32 = 46.0;
-
-/// What the fold of the Usage block is asked to be (`Workspace::spend_block`).
-#[derive(Clone, Copy)]
-struct Shown {
-    open: bool,
-    /// The days are the last 30 and not the last 7.
-    month: bool,
-    /// When it is: the list prices say that they are old.
-    now: SystemTime,
-    /// How tall the card is.
-    room: f32,
-}
-
-type OnClick = std::rc::Rc<dyn Fn(&ClickEvent, &mut Window, &mut gpui_kit::App)>;
-
-/// What a click on a part of the fold does: its head opens it and shuts it, and the two choices of its switch pick the days.
-#[derive(Clone)]
-struct Clicks {
-    toggle: OnClick,
-    week: OnClick,
-    month: OnClick,
-}
-
-#[cfg(all(test, feature = "offscreen"))]
-impl Clicks {
-    /// Clicks that do nothing, for a test that lays the fold out.
-    fn none() -> Clicks {
-        let nothing: OnClick = std::rc::Rc::new(|_, _, _| {});
-        Clicks { toggle: nothing.clone(), week: nothing.clone(), month: nothing }
-    }
-}
-
-/// What the head of the fold says while it is shut: what was used today and in the days that it is told for. It is one short line.
-fn usage_line(spend: &sessions::Spend, spent_said: &dyn Fn(&sessions::Kinds) -> String) -> String {
-    // words-allow: A count of the days that the usage window holds (7 or 30), not how long ago anything was
-    format!("{} today \u{b7} {} in {} days", sessions::tokens_said(spend.today().total()), spent_said(&spend.all()), spend.days.len())
-}
-
-/// The two choices of the days, "7 days" and "30 days": a small switch in the well of the block, the one that is chosen raised.
-fn period_switch(month: bool, clicks: &Clicks, theme: Theme) -> gpui_kit::AnyElement {
-    let choice = |name: &'static str, label: &'static str, active: bool, click: &OnClick| {
-        let click = click.clone();
-        probe::named(
-            controls::segment(name, label, active, theme)
-                .h(px(22.0))
-                .px(px(design::SM))
-                .text_size(px(11.5))
-                .on_click(move |event, window, cx| click(event, window, cx)),
-            move || name.to_string(),
-        )
-    };
-    div()
-        .flex_none()
-        .w_full()
-        .px(px(design::XS))
-        .flex()
-        .child(
-            controls::segmented(theme)
-                .child(choice("card-usage-7d", "7 days", !month, &clicks.week))
-                .child(choice("card-usage-30d", "30 days", month, &clicks.month)),
-        )
-        .into_any_element()
-}
-
-/// A bar for each day, the oldest first. A week has the letter of the day under each bar; a month has no room for 30 letters, and its
-/// bars take the room of the letters, so that the block is as tall with one as with the other.
-fn usage_chart(spend: &sessions::Spend, spent_said: &dyn Fn(&sessions::Kinds) -> String, theme: Theme) -> gpui_kit::AnyElement {
-    let most = spend.days.iter().map(sessions::Kinds::total).max().unwrap_or(0);
-    let lettered = spend.days.len() <= SPEND_DAYS;
-    const LETTERS: [&str; 7] = ["S", "M", "T", "W", "T", "F", "S"];
-    let bars = spend.days.iter().enumerate().rev().map(|(ago, kinds)| {
-        let total = kinds.total();
-        let when = match ago {
-            0 => "Today".to_string(),
-            1 => "Yesterday".to_string(),
-            n => crate::elapsed::ago(n as u64 * 86_400),
-        };
-        let said = if total == 0 { "nothing".to_string() } else { spent_said(kinds) };
-        let bar = div()
-            .h(px(if lettered { usage_bar(total, most) } else { usage_bar_plain(total, most) }))
-            .rounded(px(design::R_SMALL))
-            // Neutral: the accent is today's bar and nothing else, as it was.
-            .bg(if ago == 0 {
-                // accent: owed — today's bar in the chart of the week is the accent, which tells a state (B6)
-                theme.accent
-            } else if total == 0 {
-                design::pressed(&theme, Tone::Sunken)
-            } else {
-                theme.text_faint
-            });
-        let bar = if lettered { bar.w(px(14.0)) } else { bar.w_full().max_w(px(14.0)) };
-        probe::named(
-            div()
-                .id(("card-usage-day", ago))
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_end()
-                .gap(px(USAGE_GAP))
-                .tooltip(widgets::tip_with(when, said, theme))
-                .child(bar)
-                .children(lettered.then(|| {
-                    div().text_size(px(9.5)).line_height(px(USAGE_LETTER)).text_color(theme.text_faint).child(LETTERS[spend.weekday(ago)])
-                })),
-            move || format!("card-usage-day-{ago}"),
-        )
-    });
-    div().flex_none().w_full().h(px(USAGE_CHART)).px(px(design::XS)).flex().items_end().gap(px(if lettered { 4.0 } else { 2.0 })).children(bars).into_any_element()
-}
-
-/// What the Usage block says the tokens would have cost, and what its tooltip says: what it would come to at the prices that the vendors
-/// list, as sure as it is (`pricing::headline`), and which rows are not in it. None where no model has a price.
-fn cost_words(spend: &sessions::Spend, rows: &[ModelRow], now: SystemTime) -> Option<(String, String)> {
-    let worth = pricing::worth(spend.models.iter().map(|part| (part.model.as_deref(), &part.usage)));
-    let amount = pricing::headline(&worth)?;
-    let unpriced: Vec<String> = rows.iter().filter(|row| row.cents.is_none()).map(|row| row.name.clone()).collect();
-    Some((format!("{amount} at API list prices"), pricing::tip(now, &unpriced)))
-}
-
-/// The line that says what the tokens would cost at list prices (`cost_words`): in the words of the block, and with a tooltip
-/// that says what it is and what it is not.
-fn cost_line(said: String, tip: String, theme: Theme) -> gpui_kit::AnyElement {
-    probe::named(
-        div()
-            .id("card-usage-cost")
-            .flex_none()
-            .w_full()
-            .px(px(design::XS))
-            .truncate()
-            .text_size(px(11.5))
-            .text_color(theme.text_dim)
-            .tooltip(widgets::tip_with("API list prices".to_string(), tip, theme))
-            .child(SharedString::from(said)),
-        || "card-usage-cost".to_string(),
-    )
-    .into_any_element()
-}
-
-/// The word over a group of rows in the open fold, as the "Usage" in its head is said.
-fn group_head(word: &'static str, theme: Theme) -> gpui_kit::AnyElement {
-    div()
-        .flex_none()
-        .w_full()
-        .px(px(design::XS))
-        .pt(px(design::XS))
-        .text_size(px(11.0))
-        .font_weight(gpui_kit::FontWeight::MEDIUM)
-        .text_color(theme.text_faint)
-        .child(word)
-        .into_any_element()
-}
 
 /// A model of the Models rows: what it is called, what it used, and what that comes to at list prices where there is a price for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1174,37 +935,6 @@ fn model_rows(models: &[sessions::ByModel]) -> Vec<ModelRow> {
         b.tokens.cmp(&a.tokens).then_with(|| a.ids.is_empty().cmp(&b.ids.is_empty())).then_with(|| a.name.cmp(&b.name))
     });
     rows
-}
-
-/// A row of the models: its name (cut short with an ellipsis where it is long), and what it used and what that comes to, in
-/// columns that are right-aligned so that the numbers stand one over the other.
-fn model_line(ix: usize, row: &ModelRow, theme: Theme) -> gpui_kit::AnyElement {
-    let cell = |part: &'static str, width: f32, said: String| {
-        probe::named(
-            div().flex_none().w(px(width)).flex().justify_end().text_color(theme.text_faint).child(SharedString::from(said)),
-            move || format!("card-usage-model-{ix}-{part}"),
-        )
-    };
-    probe::named(
-        div()
-            .id(("card-usage-model", ix))
-            .flex_none()
-            .w_full()
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .px(px(design::XS))
-            .text_size(px(11.5))
-            .tooltip(widgets::tip_with(row.name.clone(), row.said_of(), theme))
-            .child(probe::named(
-                div().flex_1().min_w_0().truncate().text_color(theme.text_dim).child(SharedString::from(row.name.clone())),
-                move || format!("card-usage-model-{ix}-name"),
-            ))
-            .child(cell("tokens", MODEL_TOKENS, sessions::tokens_said(row.tokens)))
-            .child(cell("cost", MODEL_COST, row.cents.map(pricing::cost_said).unwrap_or_default())),
-        move || format!("card-usage-model-{ix}"),
-    )
-    .into_any_element()
 }
 
 /// The tile of an agent at the head of a row of the Sessions panel: a small rounded square, the same wherever an agent is shown.
@@ -2033,13 +1763,11 @@ impl Workspace {
     /// the sidebar: the tabs over it are the agents at work, so it has no rows of its own for them.
     ///
     /// Layout rule: the panel is a column (`flex_col`, `flex_1`, `min_h_0`); the Sessions list is the flexible part (`flex_1`,
-    /// `min_h_0`, `overflow_y_scroll`, scrolling inside itself) and the Usage block is the fixed foot under it (`flex_none`),
-    /// never `absolute` and never drawn over the list. The list's last row can always be scrolled to a place where its whole box
-    /// is above the block, and when the block opens or the panel shrinks while the list is scrolled down, the scroll offset
-    /// advances with the reduced viewport so the bottom rows are never buried under the rising block. The block's open height is
-    /// limited by what the panel has left (`USAGE_ROOM` stays as the least list that must remain) and scrolls inside itself past
-    /// that. Between the list and the block there is one edge the person can see in dark and light (the sunken well's surface and
-    /// `design::edge` in the dock panel, and a hairline of `design::line` in the flat sidebar section), so the two never blend.
+    /// `min_h_0`, `overflow_y_scroll`, scrolling inside itself) and the Usage foot is the fixed line under it (`usage_foot`: `flex_none`,
+    /// 32 points at every height), never `absolute` and never drawn over the list; what it opens is a card over the window and takes no
+    /// room of the panel. The list's last row can always be scrolled to a place where its whole box is above the foot, and when the
+    /// panel shrinks while the list is scrolled down, the scroll offset advances with the reduced viewport so the bottom rows are never
+    /// buried under the foot. Between the list and the foot there is one hairline of `design::divider`, so the two never blend.
     pub(super) fn card_sessions(&self, rect: Rect, in_sidebar: bool, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let Some(root) = self.sessions_root() else {
@@ -2054,7 +1782,6 @@ impl Workspace {
         let max_y = f32::from(scroll.max_offset().y);
         let offset_y = f32::from(scroll.offset().y);
         let prev_h = self.files.card.sessions_list_h.replace(bound_h);
-        let was_open = self.files.card.spend_was_open.replace(self.files.card.spend_open);
         let was_at_end = self.files.card.sessions_at_end.get();
         if bound_h > 0.0 && prev_h > 0.0 && bound_h < prev_h - 0.5 {
             let next_y = if was_at_end {
@@ -2067,9 +1794,6 @@ impl Workspace {
             if (next_y - offset_y).abs() > 0.5 {
                 scroll.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(next_y)));
             }
-        } else if self.files.card.spend_open && !was_open && offset_y < -0.5 {
-            let est_delta = crate::scale::lens((rect.h - USAGE_ROOM).max(USAGE_BODY_LEAST));
-            scroll.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(offset_y - est_delta)));
         }
         let cur_y = f32::from(scroll.offset().y);
         self.files.card.sessions_at_end.set(max_y <= 1.0 || -cur_y >= max_y - 2.0);
@@ -2127,7 +1851,7 @@ impl Workspace {
         let head = self.sessions_head(&items, in_sidebar, window, cx);
         let list = probe::named(widgets::scrolling(list, &self.files.card.scroll_sessions), || "card-sessions-list".to_string());
         let mut column = div().flex_1().min_h_0().flex().flex_col().child(head).child(list);
-        if let Some(foot) = self.usage_foot(rect, in_sidebar, cx) {
+        if let Some(foot) = self.usage_foot(in_sidebar, window, cx) {
             column = column.child(foot);
         }
         column.into_any_element()
@@ -2140,254 +1864,6 @@ impl Workspace {
             Some(cost) => format!("{tokens} \u{b7} {}{cost:.2}", self.config.usage.currency),
             None => tokens,
         }
-    }
-
-    /// The foot of the sessions: what the agents have told of their limits, a line each, and what they used today and in
-    /// the last days. Each is there only when there is something to tell, and the foot is not when there is nothing. It is ONE block
-    /// with a ground of its own, a well one step under the panel, inset like the list above it and ending 6 above the panel's foot,
-    /// whether the fold is open or shut: the rows of sessions end over it and none touches it, and the chart is inside it with room
-    /// round. What it says begins where the words over the groups of the list begin (14 in from the panel).
-    fn usage_foot(&self, rect: Rect, in_sidebar: bool, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
-        let (limits, spend) = (self.limits_foot(), self.spend_foot(rect.h, cx));
-        if in_sidebar {
-            return Self::usage_flat(self.theme, limits, spend);
-        }
-        Self::usage_block(self.theme, limits, spend)
-    }
-
-    /// The same two parts in the section under the tabs: the column has one ground, so the block has none of its own and no corners,
-    /// and a hairline of `design::line` separates the list above from the foot below. The words of the foot begin where the words over
-    /// the groups of the list above it begin and end where its times end (the plus of New Tab is under it, in the foot of the column).
-    /// It keeps the probe name of the block.
-    fn usage_flat(theme: Theme, limits: Option<gpui_kit::AnyElement>, spend: Option<gpui_kit::AnyElement>) -> Option<gpui_kit::AnyElement> {
-        if limits.is_none() && spend.is_none() {
-            return None;
-        }
-        let edge = probe::named(design::divider(&theme, Tone::Ground), || "card-usage-edge".to_string());
-        Some(
-            probe::named(
-                div()
-                    .flex_none()
-                    .ml(px(SIDE_ROWS_LEFT))
-                    .mr(px(SIDE_ROWS_RIGHT))
-                    .mt(px(design::XS))
-                    .mb(px(design::SM))
-                    .px(px(design::XS))
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.0))
-                    .child(edge)
-                    .children(limits)
-                    .children(spend),
-                || "card-usage-block".to_string(),
-            )
-            .into_any_element(),
-        )
-    }
-
-    /// The block itself, of the two parts that there are (`usage_foot`); a function of its own so that a test can lay it out.
-    fn usage_block(theme: Theme, limits: Option<gpui_kit::AnyElement>, spend: Option<gpui_kit::AnyElement>) -> Option<gpui_kit::AnyElement> {
-        if limits.is_none() && spend.is_none() {
-            return None;
-        }
-        Some(
-            probe::named(
-                probe::named(
-                    div()
-                        .flex_none()
-                        .mx(px(USAGE_INSET))
-                        .mt(px(design::XS))
-                        .mb(px(USAGE_INSET))
-                        .px(px(design::XS))
-                        .py(px(design::SM))
-                        .rounded(px(design::R_CONTROL))
-                        .tone(&theme, Tone::Sunken)
-                        .edge(&theme, Tone::Sunken)
-                        .flex()
-                        .flex_col()
-                        .gap(px(4.0))
-                        .children(limits)
-                        .children(spend),
-                    || "card-usage-edge".to_string(),
-                ),
-                || "card-usage-block".to_string(),
-            )
-            .into_any_element(),
-        )
-    }
-
-    /// The limits that the agents have told, a line each: what is used of the 5 hours and of the week, and when the
-    /// next resets, or how old what was told is. No line for an agent that has not told, and no foot if none has. They
-    /// are of this computer's agents: not there for a project on another computer.
-    fn limits_foot(&self) -> Option<gpui_kit::AnyElement> {
-        if self.machine.is_some() {
-            return None;
-        }
-        let theme = self.theme;
-        let (now, offset) = (limits::now(), sessions::utc_offset(sessions::wall_now()));
-        let shown = limits::shown();
-        let rows: Vec<(&'static str, limits::Said)> =
-            shown.each().into_iter().filter_map(|(name, told)| Some((name, limits::said(told, now, offset)?))).collect();
-        if rows.is_empty() {
-            return None;
-        }
-        Some(Self::limits_block(&rows, theme))
-    }
-
-    /// The lines of the limits, one under the other, in the block of the usage.
-    fn limits_block(rows: &[(&'static str, limits::Said)], theme: Theme) -> gpui_kit::AnyElement {
-        div()
-            .flex_none()
-            .w_full()
-            .px(px(design::XS))
-            .flex()
-            .flex_col()
-            .gap(px(4.0))
-            .children(rows.iter().enumerate().map(|(ix, (name, said))| limits_row(ix, name, said, theme)))
-            .into_any_element()
-    }
-
-    /// What the agents used today and in the last days, which opens to each day, each model and each project. Not there for another
-    /// computer, or when nothing was used. `room` is how tall the card is.
-    fn spend_foot(&self, room: f32, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
-        if self.machine.is_some() && self.far.is_none() {
-            return None;
-        }
-        let spent = self.files.card.spend.as_ref()?;
-        let month = self.files.card.usage_month;
-        let toggle = cx.listener(|this, _: &ClickEvent, _, cx| {
-            this.files.card.spend_open = !this.files.card.spend_open;
-            cx.notify();
-        });
-        // What is chosen is kept with the layout (`touch`), and a click on the choice that is already the one does nothing.
-        let pick = |month: bool| {
-            cx.listener(move |this, _: &ClickEvent, _, cx| {
-                if this.files.card.usage_month != month {
-                    this.files.card.usage_month = month;
-                    this.touch(cx);
-                    cx.notify();
-                }
-            })
-        };
-        let clicks = Clicks { toggle: Rc::new(toggle), week: Rc::new(pick(false)), month: Rc::new(pick(true)) };
-        let shown = Shown { open: self.files.card.spend_open, month, now: sessions::wall_now(), room };
-        Self::spend_block(spent.of(month), spent.trouble.as_deref(), shown, self.theme, &|kinds| self.spent_said(kinds), clicks)
-    }
-
-    /// The fold itself (`spend_foot`), a function of its own so that a test can lay it out: its head, and open, the switch between
-    /// the days, the chart of them, what it came to at list prices, the models and the projects; or, for another computer that cannot
-    /// tell, the line that says so. `spent_said` is how a day or a project is worded, and `clicks` what a click on its parts does.
-    fn spend_block(
-        spend: &sessions::Spend,
-        trouble: Option<&str>,
-        shown: Shown,
-        theme: Theme,
-        spent_said: &dyn Fn(&sessions::Kinds) -> String,
-        clicks: Clicks,
-    ) -> Option<gpui_kit::AnyElement> {
-        let Shown { open, month, now, room } = shown;
-        // Another computer's Cursio that cannot tell it says so, in a line.
-        if let Some(trouble) = trouble {
-            return Some(
-                div()
-                    .flex_none()
-                    .w_full()
-                    .px(px(design::XS))
-                    .py(px(5.0))
-                    .text_size(px(11.5))
-                    .text_color(theme.text_faint)
-                    .child(SharedString::from(trouble.to_string()))
-                    .into_any_element(),
-            );
-        }
-        let all = spend.all();
-        if all.total() == 0 {
-            return None;
-        }
-        let toggle = clicks.toggle.clone();
-        let head = probe::named(
-            div()
-                .id("card-usage")
-                .w_full()
-                .h(px(26.0))
-                .flex_none()
-                .px(px(design::XS))
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .rounded(px(design::R_SMALL))
-                .cursor_pointer()
-                .hover_tone(&theme, Tone::Sunken)
-                .pressed_tone(&theme, Tone::Sunken)
-                .on_click(move |event, window, cx| toggle(event, window, cx))
-                // The word of a head, in the size and ink of the words over the groups of the Changes list (`heading`).
-                .child(div().text_size(px(11.0)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text_faint).child("Usage"))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(11.0))
-                        .text_color(theme.text_faint)
-                        .child(SharedString::from(usage_line(spend, spent_said))),
-                )
-                .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_UP }, controls::ICON_SMALL, theme.text_faint)),
-            || "card-usage".to_string(),
-        );
-        let mut foot = div().flex_none().w_full().flex().flex_col().gap(px(3.0)).child(head);
-        if open {
-            // Everything under the head is as tall as it needs to be, and no taller than leaves the list of sessions some room in a
-            // card that is short: it scrolls past that.
-            let mut body = div()
-                .id("card-usage-body")
-                .w_full()
-                .max_h(px((room - USAGE_ROOM).max(USAGE_BODY_LEAST)))
-                .overflow_y_scroll()
-                .flex()
-                .flex_col()
-                .gap(px(3.0))
-                .child(period_switch(month, &clicks, theme))
-                .child(usage_chart(spend, spent_said, theme));
-            let rows = model_rows(&spend.models);
-            if let Some((said, tip)) = cost_words(spend, &rows, now) {
-                body = body.child(cost_line(said, tip, theme));
-            }
-            if !rows.is_empty() {
-                body = body.child(group_head("Models", theme));
-                body = body.children(rows.iter().take(MODELS_SHOWN).enumerate().map(|(ix, row)| model_line(ix, row, theme)));
-                if rows.len() > MODELS_SHOWN {
-                    body = body.child(probe::named(
-                        div()
-                            .flex_none()
-                            .w_full()
-                            .px(px(design::XS))
-                            .text_size(px(11.5))
-                            .text_color(theme.text_faint)
-                            .child(SharedString::from(format!("and {} more", rows.len() - MODELS_SHOWN))),
-                        || "card-usage-models-more".to_string(),
-                    ));
-                }
-            }
-            if !spend.projects.is_empty() {
-                body = body.child(group_head("Folders", theme));
-            }
-            for (root, kinds) in spend.projects.iter().take(4) {
-                body = body.child(
-                    div()
-                        .flex_none()
-                        .w_full()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.0))
-                        .px(px(design::XS))
-                        .text_size(px(11.5))
-                        .child(div().flex_1().min_w_0().truncate().text_color(theme.text_dim).child(SharedString::from(projects::name_of(root))))
-                        .child(div().flex_none().text_color(theme.text_faint).child(SharedString::from(spent_said(kinds)))),
-                );
-            }
-            foot = foot.child(probe::named(body, || "card-usage-body".to_string()));
-        }
-        Some(foot.into_any_element())
     }
 
     /// What an agent at work is called in the list: the name of its tab or the one it was started with (a pane that stands beside its
@@ -2897,48 +2373,8 @@ impl Workspace {
                         }
                     }
                 }
-                // What the agents have told of their limits: a line each, as the foot of the sessions has it.
-                if self.machine.is_none() {
-                    let (now, offset) = (limits::now(), sessions::utc_offset(sessions::wall_now()));
-                    for (name, told) in limits::shown().each() {
-                        if let Some(said) = limits::said(told, now, offset) {
-                            out.push_str(&format!("usage limits: {name}: {}\n", said.text()));
-                        }
-                    }
-                }
-                if let Some(spent) = &self.files.card.spend {
-                    let spend = spent.of(self.files.card.usage_month);
-                    if let Some(trouble) = &spent.trouble {
-                        out.push_str(&format!("usage: not told: {trouble}\n"));
-                    } else if spend.all().total() > 0 {
-                        out.push_str(&format!(
-                            "usage: {} today, {} in {} days ({} sessions){}\n",
-                            sessions::tokens_said(spend.today().total()),
-                            self.spent_said(&spend.all()),
-                            spend.days.len(),
-                            spend.sessions,
-                            if self.files.card.spend_open { ", open" } else { "" }
-                        ));
-                        out.push_str(&format!("usage period: {}\n", if self.files.card.usage_month { "30 days" } else { "7 days" }));
-                        let rows = model_rows(&spend.models);
-                        if let Some((said, _)) = cost_words(spend, &rows, sessions::wall_now()) {
-                            out.push_str(&format!("usage cost: {said}\n"));
-                        }
-                        for row in &rows {
-                            let cost = row.cents.map_or_else(|| "no price".to_string(), pricing::cost_said);
-                            out.push_str(&format!("usage model: {} {} {cost}\n", row.name, sessions::tokens_said(row.tokens)));
-                        }
-                        let days: Vec<String> = spend
-                            .days
-                            .iter()
-                            .map(|kinds| sessions::tokens_said(kinds.total()))
-                            .collect();
-                        out.push_str(&format!("usage days: {}\n", days.join(" ")));
-                        for (root, kinds) in &spend.projects {
-                            out.push_str(&format!("usage project: {} {}\n", projects::name_of(root), self.spent_said(kinds)));
-                        }
-                    }
-                }
+                // What the foot of the sessions says and what the card behind it holds: a line each.
+                out.push_str(&self.usage_describe());
                 if self.machine.is_some() && self.far.is_none() {
                     out.push_str("sessions earlier: not read over there\n");
                 } else {
@@ -3095,20 +2531,6 @@ mod tests {
         assert_eq!(View::from_saved(Some("rigs")), View::Files);
         assert_eq!(View::from_saved(Some("sessions")), View::Files);
         assert_eq!(View::from_saved(None), View::Files);
-    }
-
-    #[test]
-    fn a_bar_of_the_usage_chart_with_its_letter_never_comes_to_more_than_the_chart() {
-        // The day that used the most, with the gap and the letter under it, is the whole chart and not a point more.
-        assert_eq!(usage_bar(900, 900) + USAGE_GAP + USAGE_LETTER, USAGE_CHART);
-        assert_eq!(usage_bar(450, 900), 10.0);
-        // A day that used nothing, or next to nothing, is a stub of two points: still a day in the row.
-        assert_eq!(usage_bar(0, 900), 2.0);
-        assert_eq!(usage_bar(1, 900), 2.0);
-        // No day used anything: nothing is divided by nothing.
-        assert_eq!(usage_bar(0, 0), 2.0);
-        // No total is taller than the room, whatever the most was said to be.
-        assert!((0..=1000).all(|total| usage_bar(total, 1000) + USAGE_GAP + USAGE_LETTER <= USAGE_CHART));
     }
 
     #[test]
@@ -3325,294 +2747,10 @@ mod tests {
     }
 }
 
-/// The block of the usage as the panel lays it out: the real limits, the real fold, the real wrapper, under a list that has more rows than the
-/// panel has room for. What a card is made of at its two widths (`sessions_width`: 244 narrowest, 340 wide), in both looks.
-#[cfg(all(test, feature = "offscreen"))]
-mod usage_tests {
-    use super::*;
-    use crate::theme::Appearance;
-    use crate::workspace::popover_kit as kit;
-    use gpui_kit::{Render, TestAppContext, Window};
-    use std::collections::HashMap;
-
-    struct Panel {
-        theme: Theme,
-        width: f32,
-        height: f32,
-        open: bool,
-        limits: bool,
-        /// The days are the last 30 and not the last 7.
-        month: bool,
-    }
-
-    /// What a model used, for a row of the models.
-    fn part(model: Option<&str>, fresh: u64, out: u64) -> sessions::ByModel {
-        sessions::ByModel { model: model.map(str::to_string), usage: sessions::Usage { fresh, out, cached: 0 } }
-    }
-
-    /// Six models, one of them with a name too long for any card, and the turns that said none: four rows and "and 2 more".
-    fn six_models() -> Vec<sessions::ByModel> {
-        vec![
-            part(Some("claude-sonnet-5-5"), 500_000, 50_000),
-            part(Some("claude-opus-4-6"), 200_000, 20_000),
-            part(Some("gpt-5-codex"), 100_000, 9_000),
-            part(Some("claude-haiku-4-5-20251001-with-a-name-that-is-far-too-long-for-a-card-of-244-points"), 80_000, 8_000),
-            part(None, 30_000, 3_000),
-            part(Some("gpt-5-mini"), 10_000, 1_000),
-        ]
-    }
-
-    /// What the agents used in the last `days` days, in three projects, by six models.
-    fn spend_of(days: usize) -> sessions::Spend {
-        let used = |claude: u64| sessions::Kinds { claude: sessions::Usage { fresh: claude, out: claude / 5, cached: 0 }, ..sessions::Kinds::default() };
-        sessions::Spend {
-            today: 20_000,
-            days: (0..days).map(|ago| used(40_000 * (days as u64 - ago as u64))).collect(),
-            projects: ["/work/cursio", "/work/notes", "/work/site"].iter().map(|root| (PathBuf::from(root), used(90_000))).collect(),
-            models: six_models(),
-            sessions: 9,
-        }
-    }
-
-    /// When the panels were drawn: the day the prices were read, and a little after.
-    fn day_after_the_prices() -> SystemTime {
-        std::time::UNIX_EPOCH + Duration::from_secs((20_743 + 1) * 86_400 + 12 * 3600)
-    }
-
-    impl Render for Panel {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            let theme = self.theme;
-            let rows = (0..30usize).map(|ix| div().id(("card-test-row", ix)).flex_none().w_full().h(px(34.0)));
-            let list = div().id("card-test-scroll").flex_1().min_h_0().overflow_y_scroll().px(px(6.0)).flex().flex_col().children(rows);
-            let part = |percent: u32| limits::Part { percent, fill: percent as f32 / 100.0, pace: limits::Pace::On, resets_in: "2h".into(), at: "14:00".into() };
-            let said = limits::Said { five: Some(part(42)), week: Some(part(17)), resets: Some("14:00".into()), old: None };
-            let told = [("Claude", said.clone()), ("Codex", said.clone()), ("omp", said)];
-            let limits = self.limits.then(|| Workspace::limits_block(&told, theme));
-            let spend = spend_of(if self.month { 30 } else { 7 });
-            let said = |kinds: &sessions::Kinds| sessions::tokens_said(kinds.total());
-            let shown = Shown { open: self.open, month: self.month, now: day_after_the_prices(), room: self.height };
-            let foot = Workspace::usage_block(theme, limits, Workspace::spend_block(&spend, None, shown, theme, &said, Clicks::none()));
-            let head = probe::named(div().flex_none().w_full().h(px(34.0)), || "card-test-head".to_string());
-            let column = div().flex_1().min_h_0().flex().flex_col().child(head).child(probe::named(list, || "card-test-list".to_string())).children(foot);
-            probe::named(div().w(px(self.width)).h(px(self.height)).flex().flex_col().child(column), || "card-test-panel".to_string())
-        }
-    }
-
-    #[gpui_kit::test]
-    fn the_usage_block_is_one_well_at_the_foot_with_the_list_over_it_at_both_widths_open_or_shut_in_both_looks(cx: &mut TestAppContext) {
-        let near = |a: f32, b: f32, what: &str| assert!((a - b).abs() <= 0.5, "{what}: {a} is not {b}");
-        // What the shut fold of a card is, to hold the open one against: its left edge, its width and its foot.
-        let mut shut: HashMap<(bool, u32, u32, bool, bool), [f32; 3]> = HashMap::new();
-        for open in [false, true] {
-            for dark in [true, false] {
-                for width in [244.0_f32, 340.0] {
-                    for height in [300.0_f32, 700.0] {
-                        for (limits, month) in [(true, false), (true, true), (false, false), (false, true)] {
-                            let theme = Theme::new(if dark { Appearance::Dark } else { Appearance::Light });
-                            let at = format!("{} {width} wide, {height} high, fold {}, limits {limits}, {} days", if dark { "dark" } else { "light" }, if open { "open" } else { "shut" }, if month { 30 } else { 7 });
-                            let (_guard, handle, _view) = kit::window(cx, |_, _| Panel { theme, width, height, open, limits, month });
-                            let boxes = kit::spots(cx, handle, "card-");
-                            let of = |name: &str| *boxes.get(name).unwrap_or_else(|| panic!("{name} is not drawn at {at}: {:?}", boxes.keys().collect::<Vec<_>>()));
-                            let (panel, list, block, head) = (of("card-test-panel"), of("card-test-list"), of("card-usage-block"), of("card-usage"));
-
-                            // One block, inset like the list is from the sides of the panel, and 6 above its foot: also when the card is short.
-                            near(block[0], panel[0] + USAGE_INSET, &format!("the block's left edge at {at}"));
-                            near(block[2], panel[2] - 2.0 * USAGE_INSET, &format!("the block's width at {at}"));
-                            near(block[1] + block[3], panel[1] + panel[3] - USAGE_INSET, &format!("the block ends above the foot of the panel at {at}"));
-                            // The list gives way to it and none of its rows reaches into it: a lit step lies between them.
-                            assert!(list[1] + list[3] + design::XS <= block[1] + 0.5, "the list reaches into the block at {at}: {list:?} over {block:?}");
-                            assert!(list[3] > 0.0 && list[3] < 30.0 * 34.0, "the list is what scrolls at {at}: {list:?}");
-                            // What it says begins where the words over the groups of the list begin: 14 from the panel, the fold's head and the limits.
-                            near(head[0] + design::XS, panel[0] + 14.0, &format!("the head's words at {at}"));
-                            if limits {
-                                let first = of("card-limits-claude");
-                                near(first[0], panel[0] + 14.0, &format!("the first limits line at {at}"));
-                                assert!(first[1] + first[3] <= head[1] + 0.5, "the limits touch the head of the fold at {at}");
-                                // What the week says ends inside the block with its 4 of padding: a narrow card shortens the bars, it does not push the percentages out.
-                                for agent in ["claude", "codex", "omp"] {
-                                    let week = of(&format!("card-limits-{agent}-week"));
-                                    assert!(week[0] + week[2] <= block[0] + block[2] - design::XS + 0.5, "the week of {agent} is pushed out of the block at {at}: {week:?} in {block:?}");
-                                }
-                            }
-                            // The chart is inside the block with room round it, and above its foot.
-                            if open {
-                                for ago in 0..if month { 30 } else { 7 } {
-                                    let bar = of(&format!("card-usage-day-{ago}"));
-                                    assert!(bar[0] >= block[0] + 8.0 - 0.5 && bar[0] + bar[2] <= block[0] + block[2] - 8.0 + 0.5, "bar {ago} is not inside the block at {at}: {bar:?} in {block:?}");
-                                    assert!(bar[1] >= head[1] + head[3] - 0.5 && bar[1] + bar[3] <= block[1] + block[3] - design::SM + 0.5, "bar {ago} touches the foot of the block at {at}: {bar:?} in {block:?}");
-                                }
-                            }
-                            // Shut or open it is the one block: the same edges and the same foot, the open one taller.
-                            let key = (dark, width as u32, height as u32, limits, month);
-                            let edges = [block[0], block[2], block[1] + block[3]];
-                            if open {
-                                let was = shut[&key];
-                                near(edges[0], was[0], &format!("the left edge of the open block at {at}"));
-                                near(edges[1], was[1], &format!("the width of the open block at {at}"));
-                                near(edges[2], was[2], &format!("the foot of the open block at {at}"));
-                            } else {
-                                shut.insert(key, edges);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-
-    #[test]
-    fn the_models_are_one_row_each_and_what_said_no_model_is_other_and_last_where_it_ties() {
-        let rows = model_rows(&[
-            part(Some("claude-sonnet-5-5"), 500_000, 50_000),
-            part(Some("claude-sonnet-5-5-20260101"), 100_000, 10_000),
-            part(Some("claude-opus-4-6"), 200_000, 20_000),
-            part(Some("acme-1"), 300_000, 30_000),
-            part(None, 330_000, 0),
-        ]);
-        let said: Vec<(&str, u64, Option<u64>)> = rows.iter().map(|row| (row.name.as_str(), row.tokens, row.cents)).collect();
-        // Two ids of one model are one row, and its price is theirs added: 0.5M new at $2 and 50k out at $10 is 150 cents, and 0.1M and 10k is
-        // 30. A model that has no price has none, and nor has other, and the two that tie are told by `other` coming last.
-        assert_eq!(
-            said,
-            [("sonnet 5.5", 660_000, Some(180)), ("acme-1", 330_000, None), ("other", 330_000, None), ("opus 4.6", 220_000, Some(150))]
-        );
-        assert_eq!(rows[0].ids, ["claude-sonnet-5-5", "claude-sonnet-5-5-20260101"]);
-        assert_eq!(rows[0].said_of(), "claude-sonnet-5-5, claude-sonnet-5-5-20260101");
-        assert!(rows[2].ids.is_empty());
-        assert_eq!(rows[2].said_of(), "Turns that did not say which model they ran on.");
-        assert!(model_rows(&[]).is_empty());
-    }
-
-    #[test]
-    fn what_it_would_have_cost_is_said_as_sure_as_it_is_and_the_tooltip_says_what_is_left_out() {
-        let now = day_after_the_prices();
-        // Two of the six models have no price, and the turns that said none are not priced: the amount is "at least", and the tooltip
-        // names what is not in it. sonnet 5.5 is 150 cents, opus 4.6 150, gpt-5-codex 22 (21.5), gpt-5-mini 0 (0.45): 322.
-        let spend = spend_of(7);
-        let rows = model_rows(&spend.models);
-        let (said, tip) = cost_words(&spend, &rows, now).unwrap();
-        assert_eq!(said, "at least $3.22 at API list prices");
-        let long = pricing::short_name("claude-haiku-4-5-20251001-with-a-name-that-is-far-too-long-for-a-card-of-244-points");
-        assert_eq!(
-            tip,
-            format!(
-                "What these tokens would cost at the vendors' public API prices. A plan can cost you less. This is not your bill. \
-                 Not in the amount, for it has no price: {long}, other."
-            )
-        );
-        // Every model has a price: about.
-        let priced = sessions::Spend { models: vec![part(Some("claude-sonnet-5-5"), 1_000_000, 100_000), part(Some("gpt-5-codex"), 800_000, 60_000)], ..spend_of(7) };
-        let (said, tip) = cost_words(&priced, &model_rows(&priced.models), now).unwrap();
-        assert_eq!(said, "about $4.60 at API list prices");
-        assert!(tip.ends_with("This is not your bill."), "{tip}");
-        // The prices are old: the tooltip says so.
-        let later = now + Duration::from_secs(200 * 86_400);
-        assert!(cost_words(&priced, &model_rows(&priced.models), later).unwrap().1.contains("may have changed"));
-        // No price for any: no amount, no dollars at all; and nothing used by a model that said none is no amount either.
-        let none = sessions::Spend { models: vec![part(Some("acme-1"), 1_000, 100), part(None, 500, 50)], ..spend_of(7) };
-        assert_eq!(cost_words(&none, &model_rows(&none.models), now), None);
-        assert!(model_rows(&none.models).iter().all(|row| row.cents.is_none()));
-    }
-
-    #[test]
-    fn the_shut_line_is_short_and_follows_the_days_it_is_told_for() {
-        let said = |kinds: &sessions::Kinds| sessions::tokens_said(kinds.total());
-        let week = usage_line(&spend_of(7), &said);
-        let month = usage_line(&spend_of(30), &said);
-        assert_eq!(week, "336k today \u{b7} 1.3M in 7 days");
-        assert_eq!(month, "1.4M today \u{b7} 22M in 30 days");
-        // It is one line of a card of 244 points, and it has no dollars in it: those are in the open fold.
-        assert!(week.chars().count() <= 40 && month.chars().count() <= 40, "{week} / {month}");
-        assert!(!week.contains('$') && !month.contains('$'));
-        // The bars of a month take the room of the letters, and no bar is taller than the room of the chart.
-        assert_eq!(usage_bar_plain(900, 900), USAGE_CHART);
-        assert_eq!(usage_bar_plain(0, 900), 2.0);
-        assert!((0..=1000).all(|total| usage_bar_plain(total, 1000) <= USAGE_CHART));
-    }
-
-    #[gpui_kit::test]
-    fn the_open_block_has_the_switch_the_chart_the_cost_and_the_models_and_the_shut_one_has_none_of_them(cx: &mut TestAppContext) {
-        let near = |a: f32, b: f32, what: &str| assert!((a - b).abs() <= 0.5, "{what}: {a} is not {b}");
-        for dark in [true, false] {
-            for width in [244.0_f32, 340.0] {
-                let mut heights = Vec::new();
-                for month in [false, true] {
-                    let theme = Theme::new(if dark { Appearance::Dark } else { Appearance::Light });
-                    let at = format!("{} {width} wide, {} days", if dark { "dark" } else { "light" }, if month { 30 } else { 7 });
-                    // Shut it is a line, and none of the rest is drawn.
-                    {
-                        let (_guard, handle, _view) = kit::window(cx, |_, _| Panel { theme, width, height: 700.0, open: false, limits: true, month });
-                        let shut = kit::spots(cx, handle, "card-");
-                        for name in ["card-usage-7d", "card-usage-30d", "card-usage-cost", "card-usage-model-0", "card-usage-models-more", "card-usage-day-0"] {
-                            assert!(!shut.contains_key(name), "{name} is drawn in the shut fold at {at}");
-                        }
-                    }
-                    let (_guard, handle, _view) = kit::window(cx, |_, _| Panel { theme, width, height: 700.0, open: true, limits: true, month });
-                    let boxes = kit::spots(cx, handle, "card-");
-                    let of = |name: &str| *boxes.get(name).unwrap_or_else(|| panic!("{name} is not drawn at {at}: {:?}", boxes.keys().collect::<Vec<_>>()));
-                    let (block, head) = (of("card-usage-block"), of("card-usage"));
-                    let inside = |what: &str, spot: [f32; 4]| {
-                        assert!(spot[0] >= block[0] + design::XS - 0.5, "{what} is out of the block's left edge at {at}: {spot:?} in {block:?}");
-                        assert!(spot[0] + spot[2] <= block[0] + block[2] - design::XS + 0.5, "{what} is out of the block's right edge at {at}: {spot:?} in {block:?}");
-                    };
-                    // The switch: its two choices side by side under the head, small, in the block.
-                    let (seven, thirty) = (of("card-usage-7d"), of("card-usage-30d"));
-                    assert!(seven[1] >= head[1] + head[3] - 0.5, "the switch is over the head at {at}");
-                    near(seven[1], thirty[1], &format!("the choices are in one row at {at}"));
-                    assert!(seven[0] + seven[2] <= thirty[0] + 0.5, "7 days is left of 30 days at {at}: {seven:?} {thirty:?}");
-                    assert!(seven[3] <= 24.0 && thirty[3] <= 24.0, "the switch is small at {at}: {seven:?}");
-                    inside("7 days", seven);
-                    inside("30 days", thirty);
-                    // The chart, under it, a bar for each day and each bar in the block.
-                    let days = if month { 30 } else { 7 };
-                    for ago in 0..days {
-                        let bar = of(&format!("card-usage-day-{ago}"));
-                        inside(&format!("bar {ago}"), bar);
-                        assert!(bar[1] >= seven[1] + seven[3] - 0.5, "bar {ago} is over the switch at {at}");
-                        assert!(bar[2] >= 3.0, "bar {ago} is too thin to see at {at}: {bar:?}");
-                    }
-                    assert!(!boxes.contains_key(&format!("card-usage-day-{days}")), "more bars than days at {at}");
-                    let chart_foot = (0..days).map(|ago| of(&format!("card-usage-day-{ago}"))).map(|bar| bar[1] + bar[3]).fold(0.0_f32, f32::max);
-                    // What it would have cost, in one line under the chart.
-                    let cost = of("card-usage-cost");
-                    assert!(cost[1] >= chart_foot - 0.5 && cost[3] <= 20.0, "the cost is one line under the chart at {at}: {cost:?}");
-                    inside("the cost", cost);
-                    // The models: four rows, one under the other, and the rest in a line. The numbers of a row are in columns that end at
-                    // one place in every row, and a name that is too long is cut short, never pushing them out.
-                    assert!(!boxes.contains_key("card-usage-model-4"), "a fifth model has a row at {at}");
-                    let mut was = cost;
-                    let mut ends = Vec::new();
-                    for ix in 0..4 {
-                        let (row, name) = (of(&format!("card-usage-model-{ix}")), of(&format!("card-usage-model-{ix}-name")));
-                        let (tokens, price) = (of(&format!("card-usage-model-{ix}-tokens")), of(&format!("card-usage-model-{ix}-cost")));
-                        assert!(row[1] >= was[1] + was[3] - 0.5, "row {ix} is not under the one before at {at}");
-                        assert!(row[3] <= 20.0, "row {ix} is more than a line at {at}: {row:?}");
-                        inside(&format!("row {ix}"), row);
-                        near(price[0] + price[2], row[0] + row[2] - design::XS, &format!("the cost of row {ix} ends at the row's edge at {at}"));
-                        near(tokens[0] + tokens[2] + 8.0, price[0], &format!("the tokens of row {ix} end where the cost begins, 8 off, at {at}"));
-                        assert!(name[0] + name[2] <= tokens[0] + 0.5, "the name of row {ix} runs into the tokens at {at}: {name:?} {tokens:?}");
-                        assert!(name[2] > 20.0, "the name of row {ix} has no room at {at}: {name:?}");
-                        ends.push((tokens[0] + tokens[2], price[0] + price[2]));
-                        was = row;
-                    }
-                    for (ix, (tokens, price)) in ends.iter().enumerate() {
-                        near(*tokens, ends[0].0, &format!("the tokens of row {ix} end where those of row 0 do at {at}"));
-                        near(*price, ends[0].1, &format!("the cost of row {ix} ends where that of row 0 does at {at}"));
-                    }
-                    let more = of("card-usage-models-more");
-                    assert!(more[1] >= was[1] + was[3] - 0.5, "\"and 2 more\" is not under the rows at {at}");
-                    inside("\"and 2 more\"", more);
-                    heights.push(block[3]);
-                }
-                // A month has as tall a block as a week: the bars take the room of the letters, and turning the switch does not move it.
-                near(heights[1], heights[0], &format!("the block is as tall for 30 days as for 7 at {width} wide ({})", if dark { "dark" } else { "light" }));
-            }
-        }
-    }
-}
-
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "card/panel_foot_tests.rs"]
 mod panel_foot_tests;
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "card/usage_foot_tests.rs"]
+mod usage_foot_tests;
 
