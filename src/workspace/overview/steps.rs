@@ -88,6 +88,15 @@ pub(in crate::workspace) fn foot_words(column: super::Column, look: Option<rail:
     })
 }
 
+/// The word that a card of a family says at the end of its title for how its own agent stands, because its tray is its family's and not
+/// its own: the five words that every list of agents uses (`activity::state_word`: `Needs you`, `Working`, `Failed`, `Done`, `Idle`). `look`
+/// is what the panes of the tab make of it (what asks, failed or works: `Stand::look`) and `rest` how the agent of its front pane stands
+/// when none of those is so (it finished, or has said nothing); a tab with no agent at all is idle. Where `foot_words` says how long, this
+/// says only how, so that a tray that holds a whole family can be read card by card.
+pub(in crate::workspace) fn state_word(look: Option<rail::Look>, rest: Option<rail::Look>) -> &'static str {
+    look.or(rest).unwrap_or(rail::Look::Idle).word()
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::Column;

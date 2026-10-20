@@ -44,11 +44,13 @@ fn the_head_of_the_first_tray_says_the_number_that_the_bar_says_with_a_manager_s
     let plain = laid(&[(NeedsInput, NeedsYou, None), (NeedsInput, Failed, None), (Working, Running, None)]);
     assert_eq!((plain.head(0), Alerts::of(&plain).asking, plain.by_col[0].len()), (2, 2, 2));
     // With a manager: 0 is the manager (left unseen), 1 and 2 finished under it, 3 asks. Four cards lie in the tray, one of them calls
-    // for the person, and the head and the bar both say one: neither says anything of whose the other three are.
+    // for the person, and the head and the bar both say one; the head says of how many (`1 of 4`), so that it can be counted against the
+    // cards, and nothing of whose the other three are (each of them says how it stands itself).
     let family = laid(&[(NeedsInput, Unread, None), (IdleDone, Done, Some(0)), (IdleDone, Done, Some(0)), (NeedsInput, NeedsYou, Some(0))]);
     assert_eq!(family.by_col[0].len(), 4, "the whole family lies in the first tray");
     assert_eq!((family.head(0), Alerts::of(&family).asking), (1, 1));
     assert_eq!(head_words(NeedsInput, family.head(0)), "Needs you 1");
+    assert_eq!(head_as_drawn(NeedsInput, family.head(0), family.by_col[0].len()), "Needs you 1 of 4");
     assert_eq!(Alerts::of(&family).words(), "1 tab needs you");
     // A family that nothing asks in has each of its cards for what it says itself, as before.
     let rests = laid(&[(Working, Running, None), (IdleDone, Done, Some(0))]);
