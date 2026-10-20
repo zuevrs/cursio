@@ -16,6 +16,8 @@
 use super::*;
 use crate::design::{self, Surface as _, Tone};
 use crate::family;
+use crate::layout::{Place, Side};
+use crate::wire::PaneInfo;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -75,8 +77,8 @@ pub(super) enum Why {
     Already { lead: SharedString, child: SharedString },
     /// The row's agent is under the carried one: it would be a circle.
     Circle { lead: SharedString, child: SharedString },
-    /// The carried agent leads agents of its own, and the settings allow no more levels than that.
-    TooDeep { lead: SharedString, levels: u32 },
+    /// A level too many for the settings: the carried agent leads agents of its own (`carried_leads`), or the Manager is under another one.
+    TooDeep { lead: SharedString, levels: u32, carried_leads: bool },
     /// The row's Manager has as many live agents as the settings allow.
     Full { lead: SharedString, count: u32 },
     /// The connection to the computer is being mended: nothing is asked of it now.
@@ -91,9 +93,28 @@ impl Why {
             Why::NotManager => "Not a Manager".into(),
             Why::Already { lead, .. } => format!("Already under {lead}").into(),
             Why::Circle { lead, child } => format!("{lead} is under {child}").into(),
-            Why::TooDeep { .. } => "A Manager cannot be added".into(),
+            Why::TooDeep { carried_leads: true, .. } => "A Manager cannot be added".into(),
+            Why::TooDeep { lead, .. } => format!("{lead} is under another Manager").into(),
+            Why::Full { lead, count: 1 } => format!("{lead} has 1 agent already").into(),
             Why::Full { lead, count } => format!("{lead} has {count} agents already").into(),
             Why::Down => "Reconnecting".into(),
+        }
+    }
+
+    /// What the foot of the window says when the tab is let go over a row that refuses it: the same thing as a sentence, with where the
+    /// settings are for the caps (as a Manager's own row says them, `family::refusal_note`).
+    pub(super) fn note(&self) -> String {
+        let said = |note: String| note.strip_prefix("refused: ").unwrap_or(&note).to_string();
+        match self {
+            Why::NotAgent => "Not added: there is no agent in that tab".to_string(),
+            Why::NotManager => super::managers::OLDER_SERVER_SHORT.to_string(),
+            Why::Already { lead, child } => format!("{child} is under {lead} already"),
+            Why::Circle { lead, child } => format!("Not added: {lead} is under {child}"),
+            Why::TooDeep { lead, levels, .. } => format!("Not added to {lead}: {}", said(family::refusal_note(&format!("max_depth = {levels}")))),
+            Why::Full { lead, count } => {
+                format!("Not added to {lead}: {}", said(family::refusal_note(&format!("max_children, already started {count}"))))
+            }
+            Why::Down => "Not added: reconnecting".to_string(),
         }
     }
 }
@@ -222,6 +243,19 @@ impl Over {
     pub(super) fn armed_at(&self, now: Instant) -> bool {
         self.armed || self.since.is_some_and(|since| now.saturating_duration_since(since) >= HOLD)
     }
+}
+
+/// An add that was asked for from the list of the tabs (a drop on a row, or the line of a tab's menu), kept until the server answers. It is
+/// what tells the answer from one that another door asked for (the pane's menu, the Sessions panel), which never moved a pane.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Asked {
+    /// The pane that goes under a Manager.
+    pub(super) pane: PaneId,
+    /// The Manager it goes under: none while the person is still picking it in the list that the menu line opened.
+    pub(super) manager: Option<PaneId>,
+    /// The drop made that agent a Manager a moment ago for this add, so an answer of no that names no reason takes the mark away again.
+    pub(super) made: bool,
+    pub(super) at: Instant,
 }
 
 /// The tab that is being carried over the list, and where the pointer rests on it.
@@ -401,8 +435,9 @@ impl Workspace {
             return Some(Why::Down);
         }
         let orchestration = &self.config.orchestration;
-        if self.levels_above(target) + self.levels_below(child, &mut Vec::new()) > orchestration.max_depth {
-            return Some(Why::TooDeep { lead, levels: orchestration.max_depth });
+        let below = self.levels_below(child, &mut Vec::new());
+        if self.levels_above(target) + below > orchestration.max_depth {
+            return Some(Why::TooDeep { lead, levels: orchestration.max_depth, carried_leads: below > 0 });
         }
         let live = |pane: &PaneId| self.panes.get(pane).is_some_and(|pane| pane.terminal.read(cx).exited.is_none());
         let count = self.session.children_of(target).iter().filter(|pane| live(pane)).count() as u32;
@@ -471,6 +506,131 @@ impl Workspace {
             }
         }
         looks
+    }
+
+    /// A tab was let go over the row at `ix`: what the pointer last said about that row is what is done. A drop that no pointer was seen over
+    /// (the drag began on this very row) is the old drop on a row.
+    pub(super) fn hook_drop(&mut self, carried: &DraggedTab, ix: usize, cx: &mut Context<Self>) {
+        let over = self.sidebar.carry.take().and_then(|carry| carry.over).filter(|over| over.at == ix);
+        let hook = over.and_then(|over| {
+            let facts = self.hook_facts(carried.id, ix, cx)?;
+            Some(hook_of(&facts, over.rel, over.armed_at(widgets::now())))
+        });
+        match hook {
+            None => self.drop_tab_on(carried.id, ix, cx),
+            Some(Hook::Idle) => {}
+            Some(Hook::Move { after } | Hook::Holds { after, .. } | Hook::HoldsMake { after, .. }) => {
+                if let Some(from) = self.tabs.iter().position(|tab| tab.id == carried.id) {
+                    self.drop_tab_on(carried.id, landing(from, ix, after).min(self.tabs.len().saturating_sub(1)), cx);
+                }
+            }
+            Some(Hook::Takes(manager, _)) => self.hook_adopt(carried.id, manager, false, cx),
+            Some(Hook::Makes(plain, _)) => self.hook_make(carried.id, plain, cx),
+            Some(Hook::Refuses(why)) => self.say_here(why.note(), true, cx),
+        }
+    }
+
+    /// The agent of the carried tab goes under the Manager in `manager`: the server is asked, and when it says yes the pane stands beside its
+    /// Manager (`parent_heard`).
+    pub(super) fn hook_adopt(&mut self, tab: u64, manager: PaneId, made: bool, cx: &mut Context<Self>) {
+        let Some(pane) = self.tabs.iter().find(|found| found.id == tab).map(|found| found.focused) else { return };
+        self.sidebar.asked = Some(Asked { pane, manager: Some(manager), made, at: Instant::now() });
+        self.adopt_under(pane, manager, cx);
+        // A request that was not made (a note says why) has no answer to wait for.
+        if !matches!(self.adopting, Some((asked, lead, _)) if asked == pane && lead == manager) {
+            self.sidebar.asked = None;
+        }
+    }
+
+    /// The carried agent goes under an agent that is no Manager yet, which the hold of the pointer made one. What the window can see would
+    /// stop the add is looked at BEFORE the mark is made, and said in a note with nothing marked: a Manager is never made for an add that
+    /// cannot be. (The server's own caps are the ones it may still refuse with: `adoption_refused` deals with that.)
+    fn hook_make(&mut self, tab: u64, plain: PaneId, cx: &mut Context<Self>) {
+        let Some(pane) = self.tabs.iter().find(|found| found.id == tab).map(|found| found.focused) else { return };
+        if let Some(why) = self.hook_block(pane, plain, cx) {
+            self.say_here(why.note(), true, cx);
+            return;
+        }
+        self.mark_manager(plain, true, cx);
+        // The mark that did not take has said why (`mark_manager`), and there is nothing to add the agent under.
+        if self.session.is_manager(plain) {
+            self.hook_adopt(tab, plain, true, cx);
+        }
+    }
+
+    /// A request to add `pane` under `manager` is being made, by whichever door: if the list of the tabs asked for it, it is told apart from
+    /// the requests of other doors, and is remembered with its Manager.
+    pub(super) fn hook_asked(&mut self, pane: PaneId, manager: PaneId) {
+        match self.sidebar.asked.as_mut() {
+            Some(asked) if asked.pane == pane && asked.manager.is_none_or(|lead| lead == manager) => {
+                asked.manager = Some(manager);
+                asked.at = Instant::now();
+            }
+            _ => self.sidebar.asked = None,
+        }
+    }
+
+    /// The server refused to add `pane` under `manager`: the add that the list of the tabs asked for is over. It says whether the drop made
+    /// that Manager a Manager for this add.
+    pub(super) fn hook_refused(&mut self, pane: PaneId, manager: PaneId) -> bool {
+        self.sidebar.asked.take_if(|asked| asked.pane == pane && asked.manager == Some(manager)).is_some_and(|asked| asked.made)
+    }
+
+    /// The server says `pane` has a parent now: what `adoption_heard` says, and, for an add that the list of the tabs asked for, the pane
+    /// stands beside its Manager as a pane that the Manager began does (`kids_beside`).
+    pub(super) fn parent_heard(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let asked = self.sidebar.asked.filter(|asked| asked.pane == pane && asked.at.elapsed() < super::managers::ADOPT_WAIT);
+        let ours = matches!(self.adopting, Some((who, _, _)) if who == pane);
+        self.adoption_heard(pane, cx);
+        let Some(Asked { manager: Some(manager), .. }) = asked.filter(|_| ours) else { return };
+        if self.session.parent_pane(pane) == Some(manager) {
+            self.sidebar.asked = None;
+            self.stand_beside(pane, manager, window, cx);
+        }
+    }
+
+    /// Moves a pane that was added from the list of the tabs to stand beside its Manager, where `kids_beside` puts a pane that the Manager
+    /// began: the first to the right of it, the second under the first, three panes in a tab at most, each with its room. Where there is none,
+    /// the pane stays a tab of its own and the list shows it under its Manager. The Manager keeps the keyboard and the zoom it had, and the
+    /// person keeps the tab that was in front, unless that was the one that went.
+    fn stand_beside(&mut self, pane: PaneId, manager: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        // `beside_its_parent` reads which pane began the pane and which pane it is, and nothing else of what the server tells of it.
+        let told = PaneInfo {
+            id: pane,
+            pid: 0,
+            cols: 0,
+            rows: 0,
+            scrollback: 0,
+            process: String::new(),
+            cwd: None,
+            title: None,
+            exited: None,
+            status: None,
+            name: None,
+            ports: Vec::new(),
+            parent: Some(manager),
+            children: Vec::new(),
+            manager: false,
+            tab: None,
+        };
+        let Some((into, target, axis)) = self.beside_its_parent(&told, window) else { return };
+        let Some(from) = self.tab_of_pane(pane) else { return };
+        let (lead_tab, in_front) = (self.tabs[into].id, self.tabs.get(self.active).map(|tab| tab.id));
+        let zoomed = self.tabs[into].zoomed;
+        let alone = self.tabs[from].root.leaves().len() == 1;
+        let side = match axis {
+            Axis::Columns => Side::Right,
+            Axis::Rows => Side::Down,
+        };
+        self.move_pane_to(pane, Some(into), Place::Beside(target, side), alone, window, cx);
+        if let Some(ix) = self.tabs.iter().position(|tab| tab.id == lead_tab) {
+            let tab = &mut self.tabs[ix];
+            tab.focused = manager;
+            tab.zoomed = zoomed.filter(|zoomed| tab.root.contains(*zoomed));
+            self.active = in_front.and_then(|id| self.tabs.iter().position(|tab| tab.id == id)).unwrap_or(ix);
+        }
+        self.focus_current(window, cx);
+        cx.notify();
     }
 
     /// The pointer moved while the tab `carried` is carried, and `inside` says whether it is in the row of the tab `tab` (at `at` in the
@@ -692,7 +852,7 @@ mod tests {
 
     #[test]
     fn the_settings_that_stop_an_add_are_said_after_the_hold() {
-        let deep = facts(lead(), Some(Why::TooDeep { lead: name("lead"), levels: 1 }));
+        let deep = facts(lead(), Some(Why::TooDeep { lead: name("lead"), levels: 1, carried_leads: true }));
         assert_eq!(words_of(&hook_of(&deep, LOWER, true)), Some(name("A Manager cannot be added")));
         let full = facts(lead(), Some(Why::Full { lead: name("lead"), count: 6 }));
         assert_eq!(words_of(&hook_of(&full, LOWER, true)), Some(name("lead has 6 agents already")));

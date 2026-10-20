@@ -127,6 +127,8 @@ pub(super) struct SidebarState {
     pub(super) chosen: Option<f32>,
     /// The tab that is carried over the list, and where the pointer rests on it (`tab_hook`): only while a tab is carried.
     pub(super) carry: Option<tab_hook::Carry>,
+    /// The add that the list of the tabs asked the server for and waits to hear of (`tab_hook::Asked`).
+    pub(super) asked: Option<tab_hook::Asked>,
     /// What the pill that follows the carried tab says under its name: written when the list is drawn, read when the pill is.
     pub(super) says: tab_hook::Said,
     /// How many times the end of a hold drew the window again: what a test reads of the timer that `tab_hook` starts for it.
@@ -180,6 +182,7 @@ impl SidebarState {
             searching: false,
             chosen: None,
             carry: None,
+            asked: None,
             says: Default::default(),
             #[cfg(test)]
             hold_ends: 0,
@@ -834,7 +837,7 @@ impl Workspace {
             }))
             .on_drop(cx.listener(move |this, carried: &DraggedTab, _, cx| {
                 cx.stop_propagation();
-                this.drop_tab_on(carried.id, ix, cx);
+                this.hook_drop(carried, ix, cx);
             }))
             // A pane carried here goes into this tab, beside the one that has the keyboard there.
             .drag_over::<DraggedPane>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
