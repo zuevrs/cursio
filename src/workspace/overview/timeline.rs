@@ -16,6 +16,14 @@ use crate::timeline::{self as data, Lane, Pill, Placed, Run, Seat, Timeline};
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
+/// What the head of the card says of how many need the person (the bar's number), and how far a lane's second line may run on past its
+/// column over the lane's own empty track: each is a small piece of the card with its own tests.
+#[path = "timeline_head.rs"]
+mod head;
+#[path = "timeline_spill.rs"]
+mod spill;
+use head::Head;
+
 // ---- the sizes ----------------------------------------------------------------------------------------------------------
 
 /// How many seconds the drawn clock steps by when motion is off (15 s = 4.5 pt at 18 pt a minute).
@@ -937,6 +945,8 @@ impl Workspace {
         *overview.timeline.drawn.borrow_mut() = drawn;
 
         let said_of_all = RefCell::new(Vec::with_capacity(model.lanes.len()));
+        // Where the first lane has the words of the veil at the left of its track, a line of its label has no room to run on over it.
+        let veil_words = veil_edge(&model, per_min).is_some_and(|edge| edge.min(track_w) >= VEIL_WORDS_FROM);
         let rows: Vec<gpui_kit::AnyElement> = model
             .lanes
             .iter()
@@ -945,7 +955,8 @@ impl Workspace {
                 let agent = agents.iter().find(|agent| agent.key == lane.key);
                 let pane = lane_panes[i];
                 let second = self.lane_second(lane, agent, pane, overview, agents, cx);
-                let (label, said) = self.lane_label((i, lane, second), (agent, pane), label_w, &frame, win, cx);
+                let run_on = spill::run_on(i, track_w, &placed, &model.links, veil_words);
+                let (label, said) = self.lane_label((i, lane, second), (agent, pane), (label_w, run_on), &frame, win, cx);
                 said_of_all.borrow_mut().push(said);
                 let pills: Vec<gpui_kit::AnyElement> = placed
                     .iter()
@@ -1066,12 +1077,12 @@ impl Workspace {
                 )
             });
 
-        let asking = model.counts.asking;
-        let any_asking_there = story || model.lanes.iter().enumerate().any(|(i, lane)| lane.state == Pill::Needs && lane_panes[i].is_some());
-        let counts_el = if asking > 0 {
-            let rest = crate::manager::Count { asking: 0, ..model.counts };
-            let rest_words = (rest.panes() > 0).then(|| SharedString::from(format!("{},", rest.words())));
-            let needs_words = SharedString::from(asking_words(asking));
+        // The head says the bar's number (`Head`): the chip goes to the next tab that wants a look, and those are the tabs that the bar counts.
+        let bar = if story { Alerts::default() } else { self.board_alerts(agents, cx) };
+        let head_says = Head::of(&model, story, &lane_panes, bar);
+        let any_asking_there = head_says.live;
+        let counts_el = if let Some(needs_words) = head_says.chip().map(SharedString::from) {
+            let rest_words = head_says.before_chip().map(SharedString::from);
             let dot_colour = if any_asking_there { theme.waiting } else { theme.text_faint };
             let text_colour = if any_asking_there { theme.warn } else { theme.text_faint };
             let hover_bg = mix(raised, theme.waiting, 0.14);
@@ -1092,10 +1103,8 @@ impl Workspace {
                 .child(needs_words.clone());
             let mut btn = found_in_a_box("timeline-needs", NEEDS_H).child(drawn);
             if any_asking_there {
-                btn = btn
-                    .group(group)
-                    .cursor_pointer()
-                    .tooltip(widgets::tip_with(board::Act::Answer.label().to_string(), "Go to the question that waits".to_string(), theme));
+                let (tip_title, tip_line) = head_says.tip();
+                btn = btn.group(group).cursor_pointer().tooltip(widgets::tip_with(tip_title.to_string(), tip_line.to_string(), theme));
                 if !story {
                     btn = btn
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -1125,7 +1134,7 @@ impl Workspace {
                 .truncate()
                 .text_size(px(12.0))
                 .text_color(theme.text_dim)
-                .child(SharedString::from(model.counts.words()))
+                .child(SharedString::from(head_says.words()))
                 .into_any_element()
         };
 
@@ -1217,12 +1226,13 @@ impl Workspace {
 
     /// What names a lane: the tile of the agent, and, where there is room for it, its name, and under it the chip for how it stands (when
     /// it has one) and `second`: what it is, or for a lane that was never named what it is at (`lane_second_line`). Under 640 points it is
-    /// the tile alone, and the tile says the name and the second line when it is rested on.
+    /// the tile alone, and the tile says the name and the second line when it is rested on. `run_on` is how many design points past its column
+    /// the second line may run over the lane's own empty track (`spill::run_on`): a question that fills the column and more is read whole there.
     fn lane_label(
         &self,
         (i, lane, second): (usize, &Lane, String),
         (agent, pane): (Option<&rail::Agent>, Option<PaneId>),
-        label_w: f32,
+        (label_w, run_on): (f32, f32),
         frame: &Frame,
         window: &Window,
         cx: &mut Context<Self>,
@@ -1322,7 +1332,12 @@ impl Workspace {
         let column = lens(label_w) - lens(TILE) - lens(design::SM) - LABEL_EDGE;
         let chip_took = chip_word.map_or(0.0, |word| 2.0 * lens(CHIP_PAD) + fit::width(window, word, 11.0, gpui_kit::FontWeight::MEDIUM) + lens(design::XS));
         let name_cut = fit::tail(&lane.name, column, |text| fit::width(window, text, 13.0, gpui_kit::FontWeight::MEDIUM));
-        let line_cut = fit::tail(&second, column - chip_took, |text| fit::width(window, text, 11.5, gpui_kit::FontWeight::NORMAL));
+        // The line has the room under its name after the chip, and, where nothing is drawn on the lane's track beside it, that track too.
+        let room = column - chip_took;
+        let line_room = room + lens(run_on);
+        let line_wide = |text: &str| fit::width(window, text, 11.5, gpui_kit::FontWeight::NORMAL);
+        let line_cut = fit::tail(&second, line_room, line_wide);
+        let runs_on = run_on > 0.0 && line_wide(&second) > room;
         let said = Said {
             name: Some(name_cut.clone().unwrap_or_else(|| lane.name.clone())),
             line: Some(line_cut.clone().unwrap_or_else(|| second.clone())),
@@ -1334,7 +1349,10 @@ impl Workspace {
             .when_some(tip_of(name_cut.is_some()), |name, tip| name.tooltip(tip));
         let line = div()
             .id(("timeline-line", i))
-            .flex_1()
+            // A line that runs on is as wide as the room that it measured, over the column's edge and over the track: the box is where its
+            // words are. The others fill what the chip leaves.
+            .when(runs_on, |line| line.flex_none().w(crate::scale::raw(line_room.max(0.0))))
+            .when(!runs_on, |line| line.flex_1())
             .min_w_0()
             .truncate()
             .text_size(px(11.5))
@@ -1665,7 +1683,12 @@ impl Workspace {
                 said.line.as_deref().unwrap_or("-"),
             ));
         }
-        out.push_str(&format!("timeline needs: {}\n", model.counts.asking));
+        // What the head says: the number that the bar says (`Head`), and the words as they are drawn, with what is at work before them.
+        let lane_panes: Vec<Option<PaneId>> = model.lanes.iter().map(|lane| if story { None } else { self.timeline_pane(lane, agents, cx) }).collect();
+        let bar = if story { Alerts::default() } else { self.board_alerts(agents, cx) };
+        let head_says = Head::of(&model, story, &lane_panes, bar);
+        out.push_str(&format!("timeline needs: {}\n", head_says.asking));
+        out.push_str(&format!("timeline head: {}\n", head_says.words()));
         out.push_str(&format!("timeline window: {window} m\n"));
         match overview.timeline.at.get() {
             Some((lane, pill)) => out.push_str(&format!("timeline keys: lane {} pill {}\n", lane + 1, pill + 1)),
@@ -1677,6 +1700,10 @@ impl Workspace {
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "timeline_cuts_tests.rs"]
 mod cuts_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "timeline_question_tests.rs"]
+mod question_tests;
 
 #[cfg(test)]
 mod tests {
@@ -2463,7 +2490,15 @@ mod tests {
                 assert_ne!(blend.fill, needs_fill, "no longer amber once settled");
                 let mut desc = String::new();
                 ws.timeline_describe(ws.overview.as_ref().unwrap(), &agents, &mut desc, cx);
-                assert!(desc.contains("timeline needs: 0\n"), "{desc}");
+                // The head says the bar's number (`Head`), and the bar counts a pane that rang until it is looked at: the answer came from
+                // the rail, so the pane's bell is still on and the head says 1 although the lane is no longer amber. Looking at the pane
+                // puts the bell out, and then nothing needs the person.
+                assert_eq!(ws.board_alerts(&agents, cx).asking, 1, "the bar counts the pane that has not been looked at");
+                assert!(desc.contains("timeline needs: 1\n"), "{desc}");
+                ws.panes.get_mut(&2).unwrap().attention = false;
+                let mut seen = String::new();
+                ws.timeline_describe(ws.overview.as_ref().unwrap(), &agents, &mut seen, cx);
+                assert!(seen.contains("timeline needs: 0\n"), "{seen}");
                 assert!(desc.contains("running"), "{desc}");
             });
         });
