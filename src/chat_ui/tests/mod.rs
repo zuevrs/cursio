@@ -12,6 +12,7 @@ mod fold_failures;
 mod perf_thread;
 mod history_rail;
 mod strip_narrow;
+mod strip_levels;
 mod new_page;
 mod thoughts_off;
 mod page_fold;

@@ -406,15 +406,59 @@ pub(super) fn body_height(rows: usize, height: f32) -> f32 {
     (rows as f32 * ROW_H).min(cap).max(ROW_H)
 }
 
-/// How much of the text's colour a dash is: very little at rest, more for the one that the person is at, and more for all of them while
-/// the pointer is in the strip's column, so that the strip is there to be found and out of the way otherwise. The one that is read is 3 to 1
-/// against the pane in every scheme (0.42, the study's number, was 2.3 to 1 in the light schemes: the one mark that says where he is was lost).
-pub(super) fn level(pointed: bool, at: bool) -> f32 {
-    match (pointed, at) {
-        (false, false) => 0.14,
-        (false, true) => 0.54,
-        (true, false) => 0.36,
-        (true, true) => 0.90,
+/// How far from the pane a dash at rest is, as the web counts it: 3 to 1, the least that a mark which is no words is asked to be. It was 1.4 to 1
+/// (0.14 of the text's colour, in every scheme alike): the strip was there in the first look at it and could not be found at rest in Dark, Light
+/// or Tokyo Night (the third audit, T3-7). It is still three points thick and twelve wide: it is the colour that was too faint, not the size.
+pub(super) const REST_CONTRAST: f32 = 3.0;
+
+/// How much of the text's colour, mixed into the pane (`ink`), is `ratio` to 1 against the pane in `theme`: as little as does it, found by halving
+/// (the contrast grows with the part, as the text lies farther from the pane than the pane from itself). 1 where not even the plain text is as
+/// far from the pane as that.
+pub(super) fn reaching(theme: Theme, ratio: f32) -> f32 {
+    let ground = pane(theme);
+    if contrast(theme.text, ground) < ratio {
+        return 1.0;
+    }
+    let (mut low, mut high) = (0.0_f32, 1.0_f32);
+    for _ in 0..24 {
+        let middle = (low + high) / 2.0;
+        if contrast(ink(theme, middle), ground) >= ratio {
+            high = middle;
+        } else {
+            low = middle;
+        }
+    }
+    high
+}
+
+/// How much of the text's colour a dash is, by what is true of it: at rest (the stack is there to be found, 3 to 1 against the pane in every
+/// scheme: `REST_CONTRAST`), the one that the person is at, and any of them while the pointer is in the strip's column. What lies above the
+/// rest level is shared out of the scheme's own room (how far its text is from its pane), so that the order is the same in every one of them,
+/// and the one that is read, with the pointer on the strip or without it, is the strongest: it is plain with the pointer there (7 to 1).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Levels {
+    pub(super) rest: f32,
+    pub(super) pointed: f32,
+    pub(super) read: f32,
+    pub(super) pointed_read: f32,
+}
+
+/// The four levels of a dash in `theme`.
+pub(super) fn levels(theme: Theme) -> Levels {
+    let rest = reaching(theme, REST_CONTRAST);
+    let room = 1.0 - rest;
+    Levels { rest, pointed: rest + 0.35 * room, read: rest + 0.65 * room, pointed_read: rest + 0.92 * room }
+}
+
+impl Levels {
+    /// The level of a dash that is `pointed` (the pointer is in the strip's column) and `at` (it is the message that is read).
+    pub(super) fn of(self, pointed: bool, at: bool) -> f32 {
+        match (pointed, at) {
+            (false, false) => self.rest,
+            (false, true) => self.read,
+            (true, false) => self.pointed,
+            (true, true) => self.pointed_read,
+        }
     }
 }
 
@@ -1106,9 +1150,10 @@ impl Render for HistoryRail {
                 None => this.go_marked(cx),
             }));
         let mut frame = crate::controls::key_stop(frame, &self.focus, "history-rail", &theme).on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| this.key(event, cx)));
+        let levels = levels(theme);
         for &k in &shown {
             let on = k == at;
-            let dash = div().w(px(if on { DASH_ON } else { DASH })).h(px(THICK)).rounded_full().bg(ink(theme, level(open, on)));
+            let dash = div().w(px(if on { DASH_ON } else { DASH })).h(px(THICK)).rounded_full().bg(ink(theme, levels.of(open, on)));
             let dash = named(dash, move || format!("history-rail-dash-{k}"));
             let dash = if on { named(dash, || "history-rail-active".to_string()) } else { dash };
             frame = frame.child(div().flex_none().w_full().h(px(PITCH)).flex().items_center().justify_center().child(dash));
