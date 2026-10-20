@@ -127,6 +127,11 @@ pub(super) struct SidebarState {
     pub(super) chosen: Option<f32>,
     /// The tab that is carried over the list, and where the pointer rests on it (`tab_hook`): only while a tab is carried.
     pub(super) carry: Option<tab_hook::Carry>,
+    /// What the pill that follows the carried tab says under its name: written when the list is drawn, read when the pill is.
+    pub(super) says: tab_hook::Said,
+    /// How many times the end of a hold drew the window again: what a test reads of the timer that `tab_hook` starts for it.
+    #[cfg(test)]
+    pub(super) hold_ends: u32,
 }
 
 /// A sidebar that came or went: the width it had and has now (none is 0), and which time it was.
@@ -175,6 +180,9 @@ impl SidebarState {
             searching: false,
             chosen: None,
             carry: None,
+            says: Default::default(),
+            #[cfg(test)]
+            hold_ends: 0,
         }
     }
 
@@ -606,7 +614,15 @@ impl Workspace {
     /// pill when it is the tab in front. Its tile carries the one mark of how its agent is. At the right how long it has been so
     /// gives way to the close while the pointer is on the row; all the rest a tab can do is in its menu (a right click) and in the
     /// palette. `after` is what the row says after its title when another tab shares that title.
-    fn side_row(&self, row: &Row, two: bool, after: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn side_row(
+        &self,
+        row: &Row,
+        two: bool,
+        after: Option<&str>,
+        look: tab_hook::RowLook,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let (id, ix, picked) = (row.tab, row.place, row.front);
         let group = SharedString::from(format!("side-row-{id}"));
@@ -629,6 +645,7 @@ impl Workspace {
         };
         let with_facts = !facts_pieces.is_empty();
         let carried = DraggedTab { id, from: ix, label: SharedString::from(row.title.clone()) };
+        let says = self.sidebar.says.clone();
         let status = mark::Status::of(row.look, row.unread);
         // What asks for the person or failed says so in its own colour on the second line; the rest is quiet.
         let tone = match status {
@@ -705,7 +722,7 @@ impl Workspace {
             )
         });
         // At the right: how long the agent has been as it is (from a minute on), which gives way to the close under the pointer.
-        let age = row.held.filter(|secs| *secs >= 60).map(crate::elapsed::span);
+        let age = row.held.filter(|secs| *secs >= 60 && look.crown == tab_hook::Crown::None).map(crate::elapsed::span);
         let slot = div().relative().flex_none().w(px(32.0)).h_full().when(!renaming, |this| {
             let close = controls::small_button(("side-close", id), assets::CLOSE, theme).on(on).lifted();
             this.child(
@@ -776,6 +793,10 @@ impl Workspace {
         // What is pointed at is lit, and fades where motion is wanted: the one fill of the frame (it comes before the children, which it is under).
         let body = controls::lit_on(body, ElementId::from(("side-tab", id)), picked, design::R_CONTROL, Tone::Ground, &theme, window, cx);
         let body = body
+            // The row that a drop would add the tab under is lit, with its crown full.
+            .when(look.lit, |this| this.bg(design::selected(&theme, Tone::Ground)))
+            .when_some(look.line, |this, after| this.child(Self::hook_line(ix, after, theme)))
+            .when(look.crown != tab_hook::Crown::None, |this| this.child(Self::hook_crown(ix, look.crown, theme)))
             .when(!renaming, |this| {
                 this.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                     if event.click_count() >= 2 {
@@ -784,7 +805,9 @@ impl Workspace {
                         this.select_tab_at(ix, window, cx);
                     }
                 }))
-                .on_drag(carried, move |carried, _, _, cx| cx.new(|_| TabGhost::new(carried.label.clone(), theme)))
+                .on_drag(carried, move |carried, grab, _, cx| {
+                    cx.new(|_| tab_hook::HookGhost::new(carried.label.clone(), theme, (f32::from(grab.x), f32::from(grab.y)), says.clone()))
+                })
                 .on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -801,10 +824,14 @@ impl Workspace {
                     }),
                 )
             })
-            // Where a carried tab would land: on this one, taking its project if it is of another.
-            .drag_over::<DraggedTab>(move |style, carried, _, _| {
-                if carried.from == ix { style } else { style.bg(design::selected(&theme, Tone::Ground)) }
-            })
+            // Where a carried tab would go: a line between two rows where it would stand, or this row lit where it would go under the
+            // Manager that is in it. Every row hears the pointer move; the one it is in says where in it the pointer rests.
+            .on_drag_move::<DraggedTab>(cx.listener(move |this, event: &gpui_kit::DragMoveEvent<DraggedTab>, _, cx| {
+                let inside = event.bounds.contains(&event.event.position);
+                let rel = ((event.event.position.y - event.bounds.origin.y) / event.bounds.size.height).clamp(0.0, 1.0);
+                let carried = event.drag(cx).id;
+                this.hook_over(carried, id, ix, inside, rel, cx);
+            }))
             .on_drop(cx.listener(move |this, carried: &DraggedTab, _, cx| {
                 cx.stop_propagation();
                 this.drop_tab_on(carried.id, ix, cx);
@@ -1144,6 +1171,10 @@ impl Workspace {
         let shown = draw_rows && self.files.sessions.open && self.side_width(f32::from(viewport.width)) > 0.0;
         let column = (f32::from(viewport.height) - BAR_HEIGHT - FOOT).max(0.0);
         let folded = self.files.sessions.folded;
+        // What a carried tab would do where the pointer rests: the pill says it, and the rows show it.
+        let hook = self.hook_now(cx);
+        *self.sidebar.says.borrow_mut() = tab_hook::Says::of(hook.as_ref());
+        let looks = self.hook_looks(hook.as_ref(), cx);
 
         let (news, list, tabs_height, section_height) = if draw_rows {
             let rows = self.sidebar_rows(cx);
@@ -1276,7 +1307,8 @@ impl Workspace {
                             let renaming = self.renaming.as_ref().is_some_and(|r| r.tab == rows[*at].tab);
                             if renaming || row_in_view(y, height, view_top, view_height) {
                                 flush_spacer(&mut list, &mut spacer);
-                                list.push(self.side_row(&rows[*at], activity, afters[*at].as_deref(), window, cx));
+                                let look = looks.get(rows[*at].place).copied().unwrap_or_default();
+                                list.push(self.side_row(&rows[*at], activity, afters[*at].as_deref(), look, window, cx));
                             } else {
                                 spacer += height;
                             }
@@ -1715,6 +1747,10 @@ impl Workspace {
 
     /// Takes the keyboard out of the menu when it is not there any more, and drops what the tabs that are gone had.
     pub(super) fn keep_sidebar_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A tab that was carried is let go of when the drag is over, whichever way it ended.
+        if self.sidebar.carry.as_ref().is_some_and(|carry| carry.dragging) && !cx.has_active_drag() {
+            self.sidebar.carry = None;
+        }
         if self.sidebar.menu.as_ref().is_some_and(|menu| menu.tab.is_some_and(|id| !self.tabs.iter().any(|tab| tab.id == id))) {
             self.sidebar.menu = None;
         }

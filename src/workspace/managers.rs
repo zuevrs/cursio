@@ -24,7 +24,7 @@ const ADOPT_WAIT: Duration = Duration::from_secs(10);
 pub(super) const OLDER_SERVER: &str = "This Cursio server was started by an older app. Quit Cursio with \u{201c}Quit and End All Panes\u{201d} and open it again to use managers.";
 
 /// The same for a place that has room for a line only (the note in the corner of a pane).
-const OLDER_SERVER_SHORT: &str = "Needs a newer server: Quit and End All Panes, then open Cursio again";
+pub(super) const OLDER_SERVER_SHORT: &str = "Needs a newer server: Quit and End All Panes, then open Cursio again";
 
 /// How the list "Add to Manager..." calls a manager whose tab the person named: the name of the tab first, then the agent and the folder it
 /// is in (`lead two · Claude Code · alpha`), so that managers that are alike are told apart by what the person called them. A part that
@@ -139,7 +139,7 @@ impl Workspace {
     }
 
     /// Whether the pane has an agent in it that runs, as the rail counts agents.
-    fn has_agent(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
+    pub(super) fn has_agent(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
         let key = (self.machine.clone(), id);
         self.agents(cx).iter().any(|agent| agent.key == key)
     }
@@ -151,7 +151,7 @@ impl Workspace {
 
     /// The managers that the agent in a pane could be put under, in the order that agents are offered: the other agents that are marked,
     /// but not the one that it is under already.
-    fn managers_for(&self, id: PaneId, cx: &gpui_kit::App) -> Vec<Recipient> {
+    pub(super) fn managers_for(&self, id: PaneId, cx: &gpui_kit::App) -> Vec<Recipient> {
         let under = self.session.parent_pane(id);
         let managers = self.agent_choices(cx);
         managers
@@ -250,7 +250,7 @@ impl Workspace {
     }
 
     /// Opens the list of the managers that the agent in `id` could go under: the pane goes under the one that is picked (`Send::Adopt`).
-    fn pick_manager_for(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn pick_manager_for(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         let managers = self.managers_for(id, cx);
         if managers.is_empty() {
             self.say_here("There is no manager to add it to".to_string(), true, cx);
