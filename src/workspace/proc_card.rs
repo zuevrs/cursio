@@ -10,6 +10,14 @@ use std::cell::{Cell, RefCell};
 
 /// How wide the card of a pane's programs is, at most.
 pub(super) const CARD_WIDTH: f32 = 320.0;
+
+/// What the head of the card says, as its name and, under it, in a few plain words, what it is and what Stop does: a card that only listed
+/// programs left a person asking what it was for. The programs of a Thread are the ones its agent started (the agent itself is the pane,
+/// and the Thread has its Stop); a Terminal's are the ones that were started in the pane.
+pub(super) fn head_words(thread: bool) -> (&'static str, &'static str) {
+    let line = if thread { "Started by the agent. Stop asks one to end." } else { "Started in this pane. Stop asks one to end." };
+    ("Running in this pane", line)
+}
 /// How tall a row is: two lines, the name and the folder under it. It is the one other height a row of a list has.
 const ROW_HEIGHT: f32 = controls::ROW_TWO;
 /// How large the mark of a row is.
