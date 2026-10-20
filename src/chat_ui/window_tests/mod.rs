@@ -136,6 +136,7 @@ mod perf_thread;
 mod dead_ends;
 mod history_rail;
 mod strip_reach;
+mod strip_narrow;
 mod thread_calm;
 mod new_page;
 mod thread_look;
