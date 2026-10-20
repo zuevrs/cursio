@@ -27,6 +27,12 @@ pub(in crate::settings_ui) const HIDDEN_SAYS: &str = "Agents that are not instal
 pub(in crate::settings_ui) const SHOWN_SAYS: &str = "Showing the agents that are not installed too.";
 pub(in crate::settings_ui) const COMPUTERS_SAY: &str = "Agents on another computer are set up from Computers.";
 
+/// Whether there is anything of Cursio's in the agent to take out again: the button for it and the sentence that says what it removes go
+/// together, and a row that has nothing of Cursio's in it shows neither.
+pub(in crate::settings_ui) fn takes_out(setup: &Setup) -> bool {
+    matches!(setup, Setup::On | Setup::Part(_))
+}
+
 /// The one button a row has at rest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::settings_ui) enum Step {
@@ -280,7 +286,7 @@ impl SettingsView {
             }
         }
         buttons.extend(self.agent_account(entry, cx));
-        if let Some(agent) = line.follows.filter(|_| matches!(line.setup, Setup::On | Setup::Part(_))) {
+        if let Some(agent) = line.follows.filter(|_| takes_out(&line.setup)) {
             let name = format!("setup-out-{id}");
             buttons.push(
                 named(
@@ -311,7 +317,8 @@ impl SettingsView {
             if let Some((words, true)) = agents_page::setup_words(agents_page::can_of(agent), &line.setup).filter(|_| matches!(line.setup, Setup::Left(_))) {
                 said.push(dim(words, theme.warn));
             }
-            if line.setup != Setup::Nothing {
+            // The sentence goes with its button: a row with nothing of Cursio's in it has nothing to take out.
+            if takes_out(&line.setup) {
                 said.push(dim(TAKE_OUT_SAYS.to_string(), theme.text_faint));
             }
             said.extend(self.setup_said(agent).iter().map(|text| dim(text.clone(), theme.danger)));

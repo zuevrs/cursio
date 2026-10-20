@@ -105,3 +105,12 @@ fn the_search_finds_the_list_by_each_state_word_and_each_action() {
         assert!(words.contains(action), "{action:?} finds the list: {words}");
     }
 }
+
+#[test]
+fn take_out_is_offered_and_explained_only_where_something_of_cursios_is_in_the_agent() {
+    use agents_page::Setup;
+    assert!(rows::takes_out(&Setup::On) && rows::takes_out(&Setup::Part(vec!["status"])));
+    for nothing in [Setup::Off, Setup::Nothing, Setup::Left("a file of yours".to_string())] {
+        assert!(!rows::takes_out(&nothing), "{nothing:?} has nothing of Cursio's to take out");
+    }
+}
