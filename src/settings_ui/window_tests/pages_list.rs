@@ -1,0 +1,52 @@
+//! In a window that is wide but low the list of pages at the left scrolls, and it is taken to the page that is open (P3-17 of the third
+//! audit: at 900 x 420 the list ended at Agents with no sign of the six pages under it, and after a jump from the search to Computers
+//! the list stayed where it was, so the page that was open was not in it and no row was lit).
+
+use super::welcome_settings::narrow;
+use super::*;
+
+/// Where a page's row is, as the boxes of the last frame say.
+fn row(boxes: &Drawn, page: Page) -> Spot {
+    boxes.at(&format!("page-{}", page.name()))
+}
+
+fn go(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, page: Page) -> Drawn {
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.go(page, window, cx))).expect("the window is open");
+    // One frame knows where each row stands, the next is the one that is brought to the page.
+    drawn(cx, handle);
+    drawn(cx, handle);
+    drawn(cx, handle)
+}
+
+#[gpui_kit::test]
+fn in_a_low_window_the_list_of_pages_is_taken_to_the_page_that_is_open_and_back(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    let low = narrow(cx, handle, 900.0, 420.0);
+    let link = low.at("open-config");
+    // The pages under the room of the list are laid out below the file link, where nothing shows them.
+    assert!(row(&low, Page::Plugins).y >= link.y, "at 900 x 420 the last page is under the list: {:?} {link:?}", row(&low, Page::Plugins));
+    assert!(row(&low, Page::Appearance).bottom() <= link.y, "the first is in it");
+
+    // A jump to the last page (what a result of the search does) takes the list to it: its row is in the list and over the file link.
+    let after = go(cx, handle, &view, Page::Plugins);
+    let (plugins, link) = (row(&after, Page::Plugins), after.at("open-config"));
+    assert!(plugins.y >= 0.0 && plugins.bottom() <= link.y + 0.5, "the open page is in the list: {plugins:?} over the file link {link:?}");
+    // Computers is in the middle of the list: a jump to it brings it in too.
+    let after = go(cx, handle, &view, Page::Computers);
+    let (computers, link) = (row(&after, Page::Computers), after.at("open-config"));
+    assert!(computers.y >= 0.0 && computers.bottom() <= link.y + 0.5, "{computers:?} over the file link {link:?}");
+    // And back to the first page, which is at the top of the list again.
+    let back = go(cx, handle, &view, Page::Appearance);
+    assert!(row(&back, Page::Appearance).y >= back.at("search").bottom() - 0.5, "{:?}", row(&back, Page::Appearance));
+    assert!(row(&back, Page::Appearance).bottom() <= back.at("open-config").y);
+}
+
+#[gpui_kit::test]
+fn in_a_window_that_is_high_enough_the_list_does_not_move(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    let tall = narrow(cx, handle, 900.0, 900.0);
+    let first = row(&tall, Page::Appearance).y;
+    let after = go(cx, handle, &view, Page::Plugins);
+    assert!(same(row(&after, Page::Appearance).y, first), "all the pages fit: nothing scrolls ({first} -> {})", row(&after, Page::Appearance).y);
+    assert!(row(&after, Page::Plugins).bottom() <= after.at("open-config").y);
+}
