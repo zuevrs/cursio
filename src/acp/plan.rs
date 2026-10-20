@@ -169,10 +169,14 @@ pub fn phases_of(value: &Value) -> Option<Vec<Phase>> {
     Some(phases)
 }
 
-/// The phases that the result of omp's `todo` tool carries (`details.phases`; it is the `rawOutput` of the update that ends the call):
+/// The phases that the result of omp's `todo` tool carries (`details.phases` or top-level `phases`; it is the `rawOutput` of the update that ends the call):
 /// none when the result is of another tool, or says no list.
 pub fn phases_of_result(result: &Value) -> Option<Vec<Phase>> {
-    phases_of(result.get("details")?.get("phases")?)
+    result
+        .get("details")
+        .and_then(|d| d.get("phases"))
+        .or_else(|| result.get("phases"))
+        .and_then(phases_of)
 }
 
 /// The phases that omp's RPC says: in the data of `get_state` (`todoPhases`) and in the answer to `set_todos`.
