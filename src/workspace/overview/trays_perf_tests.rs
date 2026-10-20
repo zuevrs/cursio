@@ -109,7 +109,12 @@ mod window_tests {
             .update(cx, |_, _, cx| {
                 workspace.update(cx, |ws, cx| {
                     let overview = ws.overview.as_ref().expect("the overview is open");
-                    overview.scroll.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(-down)));
+                    let to = gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(-down));
+                    // three lanes (build6_board_lanes): the page of the Board only goes sideways, its lanes scroll by themselves.
+                    match overview.mode {
+                        ViewMode::Board => overview.inbox.lanes.iter().for_each(|lane| lane.set_offset(to)),
+                        _ => overview.scroll.set_offset(to),
+                    }
                     cx.notify();
                 });
             })

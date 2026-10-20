@@ -170,17 +170,18 @@ pub(super) fn step(at: usize, count: usize, cols: usize, way: Way) -> usize {
     }
 }
 
-    /// Where an arrow takes the keyboard among the four columns of the agent Kanban board.
-    /// Up and down move within the current column and wrap; left and right jump to the nearest non-empty column in that
-    /// direction (wrapping around) at the same row index, clamped to that column's length.
-    pub(super) fn step_board(by_col: &[Vec<usize>; 4], at: usize, way: Way) -> usize {
-        let non_empty: Vec<usize> = (0..4).filter(|&c| !by_col[c].is_empty()).collect();
+    /// Where an arrow takes the keyboard among the lanes of the Board (three: `trays::lanes_of`; any number of columns will do).
+    /// Up and down move within the current lane and wrap; left and right jump to the nearest non-empty lane in that
+    /// direction (wrapping around) at the same row index, clamped to that lane's length.
+    pub(super) fn step_board(by_col: &[Vec<usize>], at: usize, way: Way) -> usize {
+        let lanes = by_col.len();
+        let non_empty: Vec<usize> = (0..lanes).filter(|&c| !by_col[c].is_empty()).collect();
         if non_empty.is_empty() {
             return 0;
         }
         // Keys that are on no card (the Board was opened over a plain shell, which has none, S3-12; or the "+" card of the Grid) land on
         // the first card, as the List's do, and do not step from it.
-        let Some((col, row)) = (0..4).find_map(|c| by_col[c].iter().position(|&ix| ix == at).map(|r| (c, r))) else {
+        let Some((col, row)) = (0..lanes).find_map(|c| by_col[c].iter().position(|&ix| ix == at).map(|r| (c, r))) else {
             return by_col[non_empty[0]][0];
         };
         match way {
@@ -199,8 +200,8 @@ pub(super) fn step(at: usize, count: usize, cols: usize, way: Way) -> usize {
                 members[(row + 1) % members.len()]
             }
             Way::Left => {
-                for step_idx in 1..=4 {
-                    let next_col = (col + 4 - step_idx) % 4;
+                for step_idx in 1..=lanes {
+                    let next_col = (col + lanes - step_idx) % lanes;
                     let members = &by_col[next_col];
                     if !members.is_empty() {
                         return members[row.min(members.len() - 1)];
@@ -209,8 +210,8 @@ pub(super) fn step(at: usize, count: usize, cols: usize, way: Way) -> usize {
                 at
             }
             Way::Right => {
-                for step_idx in 1..=4 {
-                    let next_col = (col + step_idx) % 4;
+                for step_idx in 1..=lanes {
+                    let next_col = (col + step_idx) % lanes;
                     let members = &by_col[next_col];
                     if !members.is_empty() {
                         return members[row.min(members.len() - 1)];
@@ -765,7 +766,7 @@ impl Overview {
         self.scroll.set_offset(point(px(0.0), px(-seen.clamp(0.0, most))));
     }
 
-    /// Takes the Board sideways, in a window that shows only part of its row of trays, so that the tray at `slot` is whole in sight: the
+    /// Takes the Board sideways, in a window that shows only part of its row of lanes, so that the lane at `slot` is whole in sight: the
     /// keys came to a card there, and a card must not be half out of the window (`trays::seen_with_tray`).
     fn reveal_tray(&self, slot: usize) {
         if self.width <= 0.0 {
@@ -774,6 +775,17 @@ impl Overview {
         let now = self.scroll.offset();
         let seen = trays::seen_with_tray(self.width, slot, -crate::scale::design(f32::from(now.x)));
         self.scroll.set_offset(point(crate::scale::px(-seen), now.y));
+    }
+
+    /// Scrolls the lane at `slot` so that the span `top..bottom` of its content (the card the keys are on, open) is in sight with the air
+    /// of a gap round it. How far the lane can go is worked out here from how its cards lie (`content_h` is how high they are with that
+    /// card open), and not asked of the scroll area, which does not know it until it has been laid out once (`trays::seen_in_lane`).
+    fn reveal_in_lane(&self, slot: usize, top: f32, bottom: f32, content_h: f32) {
+        let well_h = content_h.min(trays::lane_cap(self.room));
+        let handle = &self.inbox.lanes[slot];
+        let now = handle.offset();
+        let seen = trays::seen_in_lane(-crate::scale::design(f32::from(now.y)), top, bottom, well_h, content_h);
+        handle.set_offset(point(now.x, crate::scale::px(-seen)));
     }
 }
 
@@ -986,6 +998,9 @@ impl Workspace {
             // All four ways of telling the tabs share one scroll area, so the one that is picked would begin wherever the last was left (a
             // Board of two cards under a Grid that was scrolled to its fifth row shows nothing at all): each begins at its top.
             overview.scroll.set_offset(point(px(0.0), px(0.0)));
+            for lane in &overview.inbox.lanes {
+                lane.set_offset(point(px(0.0), px(0.0)));
+            }
         }
         overview.mode = mode;
         if mode.inbox() {
@@ -1087,16 +1102,22 @@ impl Workspace {
             ViewMode::Board | ViewMode::List => {
                 let agents = self.agents(cx);
                 let laid = self.board_layout(&agents, cx);
-                // The List goes through its rows, each under its own state; the Board through its trays, a family whole.
-                let by_col = laid.by_col;
-                let next = if mode == ViewMode::List { step_list(&laid.by_state, cursor, way) } else { step_board(&by_col, cursor, way) };
+                // The List goes through its rows, each under its own state; the Board through its three lanes, a family whole: left and
+                // right between the lanes, up and down inside one.
+                let lanes = trays::lanes_of(&laid.by_col);
+                let next = if mode == ViewMode::List { step_list(&laid.by_state, cursor, way) } else { step_board(&lanes, cursor, way) };
+                // Where that card lies in its lane, for the lane to be scrolled to it (the Board only).
+                let place = (mode == ViewMode::Board)
+                    .then(|| self.overview.as_ref().and_then(|overview| self.lane_place(next, &lanes, &laid, &agents, overview.width, cx)))
+                    .flatten();
                 if let Some(overview) = self.overview.as_mut() {
                     overview.cursor = next;
                     // The keys have moved it: that card is the one that is open, where the pointer is on none.
                     overview.inbox.keyed.set(true);
-                    // A window that shows only part of the Board brings the tray of that card into sight.
-                    if let Some(slot) = by_col.iter().position(|members| members.contains(&next)).filter(|_| mode == ViewMode::Board) {
+                    // A window that shows only part of the Board brings the lane of that card into sight, and the lane brings the card.
+                    if let Some((slot, top, bottom, content_h)) = place {
                         overview.reveal_tray(slot);
+                        overview.reveal_in_lane(slot, top, bottom, content_h);
                     }
                 }
             }
@@ -1373,12 +1394,15 @@ impl Workspace {
             window.request_animation_frame();
         }
         overview.built.set(after.saturating_duration_since(began));
-        // The Board in a window that cannot hold its four trays goes sideways as well, and says so with a bar at its foot.
+        // The Board in a window that cannot hold its three lanes goes sideways, and says so with a bar at its foot. Its lanes scroll up
+        // and down by themselves (`trays::lane_cap` keeps each in the room there is), so its page goes sideways only; any other way of
+        // telling the tabs is one page that scrolls up and down.
         let sideways = mode == ViewMode::Board && trays::most_sideways(viewport.0) > 0.0;
         let area = div()
             .id("overview-scroll")
             .size_full()
-            .overflow_y_scroll()
+            .when(mode == ViewMode::Board, |area| area.overflow_y_hidden())
+            .when(mode != ViewMode::Board, |area| area.overflow_y_scroll())
             .when(sideways, |area| area.overflow_x_scroll())
             .track_scroll(&overview.scroll)
             .child(body);
@@ -1735,31 +1759,63 @@ impl Workspace {
         // How the Board and the List lie: the tabs of each tray in the order they are drawn, a family together, its head first.
         let laid = overview.mode.inbox().then(|| self.board_layout(&agents, cx));
         if let Some(laid) = &laid {
-            // The List says its rows under the state of each, the Board its trays with a family whole.
+            // The List says its rows under the state of each (four headings), the Board its three lanes with a family whole: the tabs to
+            // look over are the first of the lane of what is done.
             let listed = overview.mode == ViewMode::List;
-            let trays: Vec<String> = Column::ALL
-                .iter()
-                .enumerate()
-                .map(|(slot, column)| format!("{} {:?}", column.label(), if listed { &laid.by_state[slot] } else { &laid.by_col[slot] }))
-                .collect();
+            let lanes = trays::lanes_of(&laid.by_col);
+            let trays: Vec<String> = if listed || overview.mode != ViewMode::Board {
+                Column::ALL
+                    .iter()
+                    .enumerate()
+                    .map(|(slot, column)| format!("{} {:?}", column.label(), if listed { &laid.by_state[slot] } else { &laid.by_col[slot] }))
+                    .collect()
+            } else {
+                lanes.iter().enumerate().map(|(slot, members)| format!("{} {:?}", trays::lane_column(slot).label(), members)).collect()
+            };
             out.push_str(&format!("overview trays: {}\n", trays.join(" | ")));
             // What the heads over the trays say of them, and what the hint over the Board's button and the number on it say of the cards
             // that call for the person.
-            let heads: Vec<String> = Column::ALL
-                .iter()
-                .enumerate()
-                .map(|(slot, column)| match listed {
-                    true => head_as_drawn(*column, laid.list_head(slot), laid.by_state[slot].len()),
-                    false => head_as_drawn(*column, laid.head(slot), laid.by_col[slot].len()),
-                })
-                .collect();
+            let heads: Vec<String> = if listed || overview.mode != ViewMode::Board {
+                Column::ALL
+                    .iter()
+                    .enumerate()
+                    .map(|(slot, column)| match listed {
+                        true => head_as_drawn(*column, laid.list_head(slot), laid.by_state[slot].len()),
+                        false => head_as_drawn(*column, laid.head(slot), laid.by_col[slot].len()),
+                    })
+                    .collect()
+            } else {
+                (0..trays::LANES)
+                    .map(|slot| {
+                        let (number, cards) = trays::lane_count(laid, slot);
+                        head_as_drawn(trays::lane_column(slot), number, cards)
+                    })
+                    .collect()
+            };
             out.push_str(&format!("overview heads: {}\n", heads.join(" | ")));
             let alerts = Alerts::of(laid);
             out.push_str(&format!("overview hint: {} (badge {})\n", alerts.words(), alerts.badge().unwrap_or_else(|| "none".to_string())));
             // A Board or a List with no card at all (no agent in any tab) says it in each tray, in the words of an empty tray.
             if matches!(overview.mode, ViewMode::Board | ViewMode::List) && laid.cards() == 0 {
-                let words: Vec<&str> = Column::ALL.iter().map(|&column| trays::empty_line(column)).collect();
+                let words: Vec<&str> = if listed {
+                    Column::ALL.iter().map(|&column| trays::empty_line(column)).collect()
+                } else {
+                    (0..trays::LANES).map(|slot| trays::empty_line(trays::lane_column(slot))).collect()
+                };
                 out.push_str(&format!("overview empty: {}\n", words.join(" | ")));
+            }
+            // A lane of the Board with no card, while the others have some, says its one line too, as it is drawn (a line of its own: the one
+            // above is for a Board with no card at all).
+            if overview.mode == ViewMode::Board && laid.cards() > 0 {
+                let words: Vec<String> = lanes
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, members)| members.is_empty())
+                    .map(|(slot, _)| format!("{}: {}", trays::lane_column(slot).label(), trays::empty_line(trays::lane_column(slot))))
+                    .collect();
+                if !words.is_empty() {
+                    out.push_str(&format!("overview lane words: {}\n", words.join(" | ")));
+                }
             }
             // What the line over the trays drew of it in the last frame: the form that its room was wide enough for, or none.
             out.push_str(&format!("overview head hint: {}\n", overview.inbox.hint.borrow().describe()));
@@ -1779,6 +1835,12 @@ impl Workspace {
                 .map(|(_, made)| format!(" ({made} marks)"))
                 .unwrap_or_default();
             let title = titles.as_ref().map_or_else(|| self.tab_label(ix, cx).0, |titles| titles[ix].clone());
+            // The card of the Board and the row of the List are titled by what their agent was asked (`card_title_for`): the title that is
+            // drawn is the one that is said.
+            let title = match overview.mode {
+                ViewMode::Board | ViewMode::List => self.card_title_for(ix, &self.card_stand(ix, &agents), &agents, title, cx),
+                _ => title,
+            };
             out.push_str(&format!("  {} card {ix}: {title}{word}{marks}\n", if overview.cursor == ix { ">" } else { " " }));
             // What a card of the Board says under its title, in the words it uses, for a script to read.
             if overview.mode.inbox() {
@@ -1801,7 +1863,7 @@ impl Workspace {
                     }
                     out.push_str(&format!("      foot: {}\n", self.foot_words(ix, laid, &agents)));
                     // What the foot is set in: the colour of what asks for the person, or the quiet one (`FootInk`).
-                    out.push_str(&format!("      ink: {}\n", self.foot_ink_words(ix, &agents)));
+                    out.push_str(&format!("      ink: {}\n", self.foot_ink_words(ix, &agents, overview.mode == ViewMode::Board)));
                 }
             }
         }

@@ -152,4 +152,14 @@ impl Workspace {
         };
         card_title_words(named, asked.as_deref(), strip)
     }
+
+    /// What the card of the tab at `ix` is titled as the Board and the List draw it, whose pane is the one that `stand` says (the pane in
+    /// front where no pane asks, failed or works): `card_title_of` for that pane, and the strip's words for a tab with no pane to tell of.
+    /// The cards and `describe` both say it through this, so that a script reads the title that is drawn.
+    pub(in crate::workspace::overview) fn card_title_for(&self, ix: usize, stand: &Stand, agents: &[rail::Agent], strip: String, cx: &gpui_kit::App) -> String {
+        match stand.pane.or(Some(self.tabs[ix].focused)) {
+            Some(pane) => self.card_title_of(ix, pane, self.card_agent(pane, agents), strip, cx),
+            None => strip,
+        }
+    }
 }

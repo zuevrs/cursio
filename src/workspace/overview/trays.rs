@@ -1,8 +1,8 @@
-//! The Board and the List drawn. The Board is four soft trays on the ground of the window (Needs you, Running, Review, Done) and a
-//! card in the tray its tab belongs to; the List is the same cards as dense rows under the same four headings. A card says what
-//! the agent is doing in a title, two lines and a foot, and nothing more at rest. Pointed at (or reached by the keys) it grows
-//! under the pointer: the model, the last steps of the agent on a thin line, and one quiet button and the one thing to do.
-//! A card never has a stroke: its tray is a well, the card is raised on it, and the place it stands in says what it needs.
+//! The Board and the List drawn. The Board is three soft lanes on the ground of the window (Needs you, Running, Done) and a card in
+//! the lane its tab belongs to, each lane scrolling by itself under its head (`lanes`); the List is the same cards as dense rows
+//! under four headings. A card says what the agent is doing in a title, two lines and a foot, and nothing more at rest. Pointed at (or
+//! reached by the keys) it grows under the pointer: the model, the last steps of the agent on a thin line, and one quiet button and the
+//! one thing to do. A card never has a stroke: its lane is a well, the card is raised on it, and the place it stands in says what it needs.
 //!
 //! What moves here moves only where motion is wanted (`widgets::moves`): a card grows in 160 ms and cards under it are pushed
 //! down, a card that comes to another place flies there in 220 ms from where it was, and in a scripted run both are done at once.
@@ -14,6 +14,7 @@ use super::*;
 use crate::design::{self, Tone};
 use crate::manager::Count;
 use crate::theme::{contrast, luminance, over};
+use gpui_kit::component::scroll::ScrollableElement as _;
 use std::cell::RefCell;
 
 /// What a card says beyond its sentence (what it asks, what it counts, what it is titled), and the open part of a card that asks.
@@ -21,16 +22,22 @@ use std::cell::RefCell;
 mod says;
 #[path = "trays_ask.rs"]
 mod ask;
+/// The three lanes of the Board: which tabs are in which, how wide and how high each is, and how its scroll goes.
+#[path = "trays_lanes.rs"]
+mod lanes;
 use ask::open_room;
+use lanes::{EMPTY_LINE_H, board_row};
+pub(super) use lanes::{LANES, lane_cap, lane_column, lane_content_h, lane_count, lanes_of, most_sideways, seen_in_lane, seen_with_tray};
 use says::{Asked, Counts, card_counts};
 
 // ---- the sizes ----------------------------------------------------------------------------------------------------------
 
 /// The line over the trays: "New task", a few words, and the choice of how the tabs are told.
 pub(super) const HEADER_H: f32 = 56.0;
-/// How wide a tray is let be, and the room between trays and between the cards in one.
-const TRAY_MIN: f32 = 200.0;
-const TRAY_MAX: f32 = 380.0;
+/// How wide a lane is let be, and the room between lanes and between the cards in one: three lanes are wider than the four trays were,
+/// and a lane is let be wide enough for an ask's buttons to stand side by side.
+const TRAY_MIN: f32 = 220.0;
+const TRAY_MAX: f32 = 460.0;
 const TRAY_GAP: f32 = design::MD;
 const CARD_GAP_Y: f32 = design::SM;
 /// The room round what is in a tray, and the line with its heading.
@@ -48,36 +55,9 @@ const HEAD_GAP: f32 = 6.0;
 /// is when the cards scroll (`board_heads`); the first card begins `CARD_GAP_Y` under it, as it always did.
 const TRAY_HEAD_H: f32 = TRAY_PAD + HEAD_H - design::XS;
 
-/// How wide each of the four trays of the Board is in a window `width` wide, how wide the row of them is, and where it begins. The heads
-/// over the scroll area and the trays in it are both laid by this, so that each head is over its own tray, and so is the line over them
-/// (`head_line`).
-fn board_row(width: f32) -> (f32, f32, f32) {
-    let inner = (width - 2.0 * PANEL_PAD).max(320.0);
-    let tray_w = ((inner - 3.0 * TRAY_GAP) / 4.0).clamp(TRAY_MIN, TRAY_MAX);
-    let row_w = 4.0 * tray_w + 3.0 * TRAY_GAP;
-    (tray_w, row_w, ((width - row_w) / 2.0).max(PANEL_PAD))
-}
-
-/// How far the Board can be taken sideways in a window `width` wide: the row of trays with its margin at each end, less the window. It
-/// is nothing in a window that holds the four trays (the row is centred there), and in a narrower one the row begins at the left margin,
-/// so that the first tray, the one that calls the person, is whole, and the rest is reached by scrolling.
-pub(super) fn most_sideways(width: f32) -> f32 {
-    (board_row(width).1 + 2.0 * PANEL_PAD - width).max(0.0)
-}
-
-/// How far from its left end the Board is taken once the tray at `slot` is whole in a window `width` wide, from where it was (`seen`):
-/// what is already in sight with a margin round it stays, and where the window cannot show a tray and its margins the tray's left edge
-/// wins. The keys that walk onto a card in a tray that is out of sight bring it in with this.
-pub(super) fn seen_with_tray(width: f32, slot: usize, seen: f32) -> f32 {
-    let (tray_w, _, left) = board_row(width);
-    let from = left + slot as f32 * (tray_w + TRAY_GAP);
-    let (latest, earliest) = ((from - PANEL_PAD).max(0.0), from + tray_w + PANEL_PAD - width);
-    seen.max(earliest).min(latest).clamp(0.0, most_sideways(width))
-}
-
 /// The line over every way of telling the tabs, holding `row`: as high as the Board's header, so that the switch of the ways stands in one
-/// place in all four, and in a container that is at most as wide as the row of trays and centred as it is. In a very wide window "New
-/// task" is then over the first tray and the switch over the last, and not at the two edges of the window, hundreds of points from what
+/// place in all four, and in a container that is at most as wide as the row of lanes and centred as it is. In a very wide window "New
+/// task" is then over the first lane and the switch over the last, and not at the two edges of the window, hundreds of points from what
 /// they belong to.
 pub(super) fn head_line(width: f32, row: Div) -> Div {
     div()
@@ -89,11 +69,11 @@ pub(super) fn head_line(width: f32, row: Div) -> Div {
         .justify_center()
         .child(row.w_full().max_w(px(board_row(width).1)).h_full().flex().items_center())
 }
-/// A card at rest: the room round it, a line of title, two of words, a line of foot, and the air between.
+/// A card at rest: the room round it, a line of title (14 points), two of words (13 on 18) and a line of foot, and the air between.
 const CARD_PAD: f32 = design::MD;
-const TITLE_H: f32 = 20.0;
-const SUMMARY_H: f32 = 32.0;
-const FOOT_H: f32 = 16.0;
+const TITLE_H: f32 = 22.0;
+const SUMMARY_H: f32 = 36.0;
+const FOOT_H: f32 = 18.0;
 const REST_H: f32 = CARD_PAD + TITLE_H + design::XS + SUMMARY_H + design::SM + FOOT_H + CARD_PAD;
 /// What a card has under its foot when it grows: the model, one line for each step, the buttons.
 const MODEL_H: f32 = 18.0;
@@ -253,14 +233,18 @@ fn count_chip(theme: &Theme, number: usize, cards: usize) -> Div {
 /// The least contrast that small words need to be read, as the web counts it.
 const READABLE: f32 = 4.5;
 
-/// What the foot of a card is set in (its picture, its words, and the dot of a card that asks): the one colour that tells what asks for
-/// the person, and the quiet text for everything else. The accent is not for this (calm rule 5: state is told by words and the status
-/// colours), and a card's foot is the one place on the Board where a state is a colour.
+/// What the foot of a card is set in (its picture, its words, and the dot of a card that asks): the amber that tells what asks for the
+/// person, the red of a run that failed on the Board's card (the owner's pictures of the three lanes have it so), and the quiet text for
+/// everything else. The accent is not for this (calm rule 5: state is told by words and the status colours), and a card's foot is the one
+/// place on the Board where a state is a colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum FootInk {
     /// The card asks for the person (`Face::asks`): the amber the whole app has for "needs you", as the dots of the tabs have it.
     Asks,
-    /// Any other card, a failed one too: its words say it, and no colour does.
+    /// The card of a run that stopped with an error, on the Board: the red that the chip of a failed agent and the pill of a failed run in
+    /// the Timeline have, moved as little as the words need to be read. A row of the List keeps its quiet words for it.
+    Failed,
+    /// Any other card: its words say it, and no colour does.
     Quiet,
 }
 
@@ -269,28 +253,35 @@ impl FootInk {
         if asks { FootInk::Asks } else { FootInk::Quiet }
     }
 
+    /// The ink of a card of the Board: what `of` says, and the red for a card that failed and asks nothing.
+    fn of_card(asks: bool, failed: bool) -> FootInk {
+        if failed && !asks { FootInk::Failed } else { FootInk::of(asks) }
+    }
+
     /// The word of it for a script (`describe`).
     fn word(self) -> &'static str {
         match self {
             FootInk::Asks => "asks",
+            FootInk::Failed => "failed",
             FootInk::Quiet => "quiet",
         }
     }
 
-    /// The colour, the same for a card of the Board and a row of the List, at rest, under the pointer and picked by the keys.
+    /// The colour, the same at rest, under the pointer and picked by the keys.
     fn colour(self, theme: &Theme) -> Hsla {
         match self {
-            FootInk::Asks => amber_words(theme),
+            FootInk::Asks => readable_ink(theme, theme.waiting),
+            FootInk::Failed => readable_ink(theme, theme.danger),
             FootInk::Quiet => theme.text_dim,
         }
     }
 }
 
-/// The amber of "needs you" (`Theme::waiting`) as words and as a dot: that colour itself where it can be read on every ground that a
-/// foot stands on, and where it cannot (a light scheme's amber is a mark of 3 : 1 at best, and words need 4.5) its lightness moved, by as
-/// little as makes it so: deeper on a light ground, paler on a dark one. Its hue and its strength stay, so it is still an orange and not
-/// the brown that a mix with the text makes of it.
-fn amber_words(theme: &Theme) -> Hsla {
+/// The amber of "needs you" (`Theme::waiting`) or the red of `Theme::danger` as words and as a dot: that colour itself where it can be read
+/// on every ground that a foot stands on, and where it cannot (a light scheme's amber is a mark of 3 : 1 at best, and words need 4.5) its
+/// lightness moved, by as little as makes it so: deeper on a light ground, paler on a dark one. Its hue and its strength stay, so it is
+/// still an orange and not the brown that a mix with the text makes of it.
+fn readable_ink(theme: &Theme, base: Hsla) -> Hsla {
     // A card of the Board is on Raised and a row of the List on the window's Ground; each is lit a step under the pointer and by the keys.
     let grounds: Vec<Hsla> = [Tone::Raised, Tone::Ground]
         .into_iter()
@@ -300,7 +291,7 @@ fn amber_words(theme: &Theme) -> Hsla {
     (0..=60)
         .map(|step| {
             let moved = step as f32 * 0.01;
-            Hsla { l: (if dark { theme.waiting.l + moved } else { theme.waiting.l - moved }).clamp(0.0, 1.0), a: 1.0, ..theme.waiting }
+            Hsla { l: (if dark { base.l + moved } else { base.l - moved }).clamp(0.0, 1.0), a: 1.0, ..base }
         })
         .find(|ink| grounds.iter().all(|ground| contrast(*ink, *ground) >= READABLE))
         .unwrap_or(theme.text)
@@ -401,6 +392,8 @@ pub(super) struct Inbox {
     pointed: Cell<Option<u64>>,
     /// The keys have moved the cursor, which is what grows its card where the pointer is on none.
     pub(super) keyed: Cell<bool>,
+    /// How far each lane of the Board is scrolled: each scrolls by itself, so each has its own handle.
+    pub(super) lanes: [ScrollHandle; LANES],
     grown: RefCell<HashMap<u64, Tween>>,
     placed: RefCell<HashMap<u64, Spot>>,
     flying: RefCell<HashMap<u64, Flight>>,
@@ -595,10 +588,7 @@ impl Workspace {
         let said = self.card_steps(ix, cx);
         let pane = stand.pane.or(Some(tab.focused));
         let strip = titles.get(ix).cloned().unwrap_or_else(|| self.tab_label(ix, cx).0);
-        let title = match pane {
-            Some(pane) => self.card_title_of(ix, pane, agent, strip, cx),
-            None => strip,
-        };
+        let title = self.card_title_for(ix, &stand, agents, strip, cx);
         let under = laid.under[ix].map(|head| titles.get(head).cloned().unwrap_or_else(|| self.tab_label(head, cx).0));
         let project = if many { self.card_project(ix, cx).filter(|name| *name != title) } else { None };
         let asked = if stand.asks { pane.and_then(|pane| self.card_ask_of(pane, agents, cx)) } else { None };
@@ -711,10 +701,13 @@ impl Workspace {
     }
 
     /// What the foot of the card of the tab at `ix` is set in, in words for a script (`describe`): `asks` and the colour that is drawn for
-    /// a card that asks for the person, `quiet` and its colour for any other, as they come out on the card (the dim text is a text colour
-    /// with some of itself let through, so it is laid on the card's tone first).
-    pub(in crate::workspace) fn foot_ink_words(&self, ix: usize, agents: &[rail::Agent]) -> String {
-        let ink = FootInk::of(self.card_stand(ix, agents).asks);
+    /// a card that asks for the person, `failed` and its red for a card of the Board whose run stopped (`board`: a row of the List has the
+    /// quiet words for it), `quiet` and its colour for any other, as they come out on the card (the dim text is a text colour with some of
+    /// itself let through, so it is laid on the card's tone first).
+    pub(in crate::workspace) fn foot_ink_words(&self, ix: usize, agents: &[rail::Agent], board: bool) -> String {
+        let stand = self.card_stand(ix, agents);
+        let failed = board && stand.look == Some(rail::Look::Error);
+        let ink = FootInk::of_card(stand.asks, failed);
         format!("{} {}", ink.word(), hex_of(over(ink.colour(&self.theme), design::fill(&self.theme, Tone::Raised))))
     }
 
@@ -788,7 +781,7 @@ impl Workspace {
         let Face { ix, id, column, .. } = face;
         let picked = overview.cursor == ix;
         let kid = face.kin == Kin::Kid;
-        let ink = FootInk::of(face.asks).colour(&theme);
+        let ink = FootInk::of_card(face.asks, face.failed).colour(&theme);
         let decides = face.asked.as_ref().is_some_and(Asked::decides);
         let room = open_room(face.steps.len(), !face.outcome.is_empty(), face.asked.as_ref(), face.glance.offer.acts().next().is_some(), inner_w);
         let height = motion::height_of(if kid { KID_REST_H } else { REST_H }, room, grown);
@@ -810,7 +803,7 @@ impl Workspace {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_size(px(if kid { 12.0 } else { 13.0 }))
+                    .text_size(px(if kid { 12.0 } else { 14.0 }))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(theme.text)
                     .child(SharedString::from(face.title)),
@@ -823,8 +816,8 @@ impl Workspace {
         let summary = div()
             .h(px(if kid { KID_SUMMARY_H } else { SUMMARY_H }))
             .flex_none()
-            .text_size(px(if kid { 11.5 } else { 12.0 }))
-            .line_height(px(16.0))
+            .text_size(px(if kid { 11.5 } else { 13.0 }))
+            .line_height(px(if kid { 16.0 } else { 18.0 }))
             .text_color(if noted { theme.warn } else { theme.text_dim })
             .line_clamp(if kid { 1 } else { 2 })
             .text_ellipsis()
@@ -835,7 +828,7 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(6.0))
-            .text_size(px(11.5))
+            .text_size(px(12.0))
             // The project and the counts are quiet beside the picture and the words, which are the card's state and take its ink.
             .text_color(theme.text_faint)
             .child(glyph(foot_picture(column, face.asks, face.failed, face.state, face.family), controls::ICON_SMALL, ink))
@@ -948,7 +941,6 @@ impl Workspace {
     ) -> (Option<gpui_kit::AnyElement>, gpui_kit::AnyElement) {
         let laid = self.board_layout(agents, cx);
         let titles = self.tab_titles(agents, cx);
-        let by_col = &laid.by_col;
         let now = Instant::now();
         let on = widgets::moves();
         let many = {
@@ -963,38 +955,38 @@ impl Workspace {
             return (None, self.render_list(viewport, &laid, open, overview, agents, &titles, many, cx));
         }
         let (tray_w, row_w, left) = board_row(viewport.0);
-        // What the trays are at least as high as under their heads, so that they reach the foot of the window and a Board of few cards
-        // does not scroll.
-        let room = (viewport.1 - self.bar_height() - HEADER_H - TRAY_HEAD_H - PANEL_PAD).max(240.0 - TRAY_HEAD_H);
-        let view_h = (viewport.1 - self.bar_height() - HEADER_H - TRAY_HEAD_H).max(160.0);
-        // Where each card lies at rest in the scroll area, for the cards that change place to fly from where they were.
+        let lanes = lanes_of(&laid.by_col);
+        // What a lane's well is high at most: what is under the heads in the room of the window, so that the page never scrolls up and
+        // down and each lane scrolls by itself.
+        let cap = lane_cap(viewport.1 - self.bar_height());
+        let heights = self.lane_heights(&lanes, &laid, agents, tray_w, cx);
+        // Where each card lies at rest in its lane (the lane's own scroll does not move it), for the cards that change place to fly from
+        // where they were.
         let mut spots: Vec<(u64, usize, f32, f32)> = Vec::new();
-        let mut col_heights: [Vec<f32>; 4] = std::array::from_fn(|_| Vec::new());
-        let mut max_col_h = room;
-        for (slot, members) in by_col.iter().enumerate() {
+        for (slot, members) in lanes.iter().enumerate() {
             let mut y = CARD_GAP_Y;
-            for &ix in members {
+            for (at, &ix) in members.iter().enumerate() {
                 let kid = laid.under[ix].is_some();
-                let h = if kid { KID_REST_H } else { REST_H };
                 let x = left + slot as f32 * (tray_w + TRAY_GAP) + TRAY_PAD + if kid { KID_INDENT } else { 0.0 };
                 spots.push((self.tabs[ix].id, slot, x, y));
-                col_heights[slot].push(h);
-                y += h + CARD_GAP_Y;
+                y += heights[slot][at] + CARD_GAP_Y;
             }
-            let total = if members.is_empty() { 0.0 } else { y - CARD_GAP_Y + TRAY_PAD };
-            max_col_h = max_col_h.max(total);
         }
         overview.inbox.settle(&spots, on, now);
-        let max_scroll = (max_col_h + PANEL_PAD - view_h).max(0.0);
-        let view_top = (-crate::scale::design(f32::from(overview.scroll.offset().y))).clamp(0.0, max_scroll);
         let mut drawn = 0;
-        let trays: Vec<gpui_kit::AnyElement> = Column::ALL
-            .into_iter()
+        let wells: Vec<gpui_kit::AnyElement> = lanes
+            .iter()
             .enumerate()
-            .map(|(slot, column)| {
-                let members = &by_col[slot];
-                let heights = &col_heights[slot];
-                let (mut first, mut last, mut before, mut after) = slice_spans(heights, CARD_GAP_Y, CARD_GAP_Y, view_top, view_h);
+            .map(|(slot, members)| {
+                let column = lane_column(slot);
+                let heights = &heights[slot];
+                let content_h = lane_content_h(heights);
+                let handle = &overview.inbox.lanes[slot];
+                // How far down the lane is, never past its end: a card that is open makes the lane longer than its cards at rest, and the
+                // handle knows how long the last frame laid it out.
+                let most = (content_h - cap).max(crate::scale::design(f32::from(handle.max_offset().y))).max(0.0);
+                let view_top = (-crate::scale::design(f32::from(handle.offset().y))).clamp(0.0, most);
+                let (mut first, mut last, mut before, mut after) = slice_spans(heights, CARD_GAP_Y, CARD_GAP_Y, view_top, cap);
                 for (at, &ix) in members.iter().enumerate() {
                     let id = self.tabs[ix].id;
                     if open == Some(id) || overview.inbox.flight(id, now) != (0.0, 0.0) {
@@ -1026,57 +1018,62 @@ impl Workspace {
                 if after > 0.0 {
                     cards.push(div().w_full().h(px(after)).flex_none().into_any_element());
                 }
-                // A Board with no card at all (no agent in any tab: a plain shell has none, S3-12) says so in each tray, in the words of an
-                // empty tray that the List says. Where other trays have cards an empty one stays blank, as it always was.
-                if laid.cards() == 0 {
-                    cards.push(div().px(px(design::SM)).text_size(px(12.0)).text_color(self.theme.text_faint).child(empty_line(column)).into_any_element());
+                // A lane with no card says so in one quiet line, in the words of an empty tray that the List says too.
+                if members.is_empty() {
+                    cards.push(
+                        div()
+                            .h(px(EMPTY_LINE_H))
+                            .flex_none()
+                            .px(px(design::SM))
+                            .text_size(px(12.0))
+                            .text_color(self.theme.text_faint)
+                            .child(empty_line(column))
+                            .into_any_element(),
+                    );
                 }
-                let tray = div()
+                let content = div().w_full().flex().flex_col().gap(px(CARD_GAP_Y)).px(px(TRAY_PAD)).pt(px(CARD_GAP_Y)).pb(px(TRAY_PAD)).children(cards);
+                // The lane scrolls by itself: its well is as high as its cards (a card that opens makes it higher), or the room the window has,
+                // and what is more is reached by the wheel over it, with a bar at its edge. Its head is over it, in a line of its own that
+                // does not scroll (`board_heads`).
+                let scroller = div().id(("overview-lane", slot)).w_full().max_h(px(cap)).overflow_y_scroll().track_scroll(handle).child(content);
+                let well = div()
                     .id(column.probe_name())
+                    .relative()
                     .w(px(tray_w))
-                    .min_h(px(room))
                     .flex_none()
-                    .flex()
-                    .flex_col()
-                    .gap(px(CARD_GAP_Y))
-                    .px(px(TRAY_PAD))
-                    .pt(px(CARD_GAP_Y))
-                    .pb(px(TRAY_PAD))
                     .rounded_b(px(TRAY_CORNER))
                     .tone(&self.theme, Tone::Sunken)
                     .edge(&self.theme, Tone::Sunken)
-                    // A tray with no card is blank (unless the Board has none at all, above): its head says how many it has (0), and the line
-                    // over the trays says that nothing waits.
-                    .children(cards);
-                probe::named(tray, move || column.probe_name().to_string()).into_any_element()
+                    .child(scroller)
+                    .vertical_scrollbar(handle);
+                probe::named(well, move || column.probe_name().to_string()).into_any_element()
             })
             .collect();
         overview.drawn.set(drawn);
-        // The trays are as high as the highest of them, so that the head of a tray that has few cards still has its tray under it when the
-        // cards of a long one have scrolled far: the four wells end together.
         // In a window too narrow for them the body is as wide as the row and its two margins, whatever the window is: the row then begins
-        // at the left margin (it was centred, and the part that stuck out on the left was out of reach) and the area goes sideways.
+        // at the left margin (it was centred, and the part that stuck out on the left was out of reach) and the area goes sideways. The
+        // wells are as high as their own cards, and each head stays over its own well whatever has scrolled in another.
         let body = div()
             .w_full()
             .min_w(px(row_w + 2.0 * PANEL_PAD))
             .flex()
             .justify_center()
             .pb(px(PANEL_PAD))
-            .child(div().flex().gap(px(TRAY_GAP)).children(trays));
+            .child(div().flex().items_start().gap(px(TRAY_GAP)).children(wells));
         let seen = (-crate::scale::design(f32::from(overview.scroll.offset().x))).clamp(0.0, most_sideways(viewport.0));
         (Some(self.board_heads(tray_w, row_w, seen, &laid)), body.into_any_element())
     }
 
-    /// The four heads of the Board, each the top of its tray: a line of its own over the scroll area, in the row that the trays under it
-    /// stand in, so that to the eye head and tray are one well. They stay where they are when the cards scroll, and the name of a column
-    /// is in sight however far the cards have gone. When the window shows only part of the row they go sideways with the trays, `seen`
+    /// The three heads of the Board, each the top of its lane: a line of its own over the scroll area, in the row that the lanes under it
+    /// stand in, so that to the eye head and lane are one well. They stay where they are when the cards scroll, and the name of a lane is
+    /// in sight however far its cards have gone. When the window shows only part of the row they go sideways with the lanes, `seen`
     /// points of it, so that each is over its own.
     fn board_heads(&self, tray_w: f32, row_w: f32, seen: f32, laid: &Laid) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let heads: Vec<gpui_kit::AnyElement> = Column::ALL
-            .into_iter()
-            .enumerate()
-            .map(|(slot, column)| {
+        let heads: Vec<gpui_kit::AnyElement> = (0..LANES)
+            .map(|slot| {
+                let column = lane_column(slot);
+                let (number, cards) = lane_count(laid, slot);
                 let head = div()
                     .id(column.head_name())
                     .w(px(tray_w))
@@ -1086,7 +1083,7 @@ impl Workspace {
                     .pt(px(TRAY_PAD))
                     .rounded_t(px(TRAY_CORNER))
                     .tone(&theme, Tone::Sunken)
-                    .child(self.tray_heading(column, laid.head(slot), laid.by_col[slot].len()));
+                    .child(self.tray_heading(column, number, cards));
                 probe::named(head, move || column.head_name().to_string()).into_any_element()
             })
             .collect();
@@ -1320,24 +1317,26 @@ mod tests {
 
     #[test]
     fn the_row_of_trays_fills_the_window_to_its_margins_and_stops_at_the_most_a_tray_is_let_be_and_is_centred_then() {
-        // 1440: the four fill the window between its margins.
+        // three lanes (build6_board_lanes): the row is three lanes of 220 to 460 points, where it was four trays of 200 to 380.
+        // 1440: the three fill the window between its margins.
         let (tray, row, left) = board_row(1440.0);
-        assert!((tray - (1440.0 - 2.0 * PANEL_PAD - 3.0 * TRAY_GAP) / 4.0).abs() < 0.01 && TRAY_MIN < tray && tray < TRAY_MAX);
-        assert_eq!((row, left), (4.0 * tray + 3.0 * TRAY_GAP, PANEL_PAD));
-        // 2560: the trays stop at their most and the row is centred, with the same room at both ends: that is the row that the header over
-        // the trays is as wide as, so that it is not hundreds of points from them.
+        assert!((tray - (1440.0 - 2.0 * PANEL_PAD - 2.0 * TRAY_GAP) / 3.0).abs() < 0.01 && TRAY_MIN < tray && tray < TRAY_MAX);
+        assert_eq!((row, left), (3.0 * tray + 2.0 * TRAY_GAP, PANEL_PAD));
+        // 2560: the lanes stop at their most and the row is centred, with the same room at both ends: that is the row that the header over
+        // the lanes is as wide as, so that it is not hundreds of points from them.
         let (tray, row, left) = board_row(2560.0);
-        assert_eq!((tray, row), (TRAY_MAX, 4.0 * TRAY_MAX + 3.0 * TRAY_GAP));
+        assert_eq!((tray, row), (TRAY_MAX, 3.0 * TRAY_MAX + 2.0 * TRAY_GAP));
         assert_eq!(left, (2560.0 - row) / 2.0);
         assert!(left > 10.0 * PANEL_PAD, "{left}");
-        // 640: not room for four trays at their least, and the margin is what is kept at the left.
+        // 640: not room for three lanes at their least, and the margin is what is kept at the left.
         let (tray, _, left) = board_row(640.0);
         assert_eq!((tray, left), (TRAY_MIN, PANEL_PAD));
     }
 
     #[test]
     fn a_card_at_rest_has_the_room_its_lines_need_and_a_grown_one_has_more_for_each_thing_it_says() {
-        assert_eq!(REST_H, 12.0 + 20.0 + 4.0 + 32.0 + 8.0 + 16.0 + 12.0);
+        // three lanes (build6_board_lanes): the title is 22 (14 points), the words 36 (13 on 18, two lines) and the foot 18: 112, not 104.
+        assert_eq!(REST_H, 12.0 + 22.0 + 4.0 + 36.0 + 8.0 + 18.0 + 12.0);
         let bare = grown_room(0, false);
         let with_steps = grown_room(3, false);
         let with_buttons = grown_room(0, true);
@@ -1348,9 +1347,10 @@ mod tests {
 
     #[test]
     fn a_card_under_a_head_is_smaller_than_a_card_of_its_own_and_stands_in_a_step_with_no_foot() {
-        // The kid has the title (where its state is said), one line of words and no foot: 60 against 104.
-        assert_eq!(KID_REST_H, 10.0 + 20.0 + 4.0 + 16.0 + 10.0);
-        assert_eq!(REST_H - KID_REST_H, 44.0);
+        // The kid has the title (where its state is said), one line of words and no foot: 62 against 112 (three lanes, build6_board_lanes:
+        // the title line is 22, as the card's is, and it was 60 against 104).
+        assert_eq!(KID_REST_H, 10.0 + 22.0 + 4.0 + 16.0 + 10.0);
+        assert_eq!(REST_H - KID_REST_H, 50.0);
     }
 
     #[test]
@@ -1683,24 +1683,33 @@ mod window_tests {
             .expect("the window is open");
     }
 
-    /// The scroll area of the overview, taken `down` points from its top, as the wheel would.
+    /// The scroll area of the overview, taken `down` points from its top, as the wheel would: the page of every way but the Board, and
+    /// the lanes of the Board, which scroll by themselves (three lanes, build6_board_lanes: the page of the Board only goes sideways).
     fn scroll_to(cx: &mut TestAppContext, (_, handle, workspace): &Opened, down: f32) {
         handle
             .update(cx, |_, _, cx| {
                 workspace.update(cx, |ws, cx| {
                     let overview = ws.overview.as_ref().expect("the overview is open");
-                    overview.scroll.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(-down)));
+                    let to = gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(-down));
+                    match overview.mode {
+                        ViewMode::Board => overview.inbox.lanes.iter().for_each(|lane| lane.set_offset(to)),
+                        _ => overview.scroll.set_offset(to),
+                    }
                     cx.notify();
                 })
             })
             .expect("the window is open");
     }
 
-    /// How far the scroll area of the overview is taken from its top, in points.
+    /// How far the scroll area of the overview is taken from its top, in points: the page, or for the Board its last lane (where the
+    /// agents that have said nothing are told).
     fn scrolled(cx: &mut TestAppContext, (_, handle, workspace): &Opened) -> f32 {
         handle
             .update(cx, |_, _, cx| {
-                workspace.read(cx).overview.as_ref().map_or(0.0, |overview| -f32::from(overview.scroll.offset().y))
+                workspace.read(cx).overview.as_ref().map_or(0.0, |overview| match overview.mode {
+                    ViewMode::Board => -f32::from(overview.inbox.lanes[LANES - 1].offset().y),
+                    _ => -f32::from(overview.scroll.offset().y),
+                })
             })
             .expect("the window is open")
     }
@@ -1719,12 +1728,13 @@ mod window_tests {
 
     #[gpui_kit::test]
     fn the_names_of_the_columns_stay_where_they_are_while_only_the_cards_scroll(cx: &mut TestAppContext) {
+        // three lanes (build6_board_lanes): the cards scroll in their lane, which has its own scroll, and the heads of the three lanes stay.
         let opened = window_of(cx, 24);
         open(cx, &opened, ViewMode::Board);
         let at_rest = drawn(cx, &opened);
         scroll_to(cx, &opened, 240.0);
         let scrolled = drawn(cx, &opened);
-        for column in Column::ALL {
+        for column in (0..LANES).map(lane_column) {
             let name = column.head_name();
             let rest = at_rest.get(name).unwrap_or_else(|| panic!("{name} is not drawn; what is: {:?}", at_rest.keys()));
             assert_eq!(Some(rest), scrolled.get(name), "{name} went with the cards");
@@ -1733,19 +1743,28 @@ mod window_tests {
         let card = at_rest.keys().find(|name| name.starts_with("overview-card-") && scrolled.contains_key(*name)).expect("a card in sight");
         let (before, after) = (at_rest[card], scrolled[card]);
         assert!((before[1] - after[1] - 240.0).abs() < 1.5, "{card} was at {before:?} and is at {after:?}");
-        // And the heads are the tops of their trays: the first card of a tray begins under its head.
+        // And the heads are the tops of their lanes: the first card of a lane begins under its head.
         let head = at_rest[Column::IdleDone.head_name()];
         assert!(at_rest.get("overview-card-0").is_none_or(|first| first[1] >= head[1] + head[3]), "a card under its head: {head:?}");
     }
 
     #[gpui_kit::test]
-    fn the_four_trays_are_as_high_as_the_highest_so_that_each_head_has_its_tray_under_it_whatever_has_scrolled(cx: &mut TestAppContext) {
+    fn the_lanes_are_as_high_as_their_own_cards_and_a_long_one_fills_the_room_with_its_head_over_it_whatever_has_scrolled(cx: &mut TestAppContext) {
+        // three lanes (build6_board_lanes): each lane is as high as its own cards, up to the room under the heads, and a longer one scrolls by
+        // itself; the four wells used to end together, as high as the highest, and the page scrolled them all. What stays is that each head
+        // has its lane under it, however far the cards of a lane have scrolled.
         let opened = window_of(cx, 24);
         open(cx, &opened, ViewMode::Board);
         let boxes = drawn(cx, &opened);
-        let heights: Vec<f32> = Column::ALL.iter().map(|column| boxes[column.probe_name()][3]).collect();
-        assert!(heights[3] > 1000.0, "the Done tray holds twenty-four cards, a long one: {heights:?}");
-        assert!(heights.iter().all(|height| (height - heights[3]).abs() < 0.5), "the trays end together: {heights:?}");
+        let heights: Vec<f32> = (0..LANES).map(|lane| boxes[lane_column(lane).probe_name()][3]).collect();
+        assert_eq!((heights[0], heights[1]), (EMPTY_LINE_H + CARD_GAP_Y + TRAY_PAD, EMPTY_LINE_H + CARD_GAP_Y + TRAY_PAD), "a lane with no card is the line of its words: {heights:?}");
+        assert!(heights[2] > 400.0, "the Done lane holds twenty-four cards, more than the window: it fills the room it has: {heights:?}");
+        let (head, lane) = (boxes[Column::IdleDone.head_name()], boxes[Column::IdleDone.probe_name()]);
+        assert!((lane[1] - (head[1] + head[3])).abs() < 0.5, "the lane stands right under its head: {head:?} {lane:?}");
+        scroll_to(cx, &opened, 500.0);
+        let scrolled = drawn(cx, &opened);
+        assert_eq!(scrolled[Column::IdleDone.probe_name()], lane, "the lane stays where it is while its cards go by");
+        assert_eq!(scrolled[Column::IdleDone.head_name()], head);
     }
 
     #[gpui_kit::test]
@@ -1838,7 +1857,8 @@ mod window_tests {
         let opened = window_of(cx, 24);
         open(cx, &opened, ViewMode::Board);
         let boxes = drawn(cx, &opened);
-        for column in Column::ALL {
+        // three lanes (build6_board_lanes): the Board has three heads, and Review is no lane.
+        for column in (0..LANES).map(lane_column) {
             let (word, chip) = head_parts(&boxes, column);
             assert_a_pill_after_its_word(word, chip, column.label());
             let head = boxes[column.head_name()];
@@ -1867,10 +1887,11 @@ mod window_tests {
 
     #[gpui_kit::test]
     fn at_its_narrowest_a_head_holds_its_word_and_its_pill_inside_its_tray(cx: &mut TestAppContext) {
-        let opened = window_sized(cx, 24, Some((760.0, 836.0)));
+        // three lanes (build6_board_lanes): the lanes are at their least (220) in a window under 732, where they were in one of 760 with four.
+        let opened = window_sized(cx, 24, Some((700.0, 836.0)));
         open(cx, &opened, ViewMode::Board);
         let boxes = drawn(cx, &opened);
-        for column in Column::ALL {
+        for column in (0..LANES).map(lane_column) {
             let (_, chip) = head_parts(&boxes, column);
             let tray = boxes[column.head_name()];
             assert!(tray[2] <= TRAY_MIN + 0.5, "{}: the window is the narrowest and the tray {} wide", column.label(), tray[2]);
@@ -1916,3 +1937,9 @@ mod shell_tabs_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "trays_says_tests.rs"]
 mod says_tests;
+
+/// The three lanes of the Board: which lane a card is in, the words of an empty one, how a lane scrolls to a card, and that each lane
+/// scrolls by itself and the keys go across the three.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "trays_lanes_tests.rs"]
+mod lanes_tests;

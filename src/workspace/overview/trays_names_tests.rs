@@ -190,7 +190,9 @@ fn a_tab_that_has_no_twin_is_called_as_it_always_was_in_all_four_places(cx: &mut
     });
     assert_eq!(strip, ["claude", "Parser tests"], "a tab with no twin says its name, whatever its agent was asked");
     open(cx, &opened, ViewMode::Board);
-    assert_eq!(card_titles(cx, &opened, 2), strip, "the Board");
+    // three lanes (build6_board_lanes): the card of the Board is titled by what its agent was asked (S2: a Terminal agent by its task, as the
+    // hook told it), and a tab that a person named keeps its name over it. The strip and the Timeline say what they said.
+    assert_eq!(card_titles(cx, &opened, 2), ["Refactor the parser", "Parser tests"], "the Board");
     let mut lanes = lane_names(cx, &opened);
     lanes.sort();
     let mut expected = strip.clone();

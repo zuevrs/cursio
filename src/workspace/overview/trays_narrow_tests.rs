@@ -1,7 +1,8 @@
-//! The Board in a window too narrow for its four trays: the row begins at the left margin so that the first tray, the one that calls the
-//! person, is whole, the Board goes sideways for the rest (and its heads with it), and the keys that walk onto a card in a tray out of
-//! sight bring that tray in. In a window that holds the four trays nothing is different from what it always was. The windows are of
-//! GPUI's test platform, each made the size it is asked (the platform keeps the size a window began with).
+//! The Board in a window too narrow for its three lanes: the row begins at the left margin so that the first lane, the one that calls the
+//! person, is whole, the Board goes sideways for the rest (and its heads with it), and the keys that walk onto a card in a lane out of
+//! sight bring that lane in. In a window that holds the three lanes nothing is different from what it always was. The windows are of
+//! GPUI's test platform, each made the size it is asked (the platform keeps the size a window began with). Three lanes (build6_board_lanes)
+//! fit a window of 732 points at their least, where four trays fitted one of 828, so the narrow windows here are 600 wide.
 
 use super::names_tests::{Opened, attach_seen_tab, attach_tab, open, pane_info, quiet_workspace, status_of};
 use super::*;
@@ -67,9 +68,9 @@ fn press(cx: &mut TestAppContext, (_, handle, workspace): &Opened, key: &str) {
     handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.overview_key(&event, window, cx))).expect("the window is open");
 }
 
-/// What is the head and the tray of each column: the Board's heads are over their trays, at the same left edge and as wide.
+/// What is the head and the lane of each column: the Board's heads are over their lanes, at the same left edge and as wide.
 fn assert_the_heads_are_over_their_trays(boxes: &std::collections::BTreeMap<String, [f32; 4]>, what: &str) {
-    for column in Column::ALL {
+    for column in (0..LANES).map(lane_column) {
         let (head, tray) = (boxes[column.head_name()], boxes[column.probe_name()]);
         assert!((head[0] - tray[0]).abs() < 0.5 && (head[2] - tray[2]).abs() < 0.5, "{what}: the head of {} is {head:?} and its tray {tray:?}", column.label());
     }
@@ -77,7 +78,8 @@ fn assert_the_heads_are_over_their_trays(boxes: &std::collections::BTreeMap<Stri
 
 #[gpui_kit::test]
 fn the_first_column_of_the_board_is_whole_in_a_narrow_window(cx: &mut TestAppContext) {
-    let width = 700.0;
+    // three lanes (build6_board_lanes): 600, where it was 700 with four trays.
+    let width = 600.0;
     let opened = window_of_two(cx, (width, 700.0));
     open(cx, &opened, ViewMode::Board);
     let at_rest = boxes(cx, &opened);
@@ -111,16 +113,17 @@ fn the_first_column_of_the_board_is_whole_in_a_narrow_window(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
-fn a_window_that_holds_the_four_trays_has_the_board_as_it_always_was(cx: &mut TestAppContext) {
+fn a_window_that_holds_the_three_lanes_has_the_board_as_it_always_was(cx: &mut TestAppContext) {
+    // three lanes (build6_board_lanes): the test was `a_window_that_holds_the_four_trays...`, with four trays of a window of 1320.
     let width = 1320.0;
     let opened = window_of_two(cx, (width, 836.0));
     open(cx, &opened, ViewMode::Board);
     let at_rest = boxes(cx, &opened);
-    // The four trays, their three gaps and the margin at each end are the window, exactly: there is nowhere to go sideways.
-    let tray_w = (width - 2.0 * PANEL_PAD - 3.0 * TRAY_GAP) / 4.0;
-    assert!(TRAY_MIN < tray_w && tray_w < TRAY_MAX, "the trays are between the least and the most: {tray_w}");
-    assert_eq!(most_sideways(width), 0.0, "four trays and their margins are the window");
-    for (slot, column) in Column::ALL.into_iter().enumerate() {
+    // The three lanes, their two gaps and the margin at each end are the window, exactly: there is nowhere to go sideways.
+    let tray_w = (width - 2.0 * PANEL_PAD - 2.0 * TRAY_GAP) / 3.0;
+    assert!(TRAY_MIN < tray_w && tray_w < TRAY_MAX, "the lanes are between the least and the most: {tray_w}");
+    assert_eq!(most_sideways(width), 0.0, "three lanes and their margins are the window");
+    for (slot, column) in (0..LANES).map(lane_column).enumerate() {
         let tray = at_rest[column.probe_name()];
         let (x, w) = (PANEL_PAD + slot as f32 * (tray_w + TRAY_GAP), tray_w);
         assert!((tray[0] - x).abs() < 0.5 && (tray[2] - w).abs() < 0.5, "{} is at {tray:?}, where it always was: {x} and {w} wide", column.label());
@@ -135,7 +138,8 @@ fn a_window_that_holds_the_four_trays_has_the_board_as_it_always_was(cx: &mut Te
 
 #[gpui_kit::test]
 fn the_keys_that_walk_onto_a_card_in_a_tray_out_of_sight_bring_that_tray_in(cx: &mut TestAppContext) {
-    let width = 700.0;
+    // three lanes (build6_board_lanes): 600, where it was 700 with four trays.
+    let width = 600.0;
     let opened = window_of_two(cx, (width, 700.0));
     open(cx, &opened, ViewMode::Board);
     let at_rest = boxes(cx, &opened);
@@ -157,27 +161,28 @@ fn the_keys_that_walk_onto_a_card_in_a_tray_out_of_sight_bring_that_tray_in(cx: 
 
 #[test]
 fn the_tray_the_keys_come_to_is_in_sight_with_a_margin_and_what_was_in_sight_stays() {
-    // The row of four trays at their least, with a margin at each end, is as wide as this; a window of 700 shows 700 of it.
-    let board = 4.0 * TRAY_MIN + 3.0 * TRAY_GAP + 2.0 * PANEL_PAD;
-    let width = 700.0;
+    // three lanes (build6_board_lanes): the row of three lanes at their least, with a margin at each end, is as wide as this; a window of
+    // 600 shows 600 of it (it was four trays and a window of 700).
+    let board = 3.0 * TRAY_MIN + 2.0 * TRAY_GAP + 2.0 * PANEL_PAD;
+    let width = 600.0;
     let step = TRAY_MIN + TRAY_GAP;
     assert_eq!(most_sideways(width), board - width);
-    // The first tray is at the left end and the last at the right end, whatever the Board was at.
+    // The first lane is at the left end and the last at the right end, whatever the Board was at.
     assert_eq!(seen_with_tray(width, 0, 0.0), 0.0);
     assert_eq!(seen_with_tray(width, 0, board - width), 0.0);
-    assert_eq!(seen_with_tray(width, 3, 0.0), board - width);
-    assert_eq!(seen_with_tray(width, 3, board - width), board - width);
-    // A tray that is in sight with its margins is left where it is: the second, from the end it was at, begins a gap and a margin in.
+    assert_eq!(seen_with_tray(width, 2, 0.0), board - width);
+    assert_eq!(seen_with_tray(width, 2, board - width), board - width);
+    // A lane that is in sight with its margins is left where it is: the second, from either end, is whole with a margin on both sides.
     assert_eq!(seen_with_tray(width, 1, board - width), board - width);
-    assert_eq!(seen_with_tray(width, 2, 0.0), 0.0, "the third tray and its margin end at {}, inside the window", PANEL_PAD + 2.0 * step + TRAY_MIN + PANEL_PAD);
-    // And one that is not is brought in by the shortest way: in a window of 500 the third tray, from the left end, with a margin of 24
+    assert_eq!(seen_with_tray(width, 1, 0.0), 0.0, "the second lane and its margin end at {}, inside the window", PANEL_PAD + step + TRAY_MIN + PANEL_PAD);
+    // And one that is not is brought in by the shortest way: in a window of 500 the third lane, from the left end, with a margin of 24
     // points on its right.
     assert_eq!(most_sideways(500.0), board - 500.0);
     assert_eq!(seen_with_tray(500.0, 2, 0.0), PANEL_PAD + 2.0 * step + TRAY_MIN + PANEL_PAD - 500.0);
-    // Where the window cannot show a tray and its margins at all, its left edge wins.
+    // Where the window cannot show a lane and its margins at all, its left edge wins.
     assert_eq!(seen_with_tray(240.0, 2, 0.0), PANEL_PAD + 2.0 * step - PANEL_PAD);
-    // A window that holds the four trays has nowhere to go.
-    for slot in 0..4 {
+    // A window that holds the three lanes has nowhere to go.
+    for slot in 0..LANES {
         assert_eq!(seen_with_tray(1320.0, slot, 0.0), 0.0);
     }
 }
