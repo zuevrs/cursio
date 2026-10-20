@@ -85,6 +85,8 @@ pub(super) enum TabDo {
     CloseAfter,
     /// Fold the tabs of its project into one chip (the strip's; a sidebar groups by itself).
     Fold,
+    /// Add the tab's agent under a Manager: the list of the Managers opens (the way of the keyboard to what a drop on a Manager's row does).
+    Hook,
 }
 
 /// What the window keeps of the sidebar.
@@ -205,6 +207,7 @@ fn tab_menu_icon(what: TabDo) -> &'static str {
         TabDo::Pin | TabDo::Unpin => assets::PIN,
         TabDo::Keep | TabDo::LetGo | TabDo::Fold => assets::FOLDER,
         TabDo::Close | TabDo::CloseOthers | TabDo::CloseAfter => assets::CLOSE,
+        TabDo::Hook => assets::CROWN,
     }
 }
 
@@ -238,6 +241,15 @@ pub(super) fn tab_menu_items(pinned: bool, kept: bool, in_project: bool, vertica
     items.push(("Close other tabs", "close-others", TabDo::CloseOthers));
     let after = if vertical { "Close tabs below" } else { "Close tabs to the right" };
     items.push((after, "close-after", TabDo::CloseAfter));
+    items
+}
+
+/// The line of the menu of a tab that adds its agent under a Manager, when there is one to add it to (`can`): after "Mark agent", where the
+/// lines about the agent are. It opens the list "Add to which manager?", as the same line of the menu of a pane does.
+pub(super) fn with_hook_line(mut items: Vec<(&'static str, &'static str, TabDo)>, can: bool) -> Vec<(&'static str, &'static str, TabDo)> {
+    if can && let Some(at) = items.iter().position(|(_, _, what)| *what == TabDo::Mark) {
+        items.insert(at + 1, ("Add to Manager\u{2026}", "adopt", TabDo::Hook));
+    }
     items
 }
 
@@ -1605,11 +1617,9 @@ impl Workspace {
             return;
         };
         let tab_now = &self.tabs[ix];
-        let items = tab_menu_items(
-            tab_now.pinned,
-            tab_now.kept_with.is_some(),
-            self.tab_group(tab_now).is_some(),
-            self.vertical(),
+        let items = with_hook_line(
+            tab_menu_items(tab_now.pinned, tab_now.kept_with.is_some(), self.tab_group(tab_now).is_some(), self.vertical()),
+            self.hook_line_ok(tab_now.focused, cx),
         );
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
@@ -1732,6 +1742,10 @@ impl Workspace {
                     self.fold_project(&root, window, cx);
                 }
             }
+            TabDo::Hook => {
+                let pane = self.tabs[ix].focused;
+                self.hook_pick(pane, window, cx);
+            }
             TabDo::Close => self.request_close_tab(ix, window, cx),
             TabDo::CloseOthers => self.close_tabs_but(tab, false, window, cx),
             TabDo::CloseAfter => self.close_tabs_but(tab, true, window, cx),
@@ -1753,6 +1767,10 @@ impl Workspace {
         // A tab that was carried is let go of when the drag is over, whichever way it ended.
         if self.sidebar.carry.as_ref().is_some_and(|carry| carry.dragging) && !cx.has_active_drag() {
             self.sidebar.carry = None;
+        }
+        // The line of the menu of a tab that opened the list of the Managers, and the list was closed with none picked.
+        if self.pick.is_none() && self.sidebar.asked.is_some_and(|asked| asked.manager.is_none()) {
+            self.sidebar.asked = None;
         }
         if self.sidebar.menu.as_ref().is_some_and(|menu| menu.tab.is_some_and(|id| !self.tabs.iter().any(|tab| tab.id == id))) {
             self.sidebar.menu = None;
