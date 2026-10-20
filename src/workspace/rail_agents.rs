@@ -614,7 +614,7 @@ impl Workspace {
         if pane.attention || pane.shows_chat() || terminal.chat().is_some() || terminal.status.is_some() || terminal.ask.is_some() {
             return;
         }
-        if !self.pane_screen_marked(id, cx).is_some_and(|screen| crate::menu::find(&screen).is_some()) {
+        if self.pane_screen_marked(id, cx).is_none_or(|screen| crate::menu::find(&screen).is_none()) {
             return;
         }
         if let Some(pane) = self.panes.get_mut(&id) {
