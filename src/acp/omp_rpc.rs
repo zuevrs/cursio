@@ -232,6 +232,7 @@ pub enum RpcCommand {
     },
     #[serde(rename = "set_auto_compaction", alias = "set_auto_compact")]
     SetAutoCompact {
+        #[serde(alias = "value")]
         enabled: bool,
     },
     SetAutoRetry {
@@ -291,8 +292,9 @@ pub enum RpcCommand {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         token_budget: Option<u64>,
     },
+    #[serde(alias = "cancel_job")]
     CancelSubagent {
-        #[serde(rename = "subagentId")]
+        #[serde(rename = "subagentId", alias = "jobId", alias = "toolCallId")]
         subagent_id: String,
     },
     SteerSubagent {
@@ -1465,7 +1467,29 @@ pub fn translate_event_to_acp(session_id: &str, event: &RpcEvent, elicit_id: u64
             if !locations.is_empty() {
                 update["locations"] = Value::Array(locations);
             }
-            vec![session_update_notice(session_id, update)]
+            let mut notices = vec![session_update_notice(session_id, update)];
+            if matches!(tool_name.as_str(), "todo" | "todo_write")
+                && let Some(phases) = plan::phases_of_result(args)
+            {
+                let entries: Vec<Value> = phases
+                    .iter()
+                    .flat_map(|p| &p.tasks)
+                    .map(|t| {
+                        let st = match t.status {
+                            plan::TodoStatus::Completed | plan::TodoStatus::Abandoned => "completed",
+                            plan::TodoStatus::InProgress => "in_progress",
+                            plan::TodoStatus::Pending | plan::TodoStatus::Blocked => "pending",
+                        };
+                        json!({"content": t.content, "priority": "medium", "status": st})
+                    })
+                    .collect();
+                notices.push(session_update_notice(
+                    session_id,
+                    json!({"sessionUpdate": "todo_state", "phases": phases}),
+                ));
+                notices.push(session_update_notice(session_id, json!({"sessionUpdate": "plan", "entries": entries})));
+            }
+            notices
         }
         RpcEvent::ToolExecutionUpdate { tool_call_id, args, partial_result, .. } => {
             let content = tool_content(partial_result);
@@ -1517,6 +1541,10 @@ pub fn translate_event_to_acp(session_id: &str, event: &RpcEvent, elicit_id: u64
                         json!({"content": t.content, "priority": "medium", "status": st})
                     })
                     .collect();
+                notices.push(session_update_notice(
+                    session_id,
+                    json!({"sessionUpdate": "todo_state", "phases": phases}),
+                ));
                 notices.push(session_update_notice(session_id, json!({"sessionUpdate": "plan", "entries": entries})));
             }
             notices
@@ -1758,14 +1786,20 @@ pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event
         RpcEvent::ToolExecutionStart { tool_call_id, tool_name, args, intent } => {
             let title = tool_title(tool_name, args, intent.as_deref());
             let kind = tool_kind(tool_name).to_string();
-            vec![chat::Event::ToolBegan {
+            let mut out = vec![chat::Event::ToolBegan {
                 id: tool_call_id.clone(),
                 title,
                 kind,
                 parent: None,
                 agent: None,
                 args: args.get("command").and_then(Value::as_str).map(str::to_string),
-            }]
+            }];
+            if matches!(tool_name.as_str(), "todo" | "todo_write")
+                && let Some(phases) = plan::phases_of_result(args)
+            {
+                out.push(chat::Event::Todos { phases });
+            }
+            out
         }
         RpcEvent::ToolExecutionUpdate { tool_call_id, tool_name, args, .. } => {
             let title = tool_title(tool_name, args, None);
@@ -3128,8 +3162,14 @@ impl OmpRpcBridge {
                             self.send_cmd(RpcCommand::Goal { op, objective, token_budget }, &mut to_rpc);
                         }
                     }
-                    "omp/cancel_subagent" => {
-                        if let Some(id) = params.get("subagentId").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                    "omp/cancel_subagent" | "omp/cancel_job" => {
+                        if let Some(id) = params
+                            .get("subagentId")
+                            .or_else(|| params.get("jobId"))
+                            .or_else(|| params.get("toolCallId"))
+                            .and_then(Value::as_str)
+                            .filter(|s| !s.is_empty())
+                        {
                             self.send_cmd(RpcCommand::CancelSubagent { subagent_id: id.to_string() }, &mut to_rpc);
                         }
                     }
@@ -5719,5 +5759,94 @@ modelPresets:
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn set_auto_compact_cancel_subagent_and_todo_write_phases_roundtrip_on_rpc_wire() {
+        // 1. SetAutoCompact serializes `"enabled"` and deserializes both `"enabled"` and `"value"`.
+        let cmd_json = serde_json::to_value(&RpcCommand::SetAutoCompact { enabled: true }).unwrap();
+        assert_eq!(cmd_json, json!({"type": "set_auto_compaction", "enabled": true}));
+        assert_eq!(
+            parse_command(r#"{"id":"r1","type":"set_auto_compaction","enabled":false}"#)
+                .map(|f| f.command),
+            Some(RpcCommand::SetAutoCompact { enabled: false })
+        );
+        assert_eq!(
+            parse_command(r#"{"id":"r2","type":"set_auto_compact","value":true}"#)
+                .map(|f| f.command),
+            Some(RpcCommand::SetAutoCompact { enabled: true })
+        );
+
+        // 2. omp/cancel_subagent (and omp/cancel_job) sends cancel_subagent with subagentId.
+        let mut bridge = OmpRpcBridge::new();
+        let (to_rpc, _) = bridge.from_engine(&notice("omp/cancel_subagent", json!({"subagentId": "sub-1"})));
+        assert_eq!(to_rpc.len(), 1);
+        let cancel_val: Value = serde_json::from_str(&to_rpc[0]).unwrap();
+        assert_eq!(cancel_val["type"], "cancel_subagent");
+        assert_eq!(cancel_val["subagentId"], "sub-1");
+
+        let (to_rpc2, _) = bridge.from_engine(&notice("omp/cancel_job", json!({"jobId": "sub-2"})));
+        assert_eq!(to_rpc2.len(), 1);
+        let cancel_val2: Value = serde_json::from_str(&to_rpc2[0]).unwrap();
+        assert_eq!(cancel_val2["type"], "cancel_subagent");
+        assert_eq!(cancel_val2["subagentId"], "sub-2");
+
+        // 3. todo_write with top-level phases[].tasks[] in args and result updates both todo_state and plan.
+        let start_ev = RpcEvent::ToolExecutionStart {
+            tool_call_id: "tc_todo_1".to_string(),
+            tool_name: "todo_write".to_string(),
+            args: json!({
+                "phases": [
+                    {
+                        "name": "Phase 1",
+                        "tasks": [
+                            {"content": "Wire host tools", "status": "completed"},
+                            {"content": "Flip default to rpc", "status": "in_progress"}
+                        ]
+                    }
+                ]
+            }),
+            intent: None,
+        };
+        let start_notices = translate_event_to_acp("s1", &start_ev, 100);
+        assert!(
+            start_notices.iter().any(|m| matches!(m, Message::Notice { params, .. } if params["update"]["sessionUpdate"] == "todo_state")),
+            "expected todo_state notice from todo_write ToolExecutionStart: {start_notices:?}"
+        );
+        assert!(
+            start_notices.iter().any(|m| matches!(m, Message::Notice { params, .. } if params["update"]["sessionUpdate"] == "plan")),
+            "expected plan notice from todo_write ToolExecutionStart: {start_notices:?}"
+        );
+        let start_chat = translate_event_to_chat(&start_ev, 100);
+        assert!(
+            start_chat.iter().any(|e| matches!(e, chat::Event::Todos { phases } if phases.len() == 1 && phases[0].tasks.len() == 2)),
+            "expected chat::Event::Todos from todo_write ToolExecutionStart: {start_chat:?}"
+        );
+
+        let end_ev = RpcEvent::ToolExecutionEnd {
+            tool_call_id: "tc_todo_1".to_string(),
+            tool_name: "todo_write".to_string(),
+            result: json!({
+                "phases": [
+                    {
+                        "name": "Phase 1",
+                        "tasks": [
+                            {"content": "Wire host tools", "status": "completed"},
+                            {"content": "Flip default to rpc", "status": "completed"}
+                        ]
+                    }
+                ]
+            }),
+            is_error: false,
+        };
+        let end_notices = translate_event_to_acp("s1", &end_ev, 100);
+        assert!(
+            end_notices.iter().any(|m| matches!(m, Message::Notice { params, .. } if params["update"]["sessionUpdate"] == "todo_state")),
+            "expected todo_state notice from todo_write ToolExecutionEnd with top-level phases: {end_notices:?}"
+        );
+        assert!(
+            end_notices.iter().any(|m| matches!(m, Message::Notice { params, .. } if params["update"]["sessionUpdate"] == "plan")),
+            "expected plan notice from todo_write ToolExecutionEnd with top-level phases: {end_notices:?}"
+        );
     }
 }
