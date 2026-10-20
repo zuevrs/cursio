@@ -522,6 +522,10 @@ pub enum WorkspaceEvent {
     PluginsChanged,
     /// The settings are to be opened at the Plugins page (the palette's row, a chip with no command).
     OpenPlugins,
+    /// A card of the Board pressed an offer of what a Terminal agent asks on its screen: the pane, the offer's place in the dialog, and its
+    /// words as the card drew them. The shell answers it as it answers a press on the rail's card (`Shell::answer_from_board`: held for
+    /// `[rail] undo` seconds, then typed after the dialog is read again), and tells the card, in its line, when nothing was typed.
+    BoardAnswer { pane: PaneId, option: usize, label: String },
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}

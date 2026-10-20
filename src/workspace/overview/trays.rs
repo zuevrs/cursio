@@ -7,7 +7,7 @@
 //! What moves here moves only where motion is wanted (`widgets::moves`): a card grows in 160 ms and cards under it are pushed
 //! down, a card that comes to another place flies there in 220 ms from where it was, and in a scripted run both are done at once.
 
-use super::board::{Act, Delta, Glance};
+use super::board::{Act, Delta, Glance, Pressed};
 use super::motion::{self, FLY, GROW, Tween};
 use super::steps;
 use super::*;
@@ -1960,3 +1960,9 @@ mod height_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "trays_decide_tests.rs"]
 mod decide_tests;
+
+/// A Terminal agent's decision pressed in its card: one event for the shell, which holds it as the rail does and types it after the dialog is
+/// read again, and a dialog that moved is refused with the card saying so.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "trays_board_answer_tests.rs"]
+mod board_answer_tests;

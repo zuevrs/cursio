@@ -81,6 +81,16 @@ impl Act {
     }
 }
 
+/// An offer of an ask as a card drew it, pressed: its place in the agent's list, what it costs to say yes, the words it was drawn with
+/// (what the shell checks the dialog against before it types), and whether the ask is a Thread's or a Terminal agent's (`board_choose`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::workspace) struct Pressed {
+    pub(in crate::workspace) option: usize,
+    pub(in crate::workspace) risk: crate::waiting::Risk,
+    pub(in crate::workspace) label: String,
+    pub(in crate::workspace) thread: bool,
+}
+
 /// What decides which buttons a card has besides its column.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Standing {
@@ -637,6 +647,11 @@ impl Board {
         self.notes.push(Note { tab, words, at: now });
     }
 
+    /// Takes the note of the card of tab `tab` away: what it said is over (an answer that was held is sent).
+    fn unsay(&mut self, tab: u64) {
+        self.notes.retain(|note| note.tab != tab);
+    }
+
     /// The button of tab `tab` that is reading, if one is.
     pub(super) fn reading(&self, tab: u64) -> Option<Act> {
         self.sending.as_ref().filter(|sending| sending.tab == tab).map(|sending| sending.act)
@@ -912,26 +927,42 @@ impl Workspace {
         }
     }
 
-    /// An offer of the ask on the card of the tab at `ix` was pressed: `option` is its place in the agent's list and `risk` what it costs to
-    /// say yes. This is the one place that says what a press does. A Thread answers in its own words, as for a press of its own button
-    /// (`ChatView::answer_from_board`); the arm at the end, which opens the tab, is what any offer that cannot be pressed from here does (a
-    /// Terminal agent's dialog is on its screen until the shell can type its keys).
-    pub(in crate::workspace) fn board_choose(
-        &mut self,
-        ix: usize,
-        pane: Option<PaneId>,
-        option: usize,
-        risk: crate::waiting::Risk,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(chat) = pane.and_then(|pane| self.panes.get(&pane)).and_then(|pane| pane.chat.clone())
-            && chat.update(cx, |view, cx| view.answer_from_board(option, risk, window, cx))
-        {
-            cx.notify();
+    /// An offer of the ask on the card of the tab at `ix` was pressed. This is the one place that says what a press does, for the card and
+    /// for the row of the List alike. A Thread answers in its own words, as for a press of its own button (`ChatView::answer_from_board`).
+    /// A Terminal agent's dialog is on its screen: the press goes to the shell (`WorkspaceEvent::BoardAnswer`), which answers it as it
+    /// answers a press on the rail's card, and tells the card by `board_told` when nothing was typed. The arm at the end, which opens the
+    /// tab, is what an offer that cannot be pressed from here does (a Thread that does not take it, an agent that is not in the window).
+    pub(in crate::workspace) fn board_choose(&mut self, ix: usize, pane: Option<PaneId>, pressed: &Pressed, window: &mut Window, cx: &mut Context<Self>) {
+        if pressed.thread {
+            if let Some(chat) = pane.and_then(|pane| self.panes.get(&pane)).and_then(|pane| pane.chat.clone())
+                && chat.update(cx, |view, cx| view.answer_from_board(pressed.option, pressed.risk, window, cx))
+            {
+                cx.notify();
+                return;
+            }
+        } else if let Some(pane) = pane.filter(|pane| self.panes.contains_key(pane)) {
+            cx.emit(WorkspaceEvent::BoardAnswer { pane, option: pressed.option, label: pressed.label.clone() });
             return;
         }
         self.board_do(Act::Resume, ix, window, cx);
+    }
+
+    /// What the shell tells the card of the pane's tab about the answer that its button pressed: what it does for the person to read
+    /// (`Some`: the answer is held for a moment, or it was not typed and why), or that the note is done with (`None`: it was sent, and the
+    /// card goes where the agent's state puts it).
+    pub fn board_told(&mut self, pane: PaneId, words: Option<String>, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.iter().find(|tab| tab.root.contains(pane)).map(|tab| tab.id) else {
+            return;
+        };
+        match words {
+            Some(words) => self.board_say(tab, words, cx),
+            None => {
+                if let Some(overview) = self.overview.as_mut() {
+                    overview.board.unsay(tab);
+                }
+                cx.notify();
+            }
+        }
     }
 
     /// "Ship / PR": commit what is left, or make the pull request, or go to the one that is made.
