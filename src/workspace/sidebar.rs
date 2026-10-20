@@ -722,12 +722,13 @@ impl Workspace {
             probe::named(div().flex_none().child(glyph(assets::PIN, crate::controls::ICON_SMALL, theme.text_faint)), move || format!("side-pin-{ix}"))
         });
         // A tab that another pane began (an agent started it) has a branch before its title, and says whose it is when it is rested on.
+        let menu_open = self.sidebar.menu.is_some() || self.mark_menu.is_some();
         let kid = row.started_by.clone().filter(|_| !renaming).map(|who| {
             probe::named(
                 div()
                     .id(("side-kid", id))
                     .flex_none()
-                    .tooltip(widgets::tip_of(format!("Started by {who}"), None, theme))
+                    .when(!menu_open, |this| this.tooltip(widgets::tip_of(format!("Started by {who}"), None, theme)))
                     .child(glyph(assets::GIT_BRANCH, crate::controls::ICON_SMALL, theme.text_faint)),
                 move || format!("side-kid-{ix}"),
             )
@@ -784,8 +785,9 @@ impl Workspace {
             .when(with_facts && !two, |this| {
                 this.child(div().when_some(hang, |this, by| this.pl(px(by))).child(super::tab_facts::facts_line(facts_pieces, theme, 11.0)))
             });
-        // A tab that knows something about itself has a card for that when it is rested on, which has all of it.
-        let card = (!renaming).then(|| self.facts_card(ix, row.title.clone(), Some(row.second.clone()), cx)).flatten();
+        // A tab that knows something about itself has a card for that when it is rested on, which has all of it (never while a menu of the
+        // tabs is open: the menu and the card are never up together).
+        let card = (!renaming && !menu_open).then(|| self.facts_card(ix, row.title.clone(), Some(row.second.clone()), cx)).flatten();
         let body = div()
             .id(("side-tab", id))
             .group(group)
@@ -1346,7 +1348,9 @@ impl Workspace {
         let foot = div().flex_none().h(px(FOOT)).px(px(14.0)).flex().items_center().child(probe::named(
             controls::icon_button("new-tab", assets::PLUS, theme)
                 .on(Tone::Ground)
-                .tooltip(widgets::tip("New tab", Some("Right click: closed tabs"), Some("\u{2318}T".to_string()), theme))
+                .when(self.sidebar.menu.is_none() && self.mark_menu.is_none(), |btn| {
+                    btn.tooltip(widgets::tip("New tab", Some("Right click: closed tabs"), Some("\u{2318}T".to_string()), theme))
+                })
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     let cwd = this.current_directory(cx);
                     this.open_tab(cwd, None, window, cx);
@@ -1698,6 +1702,8 @@ impl Workspace {
 
     /// Takes the keyboard out of the menu when it is not there any more, and drops what the tabs that are gone had.
     pub(super) fn keep_sidebar_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        probe::forget_named("tab-card");
+        probe::forget_exact("tab-hover-thumb");
         // A tab that was carried is let go of when the drag is over, whichever way it ended.
         if self.sidebar.carry.as_ref().is_some_and(|carry| carry.dragging) && !cx.has_active_drag() {
             self.sidebar.carry = None;

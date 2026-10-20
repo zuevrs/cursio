@@ -256,6 +256,7 @@ impl Workspace {
                                     let said = badge.said.clone();
                                     let tile = mark::tile(DISC, badge.tint, badge.face, status.filter(|_| n == 0), theme, ("tab-mark", tab.id))
                                         .when(n + 1 < shown, |tile| tile.shadow(deck_shadow(theme)));
+                                    let menu_open = self.sidebar.menu.is_some() || self.mark_menu.is_some();
                                     probe::named(
                                         div()
                                             .id(("tab-disc", tab.id * 4 + n as u64))
@@ -264,7 +265,7 @@ impl Workspace {
                                             .left(px(PEEK * n as f32))
                                             .flex()
                                             .cursor_pointer()
-                                            .tip_beside(widgets::tip_of(said, Some("Right click marks it"), theme))
+                                            .when(!menu_open, |this| this.tip_beside(widgets::tip_of(said, Some("Right click marks it"), theme)))
                                             // A click on a tile is a click on that pane: it comes to the front.
                                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                                 cx.stop_propagation();
@@ -324,10 +325,12 @@ impl Workspace {
                     .when(active, |this| this.picked_pill(&theme));
                 // What is pointed at is lit, and fades where motion is wanted: the one fill of the frame.
                 let chip = controls::lit_on(chip, ElementId::from(("tab", tab.id)), active, design::R_FULL, Tone::Ground, &theme, window, cx);
-                // What the tab says of itself is on a card that comes when the chip is rested on, and stays for a link to be clicked.
-                let card = (!renaming).then(|| self.facts_card(ix, label.clone(), folder.clone(), cx)).flatten();
+                let menu_open = self.sidebar.menu.is_some() || self.mark_menu.is_some();
+                // What the tab says of itself is on a card that comes when the chip is rested on, and stays for a link to be clicked (never
+                // while a menu of the tabs is open: the menu and the card are never up together).
+                let card = (!renaming && !menu_open).then(|| self.facts_card(ix, label.clone(), folder.clone(), cx)).flatten();
                 // A compact chip has no name to read: it says it when it is rested on, unless it has a card that says more.
-                let says = compact.then(|| widgets::tip_with(label.clone(), folder.clone().unwrap_or_else(|| "Pinned tab".to_string()), theme));
+                let says = (compact && !menu_open).then(|| widgets::tip_with(label.clone(), folder.clone().unwrap_or_else(|| "Pinned tab".to_string()), theme));
                 let chip = chip
                     .when_some(says.filter(|_| card.is_none()), |this, tip| this.tooltip(tip))
                     .when_some(card, |this, card| this.hoverable_tooltip(card))
@@ -392,7 +395,7 @@ impl Workspace {
                                 .flex_none()
                                 .flex()
                                 .items_center()
-                                .tooltip(widgets::tip_of(format!("Started by {who}"), None, theme))
+                                .when(!menu_open, |this| this.tooltip(widgets::tip_of(format!("Started by {who}"), None, theme)))
                                 .child(glyph(assets::GIT_BRANCH, controls::ICON_SMALL, theme.text_faint)),
                             move || format!("tab-kid-{ix}"),
                         ))
@@ -680,7 +683,9 @@ impl Workspace {
                 this.child(probe::named(
                     controls::icon_button("new-tab", assets::PLUS, theme)
                         .on(Tone::Ground)
-                        .tooltip(widgets::tip("New tab", Some("Right click: closed tabs"), Some("\u{2318}T".to_string()), theme))
+                        .when(self.sidebar.menu.is_none() && self.mark_menu.is_none(), |btn| {
+                            btn.tooltip(widgets::tip("New tab", Some("Right click: closed tabs"), Some("\u{2318}T".to_string()), theme))
+                        })
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                             let cwd = this.current_directory(cx);
                             this.open_tab(cwd, None, window, cx);
