@@ -1,0 +1,211 @@
+//! The copy line under an older answer (`fix8_copy_overlay`): it is drawn over the answer's bottom edge and keeps no room under it, so the
+//! next row stands 14 points from the answer where it stood 38; it is lit by the pointer being on the answer or on the line itself, and
+//! no row moves when it shows. The last answer of a turn that is over keeps what it had: the line in the open, in the room under it.
+//! The rule that says which answer is which is `list_slots::strip_over` (`tests/strip_over.rs`).
+
+use super::*;
+use crate::chat::{Event, How};
+use std::collections::BTreeMap;
+
+type Boxes = BTreeMap<String, (f32, f32, f32, f32)>;
+
+fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    for _ in 0..4 {
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx)).unwrap();
+        cx.run_until_parked();
+    }
+}
+
+fn size_to(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32, height: f32) {
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(width), px(height)));
+        window.bounds_changed(cx);
+    })
+    .unwrap();
+    settle(cx, handle);
+}
+
+fn boxes(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Boxes {
+    cx.update_window(handle, |_, window, cx| frames_of(window, cx)).unwrap()
+}
+
+fn move_to(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32, y: f32) {
+    cx.update_window(handle, |_, window, cx| {
+        let event = gpui_kit::MouseMoveEvent { position: gpui_kit::point(px(x), px(y)), pressed_button: None, modifiers: gpui_kit::Modifiers::none() };
+        window.dispatch_event(gpui_kit::PlatformInput::MouseMove(event), cx);
+    })
+    .unwrap();
+    settle(cx, handle);
+}
+
+fn press_at(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32, y: f32) {
+    move_to(cx, handle, x, y);
+    cx.update_window(handle, |_, window, cx| {
+        let position = gpui_kit::point(px(x), px(y));
+        let down = gpui_kit::MouseDownEvent { button: gpui_kit::MouseButton::Left, position, modifiers: gpui_kit::Modifiers::none(), click_count: 1, first_mouse: false };
+        window.dispatch_event(gpui_kit::PlatformInput::MouseDown(down), cx);
+        let up = gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Left, position, modifiers: gpui_kit::Modifiers::none(), click_count: 1 };
+        window.dispatch_event(gpui_kit::PlatformInput::MouseUp(up), cx);
+    })
+    .unwrap();
+    settle(cx, handle);
+}
+
+fn user(text: &str) -> Event {
+    Event::User { text: text.into(), queued: false, files: Vec::new() }
+}
+
+fn said(text: &str) -> Event {
+    Event::Said { text: text.into(), fresh: true }
+}
+
+fn end() -> Event {
+    Event::Done { how: How::Fine, words: "done".into(), secs: 2 }
+}
+
+/// An answer of a few lines, so that its last line is well inside its box.
+fn answer(name: &str) -> String {
+    format!("The {name} answer begins here.\n\nIt goes on for a second paragraph, which is the last line of it.")
+}
+
+/// 0 the user, 1 the older answer, 2 its end (no height), 3 the user, 4 the last answer, 5 its end.
+fn two_turns() -> Vec<Event> {
+    vec![user("first"), said(&answer("older")), end(), user("second"), said(&answer("last")), end()]
+}
+
+fn at(found: &Boxes, name: &str) -> (f32, f32, f32, f32) {
+    found.get(name).copied().unwrap_or_else(|| panic!("{name} is not drawn: {:?}", found.keys().collect::<Vec<_>>()))
+}
+
+fn bottom(one: (f32, f32, f32, f32)) -> f32 {
+    one.1 + one.3
+}
+
+#[gpui_kit::test]
+fn the_copy_line_of_an_older_answer_hangs_over_its_bottom_edge_and_the_next_row_stands_14_points_from_the_answer(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, two_turns());
+    size_to(cx, handle, 860.0, 760.0);
+    let found = boxes(cx, handle);
+    let (older, strip, copy, next) = (at(&found, "chat-said-1"), at(&found, "msg-strip-1"), at(&found, "msg-copy-1"), at(&found, "msg-box-3"));
+    // The line is the size it was, and a button of it is as big as a button is.
+    assert!((strip.3 - STRIP).abs() <= 1.0, "the line keeps its height: {strip:?}");
+    assert!(copy.2 >= STRIP - 1.0 && copy.3 >= STRIP - 1.0, "the copy button keeps its size: {copy:?}");
+    // It is half over the answer and half under it: 10 points of it over the last line, and 14 below the answer's edge.
+    assert!(strip.1 < bottom(older) - 8.0, "the line begins over the answer's last line: {strip:?} over {older:?}");
+    assert!((bottom(strip) - (bottom(older) + STRIP_HANG)).abs() <= 1.0, "the line ends {STRIP_HANG} points under the answer: {strip:?} under {older:?}");
+    assert!(copy.1 >= strip.1 - 0.5 && bottom(copy) <= bottom(strip) + 0.5, "the button is inside the line: {copy:?} in {strip:?}");
+    // It has no room of its own: the next row stands where the room that every row has above it puts it, and the line ends where it
+    // begins (it lies over no row but the answer).
+    let gap = next.1 - bottom(older);
+    assert!((gap - STEP).abs() <= 1.0, "the next row is {STEP} points under the answer, got {gap}");
+    assert!(bottom(strip) <= next.1 + 0.5, "the line does not reach the row after the answer: {strip:?} over {next:?}");
+}
+
+#[gpui_kit::test]
+fn the_last_answer_of_a_turn_that_is_over_keeps_its_line_in_the_open_in_the_room_under_it(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, two_turns());
+    size_to(cx, handle, 860.0, 760.0);
+    let found = boxes(cx, handle);
+    let (last, strip, end_row) = (at(&found, "chat-said-4"), at(&found, "msg-strip-4"), at(&found, "chat-footer-5"));
+    assert!((strip.1 - bottom(last)).abs() <= 1.0, "the line of the last answer is right under it, as it was: {strip:?} under {last:?}");
+    assert!((strip.3 - STRIP).abs() <= 1.0, "{strip:?}");
+    assert!((end_row.1 - bottom(last) - STRIP).abs() <= 1.0, "the room for the line is under the answer: {end_row:?} under {last:?}");
+    cx.read(|cx| {
+        let weak = view.downgrade();
+        let item = Item::Said(String::new());
+        let facts = strip_facts(4, &item, &weak, cx).expect("facts");
+        assert!(facts.for_good && !facts.over, "the last answer shows its line for good and keeps its room");
+        let facts = strip_facts(1, &item, &weak, cx).expect("facts");
+        assert!(!facts.for_good && facts.over, "the older one shows it when it is pointed at and keeps no room");
+        let _ = &terminal;
+    });
+}
+
+#[gpui_kit::test]
+fn no_row_moves_when_the_pointer_comes_to_the_answer_goes_down_to_the_line_and_leaves(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, two_turns());
+    size_to(cx, handle, 860.0, 760.0);
+    let before = boxes(cx, handle);
+    let (older, strip, copy) = (at(&before, "chat-said-1"), at(&before, "msg-strip-1"), at(&before, "msg-copy-1"));
+    let (column, last_line) = (older.0 + 40.0, bottom(older) - 6.0);
+    // The path of a hand: onto the answer's last line, onto the part of the line that hangs under it, onto the button, away.
+    let path = [
+        ("on the answer", column, last_line),
+        ("under the answer", column, bottom(older) + 6.0),
+        ("on the button", copy.0 + copy.2 / 2.0, copy.1 + copy.3 / 2.0),
+        ("away", 4.0, 4.0),
+    ];
+    for (place, x, y) in path {
+        move_to(cx, handle, x, y);
+        let now = boxes(cx, handle);
+        assert_eq!(now, before, "a row moved or changed its size with the pointer {place}");
+    }
+    assert!(strip.1 < last_line && last_line < bottom(strip), "the first step of the path is where the line begins: {strip:?}");
+}
+
+#[gpui_kit::test]
+fn the_copy_line_is_reached_from_the_answer_by_the_way_the_pointer_goes_and_a_press_on_it_copies(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, two_turns());
+    size_to(cx, handle, 860.0, 760.0);
+    let found = boxes(cx, handle);
+    let (older, copy) = (at(&found, "chat-said-1"), at(&found, "msg-copy-1"));
+    // Down from the answer's last line, through the part of the line that is over it and the part that hangs under, to the button that is
+    // in both: no step of it is on a place that is neither the answer nor the line.
+    let mut y = bottom(older) - 6.0;
+    while y < copy.1 + copy.3 / 2.0 {
+        move_to(cx, handle, copy.0 + copy.2 / 2.0, y);
+        y += 3.0;
+    }
+    let weak = view.downgrade();
+    assert!(!cx.read(|cx| strip_facts(1, &Item::Said(String::new()), &weak, cx).expect("facts").copied), "nothing is copied before the press");
+    press_at(cx, handle, copy.0 + copy.2 / 2.0, copy.1 + copy.3 / 2.0);
+    assert!(cx.read(|cx| strip_facts(1, &Item::Said(String::new()), &weak, cx).expect("facts").copied), "the press on the button, where it hangs under the answer, copies");
+    // The row after the answer is not pressed by it: it is the user's box and it stays as it was (a press on it would open it for an edit).
+    assert!(at(&boxes(cx, handle), "msg-box-3").1 > copy.1 + copy.3 - 1.0, "the box of the next message is under the button");
+}
+
+#[gpui_kit::test]
+fn a_note_after_an_older_answer_stands_6_points_from_it_and_the_line_hangs_over_it_where_it_has_no_words(cx: &mut TestAppContext) {
+    let events = vec![
+        user("first"),
+        said(&answer("older")),
+        end(),
+        Event::Note { text: "opencode finished its task".into(), bad: true },
+        user("second"),
+        said(&answer("last")),
+        end(),
+    ];
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, events);
+    size_to(cx, handle, 860.0, 760.0);
+    let found = boxes(cx, handle);
+    let (older, strip, note) = (at(&found, "chat-said-1"), at(&found, "msg-strip-1"), at(&found, "chat-note-3"));
+    let gap = note.1 - bottom(older);
+    assert!((gap - NOTE).abs() <= 1.5, "a note is {NOTE} points under the answer it follows, got {gap}");
+    assert!((bottom(strip) - (bottom(older) + STRIP_HANG)).abs() <= 1.0, "the line hangs {STRIP_HANG} under the answer: {strip:?} under {older:?}");
+}
+
+#[gpui_kit::test]
+fn the_answer_that_was_the_last_of_the_turns_that_are_over_gives_up_its_room_when_another_turn_ends(cx: &mut TestAppContext) {
+    let first = vec![user("first"), said(&answer("only")), end()];
+    let (_guard, handle, terminal, view) = chat_window(cx, true, first);
+    size_to(cx, handle, 860.0, 760.0);
+    let found = boxes(cx, handle);
+    let (answer_box, strip) = (at(&found, "chat-said-1"), at(&found, "msg-strip-1"));
+    assert!((strip.1 - bottom(answer_box)).abs() <= 1.0, "the only answer has its line in the room under it: {strip:?} under {answer_box:?}");
+    // Another turn begins and ends: the answer is an older one, and the row is set again with its line over the edge.
+    let more = [user("second"), said(&answer("second")), end()];
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| terminal.hears(&more, cx));
+        view.update(cx, |view, cx| view.sync(cx));
+    });
+    settle(cx, handle);
+    let found = boxes(cx, handle);
+    let (answer_box, strip, next) = (at(&found, "chat-said-1"), at(&found, "msg-strip-1"), at(&found, "msg-box-3"));
+    assert!(strip.1 < bottom(answer_box) - 8.0, "the line is over the answer's edge now: {strip:?} over {answer_box:?}");
+    // (the line that says `New` stands over a message that came while the window was open, a few points of it: what is looked for is that the
+    // 24 points of room are not there)
+    let gap = next.1 - bottom(answer_box);
+    assert!((STEP - 1.0..STEP + STRIP / 2.0).contains(&gap), "and the next message stands {STEP} points under the answer, and not {} as it did: {gap}", STEP + STRIP);
+    let (last, last_strip) = (at(&found, "chat-said-4"), at(&found, "msg-strip-4"));
+    assert!((last_strip.1 - bottom(last)).abs() <= 1.0, "the new last answer has its line in the room under it: {last_strip:?} under {last:?}");
+}

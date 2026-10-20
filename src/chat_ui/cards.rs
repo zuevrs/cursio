@@ -1193,6 +1193,8 @@ pub(super) struct StripFacts {
     /// The buttons are shown whether or not the pointer is on the message: it is the last answer of the last turn that is over, or
     /// the message that began that turn.
     pub(super) for_good: bool,
+    /// The buttons have no room of their own under the answer: they hang over its bottom edge (`Slot::over`).
+    pub(super) over: bool,
     pub(super) focus: FocusHandle,
     pub(super) confirm: Option<Vec<String>>,
     pub(super) stamp: Option<String>,
@@ -1230,7 +1232,8 @@ pub(super) fn strip_facts(ix: usize, item: &Item, view: &WeakEntity<ChatView>, c
             log.items.iter().rposition(|item| matches!(item, Item::Footer { .. }))
         };
         let for_good = if by_user { user_box::begins_last_turn(&log.items, ix) } else { end_of_turn.is_some() && end_of_turn == last_footer };
-        Some(StripFacts { actions, copied, for_good, focus, confirm, stamp, asking, then, can_edit })
+        let over = !by_user && !for_good && this.slots.get(ix).is_some_and(|slot| slot.over);
+        Some(StripFacts { actions, copied, for_good, over, focus, confirm, stamp, asking, then, can_edit })
     })
     .ok()
     .flatten()
@@ -1272,7 +1275,7 @@ pub(super) fn when_pointed(element: gpui_kit::Stateful<Div>, group: SharedString
 /// turn had. The copy is the first of the buttons and the strip starts at the column, so that the buttons of every message stand at one x;
 /// the time that its turn ended is quiet at the other end. What the user said has its buttons in the corner of its box instead (`user_row`).
 pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, group: SharedString, cx: &App) -> Option<AnyElement> {
-    let StripFacts { actions, copied, for_good, focus, confirm, stamp, asking, then, .. } = strip_facts(ix, item, view, cx)?;
+    let StripFacts { actions, copied, for_good, over, focus, confirm, stamp, asking, then, .. } = strip_facts(ix, item, view, cx)?;
     if actions.is_empty() {
         return None;
     }
@@ -1300,12 +1303,26 @@ pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEnt
     });
     // While a question is under the message, its buttons stay in sight.
     let questions = revert_questions(ix, confirm, asking, then, theme, view);
-    let line = div()
-        .id(("msg-strip", ix))
-        .track_focus(&focus)
-        .w_full()
-        .h(px(STRIP))
-        .mt(px(-S2))
+    // An older answer has no room for a line that is not there: the line is over its bottom edge, 10 points of it over the answer's last
+    // line and `STRIP_HANG` below it, in the room that the next row has above it, so that no row is moved when it shows (`fix8_copy_overlay`).
+    // The pointer that goes from the answer to the line stays in the answer's group where they overlap, and the line is lit by being the
+    // thing the pointer is on where it hangs below. The press that lands on it does not give it the focus: a line that is drawn over words
+    // would take the keyboard from whoever had it, and be lit for good, each time the words were pressed (the buttons are stops themselves).
+    let over = over && questions.is_none();
+    let line = div().id(("msg-strip", ix)).track_focus(&focus);
+    let line = if over {
+        line.absolute()
+            .left_0()
+            .right_0()
+            .bottom(px(-STRIP_HANG))
+            .h(px(STRIP))
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+            .hover(|style| style.opacity(1.0))
+    } else {
+        line.w_full().h(px(STRIP)).mt(px(-S2))
+    };
+    let line = named(line, move || format!("msg-strip-{ix}"));
+    let line = line
         .flex()
         .items_center()
         .gap(px(2.0))
