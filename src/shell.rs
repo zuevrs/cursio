@@ -2013,7 +2013,7 @@ impl Shell {
                 continue;
             }
             if let Slot::Ready { workspace, .. } = &machine.slot {
-                agents.extend(workspace.read(cx).agents(cx));
+                agents.extend(workspace.read(cx).rail_agents(cx));
                 elsewhere.extend(workspace.read(cx).elsewhere_agents());
             }
         }
@@ -2093,6 +2093,13 @@ impl Shell {
     /// Puts the rail in order with how things are: who is there, what the
     /// card says, and whether it is to be on the screen at all.
     fn refresh_rail(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.visible
+            && self.settings.is_none()
+            && self.welcome.is_none()
+            && let Some(workspace) = self.workspace()
+        {
+            workspace.update(cx, |workspace, cx| workspace.see_focused(window, cx));
+        }
         let theme = self.local().read(cx).theme;
         self.rail.set_theme(theme, cx);
         let agents = self.rail_entries(cx);
@@ -2152,6 +2159,8 @@ impl Shell {
                 let next = this.update_in(cx, |this, window, cx| {
                     if !this.rail.watches_the_pointer() {
                         this.rail_watch = None;
+                        this.rail_pointer.set(false);
+                        this.rail.set_hovered(false);
                         return None;
                     }
                     let at = crate::panel::pointer(false);
@@ -2209,6 +2218,9 @@ impl Shell {
                             this.rail_dragged = Some(Instant::now());
                             this.publish_extras(cx);
                         }
+                        let inside = crate::panel::pointer(scripted).is_some_and(|at| this.rail.pointer_on(at));
+                        this.rail_pointer.set(inside);
+                        this.rail.set_hovered(inside);
                         this.rail_drag = None;
                         this.refresh_rail(window, cx);
                         return false;
@@ -2809,6 +2821,12 @@ impl Shell {
             }
             RailEvent::Close => self.rail_card = None,
             RailEvent::Reveal(key) => {
+                if self.is_far(key, cx)
+                    && let Some(watch) =
+                        key.0.as_deref().and_then(|name| self.far.watches.iter_mut().find(|watch| watch.name == name))
+                {
+                    watch.clear(key.1);
+                }
                 self.rail_card = None;
                 self.reveal_pane(&key.0, key.1, window, cx);
             }
