@@ -885,7 +885,7 @@ impl Workspace {
             .child(send)
             .child(self.preview_editor_button(compact, cx))
             .child(self.preview_button(
-                ("preview-mention", assets::SEND, "Add to the thread", "Puts the name of the file in the prompt of the pane in front"),
+                ("preview-mention", assets::SEND, "Add to the Thread", "Puts the name of the file in the prompt of the pane in front"),
                 compact,
                 Workspace::preview_mention,
                 cx,

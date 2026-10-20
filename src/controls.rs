@@ -1851,7 +1851,7 @@ impl Host<'_> {
 /// this, so that the words and the way "this Mac" is written are the same on the Agents page, in the palette and in a note of the window.
 pub fn no_agent_found(kind: AgentKind, on: Host) -> String {
     let which = match kind {
-        AgentKind::Thread => "thread agent",
+        AgentKind::Thread => "Thread agent",
     };
     format!("No {which} found on {}", on.in_a_sentence())
 }
@@ -1966,9 +1966,10 @@ mod state_block_tests {
 
     #[test]
     fn no_agent_found_is_one_sentence_for_every_kind_of_agent_and_every_place_and_this_mac_is_written_one_way_in_it() {
+        // Thread has its capital (fix6_thread_capital).
         let table = [
-            (AgentKind::Thread, Host::ThisMac, "No thread agent found on this Mac"),
-            (AgentKind::Thread, Host::Computer("devbox"), "No thread agent found on devbox"),
+            (AgentKind::Thread, Host::ThisMac, "No Thread agent found on this Mac"),
+            (AgentKind::Thread, Host::Computer("devbox"), "No Thread agent found on devbox"),
         ];
         for (kind, on, said) in table {
             assert_eq!(no_agent_found(kind, on), said);

@@ -108,10 +108,10 @@ impl Workspace {
         let text = owned.as_str();
         if let Some(log) = terminal.read(cx).chat() {
             if log.over {
-                return Err("That thread has ended".to_string());
+                return Err("That Thread has ended".to_string());
             }
             if !log.ready {
-                return Err("That thread is not ready for a message yet".to_string());
+                return Err("That Thread is not ready for a message yet".to_string());
             }
             let files = carry.attach.iter().map(|path| path.to_string_lossy().into_owned()).collect();
             let input = crate::chat::Input::Say { text: text.to_string(), files };
@@ -181,7 +181,7 @@ impl Workspace {
             return Err(crate::controls::no_agent_found_line(crate::controls::AgentKind::Thread, crate::controls::Host::ThisMac));
         }
         let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) else {
-            return Err("The thread could not be opened".to_string());
+            return Err("The Thread could not be opened".to_string());
         };
         let words = text.trim().to_string();
         cx.spawn(async move |this, cx| {
@@ -206,7 +206,7 @@ impl Workspace {
                 }
             }
             let _ = this.update(cx, |this, cx| {
-                this.say_for(id, format!("The thread did not start in time. Your words: {words}"), true, TROUBLED, cx);
+                this.say_for(id, format!("The Thread did not start in time. Your words: {words}"), true, TROUBLED, cx);
             });
         })
         .detach();
@@ -415,7 +415,7 @@ impl Workspace {
                         return Waited::Done;
                     }
                     if over || waited >= THREAD_UP_WITHIN {
-                        this.say_for(pane, "The thread did not start: select the text and ask again".to_string(), true, TROUBLED, cx);
+                        this.say_for(pane, "The Thread did not start: select the text and ask again".to_string(), true, TROUBLED, cx);
                         return Waited::Done;
                     }
                     Waited::On

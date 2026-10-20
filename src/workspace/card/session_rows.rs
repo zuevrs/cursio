@@ -434,7 +434,7 @@ pub(super) fn menu_lines(
         lines.push(("Open in Terminal", "resume", SessionDo::Resume));
     }
     if chat {
-        lines.push(("Open as thread", "chat", SessionDo::Chat));
+        lines.push(("Open as Thread", "chat", SessionDo::Chat));
     }
     lines.push(("Rename\u{2026}", "rename", SessionDo::Rename));
     lines.push((pin_word(pinned), "pin", SessionDo::Pin));
@@ -1098,7 +1098,7 @@ impl Workspace {
             // over it: "Earlier" names a group of sessions that are over, and there is none.
             let new_thread = |this: &mut Self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>| this.toggle_palette(window, cx);
             list = list.child(
-                empty.hint(SESSIONS_ARE_FOR).action("sessions-new-thread", "New thread", cx.listener(new_thread)).named("state-sessions-empty"),
+                empty.hint(SESSIONS_ARE_FOR).action("sessions-new-thread", "New Thread", cx.listener(new_thread)).named("state-sessions-empty"),
             );
         } else if arranged.pinned.is_empty() && arranged.rest.is_empty() && !items.is_empty() {
             list = list.child(group_heading("Earlier", theme));
@@ -2209,8 +2209,8 @@ mod tests {
         let keys: Vec<&str> = all.iter().map(|line| line.1).collect();
         assert_eq!(keys, ["resume", "chat", "rename", "pin", "hide", "copy-id", "copy-command", "reveal"]);
         // Going back as a thread is no button of the row any more: this line is the one way to it from there, in the words the button's
-        // tip had.
-        assert_eq!(all.iter().find(|line| line.1 == "chat").map(|line| line.0), Some("Open as thread"));
+        // tip had (Thread has its capital: fix6_thread_capital).
+        assert_eq!(all.iter().find(|line| line.1 == "chat").map(|line| line.0), Some("Open as Thread"));
         assert!(matches!(all.iter().find(|line| line.1 == "chat").map(|line| &line.2), Some(SessionDo::Chat)));
         let marked = menu_lines(true, true, true, true, true, true);
         assert_eq!(marked.iter().find(|line| line.1 == "pin").map(|line| line.0), Some("Unpin"));
