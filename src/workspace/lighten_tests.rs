@@ -241,3 +241,75 @@ fn a_line_that_came_in_while_the_pane_was_light_is_not_lost() {
     assert_eq!(restored.last().map(String::as_str), Some("line 2029"));
     assert_eq!(restored, all_nonempty_lines(&server));
 }
+
+#[test]
+fn prepare_restore_and_apply_restored_offset_share_the_400_line_boundary_and_leave_no_stale_offset() {
+    use crate::terminal::{apply_restored_offset, history_was_cut, remember_light_offset, take_light_offset};
+    use alacritty_terminal::sync::FairMutex;
+
+    assert!(!history_was_cut(LIGHT_LINES - 1));
+    assert!(history_was_cut(LIGHT_LINES));
+    assert!(history_was_cut(LIGHT_LINES + 1));
+
+    // 1. At 399 lines of history (< LIGHT_LINES), nothing was trimmed: `prepare_restore_term` is false, the scroll offset stays on
+    // the grid without a server snapshot, and `apply_restored_offset` clears any saved offset so it cannot fire later when history
+    // grows past 400 lines.
+    let pane_short = 900_001;
+    let mut short = term_fixture(10_000);
+    // 10-row viewport (9 lines + cursor line) + 399 history lines = 408 lines printed.
+    feed_lines(&mut short, 0, LIGHT_LINES - 1 + 9);
+    assert_eq!(short.history_size(), LIGHT_LINES - 1);
+    short.scroll_display(Scroll::Delta(75));
+    let offset_399 = lighten_term(&mut short);
+    assert_eq!(offset_399, 75);
+    remember_light_offset(pane_short, offset_399);
+    assert!(!prepare_restore_term(&mut short, 10_000));
+    let short_mutex = FairMutex::new(short);
+    apply_restored_offset(pane_short, &short_mutex);
+    assert_eq!(take_light_offset(pane_short), None, "no stale offset may remain after restoring a <400-line pane");
+    {
+        let mut guard = short_mutex.lock();
+        guard.scroll_display(Scroll::Bottom);
+        feed_lines(&mut guard, 500, 700);
+        assert!(guard.history_size() > LIGHT_LINES);
+    }
+    apply_restored_offset(pane_short, &short_mutex);
+    assert_eq!(
+        short_mutex.lock().grid().display_offset(),
+        0,
+        "growing past 400 lines later must not jump the viewport to an old lightened offset"
+    );
+
+    // 2. At exactly 400 lines (`== LIGHT_LINES`) and 401 lines (`> LIGHT_LINES`), both `prepare_restore_term` and
+    // `apply_restored_offset` treat the history as cut, restoring the saved scroll offset after the server snapshot resets
+    // `display_offset` to 0.
+    for (pane_id, history_lines) in [(900_002, LIGHT_LINES), (900_003, LIGHT_LINES + 1)] {
+        let mut server = term_fixture(10_000);
+        let mut client = term_fixture(10_000);
+        let total_lines = history_lines + 9;
+        feed_lines(&mut server, 0, total_lines);
+        feed_lines(&mut client, 0, total_lines);
+        assert_eq!(client.history_size(), history_lines);
+
+        client.scroll_display(Scroll::Delta(120));
+        let saved = lighten_term(&mut client);
+        assert_eq!(saved, 120);
+        assert_eq!(client.history_size(), LIGHT_LINES);
+        remember_light_offset(pane_id, saved);
+
+        assert!(prepare_restore_term(&mut client, 10_000), "history_lines={history_lines} must request restore");
+        let snap = snapshot(&mut server, None);
+        let client_mutex = FairMutex::new(client);
+        // A flush before the snapshot arrives (while `display_offset` is still 120) must not consume the saved offset.
+        apply_restored_offset(pane_id, &client_mutex);
+        Processor::<StdSyncHandler>::new().advance(&mut *client_mutex.lock(), &snap);
+        assert_eq!(client_mutex.lock().grid().display_offset(), 0, "snapshot resets display_offset before apply_restored_offset");
+        apply_restored_offset(pane_id, &client_mutex);
+        assert_eq!(
+            client_mutex.lock().grid().display_offset(),
+            120,
+            "history_lines={history_lines} must restore its scroll offset"
+        );
+        assert_eq!(take_light_offset(pane_id), None);
+    }
+}
