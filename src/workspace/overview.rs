@@ -2313,6 +2313,14 @@ mod tests {
     }
 
     #[test]
+    fn show_all_tabs_puts_the_grid_away_and_goes_over_to_it_from_the_other_forms() {
+        assert_eq!(Door::AllTabs.pressed(Some(ViewMode::Grid), ViewMode::Grid), Pressed::Close);
+        for open in [ViewMode::Board, ViewMode::List, ViewMode::Timeline] {
+            assert_eq!(Door::AllTabs.pressed(Some(open), open), Pressed::Switch(ViewMode::Grid), "{open:?}");
+        }
+    }
+
+    #[test]
     fn the_bars_door_after_the_list_was_used_is_the_list_and_after_the_grid_is_the_grid() {
         // The owner's words (2026-10-20): one door, and it opens where the person was last.
         assert_eq!(after(None, Door::Board, ViewMode::Board), Some(ViewMode::Board), "the first time it is the Board");
