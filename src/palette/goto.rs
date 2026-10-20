@@ -556,14 +556,14 @@ pub(crate) const RENAMED: &[(&str, &str)] = &[
     ("cmd:New task", "cmd:New task..."),
 ];
 
-/// The key that a kept key stands for now: the one the table of renames says, and then, for a command, the title that has the same words
-/// in the capitals of today.
-fn current(key: &str) -> String {
+/// The key that a kept key stands for now: the one the table of renames says, and then, for a command, the one of `titles` (the commands'
+/// titles of today, which only the window knows) that has the same words in the capitals of today.
+fn current(key: &str, titles: &[&str]) -> String {
     let named = RENAMED.iter().find(|(old, _)| *old == key).map_or(key, |(_, new)| *new);
-    let Some(title) = named.strip_prefix("cmd:") else {
+    let Some(words) = named.strip_prefix("cmd:") else {
         return named.to_string();
     };
-    match super::Command::ALL.iter().map(|command| command.title()).find(|now| now.eq_ignore_ascii_case(title)) {
+    match titles.iter().find(|now| now.eq_ignore_ascii_case(words)) {
         Some(now) => format!("cmd:{now}"),
         None => named.to_string(),
     }
@@ -574,10 +574,12 @@ impl Recent {
     pub const MOST: usize = 24;
 
     /// What the layout that was kept had: cleaned, as it may have been edited by hand, and with the keys that were renamed said anew.
-    pub fn new(saved: &[String]) -> Recent {
+    /// `titles` are the titles of the commands as they are now: a command is kept by its title, and one that was kept in other capitals
+    /// is the command that has these.
+    pub fn new(saved: &[String], titles: &[&str]) -> Recent {
         let mut recent = Recent::default();
         for key in saved.iter().rev() {
-            recent.touch(&current(key));
+            recent.touch(&current(key, titles));
         }
         recent
     }
@@ -604,27 +606,27 @@ mod tests {
     use super::*;
     use std::time::Instant;
 
+    /// The titles of the commands that the two tests below are about, as the window gives them: this file knows no command.
+    const TODAY: &[&str] = &["New thread", "Archive task", "New tab", "Rename tab"];
+
     #[test]
     fn a_pick_under_an_old_title_is_the_pick_of_the_command_that_has_the_new_one_and_is_kept_once() {
         let saved: Vec<String> = ["cmd:New Chat", "history:ls", "cmd:New Thread", "cmd:Archive Task", "cmd:New Tab"].map(String::from).to_vec();
-        assert_eq!(Recent::new(&saved).list(), ["cmd:New thread", "history:ls", "cmd:Archive task", "cmd:New tab"]);
+        assert_eq!(Recent::new(&saved, TODAY).list(), ["cmd:New thread", "history:ls", "cmd:Archive task", "cmd:New tab"]);
         // A key that is a title of today is left as it was, and so is one that looks like an old one.
-        assert_eq!(current("cmd:New tab"), "cmd:New tab");
-        assert_eq!(current("cmd:New Chats"), "cmd:New Chats");
+        assert_eq!(current("cmd:New tab", TODAY), "cmd:New tab");
+        assert_eq!(current("cmd:New Chats", TODAY), "cmd:New Chats");
     }
 
     #[test]
-    fn a_pick_kept_under_the_title_case_of_a_title_is_the_pick_of_its_sentence_case_one() {
+    fn a_pick_kept_in_other_capitals_is_the_pick_of_the_title_that_has_the_same_words() {
         // Every title was once Title Case, and what was picked lately was kept by it: the same words in any capitals are the same command.
-        for command in super::super::Command::ALL {
-            let now = command.title();
-            let title_case: String = now.split(' ').map(|word| word[..1].to_uppercase() + &word[1..]).collect::<Vec<_>>().join(" ");
-            assert_eq!(current(&format!("cmd:{title_case}")), format!("cmd:{now}"), "{title_case}");
-            assert_eq!(current(&format!("cmd:{now}")), format!("cmd:{now}"));
-        }
+        assert_eq!(current("cmd:Rename Tab", TODAY), "cmd:Rename tab");
+        assert_eq!(current("cmd:RENAME TAB", TODAY), "cmd:Rename tab");
+        assert_eq!(current("cmd:Rename tab", TODAY), "cmd:Rename tab");
         // What is no command's title is kept as it was, in its own capitals, and a key of another kind is never read as a title.
-        assert_eq!(current("cmd:Nothing Like It"), "cmd:Nothing Like It");
-        assert_eq!(current("history:Rename Tab"), "history:Rename Tab");
+        assert_eq!(current("cmd:Nothing Like It", TODAY), "cmd:Nothing Like It");
+        assert_eq!(current("history:Rename Tab", TODAY), "history:Rename Tab");
     }
 
     fn titles(query: &str, all: &[&str]) -> Vec<String> {
@@ -864,13 +866,13 @@ mod tests {
         assert!(!recent.list().iter().any(|key| key == "cmd:New Tab"));
         // What a layout that was kept (or edited by hand) says is taken as it is, cleaned: the order stays, once each, not many.
         let saved: Vec<String> = ["a", "b", "", "a", "c"].iter().map(|key| key.to_string()).collect();
-        assert_eq!(Recent::new(&saved).list(), ["a", "b", "c"].map(String::from));
+        assert_eq!(Recent::new(&saved, &[]).list(), ["a", "b", "c"].map(String::from));
         let many: Vec<String> = (0..60).map(|n| format!("k{n}")).collect();
-        let kept = Recent::new(&many);
+        let kept = Recent::new(&many, &[]);
         assert_eq!(kept.list().len(), Recent::MOST);
         assert_eq!(kept.list()[0], "k0");
         // Saved and read again it is the same.
-        assert_eq!(Recent::new(kept.list()), kept);
+        assert_eq!(Recent::new(kept.list(), &[]), kept);
     }
 
     /// Paths as a project has them: crates, folders, files of a few words each.

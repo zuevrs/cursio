@@ -3980,12 +3980,26 @@ mod tests {
     #[test]
     fn what_was_picked_under_a_title_that_changed_finds_the_command_that_has_the_new_one() {
         let entries: Vec<Entry> = Command::ALL.iter().copied().map(Entry::command).collect();
+        let titles: Vec<&str> = Command::ALL.iter().map(|command| command.title()).collect();
         for (old, new) in goto::RENAMED {
             assert!(entries.iter().any(|entry| entry.choice.key().as_deref() == Some(*new)), "no row has the key {new}");
             assert!(entries.iter().all(|entry| entry.choice.key().as_deref() != Some(*old)), "{old} is a row's key still");
-            let recent = goto::Recent::new(&[old.to_string()]);
+            let recent = goto::Recent::new(&[old.to_string()], &titles);
             assert_eq!(recent.list(), [new.to_string()]);
             assert!(recent.list().iter().all(|key| recalled(&entries, key).is_some()), "{old} is not found again");
+        }
+    }
+
+    #[test]
+    fn what_was_picked_under_the_title_case_of_a_title_finds_the_command_that_has_its_sentence_case() {
+        // Every command's title was Title Case until the sentence-case sweep of 2026-10-20, and what was picked lately was kept by it.
+        let entries: Vec<Entry> = Command::ALL.iter().copied().map(Entry::command).collect();
+        let titles: Vec<&str> = Command::ALL.iter().map(|command| command.title()).collect();
+        for now in &titles {
+            let title_case: String = now.split(' ').map(|word| word[..1].to_uppercase() + &word[1..]).collect::<Vec<_>>().join(" ");
+            let recent = goto::Recent::new(&[format!("cmd:{title_case}")], &titles);
+            assert_eq!(recent.list(), [format!("cmd:{now}")], "{title_case}");
+            assert!(recalled(&entries, &recent.list()[0]).is_some(), "{title_case} is not found again");
         }
     }
 
