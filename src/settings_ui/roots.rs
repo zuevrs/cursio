@@ -6,6 +6,15 @@ use gpui_kit::component::button::Button;
 use gpui_kit::{ElementId, SharedString};
 use std::path::PathBuf;
 
+/// The word before the folders that the page offers: they are suggestions, and a press adds one (P3-11 of the third audit: "Look in"
+/// over a filled chip read as a folder that is searched already, and might never be pressed).
+pub(super) const SUGGESTED: &str = "Suggested:";
+
+/// What the chip of a suggested folder says: the folder, with the plus that a press adds it by.
+pub(super) fn suggestion_words(shown: &str) -> String {
+    format!("+ {shown}")
+}
+
 /// A folder that is there and not named yet, offered to be named with a press. It is a chip with a fill, as the buttons beside it
 /// have one: a word with nothing round it is read as a word and not as something to press (the second audit, `P2-17`: `~/Projects`
 /// looked like a line of text). The box is the chip's: 26 points high, more than the 24 that a press needs, and as wide as its words.

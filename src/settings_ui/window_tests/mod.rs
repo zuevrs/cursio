@@ -21,6 +21,7 @@ mod automations;
 mod automations_calm;
 mod computers;
 mod computers_calm;
+mod computers_form;
 mod computers_idle;
 mod keyboard;
 mod one_place;

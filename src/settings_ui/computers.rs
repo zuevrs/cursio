@@ -116,6 +116,20 @@ fn capital(words: &str) -> String {
     }
 }
 
+/// The refusal that is about the name and not about the address: it stands under the name's box, and every other one under the
+/// address's (P3-18 of the third audit: "That address is not valid" stood under the name box, two lines from the address it was about).
+pub(super) const NAME_TAKEN: &str = "There is one with that name already";
+
+/// A sentence for a place that may wrap it: its last two words are joined by a no-break space, so that no word is left alone on the
+/// last line (P3-16 of the third audit: at 640 points `is.` stood by itself under "Cursio is not on that computer. Install it there,
+/// or tell Cursio where it").
+pub(super) fn glued_end(text: &str) -> String {
+    match text.rsplit_once(' ') {
+        Some((front, last)) => format!("{front}\u{a0}{last}"),
+        None => text.to_string(),
+    }
+}
+
 /// Why a press on Connect adds nothing: the one sentence that says it, and whether the name it stopped on was made from the address
 /// (then `Name it` is opened, since the name is what is to be changed).
 pub(super) struct Refused {
@@ -133,7 +147,7 @@ pub(super) fn machine_to_add(name: &str, host: &str, existing: &[MachineConfig])
     let name_made = name.is_empty();
     let name = if name_made { name_from_host(host) } else { name.to_string() };
     if !name.is_empty() && existing.iter().any(|one| one.name.trim().eq_ignore_ascii_case(&name)) {
-        return Err(Refused { note: "There is one with that name already".to_string(), name_made });
+        return Err(Refused { note: NAME_TAKEN.to_string(), name_made });
     }
     if name.is_empty() || !remote::is_place(host) {
         return Err(Refused { note: "That address is not valid: write me@host, with no spaces.".to_string(), name_made: false });
@@ -1978,7 +1992,7 @@ impl SettingsView {
             .items_center()
             .gap(px(controls::MD))
             .child(named(
-                div().flex_1().min_w_0().text_size(px(12.0)).line_height(px(17.0)).text_color(told.color).child(SharedString::from(told.sentence)),
+                div().flex_1().min_w_0().text_size(px(12.0)).line_height(px(17.0)).text_color(told.color).child(SharedString::from(glued_end(&told.sentence))),
                 move || format!("machine-told-{ix}"),
             ))
             .when_some(told.mend, |strip, mend| strip.child(self.mend_button(mend, ix, name, asking, cx)))
@@ -2230,6 +2244,10 @@ impl SettingsView {
         let ready = !typed.is_empty();
         let name_open = self.computers.name_open;
         let name_field = name_open.then(|| self.text_box("machine-name", &self.machine_name, false, window, cx).flex_none().w(px(MACHINE_NAME_BOX)));
+        // A refusal stands next to the box it is about: the address's under the address, the name's under the name.
+        let note = self.machine_note.clone();
+        let about_name = note.as_deref() == Some(NAME_TAKEN);
+        let (address_note, name_note) = if about_name { (None, note) } else { (note, None) };
         div()
             .flex_none()
             .flex()
@@ -2250,6 +2268,8 @@ impl SettingsView {
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_machine(window, cx))),
                 || "add-machine".to_string(),
             )))
+            // The row of a refusal is kept under the address, so that nothing moves when one comes.
+            .child(named(self.note_under_field(address_note.map(SharedString::from)), || "machine-host-note".to_string()))
             .child(named(
                 self.row_stop(
                     div()
@@ -2275,7 +2295,9 @@ impl SettingsView {
                 || "machine-name-open".to_string(),
             ))
             .when_some(name_field, |column, field| column.child(field))
-            .child(self.note_under_field(self.machine_note.clone().map(SharedString::from)))
+            .when_some(name_note, |column, note| {
+                column.child(named(self.note_under_field(Some(SharedString::from(note))), || "machine-name-note".to_string()))
+            })
             .when_some(steps, |column, steps| column.child(steps))
     }
 

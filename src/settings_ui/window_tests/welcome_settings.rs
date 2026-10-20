@@ -154,8 +154,9 @@ fn the_card_that_lists_the_agents_has_its_heading_over_it(cx: &mut TestAppContex
     // The words are over the first line of the card, and are the card's: the "Give" under them is theirs.
     assert!(header.bottom() <= give.y, "{header:?} is not over {give:?}");
     assert!(give.y - header.bottom() < 120.0, "the heading is far from its card: {header:?} {give:?}");
-    // The heading of the next section is under the card, and is another heading.
-    assert!(boxes.at("settings-header-how-an-agent-knows").y > give.bottom());
+    // The line about when an agent finds the tools is a note under the card (P3-15 of the third audit), and no heading over nothing.
+    assert!(!boxes.has("settings-header-how-an-agent-knows"), "the heading that had no card under it is gone");
+    assert!(boxes.at("tools-restart-note").y >= give.bottom(), "the note is under the card");
 }
 
 #[gpui_kit::test]
