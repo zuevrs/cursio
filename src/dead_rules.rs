@@ -2,10 +2,10 @@
 //!
 //! An item that only tests call belongs behind `#[cfg(test)]`; an item that only one build shape calls belongs behind
 //! `#[cfg(feature = "gui")]` or `#[cfg(target_os = "...")]`; an item that nothing calls is deleted. Every remaining
-//! `allow(dead_code)` in `src/` must have a `//` comment line directly above it in the source file explaining why it
-//! stays, and the total count across `src/` is capped at `DEAD_CODE_CAP`. The budget only goes down.
+//! `allow(dead_code)` in `src/` must have a `// dead-allow: <reason>` comment line directly above it in the source file
+//! explaining why it stays, and the total count across `src/` is capped at `DEAD_CODE_CAP`. The budget only goes down.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -34,28 +34,55 @@ fn is_dead_allow(line: &str) -> bool {
         && code.contains("dead_code")
 }
 
-/// Scans one file's text, returning `(count_of_allows, errors_for_missing_reason_comments)`.
+fn dead_allow_reason(line: &str) -> Option<&str> {
+    let (_, comment) = line.split_once("//")?;
+    let rest = comment.trim().strip_prefix("dead-allow:")?.trim();
+    Some(rest)
+}
+
+/// Scans one file's text, returning `(count_of_allows, errors_for_missing_or_stale_markers)`.
 fn scan_file(rel: &str, text: &str) -> (usize, Vec<String>) {
     let lines: Vec<&str> = text.lines().collect();
     let mut count = 0usize;
-    let mut uncommented = Vec::new();
+    let mut used_markers = BTreeSet::new();
+    let mut errors = Vec::new();
     for (idx, line) in lines.iter().enumerate() {
         if is_dead_allow(line) {
             count += 1;
-            let has_comment_above = idx > 0 && {
-                let prev = lines[idx - 1].trim();
-                prev.starts_with("//") && prev.trim_start_matches('/').split_whitespace().count() >= 2
+            let marker = if dead_allow_reason(line).is_some_and(|why| why.split_whitespace().count() >= 3) {
+                Some(idx)
+            } else if idx > 0 && dead_allow_reason(lines[idx - 1]).is_some_and(|why| why.split_whitespace().count() >= 3) {
+                Some(idx - 1)
+            } else {
+                None
             };
-            if !has_comment_above {
-                uncommented.push(format!(
-                    "{rel}:{}: `{}` has no `//` reason comment on the line directly above it",
+            if let Some(m) = marker {
+                used_markers.insert(m);
+            } else {
+                errors.push(format!(
+                    "{rel}:{}: `{}` has no `// dead-allow: <reason>` (at least 3 words) on or directly above it",
                     idx + 1,
                     line.trim()
                 ));
             }
         }
     }
-    (count, uncommented)
+    for (idx, line) in lines.iter().enumerate() {
+        if let Some(why) = dead_allow_reason(line) {
+            if why.split_whitespace().count() < 3 {
+                errors.push(format!(
+                    "{rel}:{}: `// dead-allow:` needs a reason of at least 3 words ({why:?})",
+                    idx + 1
+                ));
+            } else if !used_markers.contains(&idx) {
+                errors.push(format!(
+                    "{rel}:{}: stale `// dead-allow:` marker on a line with no `allow(dead_code)` on or below it",
+                    idx + 1
+                ));
+            }
+        }
+    }
+    (count, errors)
 }
 
 fn check_counts(counts: &BTreeMap<String, usize>, mut errors: Vec<String>) -> Vec<String> {
@@ -101,13 +128,23 @@ fn every_row_of_the_table_has_a_reason_in_words_and_each_file_is_there_once() {
     let text = fs::read_to_string(&tmp).expect("read temp file");
     let (count, errors) = scan_file("src/tmp.rs", &text);
     assert_eq!(count, 1);
-    assert_eq!(errors.len(), 1);
-    fs::write(&tmp, "// Kept for headless builds.\n#[allow(dead_code)]\nfn with_reason() {}\n").expect("write temp file");
+    assert_eq!(errors.len(), 1, "unmarked allow(dead_code) on temporary file must fail: {errors:?}");
+
+    fs::write(&tmp, "// dead-allow: kept for headless builds\n#[allow(dead_code)]\nfn with_reason() {}\n").expect("write temp file");
     let text = fs::read_to_string(&tmp).expect("read temp file");
     let (count, errors) = scan_file("src/tmp.rs", &text);
-    let _ = fs::remove_file(&tmp);
     assert_eq!(count, 1);
-    assert!(errors.is_empty());
+    assert!(errors.is_empty(), "marked allow(dead_code) on temporary file must pass: {errors:?}");
+
+    fs::write(&tmp, "// dead-allow: stale marker without dead_code attribute\nfn active_fn() {}\n").expect("write temp file");
+    let text = fs::read_to_string(&tmp).expect("read temp file");
+    let _ = fs::remove_file(&tmp);
+    let (count, errors) = scan_file("src/tmp.rs", &text);
+    assert_eq!(count, 0);
+    assert!(
+        errors.iter().any(|e| e.contains("stale `// dead-allow:` marker")),
+        "stale `// dead-allow:` marker on temporary file must fail: {errors:?}"
+    );
 }
 
 #[test]
@@ -124,7 +161,7 @@ fn adding_an_allow_dead_code_or_dropping_its_reason_fails_the_guard() {
     assert_eq!(count, 1);
     assert_eq!(uncommented.len(), 1, "missing comment line above allow(dead_code) must fail");
 
-    let (count_ok, uncommented_ok) = scan_file("src/foo.rs", "// Kept: reason.\n#[allow(dead_code)]\nfn kept() {}\n");
+    let (count_ok, uncommented_ok) = scan_file("src/foo.rs", "// dead-allow: kept for headless server builds\n#[allow(dead_code)]\nfn kept() {}\n");
     assert_eq!(count_ok, 1);
     assert!(uncommented_ok.is_empty());
 

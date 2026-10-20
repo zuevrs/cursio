@@ -686,8 +686,11 @@ fn every_exception_of_the_corner_table_has_a_reason_in_words_and_is_there_once()
     assert_eq!(pardoned_by_look_allow(&lines, 3), None);
 
     let tmp = std::env::temp_dir().join(format!("cursio_look_allow_test_{}.rs", std::process::id()));
-    std::fs::write(&tmp, "fn f() {\n    glyph(icon, 13.0, c);\n    // look-allow: stale marker with five words here\n    glyph(icon, ICON, c);\n}\n")
-        .expect("write temp file");
+    std::fs::write(
+        &tmp,
+        "fn f() {\n    glyph(icon, 13.0, c);\n    glyph(assets::STOP, ICON, c);\n    el.rounded(px(4.0));\n    // look-allow: stale marker with five words here\n    glyph(icon, ICON, c);\n}\n",
+    )
+    .expect("write temp file");
     let text = std::fs::read_to_string(&tmp).expect("read temp file");
     let _ = std::fs::remove_file(&tmp);
     let file_lines: Vec<&str> = text.lines().collect();
@@ -703,12 +706,33 @@ fn every_exception_of_the_corner_table_has_a_reason_in_words_and_is_there_once()
             }
         }
     }
+    for picture in ["assets::STOP", "assets::SQUARE"] {
+        for line in line_numbers_naming(&text, picture) {
+            if let Some(m) = pardoned_by_look_allow(&file_lines, line) {
+                used.insert(m);
+            } else {
+                unmarked += 1;
+            }
+        }
+    }
+    let single = vec![("src/tmp.rs".to_string(), text.clone())];
+    for (at, radius) in corners_of(&text) {
+        if let Some(values) = worth(&radius, "src/tmp.rs", at, &single, 0)
+            && !values.iter().all(|value| CORNERS.contains(value) || *value >= PILL)
+        {
+            if let Some(m) = pardoned_by_look_allow(&file_lines, line_of(&text, at)) {
+                used.insert(m);
+            } else {
+                unmarked += 1;
+            }
+        }
+    }
     let stale_count = file_lines
         .iter()
         .enumerate()
         .filter(|(idx, line)| look_allow_reason(line).is_some() && !used.contains(&(idx + 1)))
         .count();
-    assert_eq!(unmarked, 1, "unmarked off-ladder size on temporary file must fail");
+    assert_eq!(unmarked, 3, "unmarked off-ladder size, stop mark, and corner on temporary file must fail");
     assert_eq!(stale_count, 1, "stale look-allow marker on temporary file must fail");
 }
 
