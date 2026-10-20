@@ -550,6 +550,7 @@ impl Workspace {
                 _subscriptions: subscriptions,
                 switching: None,
                 own_name: None,
+                omp_sheet: None,
             },
         );
         id

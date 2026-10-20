@@ -49,6 +49,7 @@ pub(crate) mod plugins;
 pub(crate) mod plugin_panels;
 mod carry_on;
 mod editor_door;
+mod omp_door;
 mod git_asks;
 mod pill;
 mod notice;
@@ -77,6 +78,8 @@ mod panel_keys_tests;
 mod rules_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod open_folder_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod omp_door_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -328,6 +331,8 @@ struct Pane {
     switching: Option<switch_cover::Switching>,
     /// The name the pane was started with (`cursio agent start --name`): what it is called in a tab that other panes share (`Workspace::own_name`).
     own_name: Option<String>,
+    /// The sheet of omp's settings, while it is open over omp's own screen in this pane (`omp_door`). A Thread holds its own.
+    omp_sheet: Option<crate::chat_ui::OmpDoor>,
 }
 
 impl Pane {
@@ -336,8 +341,12 @@ impl Pane {
         self.chat_shown && self.chat.is_some()
     }
 
-    /// Where the keyboard is when it is in this pane: in the field of the conversation, or on the screen.
+    /// Where the keyboard is when it is in this pane: in the sheet of omp's settings while that is open over the screen, else in the field of
+    /// the conversation, or on the screen.
     fn focus_handle(&self, cx: &gpui_kit::App) -> FocusHandle {
+        if let Some(door) = self.omp_sheet.as_ref().filter(|_| !self.shows_chat()) {
+            return door.focus(cx);
+        }
         match &self.chat {
             Some(chat) if self.chat_shown => chat.read(cx).focus.clone(),
             _ => self.view.read(cx).focus.clone(),

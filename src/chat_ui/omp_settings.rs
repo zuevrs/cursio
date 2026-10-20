@@ -18,6 +18,9 @@ use std::path::Path;
 mod sheet;
 
 pub(in crate::chat_ui) use sheet::Open;
+pub(crate) use sheet::Door;
+#[cfg(test)]
+pub(crate) use sheet::stand_in_for_omp;
 
 /// omp's tabs in the order its own screen lists them, each with the name that is shown. `internal` is not one of them: omp's screen
 /// does not show those settings, and neither does this sheet.
@@ -145,7 +148,8 @@ pub enum Request {
 /// Where the settings are written, and when a thread has them, in words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PicksUp {
-    /// A thread that is running watches the file (`omp --mode rpc`).
+    /// A program that is running watches the file: omp's own screen does (the sheet over it says so, `foot_by`), and so does a Thread
+    /// of this window that runs `omp --mode rpc` (see `sheet::picks_up`).
     Live,
     /// A thread that is running reads the file when it starts (`omp acp`).
     Next,
@@ -652,21 +656,41 @@ pub fn write_role(dir: Option<&Path>, role: &str, model: &str) -> Result<Saved, 
         .map_err(|why| Error::Failed(format!("omp's config.yml was not updated: {why}")))
 }
 
-/// The line at the foot of the sheet: where the settings are written, on which computer, and when a thread has them. The folder is
-/// the profile's when the thread runs under an account, and omp's own otherwise.
-pub fn foot(profile: Option<&Path>, home: Option<&Path>, machine: Option<&str>, picks_up: PicksUp) -> String {
-    let folder = match profile {
+/// The folder the settings are written in, as the foot names it: the profile's when omp runs under an account, and omp's own otherwise.
+fn saved_in(profile: Option<&Path>, home: Option<&Path>) -> String {
+    match profile {
         Some(dir) => match home.and_then(|home| dir.strip_prefix(home).ok()) {
             Some(rest) => format!("~/{}", rest.display()),
             None => dir.display().to_string(),
         },
         None => "~/.omp/agent".to_string(),
-    };
-    let when = match picks_up {
+    }
+}
+
+/// When a program that is running has a change, in words.
+fn when(picks_up: PicksUp) -> &'static str {
+    match picks_up {
         PicksUp::Live => "at once",
         PicksUp::Next => "from the next Thread",
-    };
-    format!("Saved in {folder} on {}; a running Thread picks changes up {when}", machine.unwrap_or("this computer"))
+    }
+}
+
+/// The line at the foot of the sheet: where the settings are written, on which computer, and when a Thread has them. The folder is
+/// the profile's when the Thread runs under an account, and omp's own otherwise.
+pub fn foot(profile: Option<&Path>, home: Option<&Path>, machine: Option<&str>, picks_up: PicksUp) -> String {
+    format!("Saved in {} on {}; a running Thread picks changes up {}", saved_in(profile, home), machine.unwrap_or("this computer"), when(picks_up))
+}
+
+/// The foot of a sheet by the form it was opened over. Over a Thread it is `foot`, and `thread` says when that Thread has a change.
+/// Over omp's own screen the program that is running is omp itself, which watches the file, so a change reaches it at once whatever
+/// a Thread of this window does, and the words are about omp and not about a thread.
+pub fn foot_by(form: Form, profile: Option<&Path>, home: Option<&Path>, machine: Option<&str>, thread: PicksUp) -> String {
+    match form {
+        Form::Chat => foot(profile, home, machine, thread),
+        Form::Terminal => {
+            format!("Saved in {} on {}; a running omp picks changes up {}", saved_in(profile, home), machine.unwrap_or("this computer"), when(PicksUp::Live))
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1066,6 +1090,28 @@ mod tests {
             "Saved in ~/.omp/agent on build-box; a running Thread picks changes up from the next Thread"
         );
         assert_eq!(foot(Some(&PathBuf::from("/srv/omp")), None, None, PicksUp::Live), "Saved in /srv/omp on this computer; a running Thread picks changes up at once");
+    }
+
+    #[test]
+    fn the_foot_over_a_thread_is_the_threads_and_the_foot_over_omps_own_screen_says_that_omp_has_a_change_at_once() {
+        let home = PathBuf::from("/Users/me");
+        // Over a Thread the words are `foot`'s, and follow what `sheet::picks_up` says of the Thread.
+        for thread in [PicksUp::Next, PicksUp::Live] {
+            assert_eq!(foot_by(Form::Chat, None, Some(&home), None, thread), foot(None, Some(&home), None, thread));
+        }
+        // Over omp's own screen it is omp that is running, and it does not wait for a next thread, whatever the Thread's word is.
+        for thread in [PicksUp::Next, PicksUp::Live] {
+            assert_eq!(
+                foot_by(Form::Terminal, None, Some(&home), None, thread),
+                "Saved in ~/.omp/agent on this computer; a running omp picks changes up at once"
+            );
+        }
+        // The folder and the computer are said as they are for a Thread.
+        assert_eq!(
+            foot_by(Form::Terminal, Some(&PathBuf::from("/Users/me/.cursio/accounts/omp/team")), Some(&home), Some("build-box"), PicksUp::Next),
+            "Saved in ~/.cursio/accounts/omp/team on build-box; a running omp picks changes up at once"
+        );
+        assert!(!foot_by(Form::Terminal, None, Some(&home), None, PicksUp::Next).to_lowercase().contains("thread"), "no thread is in omp's own screen");
     }
 
     #[test]

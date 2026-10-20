@@ -75,6 +75,11 @@ impl Workspace {
         let Some(pane) = self.focused_pane() else {
             return;
         };
+        // The sheet of omp's settings over omp's screen: what is typed is for its search, or for the field that it has open.
+        if let Some(door) = pane.omp_sheet.as_ref().filter(|_| !pane.shows_chat()) {
+            door.type_text(text, window, cx);
+            return;
+        }
         // The conversation, when that is what is shown, has the field to write to the agent in.
         if let Some(chat) = pane.chat.clone().filter(|_| pane.shows_chat()) {
             chat.update(cx, |chat, cx| chat.type_text(text, window, cx));
@@ -133,7 +138,12 @@ impl Workspace {
             return String::new();
         };
         let Some(log) = pane.terminal.read(cx).chat() else {
-            return "no conversation\n".to_string();
+            // omp's own screen tells no conversation: the sheet of its settings over it, when it is open, is what there is to say.
+            let mut out = "no conversation\n".to_string();
+            if let Some(door) = &pane.omp_sheet {
+                out.push_str(&door.report(cx));
+            }
+            return out;
         };
         let mut out = format!(
             "view: {}\nagent: {} in {}{}\n",
