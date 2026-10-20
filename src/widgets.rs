@@ -46,7 +46,7 @@ pub enum Kind {
 /// library's button, in the colours the theme gave it (`theme::apply_component_theme`):
 /// it has what a button of the library has, a ring where the keyboard is, and
 /// that a key presses it.
-pub fn button(id: impl Into<ElementId>, label: &'static str, kind: Kind, theme: Theme) -> Button {
+pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, kind: Kind, theme: Theme) -> Button {
     let button = Button::new(id)
         .label(label)
         .with_size(Size::Small)

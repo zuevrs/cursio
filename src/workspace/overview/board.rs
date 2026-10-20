@@ -912,6 +912,22 @@ impl Workspace {
         }
     }
 
+    /// An offer of the ask on the card of the tab at `ix` was pressed: `option` is its place in the agent's list and `risk` what it costs to
+    /// say yes. This is the one place that says what a press does; the arm at the end, which opens the tab, is what any offer that cannot be
+    /// pressed from here does (a Terminal agent's dialog is on its screen until the shell can type its keys).
+    pub(in crate::workspace) fn board_choose(
+        &mut self,
+        ix: usize,
+        pane: Option<PaneId>,
+        option: usize,
+        risk: crate::waiting::Risk,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let _ = (pane, option, risk);
+        self.board_do(Act::Resume, ix, window, cx);
+    }
+
     /// "Ship / PR": commit what is left, or make the pull request, or go to the one that is made.
     fn board_ship(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get(ix) else { return };

@@ -679,6 +679,12 @@ impl Workspace {
     /// What every agent here waits for the user for, as the queue takes it (`waiting::Queue`): what the chat of the pane asks, what
     /// omp's own dialog asks, and what the agent said of itself. Each is told as it is; the queue makes one ask of what is the same.
     pub fn waiting_items(&self, cx: &gpui_kit::App) -> Vec<crate::waiting::Item> {
+        self.agents(cx).iter().flat_map(|agent| self.waiting_items_of(agent, cx)).collect()
+    }
+
+    /// What one agent waits for the user for, richest first (the chat's ask, omp's dialog, what the agent said of itself): the part of
+    /// `waiting_items` that a card of the Board asks for its own agent, so that a card does not read every agent of the window.
+    pub fn waiting_items_of(&self, agent: &rail::Agent, cx: &gpui_kit::App) -> Vec<crate::waiting::Item> {
         use crate::waiting::{self, Item, Kind, Route, Source};
         fn dressed(mut item: Item, agent: &rail::Agent) -> Item {
             item.agent = agent.name.clone();
@@ -687,55 +693,53 @@ impl Workspace {
             item
         }
         let mut items = Vec::new();
-        for agent in self.agents(cx) {
-            let Some(pane) = self.panes.get(&agent.key.1) else {
-                continue;
+        let Some(pane) = self.panes.get(&agent.key.1) else {
+            return items;
+        };
+        let terminal = pane.terminal.read(cx);
+        let key = agent.key.clone();
+        if let Some(ask) = terminal.chat().and_then(|chat| chat.asked()) {
+            let mut paragraphs = ask.title.split("\n\n").map(str::trim).filter(|part| !part.is_empty());
+            let title = paragraphs.next().unwrap_or_default().to_string();
+            let mut item = Item::new(
+                key.clone(),
+                Source::Acp,
+                Kind::of_chat(ask.what, &title),
+                title,
+                Route::Acp { pane: key.clone(), ask: ask.id },
+            );
+            // The questions of a set have one id between them: each is a new ask for the queue, as an answer to the one before it
+            // is not an answer to the next.
+            item.ident = match ask.shape.step {
+                Some((at, _)) => format!("{}.{at}", ask.id),
+                None => ask.id.to_string(),
             };
-            let terminal = pane.terminal.read(cx);
-            let key = agent.key.clone();
-            if let Some(ask) = terminal.chat().and_then(|chat| chat.asked()) {
-                let mut paragraphs = ask.title.split("\n\n").map(str::trim).filter(|part| !part.is_empty());
-                let title = paragraphs.next().unwrap_or_default().to_string();
-                let mut item = Item::new(
-                    key.clone(),
-                    Source::Acp,
-                    Kind::of_chat(ask.what, &title),
-                    title,
-                    Route::Acp { pane: key.clone(), ask: ask.id },
-                );
-                // The questions of a set have one id between them: each is a new ask for the queue, as an answer to the one before it
-                // is not an answer to the next.
-                item.ident = match ask.shape.step {
-                    Some((at, _)) => format!("{}.{at}", ask.id),
-                    None => ask.id.to_string(),
-                };
-                item.body = paragraphs.map(str::to_string).collect();
-                item.options = waiting::choices(&ask.offers);
-                item.free_text = ask.shape.free.is_some();
-                items.push(dressed(item, &agent));
-            }
-            if let Some(ask) = terminal.ask.as_ref() {
-                let menu = ask.menu();
-                let title = menu
-                    .as_ref()
-                    .and_then(|menu| menu.question.clone())
-                    .filter(|question| !question.is_empty())
-                    .unwrap_or_else(|| "Question".to_string());
-                let mut item = Item::new(key.clone(), Source::Tsp, Kind::Question, title, Route::Tsp { pane: key.clone() });
-                item.ident = ask.id.clone().unwrap_or_default();
-                let labels: Vec<String> = match menu {
-                    Some(menu) => menu.options,
-                    None => ask.options.iter().map(|option| option.label.clone()).collect(),
-                };
-                item.options = waiting::choices(&labels);
-                item.free_text = ask.is_free_text();
-                items.push(dressed(item, &agent));
-            }
-            if agent.look == rail::Look::Waiting {
-                let words = agent.message.clone().unwrap_or_else(|| rail::Look::Waiting.word().to_string());
-                let item = Item::new(key.clone(), Source::Status, Kind::of_words(&words), words, Route::Keys { pane: key.clone() });
-                items.push(dressed(item, &agent));
-            }
+            item.body = paragraphs.map(str::to_string).collect();
+            item.options = waiting::choices(&ask.offers);
+            item.free_text = ask.shape.free.is_some();
+            items.push(dressed(item, agent));
+        }
+        if let Some(ask) = terminal.ask.as_ref() {
+            let menu = ask.menu();
+            let title = menu
+                .as_ref()
+                .and_then(|menu| menu.question.clone())
+                .filter(|question| !question.is_empty())
+                .unwrap_or_else(|| "Question".to_string());
+            let mut item = Item::new(key.clone(), Source::Tsp, Kind::Question, title, Route::Tsp { pane: key.clone() });
+            item.ident = ask.id.clone().unwrap_or_default();
+            let labels: Vec<String> = match menu {
+                Some(menu) => menu.options,
+                None => ask.options.iter().map(|option| option.label.clone()).collect(),
+            };
+            item.options = waiting::choices(&labels);
+            item.free_text = ask.is_free_text();
+            items.push(dressed(item, agent));
+        }
+        if agent.look == rail::Look::Waiting {
+            let words = agent.message.clone().unwrap_or_else(|| rail::Look::Waiting.word().to_string());
+            let item = Item::new(key.clone(), Source::Status, Kind::of_words(&words), words, Route::Keys { pane: key.clone() });
+            items.push(dressed(item, agent));
         }
         items
     }
