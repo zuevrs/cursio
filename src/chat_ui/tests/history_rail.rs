@@ -330,9 +330,11 @@ fn a_low_room_holds_fewer_dashes_but_never_fewer_than_three_or_more_than_twenty(
 
 #[test]
 fn a_dash_is_lighter_for_the_message_that_is_read_and_all_of_them_are_while_the_pointer_is_in_the_column() {
-    let (rest, read, pointed, pointed_read) = (level(false, false), level(false, true), level(true, false), level(true, true));
+    // Mended for T3-7: the levels are a function of the scheme now (`levels`), and the rest level is no longer 0.14 (`rest < 0.2` said that the
+    // strip was out of the way: it was out of sight, 1.4 to 1). The order is what is left to say here; `strip_levels` has the contrast.
+    let theme = Theme::new(Appearance::Dark);
+    let (rest, read, pointed, pointed_read) = (levels(theme).of(false, false), levels(theme).of(false, true), levels(theme).of(true, false), levels(theme).of(true, true));
     assert!(rest < pointed && pointed < read && read < pointed_read, "{rest} {pointed} {read} {pointed_read}");
-    assert!(rest < 0.2, "at rest the strip is out of the way");
 }
 
 // ---- the panel ---------------------------------------------------------------------------------------------------------------------
@@ -374,15 +376,14 @@ fn the_panel_is_made_tall_for_the_longer_of_its_two_lists_so_that_a_press_on_a_t
 }
 
 #[test]
-fn the_dash_that_is_read_is_three_to_one_against_the_pane_in_every_scheme_and_the_others_stay_faint() {
+fn the_dash_that_is_read_is_three_to_one_against_the_pane_in_every_scheme_and_plain_with_the_pointer_on_the_strip() {
+    // Mended for T3-7: this said, too, that the others are at most 1.7 to 1 at rest ("out of the way"); they are 3 to 1 now (`strip_levels`).
     for scheme in crate::theme::schemes::all() {
         let theme = Theme::from_scheme(scheme);
         let ground = pane(theme);
-        let read = contrast(ink(theme, level(false, true)), ground);
-        let rest = contrast(ink(theme, level(false, false)), ground);
+        let read = contrast(ink(theme, levels(theme).of(false, true)), ground);
         assert!(read >= 3.0, "{}: the dash that is read is {read:.2} to 1 on the pane (least 3)", scheme.name);
-        assert!(rest <= 1.7, "{}: the others are {rest:.2} to 1 at rest: the strip is meant to be out of the way", scheme.name);
-        assert!(contrast(ink(theme, level(true, true)), ground) >= 7.0, "{}: and the one that is read, with the pointer on the strip, is plain", scheme.name);
+        assert!(contrast(ink(theme, levels(theme).of(true, true)), ground) >= 7.0, "{}: and the one that is read, with the pointer on the strip, is plain", scheme.name);
     }
 }
 
