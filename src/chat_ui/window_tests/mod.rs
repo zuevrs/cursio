@@ -30,7 +30,6 @@ pub(super) fn chat_window(
     said: Vec<Event>,
 ) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
     let guard = lock_window();
-    let _ = std::fs::remove_dir_all(crate::scrollsave::drafts_folder(&crate::config::data_dir()));
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

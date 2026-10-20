@@ -512,10 +512,8 @@ mod tests {
 
         let (_guard, handle, workspace) = popover_kit::window(cx, |window, cx| {
             let mut ws = quiet_workspace(window, cx);
-            // Pane numbers of its own: a Thread keeps its draft on disk under its pane's number, and `door_tests` leave the words
-            // they asked about under 12, which this test then found in the composer when the two ran in the one process (r48's gate).
-            tab_of(&mut ws, &[7810, 7811, 7812], "threads", window, cx);
-            for id in [7810_u32, 7811, 7812] {
+            tab_of(&mut ws, &[10, 11, 12], "threads", window, cx);
+            for id in [10_u32, 11, 12] {
                 let terminal = ws.panes[&id].terminal.clone();
                 terminal.update(cx, |terminal, cx| {
                     terminal.hears(
@@ -535,20 +533,20 @@ mod tests {
                 ws.panes.get_mut(&id).unwrap().chat = Some(chat);
                 ws.session.set_manager(id, true);
             }
-            // Pane 7810: started with `--tools panes`
-            ws.panes[&7810].terminal.update(cx, |terminal, _| {
+            // Pane 10: started with `--tools panes`
+            ws.panes[&10].terminal.update(cx, |terminal, _| {
                 terminal.remember_chat_command(Some(
                     "\"$CURSIO_BIN\" acp --name \"Claude Code\" --tools panes -- claude-agent-acp".into(),
                 ));
             });
-            // Pane 7811: started before `Panes` was default (no `--tools` flag in its command), even though config now defaults to `Panes`
-            ws.panes[&7811].terminal.update(cx, |terminal, _| {
+            // Pane 11: started before `Panes` was default (no `--tools` flag in its command), even though config now defaults to `Panes`
+            ws.panes[&11].terminal.update(cx, |terminal, _| {
                 terminal.remember_chat_command(Some(
                     "\"$CURSIO_BIN\" acp --name \"Claude Code\" -- claude-agent-acp".into(),
                 ));
             });
-            // Pane 7812: started with `--tools read`
-            ws.panes[&7812].terminal.update(cx, |terminal, _| {
+            // Pane 12: started with `--tools read`
+            ws.panes[&12].terminal.update(cx, |terminal, _| {
                 terminal.remember_chat_command(Some(
                     "\"$CURSIO_BIN\" acp --name \"Claude Code\" --tools read -- claude-agent-acp".into(),
                 ));
@@ -559,26 +557,108 @@ mod tests {
 
         let _ = handle.update(cx, |_, window, cx| {
             workspace.update(cx, |ws, cx| {
-                ws.brief_manager(7810, window, cx);
-                let text_10 = ws.panes[&7810].chat.as_ref().unwrap().read(cx).draft(cx);
+                ws.brief_manager(10, window, cx);
+                let text_10 = ws.panes[&10].chat.as_ref().unwrap().read(cx).draft(cx);
                 assert_eq!(text_10, format!("{} ", crate::manager::brief_words()));
                 assert!(!text_10.contains(crate::hint::ACT_LINE));
 
-                ws.brief_manager(7811, window, cx);
-                let text_11 = ws.panes[&7811].chat.as_ref().unwrap().read(cx).draft(cx);
+                ws.brief_manager(11, window, cx);
+                let text_11 = ws.panes[&11].chat.as_ref().unwrap().read(cx);
+                let text_11 = text_11.draft(cx);
                 assert_eq!(
                     text_11,
                     format!("{} {} ", crate::manager::brief_words(), crate::hint::ACT_LINE)
                 );
                 assert!(!text_11.contains('\n'));
 
-                ws.brief_manager(7812, window, cx);
-                let text_12 = ws.panes[&7812].chat.as_ref().unwrap().read(cx).draft(cx);
+                ws.brief_manager(12, window, cx);
+                let text_12 = ws.panes[&12].chat.as_ref().unwrap().read(cx).draft(cx);
                 assert_eq!(
                     text_12,
                     format!("{} {} ", crate::manager::brief_words(), crate::hint::ACT_LINE)
                 );
             });
         });
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn concurrent_draft_writes_for_pane_12_never_leak_into_a_fresh_chat_view_for_pane_12(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use crate::workspace::door_tests::{quiet_workspace, tab_of};
+        use crate::workspace::popover_kit;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        // Even if the process-wide data_dir has a draft file for pane 12 written on another thread (or by a test
+        // with its own isolated draft dir), a test that opens a ChatView for pane 12 without opting into a shared
+        // draft folder must always start with an empty composer across 300 rounds.
+        let keys = vec!["chat-pane:12".to_string(), "chat-cwd:/tmp".to_string()];
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_writer = stop.clone();
+        let keys_writer = keys.clone();
+        let writer = std::thread::spawn(move || {
+            let _isolated = crate::scrollsave::use_test_draft_dir("concurrent-writer-12");
+            let mut round = 0usize;
+            while !stop_writer.load(Ordering::Relaxed) || round < 300 {
+                if let Some(dir) = crate::scrollsave::draft_state_dir() {
+                    let _ = crate::scrollsave::write_draft_in(
+                        &dir,
+                        &keys_writer,
+                        "```text\nalpha line\nbeta line\n```\n",
+                    );
+                }
+                let _ = crate::scrollsave::write_draft_in(
+                    &crate::config::data_dir(),
+                    &keys_writer,
+                    "```text\nalpha line\nbeta line\n```\n",
+                );
+                round += 1;
+            }
+        });
+
+        let (_guard, handle, workspace) = popover_kit::window(cx, |window, cx| {
+            let mut ws = quiet_workspace(window, cx);
+            tab_of(&mut ws, &[12], "threads", window, cx);
+            let terminal = ws.panes[&12].terminal.clone();
+            terminal.update(cx, |terminal, cx| {
+                terminal.hears(
+                    &[
+                        crate::chat::Event::Reset,
+                        crate::chat::Event::Hello {
+                            who: "Claude Code".into(),
+                            cwd: "/tmp".into(),
+                            ready: true,
+                            session: None,
+                        },
+                    ],
+                    cx,
+                );
+            });
+            ws
+        });
+
+        let _ = handle.update(cx, |_, window, cx| {
+            let terminal = workspace.read(cx).panes[&12].terminal.clone();
+            let theme = workspace.read(cx).theme;
+            for round in 0..300 {
+                let chat = cx.new(|cx| ChatView::new(terminal.clone(), theme, "Menlo".into(), true, window, cx));
+                chat.update(cx, |view, cx| {
+                    view.type_text("```text\nalpha line\nbeta line\n```\n", window, cx);
+                    view.draft_save_now(cx);
+                });
+                let fresh = cx.new(|cx| ChatView::new(terminal.clone(), theme, "Menlo".into(), true, window, cx));
+                assert_eq!(
+                    fresh.read(cx).draft(cx),
+                    "",
+                    "round {round}: fresh ChatView for pane 12 must not inherit draft from another test or thread"
+                );
+            }
+        });
+
+        stop.store(true, Ordering::Relaxed);
+        writer.join().expect("writer thread");
+        crate::scrollsave::clear_draft_in(&crate::config::data_dir(), &keys);
     }
 }

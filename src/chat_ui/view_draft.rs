@@ -262,7 +262,9 @@ impl ChatView {
             edits: edits_map.into_values().collect(),
             open_edit,
         };
-        let _ = crate::scrollsave::write_chat_draft_in(&crate::config::data_dir(), &keys, &draft);
+        if let Some(state_dir) = crate::scrollsave::draft_state_dir() {
+            let _ = crate::scrollsave::write_chat_draft_in(&state_dir, &keys, &draft);
+        }
     }
 
     pub(super) fn restore_pending_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -296,7 +298,10 @@ impl ChatView {
                 self.draft_keys.push(key.clone());
             }
         }
-        let Some(saved) = crate::scrollsave::read_chat_draft_in(&crate::config::data_dir(), &keys) else {
+        let Some(state_dir) = crate::scrollsave::draft_state_dir() else {
+            return;
+        };
+        let Some(saved) = crate::scrollsave::read_chat_draft_in(&state_dir, &keys) else {
             return;
         };
         if !saved.text.trim().is_empty() {

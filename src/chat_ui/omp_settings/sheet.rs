@@ -1272,7 +1272,9 @@ impl ChatView {
                 keys.push(old.clone());
             }
         }
-        crate::scrollsave::clear_draft_in(&crate::config::data_dir(), &keys);
+        if let Some(state_dir) = crate::scrollsave::draft_state_dir() {
+            crate::scrollsave::clear_draft_in(&state_dir, &keys);
+        }
         self.composer.update(cx, |input, cx| input.set_value("", window, cx));
         self.draft_edited = false;
         self.empty = true;
