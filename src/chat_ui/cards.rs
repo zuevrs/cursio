@@ -1389,6 +1389,18 @@ pub(super) fn revert_questions(ix: usize, confirm: Option<Vec<String>>, asking: 
     (bar.is_some() || pill.is_some()).then(|| div().w_full().flex().flex_col().children(bar).children(pill).into_any_element())
 }
 
+/// The way on of the pill that asks about dirty files (`revert-confirm-N`): it overwrites them and puts the files back, which is Undo (T3-10);
+/// under the edit box it goes on to send the edited words after it.
+pub(super) fn overwrite_words(then: Then) -> &'static str {
+    if then == Then::Send { "Overwrite & send" } else { "Overwrite & undo" }
+}
+
+/// The way on of the question under a message (`msg-revert-yes-N`): putting files back is Undo, as the card that ends a turn says it (`Undo all`);
+/// the message's own arrow says "Go back to here" (T3-10). Under the edit box it says what else it does.
+pub(super) fn undo_words(then: Then) -> &'static str {
+    if then == Then::Send { "Undo files and send" } else { "Undo" }
+}
+
 /// The pill that says which dirty files would be overwritten by taking the conversation back (`revert-confirm-N` goes on and overwrites
 /// them, `revert-cancel-N` lets it be). Under the edit box (`then` is `Then::Send`) going on says the edited words after it.
 pub(super) fn revert_pill(ix: usize, conflicts: &[String], then: Then, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
@@ -1437,7 +1449,7 @@ pub(super) fn revert_pill(ix: usize, conflicts: &[String], then: Then, theme: Th
                                 })
                                 .ok();
                         })
-                        .child(if then == Then::Send { "Overwrite & send" } else { "Overwrite & Revert" }),
+                        .child(overwrite_words(then)),
                     move || format!("revert-confirm-{ix}"),
                 ))
                 .child(named(
@@ -1465,10 +1477,11 @@ pub(super) fn revert_pill(ix: usize, conflicts: &[String], then: Then, theme: Th
 }
 
 /// The question under a message whose revert was asked for (`msg-revert-confirm-N`): what putting the files back would change as git said it
-/// ("Revert 3 files (+12 -5)", or "Files already match this checkpoint"), the first of the files with the lines each would take and give,
+/// ("Undo 3 files (+12 -5)", or "Files already match this checkpoint"), the first of the files with the lines each would take and give,
 /// the way to go on (`msg-revert-yes-N`, once git has said) and the way to let it be (`msg-revert-cancel-N`). Under the edit box
 /// (`then` is `Then::Send`) it has a button between the two, which says the words and leaves the files (`msg-revert-keep-N`), and the way on
-/// says what it does in its words: "Revert files and send".
+/// says what it does in its words: "Undo files and send". The way on is "Undo" under a message that is only taken back: the card has the
+/// words of the one that ends a turn (`Undo all`), for the same thing, putting the files back (T3-10); the message's own arrow says "Go back to here".
 pub(super) fn revert_bar(ix: usize, preview: &Preview, then: Then, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
     let (words, tone, files, ready) = match preview {
         Preview::Reading => ("Checking what would change\u{2026}".to_string(), dim(theme), &[][..], false),
@@ -1550,7 +1563,7 @@ pub(super) fn revert_bar(ix: usize, preview: &Preview, then: Then, theme: Theme,
                         .gap(px(S1))
                         .child(button(
                             "msg-revert-yes",
-                            if then == Then::Send { "Revert files and send" } else { "Confirm revert" },
+                            undo_words(then),
                             theme.warn.opacity(0.22),
                             theme.warn.opacity(0.34),
                             theme.text,

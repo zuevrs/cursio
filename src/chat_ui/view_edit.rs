@@ -29,7 +29,7 @@ impl ChatView {
     }
 
     /// Computes how many items to keep in the transcript when reverting or forking at item `ix`.
-    /// For a user message (`Item::User`), `Revert to here` rolls back that user turn and all subsequent turns (putting the user's
+    /// For a user message (`Item::User`), `Go back to here` rolls back that user turn and all subsequent turns (putting the user's
     /// words back into the composer), whereas for an assistant message (`Item::Said`), it keeps up to the end of that assistant turn.
     pub(crate) fn turn_keep_for_revert(items: &[Item], ix: usize) -> usize {
         if matches!(items.get(ix), Some(Item::User { .. })) {
@@ -147,7 +147,7 @@ impl ChatView {
                 if any_exists {
                     if !force_overwrite {
                         if let Err(err) = chat_tools::revert_turn_hunks(&cwd, &patch_hunks) {
-                            self.revert_confirm = Some((ix, keep, vec![format!("{err} (Revert transcript only)")]));
+                            self.revert_confirm = Some((ix, keep, vec![format!("{err} (Go back in the Thread only)")]));
                             cx.notify();
                             return None;
                         }
@@ -219,7 +219,7 @@ impl ChatView {
         cx.notify();
     }
 
-    /// "Revert" under the message at `ix` was clicked. Where the files of the turns that taking the conversation back to it would undo were
+    /// The arrow under the message at `ix` ("Go back to here") was clicked. Where the files of the turns that taking the conversation back to it would undo were
     /// kept (they have a checkpoint), git is asked what putting them back would change, and the answer is a question under the message
     /// (`revert_bar`): nothing is taken back until it is confirmed. Where nothing was kept, there is nothing to tell, and the conversation is
     /// taken back at once, as it always was.
@@ -264,7 +264,7 @@ impl ChatView {
         cx.notify();
     }
 
-    /// "Confirm revert": the conversation goes back to the message that was asked about, and its files with it (`revert_to_here` asks once
+    /// "Undo", on the question under the message: the conversation goes back to the message that was asked about, and its files with it (`revert_to_here` asks once
     /// more about the files that were changed since the turns ended). There is nothing to confirm until git has said what would change.
     pub(super) fn confirm_revert(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.revert_ask.as_ref().is_some_and(|ask| ask.preview != Preview::Reading) {
