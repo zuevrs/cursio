@@ -31,13 +31,6 @@ fn branch_chip(id: &'static str, branch: String, theme: Theme) -> Stateful<gpui_
     )
 }
 
-/// Whether the head of the sessions, in a panel `width` wide, names the branch beside the project: where the panel is as wide as it
-/// begins (`SESSIONS_WIDTH`) and wider. Narrower the room is the project's: the project is what the head says, and a branch cut down to
-/// its first letters ("m...") says nothing at all. The panes' own header names the branch of the pane in front as well.
-fn head_shows_branch(width: f32) -> bool {
-    width >= SESSIONS_WIDTH
-}
-
 /// How wide and where a side panel's box is drawn when `done` of its `design::motion::SIDEBAR` opening has gone by: it grows
 /// from the edge of the window it sits on, while the panes under it are resized once to their final place.
 pub(super) fn eased_dock_box(side: files_panel::Side, rect: Rect, done: f32) -> (f32, f32) {
@@ -52,8 +45,8 @@ pub(super) fn eased_dock_box(side: files_panel::Side, rect: Rect, done: f32) -> 
 
 /// What the panels beside the panes call the place that the pane in front is in, and which of two words they speak of it with. A place is
 /// a project where a repository is, and then it has the project's name; anywhere else it is the folder that the pane's files are shown
-/// for. So one folder has one name and one word in the head of the sessions, in the section under the tabs, in the words of its switch and
-/// of its empty line, and in the files: not "No project" in one, "beta" in another, and "This project" in a third.
+/// for. So one folder has one name and one word in the head of the sessions, in the section under the tabs, in the line of the funnel's
+/// menu and in the words of its empty line, and in the files: not "No project" in one, "beta" in another, and "This project" in a third.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Place {
     pub(super) name: String,
@@ -73,14 +66,9 @@ impl Place {
         }
     }
 
-    /// The switch of the sessions, for the choice of this place.
+    /// The line of the funnel's menu of the sessions, for the choice of this place.
     pub(super) fn this(&self) -> &'static str {
         if self.repository { "This project" } else { "This folder" }
-    }
-
-    /// What the tip of the switch says of going back to the choice of this place.
-    pub(super) fn back_to(&self) -> &'static str {
-        if self.repository { "Back to this project" } else { "Back to this folder" }
     }
 
     /// What the list of sessions says when this place has none.
@@ -106,7 +94,7 @@ impl Workspace {
     }
 
     /// What the panels call the place of the pane in front, as text for a scripted run: what the head of the sessions and the head of the
-    /// files call it, and what the switch of the sessions says for it.
+    /// files call it, and what the line of the funnel's menu says for it (`switch` in the text: the name scripts know it by).
     pub(super) fn describe_place(&self) -> String {
         format!(
             "place: {} | files head {} | switch {}\n",
@@ -144,11 +132,11 @@ impl Workspace {
             .tone(&theme, Tone::Raised)
     }
 
-    /// The sessions of the project, a panel at the left of the panes, after the sidebar when there is one. Its head is the
-    /// project, which is where the others are gone to from, and the way to put the panel away.
+    /// The sessions of the project, a panel at the left of the panes, after the sidebar when there is one. Its head is two rows: the
+    /// project, which is where the others are gone to from, with the way to a new session; and under it the one field of the list with
+    /// its funnel (`sessions_head`). The branch is for the pane's header to say, and the bar's button puts the panel away.
     pub(super) fn render_sessions(&self, rect: Rect, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
-        let branch = self.files.tree.as_ref().and_then(|tree| tree.branch()).map(str::to_string);
         let name = self.sessions_project_name("Sessions");
         let switchable = self.machine.is_none() || self.far.is_some();
         let project_chip = probe::named(
@@ -183,11 +171,6 @@ impl Workspace {
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_palette(window, cx))),
             || "session-new".to_string(),
         );
-        let close_button = probe::named(
-            controls::icon_button("sessions-close", assets::CLOSE, theme)
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_sessions(window, cx))),
-            || "sessions-close".to_string(),
-        );
         let header = div()
             .h(px(HEADER_HEIGHT))
             .flex_none()
@@ -197,7 +180,6 @@ impl Workspace {
             .items_center()
             .gap(px(design::XS))
             .child(project_stop)
-            .children(branch.filter(|_| head_shows_branch(rect.w)).map(|branch| branch_chip("sessions-branch", branch, theme)))
             .child(div().flex_1())
             // The way to a new session: it is the one fill of the panel.
             .child(self.card_stop(
@@ -207,14 +189,6 @@ impl Workspace {
                 window,
                 cx,
                 |this, window, cx| this.toggle_palette(window, cx),
-            ))
-            .child(self.card_stop(
-                "sessions-close",
-                close_button,
-                controls::RADIUS,
-                window,
-                cx,
-                |this, window, cx| this.toggle_sessions(window, cx),
             ));
         let card = self
             .dock_card("sessions", rect)
@@ -778,26 +752,14 @@ mod tests {
     }
 
     #[test]
-    fn the_head_of_the_sessions_names_the_branch_only_where_the_panel_is_as_wide_as_it_begins() {
-        for (width, named) in [
-            (SESSIONS_WIDTH + 120.0, true),
-            (SESSIONS_WIDTH, true),
-            (SESSIONS_WIDTH - 0.5, false),
-            (208.0, false),
-            (FILES_LEAST, false),
-        ] {
-            assert_eq!(head_shows_branch(width), named, "a panel {width} wide");
-        }
-    }
-
-    #[test]
     fn one_place_has_one_name_and_one_word_in_every_panel_whether_or_not_a_repository_is_there() {
         let repository = projects::Found::new("/work/alpha".into(), Some("main".to_string()));
         let bare = projects::Found::new("/srv/git/delta.git".into(), None);
         let started_in = projects::Found { root: "/work/gamma".into(), branch: None, kind: projects::Kind::Folder, copy: None };
-        let project = ("This project", "Back to this project", "No sessions in this project");
-        let folder = ("This folder", "Back to this folder", "No sessions in this folder");
-        // What was found for the pane, the folder that its files are at, and then the name, the switch, its tip and the empty line.
+        // the funnel's menu (build4_left_sidebar): the switch has no tip of going back any more, the line of the menu is the way back.
+        let project = ("This project", "No sessions in this project");
+        let folder = ("This folder", "No sessions in this folder");
+        // What was found for the pane, the folder that its files are at, and then the name, the word of the line, and the empty line.
         let table = [
             (Some(&repository), Some("/work/alpha"), Some(("alpha", project))),
             // The files can be at a folder inside the project: the project is still the place.
@@ -810,7 +772,7 @@ mod tests {
         ];
         for (found, files, want) in table {
             let place = Place::of(found, files.map(Path::new));
-            let got = place.as_ref().map(|place| (place.name.as_str(), (place.this(), place.back_to(), place.no_sessions())));
+            let got = place.as_ref().map(|place| (place.name.as_str(), (place.this(), place.no_sessions())));
             assert_eq!(got, want, "found {found:?}, files at {files:?}");
         }
         // The files call a folder what the head of the sessions calls it.

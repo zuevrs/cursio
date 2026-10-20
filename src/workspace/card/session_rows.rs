@@ -707,11 +707,9 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The head of the list: the place to filter, a well with no label, and under it the choice between this project and all
-    /// folders, with the menu of the agents beside it when the list has more than one to choose from (`filter_visible`).
-    /// In the section under the tabs (`in_sidebar`) there is none of that until the search glyph of the section's head opens it: then
-    /// ONE row holds the well, and at its right end the scope as a chip of two states and the menu of the agents
-    /// (`sidebar::filter_row_shown`); closed, the list starts under the head.
+    /// The head of the list: ONE row, drawn always and the same in the panel and in the section under the tabs (`in_sidebar`): the
+    /// place to filter, a well with no label, and at its end the funnel, whose menu holds what else narrows the list, the choice between
+    /// this project and all folders and the agents (`open_filter_menu`). Where accounts are set up their chips stand under it.
     pub(super) fn sessions_head(&self, items: &[Item], in_sidebar: bool, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let card = &self.files.card;
@@ -722,8 +720,8 @@ impl Workspace {
         let search = probe::named(
             controls::field_well(&theme, if focused { controls::FieldState::Focused } else { controls::FieldState::Rest })
                 .id("session-filter")
-                .when(in_sidebar, |well| well.flex_1().min_w_0())
-                .when(!in_sidebar, |well| well.flex_none())
+                .flex_1()
+                .min_w_0()
                 .cursor_text()
                 .on_mouse_down(
                     MouseButton::Left,
@@ -779,68 +777,25 @@ impl Workspace {
                 cx,
                 |this, window, cx| this.session_filter_focus(window, cx),
             )
-            .when(in_sidebar, |well| well.flex_1().min_w_0())
-            .when(!in_sidebar, |well| well.flex_none())
+            .flex_1()
+            .min_w_0()
             .into_any_element()
         };
-        // On another computer the list is of its project: it has no question for the other folders.
-        let scope = self.machine.is_none().then(|| {
-            let all = self.session_all();
-            // The place is a project where a repository is and a folder where there is none, and the head over the list names it so.
-            let place = self.place();
-            let this = place.as_ref().map_or("This project", |place| place.this());
-            let back = place.as_ref().map_or("Back to this project", |place| place.back_to());
-            if in_sidebar {
-                // One chip that says the scope it is in and switches to the other; it answers to both names of the two choices of the
-                // panel, so that what clicks one of them finds it.
-                let chip = controls::chip("session-scope", if all { "All folders" } else { this }, theme)
-                    .on(Tone::Ground)
-                    .selected(all)
-                    .tooltip(widgets::tip(if all { back } else { "Look in every folder" }, None, None, theme))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_session_scope(!all, cx)));
-                let named = probe::named(chip, || "session-scope-project".to_string());
-                return probe::named(named, || "session-scope-all".to_string()).into_any_element();
-            }
-            controls::segmented(theme)
-                .flex_1()
-                .children([false, true].map(|every| {
-                    let stop_name = if every { "session-scope-all" } else { "session-scope-project" };
-                    self.card_stop(
-                        stop_name,
-                        probe::named(
-                            controls::segment(
-                                ("session-scope", usize::from(every)),
-                                if every { "All folders" } else { this },
-                                all == every,
-                                theme,
-                            )
-                            .flex_1()
-                            .justify_center()
-                            .px(px(design::SM))
-                            .text_size(px(11.5))
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_session_scope(every, cx))),
-                            move || stop_name.to_string(),
-                        ),
-                        999.0,
-                        window,
-                        cx,
-                        move |this, _, cx| this.set_session_scope(every, cx),
-                    )
-                    .flex_1()
-                }))
-                .into_any_element()
-        });
-        // One click on the agents' menu shows only the sessions of one agent (or of some). It is there when there is a choice to make,
-        // or one is made and is to be let go of; the menu's lines are the old chips (`shown_chips`) and keep their names.
-        let agents = filter_visible(items, &card.chips).then(|| {
+        // One click on the funnel opens what narrows the list besides the words: the choice between this project and all folders, and the
+        // agents (`open_filter_menu`: the lines of the old chips, `shown_chips`, keep their names). It is lit while the list is not as it
+        // begins (an agent is chosen, or all folders are asked for), and it is there whenever its menu has a line: on another computer,
+        // where the list is of its project only, that is when there is a choice of agent.
+        let all = self.session_all();
+        let tip = if self.machine.is_none() { "Filter by project or agent" } else { "Filter by agent" };
+        let funnel = (self.machine.is_none() || filter_visible(items, &card.chips)).then(|| {
             self.card_stop(
                 "sessions-filter",
                 probe::named(
                     controls::icon_button("sessions-filter", assets::FILTER, theme)
                         .when(in_sidebar, |button| button.on(Tone::Ground))
-                        .selected(!card.chips.is_empty())
+                        .selected(!card.chips.is_empty() || all)
                         .opens_list(false)
-                        .tooltip(widgets::tip_for_icon("Filter by agent", None, theme))
+                        .tooltip(widgets::tip_for_icon(tip, None, theme))
                         .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.open_filter_menu(event.position(), window, cx))),
                     || "sessions-filter".to_string(),
                 ),
@@ -884,38 +839,19 @@ impl Workspace {
             })
             .filter(|chips| !chips.is_empty())
             .map(|chips| div().flex().flex_wrap().gap(px(design::XS)).children(chips));
-        if in_sidebar {
-            let row = crate::sidebar::filter_row_shown(self.sidebar.searching, typed).then(|| {
-                div()
-                    .flex_none()
-                    .w_full()
-                    .px(px(design::SM))
-                    .pb(px(design::XS))
-                    .flex()
-                    .items_center()
-                    .gap(px(design::XS))
-                    .child(search)
-                    .children(scope)
-                    .children(agents)
-            });
-            let accounts = accounts.map(|chips| div().px(px(design::SM)).pb(px(design::XS)).child(chips));
-            return div().flex_none().w_full().flex().flex_col().children(row).children(accounts).into_any_element();
-        }
-        let mut head = div()
+        // The one row is as tall as the well and the air under it, which the head over it (36 points) does not have on its own.
+        let row = div()
             .flex_none()
             .w_full()
             .px(px(design::SM))
-            .pt(px(design::XS))
             .pb(px(design::SM))
             .flex()
-            .flex_col()
-            .gap(px(design::SM))
-            .child(search);
-        if scope.is_some() || agents.is_some() {
-            head = head.child(div().flex().items_center().gap(px(design::XS)).children(scope).children(agents));
-        }
-        head = head.children(accounts);
-        head.into_any_element()
+            .items_center()
+            .gap(px(design::XS))
+            .child(search)
+            .children(funnel);
+        let accounts = accounts.map(|chips| div().px(px(design::SM)).pb(px(design::SM)).child(chips));
+        div().flex_none().w_full().flex().flex_col().child(row).children(accounts).into_any_element()
     }
 
     /// Returns the cached merged, sorted, and arranged sessions list for `root`, rebuilding it only when its inputs change.
@@ -1003,17 +939,35 @@ impl Workspace {
         Some(next)
     }
 
-    /// Opens the menu of the agents where it was asked for: "All", and each agent that has a row or is chosen (`shown_chips`), with a
-    /// tick before those that are chosen and how many rows each has. A line chooses the agent, or lets go of it, and closes the menu.
+    /// Opens the menu of the funnel where it was asked for: first the two places the list can be of (this project, all folders; not on
+    /// another computer, whose list is of its project), with a tick before the one it is of; then "All" and each agent that has a row or
+    /// is chosen (`shown_chips`), with a tick before those that are chosen and how many rows each has. A line chooses, and closes the menu.
     fn open_filter_menu(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let (theme, this) = (self.theme, cx.entity().downgrade());
-        let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) else { return };
-        let chips = self
-            .cached_sessions(&root, cx)
+        let root = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf());
+        let chips = root
+            .and_then(|root| self.cached_sessions(&root, cx))
             .map(|cached| cached.shown_chips)
             .unwrap_or_else(|| shown_chips(&[], &self.files.card.chips));
+        // The place is a project where a repository is and a folder where there is none, and the line names it so.
+        let scope = self.machine.is_none().then(|| (self.place().map_or("This project", |place| place.this()), self.session_all()));
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(176.0));
+            for (every, (here, all)) in scope.into_iter().flat_map(|scope| [(false, scope), (true, scope)]) {
+                let this = this.clone();
+                let (word, name) = if every { ("All folders", "session-scope-all") } else { (here, "session-scope-project") };
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, _| probe::named(filter_line(word, 0, all == every, theme), move || name.to_string()))
+                        .on_click(move |_, window, cx| {
+                            this.update(cx, |this, cx| {
+                                this.files.card.menu = None;
+                                this.focus_current(window, cx);
+                                this.set_session_scope(every, cx);
+                            })
+                            .ok();
+                        }),
+                );
+            }
             for chip in chips {
                 let this = this.clone();
                 let key = chip.key.clone();
@@ -2253,4 +2207,8 @@ mod empty_sessions_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_archive_tests.rs"]
 mod session_archive_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_head_tests.rs"]
+mod session_head_tests;
 
