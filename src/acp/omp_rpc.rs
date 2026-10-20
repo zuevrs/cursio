@@ -309,6 +309,9 @@ pub enum RpcCommand {
     SetAskDialog {
         enabled: bool,
     },
+    SetHostTools {
+        tools: Vec<RpcHostToolDef>,
+    },
 }
 
 impl RpcCommand {
@@ -352,6 +355,7 @@ impl RpcCommand {
             RpcCommand::SteerSubagent { .. } => "steer_subagent",
             RpcCommand::GetSubagents { .. } => "get_subagents",
             RpcCommand::SetAskDialog { .. } => "set_ask_dialog",
+            RpcCommand::SetHostTools { .. } => "set_host_tools",
         }
     }
 
@@ -459,6 +463,19 @@ impl ExtensionUiResponse {
     }
 }
 
+/// Definition of a host tool registered with `omp --mode rpc` via `set_host_tools`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RpcHostToolDef {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    pub description: String,
+    #[serde(default)]
+    pub parameters: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hidden: Option<bool>,
+}
+
 /// Reply frame sent on stdin to answer a `host_tool_call` event from `omp --mode rpc`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct HostToolResult {
@@ -471,6 +488,15 @@ pub struct HostToolResult {
 }
 
 impl HostToolResult {
+    pub fn ok(id: impl Into<String>, result: Value) -> HostToolResult {
+        HostToolResult {
+            kind: "host_tool_result".to_string(),
+            id: id.into(),
+            result,
+            is_error: None,
+        }
+    }
+
     pub fn error(id: impl Into<String>, message: impl Into<String>) -> HostToolResult {
         let msg = message.into();
         HostToolResult {
@@ -829,9 +855,11 @@ pub enum RpcEvent {
     #[serde(rename = "host_tool_call")]
     HostToolCall {
         id: String,
+        #[serde(rename = "toolCallId", default)]
+        tool_call_id: Option<String>,
         #[serde(rename = "toolName")]
         tool_name: String,
-        #[serde(default)]
+        #[serde(default, alias = "arguments")]
         args: Value,
     },
     #[serde(rename = "host_tool_cancel")]
@@ -2419,6 +2447,189 @@ pub fn resolve_omp_rpc_command(command: &[String], flag_omp_rpc: bool) -> Option
     Some(out)
 }
 
+enum HostToolBackend {
+    Cursio(crate::mcp::Server),
+    Stdio(StdioMcpClient),
+}
+
+impl std::fmt::Debug for HostToolBackend {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            HostToolBackend::Cursio(_) => f.write_str("HostToolBackend::Cursio"),
+            HostToolBackend::Stdio(c) => f.debug_tuple("HostToolBackend::Stdio").field(&c.command).finish(),
+        }
+    }
+}
+
+struct StdioMcpClient {
+    command: String,
+    child: std::process::Child,
+    stdin: std::process::ChildStdin,
+    stdout: std::io::BufReader<std::process::ChildStdout>,
+    next_id: u64,
+}
+
+impl Drop for StdioMcpClient {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl StdioMcpClient {
+    fn spawn(command: &str, args: &[String], env_pairs: &[(String, String)]) -> Result<StdioMcpClient, String> {
+        use std::process::{Command, Stdio};
+        let mut cmd = Command::new(command);
+        cmd.args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        for (k, v) in env_pairs {
+            cmd.env(k, v);
+        }
+        let mut child = cmd.spawn().map_err(|e| format!("failed to spawn MCP server '{command}': {e}"))?;
+        let stdin = child.stdin.take().ok_or_else(|| "missing MCP stdin".to_string())?;
+        let stdout = std::io::BufReader::new(child.stdout.take().ok_or_else(|| "missing MCP stdout".to_string())?);
+        let mut client = StdioMcpClient {
+            command: command.to_string(),
+            child,
+            stdin,
+            stdout,
+            next_id: 1,
+        };
+        let _ = client.request(
+            "initialize",
+            json!({
+                "protocolVersion": "2024-11-05",
+                "capabilities": {},
+                "clientInfo": {"name": "cursio-omp-rpc", "version": "1.0"}
+            }),
+        )?;
+        let _ = client.notify("notifications/initialized", json!({}));
+        Ok(client)
+    }
+
+    fn notify(&mut self, method: &str, params: Value) -> Result<(), String> {
+        use std::io::Write;
+        let line = serde_json::to_string(&json!({
+            "jsonrpc": "2.0",
+            "method": method,
+            "params": params,
+        }))
+        .map_err(|e| e.to_string())?;
+        writeln!(self.stdin, "{line}").map_err(|e| e.to_string())?;
+        self.stdin.flush().map_err(|e| e.to_string())
+    }
+
+    fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        use std::io::{BufRead, Write};
+        let req_id = self.next_id;
+        self.next_id = self.next_id.wrapping_add(1);
+        let line = serde_json::to_string(&json!({
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "method": method,
+            "params": params,
+        }))
+        .map_err(|e| e.to_string())?;
+        writeln!(self.stdin, "{line}").map_err(|e| e.to_string())?;
+        self.stdin.flush().map_err(|e| e.to_string())?;
+        let mut buf = String::new();
+        for _ in 0..64 {
+            buf.clear();
+            let n = self.stdout.read_line(&mut buf).map_err(|e| e.to_string())?;
+            if n == 0 {
+                return Err(format!("MCP server '{}' closed stdout", self.command));
+            }
+            let Ok(val) = serde_json::from_str::<Value>(buf.trim()) else {
+                continue;
+            };
+            if val.get("id").and_then(Value::as_u64) == Some(req_id) {
+                if let Some(err) = val.get("error") {
+                    let msg = err.get("message").and_then(Value::as_str).unwrap_or("MCP error");
+                    return Err(msg.to_string());
+                }
+                return Ok(val.get("result").cloned().unwrap_or(Value::Null));
+            }
+        }
+        Err(format!("MCP server '{}' did not answer {method}", self.command))
+    }
+
+    fn list_tools(&mut self) -> Vec<RpcHostToolDef> {
+        let Ok(res) = self.request("tools/list", json!({})) else {
+            return Vec::new();
+        };
+        mcp_tools_to_host_defs(&res)
+    }
+
+    fn call_tool(&mut self, name: &str, arguments: &Value) -> HostToolResult {
+        match self.request("tools/call", json!({"name": name, "arguments": arguments})) {
+            Ok(res) => mcp_result_to_host_tool_result("", res),
+            Err(err) => HostToolResult::error("", err),
+        }
+    }
+}
+
+fn mcp_tools_to_host_defs(result: &Value) -> Vec<RpcHostToolDef> {
+    let Some(arr) = result.get("tools").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for item in arr {
+        let Some(name) = item.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let label = item
+            .get("title")
+            .or_else(|| item.get("label"))
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .or_else(|| Some(name.to_string()));
+        let description = item
+            .get("description")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let parameters = item
+            .get("inputSchema")
+            .or_else(|| item.get("parameters"))
+            .cloned()
+            .unwrap_or_else(|| json!({"type": "object", "properties": {}}));
+        out.push(RpcHostToolDef {
+            name: name.to_string(),
+            label,
+            description,
+            parameters,
+            hidden: None,
+        });
+    }
+    out
+}
+
+fn mcp_result_to_host_tool_result(id: impl Into<String>, res: Value) -> HostToolResult {
+    let is_error = res.get("isError").and_then(Value::as_bool).filter(|&b| b);
+    let content = res
+        .get("content")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_else(|| vec![json!({"type": "text", "text": res.to_string()})]);
+    let mut result_obj = json!({"content": content});
+    if let Some(details) = res.get("details").or_else(|| res.get("structuredContent")) {
+        result_obj["details"] = details.clone();
+    }
+    if is_error == Some(true) {
+        HostToolResult {
+            kind: "host_tool_result".to_string(),
+            id: id.into(),
+            result: result_obj,
+            is_error: Some(true),
+        }
+    } else {
+        HostToolResult::ok(id, result_obj)
+    }
+}
+
 /// Stateful bridge between Cursio's `Engine` (which speaks ACP JSON-RPC 2.0 `Message`) and an `omp --mode rpc` child process.
 #[derive(Debug)]
 pub struct OmpRpcBridge {
@@ -2450,6 +2661,9 @@ pub struct OmpRpcBridge {
     pending_promote: HashMap<String, String>,
     req_commands: HashMap<String, String>,
     roster: plan::Roster,
+    host_tool_defs: Vec<RpcHostToolDef>,
+    host_tool_backends: Vec<HostToolBackend>,
+    host_tool_routes: HashMap<String, usize>,
 }
 
 impl Default for OmpRpcBridge {
@@ -2490,6 +2704,9 @@ impl OmpRpcBridge {
             pending_promote: HashMap::new(),
             req_commands: HashMap::new(),
             roster: plan::Roster::default(),
+            host_tool_defs: Vec::new(),
+            host_tool_backends: Vec::new(),
+            host_tool_routes: HashMap::new(),
         }
     }
 
@@ -2519,6 +2736,127 @@ impl OmpRpcBridge {
         let id = self.alloc_rpc_id(cmd.kind_name());
         out_rpc.push(cmd.into_frame(id.clone()).to_json_line());
         id
+    }
+
+    fn configure_mcp_servers(&mut self, params: &Value, to_rpc: &mut Vec<String>) {
+        let Some(servers) = params.get("mcpServers").and_then(Value::as_array) else {
+            return;
+        };
+        if servers.is_empty() {
+            return;
+        }
+        let mut defs: Vec<RpcHostToolDef> = Vec::new();
+        let mut backends: Vec<HostToolBackend> = Vec::new();
+        let mut routes: HashMap<String, usize> = HashMap::new();
+
+        for srv in servers {
+            let Some(command) = srv.get("command").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
+                continue;
+            };
+            let args: Vec<String> = srv
+                .get("args")
+                .and_then(Value::as_array)
+                .map(|arr| arr.iter().filter_map(Value::as_str).map(str::to_string).collect())
+                .unwrap_or_default();
+            let env_pairs: Vec<(String, String)> = srv
+                .get("env")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|item| {
+                            let name = item.get("name")?.as_str()?.to_string();
+                            let value = item.get("value")?.as_str()?.to_string();
+                            Some((name, value))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+
+            if args.first().map(String::as_str) == Some("mcp")
+                && let Ok(opts) = crate::mcp::Options::parse(&args[1..])
+            {
+                let pane = env_pairs
+                    .iter()
+                    .find(|(k, _)| k == "CURSIO_PANE")
+                    .and_then(|(_, v)| v.trim().parse::<u32>().ok())
+                    .or_else(|| std::env::var("CURSIO_PANE").ok().and_then(|v| v.trim().parse::<u32>().ok()));
+                let spawner = crate::mcp::Spawner::of(std::path::Path::new(command));
+                let server = crate::mcp::Server::new(&opts, Box::new(spawner)).in_pane(pane);
+                let cancel = crate::mcp::Cancel::new(std::sync::atomic::AtomicBool::new(false));
+                if let Some(reply) = server.answer(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}), &cancel)
+                    && let Some(result) = reply.get("result")
+                {
+                    let srv_defs = mcp_tools_to_host_defs(result);
+                    if !srv_defs.is_empty() {
+                        let backend_idx = backends.len();
+                        backends.push(HostToolBackend::Cursio(server));
+                        for def in srv_defs {
+                            if let std::collections::hash_map::Entry::Vacant(e) = routes.entry(def.name.clone()) {
+                                e.insert(backend_idx);
+                                defs.push(def);
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+
+            if let Ok(mut client) = StdioMcpClient::spawn(command, &args, &env_pairs) {
+                let srv_defs = client.list_tools();
+                if !srv_defs.is_empty() {
+                    let backend_idx = backends.len();
+                    backends.push(HostToolBackend::Stdio(client));
+                    for def in srv_defs {
+                        if let std::collections::hash_map::Entry::Vacant(e) = routes.entry(def.name.clone()) {
+                            e.insert(backend_idx);
+                            defs.push(def);
+                        }
+                    }
+                }
+            }
+        }
+
+        self.host_tool_defs = defs.clone();
+        self.host_tool_backends = backends;
+        self.host_tool_routes = routes;
+        if !defs.is_empty() {
+            self.send_cmd(RpcCommand::SetHostTools { tools: defs }, to_rpc);
+        }
+    }
+
+    fn execute_host_tool(&mut self, id: &str, tool_name: &str, args: &Value) -> Option<HostToolResult> {
+        let &backend_idx = self.host_tool_routes.get(tool_name)?;
+        let backend = self.host_tool_backends.get_mut(backend_idx)?;
+        let mut res = match backend {
+            HostToolBackend::Cursio(server) => {
+                let cancel = crate::mcp::Cancel::new(std::sync::atomic::AtomicBool::new(false));
+                let req = json!({
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "tools/call",
+                    "params": {
+                        "name": tool_name,
+                        "arguments": args,
+                    }
+                });
+                match server.answer(&req, &cancel) {
+                    Some(reply) => {
+                        if let Some(err) = reply.get("error") {
+                            let msg = err.get("message").and_then(Value::as_str).unwrap_or("tool call failed");
+                            HostToolResult::error(id, msg)
+                        } else if let Some(result) = reply.get("result").cloned() {
+                            mcp_result_to_host_tool_result(id, result)
+                        } else {
+                            HostToolResult::error(id, "empty tool result")
+                        }
+                    }
+                    None => HostToolResult::error(id, "tool server returned no answer"),
+                }
+            }
+            HostToolBackend::Stdio(client) => client.call_tool(tool_name, args),
+        };
+        res.id = id.to_string();
+        Some(res)
     }
 
     /// Rewinds the active `omp --mode rpc` session in place to the `user_turn_index`-th user message
@@ -2584,10 +2922,12 @@ impl OmpRpcBridge {
                     });
                 }
                 "session/new" => {
+                    self.configure_mcp_servers(&params, &mut to_rpc);
                     self.pending_session_open = Some((id, "session/new".to_string()));
                     self.send_cmd(RpcCommand::GetState, &mut to_rpc);
                 }
                 "session/load" | "session/resume" => {
+                    self.configure_mcp_servers(&params, &mut to_rpc);
                     let target = params.get("sessionId").and_then(Value::as_str).unwrap_or_default().to_string();
                     if !target.is_empty() && target != self.session_id {
                         self.session_id = target.clone();
@@ -2600,6 +2940,7 @@ impl OmpRpcBridge {
                     self.send_cmd(RpcCommand::GetState, &mut to_rpc);
                 }
                 "session/fork" => {
+                    self.configure_mcp_servers(&params, &mut to_rpc);
                     let target = params
                         .get("entryId")
                         .or_else(|| params.get("sessionId"))
@@ -2899,7 +3240,11 @@ impl OmpRpcBridge {
                         }
                         return (to_rpc, to_engine);
                     }
-                    RpcEvent::HostToolCall { id, tool_name, .. } => {
+                    RpcEvent::HostToolCall { id, tool_name, args, .. } => {
+                        if let Some(reply) = self.execute_host_tool(id, tool_name, args) {
+                            to_rpc.push(reply.to_json_line());
+                            return (to_rpc, to_engine);
+                        }
                         to_rpc.push(
                             HostToolResult::error(
                                 id,
@@ -5282,5 +5627,97 @@ modelPresets:
         let deferred_val: Value = serde_json::from_str(&after_resp_rpc[1]).unwrap();
         assert_eq!(deferred_val["type"], "prompt");
         assert_eq!(deferred_val["message"], "edited second turn");
+    }
+
+    #[test]
+    fn cursio_mcp_servers_become_set_host_tools_and_execute_host_tool_calls() {
+        let dir = std::env::temp_dir().join(format!(
+            "cursio-omp-host-tools-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let fake_cursio = dir.join("fake-cursio.sh");
+        {
+            use std::io::Write;
+            let mut f = std::fs::File::create(&fake_cursio).unwrap();
+            writeln!(
+                f,
+                "#!/bin/sh\nif [ \"$1\" = \"ps\" ]; then\n  printf '[{{\"id\":42,\"name\":\"worker\",\"cwd\":\"/tmp\"}}]\\n'\n  exit 0\nfi\nprintf '{{\"ok\":true}}\\n'\n"
+            )
+            .unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&fake_cursio, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+        }
+
+        let mut bridge = OmpRpcBridge::new();
+        let new_req = request(
+            2,
+            "session/new",
+            json!({
+                "cwd": "/tmp",
+                "mcpServers": [{
+                    "name": "cursio",
+                    "command": fake_cursio.to_string_lossy(),
+                    "args": ["mcp", "--tools", "panes"],
+                    "env": [{"name": "CURSIO_PANE", "value": "7"}]
+                }]
+            }),
+        );
+        let (to_rpc, to_eng) = bridge.from_engine(&new_req);
+        assert!(to_eng.is_empty());
+        assert_eq!(to_rpc.len(), 2, "expected set_host_tools + get_state: {to_rpc:?}");
+        let set_tools_val: Value = serde_json::from_str(&to_rpc[0]).unwrap();
+        assert_eq!(set_tools_val["type"], "set_host_tools");
+        let tools_arr = set_tools_val["tools"].as_array().expect("tools array");
+        assert!(!tools_arr.is_empty(), "expected Cursio MCP tools to be registered");
+        assert!(
+            tools_arr.iter().any(|t| t["name"] == "pane_list" && t["parameters"]["type"] == "object"),
+            "expected pane_list tool in set_host_tools: {tools_arr:?}"
+        );
+        assert!(
+            tools_arr.iter().any(|t| t["name"] == "pane_send"),
+            "expected pane_send tool in --tools panes set_host_tools"
+        );
+        let get_state_val: Value = serde_json::from_str(&to_rpc[1]).unwrap();
+        assert_eq!(get_state_val["type"], "get_state");
+
+        // Calling pane_list via host_tool_call executes in-process against Cursio's MCP server
+        // and returns host_tool_result without any error notice to the Engine.
+        let (call_rpc, call_eng) = bridge.from_rpc(
+            r#"{"type":"host_tool_call","id":"ht-call-1","toolCallId":"call_1","toolName":"pane_list","arguments":{}}"#,
+        );
+        assert!(call_eng.is_empty(), "registered host_tool_call must not emit refusal notice: {call_eng:?}");
+        assert_eq!(call_rpc.len(), 1);
+        let res_val: Value = serde_json::from_str(&call_rpc[0]).unwrap();
+        assert_eq!(res_val["type"], "host_tool_result");
+        assert_eq!(res_val["id"], "ht-call-1");
+        assert!(res_val.get("isError").is_none(), "expected non-error host_tool_result: {res_val}");
+        let text = res_val["result"]["content"][0]["text"].as_str().unwrap_or_default();
+        assert!(text.contains("\"worker\""), "expected fake-cursio ps output in host_tool_result: {text}");
+
+        // Self-pane guard (CURSIO_PANE=7) is preserved when omp calls pane_send on pane 7.
+        let (self_rpc, self_eng) = bridge.from_rpc(
+            r#"{"type":"host_tool_call","id":"ht-call-2","toolCallId":"call_2","toolName":"pane_send","arguments":{"pane":"7","text":"hi"}}"#,
+        );
+        assert!(self_eng.is_empty());
+        assert_eq!(self_rpc.len(), 1);
+        let self_val: Value = serde_json::from_str(&self_rpc[0]).unwrap();
+        assert_eq!(self_val["type"], "host_tool_result");
+        assert_eq!(self_val["id"], "ht-call-2");
+        assert_eq!(self_val["isError"], true);
+        let err_text = self_val["result"]["content"][0]["text"].as_str().unwrap_or_default();
+        assert!(
+            err_text.contains("pane 7 is the pane you are running in"),
+            "expected self-pane refusal: {err_text}"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

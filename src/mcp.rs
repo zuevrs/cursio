@@ -2144,8 +2144,7 @@ impl Spawner {
         std::env::current_exe().map(|exe| Spawner { exe }).map_err(|error| format!("where is cursio? {error}"))
     }
 
-    /// A spawner of some other program, for tests that run no cursio.
-    #[cfg(test)]
+    /// A spawner of a chosen `cursio` binary (or stand-in), for embedded host-tool bridges and tests.
     pub fn of(exe: &Path) -> Spawner {
         Spawner { exe: exe.to_path_buf() }
     }
@@ -2500,9 +2499,8 @@ impl Server {
         }
     }
 
-    /// The same, as if it were run in this pane (none: in no pane), whatever the environment of the test says.
-    #[cfg(test)]
-    fn in_pane(mut self, pane: Option<u32>) -> Server {
+    /// The same, as if it were run in this pane (none: in no pane), whatever the environment says.
+    pub fn in_pane(mut self, pane: Option<u32>) -> Server {
         self.pane = pane;
         self
     }
