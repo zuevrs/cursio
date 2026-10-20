@@ -141,6 +141,7 @@ mod new_page;
 mod page_small_scroll;
 mod strip_press;
 mod not_open;
+mod footer_card_theme;
 mod omp_settings;
 mod thoughts_off;
 mod ask_one;

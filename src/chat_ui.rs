@@ -635,9 +635,16 @@ impl Morph {
     }
 }
 
+/// The look of the window as it is now, kept in step by `ChatView::set_theme`, for what is drawn on every frame out of something that was built
+/// once. A card of the footer is built when it opens and its rows are drawn for as long as it stays, and the ground of a menu follows the look as
+/// soon as it changes: a row that had kept the theme of the moment it opened read white on white when the look changed under it.
+type LiveTheme = std::rc::Rc<std::cell::Cell<Theme>>;
+
 pub struct ChatView {
     terminal: Entity<Terminal>,
     theme: Theme,
+    /// What the cards that are open read their colours from on each frame (`LiveTheme`): always `theme`, as of the last `set_theme`.
+    card_theme: LiveTheme,
     /// The font that code and what a step printed are set in.
     mono: SharedString,
     pub(crate) composer: Entity<TextareaState>,
@@ -1168,6 +1175,7 @@ impl ChatView {
         let mut view = ChatView {
             terminal,
             theme,
+            card_theme: LiveTheme::new(std::cell::Cell::new(theme)),
             mono,
             composer,
             focus,
