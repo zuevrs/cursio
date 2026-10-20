@@ -121,9 +121,6 @@ pub(super) struct SidebarState {
     pub(super) split: Cell<Option<(f32, f32)>>,
     /// The divider between the list of the tabs and the Sessions section is being dragged.
     splitting: bool,
-    /// The search glyph of the Sessions section's head opened the row under it that holds the filter and the scope. Not kept: the
-    /// section is as plain as the mock with each new window.
-    pub(super) searching: bool,
     /// The share of the column that the person gave the list of the tabs with that divider (`model::share_at`), until a double
     /// click on it puts it back to what the tabs need. Kept in the layout (`State::sidebar_split`).
     pub(super) chosen: Option<f32>,
@@ -181,7 +178,6 @@ impl SidebarState {
             end: None,
             split: Cell::new(None),
             splitting: false,
-            searching: false,
             chosen: None,
             carry: None,
             asked: None,
@@ -958,9 +954,8 @@ impl Workspace {
     fn fold_sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.files.sessions.folded = !self.files.sessions.folded;
         if self.files.sessions.folded {
-            // The row of the filter is put away with the rows, and the keyboard does not stay in it. What is typed in it stays, and
-            // shows the row again when the rows are back (`model::filter_row_shown`).
-            self.sidebar.searching = false;
+            // The field of the filter is put away with the rows, and the keyboard does not stay in it. What is typed in it stays, and
+            // narrows the list again when the rows are back.
             if self.files.card.filter_field().is_some_and(|field| field.read(cx).focus.is_focused(window)) {
                 self.focus_current(window, cx);
             }
@@ -969,60 +964,8 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Whether something is typed in the well of the filter (what `session_query` says of it, which the card keeps to itself).
-    fn side_filter_typed(&self, cx: &gpui_kit::App) -> bool {
-        self.files.card.filter_field().is_some_and(|field| !field.read(cx).text().trim().is_empty())
-    }
-
-    /// The keyboard goes to the well of the filter. The row that holds it may be drawn only in the next frame, so it goes once the
-    /// frame that opens the row is made.
-    fn side_filter_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(field) = self.files.card.filter_field().cloned() {
-            let focus = field.read(cx).focus.clone();
-            window.defer(cx, move |window, cx| window.focus(&focus, cx));
-        }
-    }
-
-    /// The search glyph of the section's head: it opens the one row under the head that holds the well and the scope, and the
-    /// keyboard goes to the well; a folded section comes back first, as the row is among the rows. Pressed with the row open, it
-    /// puts the row away, unless something is typed in the well (`model::glyph_does`). It does not filter: that is for what is
-    /// typed.
-    fn side_sessions_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let was_folded = std::mem::take(&mut self.files.sessions.folded);
-        let typed = self.side_filter_typed(cx);
-        let shown = !was_folded && model::filter_row_shown(self.sidebar.searching, typed);
-        match model::glyph_does(shown, typed) {
-            model::Glyph::Open => {
-                self.sidebar.searching = true;
-                self.side_filter_focus(window, cx);
-            }
-            model::Glyph::Focus => self.side_filter_focus(window, cx),
-            model::Glyph::Close => {
-                self.sidebar.searching = false;
-                if self.files.card.filter_field().is_some_and(|field| field.read(cx).focus.is_focused(window)) {
-                    self.focus_current(window, cx);
-                }
-            }
-        }
-        if was_folded {
-            self.touch(cx);
-        }
-        cx.notify();
-    }
-
-    /// Esc in the well of the section: the keyboard goes back to the pane; clears nothing, and puts the row away only when the well
-    /// is empty (`model::esc_does`).
-    pub(super) fn side_filter_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let typed = self.side_filter_typed(cx);
-        if model::esc_does(typed) == model::Esc::Close {
-            self.sidebar.searching = false;
-        }
-        self.focus_current(window, cx);
-        cx.notify();
-    }
-
-    /// The sessions as a section of the column, under the tabs: a head of one row (the arrow that folds it, the word, the project,
-    /// the search and the plus) and under it the list as the panel at the left had it, on the ground of the column: no card, no
+    /// The sessions as a section of the column, under the tabs: a head of one row (the arrow that folds it, the word, the project
+    /// and the plus) and under it the field and the list as the panel at the left has them, on the ground of the column: no card, no
     /// corners, no shadow, and no second plus or close button (the button in the first row puts the section away). `top` and
     /// `height` are where `model::split` put it; folded, it is its head and nothing else.
     fn side_sessions(&self, width: f32, top: f32, height: f32, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
@@ -1086,15 +1029,6 @@ impl Workspace {
                 .child(fold)
                 .children(project)
                 .child(div().flex_1().min_w_0())
-                .child(probe::named(
-                    controls::icon_button("side-sessions-search", assets::SEARCH, theme)
-                        .on(Tone::Ground)
-                        // Lit while the row it opens is there.
-                        .selected(!folded && model::filter_row_shown(self.sidebar.searching, self.side_filter_typed(cx)))
-                        .tooltip(widgets::tip_for_icon("Filter sessions", None, theme))
-                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.side_sessions_search(window, cx))),
-                    || "side-sessions-search".to_string(),
-                ))
                 .child(probe::named(
                     controls::icon_button("session-new", assets::PLUS, theme)
                         .on(Tone::Ground)

@@ -769,7 +769,9 @@ impl Workspace {
                                 if event.keystroke.key != "escape" {
                                     this.focus_current(window, cx);
                                 } else if in_sidebar {
-                                    this.side_filter_escape(window, cx);
+                                    // Under the tabs the words stay when the keyboard goes back to the pane: the well's own clear button
+                                    // takes them away.
+                                    this.focus_current(window, cx);
                                 } else {
                                     this.session_filter_clear(window, cx);
                                 }
@@ -2214,4 +2216,8 @@ mod session_flat_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_head_tests.rs"]
 mod session_head_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_side_tests.rs"]
+mod session_side_tests;
 
