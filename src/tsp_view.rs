@@ -210,6 +210,7 @@ fn tone_colour(word: &str, theme: &Theme) -> Option<Hsla> {
     Some(match word {
         "dim" | "muted" => theme.text_dim,
         "faint" => theme.text_faint,
+        // accent: own-colour — a plugin that names the colour accent, info, link or primary gets the look's accent
         "accent" | "info" | "link" | "primary" => theme.accent,
         "success" | "ins" | "ok" | "done" => theme.ok,
         "warning" | "warn" | "mark" => theme.warn,

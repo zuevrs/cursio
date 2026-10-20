@@ -1078,6 +1078,7 @@ fn usage_chart(spend: &sessions::Spend, spent_said: &dyn Fn(&sessions::Kinds) ->
             .rounded(px(design::R_SMALL))
             // Neutral: the accent is today's bar and nothing else, as it was.
             .bg(if ago == 0 {
+                // accent: owed — today's bar in the chart of the week is the accent, which tells a state (B6)
                 theme.accent
             } else if total == 0 {
                 design::pressed(&theme, Tone::Sunken)

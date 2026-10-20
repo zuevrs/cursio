@@ -1078,9 +1078,13 @@ impl Workspace {
             widgets::Colours { fill: theme.chip, text: theme.text_faint, hover: theme.pill_hover, press: crate::design::press(&theme) }
         } else {
             widgets::Colours {
+                // accent: press — the tinted button palette of the diff view (fill)
                 fill: theme.accent.opacity(0.14),
+                // accent: press — the tinted button palette of the diff view (text)
                 text: theme.accent,
+                // accent: press — the tinted button palette of the diff view (hover)
                 hover: theme.accent.opacity(0.26),
+                // accent: press — the tinted button palette of the diff view (pressed)
                 press: theme.accent.opacity(0.4),
             }
         };
@@ -1334,6 +1338,7 @@ impl Workspace {
             .gap(px(controls::SM))
             .border_b_1()
             .border_color(theme.overlay_border)
+            // accent: owed — the tint of a head band in the diff view (B6)
             .bg(theme.accent.opacity(0.06))
             .child(
                 div()
@@ -1388,6 +1393,7 @@ impl Workspace {
                 .px(px(6.0))
                 .py(px(4.0))
                 .rounded(px(crate::design::R_CONTROL))
+                // accent: owed — the tint of a comment pill banner in the diff view (B6)
                 .bg(theme.accent.opacity(0.08))
                 .flex()
                 .flex_col()

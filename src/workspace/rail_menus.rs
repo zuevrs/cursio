@@ -84,6 +84,7 @@ impl Workspace {
                     .rounded(px(crate::design::R_SMALL))
                     .cursor_pointer()
                     .border_1()
+                    // accent: owed — the edge of the chosen row of a rail menu (B6)
                     .when(chosen, |this| this.bg(theme.pill_active).border_color(theme.accent))
                     .when(!chosen, |this| this.border_color(gpui_kit::transparent_black()).hover(|style| style.bg(theme.pill_hover)).active(|style| style.bg(crate::design::press(&theme))))
                     .child(match choice {

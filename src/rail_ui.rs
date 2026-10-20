@@ -417,6 +417,7 @@ fn item(
                 .items_center()
                 .justify_center()
                 .rounded_full()
+                // accent: press — the number badge of the notch
                 .bg(theme.accent)
                 .text_size(px(9.5))
                 .line_height(px(12.0))
@@ -1346,6 +1347,7 @@ fn stack_view(stack: &rail::Stack, pill: &Entity<RailState>, theme: Theme) -> gp
         use crate::waiting::Kind as Asks;
         let dot = match row.kind {
             Asks::Permission => theme.warn,
+            // accent: transient — the dot of a question or a plan that asks for you
             Asks::Question | Asks::Plan => theme.accent,
             Asks::SignIn => theme.text_faint,
         };

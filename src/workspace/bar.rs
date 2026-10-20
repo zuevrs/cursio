@@ -356,6 +356,7 @@ impl Workspace {
                     }))
                     // A pane carried here goes into this tab, beside the one that has the keyboard there.
                     .drag_over::<DraggedPane>(move |style, _, _, _| {
+                        // accent: transient — the edge of the tab a pane is carried over
                         style.bg(design::selected(&theme, Tone::Ground)).border_1().border_color(theme.accent)
                     })
                     .on_drop(cx.listener(move |this, carried: &DraggedPane, window, cx| {

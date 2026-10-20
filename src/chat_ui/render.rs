@@ -124,9 +124,12 @@ impl Render for ChatView {
             let (built, earlier) = (self.from, chat_msgs::earlier(self.from));
             let seen = self.spans.clone();
             let jump = ButtonCustomVariant::new(cx)
+                // accent: press — the jump-to-latest button fill
                 .color(theme.accent)
                 .foreground(theme.on_fill)
+                // accent: press — the jump-to-latest button hover fill
                 .hover(mix(theme.accent, gpui_kit::white(), 0.14))
+                // accent: press — the jump-to-latest button pressed fill
                 .active(mix(theme.accent, gpui_kit::black(), 0.14));
             let row_at = move |at: usize, window: &mut Window, cx: &mut App| -> AnyElement {
                 if built > 0 && at == 0 {
@@ -173,7 +176,9 @@ impl Render for ChatView {
                     // A pill that a hand presses is a stop of the Tab key too: it is the way back to the latest when the list was scrolled up.
                     .tab_stop(true)
                     .key_context(crate::controls::stop_context("chat-latest"))
+                    // accent: press — the jump-to-latest pill fill
                     .bg(theme.accent)
+                    // accent: press — the jump-to-latest pill edge
                     .border_color(theme.accent)
                     .text_color(theme.on_fill)
                     .rounded_full()
@@ -468,6 +473,7 @@ impl Render for ChatView {
             .border_1()
             .border_color(to)
             // A file that is dragged over the field is outlined, the whole of it, in the colour that says where it will go.
+            // accent: transient — the edge a file dragged over the field makes
             .when(self.local, |this| this.drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(theme.accent).border_2()));
         // Known by name while it is drawn, so that a script can see that the keyboard has the field.
         let outline = if ringed { named(outline, || "chat-ring".to_string()) } else { outline };

@@ -177,8 +177,10 @@ fn colors_of(theme: Theme) -> mermaid::Colors {
         dim: hex(legible_on(dim(theme), ground, theme)),
         line: hex(mix(ground, text, 0.55)),
         fill: hex(mix(ground, text, 0.09)),
+        // accent: own-colour — the stroke of a picture the agent drew is mixed from the look's accent
         stroke: hex(mix(ground, theme.accent, 0.65)),
         ground: hex(ground),
+        // accent: own-colour — the frame of a picture the agent drew is mixed from the look's accent
         frame: hex(mix(ground, theme.accent, 0.09)),
     }
 }
@@ -772,6 +774,7 @@ fn table_view(table: &Table, id: usize, theme: Theme, view: &WeakEntity<ChatView
                 .py(px(S1))
                 .rounded(px(crate::design::R_SMALL))
                 .cursor_pointer()
+                // accent: press — the word button under a picture
                 .text_color(legible(theme.accent, theme))
                 .hover(|style| style.bg(theme.pill_hover))
                 .child(SharedString::from(words))

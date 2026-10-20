@@ -34,6 +34,7 @@ fn tick_box(id: impl Into<ElementId>, on: bool, locked: bool, theme: Theme) -> S
         .items_center()
         .justify_center()
         .rounded(px(design::R_SMALL))
+        // accent: press — the fill of a switch that is on
         .bg(if on { theme.accent } else { design::pressed(&theme, Tone::Raised) })
         .when(on, |tick| tick.child(glyph(assets::CHECK, controls::ICON_SMALL, gpui_kit::white())));
     controls::hit_box(id, (16.0, 16.0))
@@ -1104,6 +1105,7 @@ impl Workspace {
                     let make = name.clone();
                     rows = rows.child(probe::named(
                         popover_kit::choice("ship-branch-new", listed.is_empty(), theme)
+                            // accent: press — the plus before the word that makes a branch
                             .child(glyph(assets::PLUS, controls::ICON_SMALL, theme.accent))
                             .child(
                                 div()
@@ -1111,6 +1113,7 @@ impl Workspace {
                                     .min_w_0()
                                     .truncate()
                                     .text_size(px(12.0))
+                                    // accent: press — the word that makes a branch
                                     .text_color(theme.accent)
                                     .child(SharedString::from(format!("Make branch {name}"))),
                             )
@@ -1355,6 +1358,7 @@ impl Workspace {
                             .truncate()
                             .cursor_pointer()
                             .text_size(px(12.0))
+                            // accent: press — the link to the pull request
                             .text_color(theme.accent)
                             .hover(|style| style.underline())
                             .tooltip(widgets::tip("Open it in the browser", None, None, theme))
