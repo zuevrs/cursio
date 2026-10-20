@@ -140,6 +140,7 @@ mod new_page;
 mod omp_settings;
 mod thoughts_off;
 mod ask_one;
+mod page_fold;
 use composer_and_bar::*;
 use mentions_and_drafts::*;
 use edit_and_revert::*;

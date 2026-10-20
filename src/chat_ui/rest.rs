@@ -232,11 +232,15 @@ impl ChatView {
         let marks = self.rest.marks.clone();
         // A page that holds has the room, worked out from where the rows were drawn; the room of the rest is told where it is, so that it
         // goes on from there when the page lets go.
-        let paged = self.page_room(working);
+        let paged = self.page_room(working, now);
         marks.paged.set(paged.is_some());
         if let Some(room) = paged {
             self.rest.room.keep(room);
             marks.to.set(Some(room));
+            // While the work of the turn folds the page waits for the rows to stand still: a frame has to come after they do.
+            if self.rest.page.folding() && !widgets::step_mode() {
+                window.request_animation_frame();
+            }
             return room;
         }
         // A room that a page gave stays as it was while the reader is up in the Thread (the page let go because he scrolled, or because the
