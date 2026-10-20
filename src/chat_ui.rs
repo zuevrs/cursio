@@ -74,6 +74,10 @@ mod model_search;
 mod motion;
 mod notes;
 mod omp_settings;
+// The sheet of omp's settings over the screen of omp that a pane shows (`workspace::omp_door`), held by the pane.
+pub(crate) use omp_settings::Door as OmpDoor;
+#[cfg(test)]
+pub(crate) use omp_settings::stand_in_for_omp;
 mod page;
 mod pictures;
 mod rest;

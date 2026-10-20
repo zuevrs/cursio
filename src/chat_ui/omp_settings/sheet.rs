@@ -4,7 +4,7 @@
 //! on the thread that draws: every call runs on the background executor, so the thread under the sheet goes on as it was.
 
 use super::{
-    APPEARANCE_NOTE, Change, Job, Model, NOT_SET, PicksUp, ROLES_HEAD, Request, Row, SETTINGS_HEAD, TABS, foot, last_tab, read_failed,
+    APPEARANCE_NOTE, Change, Job, Model, NOT_SET, PicksUp, ROLES_HEAD, Request, Row, SETTINGS_HEAD, TABS, foot_by, last_tab, read_failed,
     remember_tab, role_of, role_settings, shown_of, start_tab, write_role,
 };
 use crate::acp::omp_rpc::OmpModelConfig;
@@ -941,23 +941,26 @@ impl Sheet {
                     .into_any_element();
             }
             Load::Failed { title, why } => {
+                let block = controls::StateBlock::failed(
+                    controls::Room::Page,
+                    title.clone(),
+                    controls::Why::said(why, mono),
+                    controls::Way::retry("omp-retry", cx.listener(|this, _: &ClickEvent, _, cx| this.read(cx))),
+                    &theme,
+                );
+                // Over omp's own screen the way to omp's own screen is the one the person is on.
+                let block = if self.form == Form::Chat {
+                    block.also("omp-open-terminal", "Open omp in Terminal", cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SheetEvent::OpenTerminal)))
+                } else {
+                    block
+                };
                 return div()
                     .flex_1()
                     .min_h_0()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(
-                        controls::StateBlock::failed(
-                            controls::Room::Page,
-                            title.clone(),
-                            controls::Why::said(why, mono),
-                            controls::Way::retry("omp-retry", cx.listener(|this, _: &ClickEvent, _, cx| this.read(cx))),
-                            &theme,
-                        )
-                        .also("omp-open-terminal", "Open omp in Terminal", cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SheetEvent::OpenTerminal)))
-                        .named("omp-failed"),
-                    )
+                    .child(block.named("omp-failed"))
                     .into_any_element();
             }
             Load::Ready(model) => model,
@@ -1348,7 +1351,7 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) {
         let live = self.terminal.read(cx).chat().is_some_and(|log| log.can_rewind);
-        let line = foot(profile.as_deref(), crate::procinfo::home().as_deref(), machine.as_deref(), picks_up(live));
+        let line = foot_by(Form::Chat, profile.as_deref(), crate::procinfo::home().as_deref(), machine.as_deref(), picks_up(live));
         let (theme, mono, computer) = (self.theme, self.mono.clone(), machine.clone());
         // The roles are written into the profile's file on this computer: a Thread on another computer has no rows for them.
         let roles = if self.local { crate::acp::omp_rpc::omp_agent_dir() } else { None };
@@ -1403,32 +1406,136 @@ impl ChatView {
     /// environment already names one), or on the thread's computer over ssh. The profile and the computer are for the foot line.
     fn omp_runner(&self) -> (Arc<dyn Runner + Send + Sync>, Option<PathBuf>, Option<String>) {
         if self.local {
-            let given = std::env::var_os("OMP_CODING_AGENT_DIR")
-                .filter(|value| !value.is_empty())
-                .or_else(|| std::env::var_os(PROFILE_VARIABLE).filter(|value| !value.is_empty()))
-                .or_else(|| std::env::var_os("PI_CONFIG_DIR").filter(|value| !value.is_empty()));
-            let account = if given.is_none() { crate::accounts::active_env(Product::Omp) } else { None };
-            let mut env = Vec::new();
-            if let Some((variable, dir)) = &account {
-                env.push((variable.to_string(), dir.to_string_lossy().into_owned()));
-            }
-            let default = crate::procinfo::home().unwrap_or_default().join(".omp").join("agent");
-            let folder = crate::vendors::omp::omp_folder();
-            let profile = (folder != default).then_some(folder);
-            return (Arc::new(omp_config::Local::new(env)), profile, None);
+            let (runner, profile) = local_runner();
+            return (runner, profile, None);
         }
         let name = self.machine.clone().unwrap_or_default();
         let (config, _) = crate::config::Config::load();
-        let runner: Arc<dyn Runner + Send + Sync> = match crate::control::find_machine(&config, &name) {
-            Ok(machine) => Arc::new(omp_config::Remote::new(machine, Vec::new())),
-            Err(why) => Arc::new(Unknown(Error::Ssh(why))),
-        };
-        (runner, None, Some(name).filter(|name| !name.is_empty()))
+        (remote_runner(&config, &name), None, Some(name).filter(|name| !name.is_empty()))
+    }
+}
+
+/// Where omp's `config` is run on this computer: with the folder of the account that is active for omp, unless the environment already
+/// names a folder. The second is the folder for the foot line, when it is not omp's own.
+fn local_runner() -> (Arc<dyn Runner + Send + Sync>, Option<PathBuf>) {
+    #[cfg(test)]
+    if let Some(runner) = STAND_IN.with(|cell| cell.borrow().clone()) {
+        return (runner, None);
+    }
+    let given = std::env::var_os("OMP_CODING_AGENT_DIR")
+        .filter(|value| !value.is_empty())
+        .or_else(|| std::env::var_os(PROFILE_VARIABLE).filter(|value| !value.is_empty()))
+        .or_else(|| std::env::var_os("PI_CONFIG_DIR").filter(|value| !value.is_empty()));
+    let account = if given.is_none() { crate::accounts::active_env(Product::Omp) } else { None };
+    let mut env = Vec::new();
+    if let Some((variable, dir)) = &account {
+        env.push((variable.to_string(), dir.to_string_lossy().into_owned()));
+    }
+    let default = crate::procinfo::home().unwrap_or_default().join(".omp").join("agent");
+    let folder = crate::vendors::omp::omp_folder();
+    let profile = (folder != default).then_some(folder);
+    (Arc::new(omp_config::Local::new(env)), profile)
+}
+
+/// Where it is run for the computer `name` of the config: over ssh. A name the config does not know is a runner that says so on every call.
+fn remote_runner(config: &crate::config::Config, name: &str) -> Arc<dyn Runner + Send + Sync> {
+    match crate::control::find_machine(config, name) {
+        Ok(machine) => Arc::new(omp_config::Remote::new(machine, Vec::new())),
+        Err(why) => Arc::new(Unknown(Error::Ssh(why))),
     }
 }
 
 /// The variable that names omp's folder of its own for a profile.
 const PROFILE_VARIABLE: &str = "PI_CODING_AGENT_DIR";
+
+#[cfg(test)]
+thread_local! {
+    /// What a test runs omp's `config` through where the program would be run on this computer: a window test of `workspace` opens the
+    /// sheet through the menu of a pane and cannot hand the runner over. A window is one thread, so this is one for each test.
+    static STAND_IN: RefCell<Option<Arc<dyn Runner + Send + Sync>>> = const { RefCell::new(None) };
+}
+
+/// Puts this stand-in in place of omp's `config` on this computer for as long as the guard lives, and no program is run.
+#[cfg(test)]
+pub(crate) fn stand_in_for_omp(runner: Arc<dyn Runner + Send + Sync>) -> impl Drop {
+    struct Put;
+    impl Drop for Put {
+        fn drop(&mut self) {
+            STAND_IN.with(|cell| *cell.borrow_mut() = None);
+        }
+    }
+    STAND_IN.with(|cell| *cell.borrow_mut() = Some(runner));
+    Put
+}
+
+// ---- the screen's side ---------------------------------------------------------------------------------------------------
+
+/// What a pane holds while the sheet is open over omp's own screen, the Terminal form of the agent: the same sheet as `Open` is for a
+/// Thread. The pane's menu opens it (`workspace::omp_door`); it begins on Appearance, which is what omp's screen shows of its own
+/// settings, and it says that the omp that is running has a change at once.
+pub(crate) struct Door {
+    sheet: Entity<Sheet>,
+    _events: Subscription,
+}
+
+impl Door {
+    /// Opens the sheet over the screen of the omp that runs on `machine` (this computer when None). `put_away` is what the holder does when the
+    /// sheet asks to be closed (Esc, a click outside, its button). The roles are text here: a screen has no list of models to pick from.
+    pub(crate) fn open<T: 'static>(
+        theme: Theme,
+        machine: Option<String>,
+        config: &crate::config::Config,
+        window: &mut Window,
+        cx: &mut Context<T>,
+        put_away: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
+    ) -> Self {
+        let (runner, profile, roles) = match machine.as_deref() {
+            None => {
+                let (runner, profile) = local_runner();
+                (runner, profile, crate::acp::omp_rpc::omp_agent_dir())
+            }
+            Some(name) => (remote_runner(config, name), None, None),
+        };
+        // The foot of a screen's sheet is about omp itself, which watches the file: the word for a Thread is not read.
+        let line = foot_by(Form::Terminal, profile.as_deref(), crate::procinfo::home().as_deref(), machine.as_deref(), picks_up(false));
+        let mono = SharedString::from(config.font.family.clone());
+        let setup = Setup { runner, machine, foot: line, form: Form::Terminal, models: Vec::new(), roles };
+        let sheet = cx.new(|cx| Sheet::new(theme, mono, setup, window, cx));
+        let events = cx.subscribe_in(&sheet, window, move |this, _, event: &SheetEvent, window, cx| {
+            if matches!(event, SheetEvent::Close) {
+                put_away(this, window, cx);
+            }
+        });
+        let focus = sheet.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        Door { sheet, _events: events }
+    }
+
+    /// The sheet, to be drawn over the pane's body.
+    pub(crate) fn element(&self) -> AnyElement {
+        self.sheet.clone().into_any_element()
+    }
+
+    /// The look of the window changed.
+    pub(crate) fn set_theme(&self, theme: Theme, cx: &mut App) {
+        self.sheet.update(cx, |sheet, cx| sheet.set_theme(theme, cx));
+    }
+
+    /// Types, as the input method would: into the sheet's search, or into the field it has open.
+    pub(crate) fn type_text(&self, text: &str, window: &mut Window, cx: &mut App) {
+        self.sheet.update(cx, |sheet, cx| sheet.type_text(text, window, cx));
+    }
+
+    /// Where the keyboard is when it is in the sheet and not in one of its fields.
+    pub(crate) fn focus(&self, cx: &App) -> FocusHandle {
+        self.sheet.read(cx).focus.clone()
+    }
+
+    /// What the sheet says, for a scripted run.
+    pub(crate) fn report(&self, cx: &App) -> String {
+        self.sheet.read(cx).report(cx)
+    }
+}
 
 /// When a thread that is running has a change: omp's own screen and its `--mode rpc` watch the file (`live = true`),
 /// while `omp acp` reads it when it starts (`live = false`).

@@ -95,6 +95,9 @@ impl Workspace {
             if let Some(chat) = &pane.chat {
                 chat.update(cx, |chat, cx| chat.set_theme(theme, cx));
             }
+            if let Some(door) = &pane.omp_sheet {
+                door.set_theme(theme, cx);
+            }
         }
         self.session.set_palette(&theme.term);
         if let Some(palette) = &self.palette {

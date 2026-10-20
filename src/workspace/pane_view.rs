@@ -643,6 +643,10 @@ impl Workspace {
         {
             rows.push((label.to_string(), "omp-settings".to_string(), HeaderMenuDo::OmpSettings, true));
         }
+        // The same door in omp's own screen, which has no field to type `/settings` into (`omp_door`).
+        if let Some(label) = self.omp_screen_door(id, cx) {
+            rows.push((label.to_string(), "omp-settings".to_string(), HeaderMenuDo::OmpSettings, true));
+        }
         // The buttons that plugins put in the head and that had no room: a line for each, with the plugin's name beside it.
         if fit.plugins == ChipFit::Hidden {
             rows.extend(plugins::plugin_menu_rows(&plugin_buttons));
@@ -676,7 +680,7 @@ impl Workspace {
                 cx.emit(WorkspaceEvent::Tell("Session ID copied".to_string()));
             }
             HeaderMenuDo::Plugin { plugin, action } => self.run_plugin_command_in(&plugin, &action, Some(id)),
-            HeaderMenuDo::OmpSettings => self.open_omp_settings_in(id, window, cx),
+            HeaderMenuDo::OmpSettings => self.open_omp_settings_from_head(id, window, cx),
         }
         cx.notify();
     }
@@ -1426,6 +1430,8 @@ impl Workspace {
                         this.child(pane_note(note, theme, cx.reduce_motion()))
                     })
                     .when_some(banner, |this, (veil, banner)| this.child(veil).child(banner))
+                    // The sheet of omp's settings, while it is open over omp's own screen (`omp_door`): over the body, under the switch's card.
+                    .children(pane.omp_sheet.as_ref().filter(|_| !shows_chat).map(|door| door.element()))
                     // The card of a pane that is being switched, over everything that the body has (`switch_cover`).
                     .children(layer.card),
             )

@@ -137,7 +137,7 @@ fn omp_settings_sheet_foot_says_at_once_for_native_rpc_thread_and_from_the_next_
         window.render_frame(cx);
         let report = view.read(cx).omp_settings_report(cx).expect("sheet open");
         assert!(
-            report.contains("a running thread picks changes up at once"),
+            report.contains("a running Thread picks changes up at once"),
             "native omp --mode rpc thread must say 'at once' in foot:\n{report}"
         );
         view.update(cx, |view, cx| view.close_omp_settings(window, cx));
@@ -145,7 +145,7 @@ fn omp_settings_sheet_foot_says_at_once_for_native_rpc_thread_and_from_the_next_
     .unwrap();
     cx.run_until_parked();
 
-    // 2. Fallback `omp acp` thread (`Rewindable { can: false }`) -> foot says "from the next thread".
+    // 2. Fallback `omp acp` thread (`Rewindable { can: false }`) -> foot says "from the next Thread".
     cx.update_window(handle, |_, window, cx| {
         terminal.update(cx, |terminal, cx| {
             terminal.hears(&[Event::Rewindable { can: false }], cx);
@@ -156,8 +156,8 @@ fn omp_settings_sheet_foot_says_at_once_for_native_rpc_thread_and_from_the_next_
         window.render_frame(cx);
         let report = view.read(cx).omp_settings_report(cx).expect("sheet open");
         assert!(
-            report.contains("a running thread picks changes up from the next thread"),
-            "fallback omp acp thread must say 'from the next thread' in foot:\n{report}"
+            report.contains("a running Thread picks changes up from the next Thread"),
+            "fallback omp acp thread must say 'from the next Thread' in foot:\n{report}"
         );
     })
     .unwrap();
