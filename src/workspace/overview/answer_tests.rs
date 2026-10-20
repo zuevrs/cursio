@@ -15,7 +15,7 @@ type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 /// What the program of a thread tells when it is up and has been asked to run the tests: the window makes the thread's view of it.
 /// What a thread has written is kept under its session, its pane and its folder (and by the whole test process), so each pane has its own:
 /// the tests do not read each other's words.
-fn told(pane: PaneId) -> Vec<Event> {
+pub(in crate::workspace::overview) fn told(pane: PaneId) -> Vec<Event> {
     vec![
         Event::Reset,
         Event::Hello { who: "Claude".into(), cwd: format!("/w/answer/{pane}"), ready: true, session: Some(format!("answer-test-{pane}")) },
@@ -25,7 +25,7 @@ fn told(pane: PaneId) -> Vec<Event> {
 }
 
 /// What the agent tells next when it asks leave to run a command.
-fn asks() -> Vec<Event> {
+pub(in crate::workspace::overview) fn asks() -> Vec<Event> {
     vec![
         Event::ToolBegan { id: "call-1".into(), title: "cargo test".into(), kind: "execute".into(), parent: None, agent: None, args: None },
         Event::Ask {
