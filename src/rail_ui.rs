@@ -1848,6 +1848,14 @@ impl CardView {
             ))
             .child(div().flex_none().flex().items_center().gap(px(2.0)).children(in_row).child(close))
             .children(over_row.map(|tools| {
+                // The tone of the card, and a short fade at the start of the piece, as the buttons of a session row have: the end of
+                // the words goes into the tone and is not cut off by the first button.
+                let card = design::fill(&theme, Tone::Floating);
+                let veil = gpui_kit::linear_gradient(
+                    90.0,
+                    gpui_kit::linear_color_stop(design::fade(card, 0.0), 0.0),
+                    gpui_kit::linear_color_stop(card, 1.0),
+                );
                 div()
                     .absolute()
                     .top_0()
@@ -1856,12 +1864,10 @@ impl CardView {
                     .right(px(26.0))
                     .flex()
                     .items_center()
-                    .pl(px(8.0))
-                    .rounded(px(design::R_SMALL))
-                    .bg(design::fill(&theme, Tone::Floating))
                     .invisible()
                     .group_hover("rail-card-head", |style| style.visible())
-                    .child(tools)
+                    .child(div().flex_none().w(px(design::SM)).h_full().bg(veil))
+                    .child(div().flex_none().h_full().flex().items_center().bg(card).child(tools))
             }))
     }
 
