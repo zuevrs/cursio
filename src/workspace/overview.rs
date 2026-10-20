@@ -268,6 +268,10 @@ pub(super) fn step_timeline(lanes: &[Vec<f32>], at: Option<(usize, usize)>, way:
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Placed {
     pub(super) column: Column,
+    /// The tray the tab would be in if nothing had rung or ended while the person was away: what its panes do and nothing more. A tab that
+    /// is only unread is in the first tray (`column`) and this says which state it is in really, which is where the List puts its row when
+    /// the row does not call for the person (`Laid::by_state`).
+    pub(super) plain: Column,
     pub(super) stand: crate::activity::Stand,
     pub(super) head: Option<usize>,
 }
@@ -280,6 +284,10 @@ pub(super) struct Placed {
 pub(super) struct Laid {
     /// The tabs of each tray, in the order they are drawn: a family together, its head first, then the tabs that it began.
     pub(super) by_col: [Vec<usize>; 4],
+    /// The rows of the List: the same tabs, each under the heading of its own state and not in the tray of its family, so that a family's
+    /// rows stand together only where they share a state. They are in the order of the trays, which keeps a family's cards in a row where
+    /// they do, and the keys of the List go through them in this order.
+    pub(super) by_state: [Vec<usize>; 4],
     /// The tab that each tab stands under, when its card is one of a family (a tab that nothing else began, or that began others, is the
     /// head of its own).
     pub(super) under: Vec<Option<usize>>,
@@ -310,6 +318,12 @@ impl Laid {
             return cards.len();
         }
         cards.iter().filter(|&&ix| self.calls.get(ix).copied().unwrap_or(true)).count()
+    }
+
+    /// The number that the heading of the List's section in `slot` shows: its rows, every one of which is of the state that the heading
+    /// says (`by_state`: the first holds only what calls for the person), so that the number and the rows are the same count.
+    pub(super) fn list_head(&self, slot: usize) -> usize {
+        self.by_state[slot].len()
     }
 }
 
@@ -400,7 +414,23 @@ pub(super) fn lay_out(tabs: &[Placed]) -> Laid {
         by_col[slot].push(top);
         by_col[slot].extend(kids[top].iter().copied());
     }
-    Laid { by_col, under, kids, own: tabs.iter().map(|placed| placed.column).collect(), calls }
+    // The List does not keep a family together: each tab stands under its own state. A tab that is only unread (it rang or ended while the
+    // person was away), in a family that has a card that asks or failed, is in the first tray with that family and is not counted there
+    // (`calls`): it stands under what it does itself (a Manager at work under Running, a child that ended under Done), so that the first
+    // heading holds what calls for the person and the number on it is the number of its rows. A tab alone that is unread calls, and stands
+    // under the first heading as it does on the Board.
+    let mut by_state: [Vec<usize>; 4] = Default::default();
+    for &ix in by_col.iter().flatten() {
+        let column = match tabs[ix].column {
+            Column::NeedsInput if !calls[ix] => match tabs[ix].plain {
+                Column::NeedsInput => Column::IdleDone,
+                state => state,
+            },
+            column => column,
+        };
+        by_state[slot_of(column)].push(ix);
+    }
+    Laid { by_col, by_state, under, kids, own: tabs.iter().map(|placed| placed.column).collect(), calls }
 }
 
 /// The rows (first, and one past the last) that show in a room `room` high when the grid is scrolled `top` down, with
@@ -1016,8 +1046,10 @@ impl Workspace {
             }
             ViewMode::Board | ViewMode::List => {
                 let agents = self.agents(cx);
-                let by_col = self.board_layout(&agents, cx).by_col;
-                let next = if mode == ViewMode::List { step_list(&by_col, cursor, way) } else { step_board(&by_col, cursor, way) };
+                let laid = self.board_layout(&agents, cx);
+                // The List goes through its rows, each under its own state; the Board through its trays, a family whole.
+                let by_col = laid.by_col;
+                let next = if mode == ViewMode::List { step_list(&laid.by_state, cursor, way) } else { step_board(&by_col, cursor, way) };
                 if let Some(overview) = self.overview.as_mut() {
                     overview.cursor = next;
                     // The keys have moved it: that card is the one that is open, where the pointer is on none.
@@ -1124,6 +1156,11 @@ impl Workspace {
 
     /// Which Kanban column the tab at `ix` belongs to, from what its panes look like (`tab_looks`).
     fn column_of(&self, ix: usize, looks: &[rail::Look], attention: bool, cx: &gpui_kit::App) -> Column {
+        classify_tab(looks, attention, self.dirty_files_of(ix, cx))
+    }
+
+    /// How many uncommitted files the folder of the tab at `ix` has, which is what makes an agent that finished one for review.
+    fn dirty_files_of(&self, ix: usize, cx: &gpui_kit::App) -> usize {
         let found = self.tab_facts(ix, cx);
         let mut dirty = found.branch.as_ref().map_or(0, |b| b.dirty as usize);
         if dirty == 0
@@ -1132,7 +1169,7 @@ impl Workspace {
         {
             dirty = self.files.card.ship.read.as_ref().map_or(0, |s| s.status.files.len());
         }
-        classify_tab(looks, attention, dirty)
+        dirty
     }
 
     /// What waits for the person among the tabs, counted as the Board's cards lie: the number on the bar's button.
@@ -1148,9 +1185,15 @@ impl Workspace {
         let placed: Vec<Placed> = (0..self.tabs.len())
             .map(|ix| match self.tab_looks(ix, agents) {
                 Some((looks, attention)) => {
-                    Placed { column: self.column_of(ix, &looks, attention, cx), stand: stand_of(&looks, attention), head: heads[ix] }
+                    let dirty = self.dirty_files_of(ix, cx);
+                    Placed {
+                        column: classify_tab(&looks, attention, dirty),
+                        plain: classify_tab(&looks, false, dirty),
+                        stand: stand_of(&looks, attention),
+                        head: heads[ix],
+                    }
                 }
-                None => Placed { column: Column::IdleDone, stand: crate::activity::Stand::Draft, head: heads[ix] },
+                None => Placed { column: Column::IdleDone, plain: Column::IdleDone, stand: crate::activity::Stand::Draft, head: heads[ix] },
             })
             .collect();
         lay_out(&placed)
@@ -1605,14 +1648,23 @@ impl Workspace {
         // How the Board and the List lie: the tabs of each tray in the order they are drawn, a family together, its head first.
         let laid = overview.mode.inbox().then(|| self.board_layout(&agents, cx));
         if let Some(laid) = &laid {
-            let trays: Vec<String> = Column::ALL.iter().zip(&laid.by_col).map(|(column, tray)| format!("{} {tray:?}", column.label())).collect();
+            // The List says its rows under the state of each, the Board its trays with a family whole.
+            let listed = overview.mode == ViewMode::List;
+            let trays: Vec<String> = Column::ALL
+                .iter()
+                .enumerate()
+                .map(|(slot, column)| format!("{} {:?}", column.label(), if listed { &laid.by_state[slot] } else { &laid.by_col[slot] }))
+                .collect();
             out.push_str(&format!("overview trays: {}\n", trays.join(" | ")));
             // What the heads over the trays say of them, and what the hint over the Board's button and the number on it say of the cards
             // that call for the person.
             let heads: Vec<String> = Column::ALL
                 .iter()
                 .enumerate()
-                .map(|(slot, column)| head_as_drawn(*column, laid.head(slot), laid.by_col[slot].len()))
+                .map(|(slot, column)| match listed {
+                    true => head_as_drawn(*column, laid.list_head(slot), laid.by_state[slot].len()),
+                    false => head_as_drawn(*column, laid.head(slot), laid.by_col[slot].len()),
+                })
                 .collect();
             out.push_str(&format!("overview heads: {}\n", heads.join(" | ")));
             let alerts = Alerts::of(laid);
@@ -1645,6 +1697,12 @@ impl Workspace {
                     out.push_str(&format!("      kin: {}, own tray {}\n", self.kin_words(ix, laid, &agents), laid.own[ix].label()));
                     // How a card of a family says it stands itself at the end of its title (`-` for a card in the tray of its own state).
                     out.push_str(&format!("      word: {}\n", self.word_words(ix, laid, &agents)));
+                    // Whose a row of the List is, said beside its name, where its head is another tab (`under <name>`).
+                    if overview.mode == ViewMode::List
+                        && let Some(head) = laid.under[ix]
+                    {
+                        out.push_str(&format!("      under: {}\n", titles.as_ref().map_or_else(|| self.tab_label(head, cx).0, |titles| titles[head].clone())));
+                    }
                     out.push_str(&format!("      foot: {}\n", self.foot_words(ix, laid, &agents)));
                     // What the foot is set in: the colour of what asks for the person, or the quiet one (`FootInk`).
                     out.push_str(&format!("      ink: {}\n", self.foot_ink_words(ix, &agents)));
@@ -1985,7 +2043,7 @@ mod tests {
     }
 
     fn placed(column: Column, stand: crate::activity::Stand, head: Option<usize>) -> Placed {
-        Placed { column, stand, head }
+        Placed { column, plain: column, stand, head }
     }
 
     /// 0 works alone. 1 works and began 2 (works), 3 (asks) and 4 (done). 5 is done alone.

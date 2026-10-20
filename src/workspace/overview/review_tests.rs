@@ -12,7 +12,8 @@ fn tray(looks: &[Look], dirty: usize) -> Column {
 
 /// The tab that the window lays for panes that look like `looks` in a folder with `dirty` changed files.
 fn placed(looks: &[Look], dirty: usize) -> Placed {
-    Placed { column: classify_tab(looks, false, dirty), stand: stand_of(looks, false), head: None }
+    let column = classify_tab(looks, false, dirty);
+    Placed { column, plain: column, stand: stand_of(looks, false), head: None }
 }
 
 #[test]

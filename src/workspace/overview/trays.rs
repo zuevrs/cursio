@@ -102,6 +102,8 @@ const LIST_ROW: f32 = 36.0;
 const LIST_HEAD: f32 = 32.0;
 /// The most room that the name of a row keeps for itself when the row has a task line to say after it.
 const LIST_NAME_MOST: f32 = 200.0;
+/// The most room that `under <name>` takes beside the name of a row of a family's: a long name of a head is cut with an ellipsis.
+const LIST_UNDER_MOST: f32 = 150.0;
 /// How much of the scroll area above and below the visible window is still built as cards or rows: two cards each way, so a wheel
 /// step shows a card or row at once.
 const INBOX_OVERSCAN: f32 = 240.0;
@@ -460,6 +462,9 @@ struct Face {
     tile: Option<Div>,
     /// The foot's words: how long it has been so.
     foot: String,
+    /// The name of the head that began this tab, where it is another tab: a row of the List says `under <name>` beside its own, since the List
+    /// does not keep a family together and a child may stand far from its head.
+    under: Option<String>,
     /// How its own agent stands, in the one set of words of every list of agents, for a card that stands with its family (`card_word`): its
     /// tray is its family's most urgent member's, and only this tells the card's own state. None for a card that is in the tray of its own.
     word: Option<&'static str>,
@@ -549,6 +554,7 @@ impl Workspace {
             said.push((String::new(), widgets::tip_words(&last.text, 80)));
         }
         let title = titles.get(ix).cloned().unwrap_or_else(|| self.tab_label(ix, cx).0);
+        let under = laid.under[ix].map(|head| titles.get(head).cloned().unwrap_or_else(|| self.tab_label(head, cx).0));
         let project = if many { self.card_project(ix, cx).filter(|name| *name != title) } else { None };
         Face {
             ix,
@@ -561,6 +567,7 @@ impl Workspace {
             glance,
             tile: stand.disc,
             foot,
+            under,
             word,
             steps: said,
             agent: agent.map(|agent| agent.name.clone()),
@@ -1042,7 +1049,8 @@ impl Workspace {
     // ---- the List --------------------------------------------------------------------------------------------------------
 
     /// The same cards as dense rows under the same headings: the tile, the title, how it stands, and where the buttons come when
-    /// the pointer is on the row.
+    /// the pointer is on the row. Each row is under the heading of its own state, the rows of a family where they share one and not
+    /// together (`Laid::by_state`), and a child says whose it is beside its name.
     #[allow(clippy::too_many_arguments)]
     fn render_list(
         &self,
@@ -1058,7 +1066,7 @@ impl Workspace {
         let theme = self.theme;
         let view_h = (viewport.1 - self.bar_height() - HEADER_H).max(160.0);
         let mut total_h = PANEL_PAD;
-        for (slot, members) in laid.by_col.iter().enumerate() {
+        for (slot, members) in laid.by_state.iter().enumerate() {
             if slot > 0 {
                 total_h += design::SM;
             }
@@ -1072,7 +1080,7 @@ impl Workspace {
             .into_iter()
             .enumerate()
             .map(|(slot, column)| {
-                let members = &laid.by_col[slot];
+                let members = &laid.by_state[slot];
                 let heights = vec![LIST_ROW; members.len()];
                 let (first, last, before, after) = slice_spans(&heights, section_y + LIST_HEAD, 0.0, view_top, view_h);
                 section_y += LIST_HEAD
@@ -1095,7 +1103,7 @@ impl Workspace {
                     .id(column.probe_name())
                     .flex()
                     .flex_col()
-                    .child(div().h(px(LIST_HEAD)).flex_none().px(px(design::MD)).flex().items_center().child(self.tray_heading(column, laid.head(slot), members.len())))
+                    .child(div().h(px(LIST_HEAD)).flex_none().px(px(design::MD)).flex().items_center().child(self.tray_heading(column, laid.list_head(slot), members.len())))
                     .when(members.is_empty(), |section| {
                         section.child(div().px(px(design::MD)).pb(px(design::SM)).text_size(px(12.0)).text_color(theme.text_faint).child(empty_line(column)))
                     })
@@ -1120,6 +1128,7 @@ impl Workspace {
         let picked = overview.cursor == ix;
         let kid = face.kin == Kin::Kid;
         let told = face.glance.told.clone();
+        let under = face.under.clone();
         let ink = FootInk::of(face.asks).colour(&theme);
         let meta = if hot {
             self.inbox_buttons(&face, cx).into_any_element()
@@ -1141,7 +1150,6 @@ impl Workspace {
             .h(px(LIST_ROW))
             .flex_none()
             .px(px(design::MD))
-            .when(kid, |row| row.pl(px(design::MD + KID_INDENT)))
             .flex()
             .items_center()
             .gap(px(design::SM))
@@ -1151,11 +1159,21 @@ impl Workspace {
             .when(picked && overview.inbox.keyed.get(), |row| row.selected_tone(&theme, Tone::Ground))
             .when(kid, |row| row.child(glyph(assets::GIT_BRANCH, controls::ICON_SMALL, theme.text_faint)))
             .children(face.tile)
-            .child(match told {
+            .child(match (told, under) {
+                // A row with no task line and no head is as it was: the name has all the room.
+                (None, None) => div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(13.0))
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .text_color(theme.text)
+                    .child(SharedString::from(face.title)),
                 // A row that has a task line says it, dim, between the name and the time (the one line of the card of the Board, and the
                 // one the lanes of the Timeline say): the name keeps its width up to `LIST_NAME_MOST` and the line takes what is left and
-                // ends in an ellipsis.
-                Some(line) => div()
+                // ends in an ellipsis. A child says whose it is right after its name, in the quiet text, since the List does not keep a
+                // family together.
+                (told, under) => div()
                     .flex_1()
                     .min_w_0()
                     .flex()
@@ -1172,16 +1190,16 @@ impl Workspace {
                             .text_color(theme.text)
                             .child(SharedString::from(face.title)),
                     )
-                    .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(line))),
-                // A row with none is as it was: the name has all the room.
-                None => div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(13.0))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                    .text_color(theme.text)
-                    .child(SharedString::from(face.title)),
+                    .children(under.map(|head| {
+                        div()
+                            .flex_none()
+                            .max_w(px(LIST_UNDER_MOST))
+                            .truncate()
+                            .text_size(px(11.5))
+                            .text_color(theme.text_faint)
+                            .child(SharedString::from(format!("under {head}")))
+                    }))
+                    .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(told.unwrap_or_default()))),
             })
             .when(face.manager, |row| row.child(glyph(assets::CROWN, controls::ICON_SMALL, theme.text_faint)))
             .when(face.asks, |row| row.child(widgets::dot(ink, 6.0)))
