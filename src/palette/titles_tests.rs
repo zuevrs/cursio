@@ -2,8 +2,8 @@
 //! bar alone (`src/app.rs`). A new command that is written in Title Case fails here, with the word that gave it away.
 use super::*;
 
-/// The words that keep their capitals in the middle of a title: names of products and editors, and initials.
-const KEEP: &[&str] = &["Cursio", "Cursio's", "Cursor", "Zed", "VS", "Code", "ID", "PR"];
+/// The words that keep their capitals in the middle of a title: names of products, editors and forms (`Thread`, `Terminal`: `fix6_thread_capital`), and initials.
+const KEEP: &[&str] = &["Cursio", "Cursio's", "Cursor", "Zed", "VS", "Code", "Thread", "Threads", "Terminal", "ID", "PR"];
 
 /// The words of `title` after the first that begin with a capital and are not on the list above.
 fn capitals_in(title: &str) -> Vec<&str> {

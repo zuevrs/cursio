@@ -547,9 +547,9 @@ pub struct Recent {
 /// says: titles were Title Case until the sentence-case sweep of 2026-10-20 (`Rename Tab` is `Rename tab`), and `current` finds a command by
 /// its words in any case, so that table has no row for that.
 pub(crate) const RENAMED: &[(&str, &str)] = &[
-    ("cmd:New Chat", "cmd:New thread"), // words-allow: The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
-    ("cmd:New Chat with...", "cmd:New thread with..."), // words-allow: The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
-    ("cmd:Add a Chat Agent...", "cmd:Add a thread agent..."), // words-allow: The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
+    ("cmd:New Chat", "cmd:New Thread"), // words-allow: The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
+    ("cmd:New Chat with...", "cmd:New Thread with..."), // words-allow: The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
+    ("cmd:Add a Chat Agent...", "cmd:Add a Thread agent..."), // words-allow: The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
     ("cmd:Run a Schedule...", "cmd:Run an automation..."), // words-allow: The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
     ("cmd:Show Schedule Runs", "cmd:Show automation runs"), // words-allow: The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
     ("cmd:Quit and End All Sessions", "cmd:Quit and end all panes"),
@@ -607,12 +607,19 @@ mod tests {
     use std::time::Instant;
 
     /// The titles of the commands that the two tests below are about, as the window gives them: this file knows no command.
-    const TODAY: &[&str] = &["New thread", "Archive task", "New tab", "Rename tab"];
+    /// `Thread` has its capital (`fix6_thread_capital`).
+    const TODAY: &[&str] = &["New Thread", "New Thread with...", "Add a Thread agent...", "Archive task", "New tab", "Rename tab"];
 
     #[test]
     fn a_pick_under_an_old_title_is_the_pick_of_the_command_that_has_the_new_one_and_is_kept_once() {
-        let saved: Vec<String> = ["cmd:New Chat", "history:ls", "cmd:New Thread", "cmd:Archive Task", "cmd:New Tab"].map(String::from).to_vec();
-        assert_eq!(Recent::new(&saved, TODAY).list(), ["cmd:New thread", "history:ls", "cmd:Archive task", "cmd:New tab"]);
+        let saved: Vec<String> = ["cmd:New Chat", "history:ls", "cmd:New thread", "cmd:New Thread", "cmd:Archive Task", "cmd:New Tab"].map(String::from).to_vec();
+        // Thread has its capital (fix6_thread_capital): both `cmd:New Chat` and `cmd:New thread` resolve to `cmd:New Thread`.
+        assert_eq!(Recent::new(&saved, TODAY).list(), ["cmd:New Thread", "history:ls", "cmd:Archive task", "cmd:New tab"]);
+        for old in ["cmd:New thread", "cmd:New Thread", "cmd:New Chat"] {
+            assert_eq!(current(old, TODAY), "cmd:New Thread", "{old}");
+        }
+        assert_eq!(current("cmd:New thread with...", TODAY), "cmd:New Thread with...");
+        assert_eq!(current("cmd:Add a thread agent...", TODAY), "cmd:Add a Thread agent...");
         // A key that is a title of today is left as it was, and so is one that looks like an old one.
         assert_eq!(current("cmd:New tab", TODAY), "cmd:New tab");
         assert_eq!(current("cmd:New Chats", TODAY), "cmd:New Chats");
