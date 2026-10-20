@@ -1260,32 +1260,50 @@ pub(super) fn tool_row(tool: &Tool, ix: usize, root: usize, theme: Theme, mono: 
     rich::row(tool, (ix, root, 0), theme, mono, view, cx).unwrap_or_else(|| rich::plain_row(tool, (ix, root), theme, mono, view, cx))
 }
 
+pub(super) fn fold_words_of_run(
+    items: &[Item],
+    ix: usize,
+    count: usize,
+    worked: Option<u64>,
+    took_secs: Option<u64>,
+    child: impl Fn(usize) -> bool,
+) -> (String, Option<std::ops::Range<usize>>) {
+    let rest = items.get(ix..).unwrap_or(&[]);
+    let slice = &rest[..count.min(rest.len())];
+    let mut tally = run_tally(slice, ix, &child);
+    let last = (ix + count).saturating_sub(1);
+    if turn::ended_the_turn(items, last) && !child(last) {
+        tally.failed = tally.failed.saturating_sub(1);
+    }
+    if tally.only_thinking() && tally.thoughts > 0 {
+        let title = slice.iter().rev().find_map(|item| match item {
+            Item::Thought(text) => turn::thought_title(text),
+            _ => None,
+        });
+        let secs = worked.filter(|&s| s > 0).or_else(|| took_secs.filter(|&s| s > 0));
+        return (activity::thought_fold_line(secs, title.as_deref()), None);
+    }
+    activity::fold_line_marked(worked.map(worked_words), &tally)
+}
+
 /// The work of a turn, as one quiet line: how long the agent worked (`Worked for 6m 34s`) when that is the whole of the turn's work,
 /// else what it did (`Ran 4 commands, read 2 files`); it opens to show the rows that are in it. `count` rows are in it, the one that
 /// the line is of the first of them.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motion::Moving>, worked: Option<u64>, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let dim = dim(theme);
-    let tally = view
+    let (words, failed) = view
         .read_with(cx, |this, cx| {
             this.terminal
                 .read(cx)
                 .chat()
                 .map(|log| {
-                    let rest = log.items.get(ix..).unwrap_or(&[]);
-                    let mut tally = run_tally(&rest[..count.min(rest.len())], ix, |at| this.tree.parent(at).is_some());
-                    // The call that ended a turn that failed has the card of that failure under the run: the line does not say it too.
-                    let last = (ix + count).saturating_sub(1);
-                    if turn::ended_the_turn(&log.items, last) && this.tree.parent(last).is_none() {
-                        tally.failed = tally.failed.saturating_sub(1);
-                    }
-                    tally
+                    let took: Duration = (ix..ix + count).filter_map(|at| this.took.get(&at).map(Took::how_long)).sum();
+                    fold_words_of_run(&log.items, ix, count, worked, Some(took.as_secs()), |at| this.tree.parent(at).is_some())
                 })
                 .unwrap_or_default()
         })
         .unwrap_or_default();
-    // What failed in the run is the one phrase of the line in the colour of danger, so that a failure is not behind the press of the fold.
-    let (words, failed) = activity::fold_line_marked(worked.map(worked_words), &tally);
     let words = StyledText::new(SharedString::from(words))
         .with_highlights(failed.map(|bytes| (bytes, HighlightStyle { color: Some(red(theme)), ..Default::default() })));
     let toggle = view.clone();
