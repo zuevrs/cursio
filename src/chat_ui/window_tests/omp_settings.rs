@@ -60,6 +60,9 @@ fn clearing_a_text_setting_in_the_omp_sheet_calls_reset_and_shows_its_default(cx
     .unwrap();
     cx.run_until_parked();
 
+    // A Thread's sheet begins on the Model tab (`omp_sheet_start`), and `theme.dark` is in Appearance: the person goes there first.
+    super::omp_sheet_kit::click(cx, handle, "omp-tab-appearance");
+
     // Open the inline editor on `theme.dark` with Down arrow + Enter, clear the text, and submit with Enter.
     cx.update_window(handle, |_, window, cx| {
         let report = view.read(cx).omp_settings_report(cx).expect("sheet open");

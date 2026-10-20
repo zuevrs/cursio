@@ -3,7 +3,8 @@
 //! to omp in the background, one at a time (`omp_settings::Model` keeps that order and what became of each). Nothing here waits for omp
 //! on the thread that draws: every call runs on the background executor, so the thread under the sheet goes on as it was.
 
-use super::{APPEARANCE_NOTE, Change, Job, Model, PicksUp, Request, Row, TABS, foot, read_failed};
+use super::{APPEARANCE_NOTE, Change, Job, Model, PicksUp, Request, Row, TABS, foot, last_tab, read_failed, remember_tab, start_tab};
+use crate::agents::Form;
 use crate::assets;
 use crate::chat_ui::{ChatEvent, ChatView};
 use crate::controls::{self, FieldState};
@@ -92,6 +93,18 @@ struct Menu {
     _let_go: Subscription,
 }
 
+/// What a sheet is opened with: where omp runs, the line at its foot, and the form of omp that it is opened over.
+pub(in crate::chat_ui) struct Setup {
+    /// Where omp runs for this thread (here, or over ssh) with the thread's profile.
+    pub runner: Arc<dyn Runner + Send + Sync>,
+    /// The name of the computer when it is not this one, for what is said of a computer that cannot be reached.
+    pub machine: Option<String>,
+    /// The line at the foot: where a change is written and when a running thread has it.
+    pub foot: String,
+    /// The Thread that omp is drawn in, or its own screen: which tab the sheet begins on, and what it says of itself, follow from it.
+    pub form: Form,
+}
+
 /// The sheet: one view over a thread of omp.
 pub(in crate::chat_ui) struct Sheet {
     theme: Theme,
@@ -103,6 +116,8 @@ pub(in crate::chat_ui) struct Sheet {
     machine: Option<String>,
     /// The line at the foot: where a change is written and when a running thread has it.
     foot: String,
+    /// What the sheet was opened over (`Setup::form`).
+    form: Form,
     load: Load,
     /// Where the keyboard is when it is in the sheet and not in one of its fields.
     focus: FocusHandle,
@@ -134,23 +149,17 @@ impl Runner for Unknown {
 }
 
 impl Sheet {
-    fn new(
-        theme: Theme,
-        mono: SharedString,
-        runner: Arc<dyn Runner + Send + Sync>,
-        machine: Option<String>,
-        foot: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    fn new(theme: Theme, mono: SharedString, setup: Setup, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| Field::new("Search omp's settings", theme, 12.5, window, cx));
         let changes = cx.subscribe_in(&search, window, |this, _, _: &FieldEvent, _, cx| this.searched(cx));
+        let Setup { runner, machine, foot, form } = setup;
         let mut sheet = Sheet {
             theme,
             mono,
             runner,
             machine,
             foot,
+            form,
             load: Load::Reading,
             focus: cx.focus_handle(),
             search,
@@ -199,7 +208,9 @@ impl Sheet {
             Ok(parsed) => {
                 // No row is the keyboard's until an arrow puts it there: a ring on the first one would say that something is chosen.
                 self.cursor = None;
-                Load::Ready(Box::new(Model::new(parsed.settings)))
+                let mut model = Model::new(parsed.settings);
+                model.begin(self.form, last_tab(self.form).as_deref());
+                Load::Ready(Box::new(model))
             }
             Err(error) => {
                 let (title, why) = read_failed(&error, self.machine.as_deref());
@@ -281,8 +292,9 @@ impl Sheet {
         cx.notify();
     }
 
-    /// A tab was picked: a search that was running is over, and the page is that tab's.
+    /// A tab was picked: a search that was running is over, and the page is that tab's. The next sheet of this form begins on it.
     fn pick_tab(&mut self, tab: &str, window: &mut Window, cx: &mut Context<Self>) {
+        remember_tab(self.form, tab);
         self.edit = None;
         self.menu = None;
         if !self.search.read(cx).text().is_empty() {
@@ -308,9 +320,15 @@ impl Sheet {
     /// How many children the page has before its first row (the note of the Appearance tab).
     fn lead(&self) -> usize {
         match &self.load {
-            Load::Ready(model) if !model.searching() && model.tab() == "appearance" => 1,
+            Load::Ready(model) if self.shows_note(model) => 1,
             _ => 0,
         }
+    }
+
+    /// Whether the page says, before its rows, that the settings are for omp's own screen: on the Appearance tab, in a Thread. Over omp's
+    /// own screen these are the settings of the screen that the person is looking at, and there is nothing to say.
+    fn shows_note(&self, model: &Model) -> bool {
+        self.form == Form::Chat && !model.searching() && model.tab() == "appearance"
     }
 
     fn cursor_setting(&self) -> Option<Setting> {
@@ -784,7 +802,12 @@ impl Sheet {
                 model.tab().to_string(),
                 model.searching(),
             ),
-            _ => (TABS.iter().map(|(id, name)| (id.to_string(), name.to_string(), None)).collect(), TABS[0].0.to_string(), false),
+            // While the settings are read, or could not be, the tab that the sheet will be on is the one that shows.
+            _ => (
+                TABS.iter().map(|(id, name)| (id.to_string(), name.to_string(), None)).collect(),
+                start_tab(self.form, last_tab(self.form).as_deref()).to_string(),
+                false,
+            ),
         };
         if narrow {
             return div().flex_none().flex().flex_wrap().items_center().gap(px(controls::XS)).px(px(controls::MD)).pb(px(controls::SM)).children(
@@ -907,7 +930,7 @@ impl Sheet {
                 .child(controls::state_block(controls::Phase::Empty, controls::Room::Page, title, &theme).icon(assets::SEARCH).hint(hint).named("omp-none"))
                 .into_any_element();
         }
-        let note = (!model.searching() && model.tab() == "appearance").then(|| {
+        let note = self.shows_note(model).then(|| {
             named(
                 div().w_full().flex_none().px(px(controls::MD)).pb(px(controls::SM)).text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(APPEARANCE_NOTE),
                 || "omp-note".to_string(),
@@ -1242,7 +1265,8 @@ impl ChatView {
         let live = self.terminal.read(cx).chat().is_some_and(|log| log.can_rewind);
         let line = foot(profile.as_deref(), crate::procinfo::home().as_deref(), machine.as_deref(), picks_up(live));
         let (theme, mono, computer) = (self.theme, self.mono.clone(), machine.clone());
-        let sheet = cx.new(|cx| Sheet::new(theme, mono, runner, computer, line, window, cx));
+        let setup = Setup { runner, machine: computer, foot: line, form: Form::Chat };
+        let sheet = cx.new(|cx| Sheet::new(theme, mono, setup, window, cx));
         let events = cx.subscribe_in(&sheet, window, |this, _, event: &SheetEvent, window, cx| match event {
             SheetEvent::Close => this.close_omp_settings(window, cx),
             SheetEvent::OpenTerminal => {
