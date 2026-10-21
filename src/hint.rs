@@ -13,7 +13,7 @@ macro_rules! cursio_hint_where_line {
 #[macro_export]
 macro_rules! cursio_hint_act_line {
     () => {
-        "Only start or message other agents when the user asks you to: check where you are and remaining caps with `cursio whoami`, inspect panes with `cursio ps` and `cursio read -n 80 PANE`, and run `cursio agent start|prompt` with `cursio wait`."
+        "Only start or message other agents when the user asks you to: check where you are and remaining caps with `cursio whoami`, inspect panes with `cursio ps` and `cursio read -n 80 PANE`, give helpers that write files at the same time a Worktree each with `cursio worktree new` (helpers that only read do not need one), and run `cursio agent start|prompt` with `cursio wait`."
     };
 }
 

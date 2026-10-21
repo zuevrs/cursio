@@ -633,7 +633,7 @@ pub const BUILTIN_CURSIO_SKILL_BODY: &str = concat!(
     "\nCommands (or matching `pane_*` / `agent_*` MCP tools):\n\
 - `cursio whoami [--json]` — your pane id, parent, children, depth and remaining caps.\n\
 - `cursio ps [--json]` — list all panes and each agent's state (`working`, `waiting`, `done`, `error`).\n\
-- `cursio agent start --name N --cwd DIR --idem KEY --prompt \"...\" -- claude` — start a child agent and give it work.\n\
+- `cursio worktree new --agent claude --prompt \"...\" NAME` (or `cursio agent start --name N --cwd DIR --idem KEY --prompt \"...\" -- claude`) — give helpers that write files at the same time a Worktree each (a Task each on the Board, with its own diff); helpers that only read do not need one.\n\
 - `cursio wait --any A B` — wait until a child finishes or needs input (or keep working until `[cursio] pane N (name) finished ...` arrives).\n\
 - `cursio read -n 80 N` — read the last lines of pane `N`.\n\
 - `cursio agent prompt N \"...\"` / `cursio answer N [CHOICE]` — send follow-up work or answer a prompt.\n\
