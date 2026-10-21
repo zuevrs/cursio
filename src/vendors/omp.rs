@@ -423,6 +423,7 @@ pub(crate) fn omp_handoff_line(line: &Value, into: &mut crate::handoff::Builder)
                             && let Some(path) = ["path", "file_path", "file"]
                                 .iter()
                                 .find_map(|key| arguments.get(*key).and_then(Value::as_str))
+                            && !crate::acp::omp_rpc::is_omp_uri(path)
                         {
                             into.edited(path);
                         }

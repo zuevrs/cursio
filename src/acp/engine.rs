@@ -994,7 +994,7 @@ impl Engine {
                 title: title.clone(),
                 ok: *ok,
                 details: details.clone(),
-                stopped,
+                stopped: stopped || (!*ok && (self.cancelling.is_some() || dialect::is_aborted_details(details))),
             },
             Draw::Plan(steps) => chat::Event::Plan { steps: steps.clone() },
             Draw::Asked(text) => chat::Event::User { text: text.clone(), queued: false, files: Vec::new() },

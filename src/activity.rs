@@ -507,7 +507,9 @@ impl Tracker {
                     self.running.remove(at);
                 }
                 match act.verb {
+                    Verb::Edit if crate::acp::omp_rpc::is_omp_uri(&act.what) => self.tally.note(Verb::Other),
                     Verb::Edit => self.tally.edit(&[act.what.as_str()], size),
+                    Verb::Read if crate::acp::omp_rpc::is_omp_uri(&act.what) => {}
                     verb => self.tally.note(verb),
                 }
                 self.last = Some(act);
@@ -584,14 +586,47 @@ pub fn of_items(items: &[Item], working: bool) -> Doing {
     Doing { now, tally, lapse: None }
 }
 
+/// True when a `read` tool call targets an omp internal URI or built-in device docs (`Reading agent_start docs`, `Read xd://...`)
+/// rather than a file on disk.
+fn is_non_file_read(tool: &Tool) -> bool {
+    let has_file_detail = tool
+        .details
+        .iter()
+        .any(|d| matches!(d, Detail::File(p) if !p.trim().is_empty() && !crate::acp::omp_rpc::is_omp_uri(p)));
+    if has_file_detail {
+        return false;
+    }
+    let obj = object_of(&tool.kind, &tool.title);
+    let obj = obj.trim();
+    if crate::acp::omp_rpc::is_omp_uri(obj) {
+        return true;
+    }
+    if let Some(stem) = obj.strip_suffix(" docs").map(str::trim)
+        && !stem.is_empty()
+        && !stem.contains('.')
+    {
+        return true;
+    }
+    false
+}
+
 /// One more call of a tool of a chat in a tally: an edit by the files it changed and by how much, any other by its kind. The chat's
 /// fold line and what a window says of the whole turn count a call in this one way.
 pub fn count_tool(tally: &mut Tally, tool: &Tool) {
+    if crate::acp::omp_rpc::is_never_ran_details(&tool.details)
+        || crate::acp::omp_rpc::is_never_ran_details(&tool.whole)
+    {
+        return;
+    }
     match Verb::of_kind(&tool.kind) {
         Verb::Edit => {
             let paths = edit_paths(tool);
+            if paths.is_empty() {
+                return;
+            }
             tally.edit(&paths.iter().map(String::as_str).collect::<Vec<_>>(), edit_size(tool));
         }
+        Verb::Read if is_non_file_read(tool) => return,
         // Codex words each step of a child's life as a call of its own; what is sent to a child and its end are not more children,
         // and not more calls that failed.
         Verb::Agent if crate::acp::stage_of(&tool.title).is_some_and(|(stage, _)| stage != crate::acp::Stage::Started) => return,
@@ -619,11 +654,20 @@ fn edit_paths(tool: &Tool) -> Vec<String> {
         .details
         .iter()
         .filter_map(|detail| match detail {
-            Detail::File(path) if !path.trim().is_empty() => Some(path.trim().to_string()),
+            Detail::File(path) if !path.trim().is_empty() && !crate::acp::omp_rpc::is_omp_uri(path) => Some(path.trim().to_string()),
             _ => None,
         })
         .collect();
-    if named.is_empty() { vec![object_of(&tool.kind, &tool.title)] } else { named }
+    if named.is_empty() {
+        let obj = object_of(&tool.kind, &tool.title);
+        if crate::acp::omp_rpc::is_omp_uri(&obj) {
+            Vec::new()
+        } else {
+            vec![obj]
+        }
+    } else {
+        named
+    }
 }
 
 /// How many lines an edit added and took away, when what is shown of the change is all of it (a change of which some is not in

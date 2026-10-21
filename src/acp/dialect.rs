@@ -436,6 +436,29 @@ pub(crate) fn omp_device_intent_of(tool_name: Option<&str>, input: Option<&Value
         .map(str::to_string)
 }
 
+/// True when a tool output line indicates the tool was never executed because the run was aborted.
+pub(crate) fn is_never_ran_text(text: &str) -> bool {
+    text.trim().starts_with("Tool was not executed because the run was aborted")
+}
+
+/// True when a tool output line indicates the tool call was aborted or cancelled by the user.
+pub(crate) fn is_aborted_text(text: &str) -> bool {
+    let trimmed = text.trim();
+    is_never_ran_text(trimmed)
+        || trimmed.starts_with("Aborted: Cancelled")
+        || trimmed.eq_ignore_ascii_case("aborted: cancelled")
+}
+
+/// True when a slice of tool `Detail`s contains a line saying the tool was never executed because the run was aborted.
+pub(crate) fn is_never_ran_details(details: &[crate::chat::Detail]) -> bool {
+    details.iter().any(|detail| matches!(detail, crate::chat::Detail::Output(text) if is_never_ran_text(text)))
+}
+
+/// True when a slice of tool `Detail`s contains a line saying the tool was aborted or never executed because the run was aborted.
+pub(crate) fn is_aborted_details(details: &[crate::chat::Detail]) -> bool {
+    details.iter().any(|detail| matches!(detail, crate::chat::Detail::Output(text) if is_aborted_text(text)))
+}
+
 /// Maps a tool call's raw `kind`, `_meta` tool name, `title`, and `rawInput` into Cursio's canonical `Tool` kind
 /// (`"read"`, `"edit"`, `"execute"`, `"search"`, `"fetch"`, `"subagent"`, `"think"`, `"other"`).
 pub(super) fn canonical_kind(raw_kind: Option<&str>, tool_name: Option<&str>, title: &str, input: Option<&Value>) -> String {
@@ -682,7 +705,7 @@ pub(super) fn file_span_of(input: Option<&Value>, output: Option<&Value>) -> Opt
     Some(span)
 }
 
-pub(super) fn is_bare_tool_title(title: &str, tool_name: Option<&str>) -> bool {
+pub(crate) fn is_bare_tool_title(title: &str, tool_name: Option<&str>) -> bool {
     let trimmed = title.trim();
     if trimmed.is_empty()
         || trimmed.eq_ignore_ascii_case("tool call")

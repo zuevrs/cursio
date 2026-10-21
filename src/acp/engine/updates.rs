@@ -540,7 +540,7 @@ impl Engine {
                 self.line(out, Block::Prompt, &shown);
             }
             Draw::Ended { ok, details, .. } => {
-                if !ok {
+                if !ok && self.cancelling.is_none() && !dialect::is_aborted_details(&details) {
                     let shown = format!("  {}", self.look.red("\u{2717} failed"));
                     self.line(out, Block::Tool, &shown);
                 }
