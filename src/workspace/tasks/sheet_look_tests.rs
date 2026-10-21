@@ -252,7 +252,7 @@ fn the_question_of_an_archive_has_the_same_padding_the_same_head_and_one_foot_wi
                 workspace.update(cx, |ws, cx| {
                     let here = worktree::Here { root: PathBuf::from("/projects/alpha-worktrees/fix"), name: "fix".to_string(), branch: Some("cursio/fix".to_string()) };
                     let state = worktree::State { branch: Some("cursio/fix".to_string()), base: "main".to_string(), merged: true, ..Default::default() };
-                    let ask = ArchiveTask { here, standing: Some(Ok((state, None))), working: false, problem: None, focus: cx.focus_handle(), work: None };
+                    let ask = ArchiveTask { here, standing: Some(Ok((state, None))), working: false, problem: None, focus: cx.focus_handle(), work: None, merged_pr: None };
                     ws.task = Some(Dialog::Archive(Box::new(ask)));
                     cx.notify();
                 })
