@@ -13,14 +13,10 @@ use crate::workspace::sidebar::tab_menu_items;
 fn doors() -> Vec<(String, String, String)> {
     let mut said: Vec<(String, String, String)> = Vec::new();
     // The bar's menu, with and without each of its optional lines.
-    for remote in [false, true] {
-        for computers in [false, true] {
-            for region_key in [None, Some("\u{2303}\u{2325}P".to_string())] {
-                let facts = MoreFacts { remote, schedules: "2 automations".to_string(), region_key, computers };
-                for line in more_lines(&facts) {
-                    said.push(("the bar's menu".to_string(), format!("{} {} {}", line.label, line.key, line.detail.unwrap_or_default()), String::new()));
-                }
-            }
+    for computers in [false, true] {
+        let facts = MoreFacts { schedules: "2 automations".to_string(), computers };
+        for line in more_lines(&facts) {
+            said.push(("the bar's menu".to_string(), format!("{} {} {}", line.label, line.key, line.detail.unwrap_or_default()), String::new()));
         }
     }
     // The menu of a tab, in each of its shapes.
