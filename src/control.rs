@@ -673,6 +673,81 @@ pub fn evaluate_wait_panes(
     matches.into_iter().max_by_key(|(_, st, _)| rank(*st))
 }
 
+/// The current wait state word of `pane_id` from `explained` (`idle`, `blocked`, `stalled`, `exited`, or `working`).
+pub(crate) fn wait_pane_state_word(pane_id: u32, explained: &[PaneExplain], stalled_after: f64) -> &'static str {
+    let Some(exp) = explained.iter().find(|e| e.pane == pane_id) else {
+        return WaitState::Exited.word();
+    };
+    classify_wait_state(
+        exp.exited,
+        exp.state,
+        exp.active_ask.as_deref(),
+        exp.screen_prompt_match.as_deref(),
+        exp.silence_secs,
+        stalled_after,
+    )
+    .map(WaitState::word)
+    .or_else(|| exp.state.map(AgentState::word))
+    .unwrap_or("working")
+}
+
+pub(crate) fn wait_pane_detail(exp: Option<&PaneExplain>) -> String {
+    exp.and_then(|e| e.active_ask.as_deref().or(e.message.as_deref()))
+        .map(|m| format!(": {}", clip(m, 200)))
+        .unwrap_or_default()
+}
+
+pub(crate) fn wait_timeout_json(targets: &[u32], explained: &[PaneExplain], stalled_after: f64) -> Value {
+    let first_id = targets.first().copied();
+    let first_exp = first_id.and_then(|id| explained.iter().find(|e| e.pane == id));
+    let first_state = first_id.map(|id| wait_pane_state_word(id, explained, stalled_after));
+    let states: Vec<Value> = targets
+        .iter()
+        .map(|&id| {
+            let exp = explained.iter().find(|e| e.pane == id);
+            json!({
+                "pane": id,
+                "state": wait_pane_state_word(id, explained, stalled_after),
+                "silence_secs": exp.map(|e| e.silence_secs),
+                "message": exp.and_then(|e| e.message.as_deref()),
+                "ask": exp.and_then(|e| e.active_ask.as_deref()),
+            })
+        })
+        .collect();
+    json!({
+        "pane": first_id,
+        "panes": targets,
+        "states": states,
+        "state": first_state,
+        "exit_code": EXIT_TIMEOUT,
+        "timed_out": true,
+        "silence_secs": first_exp.map(|e| e.silence_secs),
+        "message": first_exp.and_then(|e| e.message.as_deref()),
+        "ask": first_exp.and_then(|e| e.active_ask.as_deref()),
+    })
+}
+
+pub(crate) fn wait_timeout_text(targets: &[u32], explained: &[PaneExplain], stalled_after: f64) -> String {
+    if targets.len() == 1 {
+        let id = targets[0];
+        let exp = explained.iter().find(|e| e.pane == id);
+        let st = wait_pane_state_word(id, explained, stalled_after);
+        let detail = wait_pane_detail(exp);
+        format!("cursio: not in time; it is {st}{detail}")
+    } else {
+        let lines: Vec<String> = targets
+            .iter()
+            .map(|&id| {
+                let exp = explained.iter().find(|e| e.pane == id);
+                let st = wait_pane_state_word(id, explained, stalled_after);
+                let detail = wait_pane_detail(exp);
+                format!("pane {id} {st}{detail}")
+            })
+            .collect();
+        format!("cursio: not in time:\n{}", lines.join("\n"))
+    }
+}
+
 /// Formats a `PaneExplain` as a JSON object for `cursio agent explain --json`.
 pub fn explain_json(exp: &PaneExplain, stalled_after: f64) -> Value {
     let wait_state = classify_wait_state(
@@ -1818,15 +1893,10 @@ fn wait_rich_with(
             }
             if timeout.is_some_and(|limit| started.elapsed() >= limit) {
                 if as_json {
-                    let body = json!({
-                        "panes": targets,
-                        "state": "timeout",
-                        "exit_code": EXIT_TIMEOUT,
-                        "timed_out": true,
-                    });
+                    let body = wait_timeout_json(targets, &explained, stalled_after);
                     println!("{}", serde_json::to_string_pretty(&body).unwrap_or_default());
                 } else {
-                    eprintln!("cursio: timed out waiting for pane(s) {:?}", targets);
+                    eprintln!("{}", wait_timeout_text(targets, &explained, stalled_after));
                 }
                 return Ok(EXIT_TIMEOUT);
             }
@@ -3472,4 +3542,6 @@ mod tests {
         });
         assert_eq!(turns_gap, 1, "child ending in the gap before pane_wait must not start a second wake turn");
     }
+
+    include!("control_orch_answers_tests.rs");
 }
