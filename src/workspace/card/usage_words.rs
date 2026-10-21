@@ -191,7 +191,19 @@ pub(super) fn paid_per_use(headline: &str) -> String {
 /// What the tokens come to, as the money line says it, and what its tooltip says: about what it would cost if every token were paid per
 /// use, at the prices that the vendors list (`pricing`), as sure as it is, and which models are not in it. None where no model has a price.
 pub(super) fn cost_per_use(spend: &sessions::Spend, rows: &[ModelRow], now: SystemTime) -> Option<(String, String)> {
-    let worth = pricing::worth(spend.models.iter().map(|part| (part.model.as_deref(), &part.usage)));
+    let mut worth = pricing::worth(spend.models.iter().map(|part| (part.model.as_deref(), &part.usage)));
+    for row in rows {
+        if let Some(cents) = row.cents
+            && row
+                .ids
+                .first()
+                .is_some_and(|id| pricing::cost_cents(id, &sessions::Usage { fresh: 1_000, out: 1_000, cached: 0 }).is_none())
+        {
+            worth.cents = worth.cents.saturating_add(cents);
+            worth.priced = true;
+            worth.left_out = worth.left_out.saturating_sub(row.tokens);
+        }
+    }
     let amount = pricing::headline(&worth)?;
     let unpriced: Vec<String> = rows.iter().filter(|row| row.cents.is_none()).map(|row| row.name.clone()).collect();
     Some((paid_per_use(&amount), pricing::tip(now, &unpriced)))
@@ -459,5 +471,80 @@ mod tests {
         assert_eq!(mrows[1].tokens, 5_000);
         assert_eq!(mrows[1].cents, None, "tokens-only row has no dollar amount (never $0.00)");
         assert!(cost_per_use(&spend, &mrows, now).is_none(), "no dollar line when only unpriced tokens are known");
+    }
+
+    #[test]
+    fn reported_cost_appears_on_the_row_and_in_today_7_days_and_30_days_sums_while_zero_cost_shows_no_dollar() {
+        use std::path::PathBuf;
+        use std::time::Duration;
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(20_000 * 86_400 + 12 * 3600);
+        let root: PathBuf = "/work/app".into();
+        let rows = [
+            // Today: OpenCode reports $0.42 (420_000_000 nanos).
+            sessions::Used {
+                product: sessions::Product::OpenCode,
+                root: root.clone(),
+                at: now - Duration::from_secs(60),
+                usage: sessions::Usage { fresh: 9_000, out: 3_000, cached: 0 },
+                models: Vec::new(),
+                cost_nanos: 420_000_000,
+            },
+            // 3 days ago (in 7-day window): dsh reports $0.18 (180_000_000 nanos).
+            sessions::Used {
+                product: sessions::Product::Dsh,
+                root: root.clone(),
+                at: now - Duration::from_secs(3 * 86_400 + 60),
+                usage: sessions::Usage { fresh: 5_000, out: 1_000, cached: 0 },
+                models: Vec::new(),
+                cost_nanos: 180_000_000,
+            },
+            // 15 days ago (in 30-day window): Cursor Agent reports $0.30 (300_000_000 nanos).
+            sessions::Used {
+                product: sessions::Product::Cursor,
+                root: root.clone(),
+                at: now - Duration::from_secs(15 * 86_400 + 60),
+                usage: sessions::Usage { fresh: 10_000, out: 2_000, cached: 0 },
+                models: Vec::new(),
+                cost_nanos: 300_000_000,
+            },
+            // Gemini CLI reports tokens only (0 cost) -> no dollar on its row, never $0.00.
+            sessions::Used {
+                product: sessions::Product::Gemini,
+                root,
+                at: now - Duration::from_secs(120),
+                usage: sessions::Usage { fresh: 4_000, out: 1_000, cached: 0 },
+                models: Vec::new(),
+                cost_nanos: 0,
+            },
+        ];
+
+        let week = sessions::spend(&rows, now, 0, 7);
+        let month = sessions::spend(&rows, now, 0, 30);
+
+        // Today, 7 days, and 30 days sums include reported costs.
+        let prices = [None, None, None];
+        let today_cost = week.today().cost(prices).expect("today has reported cost");
+        assert!((today_cost - 0.42).abs() < 1e-6, "today cost: {today_cost}");
+        let week_cost = week.all().cost(prices).expect("7 days has reported cost");
+        assert!((week_cost - 0.60).abs() < 1e-6, "7d cost: {week_cost}");
+        let month_cost = month.all().cost(prices).expect("30 days has reported cost");
+        assert!((month_cost - 0.90).abs() < 1e-6, "30d cost: {month_cost}");
+
+        // Row cents and cost_per_use headline for 7 days and 30 days.
+        let week_rows = super::super::model_rows_for_spend(&week);
+        let opencode_row = week_rows.iter().find(|r| r.name == "OpenCode").expect("OpenCode row");
+        assert_eq!(opencode_row.cents, Some(42));
+        assert_eq!(pricing::cost_said(opencode_row.cents.unwrap()), "$0.42");
+        let dsh_row = week_rows.iter().find(|r| r.name == "dsh").expect("dsh row");
+        assert_eq!(dsh_row.cents, Some(18));
+        let gemini_row = week_rows.iter().find(|r| r.name == "Gemini CLI").expect("Gemini CLI row");
+        assert_eq!(gemini_row.cents, None, "zero/absent cost never shows $0.00");
+
+        let (week_headline, _) = cost_per_use(&week, &week_rows, now).expect("7d headline");
+        assert_eq!(week_headline, "At least $0.60 if paid per use");
+
+        let month_rows = super::super::model_rows_for_spend(&month);
+        let (month_headline, _) = cost_per_use(&month, &month_rows, now).expect("30d headline");
+        assert_eq!(month_headline, "At least $0.90 if paid per use");
     }
 }

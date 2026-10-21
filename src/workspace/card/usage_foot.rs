@@ -212,7 +212,7 @@ impl Workspace {
                 if self.files.card.usage.open { ", open" } else { "" }
             ));
             out.push_str(&format!("usage period: {}\n", if self.files.card.usage_month { "30 days" } else { "7 days" }));
-            let rows = model_rows(&spend.models);
+            let rows = model_rows_for_spend(spend);
             if let Some((said, _)) = words::cost_per_use(spend, &rows, sessions::wall_now()) {
                 out.push_str(&format!("usage cost: {said}\n"));
             }

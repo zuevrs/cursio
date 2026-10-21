@@ -874,6 +874,35 @@ impl ModelRow {
     }
 }
 
+/// What the models of the days used and what was reported for each in nanodollars.
+fn model_rows_for_spend(spend: &sessions::Spend) -> Vec<ModelRow> {
+    let mut reported_nanos: HashMap<Option<String>, u64> = HashMap::new();
+    let all = spend.all();
+    for (product, nanos) in [
+        (sessions::Product::Cursor, all.cursor_cost_nanos),
+        (sessions::Product::OpenCode, all.opencode_cost_nanos),
+        (sessions::Product::Gemini, all.gemini_cost_nanos),
+        (sessions::Product::Dsh, all.dsh_cost_nanos),
+    ] {
+        if nanos > 0 {
+            let key = Some(product.name().to_string());
+            let entry = reported_nanos.entry(key).or_insert(0);
+            *entry = entry.saturating_add(nanos);
+        }
+    }
+    let mut rows = model_rows(&spend.models);
+    for row in &mut rows {
+        if row.cents.is_none()
+            && let Some(id) = row.ids.first()
+            && let Some(&nanos) = reported_nanos.get(&Some(id.clone()))
+            && nanos > 0
+        {
+            row.cents = Some((nanos + 5_000_000) / 10_000_000);
+        }
+    }
+    rows
+}
+
 /// The models of the days as rows, the one that used most first. Ids that are said the same short are one row; the turns that said no
 /// model are the row `other`, which never gets the name of a model, and is last where it ties.
 fn model_rows(models: &[sessions::ByModel]) -> Vec<ModelRow> {
