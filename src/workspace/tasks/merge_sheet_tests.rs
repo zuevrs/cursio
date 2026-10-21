@@ -540,3 +540,39 @@ fn commits_after_the_last_push_and_files_not_committed_are_said_in_a_line_each_a
     assert_eq!(git(&task, &["rev-list", "--count", "main..HEAD"]), "5", "the commits are not touched");
     let _ = fs::remove_dir_all(&base);
 }
+
+#[gpui_kit::test]
+fn after_the_sheet_merged_it_the_question_of_archiving_that_task_knows_and_is_calm_about_the_commits_only_the_worktree_has(cx: &mut TestAppContext) {
+    let (gh, (base, _project, task)) = (StandIn::new("then-archive"), project_with_task("then-archive"));
+    gh.view(&ready_view(12));
+    gh.after_the_merge(&merged_view(12));
+    // Once GitHub has merged a pull request it takes the branch away over there: no remote has the three commits any more, and git alone
+    // would call taking the worktree away a loss (a squash merge does not make the branch an ancestor of main either).
+    git(&task, &["update-ref", "-d", "refs/remotes/origin/cursio/fix-parser"]);
+    let roots = base.join("no-such-folder").display().to_string();
+    let window = opened_with(cx, move |ws| {
+        ws.config.project_roots = vec![roots];
+        ws.projects.recents = projects::Recents::new(&[]);
+    });
+    window
+        .handle
+        .update(cx, |_, window_, cx| {
+            window.workspace.update(cx, |ws, cx| {
+                ws.open_tab(Some(task.clone()), None, window_, cx);
+                ws.board_do(Act::Merge, 0, window_, cx);
+            })
+        })
+        .expect("the window is open");
+    cx.run_until_parked();
+    key(cx, &window, "enter");
+    assert_eq!(gh.merges(), ["pr merge 12 --squash"], "{:?}", gh.calls());
+
+    window.handle.update(cx, |_, window_, cx| window.workspace.update(cx, |ws, cx| ws.open_archive_task(window_, cx))).expect("the window is open");
+    cx.run_until_parked();
+
+    let asked = report(cx, &window);
+    assert!(asked.contains("task archive: task, merged as #12"), "what the Board read of the pull request reaches the question: {asked}");
+    assert!(asked.contains("Merged into main as #12. 3 commits of cursio/fix-parser are only here, and it keeps them."), "{asked}");
+    assert!(asked.contains("button: Archive and remove Worktree\n") && !asked.contains("something would be lost"), "the plain button, not the red one: {asked}");
+    let _ = fs::remove_dir_all(&base);
+}
