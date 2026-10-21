@@ -52,6 +52,13 @@ const MACOS_ONLY: &str = "the screen tools are for macOS only";
 /// The most that is typed in one go.
 const MOST_TYPED: usize = 20_000;
 
+/// Said when a mouse or keyboard command would land in a window of Cursio itself.
+pub const OWN_WINDOW_REFUSAL: &str =
+    "Cursio will not click or type into its own window: say what you want in the Thread";
+
+/// The bundle identifier of the Cursio app on macOS.
+const CURSIO_BUNDLE_ID: &str = "dev.cursio.terminal";
+
 // ---- what is on the screen -----------------------------------------------------------------
 
 /// A window, as the system lists it; the points are those of the screen, with
@@ -105,6 +112,23 @@ pub struct Front {
 /// told apart by case; the bundle identifier (com.example.app) does as well.
 fn is_among(only: &[String], name: &str, bundle: Option<&str>) -> bool {
     only.iter().any(|one| one.eq_ignore_ascii_case(name) || bundle.is_some_and(|bundle| one.eq_ignore_ascii_case(bundle)))
+}
+
+fn is_cursio_name_or_bundle(name: &str, bundle: Option<&str>) -> bool {
+    name.trim().eq_ignore_ascii_case("cursio")
+        || bundle.is_some_and(|bundle| bundle.trim().eq_ignore_ascii_case(CURSIO_BUNDLE_ID))
+}
+
+/// Whether a window on the screen belongs to Cursio itself (this process, or a
+/// Cursio window process).
+fn is_cursio_window(window: &Window, own_pid: i32) -> bool {
+    (own_pid > 0 && window.pid == own_pid) || is_cursio_name_or_bundle(&window.app, None)
+}
+
+/// Whether the app that has the keyboard is Cursio itself.
+fn is_cursio_front(front: &Front, own_pid: i32) -> bool {
+    (own_pid > 0 && front.pid == Some(own_pid))
+        || is_cursio_name_or_bundle(&front.name, front.bundle.as_deref())
 }
 
 /// The apps `--only` names.
@@ -162,10 +186,24 @@ fn aim(windows: &[Window], window: Option<u32>, x: f64, y: f64) -> Result<Aim, S
     Ok(Aim { x: window.x + x, y: window.y + y, window: Some(window.clone()) })
 }
 
-/// Says no, if the point is not where the command may act: where the window
-/// that was named is covered by another, or where no app of `only` is.
+/// Says no, if the point is not where the command may act: where it would land
+/// in Cursio's own window, where the window that was named is covered by
+/// another, or where no app of `only` is.
+#[cfg(test)]
 fn allow_point(windows: &[Window], only: &[String], aim: &Aim) -> Result<(), String> {
+    allow_point_for(windows, only, aim, std::process::id() as i32)
+}
+
+fn allow_point_for(windows: &[Window], only: &[String], aim: &Aim, own_pid: i32) -> Result<(), String> {
+    if let Some(wanted) = &aim.window
+        && is_cursio_window(wanted, own_pid)
+    {
+        return Err(OWN_WINDOW_REFUSAL.to_string());
+    }
     let top = at(windows, aim.x, aim.y);
+    if top.is_some_and(|top| is_cursio_window(top, own_pid)) {
+        return Err(OWN_WINDOW_REFUSAL.to_string());
+    }
     if let Some(wanted) = &aim.window {
         match top {
             Some(top) if top.id == wanted.id => {}
@@ -573,33 +611,93 @@ fn note(what: &str) {
 
 // ---- the commands --------------------------------------------------------------------------
 
-type Done = Result<i32, String>;
+type Done = Result<(i32, String), String>;
+
+trait Desktop {
+    fn own_pid(&self) -> i32;
+    fn can_record(&self) -> bool;
+    fn can_control(&self) -> bool;
+    fn ask(&mut self);
+    fn windows(&self) -> Result<Vec<Window>, String>;
+    fn front(&self) -> Option<Front>;
+    fn note(&mut self, what: &str);
+    fn read_log(&self) -> Result<String, std::io::Error>;
+    fn capture(&mut self, id: u32, out: &Path) -> Result<(), String>;
+    fn resize(&mut self, path: &Path, width: u32, height: u32) -> Result<(), String>;
+    fn move_to(&mut self, x: f64, y: f64) -> Result<(), String>;
+    fn click(&mut self, x: f64, y: f64, right: bool, clicks: u32) -> Result<(), String>;
+    fn drag(&mut self, from: (f64, f64), to: (f64, f64)) -> Result<(), String>;
+    fn scroll(&mut self, x: f64, y: f64, lines: i32) -> Result<(), String>;
+    fn type_text(&mut self, text: &str) -> Result<(), String>;
+    fn press(&mut self, keys: &[Key]) -> Result<(), String>;
+}
+
+struct RealDesktop;
+
+impl Desktop for RealDesktop {
+    fn own_pid(&self) -> i32 {
+        std::process::id() as i32
+    }
+    fn can_record(&self) -> bool {
+        platform::can_record()
+    }
+    fn can_control(&self) -> bool {
+        platform::can_control()
+    }
+    fn ask(&mut self) {
+        platform::ask();
+    }
+    fn windows(&self) -> Result<Vec<Window>, String> {
+        platform::windows()
+    }
+    fn front(&self) -> Option<Front> {
+        platform::front()
+    }
+    fn note(&mut self, what: &str) {
+        note(what);
+    }
+    fn read_log(&self) -> Result<String, std::io::Error> {
+        std::fs::read_to_string(log_path())
+    }
+    fn capture(&mut self, id: u32, out: &Path) -> Result<(), String> {
+        platform::capture(id, out)
+    }
+    fn resize(&mut self, path: &Path, width: u32, height: u32) -> Result<(), String> {
+        platform::resize(path, width, height)
+    }
+    fn move_to(&mut self, x: f64, y: f64) -> Result<(), String> {
+        platform::move_to(x, y)
+    }
+    fn click(&mut self, x: f64, y: f64, right: bool, clicks: u32) -> Result<(), String> {
+        platform::click(x, y, right, clicks)
+    }
+    fn drag(&mut self, from: (f64, f64), to: (f64, f64)) -> Result<(), String> {
+        platform::drag(from, to)
+    }
+    fn scroll(&mut self, x: f64, y: f64, lines: i32) -> Result<(), String> {
+        platform::scroll(x, y, lines)
+    }
+    fn type_text(&mut self, text: &str) -> Result<(), String> {
+        platform::type_text(text)
+    }
+    fn press(&mut self, keys: &[Key]) -> Result<(), String> {
+        platform::press(keys)
+    }
+}
 
 pub fn command(rest: &[String]) -> i32 {
     let Some((verb, rest)) = rest.split_first() else {
         eprint!("cursio: screen what?\n{USAGE}");
         return 2;
     };
-    let result = match verb.as_str() {
-        "windows" | "ls" => windows_command(rest),
-        "front" => front_command(),
-        "shot" => shot_command(rest),
-        "click" => click_command(rest),
-        "move" => move_command(rest),
-        "drag" => drag_command(rest),
-        "scroll" => scroll_command(rest),
-        "type" => type_command(rest),
-        "key" | "keys" => key_command(rest),
-        "check" => check_command(rest),
-        "log" => log_command(rest),
-        "--help" | "-h" | "help" => {
-            print!("{USAGE}");
-            Ok(0)
+    let mut sys = RealDesktop;
+    match dispatch(&mut sys, verb, rest) {
+        Ok((code, out)) => {
+            if !out.is_empty() {
+                print!("{out}");
+            }
+            code
         }
-        other => Err(format!("{other} is not a screen command (`cursio screen --help`)")),
-    };
-    match result {
-        Ok(code) => code,
         Err(message) => {
             eprintln!("cursio: {message}");
             2
@@ -607,27 +705,45 @@ pub fn command(rest: &[String]) -> i32 {
     }
 }
 
-fn need_to_record() -> Result<(), String> {
-    if platform::can_record() {
+fn dispatch(sys: &mut impl Desktop, verb: &str, rest: &[String]) -> Done {
+    match verb {
+        "windows" | "ls" => windows_command(sys, rest),
+        "front" => front_command(sys),
+        "shot" => shot_command(sys, rest),
+        "click" => click_command(sys, rest),
+        "move" => move_command(sys, rest),
+        "drag" => drag_command(sys, rest),
+        "scroll" => scroll_command(sys, rest),
+        "type" => type_command(sys, rest),
+        "key" | "keys" => key_command(sys, rest),
+        "check" => check_command(sys, rest),
+        "log" => log_command(sys, rest),
+        "--help" | "-h" | "help" => Ok((0, USAGE.to_string())),
+        other => Err(format!("{other} is not a screen command (`cursio screen --help`)")),
+    }
+}
+
+fn need_to_record(sys: &impl Desktop) -> Result<(), String> {
+    if sys.can_record() {
         return Ok(());
     }
     Err("macOS has not let this read the screen (Screen Recording): `cursio screen check --ask` has it ask, and the user says yes"
         .to_string())
 }
 
-fn need_to_control() -> Result<(), String> {
-    if platform::can_control() {
+fn need_to_control(sys: &impl Desktop) -> Result<(), String> {
+    if sys.can_control() {
         return Ok(());
     }
     Err("macOS has not let this work the mouse and keyboard (Accessibility): `cursio screen check --ask` has it ask, and the user says yes"
         .to_string())
 }
 
-fn windows_command(rest: &[String]) -> Done {
+fn windows_command(sys: &impl Desktop, rest: &[String]) -> Done {
     let args = Args::read(rest, &["--json", "--all"], &["--app", "--only"])?;
     let only = only_of(&args);
     let wanted = args.option(&["--app"]);
-    let mut windows = platform::windows()?;
+    let mut windows = sys.windows()?;
     windows.retain(|window| {
         window.visible()
             && !window.is_the_systems()
@@ -635,57 +751,58 @@ fn windows_command(rest: &[String]) -> Done {
             && wanted.is_none_or(|name| window.app.eq_ignore_ascii_case(name))
             && (only.is_empty() || is_among(&only, &window.app, None))
     });
-    if args.flag(&["--json"]) {
-        println!("{}", windows_json(&windows));
+    let out = if args.flag(&["--json"]) {
+        format!("{}\n", windows_json(&windows))
     } else if windows.is_empty() {
-        println!("no windows");
+        "no windows\n".to_string()
     } else {
-        print!("{}", table(&windows));
-    }
-    Ok(0)
+        table(&windows)
+    };
+    Ok((0, out))
 }
 
-fn front_command() -> Done {
-    match platform::front() {
-        Some(front) => {
-            println!("{}", front.name);
-            Ok(0)
-        }
+fn front_command(sys: &impl Desktop) -> Done {
+    match sys.front() {
+        Some(front) => Ok((0, format!("{}\n", front.name))),
         None => Err("no app is in front".into()),
     }
 }
 
-fn check_command(rest: &[String]) -> Done {
+fn check_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
     let args = Args::read(rest, &["--ask"], &[])?;
     if args.flag(&["--ask"]) {
-        platform::ask();
+        sys.ask();
     }
-    let (record, control) = (platform::can_record(), platform::can_control());
+    let (record, control) = (sys.can_record(), sys.can_control());
     let say = |yes: bool| if yes { "yes" } else { "NO" };
-    println!("screen recording  {}   pictures of windows", say(record));
-    println!("accessibility     {}   the mouse and the keyboard", say(control));
+    let mut out = format!(
+        "screen recording  {}   pictures of windows\naccessibility     {}   the mouse and the keyboard\n",
+        say(record),
+        say(control)
+    );
     if !(record && control) {
-        println!();
-        println!("macOS gives these to an app, and the app is the one that started this: a terminal, or Cursio.");
-        println!("System Settings > Privacy & Security > Screen & System Audio Recording, and Accessibility.");
-        println!("`cursio screen check --ask` has macOS ask; the user says yes.");
+        out.push_str("\nmacOS gives these to an app, and the app is the one that started this: a terminal, or Cursio.\n");
+        out.push_str("System Settings > Privacy & Security > Screen & System Audio Recording, and Accessibility.\n");
+        out.push_str("`cursio screen check --ask` has macOS ask; the user says yes.\n");
     }
-    Ok(if record && control { 0 } else { 1 })
+    Ok((if record && control { 0 } else { 1 }, out))
 }
 
-fn log_command(rest: &[String]) -> Done {
+fn log_command(sys: &impl Desktop, rest: &[String]) -> Done {
     let args = Args::read(rest, &[], &["-n"])?;
     let most = args.option(&["-n"]).and_then(|n| n.parse::<usize>().ok()).unwrap_or(40);
-    match std::fs::read_to_string(log_path()) {
+    let mut out = String::new();
+    match sys.read_log() {
         Ok(text) => {
             let lines: Vec<&str> = text.lines().collect();
             for line in &lines[lines.len().saturating_sub(most)..] {
-                println!("{line}");
+                out.push_str(line);
+                out.push('\n');
             }
         }
-        Err(_) => println!("nothing was done with the mouse or the keyboard"),
+        Err(_) => out.push_str("nothing was done with the mouse or the keyboard\n"),
     }
-    Ok(0)
+    Ok((0, out))
 }
 
 /// The window a picture is of: the one named, or the front one of an app.
@@ -710,17 +827,17 @@ fn window_for_picture(windows: &[Window], args: &Args, only: &[String]) -> Resul
     Ok(found.clone())
 }
 
-fn shot_command(rest: &[String]) -> Done {
+fn shot_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
     let args = Args::read(rest, &["--native"], &["--window", "--app", "-o", "--out", "--only"])?;
-    need_to_record()?;
+    need_to_record(sys)?;
     let only = only_of(&args);
-    let windows = platform::windows()?;
+    let windows = sys.windows()?;
     let window = window_for_picture(&windows, &args, &only)?;
     let out = args
         .option(&["-o", "--out"])
         .map(PathBuf::from)
         .unwrap_or_else(|| std::env::temp_dir().join(format!("cursio-screen-{}.png", window.id)));
-    platform::capture(window.id, &out)?;
+    sys.capture(window.id, &out)?;
     let bytes = std::fs::read(&out).map_err(|error| format!("the picture was not made: {error}"))?;
     let (mut width, mut height) = png_size(&bytes).ok_or("the picture is not a PNG")?;
     let scale = scale_of(width, window.width);
@@ -728,7 +845,7 @@ fn shot_command(rest: &[String]) -> Done {
     // window, for the mouse; unless the sharper one is wanted.
     if scale > 1 && !args.flag(&["--native"]) {
         let (wide, high) = ((window.width.round() as u32).max(1), (window.height.round() as u32).max(1));
-        if platform::resize(&out, wide, high).is_ok() {
+        if sys.resize(&out, wide, high).is_ok() {
             (width, height) = (wide, high);
         }
     }
@@ -738,8 +855,7 @@ fn shot_command(rest: &[String]) -> Done {
     } else {
         String::new()
     };
-    println!("{} {width}x{height}{note}", out.display());
-    Ok(0)
+    Ok((0, format!("{} {width}x{height}{note}\n", out.display())))
 }
 
 fn coordinate(word: Option<&String>, what: &str) -> Result<f64, String> {
@@ -748,17 +864,25 @@ fn coordinate(word: Option<&String>, what: &str) -> Result<f64, String> {
 }
 
 /// A point asked for on the command line: checked, and written down.
-fn target(args: &Args, at_word: usize, what: &str, only: &[String], windows: &[Window]) -> Result<Aim, String> {
+fn target(
+    sys: &mut impl Desktop,
+    args: &Args,
+    at_word: usize,
+    what: &str,
+    only: &[String],
+    windows: &[Window],
+) -> Result<Aim, String> {
     let x = coordinate(args.words.get(at_word), "x")?;
     let y = coordinate(args.words.get(at_word + 1), "y")?;
     let window = match args.option(&["--window"]) {
         Some(id) => Some(id.parse::<u32>().map_err(|_| format!("{id} is not the number of a window (`cursio screen windows`)"))?),
         None => None,
     };
-    match aim(windows, window, x, y).and_then(|aim| allow_point(windows, only, &aim).map(|()| aim)) {
+    let own_pid = sys.own_pid();
+    match aim(windows, window, x, y).and_then(|aim| allow_point_for(windows, only, &aim, own_pid).map(|()| aim)) {
         Ok(aim) => Ok(aim),
         Err(why) => {
-            note(&format!("refused: {what} {},{}: {why}", points(x), points(y)));
+            sys.note(&format!("refused: {what} {},{}: {why}", points(x), points(y)));
             Err(why)
         }
     }
@@ -776,83 +900,93 @@ fn where_is(windows: &[Window], aim: &Aim) -> String {
     )
 }
 
-fn click_command(rest: &[String]) -> Done {
+fn click_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
     let args = Args::read(rest, &["--right", "--double"], &["--window", "--only"])?;
-    need_to_control()?;
+    need_to_control(sys)?;
     let only = only_of(&args);
-    let windows = platform::windows()?;
-    let aim = target(&args, 0, "click", &only, &windows)?;
+    let windows = sys.windows()?;
+    let aim = target(sys, &args, 0, "click", &only, &windows)?;
     let (right, double) = (args.flag(&["--right"]), args.flag(&["--double"]));
     let place = where_is(&windows, &aim);
     let what = format!("{}{}", if right { "right-" } else { "" }, if double { "double-click" } else { "click" });
-    note(&format!("{what} {place}"));
-    platform::click(aim.x, aim.y, right, if double { 2 } else { 1 })?;
-    println!("{what}ed {place}");
-    Ok(0)
+    sys.note(&format!("{what} {place}"));
+    sys.click(aim.x, aim.y, right, if double { 2 } else { 1 })?;
+    Ok((0, format!("{what}ed {place}\n")))
 }
 
-fn move_command(rest: &[String]) -> Done {
+fn move_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
     let args = Args::read(rest, &[], &["--window", "--only"])?;
-    need_to_control()?;
+    need_to_control(sys)?;
     let only = only_of(&args);
-    let windows = platform::windows()?;
-    let aim = target(&args, 0, "move", &only, &windows)?;
+    let windows = sys.windows()?;
+    let aim = target(sys, &args, 0, "move", &only, &windows)?;
     let place = where_is(&windows, &aim);
-    note(&format!("move {place}"));
-    platform::move_to(aim.x, aim.y)?;
-    println!("moved to {place}");
-    Ok(0)
+    sys.note(&format!("move {place}"));
+    sys.move_to(aim.x, aim.y)?;
+    Ok((0, format!("moved to {place}\n")))
 }
 
-fn drag_command(rest: &[String]) -> Done {
+fn drag_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
     let args = Args::read(rest, &[], &["--window", "--only"])?;
-    need_to_control()?;
+    need_to_control(sys)?;
     let only = only_of(&args);
-    let windows = platform::windows()?;
-    let from = target(&args, 0, "drag from", &only, &windows)?;
-    let to = target(&args, 2, "drag to", &only, &windows)?;
+    let windows = sys.windows()?;
+    let from = target(sys, &args, 0, "drag from", &only, &windows)?;
+    let to = target(sys, &args, 2, "drag to", &only, &windows)?;
     let (start, end) = (where_is(&windows, &from), where_is(&windows, &to));
-    note(&format!("drag {start} to {end}"));
-    platform::drag((from.x, from.y), (to.x, to.y))?;
-    println!("dragged from {start} to {end}");
-    Ok(0)
+    sys.note(&format!("drag {start} to {end}"));
+    sys.drag((from.x, from.y), (to.x, to.y))?;
+    Ok((0, format!("dragged from {start} to {end}\n")))
 }
 
-fn scroll_command(rest: &[String]) -> Done {
+fn scroll_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
     let args = Args::read(rest, &[], &["--window", "--only"])?;
-    need_to_control()?;
+    need_to_control(sys)?;
     let only = only_of(&args);
-    let windows = platform::windows()?;
-    let aim = target(&args, 0, "scroll", &only, &windows)?;
+    let windows = sys.windows()?;
+    let aim = target(sys, &args, 0, "scroll", &only, &windows)?;
     let lines = coordinate(args.words.get(2), "the lines to scroll")?.round() as i32;
     if lines == 0 || lines.abs() > 500 {
         return Err("scroll by between 1 and 500 lines (negative to go up)".into());
     }
     let place = where_is(&windows, &aim);
-    note(&format!("scroll {lines} lines {place}"));
-    platform::scroll(aim.x, aim.y, lines)?;
-    println!("scrolled {lines} lines at {place}");
-    Ok(0)
+    sys.note(&format!("scroll {lines} lines {place}"));
+    sys.scroll(aim.x, aim.y, lines)?;
+    Ok((0, format!("scrolled {lines} lines at {place}\n")))
 }
 
-/// Whether the app that has the keyboard is one of those that a command is
-/// kept to.
-fn allow_keyboard(only: &[String], what: &str) -> Result<(), String> {
+/// Checks whether the app that has the keyboard may receive typed text or keys:
+/// Cursio itself is never typed into, and when `--only` is given the front app
+/// must be on the list.
+fn allow_keyboard_for(front: Option<&Front>, only: &[String], own_pid: i32) -> Result<(), String> {
+    if let Some(front) = front
+        && is_cursio_front(front, own_pid)
+    {
+        return Err(OWN_WINDOW_REFUSAL.to_string());
+    }
     if only.is_empty() {
         return Ok(());
     }
-    let front = platform::front().ok_or("no app is in front")?;
+    let front = front.ok_or("no app is in front")?;
     if is_among(only, &front.name, front.bundle.as_deref()) {
         return Ok(());
     }
-    let why = format!("{} has the keyboard, and this is kept to {}", front.name, only.join(", "));
-    note(&format!("refused: {what}: {why}"));
-    Err(why)
+    Err(format!("{} has the keyboard, and this is kept to {}", front.name, only.join(", ")))
 }
 
-fn type_command(rest: &[String]) -> Done {
+fn allow_keyboard(sys: &mut impl Desktop, only: &[String], what: &str) -> Result<Option<Front>, String> {
+    let front = sys.front();
+    let own_pid = sys.own_pid();
+    if let Err(why) = allow_keyboard_for(front.as_ref(), only, own_pid) {
+        sys.note(&format!("refused: {what}: {why}"));
+        return Err(why);
+    }
+    Ok(front)
+}
+
+fn type_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
     let args = Args::read(rest, &[], &["--only"])?;
-    need_to_control()?;
+    need_to_control(sys)?;
     let only = only_of(&args);
     // What is piped in is typed as it is: its last line break is a Return.
     let text = if args.words.len() == 1 && args.words[0] == "-" {
@@ -868,29 +1002,27 @@ fn type_command(rest: &[String]) -> Done {
     if text.chars().count() > MOST_TYPED {
         return Err(format!("that is more than {MOST_TYPED} characters; type it in parts"));
     }
-    allow_keyboard(&only, "type")?;
+    let front = allow_keyboard(sys, &only, "type")?;
     let count = text.chars().count();
-    let app = platform::front().map_or("?".to_string(), |front| front.name);
-    note(&format!("type {count} characters, to {app}"));
-    platform::type_text(&text)?;
-    println!("typed {count} characters, to {app}");
-    Ok(0)
+    let app = front.map_or("?".to_string(), |front| front.name);
+    sys.note(&format!("type {count} characters, to {app}"));
+    sys.type_text(&text)?;
+    Ok((0, format!("typed {count} characters, to {app}\n")))
 }
 
-fn key_command(rest: &[String]) -> Done {
+fn key_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
     let args = Args::read(rest, &[], &["--only"])?;
-    need_to_control()?;
+    need_to_control(sys)?;
     let only = only_of(&args);
     if args.words.is_empty() {
         return Err("which keys? (cursio screen key cmd-s, enter, esc, ...)".into());
     }
     let keys = args.words.iter().map(|word| parse_key(word)).collect::<Result<Vec<_>, _>>()?;
-    allow_keyboard(&only, "key")?;
-    let app = platform::front().map_or("?".to_string(), |front| front.name);
-    note(&format!("key {}, to {app}", describe_keys(&keys)));
-    platform::press(&keys)?;
-    println!("pressed {}, to {app}", args.words.join(" "));
-    Ok(0)
+    let front = allow_keyboard(sys, &only, "key")?;
+    let app = front.map_or("?".to_string(), |front| front.name);
+    sys.note(&format!("key {}, to {app}", describe_keys(&keys)));
+    sys.press(&keys)?;
+    Ok((0, format!("pressed {}, to {app}\n", args.words.join(" "))))
 }
 
 /// What macOS lets this do: read the screen, and work the mouse and keyboard.
@@ -1581,16 +1713,16 @@ mod tests {
     fn a_command_kept_to_apps_is_refused_where_they_are_not() {
         let windows = vec![
             window(5, "Notes", "", (150.0, 150.0), (100.0, 100.0)),
-            window(2, "Cursio", "", (100.0, 100.0), (300.0, 200.0)),
+            window(2, "Safari", "", (100.0, 100.0), (300.0, 200.0)),
         ];
-        let only = words(&["Cursio"]);
+        let only = words(&["Safari"]);
         let inside = |x, y| aim(&windows, None, x, y).unwrap();
         assert_eq!(allow_point(&windows, &only, &inside(110.0, 110.0)), Ok(()));
         let over = allow_point(&windows, &only, &inside(160.0, 160.0)).unwrap_err();
-        assert!(over.contains("Notes") && over.contains("kept to Cursio"), "{over}");
+        assert!(over.contains("Notes") && over.contains("kept to Safari"), "{over}");
         let nowhere = allow_point(&windows, &only, &inside(900.0, 900.0)).unwrap_err();
-        assert!(nowhere.contains("no window of Cursio"), "{nowhere}");
-        // Where nothing is asked, anything goes.
+        assert!(nowhere.contains("no window of Safari"), "{nowhere}");
+        // Where nothing is asked, anything other than Cursio goes.
         assert_eq!(allow_point(&windows, &[], &inside(900.0, 900.0)), Ok(()));
 
         // A window that was named must be the one that the click would reach.
@@ -1707,5 +1839,183 @@ mod tests {
         assert_eq!(run(&["shot"]), 2);
         assert_eq!(run(&["key"]), 2);
         assert_eq!(run(&["click", "x", "y"]), 2);
+    }
+
+    #[derive(Clone, Debug, PartialEq)]
+    enum Posted {
+        Move(f64, f64),
+        Click(f64, f64, bool, u32),
+        Drag((f64, f64), (f64, f64)),
+        Scroll(f64, f64, i32),
+        Type(String),
+        Keys(Vec<Key>),
+    }
+
+    struct FakeDesktop {
+        own_pid: i32,
+        can_record: bool,
+        can_control: bool,
+        windows: Vec<Window>,
+        front: Option<Front>,
+        log: Vec<String>,
+        events: Vec<Posted>,
+    }
+
+    impl FakeDesktop {
+        fn new(windows: Vec<Window>, front: Option<Front>) -> Self {
+            Self {
+                own_pid: 4242,
+                can_record: true,
+                can_control: true,
+                windows,
+                front,
+                log: Vec::new(),
+                events: Vec::new(),
+            }
+        }
+
+        fn run(&mut self, cmd: &[&str]) -> Done {
+            let (verb, rest) = cmd.split_first().expect("a command verb");
+            dispatch(self, verb, &words(rest))
+        }
+    }
+
+    impl Desktop for FakeDesktop {
+        fn own_pid(&self) -> i32 {
+            self.own_pid
+        }
+        fn can_record(&self) -> bool {
+            self.can_record
+        }
+        fn can_control(&self) -> bool {
+            self.can_control
+        }
+        fn ask(&mut self) {}
+        fn windows(&self) -> Result<Vec<Window>, String> {
+            Ok(self.windows.clone())
+        }
+        fn front(&self) -> Option<Front> {
+            self.front.clone()
+        }
+        fn note(&mut self, what: &str) {
+            self.log.push(what.to_string());
+        }
+        fn read_log(&self) -> Result<String, std::io::Error> {
+            Ok(self.log.join("\n"))
+        }
+        fn capture(&mut self, _id: u32, out: &Path) -> Result<(), String> {
+            let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+            png.extend_from_slice(&300u32.to_be_bytes());
+            png.extend_from_slice(&200u32.to_be_bytes());
+            png.extend_from_slice(&[8, 6, 0, 0, 0]);
+            std::fs::write(out, png).map_err(|error| error.to_string())
+        }
+        fn resize(&mut self, _path: &Path, _width: u32, _height: u32) -> Result<(), String> {
+            Ok(())
+        }
+        fn move_to(&mut self, x: f64, y: f64) -> Result<(), String> {
+            self.events.push(Posted::Move(x, y));
+            Ok(())
+        }
+        fn click(&mut self, x: f64, y: f64, right: bool, clicks: u32) -> Result<(), String> {
+            self.events.push(Posted::Click(x, y, right, clicks));
+            Ok(())
+        }
+        fn drag(&mut self, from: (f64, f64), to: (f64, f64)) -> Result<(), String> {
+            self.events.push(Posted::Drag(from, to));
+            Ok(())
+        }
+        fn scroll(&mut self, x: f64, y: f64, lines: i32) -> Result<(), String> {
+            self.events.push(Posted::Scroll(x, y, lines));
+            Ok(())
+        }
+        fn type_text(&mut self, text: &str) -> Result<(), String> {
+            self.events.push(Posted::Type(text.to_string()));
+            Ok(())
+        }
+        fn press(&mut self, keys: &[Key]) -> Result<(), String> {
+            self.events.push(Posted::Keys(keys.to_vec()));
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn clicking_moving_dragging_or_scrolling_on_cursios_own_window_is_refused_and_logged() {
+        let mut own_pid_window = window(9, "helper-window", "Cockpit", (600.0, 100.0), (200.0, 200.0));
+        own_pid_window.pid = 4242;
+        let windows = vec![
+            window(2, "Cursio", "Thread", (100.0, 100.0), (300.0, 200.0)),
+            window(5, "Safari", "Docs", (450.0, 100.0), (120.0, 200.0)),
+            own_pid_window,
+        ];
+        let mut desk = FakeDesktop::new(windows, Some(Front { name: "Safari".into(), bundle: None, pid: Some(5) }));
+
+        // Top visible window at (150, 150) is Cursio: click, move, scroll, and drag are all refused.
+        for cmd in [
+            &["click", "150", "150"][..],
+            &["click", "150", "150", "--only", "Cursio"][..],
+            &["click", "10", "10", "--window", "2"][..],
+            &["move", "150", "150"][..],
+            &["scroll", "150", "150", "3"][..],
+            &["drag", "150", "150", "500", "150"][..],
+            &["drag", "500", "150", "150", "150"][..],
+            &["click", "650", "150"][..],
+            &["click", "10", "10", "--window", "9"][..],
+        ] {
+            let before = desk.log.len();
+            let err = desk.run(cmd).expect_err("own window must be refused");
+            assert_eq!(err, OWN_WINDOW_REFUSAL, "for {cmd:?}");
+            assert!(desk.events.is_empty(), "no event may be posted for {cmd:?}");
+            assert_eq!(desk.log.len(), before + 1, "refusal must be written to screen.log for {cmd:?}");
+            let logged = desk.log.last().unwrap();
+            assert!(logged.starts_with("refused: ") && logged.ends_with(OWN_WINDOW_REFUSAL), "{logged}");
+        }
+
+        // Clicking a non-Cursio window (Safari at 500, 150) still works.
+        let (_, out) = desk.run(&["click", "500", "150"]).expect("other window is allowed");
+        assert!(out.contains("Safari window 5"), "{out}");
+        assert_eq!(desk.events, vec![Posted::Click(500.0, 150.0, false, 1)]);
+    }
+
+    #[test]
+    fn typing_or_pressing_keys_when_cursio_is_in_front_is_refused_and_logged() {
+        for front in [
+            Front { name: "Cursio".into(), bundle: None, pid: Some(777) },
+            Front { name: "cursio".into(), bundle: Some("dev.cursio.terminal".into()), pid: Some(777) },
+            Front { name: "Terminal Host".into(), bundle: Some("dev.cursio.terminal".into()), pid: Some(777) },
+            Front { name: "Renamed".into(), bundle: None, pid: Some(4242) },
+        ] {
+            let mut desk = FakeDesktop::new(Vec::new(), Some(front.clone()));
+            for cmd in [
+                &["type", "--", "rm", "-rf"][..],
+                &["type", "--only", "Cursio", "hello"][..],
+                &["type", "--only", "Safari", "hello"][..],
+                &["key", "cmd-w"][..],
+                &["key", "--only", "Cursio", "enter"][..],
+            ] {
+                let before = desk.log.len();
+                let err = desk.run(cmd).expect_err("typing into Cursio must be refused");
+                assert_eq!(err, OWN_WINDOW_REFUSAL, "for {front:?} {cmd:?}");
+                assert!(desk.events.is_empty());
+                assert_eq!(desk.log.len(), before + 1);
+                let logged = desk.log.last().unwrap();
+                assert!(logged.starts_with("refused: ") && logged.ends_with(OWN_WINDOW_REFUSAL), "{logged}");
+            }
+        }
+    }
+
+    #[test]
+    fn looking_at_cursios_own_window_with_windows_or_shot_stays_allowed() {
+        let windows = vec![window(2, "Cursio", "Main Thread", (100.0, 100.0), (300.0, 200.0))];
+        let mut desk = FakeDesktop::new(windows, Some(Front { name: "Cursio".into(), bundle: None, pid: Some(4242) }));
+
+        let (_, list) = desk.run(&["windows"]).expect("listing windows is allowed");
+        assert!(list.contains("Cursio") && list.contains("Main Thread"), "{list}");
+
+        let out_file = std::env::temp_dir().join(format!("cursio-guard-shot-{}.png", std::process::id()));
+        let out_str = out_file.to_string_lossy().into_owned();
+        let (_, shot) = desk.run(&["shot", "--window", "2", "-o", &out_str]).expect("screenshot of own window is allowed");
+        let _ = std::fs::remove_file(&out_file);
+        assert!(shot.contains("300x200"), "{shot}");
     }
 }
