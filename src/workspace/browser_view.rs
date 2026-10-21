@@ -569,18 +569,32 @@ fn merge_frame_at(current: &At, incoming: At) -> At {
     }
 }
 
-/// Whether a line said in the foot is information (what to do next, what was sent) and not a refusal: it is not drawn as a trouble.
+/// What is said once an inspected element, a part of the page or the console errors are on the prompt of an agent (`browser_deliver_to_agent`
+/// adds whose it is, and that it was copied). They are ADDED, and nothing is sent: the words wait on the line for the person's own, so the
+/// notices begin with `Added ` (`is_info_notice` reads that), the way the one name of the act (`Add to prompt`) does.
+const ELEMENT_ADDED: &str = "Added the element to the prompt";
+const AREA_ADDED: &str = "Added the area screenshot to the prompt";
+
+/// The notice for the console errors that were put on the prompt of an agent: how many of them there are.
+fn errors_added(count: usize) -> String {
+    if count == 1 { "Added 1 console error to the prompt".to_string() } else { format!("Added {count} console errors to the prompt") }
+}
+
+/// The title and the line of the tip of the Inspect button and of the Area button: what they do ends on a prompt, and sends nothing.
+const INSPECT_HELP: (&str, &str) = ("Inspect element for agent", "Click an element to add it to the prompt");
+const AREA_HELP: (&str, &str) = ("Add part of the page to the prompt", "Drag over the page to add that part to the prompt");
+
+/// Whether a line said in the foot is information (what to do next, what was added) and not a refusal: it is not drawn as a trouble.
 fn is_info_notice(text: &str) -> bool {
     [
         "Click any element",
         "Hover to highlight",
         "Inspect",
-        "Sent ",
+        "Added ",
         "No agent ",
         "Open a page first",
         "Drag over the page",
         "Cutting out",
-        "Area screenshot",
     ]
     .iter()
     .any(|begin| text.starts_with(begin))
@@ -689,7 +703,7 @@ impl Workspace {
             if lx > 0.0 || ly > 0.0 {
                 self.browser_send(Cmd::InspectHover { x: lx, y: ly });
             }
-            self.browser_say("Hover to highlight an element, pick one to send it to the agent".to_string(), cx);
+            self.browser_say("Hover to highlight an element, pick one to add it to the prompt".to_string(), cx);
         } else {
             self.browser.said = None;
             cx.notify();
@@ -701,8 +715,8 @@ impl Workspace {
         page_ready_for_inspect(&self.browser.conn, &self.browser.at, self.browser.pending.as_deref())
     }
 
-    /// The Area button (`"browser-area-shot"`): the next drag over the page picks a part of it, and the picture of that part goes
-    /// to the active agent as a file, with the address of the page and its console errors. Pressed again, it lets go.
+    /// The Area button (`"browser-area-shot"`): the next drag over the page picks a part of it, and the picture of that part is added to
+    /// the prompt of the active agent as a file, with the address of the page and its console errors. Pressed again, it lets go.
     pub(super) fn toggle_browser_area(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.browser.pick.is_on() {
             self.browser_area_cancel(cx);
@@ -718,7 +732,7 @@ impl Workspace {
         self.browser.pick = Pick::Armed;
         let focus = self.browser.focus.clone();
         window.focus(&focus, cx);
-        self.browser_say("Drag over the page to pick the part to send to the agent".to_string(), cx);
+        self.browser_say("Drag over the page to pick the part to add to the prompt".to_string(), cx);
     }
 
     /// The Area button is let go of, and the rectangle with it.
@@ -746,7 +760,7 @@ impl Workspace {
     }
 
     /// The pointer goes up where a rectangle is dragged: the part of the picture under it is cut out, kept as a PNG away from the
-    /// window's thread, and put to the agent. A part that is too small is not sent, and the button waits for another drag.
+    /// window's thread, and added to the prompt of the agent. A part that is too small is not taken, and the button waits for another drag.
     fn browser_area_release(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
         if !self.browser.pick.is_dragging() {
             return;
@@ -775,7 +789,7 @@ impl Workspace {
                 // It goes the way the other things of the browser go to the agent: by the window's own task, which has the window.
                 Ok((path, size)) => {
                     let text = area::report(&path, size, &url, &title, &errors);
-                    this.browser_deliver_to_agent(text, "Area screenshot sent to the agent", None, cx);
+                    this.browser_deliver_to_agent(text, AREA_ADDED, None, cx);
                 }
                 Err(error) => this.browser_say(format!("The picture was not kept: {error}"), cx),
             });
@@ -783,17 +797,12 @@ impl Workspace {
         .detach();
     }
 
-    /// Sends the collected console errors and JS exceptions to the active agent in the current tab.
+    /// Adds the collected console errors and JS exceptions to the prompt of the active agent in the current tab (nothing is sent).
     pub(super) fn browser_send_errors_to_agent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(formatted) = format_console_errors_for_agent(&self.browser.at.url, &self.browser.at.title, &self.browser.errors) else {
             return;
         };
-        let count = self.browser.errors.len();
-        let notice = if count == 1 {
-            "Sent 1 console error to the agent".to_string()
-        } else {
-            format!("Sent {count} console errors to the agent")
-        };
+        let notice = errors_added(self.browser.errors.len());
         self.browser_deliver_to_agent(formatted, &notice, Some(window), cx);
     }
 
@@ -1173,12 +1182,12 @@ impl Workspace {
                                 if let Ok((path, (w, h))) = made {
                                     full.push_str(&format!("\nElement screenshot ({w} x {h} px): {}", path.display()));
                                 }
-                                this.browser_deliver_to_agent(full, "Sent to the agent", None, cx);
+                                this.browser_deliver_to_agent(full, ELEMENT_ADDED, None, cx);
                             });
                         })
                         .detach();
                     } else {
-                        self.browser_deliver_to_agent(summary, "Sent to the agent", None, cx);
+                        self.browser_deliver_to_agent(summary, ELEMENT_ADDED, None, cx);
                     }
                 }
                 Header::InspectHover { rect } => {
@@ -1551,7 +1560,7 @@ impl Workspace {
         stream::to_page((f32::from(position.x) - left, f32::from(position.y) - top), (width, height), viewport, clamp)
     }
 
-    /// Picks the element currently highlighted by Inspect (or under the last pointer position) and sends it to the agent.
+    /// Picks the element currently highlighted by Inspect (or under the last pointer position) and adds it to the prompt of the agent.
     fn browser_inspect_pick_current(&mut self, cx: &mut Context<Self>) -> bool {
         let Some((x, y)) = self
             .browser
@@ -2262,10 +2271,7 @@ impl Workspace {
                     self.browser.pending.as_deref(),
                     self.browser.inspect_mode,
                 ),
-                (
-                    "Inspect element for agent",
-                    "Click an element to send it to the agent",
-                ),
+                INSPECT_HELP,
                 |this, window, cx| this.toggle_browser_inspect(window, cx),
                 cx,
             ))
@@ -2273,10 +2279,7 @@ impl Workspace {
                 "browser-area-shot",
                 assets::MAXIMIZE,
                 if self.browser.pick.is_on() { InspectState::On } else { InspectState::Ready },
-                (
-                    "Send part of the page to the agent",
-                    "Drag over the page to send that part to the agent",
-                ),
+                AREA_HELP,
                 |this, window, cx| this.toggle_browser_area(window, cx),
                 cx,
             ))
@@ -2339,14 +2342,7 @@ impl Workspace {
             self.browser.pending.as_deref(),
             self.browser.inspect_mode,
         );
-        let (colour, help) = inspect_button_look(
-            state,
-            (
-                "Inspect element for agent",
-                "Click an element to send it to the agent",
-            ),
-            &self.theme,
-        );
+        let (colour, help) = inspect_button_look(state, INSPECT_HELP, &self.theme);
         (state, colour, help)
     }
 
@@ -2593,14 +2589,14 @@ impl Workspace {
                 .when(self.browser.inspect_mode, |page| {
                     page.child(browser_banner(
                         "browser-inspect-banner",
-                        "Click an element to send it to the agent (Esc cancels)",
+                        "Click an element to add it to the prompt (Esc cancels)",
                         &theme,
                     ))
                 })
                 .when(self.browser.pick.is_on(), |page| {
                     page.child(browser_banner(
                         "browser-area-banner",
-                        "Drag over the page to send that part to the agent (Esc cancels)",
+                        "Drag over the page to add that part to the prompt (Esc cancels)",
                         &theme,
                     ))
                 })
@@ -2839,7 +2835,7 @@ impl Workspace {
                         .text_color(theme.danger)
                         .hover_tone(&theme, Tone::Raised)
                         .tooltip(widgets::tip(
-                            "Send console errors to the agent",
+                            "Add console errors to the prompt",
                             None,
                             None,
                             theme,
@@ -3179,18 +3175,42 @@ mod tests {
     fn what_is_said_in_the_foot_is_told_from_a_refusal() {
         for info in [
             "Click any element on the page to inspect it for the agent",
-            "Hover to highlight an element, pick one to send it to the agent",
+            "Hover to highlight an element, pick one to add it to the prompt",
             "Inspecting element\u{2026}",
-            "Sent 2 console errors to the agent",
+            "Added 2 console errors to the prompt",
             "Open a page first, then click Area to pick a part of it",
-            "Drag over the page to pick the part to send to the agent",
+            "Drag over the page to pick the part to add to the prompt",
             "Cutting out the part of the page\u{2026}",
-            "Area screenshot sent to the agent",
+            "Added the area screenshot to the prompt",
+            "Added the element to the prompt (Claude Code)",
         ] {
             assert!(is_info_notice(info), "{info}");
         }
         for trouble in ["That part is too small: drag over a larger part of the page", "The picture was not kept: no room", "not understood: x"] {
             assert!(!is_info_notice(trouble), "{trouble}");
+        }
+    }
+
+    /// Whether the text has the word `send` or `sent` in it (a word, so that `present` is not one).
+    fn says_sent(text: &str) -> bool {
+        text.to_lowercase().split(|c: char| !c.is_alphabetic()).any(|word| matches!(word, "send" | "sends" | "sending" | "sent"))
+    }
+
+    #[test]
+    fn what_the_browser_puts_on_a_prompt_is_said_to_be_added_and_not_to_be_sent() {
+        // The old words were `Sent to the agent`, `Area screenshot sent to the agent`, `Sent 2 console errors to the agent` and tips that
+        // said `send`: nothing had left, the words waited on the line for the person's own.
+        assert_eq!(ELEMENT_ADDED, "Added the element to the prompt");
+        assert_eq!(AREA_ADDED, "Added the area screenshot to the prompt");
+        assert_eq!(errors_added(1), "Added 1 console error to the prompt");
+        assert_eq!(errors_added(3), "Added 3 console errors to the prompt");
+        assert_eq!(INSPECT_HELP, ("Inspect element for agent", "Click an element to add it to the prompt"));
+        assert_eq!(AREA_HELP, ("Add part of the page to the prompt", "Drag over the page to add that part to the prompt"));
+        for said in [ELEMENT_ADDED, AREA_ADDED, INSPECT_HELP.0, INSPECT_HELP.1, AREA_HELP.0, AREA_HELP.1] {
+            assert!(!says_sent(said), "{said}");
+        }
+        for said in [errors_added(1), errors_added(2)] {
+            assert!(!says_sent(&said) && is_info_notice(&said), "{said}");
         }
     }
 
@@ -3460,7 +3480,7 @@ mod tests {
                     (
                         InspectState::Ready,
                         ws.theme.text_dim,
-                        ("Inspect element for agent", "Click an element to send it to the agent"),
+                        ("Inspect element for agent", "Click an element to add it to the prompt"),
                     )
                 );
             });
@@ -3474,10 +3494,97 @@ mod tests {
                     (
                         InspectState::On,
                         ws.theme.text,
-                        ("Inspect element for agent", "Click an element to send it to the agent"),
+                        ("Inspect element for agent", "Click an element to add it to the prompt"),
                     )
                 );
+                // What the foot says while Inspect waits for a pick: where the element will land (the old words said it is sent).
+                let said = ws.browser.said.as_ref().map(|(said, _)| said.as_str());
+                assert_eq!(said, Some("Hover to highlight an element, pick one to add it to the prompt"));
             });
+        }
+
+        #[gpui_kit::test]
+        fn clicking_area_says_that_the_part_picked_is_added_to_the_prompt(cx: &mut TestAppContext) {
+            let page = At { tab: 1, url: "http://127.0.0.1:3000/".into(), title: "App".into(), loading: false };
+            let (_guard, handle, view) = browser_window(cx, stand_in_live(), page);
+            kit::spots(cx, handle, "browser-");
+
+            kit::click(cx, handle, "browser-", "browser-area-shot");
+            cx.update(|cx| {
+                let ws = view.read(cx);
+                assert!(ws.browser.pick.is_on());
+                let said = ws.browser.said.as_ref().map(|(said, _)| said.as_str());
+                assert_eq!(said, Some("Drag over the page to pick the part to add to the prompt"));
+            });
+        }
+
+        #[gpui_kit::test]
+        fn what_the_browser_adds_to_a_thread_is_said_to_be_added_and_waits_on_its_line(cx: &mut TestAppContext) {
+            use crate::workspace::door_tests::{quiet_workspace, tab_of};
+            let (shell, thread): (PaneId, PaneId) = (7101, 7102);
+            let (_guard, handle, view) = kit::window(cx, |window, cx| {
+                let mut ws = quiet_workspace(window, cx);
+                tab_of(&mut ws, &[shell, thread], "one", window, cx);
+                ws
+            });
+            // The program in the second pane tells a conversation, so the window shows a Thread there: the field the words go to.
+            cx.update(|cx| {
+                let terminal = view.read(cx).panes[&thread].terminal.clone();
+                let told = [
+                    crate::chat::Event::Reset,
+                    crate::chat::Event::Hello {
+                        who: "Claude".into(),
+                        cwd: "/w/browser-words".into(),
+                        ready: true,
+                        session: Some("browser-words-7102".into()),
+                    },
+                ];
+                terminal.update(cx, |terminal, cx| terminal.hears(&told, cx));
+            });
+            cx.run_until_parked();
+
+            // The three doors, by the words their own code gives to the delivery: an element, a part of the page, the console errors.
+            let said_after = |cx: &mut TestAppContext, what: &str| -> (String, String) {
+                cx.update(|cx| {
+                    let ws = view.read(cx);
+                    let foot = ws.browser.said.as_ref().map(|(said, _)| said.clone()).unwrap_or_default();
+                    let note = ws.panes[&thread].note.as_ref().map(|note| note.text.clone()).unwrap_or_default();
+                    assert!(is_info_notice(&foot), "{what}: {foot}");
+                    (foot, note)
+                })
+            };
+            cx.update_window(handle, |_, window, cx| {
+                view.update(cx, |ws, cx| {
+                    ws.browser.at = At { tab: 1, url: "http://127.0.0.1:3000/".into(), title: "App".into(), loading: false };
+                    ws.browser.errors = vec!["TypeError: x is undefined".to_string(), "Failed to load resource".to_string()];
+                    ws.browser_deliver_to_agent("Browser element on \"App\":\nSelector: button#save".into(), ELEMENT_ADDED, Some(window), cx);
+                });
+            })
+            .expect("window open");
+            let (foot, note) = said_after(cx, "an element");
+            assert_eq!(foot, "Added the element to the prompt (Claude)");
+            assert_eq!(note, "Added the element to the prompt (Claude) (copied to clipboard)");
+
+            cx.update_window(handle, |_, window, cx| {
+                view.update(cx, |ws, cx| {
+                    ws.browser_deliver_to_agent("Browser area on \"App\":\nPicture: /tmp/area.png".into(), AREA_ADDED, Some(window), cx);
+                });
+            })
+            .expect("window open");
+            let (foot, note) = said_after(cx, "a part of the page");
+            assert_eq!(foot, "Added the area screenshot to the prompt (Claude)");
+            assert_eq!(note, "Added the area screenshot to the prompt (Claude) (copied to clipboard)");
+
+            cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.browser_send_errors_to_agent(window, cx))).expect("window open");
+            let (foot, note) = said_after(cx, "the console errors");
+            assert_eq!(foot, "Added 2 console errors to the prompt (Claude)");
+            assert_eq!(note, "Added 2 console errors to the prompt (Claude) (copied to clipboard)");
+
+            // None of it left: all three wait on the line of the Thread, for the person's own words and their own press of Send.
+            let line = cx.update(|cx| view.read(cx).panes[&thread].chat.as_ref().map(|chat| chat.read(cx).draft(cx)).unwrap_or_default());
+            for waiting in ["Selector: button#save", "Picture: /tmp/area.png", "Browser console errors on \"App\""] {
+                assert!(line.contains(waiting), "{waiting} is not on the line: {line:?}");
+            }
         }
 
         #[gpui_kit::test]
@@ -3545,7 +3652,7 @@ mod tests {
                 view.update(cx, |ws, cx| {
                     ws.browser_deliver_to_agent(
                         "Browser element on \"App\" (http://127.0.0.1:3000/):\nSelector: button#save.primary".into(),
-                        "Sent to the agent",
+                        ELEMENT_ADDED,
                         Some(window),
                         cx,
                     );
