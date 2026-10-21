@@ -1902,11 +1902,18 @@ pub fn screen_tools(only: Vec<String>) -> Vec<Tool> {
             .map(|number| format!("{number}"))
             .ok_or_else(|| format!("{name} is needed: a number of points"))
     };
+    let hid = || {
+        yes(
+            "hid",
+            "Post to the global HID stream (moves the hardware mouse cursor) instead of directly to the target window's process.",
+        )
+    };
     let on = |argv: Argv, params: &Params| -> Argv {
-        match params.whole("window").filter(|window| *window > 0) {
+        let argv = match params.whole("window").filter(|window| *window > 0) {
             Some(window) => argv.option("--window", Some(window.to_string())),
             None => argv,
-        }
+        };
+        argv.flag("--hid", params.yes("hid"))
     };
     vec![
         Tool::new(
@@ -1992,6 +1999,7 @@ pub fn screen_tools(only: Vec<String>) -> Vec<Tool> {
             vec![
                 whole("ref", "The [ref] number from the last screen_tree: 3 for [3].").must(),
                 window(),
+                hid(),
             ],
             {
                 let screen = screen.clone();
@@ -2020,6 +2028,7 @@ pub fn screen_tools(only: Vec<String>) -> Vec<Tool> {
                 window(),
                 pick("button", "left (the default) or right.", &["left", "right"]),
                 yes("double", "Click twice, as a double click."),
+                hid(),
             ],
             {
                 let screen = screen.clone();
@@ -2042,7 +2051,7 @@ pub fn screen_tools(only: Vec<String>) -> Vec<Tool> {
             "Move the mouse pointer to a place, without clicking: for what shows on hover.",
             Group::Screen,
             Effect::Acts,
-            vec![place("x"), place("y"), window()],
+            vec![place("x"), place("y"), window(), hid()],
             {
                 let screen = screen.clone();
                 move |params: &Params| {
@@ -2056,7 +2065,7 @@ pub fn screen_tools(only: Vec<String>) -> Vec<Tool> {
             "Press the mouse at one place, drag to another, and let go: to move something, or select.",
             Group::Screen,
             Effect::Does,
-            vec![place("from_x"), place("from_y"), place("to_x"), place("to_y"), window()],
+            vec![place("from_x"), place("from_y"), place("to_x"), place("to_y"), window(), hid()],
             {
                 let screen = screen.clone();
                 move |params: &Params| {
@@ -2076,7 +2085,7 @@ pub fn screen_tools(only: Vec<String>) -> Vec<Tool> {
             "Scroll with the mouse wheel at a place, by lines: positive to go down the page, negative to go up.",
             Group::Screen,
             Effect::Acts,
-            vec![place("x"), place("y"), whole("lines", "How many lines; negative for up.").must(), window()],
+            vec![place("x"), place("y"), whole("lines", "How many lines; negative for up.").must(), window(), hid()],
             {
                 let screen = screen.clone();
                 move |params: &Params| {
@@ -2093,11 +2102,11 @@ pub fn screen_tools(only: Vec<String>) -> Vec<Tool> {
         Tool::new(
             "screen_type",
             "Type",
-            "Type text with the real keyboard, into whatever has it: click the field first. Any characters, in any \
-             layout; a line break is Return. Not for passwords the user has not given you.",
+            "Type text with the real keyboard, into a window or into whatever has it: click the field first. Any \
+             characters, in any layout; a line break is Return. Not for passwords the user has not given you.",
             Group::Screen,
             Effect::Does,
-            vec![text("text", "What to type.").must()],
+            vec![text("text", "What to type.").must(), window(), hid()],
             {
                 let screen = screen.clone();
                 move |params: &Params| {
@@ -2105,7 +2114,7 @@ pub fn screen_tools(only: Vec<String>) -> Vec<Tool> {
                     if typed.is_empty() {
                         return Err("text is empty".to_string());
                     }
-                    Ok(screen("type").word("-").done(60).saying(typed))
+                    Ok(on(screen("type"), params).word("-").done(60).saying(typed))
                 }
             },
         ),
@@ -2116,7 +2125,7 @@ pub fn screen_tools(only: Vec<String>) -> Vec<Tool> {
              left, right, f1 ... f12, or a character, with cmd-, shift-, alt- or ctrl- before: cmd-s, cmd-shift-4.",
             Group::Screen,
             Effect::Does,
-            vec![list("keys", "The keys, in order, e.g. [\"cmd-a\", \"cmd-c\"].").must()],
+            vec![list("keys", "The keys, in order, e.g. [\"cmd-a\", \"cmd-c\"].").must(), window(), hid()],
             {
                 let screen = screen.clone();
                 move |params: &Params| {
@@ -2124,7 +2133,7 @@ pub fn screen_tools(only: Vec<String>) -> Vec<Tool> {
                     if keys.is_empty() {
                         return Err("keys is empty".to_string());
                     }
-                    Ok(screen("key").word("--").words(keys).done(30))
+                    Ok(on(screen("key"), params).word("--").words(keys).done(30))
                 }
             },
         ),
@@ -3527,6 +3536,12 @@ mod tests {
             ("screen_scroll", json!({ "x": 5, "y": 6, "lines": -3 }), vec!["screen", "scroll", "--", "5", "6", "-3"]),
             ("screen_key", json!({ "keys": ["cmd-a", "cmd-c"] }), vec!["screen", "key", "--", "cmd-a", "cmd-c"]),
             ("screen_key", json!({ "keys": "enter" }), vec!["screen", "key", "--", "enter"]),
+            ("screen_click", json!({ "x": 10, "y": 20, "hid": true }), vec!["screen", "click", "--hid", "--", "10", "20"]),
+            (
+                "screen_key",
+                json!({ "keys": "enter", "window": 5, "hid": true }),
+                vec!["screen", "key", "--window", "5", "--hid", "--", "enter"],
+            ),
         ];
         for (tool, given, expected) in table {
             assert_eq!(argv(tool, given.clone()), words(&expected), "{tool} {given}");
@@ -3536,6 +3551,9 @@ mod tests {
         let typed = comes_to("screen_type", json!({ "text": "-rf \"a\"\nb" }), &Options::default()).unwrap();
         assert_eq!(typed.argv, words(&["screen", "type", "-"]));
         assert_eq!(typed.stdin.as_deref(), Some("-rf \"a\"\nb"));
+        let typed_hid =
+            comes_to("screen_type", json!({ "text": "hi", "window": 5, "hid": true }), &Options::default()).unwrap();
+        assert_eq!(typed_hid.argv, words(&["screen", "type", "--window", "5", "--hid", "-"]));
 
         // A picture is of a window, made in a file and sent from it.
         let shot = comes_to("screen_screenshot", json!({ "window": 7 }), &Options::default()).unwrap();

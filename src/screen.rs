@@ -31,17 +31,17 @@ usage: cursio screen windows [--app NAME] [--all] [--json]
                               the elements of one window with [ref] numbers
        cursio screen press REF [--window ID]
                               press element [ref] from the last `screen tree`
-       cursio screen click (X Y | --ref REF) [--window ID] [--right] [--double]
-       cursio screen move X Y [--window ID]
-       cursio screen drag X1 Y1 X2 Y2 [--window ID]
-       cursio screen scroll X Y LINES [--window ID]
+       cursio screen click (X Y | --ref REF) [--window ID] [--right] [--double] [--hid]
+       cursio screen move X Y [--window ID] [--hid]
+       cursio screen drag X1 Y1 X2 Y2 [--window ID] [--hid]
+       cursio screen scroll X Y LINES [--window ID] [--hid]
                               the mouse: X and Y are points of the screen, or with
                               --window of that window (as in its picture); LINES
                               to scroll down (negative: up)
-       cursio screen type [--] TEXT...
-                              type text, to whatever has the keyboard (TEXT of - is
-                              read from standard input)
-       cursio screen key KEY...
+       cursio screen type [--window ID] [--hid] [--] TEXT...
+                              type text, to a window or to whatever has the keyboard
+                              (TEXT of - is read from standard input)
+       cursio screen key [--window ID] [--hid] KEY...
                               press keys: cmd-s, enter, esc, tab, up, down, f5, ...
        cursio screen check [--ask]
                               whether macOS lets this read the screen and work the
@@ -50,6 +50,8 @@ usage: cursio screen windows [--app NAME] [--all] [--json]
                               what was done with the mouse and keyboard
        --only APP[,APP]       with any of them: only the windows of these apps, and
                               only while one of them is in front, or it is refused
+       --hid                  post to the global HID stream (moves the mouse cursor)
+                              instead of directly to the target window's process
 ";
 
 /// Said when what is wanted is not for this computer.
@@ -237,6 +239,60 @@ fn allow_point_for(windows: &[Window], only: &[String], aim: &Aim, own_pid: i32)
         }
     }
     Ok(())
+}
+
+/// How an event is delivered to macOS: posted directly to the target window's
+/// process (`CGEventPostToPid`) so the person's hardware mouse cursor does not
+/// move, or posted to the global HID event tap (`CGEventTapLocation::HID`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Delivery {
+    Process(i32),
+    Hid,
+}
+
+/// What a mouse, scroll or keyboard command aims at when choosing whether it
+/// can post directly to a process.
+#[derive(Clone, Copy, Debug)]
+enum Target<'a> {
+    Window(&'a Window),
+    Point(f64, f64),
+    Front(Option<&'a Front>),
+}
+
+/// Chooses `Delivery::Process(pid)` when the target window or process is known
+/// and `--hid` was not asked for, or `Delivery::Hid` when `--hid` is set or no
+/// target process is known.
+fn choose_delivery(windows: &[Window], target: Target<'_>, hid: bool) -> Delivery {
+    if hid {
+        return Delivery::Hid;
+    }
+    let window = match target {
+        Target::Window(window) => Some(window),
+        Target::Point(x, y) => at(windows, x, y),
+        Target::Front(front) => {
+            if let Some(front) = front {
+                if let Some(pid) = front.pid.filter(|pid| *pid > 0) {
+                    return Delivery::Process(pid);
+                }
+                windows
+                    .iter()
+                    .find(|window| window.visible() && window.layer == 0 && window.app.eq_ignore_ascii_case(&front.name))
+            } else {
+                None
+            }
+        }
+    };
+    match window {
+        Some(window) if window.pid > 0 && window.app != "Window Server" => Delivery::Process(window.pid),
+        _ => Delivery::Hid,
+    }
+}
+
+fn aim_delivery(windows: &[Window], aim: &Aim, hid: bool) -> Delivery {
+    match &aim.window {
+        Some(window) => choose_delivery(windows, Target::Window(window), hid),
+        None => choose_delivery(windows, Target::Point(aim.x, aim.y), hid),
+    }
 }
 
 // ---- what is typed -----------------------------------------------------------------------------
@@ -635,12 +691,12 @@ trait Desktop {
     fn save_tree(&mut self, snapshot: &TreeSnapshot);
     fn load_tree(&self, window_id: Option<u32>) -> Option<TreeSnapshot>;
     fn press_ax(&mut self, window: &Window, path: &[usize]) -> Result<(), String>;
-    fn move_to(&mut self, x: f64, y: f64) -> Result<(), String>;
-    fn click(&mut self, x: f64, y: f64, right: bool, clicks: u32) -> Result<(), String>;
-    fn drag(&mut self, from: (f64, f64), to: (f64, f64)) -> Result<(), String>;
-    fn scroll(&mut self, x: f64, y: f64, lines: i32) -> Result<(), String>;
-    fn type_text(&mut self, text: &str) -> Result<(), String>;
-    fn press(&mut self, keys: &[Key]) -> Result<(), String>;
+    fn move_to(&mut self, x: f64, y: f64, delivery: Delivery) -> Result<(), String>;
+    fn click(&mut self, x: f64, y: f64, right: bool, clicks: u32, delivery: Delivery) -> Result<(), String>;
+    fn drag(&mut self, from: (f64, f64), to: (f64, f64), delivery: Delivery) -> Result<(), String>;
+    fn scroll(&mut self, x: f64, y: f64, lines: i32, delivery: Delivery) -> Result<(), String>;
+    fn type_text(&mut self, text: &str, delivery: Delivery) -> Result<(), String>;
+    fn press(&mut self, keys: &[Key], delivery: Delivery) -> Result<(), String>;
 }
 
 struct RealDesktop;
@@ -688,23 +744,23 @@ impl Desktop for RealDesktop {
     fn press_ax(&mut self, window: &Window, path: &[usize]) -> Result<(), String> {
         platform::press_element(window, path)
     }
-    fn move_to(&mut self, x: f64, y: f64) -> Result<(), String> {
-        platform::move_to(x, y)
+    fn move_to(&mut self, x: f64, y: f64, delivery: Delivery) -> Result<(), String> {
+        platform::move_to(x, y, delivery)
     }
-    fn click(&mut self, x: f64, y: f64, right: bool, clicks: u32) -> Result<(), String> {
-        platform::click(x, y, right, clicks)
+    fn click(&mut self, x: f64, y: f64, right: bool, clicks: u32, delivery: Delivery) -> Result<(), String> {
+        platform::click(x, y, right, clicks, delivery)
     }
-    fn drag(&mut self, from: (f64, f64), to: (f64, f64)) -> Result<(), String> {
-        platform::drag(from, to)
+    fn drag(&mut self, from: (f64, f64), to: (f64, f64), delivery: Delivery) -> Result<(), String> {
+        platform::drag(from, to, delivery)
     }
-    fn scroll(&mut self, x: f64, y: f64, lines: i32) -> Result<(), String> {
-        platform::scroll(x, y, lines)
+    fn scroll(&mut self, x: f64, y: f64, lines: i32, delivery: Delivery) -> Result<(), String> {
+        platform::scroll(x, y, lines, delivery)
     }
-    fn type_text(&mut self, text: &str) -> Result<(), String> {
-        platform::type_text(text)
+    fn type_text(&mut self, text: &str, delivery: Delivery) -> Result<(), String> {
+        platform::type_text(text, delivery)
     }
-    fn press(&mut self, keys: &[Key]) -> Result<(), String> {
-        platform::press(keys)
+    fn press(&mut self, keys: &[Key], delivery: Delivery) -> Result<(), String> {
+        platform::press(keys, delivery)
     }
 }
 
@@ -899,9 +955,16 @@ fn target(
 ) -> Result<Aim, String> {
     let x = coordinate(args.words.get(at_word), "x")?;
     let y = coordinate(args.words.get(at_word + 1), "y")?;
-    let window = match args.option(&["--window"]) {
-        Some(id) => Some(id.parse::<u32>().map_err(|_| format!("{id} is not the number of a window (`cursio screen windows`)"))?),
-        None => None,
+    let window = match (args.option(&["--window"]), args.option(&["--app"])) {
+        (Some(id), _) => Some(id.parse::<u32>().map_err(|_| format!("{id} is not the number of a window (`cursio screen windows`)"))?),
+        (None, Some(app)) => Some(
+            windows
+                .iter()
+                .find(|window| window.visible() && window.layer == 0 && window.app.eq_ignore_ascii_case(app))
+                .ok_or_else(|| format!("{app} has no window on the screen (`cursio screen windows`)"))?
+                .id,
+        ),
+        (None, None) => None,
     };
     let own_pid = sys.own_pid();
     match aim(windows, window, x, y).and_then(|aim| allow_point_for(windows, only, &aim, own_pid).map(|()| aim)) {
@@ -957,6 +1020,7 @@ fn act_on_ref(
     what_verb: &str,
     right: bool,
     clicks: u32,
+    hid: bool,
 ) -> Done {
     need_to_control(sys)?;
     let only = only_of(args);
@@ -1042,67 +1106,78 @@ fn act_on_ref(
         sys.note(&format!("refused: {what_verb} [{ref_num}] {},{}: {why}", points(cx), points(cy)));
         return Err(why);
     }
+    let delivery = choose_delivery(&windows, Target::Window(window), hid);
     let place = where_is(&windows, &aim);
     let what = format!("{}{}", if right { "right-" } else { "" }, if clicks > 1 { "double-click" } else { "click" });
     sys.note(&format!("{what} [{ref_num}] {place}"));
-    sys.click(cx, cy, right, clicks)?;
+    sys.click(cx, cy, right, clicks, delivery)?;
     Ok((0, format!("{what}ed [{ref_num}] {place}\n")))
 }
 
 fn press_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
-    let args = Args::read(rest, &[], &["--window", "--only", "--ref"])?;
+    let args = Args::read(rest, &["--hid"], &["--window", "--only", "--ref"])?;
     let ref_word = args
         .option(&["--ref"])
         .map(String::from)
         .or_else(|| args.words.first().cloned())
         .ok_or_else(|| "press which [ref]? (`cursio screen press REF`, from `cursio screen tree`)".to_string())?;
-    act_on_ref(sys, &args, &ref_word, "press", false, 1)
+    act_on_ref(sys, &args, &ref_word, "press", false, 1, args.flag(&["--hid"]))
 }
 
 fn click_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
-    let args = Args::read(rest, &["--right", "--double"], &["--window", "--only", "--ref"])?;
-    let (right, double) = (args.flag(&["--right"]), args.flag(&["--double"]));
+    let args = Args::read(rest, &["--right", "--double", "--hid"], &["--window", "--app", "--only", "--ref"])?;
+    let (right, double, hid) = (args.flag(&["--right"]), args.flag(&["--double"]), args.flag(&["--hid"]));
     if let Some(ref_word) = args.option(&["--ref"]).map(String::from) {
-        return act_on_ref(sys, &args, &ref_word, "click", right, if double { 2 } else { 1 });
+        return act_on_ref(sys, &args, &ref_word, "click", right, if double { 2 } else { 1 }, hid);
     }
     need_to_control(sys)?;
     let only = only_of(&args);
     let windows = sys.windows()?;
     let aim = target(sys, &args, 0, "click", &only, &windows)?;
+    let delivery = aim_delivery(&windows, &aim, hid);
     let place = where_is(&windows, &aim);
     let what = format!("{}{}", if right { "right-" } else { "" }, if double { "double-click" } else { "click" });
     sys.note(&format!("{what} {place}"));
-    sys.click(aim.x, aim.y, right, if double { 2 } else { 1 })?;
+    sys.click(aim.x, aim.y, right, if double { 2 } else { 1 }, delivery)?;
     Ok((0, format!("{what}ed {place}\n")))
 }
 
 fn move_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
-    let args = Args::read(rest, &[], &["--window", "--only"])?;
+    let args = Args::read(rest, &["--hid"], &["--window", "--app", "--only"])?;
     need_to_control(sys)?;
     let only = only_of(&args);
     let windows = sys.windows()?;
     let aim = target(sys, &args, 0, "move", &only, &windows)?;
+    let delivery = aim_delivery(&windows, &aim, args.flag(&["--hid"]));
     let place = where_is(&windows, &aim);
     sys.note(&format!("move {place}"));
-    sys.move_to(aim.x, aim.y)?;
+    sys.move_to(aim.x, aim.y, delivery)?;
     Ok((0, format!("moved to {place}\n")))
 }
 
 fn drag_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
-    let args = Args::read(rest, &[], &["--window", "--only"])?;
+    let args = Args::read(rest, &["--hid"], &["--window", "--app", "--only"])?;
     need_to_control(sys)?;
     let only = only_of(&args);
     let windows = sys.windows()?;
     let from = target(sys, &args, 0, "drag from", &only, &windows)?;
     let to = target(sys, &args, 2, "drag to", &only, &windows)?;
+    let hid = args.flag(&["--hid"]);
+    let from_delivery = aim_delivery(&windows, &from, hid);
+    let to_delivery = aim_delivery(&windows, &to, hid);
+    let delivery = if from_delivery == to_delivery || from.window.is_some() {
+        from_delivery
+    } else {
+        Delivery::Hid
+    };
     let (start, end) = (where_is(&windows, &from), where_is(&windows, &to));
     sys.note(&format!("drag {start} to {end}"));
-    sys.drag((from.x, from.y), (to.x, to.y))?;
+    sys.drag((from.x, from.y), (to.x, to.y), delivery)?;
     Ok((0, format!("dragged from {start} to {end}\n")))
 }
 
 fn scroll_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
-    let args = Args::read(rest, &[], &["--window", "--only"])?;
+    let args = Args::read(rest, &["--hid"], &["--window", "--app", "--only"])?;
     need_to_control(sys)?;
     let only = only_of(&args);
     let windows = sys.windows()?;
@@ -1111,9 +1186,10 @@ fn scroll_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
     if lines == 0 || lines.abs() > 500 {
         return Err("scroll by between 1 and 500 lines (negative to go up)".into());
     }
+    let delivery = aim_delivery(&windows, &aim, args.flag(&["--hid"]));
     let place = where_is(&windows, &aim);
     sys.note(&format!("scroll {lines} lines {place}"));
-    sys.scroll(aim.x, aim.y, lines)?;
+    sys.scroll(aim.x, aim.y, lines, delivery)?;
     Ok((0, format!("scrolled {lines} lines at {place}\n")))
 }
 
@@ -1136,18 +1212,43 @@ fn allow_keyboard_for(front: Option<&Front>, only: &[String], own_pid: i32) -> R
     Err(format!("{} has the keyboard, and this is kept to {}", front.name, only.join(", ")))
 }
 
-fn allow_keyboard(sys: &mut impl Desktop, only: &[String], what: &str) -> Result<Option<Front>, String> {
-    let front = sys.front();
+fn keyboard_target(
+    sys: &mut impl Desktop,
+    args: &Args,
+    only: &[String],
+    what: &str,
+) -> Result<(String, Delivery), String> {
+    let hid = args.flag(&["--hid"]);
     let own_pid = sys.own_pid();
+    if args.option(&["--window"]).is_some() || args.option(&["--app"]).is_some() {
+        let windows = sys.windows()?;
+        let window = match window_for_picture(&windows, args, only) {
+            Ok(window) => window,
+            Err(why) => {
+                sys.note(&format!("refused: {what}: {why}"));
+                return Err(why);
+            }
+        };
+        if is_cursio_window(&window, own_pid) {
+            sys.note(&format!("refused: {what}: {OWN_WINDOW_REFUSAL}"));
+            return Err(OWN_WINDOW_REFUSAL.to_string());
+        }
+        let delivery = choose_delivery(&windows, Target::Window(&window), hid);
+        return Ok((format!("{} window {}", window.app, window.id), delivery));
+    }
+    let front = sys.front();
     if let Err(why) = allow_keyboard_for(front.as_ref(), only, own_pid) {
         sys.note(&format!("refused: {what}: {why}"));
         return Err(why);
     }
-    Ok(front)
+    let windows = sys.windows().unwrap_or_default();
+    let delivery = choose_delivery(&windows, Target::Front(front.as_ref()), hid);
+    let app = front.map_or("?".to_string(), |front| front.name);
+    Ok((app, delivery))
 }
 
 fn type_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
-    let args = Args::read(rest, &[], &["--only"])?;
+    let args = Args::read(rest, &["--hid"], &["--window", "--app", "--only"])?;
     need_to_control(sys)?;
     let only = only_of(&args);
     // What is piped in is typed as it is: its last line break is a Return.
@@ -1164,26 +1265,24 @@ fn type_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
     if text.chars().count() > MOST_TYPED {
         return Err(format!("that is more than {MOST_TYPED} characters; type it in parts"));
     }
-    let front = allow_keyboard(sys, &only, "type")?;
+    let (app, delivery) = keyboard_target(sys, &args, &only, "type")?;
     let count = text.chars().count();
-    let app = front.map_or("?".to_string(), |front| front.name);
     sys.note(&format!("type {count} characters, to {app}"));
-    sys.type_text(&text)?;
+    sys.type_text(&text, delivery)?;
     Ok((0, format!("typed {count} characters, to {app}\n")))
 }
 
 fn key_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
-    let args = Args::read(rest, &[], &["--only"])?;
+    let args = Args::read(rest, &["--hid"], &["--window", "--app", "--only"])?;
     need_to_control(sys)?;
     let only = only_of(&args);
     if args.words.is_empty() {
         return Err("which keys? (cursio screen key cmd-s, enter, esc, ...)".into());
     }
     let keys = args.words.iter().map(|word| parse_key(word)).collect::<Result<Vec<_>, _>>()?;
-    let front = allow_keyboard(sys, &only, "key")?;
-    let app = front.map_or("?".to_string(), |front| front.name);
+    let (app, delivery) = keyboard_target(sys, &args, &only, "key")?;
     sys.note(&format!("key {}, to {app}", describe_keys(&keys)));
-    sys.press(&keys)?;
+    sys.press(&keys, delivery)?;
     Ok((0, format!("pressed {}, to {app}\n", args.words.join(" "))))
 }
 
@@ -1467,22 +1566,22 @@ mod other {
     pub fn press_element(_: &Window, _: &[usize]) -> Result<(), String> {
         Err(MACOS_ONLY.into())
     }
-    pub fn move_to(_: f64, _: f64) -> Result<(), String> {
+    pub fn move_to(_: f64, _: f64, _: Delivery) -> Result<(), String> {
         Err(MACOS_ONLY.into())
     }
-    pub fn click(_: f64, _: f64, _: bool, _: u32) -> Result<(), String> {
+    pub fn click(_: f64, _: f64, _: bool, _: u32, _: Delivery) -> Result<(), String> {
         Err(MACOS_ONLY.into())
     }
-    pub fn drag(_: (f64, f64), _: (f64, f64)) -> Result<(), String> {
+    pub fn drag(_: (f64, f64), _: (f64, f64), _: Delivery) -> Result<(), String> {
         Err(MACOS_ONLY.into())
     }
-    pub fn scroll(_: f64, _: f64, _: i32) -> Result<(), String> {
+    pub fn scroll(_: f64, _: f64, _: i32, _: Delivery) -> Result<(), String> {
         Err(MACOS_ONLY.into())
     }
-    pub fn type_text(_: &str) -> Result<(), String> {
+    pub fn type_text(_: &str, _: Delivery) -> Result<(), String> {
         Err(MACOS_ONLY.into())
     }
-    pub fn press(_: &[Key]) -> Result<(), String> {
+    pub fn press(_: &[Key], _: Delivery) -> Result<(), String> {
         Err(MACOS_ONLY.into())
     }
 }
@@ -1643,72 +1742,88 @@ mod mac {
         std::thread::sleep(std::time::Duration::from_millis(millis));
     }
 
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGEventPostToPid(pid: libc::pid_t, event: core_graphics::sys::CGEventRef);
+    }
+
+    fn post(event: &CGEvent, delivery: Delivery) {
+        match delivery {
+            Delivery::Process(pid) => unsafe {
+                let raw = (&**event as *const core_graphics::event::CGEventRef) as core_graphics::sys::CGEventRef;
+                CGEventPostToPid(pid as libc::pid_t, raw);
+            },
+            Delivery::Hid => event.post(CGEventTapLocation::HID),
+        }
+    }
+
     fn mouse(
         source: &CGEventSource,
         kind: CGEventType,
         place: (f64, f64),
         button: CGMouseButton,
         clicks: i64,
+        delivery: Delivery,
     ) -> Result<(), String> {
         let event = CGEvent::new_mouse_event(source.clone(), kind, CGPoint::new(place.0, place.1), button)
             .map_err(|()| "a mouse event could not be made".to_string())?;
         if clicks > 0 {
             event.set_integer_value_field(EventField::MOUSE_EVENT_CLICK_STATE, clicks);
         }
-        event.post(CGEventTapLocation::HID);
+        post(&event, delivery);
         Ok(())
     }
 
-    pub fn move_to(x: f64, y: f64) -> Result<(), String> {
-        mouse(&source()?, CGEventType::MouseMoved, (x, y), CGMouseButton::Left, 0)?;
+    pub fn move_to(x: f64, y: f64, delivery: Delivery) -> Result<(), String> {
+        mouse(&source()?, CGEventType::MouseMoved, (x, y), CGMouseButton::Left, 0, delivery)?;
         pause(30);
         Ok(())
     }
 
-    pub fn click(x: f64, y: f64, right: bool, clicks: u32) -> Result<(), String> {
+    pub fn click(x: f64, y: f64, right: bool, clicks: u32, delivery: Delivery) -> Result<(), String> {
         let source = source()?;
         let (down, up, button) = if right {
             (CGEventType::RightMouseDown, CGEventType::RightMouseUp, CGMouseButton::Right)
         } else {
             (CGEventType::LeftMouseDown, CGEventType::LeftMouseUp, CGMouseButton::Left)
         };
-        mouse(&source, CGEventType::MouseMoved, (x, y), CGMouseButton::Left, 0)?;
+        mouse(&source, CGEventType::MouseMoved, (x, y), CGMouseButton::Left, 0, delivery)?;
         pause(60);
         for count in 1..=i64::from(clicks) {
-            mouse(&source, down, (x, y), button, count)?;
+            mouse(&source, down, (x, y), button, count, delivery)?;
             pause(40);
-            mouse(&source, up, (x, y), button, count)?;
+            mouse(&source, up, (x, y), button, count, delivery)?;
             pause(60);
         }
         Ok(())
     }
 
-    pub fn drag(from: (f64, f64), to: (f64, f64)) -> Result<(), String> {
+    pub fn drag(from: (f64, f64), to: (f64, f64), delivery: Delivery) -> Result<(), String> {
         let source = source()?;
         let button = CGMouseButton::Left;
-        mouse(&source, CGEventType::MouseMoved, from, button, 0)?;
+        mouse(&source, CGEventType::MouseMoved, from, button, 0, delivery)?;
         pause(60);
-        mouse(&source, CGEventType::LeftMouseDown, from, button, 1)?;
+        mouse(&source, CGEventType::LeftMouseDown, from, button, 1, delivery)?;
         pause(80);
         for place in drag_path(from, to) {
-            mouse(&source, CGEventType::LeftMouseDragged, place, button, 1)?;
+            mouse(&source, CGEventType::LeftMouseDragged, place, button, 1, delivery)?;
             pause(15);
         }
         pause(60);
-        mouse(&source, CGEventType::LeftMouseUp, to, button, 1)?;
+        mouse(&source, CGEventType::LeftMouseUp, to, button, 1, delivery)?;
         pause(60);
         Ok(())
     }
 
-    pub fn scroll(x: f64, y: f64, lines: i32) -> Result<(), String> {
+    pub fn scroll(x: f64, y: f64, lines: i32, delivery: Delivery) -> Result<(), String> {
         let source = source()?;
-        mouse(&source, CGEventType::MouseMoved, (x, y), CGMouseButton::Left, 0)?;
+        mouse(&source, CGEventType::MouseMoved, (x, y), CGMouseButton::Left, 0, delivery)?;
         pause(60);
         for step in scroll_steps(lines) {
             // The system counts what goes up as positive.
             let event = CGEvent::new_scroll_event(source.clone(), ScrollEventUnit::LINE, 1, -step, 0, 0)
                 .map_err(|()| "a scroll event could not be made".to_string())?;
-            event.post(CGEventTapLocation::HID);
+            post(&event, delivery);
             pause(25);
         }
         Ok(())
@@ -1729,11 +1844,17 @@ mod mac {
         flags
     }
 
-    fn key_event(source: &CGEventSource, code: u16, down: bool, flags: CGEventFlags) -> Result<(), String> {
+    fn key_event(
+        source: &CGEventSource,
+        code: u16,
+        down: bool,
+        flags: CGEventFlags,
+        delivery: Delivery,
+    ) -> Result<(), String> {
         let event = CGEvent::new_keyboard_event(source.clone(), code, down)
             .map_err(|()| "a key event could not be made".to_string())?;
         event.set_flags(flags);
-        event.post(CGEventTapLocation::HID);
+        post(&event, delivery);
         Ok(())
     }
 
@@ -1753,25 +1874,25 @@ mod mac {
         held
     }
 
-    pub fn press(keys: &[Key]) -> Result<(), String> {
+    pub fn press(keys: &[Key], delivery: Delivery) -> Result<(), String> {
         let source = source()?;
         for key in keys {
             let held = modifiers(key);
             let mut flags = CGEventFlags::empty();
             for (code, flag) in &held {
                 flags |= *flag;
-                key_event(&source, *code, true, flags)?;
+                key_event(&source, *code, true, flags, delivery)?;
                 pause(8);
             }
             let flags = flags_of(key);
-            key_event(&source, key.code, true, flags)?;
+            key_event(&source, key.code, true, flags, delivery)?;
             pause(25);
-            key_event(&source, key.code, false, flags)?;
+            key_event(&source, key.code, false, flags, delivery)?;
             pause(8);
             let mut left = flags;
             for (code, flag) in held.iter().rev() {
                 left.remove(*flag);
-                key_event(&source, *code, false, left)?;
+                key_event(&source, *code, false, left, delivery)?;
                 pause(8);
             }
             pause(40);
@@ -1781,18 +1902,18 @@ mod mac {
 
     /// Types a text as characters, not as the keys of a layout: what the
     /// layout is makes no difference.
-    pub fn type_text(text: &str) -> Result<(), String> {
+    pub fn type_text(text: &str, delivery: Delivery) -> Result<(), String> {
         let source = source()?;
         for part in typing(text, 12) {
             match part {
-                Typed::Return => press(&[Key { code: 36, shift: false, ctrl: false, alt: false, cmd: false }])?,
-                Typed::Tab => press(&[Key { code: 48, shift: false, ctrl: false, alt: false, cmd: false }])?,
+                Typed::Return => press(&[Key { code: 36, shift: false, ctrl: false, alt: false, cmd: false }], delivery)?,
+                Typed::Tab => press(&[Key { code: 48, shift: false, ctrl: false, alt: false, cmd: false }], delivery)?,
                 Typed::Chars(chars) => {
                     for down in [true, false] {
                         let event = CGEvent::new_keyboard_event(source.clone(), 0, down)
                             .map_err(|()| "a key event could not be made".to_string())?;
                         event.set_string(&chars);
-                        event.post(CGEventTapLocation::HID);
+                        post(&event, delivery);
                         pause(6);
                     }
                     pause(10);
@@ -2020,12 +2141,12 @@ mod tests {
 
     #[derive(Clone, Debug, PartialEq)]
     enum Posted {
-        Move(f64, f64),
-        Click(f64, f64, bool, u32),
-        Drag((f64, f64), (f64, f64)),
-        Scroll(f64, f64, i32),
-        Type(String),
-        Keys(Vec<Key>),
+        Move(f64, f64, Delivery),
+        Click(f64, f64, bool, u32, Delivery),
+        Drag((f64, f64), (f64, f64), Delivery),
+        Scroll(f64, f64, i32, Delivery),
+        Type(String, Delivery),
+        Keys(Vec<Key>, Delivery),
         AxPress(u32, Vec<usize>),
     }
 
@@ -2113,28 +2234,28 @@ mod tests {
             self.events.push(Posted::AxPress(window.id, path.to_vec()));
             Ok(())
         }
-        fn move_to(&mut self, x: f64, y: f64) -> Result<(), String> {
-            self.events.push(Posted::Move(x, y));
+        fn move_to(&mut self, x: f64, y: f64, delivery: Delivery) -> Result<(), String> {
+            self.events.push(Posted::Move(x, y, delivery));
             Ok(())
         }
-        fn click(&mut self, x: f64, y: f64, right: bool, clicks: u32) -> Result<(), String> {
-            self.events.push(Posted::Click(x, y, right, clicks));
+        fn click(&mut self, x: f64, y: f64, right: bool, clicks: u32, delivery: Delivery) -> Result<(), String> {
+            self.events.push(Posted::Click(x, y, right, clicks, delivery));
             Ok(())
         }
-        fn drag(&mut self, from: (f64, f64), to: (f64, f64)) -> Result<(), String> {
-            self.events.push(Posted::Drag(from, to));
+        fn drag(&mut self, from: (f64, f64), to: (f64, f64), delivery: Delivery) -> Result<(), String> {
+            self.events.push(Posted::Drag(from, to, delivery));
             Ok(())
         }
-        fn scroll(&mut self, x: f64, y: f64, lines: i32) -> Result<(), String> {
-            self.events.push(Posted::Scroll(x, y, lines));
+        fn scroll(&mut self, x: f64, y: f64, lines: i32, delivery: Delivery) -> Result<(), String> {
+            self.events.push(Posted::Scroll(x, y, lines, delivery));
             Ok(())
         }
-        fn type_text(&mut self, text: &str) -> Result<(), String> {
-            self.events.push(Posted::Type(text.to_string()));
+        fn type_text(&mut self, text: &str, delivery: Delivery) -> Result<(), String> {
+            self.events.push(Posted::Type(text.to_string(), delivery));
             Ok(())
         }
-        fn press(&mut self, keys: &[Key]) -> Result<(), String> {
-            self.events.push(Posted::Keys(keys.to_vec()));
+        fn press(&mut self, keys: &[Key], delivery: Delivery) -> Result<(), String> {
+            self.events.push(Posted::Keys(keys.to_vec(), delivery));
             Ok(())
         }
     }
@@ -2174,7 +2295,7 @@ mod tests {
         // Clicking a non-Cursio window (Safari at 500, 150) still works.
         let (_, out) = desk.run(&["click", "500", "150"]).expect("other window is allowed");
         assert!(out.contains("Safari window 5"), "{out}");
-        assert_eq!(desk.events, vec![Posted::Click(500.0, 150.0, false, 1)]);
+        assert_eq!(desk.events, vec![Posted::Click(500.0, 150.0, false, 1, Delivery::Process(5))]);
     }
 
     #[test]
@@ -2395,7 +2516,7 @@ mod tests {
         // [2] does not support AXPress -> clicks the centre of its box (140 + 50, 150 + 10) = (190, 160).
         let (_, clicked) = desk.run(&["click", "--ref", "2"]).expect("click --ref 2");
         assert!(clicked.contains("clicked [2] 190,160 (Safari window 5)"), "{clicked}");
-        assert_eq!(desk.events, vec![Posted::Click(190.0, 160.0, false, 1)]);
+        assert_eq!(desk.events, vec![Posted::Click(190.0, 160.0, false, 1, Delivery::Process(5))]);
         desk.events.clear();
 
         // Out-of-range ref is refused with "stale".
@@ -2415,5 +2536,65 @@ mod tests {
         let own_click_err = desk.run(&["click", "--ref", "1", "--window", "2"]).expect_err("clicking own window ref must be refused");
         assert_eq!(own_click_err, OWN_WINDOW_REFUSAL);
         assert!(desk.events.is_empty());
+    }
+
+    #[test]
+    fn events_are_posted_to_the_target_process_unless_hid_is_asked_for_or_no_process_is_known() {
+        let mut safari = window(5, "Safari", "Docs", (100.0, 100.0), (400.0, 300.0));
+        safari.pid = 5050;
+        let menubar = window(9, "Window Server", "Menubar", (0.0, 0.0), (1000.0, 24.0));
+        let windows = vec![menubar, safari.clone()];
+
+        // 1. Pure delivery choice: known window -> Process(pid), --hid -> Hid, unknown target -> Hid.
+        assert_eq!(choose_delivery(&windows, Target::Window(&safari), false), Delivery::Process(5050));
+        assert_eq!(choose_delivery(&windows, Target::Window(&safari), true), Delivery::Hid);
+        assert_eq!(choose_delivery(&windows, Target::Point(200.0, 200.0), false), Delivery::Process(5050));
+        assert_eq!(choose_delivery(&windows, Target::Point(200.0, 200.0), true), Delivery::Hid);
+        assert_eq!(choose_delivery(&windows, Target::Point(900.0, 900.0), false), Delivery::Hid);
+        assert_eq!(choose_delivery(&windows, Target::Point(10.0, 10.0), false), Delivery::Hid);
+        assert_eq!(
+            choose_delivery(&windows, Target::Front(Some(&Front { name: "Safari".into(), bundle: None, pid: Some(5050) })), false),
+            Delivery::Process(5050)
+        );
+        assert_eq!(
+            choose_delivery(&windows, Target::Front(Some(&Front { name: "Safari".into(), bundle: None, pid: Some(5050) })), true),
+            Delivery::Hid
+        );
+        assert_eq!(choose_delivery(&windows, Target::Front(None), false), Delivery::Hid);
+
+        // 2. End-to-end command delivery through Desktop.
+        let mut desk = FakeDesktop::new(windows, Some(Front { name: "Safari".into(), bundle: None, pid: Some(5050) }));
+        desk.run(&["click", "50", "50", "--window", "5"]).expect("click --window");
+        desk.run(&["click", "50", "50", "--window", "5", "--hid"]).expect("click --window --hid");
+        desk.run(&["click", "900", "900"]).expect("click empty desktop");
+        desk.run(&["move", "200", "200"]).expect("move over Safari");
+        desk.run(&["scroll", "200", "200", "4"]).expect("scroll over Safari");
+        desk.run(&["drag", "150", "150", "250", "250"]).expect("drag inside Safari");
+        desk.run(&["type", "hello"]).expect("type to front app");
+        desk.run(&["type", "--hid", "hello"]).expect("type --hid");
+        desk.run(&["key", "--window", "5", "enter"]).expect("key --window 5");
+        desk.run(&["key", "--hid", "enter"]).expect("key --hid");
+
+        assert_eq!(
+            desk.events,
+            vec![
+                Posted::Click(150.0, 150.0, false, 1, Delivery::Process(5050)),
+                Posted::Click(150.0, 150.0, false, 1, Delivery::Hid),
+                Posted::Click(900.0, 900.0, false, 1, Delivery::Hid),
+                Posted::Move(200.0, 200.0, Delivery::Process(5050)),
+                Posted::Scroll(200.0, 200.0, 4, Delivery::Process(5050)),
+                Posted::Drag((150.0, 150.0), (250.0, 250.0), Delivery::Process(5050)),
+                Posted::Type("hello".into(), Delivery::Process(5050)),
+                Posted::Type("hello".into(), Delivery::Hid),
+                Posted::Keys(
+                    vec![Key { code: 36, shift: false, ctrl: false, alt: false, cmd: false }],
+                    Delivery::Process(5050)
+                ),
+                Posted::Keys(
+                    vec![Key { code: 36, shift: false, ctrl: false, alt: false, cmd: false }],
+                    Delivery::Hid
+                ),
+            ]
+        );
     }
 }
