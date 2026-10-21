@@ -943,11 +943,6 @@ impl Access {
         })
     }
 
-    /// Whether macOS has let Cursio do both.
-    pub fn is_whole(self) -> bool {
-        self.recording && self.accessibility
-    }
-
     /// The first thing that is missing, which is where the button goes: the screen before the mouse and the keyboard, because the
     /// agent's first need is to see.
     pub fn first_missing(self) -> Option<Need> {
@@ -1067,7 +1062,6 @@ mod access_tests {
     #[test]
     fn nothing_is_said_and_nothing_is_asked_when_macos_has_allowed_both() {
         fresh();
-        assert!(Access::ALL.is_whole());
         assert_eq!(Access::ALL.sentence(), None);
         assert_eq!(Access::ALL.first_missing(), None);
         assert_eq!(ask_access(Access::ALL), None, "the button has nothing to ask");
@@ -1081,7 +1075,6 @@ mod access_tests {
         assert!(said.contains("Screen Recording") && said.contains("Accessibility"), "it names both: {said}");
         assert!(said.contains("see the screen") && said.contains("mouse and keyboard"), "and what each is for: {said}");
         assert!(said.starts_with("Cursio "), "and who cannot: {said}");
-        assert!(!NONE.is_whole());
         assert_eq!(NONE.first_missing(), Some(Need::Recording), "the screen is the first need: the agent has to see");
     }
 
