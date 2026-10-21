@@ -492,3 +492,51 @@ fn the_question_of_an_archive_is_calm_for_a_task_whose_pull_request_was_merged(c
     let files = asked(cx, in_fix(2, 0, 3), Some(12));
     assert!(files.contains("2 uncommitted files will be lost.") && files.contains("button: Archive and remove Worktree anyway"), "{files}");
 }
+
+#[gpui_kit::test]
+fn commits_after_the_last_push_and_files_not_committed_are_said_in_a_line_each_and_do_not_hold_the_button(cx: &mut TestAppContext) {
+    let (gh, (base, _project, task)) = (StandIn::new("warn"), project_with_task("warn"));
+    gh.view(&ready_view(12));
+    gh.after_the_merge(&merged_view(12));
+    // What the pull request does not have: two commits made after the push, and three files that no commit has.
+    for step in 1..=2 {
+        git(&task, &["commit", "-q", "--allow-empty", "-m", &format!("after the push {step}")]);
+    }
+    for note in 1..=3 {
+        fs::write(task.join(format!("note-{note}.txt")), "not committed").unwrap();
+    }
+    let roots = base.join("no-such-folder").display().to_string();
+    let window = opened_with(cx, move |ws| {
+        ws.config.project_roots = vec![roots];
+        ws.projects.recents = projects::Recents::new(&[]);
+    });
+    window
+        .handle
+        .update(cx, |_, window_, cx| {
+            window.workspace.update(cx, |ws, cx| {
+                ws.open_tab(Some(task.clone()), None, window_, cx);
+                ws.board_do(Act::Merge, 0, window_, cx);
+            })
+        })
+        .expect("the window is open");
+    cx.run_until_parked();
+
+    let shown = report(cx, &window);
+    assert!(shown.contains("task merge: task, ready"), "the warnings do not hold the button: {shown}");
+    assert!(shown.contains("button: Merge into main"), "{shown}");
+    assert!(shown.contains("2 commits after the last push are not in it."), "{shown}");
+    assert!(shown.contains("3 files in the worktree are not committed."), "{shown}");
+    assert!(
+        shown.contains("3 commits of cursio/fix-parser go into main on GitHub as one commit (squash). It is never forced."),
+        "only the three that GitHub has are counted: {shown}"
+    );
+    assert!(gh.merges().is_empty(), "{:?}", gh.calls());
+
+    key(cx, &window, "enter");
+
+    assert_eq!(gh.merges(), ["pr merge 12 --squash"], "still one squash: {:?}", gh.calls());
+    // The merge took nothing of the worktree: the files and the commits that GitHub has not are where they were.
+    assert!((1..=3).all(|note| task.join(format!("note-{note}.txt")).exists()), "the files are not touched");
+    assert_eq!(git(&task, &["rev-list", "--count", "main..HEAD"]), "5", "the commits are not touched");
+    let _ = fs::remove_dir_all(&base);
+}
