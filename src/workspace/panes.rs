@@ -1,4 +1,5 @@
 use super::*;
+use crate::design::card as anatomy;
 use crate::design::{self, Surface as _, Tone};
 
 impl Workspace {
@@ -1606,7 +1607,8 @@ struct CardHead {
 /// shows half and the list says that it goes on.
 const CARD_ROWS_MAX: f32 = controls::MENU_PITCH * 7.0;
 
-/// The card that a list of the header opens, at the top right of the pane's body: floating, with no line around it. Its head says what
+/// The card that a list of the header opens, at the top right of the pane's body: floating, in the frame of the anatomy of the cards (the
+/// tone's shadow and the ring that takes no room). Its head says what
 /// the card is and has the one control that puts it away; a press anywhere beside the card does too (and goes on to what it hit),
 /// and so does Esc while the keyboard is in the pane (`escape_card`). The `rows` come from the caller, of a menu's pitch, in a list
 /// that scrolls when there are more than fit, under a head that stays.
@@ -1646,36 +1648,30 @@ fn hud_card(
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .text_size(px(12.5))
+                .text_size(px(anatomy::HEAD))
+                .line_height(px(anatomy::HEAD_LINE))
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                 .text_color(theme.text)
                 .child(head.title),
         )
         .child(close);
     let head_name = format!("{}-head-{pane}", kind.trim_end_matches("-popover"));
+    // The head of the anatomy: the name, and under it the dim line of what the card is for.
     let head = probe::named(
         div().flex_none().flex().flex_col().child(title).children(head.line.map(|line| {
-            div()
-                .px(px(design::SM))
-                .pb(px(design::XS))
-                .text_size(px(11.0))
-                .line_height(px(14.0))
-                .text_color(theme.text_faint)
-                .child(line)
+            anatomy::sub(theme.text_dim).px(px(design::SM)).pb(px(design::XS)).child(line)
         })),
         move || head_name.clone(),
     );
-    div()
+    // The frame of the anatomy (the corner, the tone's fill and shadow, the ring), with the padding of a card that is only rows: `XS`, and
+    // each row carries the rest of the 12 (`design::SM`) of its own.
+    anatomy::frame(&theme, Tone::Floating)
         .id((kind, pane))
         .absolute()
         .top(px(design::XS))
         .right(px(design::MD))
         .w(px(width))
         .p(px(design::XS))
-        .rounded(px(controls::RADIUS_CARD))
-        .tone(&theme, Tone::Floating)
-        .flex()
-        .flex_col()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         // The press is seen here first and not stopped: the card goes, and the pane or the control that was pressed does what it does.
         .on_mouse_down_out(cx.listener(move |this, _: &MouseDownEvent, _, cx| this.close_pane_card(pane, cx)))

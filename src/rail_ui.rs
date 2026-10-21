@@ -7,6 +7,7 @@
 //! moves and closes the two windows as the agents come and go.
 
 use crate::assets;
+use crate::design::card as anatomy;
 use crate::design::{self, Surface as _, Tone};
 use crate::field::{Field, FieldEvent};
 use crate::menu::Kind as MenuKind;
@@ -963,9 +964,10 @@ fn helpers_of(agent: &Agent, tone: Hsla, theme: Theme) -> gpui_kit::Div {
     block
 }
 
-/// A quiet button of the card: a tone with its words on it, and no line round it.
+/// A word of the card that is a button, in the calm way's recipe for one (`widgets::Kind::Quiet`): nothing round it at rest, the wash of the
+/// design when it is pointed at and the deeper one when it is pressed. The picture before the word is part of the word.
 fn action(id: &'static str, icon: &'static str, text: &'static str, theme: Theme) -> Stateful<gpui_kit::Div> {
-    let quiet = design::quiet(&theme);
+    let (wash, press) = (design::wash(&theme), design::press(&theme));
     div()
         .id(id)
         .h(px(FOOTER as f32))
@@ -975,15 +977,45 @@ fn action(id: &'static str, icon: &'static str, text: &'static str, theme: Theme
         .items_center()
         .gap(px(6.0))
         .rounded(px(design::R_CONTROL))
-        .bg(quiet.fill)
         .cursor_pointer()
-        .hover(move |style| style.bg(quiet.hover))
-        .active(move |style| style.bg(quiet.pressed))
+        .hover(move |style| style.bg(wash))
+        .active(move |style| style.bg(press))
         .text_size(px(11.5))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(quiet.ink)
-        .child(glyph(icon, crate::controls::ICON, quiet.ink))
+        .text_color(theme.text)
+        .child(glyph(icon, crate::controls::ICON, theme.text))
         .child(text)
+}
+
+/// The main action of a row of the card that has two: the one thing to do, a tone with its words on it and no line round it
+/// (`widgets::Kind::Secondary`), and the last of the row, as the main one is the last of every foot.
+fn main_action(id: &'static str, icon: &'static str, text: &'static str, theme: Theme) -> Stateful<gpui_kit::Div> {
+    let quiet = design::quiet(&theme);
+    action(id, icon, text, theme)
+        .bg(quiet.fill)
+        .hover(move |style| style.bg(quiet.hover))
+        .active(move |style| style.bg(quiet.pressed))
+        .text_color(quiet.ink)
+}
+
+/// The frame of the card, the one surface that fills its window but for the margins: the floating tone, the corner, the padding and the gap
+/// of the anatomy of the cards (`INSET`, `RADIUS` and `SECTION` are its `PAD`, `CORNER` and `GAP`), and the ring that every card has. The
+/// tone's own shadow reaches 38 points and the window leaves 10 of margin, so it would be cut off there and show as a line: the card casts
+/// `cast`, the same soft shadow kept inside the margin, and the ring is said after it (a shadow said later would replace both).
+fn frame(theme: &Theme) -> gpui_kit::Div {
+    div()
+        .relative()
+        .size_full()
+        .overflow_hidden()
+        .flex()
+        .flex_col()
+        .gap(px(SECTION as f32))
+        .p(px(INSET as f32))
+        .rounded(px(RADIUS as f32))
+        .bg(design::fill(theme, Tone::Floating))
+        .shadow(cast(theme))
+        .edge(theme, Tone::Floating)
+        .text_color(theme.text)
 }
 
 /// The note on a card that says why Cursio does not know how the agent is, and
@@ -1648,8 +1680,8 @@ impl CardView {
             .flex()
             .items_center()
             .gap(px(5.0))
-            .text_size(px(11.5))
-            .line_height(px(16.0))
+            .text_size(px(anatomy::SUB))
+            .line_height(px(anatomy::SUB_LINE))
             .text_color(theme.text_dim)
             .when(!about.is_empty(), |this| {
                 this.child(div().min_w_0().truncate().child(SharedString::from(about.clone())))
@@ -1846,9 +1878,9 @@ impl CardView {
                     .child(
                         div()
                             .truncate()
-                            .text_size(px(15.0))
-                            .line_height(px(20.0))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(anatomy::HEAD))
+                            .line_height(px(anatomy::HEAD_LINE))
+                            .font_weight(FontWeight::MEDIUM)
                             .text_color(theme.text)
                             .child(SharedString::from(agent.title().to_string())),
                     )
@@ -1887,46 +1919,47 @@ impl CardView {
         let agent = &card.agent;
         let key = agent.key.clone();
         let pill = self.state.clone();
-        let row = || div().h(px(FOOTER as f32)).w_full().flex_none().flex().items_center().gap(px(8.0));
+        let row = || div().h(px(FOOTER as f32)).w_full().flex_none().flex().items_center().gap(px(anatomy::GAP));
 
         // An agent outside Cursio has no pane: there is nothing to open, to stop or to answer. It can be gone back to in
         // a tab here, when it said which session it is in, and sent away.
         if let Some(outside) = &agent.outside {
+            // The card's foot, at its right: what puts it away, then the one thing to do, last.
             return row()
-                .when(outside.resume.is_some(), |this| {
-                    this.child(
-                        crate::probe::named(action("rail-continue", assets::OPEN, "Continue here", theme), || "rail-continue".into())
-                            .on_click({
-                                let (pill, key) = (pill.clone(), key.clone());
-                                move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Continue(key.clone()), cx)
-                            }),
-                    )
-                })
+                .justify_end()
                 .child(
                     crate::probe::named(action("rail-forget", assets::CHECK, "Dismiss", theme), || "rail-forget".into()).on_click({
                         let (pill, key) = (pill.clone(), key.clone());
                         move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Forget(key.clone()), cx)
                     }),
                 )
-                .child(div().flex_1());
+                .when(outside.resume.is_some(), |this| {
+                    this.child(
+                        crate::probe::named(main_action("rail-continue", assets::OPEN, "Continue here", theme), || "rail-continue".into())
+                            .on_click({
+                                let (pill, key) = (pill.clone(), key.clone());
+                                move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Continue(key.clone()), cx)
+                            }),
+                    )
+                });
         }
         // The entry of a computer that cannot be reached has no pane either: it can be asked again, and the computer
         // can be opened (which says why in its own words, and tries to connect).
         if agent.gone.is_some() {
             return row()
-                .child(
-                    crate::probe::named(action("rail-retry", assets::OPEN, "Try again", theme), || "rail-retry".into()).on_click({
-                        let (pill, key) = (pill.clone(), key.clone());
-                        move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Retry(key.clone()), cx)
-                    }),
-                )
+                .justify_end()
                 .child(
                     crate::probe::named(action("rail-open", assets::OPEN, "Open computer", theme), || "rail-open".into()).on_click({
                         let (pill, key) = (pill.clone(), key.clone());
                         move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Reveal(key.clone()), cx)
                     }),
                 )
-                .child(div().flex_1());
+                .child(
+                    crate::probe::named(main_action("rail-retry", assets::OPEN, "Try again", theme), || "rail-retry".into()).on_click({
+                        let (pill, key) = (pill.clone(), key.clone());
+                        move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Retry(key.clone()), cx)
+                    }),
+                );
         }
 
         let tools = rail::tools_of(agent);
@@ -2137,18 +2170,7 @@ impl Render for CardView {
             }))
             .child(card_beak(side, theme))
             .child(crate::probe::named(
-                div()
-                    .relative()
-                    .size_full()
-                    .overflow_hidden()
-                    .flex()
-                    .flex_col()
-                    .gap(px(SECTION as f32))
-                    .p(px(INSET as f32))
-                    .rounded(px(RADIUS as f32))
-                    .bg(design::fill(&theme, Tone::Floating))
-                    .shadow(cast(&theme))
-                    .text_color(theme.text)
+                frame(&theme)
                     .child(header)
                     .child(hairline())
                     .when_some(body, |this, body| this.child(body).child(hairline()))
@@ -3104,6 +3126,8 @@ fn card_enter_reveals(key: &rail::Key, has_text: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod calm;
 
     fn agent(pane: u32, look: Look) -> Agent {
         rail::reset_slot(&(None, pane));

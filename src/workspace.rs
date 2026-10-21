@@ -73,6 +73,8 @@ mod proc_thread_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod proc_head_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
+mod proc_card_calm_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod door_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod menus_dead_ends_tests;
