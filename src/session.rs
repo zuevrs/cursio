@@ -1921,6 +1921,25 @@ mod tests {
             out
         }
 
+        /// Waits for `count` items from the server's side of the connection, plus any more already queued.
+        fn heard_count(&self, count: usize) -> Vec<Heard> {
+            let mut out = Vec::with_capacity(count);
+            let until = Instant::now() + Duration::from_secs(30);
+            while out.len() < count {
+                let Some(left) = until.checked_duration_since(Instant::now()) else {
+                    break;
+                };
+                match self.heard.recv_timeout(left) {
+                    Ok(heard) => out.push(heard),
+                    Err(_) => break,
+                }
+            }
+            while let Ok(heard) = self.heard.try_recv() {
+                out.push(heard);
+            }
+            out
+        }
+
         /// Something the server tells the window, of its own accord.
         fn say(&self, reply: &Reply) {
             let mut end = lock(&self.ends).last().unwrap().try_clone().unwrap();
@@ -1956,7 +1975,7 @@ mod tests {
 
     /// The next thing a pane was told that is about the connection.
     fn next(rx: &mut UnboundedReceiver<Incoming>) -> Option<&'static str> {
-        let until = Instant::now() + Duration::from_secs(3);
+        let until = Instant::now() + Duration::from_secs(30);
         while Instant::now() < until {
             match rx.try_recv() {
                 Ok(Incoming::Reconnecting) => return Some("reconnecting"),
@@ -2146,7 +2165,7 @@ mod tests {
         let server = fake(7);
         let session = server.session(Duration::from_millis(300));
         let mut pane = sink(&session, 3);
-        server.heard_within(Duration::from_millis(100));
+        assert_eq!(server.heard_count(1), vec![Heard::Hello(0)]);
 
         server.up.store(false, Ordering::SeqCst);
         session.sever();
@@ -2160,7 +2179,7 @@ mod tests {
         server.up.store(true, Ordering::SeqCst);
         session.spawn(spawn(4));
         assert_eq!(session.server_id(), 9);
-        let heard = server.heard_within(Duration::from_millis(300));
+        let heard = server.heard_count(2);
         assert_eq!(
             heard,
             vec![Heard::Hello(1), Heard::Request(1, Request::Spawn(spawn(4)))]
@@ -2168,7 +2187,7 @@ mod tests {
         // The conversation is a live one again.
         session.input(4, b"x");
         assert_eq!(
-            server.heard_within(Duration::from_millis(300)),
+            server.heard_count(1),
             vec![Heard::Input(1, 4, b"x".to_vec())]
         );
     }
