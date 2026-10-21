@@ -407,6 +407,28 @@ fn a_server_is_told_by_its_program_and_the_package_of_a_launcher_and_by_nothing_
     assert_eq!(how(json!({ "env": { "A": SECRET[3] } })), "No command or address");
 }
 
+#[test]
+fn a_server_whose_command_or_address_is_written_with_a_secret_in_it_is_told_by_less_and_never_by_the_secret() {
+    let how = |entry: Value| how_it_runs(&entry);
+    // A command written with its arguments in it: its first word that is not an assignment, and no more.
+    assert_eq!(how(json!({ "command": format!("npx -y pkg --api-key {}", SECRET[4]) })), "npx");
+    assert_eq!(how(json!({ "command": format!("TOKEN={} /opt/bin/server --flag", SECRET[5]) })), "server");
+    assert_eq!(how(json!({ "command": [format!("{}=1", SECRET[6]), "server"] })), "No command or address");
+    // A login that is only a user name, or that is written as an address should be written: the host, and not the login.
+    assert_eq!(how(json!({ "url": format!("https://{}@host.example.com/p", SECRET[7]) })), "host.example.com");
+    assert_eq!(how(json!({ "url": format!("https://u:{}@host.example.com:8080/p", SECRET[8]) })), "host.example.com:8080");
+    // A password with a `/`, a `?` or a `#` in it, which is not an address's way: what stands before the `@` is not told, nor the rest.
+    for password in [format!("{}/x", SECRET[0]), format!("{}?x", SECRET[1]), format!("{}#x", SECRET[2])] {
+        let told = how(json!({ "url": format!("https://user:{password}@host.example.com/p") }));
+        assert_eq!(told, "A web address", "{password}");
+    }
+    // A path that has an `@` in it, which may be a token's way of being written: the address is not told either.
+    assert_eq!(how(json!({ "url": format!("https://host.example.com/@{}/sse", SECRET[3]) })), "A web address");
+    // A host that is not a plain name, or a port that is not a number, is not told.
+    assert_eq!(how(json!({ "url": format!("https://host.example.com:{}/", SECRET[4]) })), "A web address");
+    assert_eq!(how(json!({ "url": "https://[::1]:8080/mcp" })), "A web address");
+}
+
 // ---- no secret, anywhere ----------------------------------------------------------------------------------------------------------------
 
 #[test]
