@@ -41,6 +41,8 @@ mod asking;
 mod board_answer;
 mod watching;
 mod quick;
+mod point_words;
+use point_words::{picture_added_to, picture_on_the_line};
 use watching::{FarJob, Watching};
 
 /// How often the config file is looked at, to take up what was changed in it
@@ -3319,11 +3321,11 @@ impl Shell {
                     }
                     Shown::Pane => {
                         self.region_note = Some(format!("picture of {size} put in the pane"));
-                        self.voice.notice(format!("Picture sent \u{b7} {size}"), now);
+                        self.voice.notice(picture_on_the_line(size), now);
                     }
                     Shown::Agent(name) => {
                         self.region_note = Some(format!("picture of {size} put on the line of {name}"));
-                        self.voice.notice(format!("Picture sent to {name} \u{b7} {size}"), now);
+                        self.voice.notice(picture_added_to(name, size), now);
                     }
                     Shown::Asking => {
                         self.region_note = Some(format!("picture of {size}: the agent is to be picked"));
