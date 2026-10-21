@@ -140,6 +140,11 @@ const REEL: f32 = 36.0;
 /// inside the pill, and an end stop is pressed by 16 points of its own as well as by half a step (six stops over the least menu would
 /// leave an end zone of 17 points without it, and a finger is 24).
 const PAD: f32 = KNOB / 2.0;
+/// The least the fill is drawn: as long as the pill is high, so that its left end is the half-circle that the pill's own end is. The kit
+/// rounds a box's corners by at most half of its shorter side, so a fill of `PAD` (the first stop) had corners of 8 against the pill's 14:
+/// they stood out round the knob there, and a little way from it (while the fill was shorter than the pill is high, the first 12 points
+/// of the way) they stood out of the pill.
+const FILL_LEAST: f32 = PILL;
 
 /// Where the zone of a stop ends and the next one begins, as a fraction of the way between the first stop and the last: halfway between
 /// the two. A press is the stop whose zone it is in (the kit rounds the place of the pointer to the nearest stop), so these are the real
@@ -160,6 +165,20 @@ fn zones(stops: usize, way: f32) -> Vec<(f32, f32)> {
             (left, right - left)
         })
         .collect()
+}
+
+/// How long the fill is drawn for a knob at `place` (0 to 1) of a way of `way` points between the first stop and the last: from the pill's
+/// left end to the knob's middle, and no less than `FILL_LEAST`.
+#[cfg(test)]
+fn fill_width(place: f32, way: f32) -> f32 {
+    (PAD + place * way).max(FILL_LEAST)
+}
+
+/// The radius of the two left corners of a fill this long: `rounded_full` asks for a corner of any size and the kit cuts it to half of the
+/// shorter side of the box (`Corners::clamp_radii_for_quad_size`), the fill being `PILL` high.
+#[cfg(test)]
+fn fill_corner(length: f32) -> f32 {
+    length.min(PILL) / 2.0
 }
 
 // ---- the glow
@@ -402,6 +421,7 @@ impl Render for LevelSlider {
         let level = &control.levels[shown];
         let id = control.levels_id.clone().unwrap_or_default();
         let top = place >= 0.999;
+        let first = place <= 0.001;
 
         // ---- the head: the label, and the arrow back
         let reset = reset_target(&control.levels, shown, self.opened(&id, cx).as_deref());
@@ -459,15 +479,24 @@ impl Render for LevelSlider {
         // ---- the track
         let pill = div().absolute().left_0().right_0().top(px((REEL - PILL) / 2.0)).h(px(PILL)).rounded_full().bg(theme.sunken);
         let from = fill_at(&theme, 0.0);
-        let fill = div()
-            .absolute()
-            .left(px(-PAD))
-            .right(relative(1.0 - place))
-            .top(px((REEL - PILL) / 2.0))
-            .h(px(PILL))
-            .rounded_full()
-            .bg(gpui_kit::linear_gradient(90.0, gpui_kit::linear_color_stop(from, 0.0), gpui_kit::linear_color_stop(fill_at(&theme, place), 1.0)))
-            .when(top, |fill| fill.children((0..STARS.len()).map(|ix| star(ix, &theme))));
+        // The fill runs from the pill's left end to the knob's middle, and is never shorter than the pill is high (`FILL_LEAST`), so that its
+        // end is the pill's own. At the first stop the knob covers all of that end and there is no fill: one drawn there has its edge under
+        // the knob's, and a hairline of it shows round the knob.
+        let fill = (!first).then(|| {
+            named(
+                div()
+                    .absolute()
+                    .left(px(-PAD))
+                    .right(relative(1.0 - place))
+                    .min_w(px(FILL_LEAST))
+                    .top(px((REEL - PILL) / 2.0))
+                    .h(px(PILL))
+                    .rounded_full()
+                    .bg(gpui_kit::linear_gradient(90.0, gpui_kit::linear_color_stop(from, 0.0), gpui_kit::linear_color_stop(fill_at(&theme, place), 1.0))),
+                || "chat-level-fill".to_string(),
+            )
+            .when(top, |fill| fill.children((0..STARS.len()).map(|ix| star(ix, &theme))))
+        });
         // A notch for each stop that is not under the knob: a dot, and for the agent's own choice a ring.
         let mut notches = Vec::new();
         for (ix, level) in control.levels.iter().enumerate() {
@@ -502,7 +531,7 @@ impl Render for LevelSlider {
             let zone = if ix == stops - 1 { zone.right(px(-PAD)) } else { zone.right(relative(1.0 - cuts[ix])) };
             zones.push(named(zone, move || format!("chat-level-stop-{slug}")));
         }
-        let way = SliderIndicator::new(&self.slider).absolute().left(px(PAD)).right(px(PAD)).top_0().h_full().child(fill).children(notches).child(knob).children(zones);
+        let way = SliderIndicator::new(&self.slider).absolute().left(px(PAD)).right(px(PAD)).top_0().h_full().children(fill).children(notches).child(knob).children(zones);
         let track = Behaviour::new(&self.slider).w_full().h(px(REEL)).child(
             named(SliderTrack::new(&self.slider).relative().w_full().h(px(REEL)).cursor_pointer().child(pill).child(way), || "chat-level-track".to_string()),
         );
@@ -690,6 +719,34 @@ mod tests {
         assert_eq!(cuts(6).len(), 5);
         assert!(cuts(6).windows(2).all(|pair| pair[1] > pair[0]));
         assert!(cuts(1).is_empty() && cuts(0).is_empty());
+    }
+
+    #[test]
+    fn the_fill_keeps_the_pills_own_end_so_that_no_corner_of_it_leaves_the_knob_at_the_first_stop_or_the_pill_after_it() {
+        // At the first stop the knob's middle is `PAD` from the pill's end. A fill that ran to it was `PAD` long and `PILL` high, and the kit cuts
+        // the corners of a box like that to 8 (half of its shorter side) where the pill ends in a half-circle of 14: the arc of a corner reached
+        // 18 points from the knob's middle, 2 beyond the knob's radius, and showed as a hairline of blue round the knob.
+        let knob_middle = (PAD, REEL / 2.0);
+        // How far from the knob's middle the farthest point of the fill's upper left corner is: the corner's middle, and its radius more.
+        let reach = |length: f32| {
+            let corner = fill_corner(length);
+            let middle = (corner, (REEL - PILL) / 2.0 + corner);
+            (knob_middle.0 - middle.0).hypot(knob_middle.1 - middle.1) + corner
+        };
+        assert_eq!(fill_corner(PAD), 8.0, "a fill as long as the knob's radius has the small corners of a box");
+        assert!((reach(PAD) - 18.0).abs() < 1e-4 && reach(PAD) > KNOB / 2.0, "and its corner is 2 points outside the knob: {}", reach(PAD));
+        assert_eq!(fill_corner(FILL_LEAST), PILL / 2.0, "one as long as the pill is high has the half-circle that the pill ends in");
+        assert!(reach(FILL_LEAST) <= KNOB / 2.0 + 1e-4, "and its end is inside the knob's circle at the first stop: {}", reach(FILL_LEAST));
+        // At every place of the knob, on every width of menu that has a track (the pill is the row of the menu, 220 at the least): the end is the
+        // pill's own, and a fill that is longer than the least ends at the knob's middle (so the stars, which stand at fractions of it, stay).
+        for way in [188.0, 220.0, 300.0, 600.0] {
+            for place in [0.0, 0.001, 0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1.0] {
+                let length = fill_width(place, way);
+                assert_eq!(fill_corner(length), PILL / 2.0, "the end of the fill is the pill's at {place} of a way of {way}: it is {length} long");
+            }
+            assert_eq!(fill_width(1.0, way), PAD + way, "at the top stop the fill still runs to the knob's middle");
+            assert_eq!(fill_width(0.0, way), FILL_LEAST, "and where it is short it is the least");
+        }
     }
 
     #[test]
