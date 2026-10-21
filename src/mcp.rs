@@ -837,7 +837,8 @@ pub fn pane_tools() -> Vec<Tool> {
             "pane_keys",
             "Press keys in a pane",
             "Press keys in a pane, for what text cannot say: enter, esc, tab, up, down, left, right, backspace, space, \
-             ctrl-c, alt-x, f1 ... or a single character. To answer a menu (down, enter) or to interrupt (ctrl-c).",
+             ctrl-c, alt-x, f1 ... or a single character. To answer a menu (down, enter), to interrupt an agent in its \
+             own screen (esc, which the window sends for Stop), or to interrupt a running program (ctrl-c).",
             Group::Panes,
             Effect::Does,
             vec![
@@ -1048,8 +1049,9 @@ pub fn pane_tools() -> Vec<Tool> {
         Tool::new(
             "agent_prompt",
             "Give an agent work",
-            "Give the agent that is running in a pane work: types the prompt and presses Return. With `wait`, returns \
-             only when the agent is done with it or needs the user.",
+            "Give the agent that is running in a pane work: types the prompt and presses Return. A prompt sent to a \
+             helper at work waits until its turn ends, and stopping the helper drops it. With `wait`, returns only when \
+             the agent is done with it or needs the user.",
             Group::Panes,
             Effect::Does,
             vec![

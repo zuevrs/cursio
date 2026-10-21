@@ -141,9 +141,10 @@ pub const NOTES: &str = "\
 A PANE is the number `cursio ps` shows, or the name it was given (`cursio spawn
 --name` or `cursio agent start --name`); in a pane, $CURSIO_PANE is its own number.
 These work with no window open, and what they start appears as a tab in the
-window when there is one. Exit status: 0 done, 1 not in time, 2 not understood
-or no such pane, 3 the program in the pane ended first, 5 refused by the
-orchestration caps or an idempotence mismatch.
+window when there is one. Exit status: 0 done (or idle), 2 waiting for you or
+failed (or not understood or no such pane), 3 the program in the pane ended
+first, 4 stalled, 5 refused by the orchestration caps or an idempotence
+mismatch, 124 not in time.
 
 --machine NAME, with any of them, is about the panes of another computer (a
 [[machine]] of the config file, reached over ssh) instead of this one's: the

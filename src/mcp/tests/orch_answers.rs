@@ -48,3 +48,21 @@ fn wait_tools_answer_without_is_error_on_waiting_stalled_exited_and_timeout_and_
         }
     }
 }
+
+#[test]
+fn pane_keys_and_agent_prompt_descriptions_explain_esc_stop_and_queued_prompt_drop() {
+    let tools = all_tools(&Options::default());
+    let pane_keys = tools.iter().find(|t| t.name == "pane_keys").unwrap();
+    assert!(
+        pane_keys.about.contains("esc") && pane_keys.about.contains("Stop"),
+        "pane_keys description must explain esc for Stop: {}",
+        pane_keys.about
+    );
+    let agent_prompt = tools.iter().find(|t| t.name == "agent_prompt").unwrap();
+    assert!(
+        agent_prompt.about.contains("waits until its turn ends") && agent_prompt.about.contains("stopping the helper drops it"),
+        "agent_prompt description must explain queued prompt drop on stop: {}",
+        agent_prompt.about
+    );
+}
+
