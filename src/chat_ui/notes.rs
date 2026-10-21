@@ -385,7 +385,7 @@ mod tests {
 
     #[test]
     fn a_note_stands_whole_in_a_pane_that_is_wide_enough_and_is_cut_behind_details_in_a_narrower_one() {
-        let said = "reviewer needs input: Run the tests before I merge?";
+        let said = "reviewer needs you: Run the tests before I merge?";
         assert_eq!(look_in(said, &six_a_letter(600.0)), look(said, None), "a wide pane has the whole line and no `Details`");
         let narrow = look_in(said, &six_a_letter(290.0));
         assert!(narrow.line.ends_with('\u{2026}') && said.starts_with(narrow.line.trim_end_matches('\u{2026}')), "a cut is a beginning: {narrow:?}");
