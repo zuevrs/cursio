@@ -574,7 +574,7 @@ impl QuickEntryView {
         let theme = self.theme;
         probe::named(
             widgets::round_button("quick-entry-frame", assets::SCAN, theme, 26.0)
-                .tooltip(widgets::tip("Show the agent the screen", None, None, theme))
+                .tooltip(widgets::tip(FRAME_TIP, None, None, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     let (text, chips) = this.draft(cx);
                     cx.emit(QuickEvent::Frame { text, chips });
@@ -866,5 +866,19 @@ impl Render for QuickEntryView {
             }))
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.on_key(event, window, cx)))
             .child(column)
+    }
+}
+
+/// The one name of the screen pointer on the Quick Entry frame button, matching the palette and Settings.
+const FRAME_TIP: &str = "Point at the screen";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_frame_button_uses_the_one_name_point_at_the_screen() {
+        assert_eq!(FRAME_TIP, "Point at the screen");
+        assert_eq!(FRAME_TIP, crate::palette::Command::PointAtScreen.title());
     }
 }

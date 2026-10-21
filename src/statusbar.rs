@@ -276,7 +276,7 @@ fn plan(dictation: bool, region: bool) -> Vec<Row> {
         more.push(Row::Item { title: "Dictate", command: Command::Dictate });
     }
     if region {
-        more.push(Row::Item { title: "Point at the Screen", command: Command::PointAtScreen });
+        more.push(Row::Item { title: "Point at the screen", command: Command::PointAtScreen });
     }
     if !more.is_empty() {
         more.push(Row::Separator);
@@ -580,7 +580,7 @@ mod tests {
         };
         assert_eq!(
             titles(rows),
-            ["Dictate", "Point at the Screen", "Agent Rail", "Drop Down From the Top", "Over Full-Screen Apps"]
+            ["Dictate", "Point at the screen", "Agent Rail", "Drop Down From the Top", "Over Full-Screen Apps"]
         );
         // What is not on is not there.
         let some = plan(false, false);
