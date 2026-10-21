@@ -229,7 +229,7 @@ fn the_buttons_open_the_file_in_the_editor_and_the_folder_in_the_finder_and_esc_
 
     // The folder is shown in the Finder, and the sheet stays: it is a thing that happens outside the window.
     click(cx, handle, "agent-open-folder");
-    assert_eq!(asked_of_the_mac(&home), [folder.clone()], "the folder was opened");
+    assert_eq!(asked_of_the_mac(&home), std::slice::from_ref(&folder), "the folder was opened");
     assert!(is_open(cx, handle, &view), "the sheet stays while the Finder shows the folder");
 
     // The file is opened in the editor that the Mac has for text, as the settings' own `Open config file` does, and the sheet goes: it is
@@ -315,7 +315,7 @@ fn the_sheet_sits_inside_the_window_in_dark_and_light_at_990_and_520(cx: &mut Te
             // The card: at most 600 wide and centred; with 16 points clear of the window's edge when the window is narrow.
             let (fx, fy, fw, fh) = boxed(cx, handle, "agent-foot");
             let (card_x, card_w) = (fx, fw);
-            assert!(card_w <= 600.0 + 0.5 && card_w >= 280.0, "{state}: the card is 600 wide at most: {card_w}");
+            assert!((280.0..=600.5).contains(&card_w), "{state}: the card is 600 wide at most: {card_w}");
             assert!((card_x + card_w / 2.0 - width / 2.0).abs() < 1.5, "{state}: and in the middle of the window: {card_x} {card_w}");
             assert!(card_x >= 15.0 && card_x + card_w <= width - 15.0, "{state}: and clear of the edges: {card_x} {card_w}");
             assert!(fy + fh <= 700.0 - 15.0, "{state}: the foot is inside the window: {fy} {fh}");
