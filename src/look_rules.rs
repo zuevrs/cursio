@@ -15,6 +15,10 @@
 //! 4 less in Compact), and no list works one out for itself. A corner is `design::R_SMALL` (6), `R_CONTROL` (10), `R_PANEL` (14) or a
 //! pill (`rounded_full()`): every `.rounded(px(..))` is worked out from the names and numbers it is written with (a `const` is read
 //! where it is defined, a `let` before the call in its own function) and fails when it is worth another number.
+//!
+//! The fourth is the edge of a card. A card of the calm way (`design::card`) has the frame's 7 per cent ring and what its tone casts, so a
+//! file of a card that is in `CARD_FILES` may not draw a `border_1` or a shadow of its own: a new one fails, and a row that says more than
+//! its file has fails too. `CARDS_OWED` names the cards that the next slices turn.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -775,4 +779,129 @@ fn the_grep_for_corners_works_out_a_radius_through_names_sums_ifs_and_lets_and_l
     let text = "a.rounded(px(4.0)).rounded_full().rounded_t(px(R))\n// .rounded(px(3.0))\n.rounded_lg()\n.rounded(\n    px(6.0),\n)";
     let read: Vec<String> = corners_of(text).into_iter().map(|(_, radius)| radius).collect();
     assert_eq!(read, ["px(4.0)", "px(R)", "px(6.0)"], "the pill, a comment and a name that goes on are not corners");
+}
+
+// ---- the cards ----------------------------------------------------------------------------------------------------------------------
+
+/// The files of the cards that are of the calm way (`design::card`), and what each still draws by hand: how many borders (`.border_1()`,
+/// `.border_t_1()` ...) and how many shadows (`.shadow(..)`, a `BoxShadow { .. }` made on the spot) it keeps, and why. The edge of a card is
+/// the frame's: the 7 per cent ring, which takes no room, and what the card's tone casts. A border takes a point of the padding and is a
+/// second way to draw the edge, a shadow written by hand is a third, and a card that has either does not look like the cards beside it (the
+/// hover card of a tab had both). A new one in these files fails here, and so does a row that says more than its file has, so the table
+/// only gets shorter. A file that builds a card with `design::card::frame` must be in it (the test finds those), so that no card is left
+/// out by being forgotten.
+const CARD_FILES: &[(&str, usize, usize, &str)] = &[
+    ("src/design/card.rs", 0, 0, "the frame says the edge once, through `Surface::edge`, and the parts that follow it draw nothing round themselves"),
+    ("src/workspace/tab_facts.rs", 1, 0, "the miniature of the tab's screen is a picture and keeps the one border that frames it, which is not the card's edge"),
+];
+
+/// The files of the cards that are still to be turned to the calm way, and the slice of the order that does each. When it has, the file's
+/// row moves into `CARD_FILES` with what the file draws by hand then. They are looked for here, so that a file that moves takes its row
+/// with it.
+const CARDS_OWED: &[(&str, &str)] = &[
+    ("src/workspace/card/usage_card.rs", "build12_cards_usage_sheet: the Usage card"),
+    ("src/workspace/tasks/sheet.rs", "build12_cards_usage_sheet: the New Task sheet"),
+    ("src/chat_ui/ask_card.rs", "build12_cards_threads: the ask card"),
+    ("src/chat_ui/view_strips.rs", "build12_cards_threads: the plan strip"),
+    ("src/rail_ui.rs", "build12_cards_threads: the rail's card"),
+    ("src/workspace/proc_card.rs", "build12_cards_threads: the Processes card"),
+    ("src/chat_ui/family_bar.rs", "build12_cards_flow: the family card"),
+    ("src/workspace/overview/trays.rs", "build12_cards_flow: the cards of the Board"),
+];
+
+/// What a program draws round a box by hand: (its borders, its shadows). A call that gives a box a line round it or at one side
+/// (`.border_1()`, `.border_t_1()`) is a border, and a call that gives it a shadow (`.shadow(..)`, `.shadow_md()`) or a `BoxShadow { .. }`
+/// made on the spot is a shadow. What draws nothing alone is not counted (`.border_color(..)`, `.border_dashed()`, `.shadow_none()`), and
+/// neither are the words of a comment.
+fn drawn_by_hand(text: &str) -> (usize, usize) {
+    const DRAWS_NOTHING: &[&str] = &["border_color", "border_dashed", "shadow_none"];
+    let (mut borders, mut shadows) = (0, 0);
+    for line in text.lines() {
+        // A comment ends what the line says (a `//` after a `:` is the address in a string, and the line goes on).
+        let code = line.match_indices("//").find(|(at, _)| !line[..*at].ends_with(':')).map_or(line, |(at, _)| &line[..at]);
+        for (at, _) in code.match_indices('.') {
+            let name: String = code[at + 1..].chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+            if DRAWS_NOTHING.contains(&name.as_str()) {
+                continue;
+            }
+            if name.starts_with("border") {
+                borders += 1;
+            } else if name.starts_with("shadow") {
+                shadows += 1;
+            }
+        }
+        shadows += code.matches("BoxShadow {").count();
+    }
+    (borders, shadows)
+}
+
+/// What is wrong with a card file that the table lets keep `borders` and `shadows`, as one line each.
+fn card_file_faults(path: &str, text: &str, borders: usize, shadows: usize) -> Vec<String> {
+    let (found_borders, found_shadows) = drawn_by_hand(text);
+    let mut faults = Vec::new();
+    for (what, found, kept) in [("border", found_borders, borders), ("shadow", found_shadows, shadows)] {
+        if found > kept {
+            faults.push(format!(
+                "{path}: {what}s drawn by hand: {found}, and the table says {kept}: the edge of a card is the ring of `design::card::frame` and what its tone casts, and nothing is written beside it"
+            ));
+        }
+        if found < kept {
+            faults.push(format!("{path}: the table says {kept} {what}s and the file has {found}: lower its row"));
+        }
+    }
+    faults
+}
+
+#[test]
+fn a_card_of_the_calm_way_has_the_edge_of_its_frame_and_no_border_and_no_shadow_written_by_hand_and_a_file_that_builds_one_is_in_the_table() {
+    let all = programs();
+    let mut wrong = Vec::new();
+    for &(path, borders, shadows, why) in CARD_FILES {
+        if why.split_whitespace().count() < 8 {
+            wrong.push(format!("{path}: a row of the table of cards says why in words"));
+        }
+        match all.iter().find(|(file, _)| file == path) {
+            Some((_, text)) => wrong.extend(card_file_faults(path, text, borders, shadows)),
+            None => wrong.push(format!("{path}: a file of the table of cards is not there, and a file that moved takes its row with it")),
+        }
+    }
+    for (path, text) in &all {
+        let builds = ["anatomy::frame(", "design::card::frame("].iter().any(|call| text.contains(call));
+        if builds && !CARD_FILES.iter().any(|(listed, ..)| listed == path) {
+            wrong.push(format!("{path}: builds a card with `design::card::frame` and is not in `CARD_FILES`: add its row, with what it still draws by hand"));
+        }
+    }
+    for &(path, slice) in CARDS_OWED {
+        if !all.iter().any(|(file, _)| file == path) {
+            wrong.push(format!("{path}: the card that {slice} turns is not there: a file that moved takes its row with it"));
+        }
+        if CARD_FILES.iter().any(|(listed, ..)| *listed == path) {
+            wrong.push(format!("{path}: is turned and is still in `CARDS_OWED`: take it out"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_new_border_or_a_shadow_written_by_hand_in_a_card_file_is_counted_and_fails_and_the_words_of_a_comment_are_not() {
+    let clean = "fn card() {\n    frame(&theme, tone).p(px(PAD)).border_color(line).shadow_none();\n    // .border_1() and .shadow(shadow) are said here in words\n    let url = \"http://localhost\"; // `.shadow(x)` too\n}\n";
+    assert_eq!(drawn_by_hand(clean), (0, 0), "a colour that is not drawn, a shadow taken away, comments and an address say nothing");
+    assert!(card_file_faults("src/card.rs", clean, 0, 0).is_empty());
+
+    let border = format!("{clean}fn more() {{ div().border_1().border_color(line); }}\n");
+    assert_eq!(drawn_by_hand(&border), (1, 0));
+    let faults = card_file_faults("src/card.rs", &border, 0, 0);
+    assert_eq!(faults.len(), 1, "a new border is one fault: {faults:?}");
+    assert!(faults[0].contains("borders drawn by hand: 1, and the table says 0"), "{faults:?}");
+    assert!(card_file_faults("src/card.rs", &border, 1, 0).is_empty(), "and a table that keeps it for a reason lets it stay");
+
+    for hand in [".shadow(soft_shadow(black, 18.0))", ".shadow_md()", ".border_t_1()", "BoxShadow { blur_radius: px(3.0), ..Default::default() }"] {
+        let text = format!("{clean}fn more() {{ div(){hand}; }}\n");
+        assert_eq!(card_file_faults("src/card.rs", &text, 0, 0).len(), 1, "{hand} is a second way to draw the edge");
+    }
+
+    // A row that says more than the file has is as wrong: the table only gets shorter.
+    let faults = card_file_faults("src/card.rs", clean, 1, 2);
+    assert_eq!(faults.len(), 2, "{faults:?}");
+    assert!(faults.iter().all(|fault| fault.contains("lower its row")), "{faults:?}");
 }
