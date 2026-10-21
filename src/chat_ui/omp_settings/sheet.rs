@@ -1327,7 +1327,7 @@ impl ChatView {
 
     /// Opens the sheet of omp's settings over this thread, or puts it away when it is open (`/settings` once more).
     pub fn toggle_omp_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.omp_sheet.is_some() {
+        if self.omp_sheet.is_some() || self.agent_sheet.is_some() {
             self.close_omp_settings(window, cx);
         } else {
             self.open_omp_settings(window, cx);
@@ -1335,6 +1335,9 @@ impl ChatView {
     }
 
     pub(in crate::chat_ui) fn open_omp_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.mock_sheet_vendor(cx).is_some() {
+            return self.open_agent_sheet(window, cx);
+        }
         if self.omp_sheet.is_some() || !self.is_omp_thread(cx) {
             return;
         }
@@ -1372,6 +1375,7 @@ impl ChatView {
     }
 
     pub(in crate::chat_ui) fn close_omp_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_agent_sheet(window, cx);
         if self.omp_sheet.take().is_some() {
             window.focus(&self.focus, cx);
             cx.notify();

@@ -570,6 +570,7 @@ impl Workspace {
                 switching: None,
                 own_name: None,
                 omp_sheet: None,
+                agent_sheet: None,
             },
         );
         id

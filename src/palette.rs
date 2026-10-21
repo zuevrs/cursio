@@ -1100,6 +1100,15 @@ impl Entry {
         }
     }
 
+    /// mock (design10): the same row for the thread of another agent, named by its door's words (`Claude Code`).
+    pub fn thread_settings_of(who: &str) -> Entry {
+        let mut entry = Self::thread_settings();
+        entry.detail = Some(format!("{who}'s settings, in this Thread"));
+        // The words that a search matches are omp's, with the agent's name put in the place of `omp`.
+        entry.keywords = entry.keywords.replace("omp", &who.to_lowercase());
+        entry
+    }
+
     /// The settings of omp, in the thread of omp in front: the window offers it where the pane in front is such a thread and nowhere else.
     /// What ⇧↵ copies is the word that opens the same sheet from the field of the thread.
     pub fn thread_settings() -> Entry {

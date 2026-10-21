@@ -6,7 +6,6 @@
 
 use super::*;
 use crate::sessions::Product;
-use crate::vendors::VendorId;
 
 impl Workspace {
     /// The label of the line that the head menu of the pane `id` carries over omp's screen: the pane shows the screen of omp, and not a
@@ -17,7 +16,8 @@ impl Workspace {
             return None;
         }
         let switch = self.switch_of(id, cx)?;
-        if switch.product == Product::Omp && switch.from == Form::Terminal { crate::vendors::settings_door(VendorId::Omp) } else { None }
+        // mock (design10): the other agents have the same line, when `CURSIO_MOCK_SHEET` is set (`vendors::settings_door`).
+        if switch.from == Form::Terminal { crate::vendors::settings_door(switch.product.spec().id) } else { None }
     }
 
     /// What the line `omp settings` of the head menu does: opens the sheet over the Thread that the pane shows, or over omp's screen.
@@ -31,7 +31,7 @@ impl Workspace {
 
     /// Opens the sheet over omp's screen in the pane `id`, or puts it away when it is open (the line of the menu once more).
     pub(super) fn toggle_omp_door(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
-        if self.panes.get(&id).is_some_and(|pane| pane.omp_sheet.is_some()) {
+        if self.panes.get(&id).is_some_and(|pane| pane.omp_sheet.is_some() || pane.agent_sheet.is_some()) {
             self.close_omp_door(id, window, cx);
             return;
         }
@@ -40,6 +40,18 @@ impl Workspace {
         }
         // The pane whose menu it was is the one in front, and the keyboard goes from it to the sheet.
         self.focus_pane(id, window, cx);
+        // mock (design10): the screen of another agent has the sheet of that agent's files.
+        if let Some(product) = self.switch_of(id, cx).map(|switch| switch.product).filter(|product| *product != Product::Omp) {
+            let project = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).cwd.clone()).or_else(|| std::env::current_dir().ok()).unwrap_or_default();
+            let door = crate::chat_ui::AgentDoor::open(self.theme, product.spec().id, project, &self.config, window, cx, move |this: &mut Workspace, window, cx| {
+                this.close_omp_door(id, window, cx)
+            });
+            if let Some(pane) = self.panes.get_mut(&id) {
+                pane.agent_sheet = door;
+            }
+            cx.notify();
+            return;
+        }
         let door = crate::chat_ui::OmpDoor::open(self.theme, self.machine.clone(), &self.config, window, cx, move |this: &mut Workspace, window, cx| {
             this.close_omp_door(id, window, cx)
         });
@@ -51,7 +63,7 @@ impl Workspace {
 
     /// Puts the sheet away: the keyboard goes back to the screen under it.
     pub(super) fn close_omp_door(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
-        let was_open = self.panes.get_mut(&id).is_some_and(|pane| pane.omp_sheet.take().is_some());
+        let was_open = self.panes.get_mut(&id).is_some_and(|pane| pane.omp_sheet.take().is_some() | pane.agent_sheet.take().is_some());
         if was_open {
             self.focus_pane(id, window, cx);
             cx.notify();
