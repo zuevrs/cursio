@@ -193,7 +193,7 @@ impl Workspace {
             return;
         }
         self.touch(cx);
-        let said = if on { "Marked as a manager" } else { "Manager mark taken away" };
+        let said = if on { "Marked as a Manager" } else { "Manager mark taken away" };
         self.say(id, said.to_string(), false, cx);
         cx.notify();
     }
@@ -253,7 +253,7 @@ impl Workspace {
     pub(super) fn pick_manager_for(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         let managers = self.managers_for(id, cx);
         if managers.is_empty() {
-            self.say_here("There is no manager to add it to".to_string(), true, cx);
+            self.say_here("There is no Manager to add it to".to_string(), true, cx);
             return;
         }
         self.open_pick(Send::Adopt(id), managers, window, cx);
@@ -273,11 +273,11 @@ impl Workspace {
             return;
         }
         if !self.panes.contains_key(&manager) {
-            self.say_here("Not added: that manager is gone".to_string(), true, cx);
+            self.say_here("Not added: that Manager is gone".to_string(), true, cx);
             return;
         }
         if !self.session.is_manager(manager) {
-            self.say_here(format!("Not added: {} is not a manager any more", self.pane_name(manager, cx)), true, cx);
+            self.say_here(format!("Not added: {} is not a Manager any more", self.pane_name(manager, cx)), true, cx);
             return;
         }
         // No manager can be there on a server that does not read the requests, but the request is never made on a hope.
@@ -458,6 +458,17 @@ mod tests {
         let other = manager_label(Some("lead"), "Claude Code", Some("beta"));
         let third = manager_label(Some("lead"), "Codex", Some("alpha"));
         assert!(one != other && one != third && other != third, "{one:?} {other:?} {third:?}");
+    }
+
+    #[test]
+    fn the_palette_says_the_three_manager_lines_in_the_words_of_the_menu_of_a_pane() {
+        // One door, one name: the menu of the pane said `Make this agent a Manager` and the palette `Make this agent a manager`. Manager is a
+        // name (`rules_tests/menus_tests.rs`), so it keeps its capital wherever a line says it.
+        use crate::palette::Command;
+        let menu = manager_menu(true, true, false, true, false);
+        assert_eq!(Command::BriefManager.title(), menu[0].label);
+        assert_eq!(Command::UnmakeManager.title(), menu[1].label);
+        assert_eq!(Command::MakeManager.title(), manager_menu(true, false, true, true, false)[0].label);
     }
 
     #[test]
