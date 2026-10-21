@@ -1100,7 +1100,8 @@ impl Entry {
         }
     }
 
-    /// mock (design10): the same row for the thread of another agent, named by its door's words (`Claude Code`).
+    /// The same row for the Thread of an agent other than omp: its name (`Claude Code`, from the words of its door) is in the detail and
+    /// in the words that find the row, in the place of `omp`.
     pub fn thread_settings_of(who: &str) -> Entry {
         let mut entry = Self::thread_settings();
         entry.detail = Some(format!("{who}'s settings, in this Thread"));
@@ -3750,6 +3751,30 @@ mod tests {
         assert!(counts.is_empty());
         assert_eq!(rank(std::slice::from_ref(&row), "thread set").len(), 1, "typing its words finds it");
         assert_eq!(rank(&[row], "thread zzz").len(), 0, "and typing others does not");
+    }
+
+    #[test]
+    fn the_settings_of_another_agent_are_the_same_row_with_the_agents_name_in_it_and_in_the_words_that_find_it() {
+        let row = Entry::thread_settings_of("Claude Code");
+        assert_eq!(
+            (row.title.as_str(), row.detail.as_deref(), row.copy.as_deref()),
+            ("Thread settings", Some("Claude Code's settings, in this Thread"), Some("/settings")),
+            "the title and the word that opens it are omp's row's: one name for the one thing"
+        );
+        assert_eq!(row.choice, Choice::ThreadSettings, "and so is what it does: the pane in front says which sheet");
+        assert_eq!(row.choice.kind().map(Kind::heading), Some("Commands"));
+        assert_eq!(icon_for(&row.choice), assets::SETTINGS);
+        for word in ["claude", "code", "thread", "settings", "config", "/settings"] {
+            assert!(row.keywords.contains(word), "{word}");
+        }
+        assert!(!row.keywords.contains("omp"), "omp's name is not the agent's: {:?}", row.keywords);
+        assert_eq!(rank(std::slice::from_ref(&row), "claude").len(), 1, "typing the agent's name finds it");
+        assert_eq!(rank(std::slice::from_ref(&row), "thread set").len(), 1, "typing its words finds it");
+        assert_eq!(rank(&[row], "omp").len(), 0, "and omp's name does not");
+        // Another agent's name, with a space in it, goes in whole.
+        let cursor = Entry::thread_settings_of("Cursor Agent");
+        assert_eq!(cursor.detail.as_deref(), Some("Cursor Agent's settings, in this Thread"));
+        assert!(cursor.keywords.contains("cursor agent") && !cursor.keywords.contains("omp"));
     }
 
     // ---- the forms of an agent ----

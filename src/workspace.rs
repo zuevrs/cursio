@@ -89,6 +89,8 @@ mod open_folder_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod omp_door_tests;
 #[cfg(all(test, feature = "offscreen"))]
+mod agent_door_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod tab_menu_card_tests;
 
 use crate::actions::*;
@@ -343,7 +345,7 @@ struct Pane {
     own_name: Option<String>,
     /// The sheet of omp's settings, while it is open over omp's own screen in this pane (`omp_door`). A Thread holds its own.
     omp_sheet: Option<crate::chat_ui::OmpDoor>,
-    /// mock (design10): the settings sheet of another agent, while it is open over that agent's own screen in this pane.
+    /// The settings sheet of an agent other than omp, while it is open over that agent's own screen in this pane (`omp_door`).
     agent_sheet: Option<crate::chat_ui::AgentDoor>,
 }
 

@@ -19,6 +19,7 @@ use crate::probe::{forget_named, named, slug};
 use crate::scale::{self, px};
 use crate::sessions::Product;
 use crate::theme::Theme;
+use crate::vendors::VendorId;
 use crate::widgets;
 use crate::workspace::glyph;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
@@ -1308,14 +1309,23 @@ pub(in crate::chat_ui) struct Open {
 }
 
 impl ChatView {
-    /// The label of the in-window settings door for the agent of this thread, when it has one (`vendors::settings_door`).
-    pub fn settings_door(&self, cx: &App) -> Option<&'static str> {
-        self.terminal.read(cx).chat().and_then(|log| crate::vendors::settings_door_of_who(&log.who))
+    /// The agent of this Thread, when it has an in-window settings sheet (`vendors::settings_door`): omp, whose sheet asks omp for its
+    /// settings, or an agent whose card has the sheet that reads its own files (`agent_sheet`). A Thread on another computer has the second
+    /// no more: that sheet reads the files of this one.
+    pub fn settings_agent(&self, cx: &App) -> Option<VendorId> {
+        let vendor = crate::vendors::by_key(&self.terminal.read(cx).chat()?.who)?;
+        crate::vendors::settings_door(vendor)?;
+        (vendor == VendorId::Omp || self.local).then_some(vendor)
     }
 
-    /// Whether the agent of this thread is omp: the sheet is for its settings only.
+    /// The label of the in-window settings door for the agent of this thread, when it has one (`vendors::settings_door`).
+    pub fn settings_door(&self, cx: &App) -> Option<&'static str> {
+        self.settings_agent(cx).and_then(crate::vendors::settings_door)
+    }
+
+    /// Whether the agent of this thread is omp: its sheet has tabs and a search, and its gear is in the footer.
     pub fn is_omp_thread(&self, cx: &App) -> bool {
-        self.settings_door(cx).is_some()
+        self.settings_agent(cx) == Some(VendorId::Omp)
     }
 
     /// The models that this thread offers, by the id that omp knows each by: what a role of omp's can be given.
@@ -1325,19 +1335,30 @@ impl ChatView {
         option.map(|setting| setting.choices.iter().map(|choice| choice.value.clone()).collect()).unwrap_or_default()
     }
 
-    /// Opens the sheet of omp's settings over this thread, or puts it away when it is open (`/settings` once more).
-    pub fn toggle_omp_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Opens the sheet of this Thread's agent over it, or puts it away when it is open (`/settings` once more).
+    pub fn toggle_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.omp_sheet.is_some() || self.agent_sheet.is_some() {
-            self.close_omp_settings(window, cx);
+            self.close_settings(window, cx);
         } else {
-            self.open_omp_settings(window, cx);
+            self.open_settings(window, cx);
         }
     }
 
-    pub(in crate::chat_ui) fn open_omp_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.mock_sheet_vendor(cx).is_some() {
-            return self.open_agent_sheet(window, cx);
+    /// The sheet of this Thread's agent: omp's, or the one that reads the files of another agent.
+    pub(in crate::chat_ui) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.settings_agent(cx) {
+            Some(VendorId::Omp) => self.open_omp_settings(window, cx),
+            Some(_) => self.open_agent_sheet(window, cx),
+            None => {}
         }
+    }
+
+    pub(in crate::chat_ui) fn close_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_agent_sheet(window, cx);
+        self.close_omp_settings(window, cx);
+    }
+
+    fn open_omp_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.omp_sheet.is_some() || !self.is_omp_thread(cx) {
             return;
         }
@@ -1375,7 +1396,6 @@ impl ChatView {
     }
 
     pub(in crate::chat_ui) fn close_omp_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.close_agent_sheet(window, cx);
         if self.omp_sheet.take().is_some() {
             window.focus(&self.focus, cx);
             cx.notify();

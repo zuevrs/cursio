@@ -1,11 +1,13 @@
-//! The sheet of omp's settings over omp's own screen. A Thread has `/settings` and a gear for it; omp's screen has no field to type into,
-//! so the menu of the pane's head carries the same line (`omp settings`) and the sheet that opens is the Thread's, over the body of the
-//! pane, beginning on Appearance (what that screen shows of its own settings) and saying that the omp that is running has a change at
-//! once. The pane holds it (`Pane::omp_sheet`), so it goes with the pane: a pane that is switched to a Thread has none, and the
-//! Thread's own sheet is `ChatView`'s.
+//! The sheet of an agent's settings over the agent's own screen. A Thread has `/settings` for it (and omp a gear); an agent's screen has no
+//! field of ours to type into, so the menu of the pane's head carries the same line (`omp settings`, `Claude Code settings`) and the sheet
+//! that opens is the Thread's, over the body of the pane. omp's begins on Appearance (what that screen shows of its own settings) and says
+//! that the omp that is running has a change at once; the sheet of any other agent reads that agent's files and changes none (`agent_sheet`),
+//! so its foot says "the next start". The pane holds it (`Pane::omp_sheet` or `Pane::agent_sheet`), so it goes with the pane: a pane that
+//! is switched to a Thread has none, and the Thread's own sheet is `ChatView`'s. (The names here say omp because it was the first.)
 
 use super::*;
 use crate::sessions::Product;
+use crate::vendors::VendorId;
 
 impl Workspace {
     /// The label of the line that the head menu of the pane `id` carries over omp's screen: the pane shows the screen of omp, and not a
@@ -16,20 +18,29 @@ impl Workspace {
             return None;
         }
         let switch = self.switch_of(id, cx)?;
-        // mock (design10): the other agents have the same line, when `CURSIO_MOCK_SHEET` is set (`vendors::settings_door`).
-        if switch.from == Form::Terminal { crate::vendors::settings_door(switch.product.spec().id) } else { None }
+        if switch.from != Form::Terminal {
+            return None;
+        }
+        let vendor = switch.product.spec().id;
+        // The sheet of another agent reads the files of this computer: a window that is on another computer has none (omp's goes through
+        // its own program, there).
+        if vendor != VendorId::Omp && self.machine.is_some() {
+            return None;
+        }
+        crate::vendors::settings_door(vendor)
     }
 
-    /// What the line `omp settings` of the head menu does: opens the sheet over the Thread that the pane shows, or over omp's screen.
+    /// What the line `omp settings` (or `Claude Code settings` ...) of the head menu does: opens the sheet over the Thread that the pane
+    /// shows, or over the agent's screen.
     pub(super) fn open_omp_settings_from_head(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
-        if self.omp_thread_in(id, cx).is_some() {
-            self.open_omp_settings_in(id, window, cx);
+        if self.settings_thread_in(id, cx).is_some() {
+            self.toggle_settings_in(id, window, cx);
         } else {
             self.toggle_omp_door(id, window, cx);
         }
     }
 
-    /// Opens the sheet over omp's screen in the pane `id`, or puts it away when it is open (the line of the menu once more).
+    /// Opens the sheet over the agent's screen in the pane `id`, or puts it away when it is open (the line of the menu once more).
     pub(super) fn toggle_omp_door(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         if self.panes.get(&id).is_some_and(|pane| pane.omp_sheet.is_some() || pane.agent_sheet.is_some()) {
             self.close_omp_door(id, window, cx);
@@ -40,12 +51,18 @@ impl Workspace {
         }
         // The pane whose menu it was is the one in front, and the keyboard goes from it to the sheet.
         self.focus_pane(id, window, cx);
-        // mock (design10): the screen of another agent has the sheet of that agent's files.
+        // The screen of another agent has the sheet that reads that agent's files.
         if let Some(product) = self.switch_of(id, cx).map(|switch| switch.product).filter(|product| *product != Product::Omp) {
             let project = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).cwd.clone()).or_else(|| std::env::current_dir().ok()).unwrap_or_default();
-            let door = crate::chat_ui::AgentDoor::open(self.theme, product.spec().id, project, &self.config, window, cx, move |this: &mut Workspace, window, cx| {
-                this.close_omp_door(id, window, cx)
-            });
+            let door = crate::chat_ui::AgentDoor::open(
+                self.theme,
+                product.spec().id,
+                project,
+                &self.config,
+                window,
+                cx,
+                move |this: &mut Workspace, window, cx| this.close_omp_door(id, window, cx),
+            );
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.agent_sheet = door;
             }

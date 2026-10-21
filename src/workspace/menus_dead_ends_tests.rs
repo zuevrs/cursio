@@ -444,28 +444,33 @@ fn the_agents_name_in_the_head_draws_its_chevron_at_rest_and_still_drags(cx: &mu
     .unwrap();
 }
 
+// Mended by build11_agent_settings_sheet: this table said that omp had the only door and the other eight none. Seven of those eight now
+// have a sheet that reads their own files (`VendorSpec::settings_sheet` on each card, the door named for the agent), and Grok, which has no
+// settings file that Cursio knows of, is the one that has none.
 #[test]
-fn settings_door_table_names_omp_and_none_for_the_other_eight_agents() {
+fn settings_door_table_names_omp_and_the_seven_that_have_a_sheet_and_none_for_grok() {
     use crate::vendors::{VendorId, settings_door};
     assert_eq!(VendorId::ALL.len(), 9);
     for vendor in VendorId::ALL {
         let expected = match vendor {
             VendorId::Omp => Some("omp settings"),
-            VendorId::Claude
-            | VendorId::Codex
-            | VendorId::Pi
-            | VendorId::Cursor
-            | VendorId::OpenCode
-            | VendorId::Gemini
-            | VendorId::Grok
-            | VendorId::Dsh => None,
+            VendorId::Claude => Some("Claude Code settings"),
+            VendorId::Codex => Some("Codex settings"),
+            VendorId::Pi => Some("pi settings"),
+            VendorId::Cursor => Some("Cursor Agent settings"),
+            VendorId::OpenCode => Some("OpenCode settings"),
+            VendorId::Gemini => Some("Gemini CLI settings"),
+            VendorId::Dsh => Some("dsh settings"),
+            VendorId::Grok => None,
         };
         assert_eq!(settings_door(vendor), expected, "vendor {vendor:?}");
     }
 }
 
+// Mended by build11_agent_settings_sheet: the line `omp-settings` is still omp's alone, but a Claude Code Thread has a line of its own now
+// (`agent-settings`, the sheet that reads Claude Code's files), so "no other pane has one" is said of omp's line and of a Terminal pane.
 #[gpui_kit::test]
-fn an_omp_thread_has_omp_settings_in_its_head_menu_and_no_other_pane_does(cx: &mut TestAppContext) {
+fn an_omp_thread_has_omp_settings_in_its_head_menu_and_another_agent_has_its_own_line_and_a_terminal_pane_none(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         tab_of(&mut ws, &[91, 92, 93], "main", window, cx);
@@ -517,6 +522,10 @@ fn an_omp_thread_has_omp_settings_in_its_head_menu_and_no_other_pane_does(cx: &m
         assert!(keys_of(91).contains(&"omp-settings".to_string()), "omp Thread head menu has omp-settings: {:?}", keys_of(91));
         assert!(!keys_of(92).contains(&"omp-settings".to_string()), "Claude Thread head menu has no omp-settings: {:?}", keys_of(92));
         assert!(!keys_of(93).contains(&"omp-settings".to_string()), "Terminal pane head menu has no omp-settings: {:?}", keys_of(93));
+        // The line of the other agents' sheet is the Claude Code Thread's, and not omp's (omp has its own), and a pane of no agent has neither.
+        assert!(keys_of(92).contains(&"agent-settings".to_string()), "Claude Thread head menu has agent-settings: {:?}", keys_of(92));
+        assert!(!keys_of(91).contains(&"agent-settings".to_string()), "omp Thread head menu has only omp's line: {:?}", keys_of(91));
+        assert!(!keys_of(93).contains(&"agent-settings".to_string()), "Terminal pane head menu has no agent-settings: {:?}", keys_of(93));
     })
     .unwrap();
 

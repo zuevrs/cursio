@@ -125,8 +125,9 @@ pub enum Offer {
     Symbol(Symbol),
     Skill(Skill),
     Hint(Hint),
-    /// omp's settings, in this window: `/settings` in a thread of omp opens the sheet of them and is not said to the agent.
-    OmpSettings,
+    /// An agent's settings, in this window: `/settings` in a Thread of an agent that has a sheet opens it and is not said to the agent.
+    /// It carries the agent's name, as its card gives it (`omp`, `Claude Code`).
+    Settings(&'static str),
     /// A command of Cursio's own, run in the window (tier 1 of the `/` menu).
     Builtin(Own),
     /// One value of a command of Cursio's own that lists them: `/model` and the models.
@@ -152,7 +153,7 @@ impl Offer {
             Offer::Symbol(symbol) => format!("@symbol:{} ", symbol.name),
             Offer::Skill(skill) => format!("/{} ", skill.name),
             Offer::Hint(hint) => format!("@{}", hint.word),
-            Offer::OmpSettings => "/settings ".to_string(),
+            Offer::Settings(_) => "/settings ".to_string(),
             Offer::Builtin(own) => format!("/{} ", own.name),
             Offer::Pick(pick) => format!("{} ", pick.value),
             Offer::TerminalOnly(away) => format!("/{} ", away.name),
@@ -170,7 +171,7 @@ impl Offer {
             Offer::Symbol(symbol) => symbol.name.clone(),
             Offer::Skill(skill) => format!("/{}", skill.name),
             Offer::Hint(hint) => format!("@{}", hint.word),
-            Offer::OmpSettings => "/settings".to_string(),
+            Offer::Settings(_) => "/settings".to_string(),
             Offer::Builtin(own) => format!("/{}", own.name),
             Offer::Pick(pick) => pick.title.clone(),
             Offer::TerminalOnly(away) => format!("/{}", away.name),
@@ -194,7 +195,7 @@ impl Offer {
             Offer::Symbol(symbol) => format!("{} \u{b7} {}:{}", symbol.kind, symbol.path, symbol.line),
             Offer::Skill(skill) => skill.about.clone(),
             Offer::Hint(hint) => hint.about.to_string(),
-            Offer::OmpSettings => settings_about(),
+            Offer::Settings(who) => settings_about(who),
             Offer::Builtin(own) => own.which.about().to_string(),
             Offer::Pick(pick) => pick.note.clone(),
             Offer::TerminalOnly(away) if away.terminal => String::new(),
@@ -286,38 +287,24 @@ pub fn slash(list: &[Command], skills: &[Skill], typed: &str, most: usize) -> Ve
     found.into_iter().take(most).map(|(_, _, offer)| offer).collect()
 }
 
-/// What the row of omp's settings says of itself.
-const OMP_SETTINGS_ABOUT: &str = "Open omp's settings, in this Thread";
-
-thread_local! {
-    /// mock (design10): whose settings the row of `/settings` opens, as the door's label says it (`Claude Code settings`); none: omp's.
-    static SETTINGS_OF: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+/// What the row of an agent's settings says of itself.
+fn settings_about(who: &str) -> String {
+    format!("Open {who}'s settings, in this Thread")
 }
 
-/// mock (design10): the thread that the offers are made for says whose settings the row of `/settings` opens.
-pub fn settings_of(door: Option<&str>) {
-    SETTINGS_OF.with(|cell| *cell.borrow_mut() = door.map(|door| door.trim_end_matches(" settings").to_string()));
-}
-
-fn settings_about() -> String {
-    SETTINGS_OF.with(|cell| match cell.borrow().as_deref() {
-        Some(who) if who != "omp" => format!("Open {who}'s settings, in this Thread"),
-        _ => OMP_SETTINGS_ABOUT.to_string(),
-    })
-}
-
-/// The row of omp's settings among the rows of a `/` that begins a message in a thread of omp. It stands where the word goes with
-/// `settings` as the commands do (before the first row that goes with the word no better, and before the commands of the agent's own
-/// screen, which are the last tier), and a command of the agent that is also called `settings`, and the row of the same name that
-/// says "Open in Terminal", are not offered beside it: the window's is the one that opens, and it is the one that is not said to the agent.
-pub fn with_omp_settings(mut rows: Vec<Offer>, typed: &str, most: usize) -> Vec<Offer> {
+/// The row of an agent's settings (`who`: its name) among the rows of a `/` that begins a message in a Thread of an agent that has a
+/// sheet. It stands where the word goes with `settings` as the commands do (before the first row that goes with the word no better,
+/// and before the commands of the agent's own screen, which are the last tier), and a command of the agent that is also called
+/// `settings`, and the row of the same name that says "Open in Terminal", are not offered beside it: the window's is the one that
+/// opens, and it is the one that is not said to the agent.
+pub fn with_settings(mut rows: Vec<Offer>, typed: &str, most: usize, who: &'static str) -> Vec<Offer> {
     let typed = typed.to_lowercase();
     rows.retain(|row| match row {
         Offer::Command(command) => !command.name.eq_ignore_ascii_case("settings"),
         Offer::TerminalOnly(away) => !away.name.eq_ignore_ascii_case("settings"),
         _ => true,
     });
-    let Some(own) = rank_of(&typed, "settings", OMP_SETTINGS_ABOUT) else {
+    let Some(own) = rank_of(&typed, "settings", &settings_about(who)) else {
         return rows;
     };
     let rank = |offer: &Offer| match offer {
@@ -329,7 +316,7 @@ pub fn with_omp_settings(mut rows: Vec<Offer>, typed: &str, most: usize) -> Vec<
         .iter()
         .position(|row| matches!(row, Offer::TerminalOnly(_)) || rank(row).is_some_and(|rank| rank >= own))
         .unwrap_or(rows.len());
-    rows.insert(at, Offer::OmpSettings);
+    rows.insert(at, Offer::Settings(who));
     rows.truncate(most);
     rows
 }
@@ -340,7 +327,7 @@ pub fn is_all_typed(rows: &[Offer], word: &str) -> bool {
     match rows {
         [only @ Offer::Command(_)] => only.text().trim_end() == word,
         [only @ Offer::Skill(skill)] => !skill.foreign && only.text().trim_end() == word,
-        [only @ Offer::OmpSettings] => only.text().trim_end() == word,
+        [only @ Offer::Settings(_)] => only.text().trim_end() == word,
         // What the window runs asks something of its own (`/model` asks which): Enter chooses it. What the agent is told in words is sent.
         [only @ Offer::Builtin(own)] => own.which.is_said() && only.text().trim_end() == word,
         _ => false,
@@ -1073,14 +1060,21 @@ mod tests {
 
     #[test]
     fn the_row_of_omp_settings_says_what_it_opens_and_is_typed_in_full_as_a_command_is() {
-        let row = Offer::OmpSettings;
+        let row = Offer::Settings("omp");
         assert_eq!((row.text().as_str(), row.title().as_str()), ("/settings ", "/settings"));
         // Thread has its capital (fix6_thread_capital).
         assert_eq!(row.note(), "Open omp's settings, in this Thread");
         assert_eq!(row.badge(), None);
-        assert!(is_all_typed(&[Offer::OmpSettings], "/settings"), "Enter is for sending it, and sending it opens the sheet");
-        assert!(!is_all_typed(&[Offer::OmpSettings], "/sett"));
-        assert!(!is_all_typed(&[Offer::OmpSettings, Offer::Command(command("setup", "", None))], "/settings"));
+        assert!(is_all_typed(&[Offer::Settings("omp")], "/settings"), "Enter is for sending it, and sending it opens the sheet");
+        assert!(!is_all_typed(&[Offer::Settings("omp")], "/sett"));
+        assert!(!is_all_typed(&[Offer::Settings("omp"), Offer::Command(command("setup", "", None))], "/settings"));
+    }
+
+    #[test]
+    fn the_row_of_another_agents_settings_names_that_agent() {
+        let row = Offer::Settings("Claude Code");
+        assert_eq!((row.text().as_str(), row.title().as_str()), ("/settings ", "/settings"));
+        assert_eq!(row.note(), "Open Claude Code's settings, in this Thread");
     }
 
     #[test]
@@ -1091,7 +1085,7 @@ mod tests {
             command("setup", "", None),
             command("compact", "Free up room", None),
         ];
-        let titles = |typed: &str, most: usize| -> Vec<String> { with_omp_settings(slash(&list, &[], typed, 8), typed, most).iter().map(Offer::title).collect() };
+        let titles = |typed: &str, most: usize| -> Vec<String> { with_settings(slash(&list, &[], typed, 8), typed, most, "omp").iter().map(Offer::title).collect() };
         // Nothing typed: it is the first, and omp's command of the same name is not listed beside it.
         assert_eq!(titles("", 8), ["/settings", "/init", "/setup", "/compact"]);
         assert_eq!(titles("set", 8), ["/settings", "/setup", "/init"]);
@@ -1110,7 +1104,7 @@ mod tests {
     #[test]
     fn a_command_that_has_just_the_name_that_was_typed_is_before_the_row_of_omp_settings() {
         let list = vec![command("set", "", None), command("settle", "", None)];
-        let rows = with_omp_settings(slash(&list, &[], "set", 8), "set", 8);
+        let rows = with_settings(slash(&list, &[], "set", 8), "set", 8, "omp");
         assert_eq!(rows.iter().map(Offer::title).collect::<Vec<_>>(), ["/set", "/settings", "/settle"]);
     }
 
@@ -1118,15 +1112,17 @@ mod tests {
     fn in_a_thread_of_omp_the_sheet_takes_the_place_of_the_row_that_says_open_in_terminal() {
         // The commands of the agent's screen list `/settings` as typed-only. In a thread of omp the window's own sheet is that command: the row
         // that sends the pane to the terminal would stand first and be the one that Enter takes, and the sheet would never open.
-        let rows = with_omp_settings(offers(&omp(), &[], "settings", 40), "settings", 40);
+        let rows = with_settings(offers(&omp(), &[], "settings", 40), "settings", 40, "omp");
         assert_eq!(titles(&rows), ["/settings"]);
-        assert!(matches!(rows[0], Offer::OmpSettings), "{rows:?}");
+        assert!(matches!(rows[0], Offer::Settings(_)), "{rows:?}");
         assert!(is_all_typed(&rows, "/settings"), "Enter is for sending it, and sending it opens the sheet");
         // Among the others of the last tier it stands before them.
-        let rows = with_omp_settings(offers(&omp(), &[], "set", 40), "set", 40);
+        let rows = with_settings(offers(&omp(), &[], "set", 40), "set", 40, "omp");
         assert_eq!(titles(&rows), ["/settings", "/setup"]);
-        assert!(matches!(rows[0], Offer::OmpSettings) && matches!(rows[1], Offer::TerminalOnly(_)), "{rows:?}");
-        // Another agent has no such sheet: the row that goes to its terminal stays.
+        assert!(matches!(rows[0], Offer::Settings(_)) && matches!(rows[1], Offer::TerminalOnly(_)), "{rows:?}");
+        // An agent with a sheet of its own kind has its row, named for it; one with no sheet keeps the row that goes to its terminal.
+        let rows = with_settings(offers(&claude(), &[], "settings", 40), "settings", 40, "Claude Code");
+        assert!(matches!(rows[0], Offer::Settings("Claude Code")) && rows.len() == 1, "{rows:?}");
         let rows = offers(&claude(), &[], "settings", 40);
         assert!(matches!(rows[0], Offer::TerminalOnly(_)), "{rows:?}");
     }

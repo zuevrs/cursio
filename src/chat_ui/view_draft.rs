@@ -115,9 +115,8 @@ impl ChatView {
         if text.is_empty() {
             return;
         }
-        // mock (design10): the settings sheet of another agent is over the thread: what is typed is for the field that it has open.
-        if let Some(open) = &self.agent_sheet {
-            open.sheet.update(cx, |sheet, cx| sheet.type_text(text, window, cx));
+        // The settings sheet of another agent is over the Thread and has no field: what is typed is not for the field behind it.
+        if self.agent_sheet.is_some() {
             return;
         }
         // The sheet of omp's settings is over the thread: what is typed is for its search, or for the field that it has open.
@@ -673,10 +672,10 @@ impl ChatView {
             return;
         }
         let text = self.composer.read(cx).value().trim().to_string();
-        // `/settings` in a thread of omp is omp's settings, in this window: it is not said to the agent.
-        if text == "/settings" && self.files.is_empty() && self.is_omp_thread(cx) {
+        // `/settings` in a Thread of an agent that has a sheet is that agent's settings, in this window: it is not said to the agent.
+        if text == "/settings" && self.files.is_empty() && self.settings_door(cx).is_some() {
             self.leave_the_command(window, cx);
-            self.toggle_omp_settings(window, cx);
+            self.toggle_settings(window, cx);
             return;
         }
         // What a mention names is still being read: the message waits for it, as it is not to go without what it names.

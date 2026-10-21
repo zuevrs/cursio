@@ -1216,10 +1216,12 @@ fn a_command_of_the_agents_screen_that_is_typed_is_never_said_to_the_model_and_t
     let (seen, _listening) = watch_events(&view, cx);
     forget_told();
     cx.update_window(handle, |_, window, cx| {
-        write_and_send(&view, "/settings", window, cx);
-        assert!(said_so().is_empty(), "`/settings` does not reach the model: {:?}", said_so());
+        // Mended by build11_agent_settings_sheet: `/settings` was the example of such a command, and Claude Code has a sheet of its own
+        // for it now (the window's row is the one that opens, `agent_sheet_doors`); `/setup` is a screen of its terminal still.
+        write_and_send(&view, "/setup", window, cx);
+        assert!(said_so().is_empty(), "`/setup` does not reach the model: {:?}", said_so());
         assert_eq!(view.read(cx).draft(cx), "");
-        assert_eq!(quiet_notes(&terminal, cx), ["/settings is a screen of Claude's terminal. Choose it from the / menu to open it."]);
+        assert_eq!(quiet_notes(&terminal, cx), ["/setup is a screen of Claude's terminal. Choose it from the / menu to open it."]);
     })
     .unwrap();
     assert!(seen.borrow().is_empty(), "a typed command is not a choice in the list: the terminal is not opened behind the person's back");
@@ -1234,7 +1236,9 @@ fn a_command_of_the_agents_screen_that_is_chosen_in_the_list_opens_the_terminal(
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
         assert_eq!(view.read(cx).offers().unwrap().0, ["/settings", "/setup"]);
-        view.update(cx, |view, cx| view.offer_accept(Some(0), window, cx));
+        // Mended by build11_agent_settings_sheet: the first row is the window's own `/settings` (the sheet) now, and the command of the
+        // agent's terminal that is chosen is the second.
+        view.update(cx, |view, cx| view.offer_accept(Some(1), window, cx));
         assert!(said_so().is_empty(), "{:?}", said_so());
         assert_eq!(view.read(cx).draft(cx), "");
     })
@@ -1251,11 +1255,13 @@ fn an_agent_with_no_terminal_of_its_own_has_nowhere_to_go_for_a_screen_and_no_ne
     let (seen, _listening) = watch_events(&view, cx);
     forget_told();
     cx.update_window(handle, |_, window, cx| {
-        write_and_send(&view, "/settings", window, cx);
+        // Mended by build11_agent_settings_sheet: dsh has a sheet that opens its folder (`/settings` is the window's row for it now), so
+        // `/setup` is the example of a command that only a terminal has.
+        write_and_send(&view, "/setup", window, cx);
         write_and_send(&view, "/new", window, cx);
         assert!(said_so().is_empty(), "{:?}", said_so());
         // Thread has its capital (fix6_thread_capital).
-        assert_eq!(quiet_notes(&terminal, cx), ["/settings is not available in a Thread with Helper.", "Helper has no terminal to start a new Thread in."]);
+        assert_eq!(quiet_notes(&terminal, cx), ["/setup is not available in a Thread with Helper.", "Helper has no terminal to start a new Thread in."]);
         // Choosing the row in the list says the same, and opens nothing.
         view.update(cx, |view, cx| view.add_text("/the", window, cx));
     })
@@ -1370,7 +1376,8 @@ fn a_bare_slash_lists_three_parts_with_a_quiet_head_over_each_and_the_rows_keep_
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
         let rows = view.read(cx).offers().unwrap().0;
-        assert_eq!(rows, ["/model", "/thinking", "/mode", "/plan", "/compact", "/new", "/fork", "/undo", "/diff", "/review"]);
+        // Mended by build11_agent_settings_sheet: `/settings` is a row of the window for Claude Code now (its sheet), after the window's own.
+        assert_eq!(rows, ["/model", "/thinking", "/mode", "/plan", "/compact", "/new", "/fork", "/undo", "/diff", "/settings", "/review"]);
         let mut drawn = false;
         for _ in 0..4 {
             window.render_frame(cx);

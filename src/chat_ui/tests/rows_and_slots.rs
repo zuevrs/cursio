@@ -238,7 +238,7 @@ use super::*;
         assert_eq!(offer_icon(&hint("folder:")), assets::FOLDER);
         assert_eq!(offer_icon(&hint("symbol:")), assets::FILE_CODE);
         assert_eq!(offer_icon(&hint("url:")), assets::GLOBE);
-        assert_eq!(offer_icon(&Offer::OmpSettings), assets::SETTINGS);
+        assert_eq!(offer_icon(&Offer::Settings("omp")), assets::SETTINGS);
     }
 
     #[test]

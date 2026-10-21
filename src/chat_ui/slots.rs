@@ -478,7 +478,7 @@ fn agent_settings_row(view: &WeakEntity<ChatView>, label: &'static str) -> Popup
     let view = view.clone();
     PopupMenuItem::element(move |_, _| named(div().w_full().text_size(px(MENU_WORDS)).child(label), || "chat-more-omp-settings".to_string()))
         .on_click(move |_, window, cx| {
-            view.update(cx, |this, cx| this.toggle_omp_settings(window, cx)).ok();
+            view.update(cx, |this, cx| this.toggle_settings(window, cx)).ok();
         })
 }
 
@@ -521,20 +521,20 @@ impl ChatView {
     }
 
     /// The gear that opens the agent's in-window settings sheet (`vendors::settings_door`), a round button like the `+`, and a row of the
-    /// overflow's list where it did not fit. None where the agent has no settings sheet.
+    /// overflow's list where it did not fit. None where the agent is not omp: the sheet of another agent has the pane's menu, `/settings`
+    /// and the palette for its doors, and no gear.
     fn agent_settings_entry(&mut self, cx: &mut Context<Self>) -> Option<Entry> {
+        if !self.is_omp_thread(cx) {
+            return None;
+        }
         let label = self.settings_door(cx)?;
         let theme = self.theme;
         let view = cx.entity().downgrade();
         let button = named(
             round_button("chat-omp-settings", assets::SETTINGS, theme, HEIGHT)
                 .stop("chat-omp-settings")
-                .tooltip(widgets::tip_with(
-                    label.to_string(),
-                    if self.mock_sheet_vendor(cx).is_some() { "Its file, its servers and its rules".to_string() } else { "Model, thinking, tools and more".to_string() },
-                    theme,
-                ))
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_omp_settings(window, cx))),
+                .tooltip(widgets::tip_with(label.to_string(), "Model, thinking, tools and more".to_string(), theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_settings(window, cx))),
             || "chat-omp-settings".to_string(),
         );
         Some(Entry::new(Slot::AgentSettings, button.into_any_element()).listed(move |menu, _, _| menu.item(agent_settings_row(&view, label))))
