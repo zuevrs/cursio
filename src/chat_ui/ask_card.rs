@@ -18,6 +18,7 @@
 use super::*;
 use crate::controls;
 use crate::theme::{HOVER_STEP, PRESSED_STEP, SELECTED_STEP};
+use crate::design::card as anatomy;
 use crate::design::{self, R_CONTROL, R_PANEL, Tone};
 use gpui_kit::component::Disableable as _;
 use gpui_kit::{ElementId, Stateful};
@@ -64,10 +65,11 @@ pub(super) fn lit(theme: Theme, step: f32) -> gpui_kit::Hsla {
     mix(ground(theme), theme.text, step)
 }
 
-/// The line round the card: the outline of the Thread (`Theme::outline_of`), one solid colour: the edge of the design (7 per cent of the text
-/// mixed into the card's own fill) in a Dark look, and in a Light one a line darker than the pane that reads 1.3 : 1 against it. It is the one
-/// line that tells the card from the pane under it where the card's own fill is hardly a step from the pane's, and a test holds it to that in
-/// every scheme.
+/// The colour of the ring round the card: the outline of the Thread (`Theme::outline_of`), one solid colour: the edge of the design (7 per
+/// cent of the text mixed into the card's own fill) in a Dark look, and in a Light one a line darker than the pane that reads 1.3 : 1
+/// against it. The ring is the design's one edge (`Surface::edged`: a point just inside the box, taking no room, as every card has it) in
+/// this colour and not in a tone's own, because the card's fill is the field's and no rung of the ladder: where it is hardly a step from
+/// the pane's (a Light look) this is the one line that tells the card from the pane under it, and a test holds it to that in every scheme.
 pub(super) fn edge(theme: Theme) -> gpui_kit::Hsla {
     theme.outline_of(ground(theme))
 }
@@ -761,7 +763,7 @@ fn ring_width(theme: Theme) -> gpui_kit::Pixels {
 /// the first agent whose words for a button are longer. The block is built in the reverse of the order it is read in so that the line that
 /// wraps is the one at the left; the keys walk the buttons by `Spec::permit_acts`, whatever the order they are drawn in.
 fn permit_buttons(always: Option<AnyElement>, others: Vec<AnyElement>, allow: Option<AnyElement>) -> AnyElement {
-    let pair = div().flex_none().flex().items_center().gap(px(design::SM)).children(others).children(allow);
+    let pair = div().flex_none().flex().items_center().gap(px(anatomy::GAP)).children(others).children(allow);
     div()
         .flex_none()
         .max_w_full()
@@ -771,7 +773,7 @@ fn permit_buttons(always: Option<AnyElement>, others: Vec<AnyElement>, allow: Op
         // The end of the line, which is the right of it (`flex-start` of a reversed row is the same place, `start` is the left).
         .justify_end()
         .items_center()
-        .gap(px(design::SM))
+        .gap(px(anatomy::GAP))
         .child(pair)
         .children(always)
         .into_any_element()
@@ -1130,8 +1132,9 @@ pub(crate) fn pill(spec: &Spec, look: &Look<'_>) -> AnyElement {
         .flex()
         .items_center()
         .gap(px(design::SM))
-        .rounded(px(R_PANEL))
+        .rounded(px(anatomy::CORNER))
         .bg(ground(theme))
+        .edged(edge(theme))
         .hover(move |style| style.bg(lit(theme, HOVER_STEP)))
         .cursor_pointer()
         .text_size(px(12.5))
@@ -1155,6 +1158,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
     let title = spec.title.clone().map(|title| {
         div().text_size(px(META)).line_height(relative(1.4)).font_weight(FontWeight::MEDIUM).text_color(dim(theme)).child(SharedString::from(title))
     });
+    // The question is the name of the card: the head of the anatomy, `HEAD` over `HEAD_LINE` and medium, cut after a few of its lines.
     let question = div()
         .flex_1()
         .min_w_0()
@@ -1164,11 +1168,11 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
         .children(title)
         .child(
             div()
-                .text_size(px(PROSE))
-                .line_height(relative(1.4))
+                .text_size(px(anatomy::HEAD))
+                .line_height(px(anatomy::HEAD_LINE))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(theme.text)
-                .when(cut_question, |this| this.max_h(px(PROSE * 1.4 * QUESTION_LINES as f32)).overflow_hidden())
+                .when(cut_question, |this| this.max_h(px(anatomy::HEAD_LINE * QUESTION_LINES as f32)).overflow_hidden())
                 .child(SharedString::from(spec.question.clone())),
         )
         .when(long, |this| {
@@ -1186,12 +1190,13 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
                 move || format!("chat-ask-{id}-more"),
             ))
         })
-        .children(spec.notes.iter().map(|note| div().text_size(px(META)).line_height(relative(1.45)).text_color(dim(theme)).child(SharedString::from(note.clone()))));
+        // What the agent adds under the question is the dim line of the head (`anatomy::sub`).
+        .children(spec.notes.iter().map(|note| anatomy::sub(dim(theme)).child(SharedString::from(note.clone()))));
     let head = div()
         .w_full()
         .flex()
         .items_start()
-        .gap(px(design::SM))
+        .gap(px(anatomy::GAP))
         .children(spec.badge.clone().map(|badge| {
             div()
                 .h(px(controls::CAP))
@@ -1285,7 +1290,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
                     move |window, cx| send(Act::Send, window, cx),
                 ));
             }
-            div().flex_none().flex().items_center().gap(px(design::SM)).children(buttons).into_any_element()
+            anatomy::foot(buttons).flex_none().into_any_element()
         }
         Foot::Permit { allow, reject, always } => {
             let mut buttons = Vec::new();
@@ -1336,23 +1341,25 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
         .flex_wrap()
         .items_center()
         .justify_end()
-        .gap_x(px(design::MD))
-        .gap_y(px(design::SM))
+        .gap_x(px(anatomy::GAP))
+        .gap_y(px(anatomy::GAP))
         .when(left, |foot| {
-            foot.child(div().flex_1().min_w_0().flex().items_center().gap(px(design::MD)).children(steps).children(pending).children(note))
+            foot.child(div().flex_1().min_w_0().flex().items_center().gap(px(anatomy::GAP)).children(steps).children(pending).children(note))
         })
         .child(buttons);
+    // The frame of the anatomy: its corner and padding, the parts `GAP` apart, and the edge as the ring, which takes no room (a border
+    // took a point from the padding at every side, and the box that a script reads was inside it). The ring is in the colour of the
+    // Thread's outline and not in a tone's own: the fill is the field's, which is hardly a step from the pane's in a Light look.
     let card = div()
         .id(("ask-card", id as usize))
         .w_full()
         .flex()
         .flex_col()
-        .gap(px(design::MD))
-        .p(px(design::MD))
-        .rounded(px(R_PANEL))
+        .gap(px(anatomy::GAP))
+        .p(px(anatomy::PAD))
+        .rounded(px(anatomy::CORNER))
         .bg(ground(theme))
-        .border_1()
-        .border_color(edge(theme))
+        .edged(edge(theme))
         .child(head);
     // A card with pictures is the one that can be taller than the window has room for: what is between its words and its buttons scrolls,
     // and the buttons stay in view. The other cards are as they were, a column that is as tall as it is.
@@ -1364,7 +1371,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
                 .min_h(px(0.0))
                 .flex()
                 .flex_col()
-                .gap(px(design::MD))
+                .gap(px(anatomy::GAP))
                 .overflow_y_scroll()
                 .children(pictures)
                 .children(code)
