@@ -510,6 +510,12 @@ pub fn pr_create(root: &Path, title: &str, body: &str, base: Option<&str>, draft
 /// for are refused here, before `gh` is run to merge. The person's yes is the caller's: a window asks in a sheet, and `cursio git pr
 /// merge` is refused without `--yes`.
 pub fn pr_merge(root: &Path, number: u64) -> Result<(), Error> {
+    // A test that merges names its own `gh` (`Place::fake_gh`, `use_gh_in_tests`): whatever is first on the path of whoever runs the
+    // tests could be the real one, signed in, and is never asked to merge.
+    #[cfg(test)]
+    if super::tests::gh().is_none() {
+        return Err(Error::GhMissing);
+    }
     let own = pr_for_branch(root)?.ok_or(Error::NoSuchItem { number })?;
     if own.number != number {
         return Err(Error::NotItsOwn { number });

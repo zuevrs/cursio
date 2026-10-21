@@ -257,3 +257,11 @@ fn a_merge_from_the_command_line_says_what_github_says_after_it_and_refuses_what
     assert_eq!((code, err.as_str()), (1, "cursio git: it is not ready to merge: 1 check is failing: clippy.\n"));
     assert!(merges(&place).is_empty(), "{:?}", calls(&place));
 }
+
+#[test]
+fn a_test_that_names_no_gh_is_never_given_the_real_one_to_merge_with() {
+    // This test's thread names no stand-in, so `program()` would look down the path of whoever runs the tests and find their `gh`. A merge is
+    // refused as if there were none: on a Mac that is signed in, any other answer would be the real `gh` run, and a real pull request merged.
+    assert!(super::tests::gh().is_none(), "no gh is named here");
+    assert_eq!(pr_merge(&std::env::temp_dir(), 12), Err(Error::GhMissing));
+}

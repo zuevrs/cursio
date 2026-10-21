@@ -9,6 +9,8 @@ use crate::design::{self, Surface, Tone};
 use gpui_kit::component::input::Textarea;
 use gpui_kit::{Div, Stateful};
 
+mod merge;
+
 /// How high the well of the prompt is at the least: three lines of it.
 const PROMPT_ROOM: f32 = 92.0;
 
@@ -59,6 +61,39 @@ pub(super) fn archive_words(state: &worktree::State, agent_working: bool) -> (St
         words.push_str(" An agent is working in it and will be stopped.");
     }
     (words, how)
+}
+
+/// What the question says when the Board has read that GitHub merged the task's pull request. A squash merge puts the branch's work into the
+/// base as a commit that the branch does not have, so git alone says that the branch is not merged, and, once GitHub has deleted the branch
+/// there and git has forgotten it, that its commits are only here: words that read as a loss for a task whose work is in. The branch is
+/// kept with its commits either way, which is what the line says. Files that are not committed are still what they were (a loss), and a
+/// branch that git itself finds merged says its own words.
+pub(super) fn archive_words_for(state: &worktree::State, agent_working: bool, merged_pr: Option<u64>) -> (String, Line) {
+    let Some(number) = merged_pr.filter(|_| state.changed == 0 && !state.merged) else { return archive_words(state, agent_working) };
+    let branch = state.branch.as_deref().unwrap_or("its branch");
+    let kept = match state.alone {
+        0 => format!("Nothing is lost: {branch} keeps its commits."),
+        1 => format!("1 commit of {branch} is only here, and it keeps it."),
+        alone => format!("{alone} commits of {branch} are only here, and it keeps them."),
+    };
+    let mut words = format!("Merged into {} as #{number}. {kept}", state.base);
+    if agent_working {
+        words.push_str(" An agent is working in it and will be stopped.");
+    }
+    (words, Line::Good)
+}
+
+/// Whether taking the task away would lose work, as the question puts it: what is not committed, and commits that no remote has, unless
+/// GitHub merged the pull request (then those are the branch that was deleted over there, and the branch here keeps them).
+pub(super) fn archive_risky(state: &worktree::State, merged_pr: Option<u64>) -> bool {
+    state.changed > 0 || (state.alone > 0 && merged_pr.is_none())
+}
+
+/// How the task is taken away. `Mode::Remove` is the one that never loses work, and it refuses commits that no remote has; for a merged pull
+/// request they are not a loss, and the removal that passes them is `Mode::Force`, which is only given when nothing is uncommitted (the caller
+/// looks again at the moment of the removal). The branch is kept either way unless git finds it merged.
+pub(super) fn archive_mode(force: bool, state: &worktree::State, merged_pr: Option<u64>) -> Mode {
+    if force || (state.alone > 0 && state.changed == 0 && merged_pr.is_some()) { Mode::Force } else { Mode::Remove }
 }
 
 /// The words on the way on of the question (S3-9 of the third audit, the owner's call): taking a task away removes its Worktree, which the
@@ -584,7 +619,7 @@ impl Workspace {
         match &ask.standing {
             None => (vec![("Looking at what is in it\u{2026}".to_string(), Line::Plain)], false),
             Some(Err(problem)) => (vec![(sentence(problem), Line::Bad)], false),
-            Some(Ok((state, _))) => (vec![archive_words(state, working)], state.at_risk()),
+            Some(Ok((state, _))) => (vec![archive_words_for(state, working, ask.merged_pr)], archive_risky(state, ask.merged_pr)),
         }
     }
 

@@ -7,6 +7,7 @@
 //! sheet, so that what was typed is not lost.
 
 use super::*;
+use crate::gitops;
 use crate::worktree::{self, Mode};
 use gpui_kit::Focusable as _;
 use gpui_kit::component::input::{InputEvent, TextareaState};
@@ -16,6 +17,8 @@ mod sheet;
 mod stay_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod archive_button_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod merge_sheet_tests;
 
 /// The branches that the sheet offers to make a task from: the rest are a word away on the command line.
 const MOST_BASES: usize = 12;
@@ -46,6 +49,7 @@ fn card_room(window_height: f32) -> f32 {
 pub(super) enum Dialog {
     New(Box<NewTask>),
     Archive(Box<ArchiveTask>),
+    Merge(Box<MergeTask>),
 }
 
 /// How far the making of a task has come, which is what Cancel does.
@@ -241,6 +245,29 @@ pub(super) struct ArchiveTask {
     /// How it stands and where the project is, once git has said; why not, if it could not.
     standing: Option<Result<(worktree::State, Option<PathBuf>), String>>,
     working: bool,
+    problem: Option<String>,
+    focus: FocusHandle,
+    work: Option<Task<()>>,
+    /// The number of the task's pull request when the Board has read that GitHub merged it. A squash merge never makes the branch an ancestor
+    /// of its base, so git alone cannot say that its work is in; what GitHub said can, and the question is calm for it (`sheet::archive_words_for`).
+    merged_pr: Option<u64>,
+}
+
+/// What the question that comes before a merge looked at, away from the window: the pull request of the task's branch (none when it has
+/// none) and how the worktree stands, which says what is not in the pull request.
+pub(super) struct MergeFacts {
+    pr: Option<gitops::Pr>,
+    state: worktree::State,
+}
+
+/// The question that comes before the pull request of a task is merged on GitHub: the one place it is done.
+pub(super) struct MergeTask {
+    here: worktree::Here,
+    /// What was looked at once it has been; why not, if it could not.
+    facts: Option<Result<MergeFacts, String>>,
+    /// The merge was asked of GitHub and its answer is waited for: nothing on the sheet works meanwhile, and it is not put away.
+    working: bool,
+    /// What GitHub, or `gh`, said when it would not, in its own words.
     problem: Option<String>,
     focus: FocusHandle,
     work: Option<Task<()>>,
@@ -449,6 +476,7 @@ impl Workspace {
         match &self.task {
             Some(Dialog::New(form)) => form.making.is_some(),
             Some(Dialog::Archive(ask)) => ask.working,
+            Some(Dialog::Merge(ask)) => ask.working,
             None => false,
         }
     }
@@ -1149,7 +1177,10 @@ impl Workspace {
                 .await;
             let _ = this.update(cx, |this, cx| this.task_standing(standing, cx));
         });
-        self.task = Some(Dialog::Archive(Box::new(ArchiveTask { here, standing: None, working: false, problem: None, focus, work: Some(work) })));
+        // What the Board read of the task's pull request is what the question goes by when git alone would be alarmed by a squash merge.
+        let merged_pr = self.board_merged_pull(&here.root, here.branch.as_deref());
+        self.task =
+            Some(Dialog::Archive(Box::new(ArchiveTask { here, standing: None, working: false, problem: None, focus, work: Some(work), merged_pr })));
         cx.notify();
     }
 
@@ -1170,20 +1201,31 @@ impl Workspace {
         let Some(Dialog::Archive(ask)) = &mut self.task else {
             return;
         };
-        let (at_risk, main) = match &ask.standing {
-            Some(Ok((state, main))) if !ask.working => (state.at_risk(), main.clone()),
+        let (state, main) = match &ask.standing {
+            Some(Ok((state, main))) if !ask.working => (state.clone(), main.clone()),
             _ => return,
         };
-        if at_risk && !force {
+        if sheet::archive_risky(&state, ask.merged_pr) && !force {
             return;
         }
         let (root, name) = (ask.here.root.clone(), ask.here.name.clone());
-        let mode = if force { Mode::Force } else { Mode::Remove };
+        let mode = sheet::archive_mode(force, &state, ask.merged_pr);
+        // Without `force` and with commits that no remote has, the pull request is merged (else the question would have been the red one), and
+        // `Mode::Force` is what lets the worktree go. It takes what is not committed too, so it is looked at again at the moment of the removal.
+        let looked_again = !force && mode == Mode::Force;
         ask.working = true;
         ask.problem = None;
         ask.work = Some(cx.spawn_in(window, async move |this, cx| {
             let from = root.clone();
-            let done = cx.background_executor().spawn(async move { worktree::archive(&from, &from, mode) }).await;
+            let done = cx
+                .background_executor()
+                .spawn(async move {
+                    if looked_again && worktree::archive(&from, &from, Mode::Check)?.state.changed > 0 {
+                        return Err("files in it changed since the question was asked: look at it again".to_string());
+                    }
+                    worktree::archive(&from, &from, mode)
+                })
+                .await;
             let _ = this.update_in(cx, |this, window, cx| this.task_archived(done, &root, &name, main, window, cx));
         }));
         cx.notify();
@@ -1329,12 +1371,26 @@ impl Workspace {
             Some(Dialog::Archive(ask)) => {
                 let (lines, risky) = self.archive_task_lines(ask, cx);
                 format!(
-                    "task archive: {}{}{}\n{}    button: {}\n",
+                    "task archive: {}{}{}{}\n{}    button: {}\n",
                     ask.here.name,
                     if risky { ", something would be lost" } else { "" },
+                    ask.merged_pr.map(|number| format!(", merged as #{number}")).unwrap_or_default(),
                     ask.problem.as_ref().map(|problem| format!(", problem: {problem}")).unwrap_or_default(),
                     said(lines),
                     sheet::archive_button(risky, ask.working),
+                )
+            }
+            Some(Dialog::Merge(ask)) => {
+                let sheet = self.merge_task_view(ask);
+                format!(
+                    "task merge: {}, {}{}{}\n    title: {}\n{}    button: {}\n",
+                    ask.here.name,
+                    if sheet.ready { "ready" } else { "held" },
+                    if ask.working { ", merging" } else { "" },
+                    ask.problem.as_ref().map(|problem| format!(", problem: {problem}")).unwrap_or_default(),
+                    sheet.title,
+                    said(sheet.lines),
+                    sheet.button,
                 )
             }
         }
@@ -1367,6 +1423,12 @@ impl Workspace {
                 cx.stop_propagation();
                 self.archive_task_now(false, window, cx);
             }
+            // Enter is the sheet's own `Merge into main` and no more: `merge_now` does nothing while the sheet is still looking, holds the
+            // merge back, or waits for GitHub.
+            (Some(Dialog::Merge(_)), "enter") => {
+                cx.stop_propagation();
+                self.merge_now(window, cx);
+            }
             _ => {}
         }
     }
@@ -1379,6 +1441,7 @@ impl Workspace {
         let (body, focus) = match self.task.as_ref()? {
             Dialog::New(form) => (self.new_task_body(form, window, cx), None),
             Dialog::Archive(ask) => (self.archive_task_body(ask, cx), Some(ask.focus.clone())),
+            Dialog::Merge(ask) => (self.merge_task_body(ask, cx), Some(ask.focus.clone())),
         };
         let viewport = crate::scale::viewport(window);
         Some(
