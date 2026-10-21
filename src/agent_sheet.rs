@@ -308,6 +308,9 @@ fn how_it_runs(entry: &Value) -> String {
         }
         _ => (None, Vec::new()),
     };
+    // A command that was written with its arguments in it (`npx -y pkg --key X`, or `TOKEN=X server`) is told by its first word that is not
+    // an assignment: what follows may be a flag that takes a secret.
+    let program = program.and_then(|program| program.split_whitespace().find(|word| !word.contains('=')).map(str::to_string));
     if let Some(program) = program {
         let name = Path::new(&program).file_name().map_or_else(|| program.clone(), |name| name.to_string_lossy().into_owned());
         if LAUNCHERS.contains(&name.as_str()) {
@@ -320,13 +323,29 @@ fn how_it_runs(entry: &Value) -> String {
     }
     let address = ["url", "serverUrl", "httpUrl"].iter().find_map(|key| entry.get(*key).and_then(Value::as_str));
     match address {
-        Some(url) => {
-            let rest = url.split("://").nth(1).unwrap_or(url);
-            let host = rest.split(['/', '?', '#']).next().unwrap_or(rest);
-            cut(host.rsplit('@').next().unwrap_or(host))
-        }
+        Some(url) => host_of(url),
         None => "No command or address".to_string(),
     }
+}
+
+/// What the page says of an address that it will not tell.
+const ADDRESS_NOT_TOLD: &str = "A web address";
+
+/// The host of an address, and its port: no user name, no password, no path, no query. An address that has an `@` after the end of its host
+/// is a path with one in it, or a login whose password has a `/`, `?` or `#` written in it, and what stands before the `@` cannot then be
+/// told from a secret, so it is not told at all; and so is a host that is not a plain name (letters, digits, dots and hyphens, then a port).
+fn host_of(url: &str) -> String {
+    let rest = url.split("://").nth(1).unwrap_or(url);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    if rest[authority.len()..].contains('@') {
+        return ADDRESS_NOT_TOLD.to_string();
+    }
+    let host = authority.rsplit('@').next().unwrap_or(authority);
+    let (name, port) = host.split_once(':').map_or((host, None), |(name, port)| (name, Some(port)));
+    let plain = !name.is_empty()
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+        && port.is_none_or(|port| !port.is_empty() && port.len() <= 5 && port.chars().all(|c| c.is_ascii_digit()));
+    if plain { cut(host) } else { ADDRESS_NOT_TOLD.to_string() }
 }
 
 fn servers_of(root: &Value, shape: McpConfigShape, scope: &'static str, out: &mut Vec<ServerFact>) {
