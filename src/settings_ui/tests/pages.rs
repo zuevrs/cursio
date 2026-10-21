@@ -152,16 +152,37 @@ fn a_group_of_advanced_settings_is_opened_and_shut_by_its_line() {
 fn what_a_person_set_is_never_behind_a_line_they_have_to_find() {
     let mut config = Config::default();
     for page in Page::ALL {
-        assert!(advanced_set(page, &config).is_empty(), "{} opens a group with nothing set", page.title());
+        assert!(advanced_set(page, &config, false).is_empty(), "{} opens a group with nothing set", page.title());
     }
     config.terminal.history_file = "~/.cache/zsh/history".into();
-    assert_eq!(advanced_set(Page::Terminal, &config), [ADVANCED_TERMINAL]);
+    assert_eq!(advanced_set(Page::Terminal, &config, false), [ADVANCED_TERMINAL]);
     // Only the page that has the group opens it, and a path of spaces is nothing.
-    assert!(advanced_set(Page::Agents, &config).is_empty() && advanced_set(Page::Appearance, &config).is_empty());
+    assert!(advanced_set(Page::Agents, &config, false).is_empty() && advanced_set(Page::Appearance, &config, false).is_empty());
     config.terminal.history_file = "  ".into();
-    assert!(advanced_set(Page::Terminal, &config).is_empty());
+    assert!(advanced_set(Page::Terminal, &config, false).is_empty());
     config.agent_programs = vec!["my-agent".to_string()];
-    assert_eq!(advanced_set(Page::Agents, &config), [ADVANCED_AGENTS]);
+    assert_eq!(advanced_set(Page::Agents, &config, false), [ADVANCED_AGENTS]);
+}
+
+#[test]
+fn the_more_of_the_tools_page_opens_for_either_thing_in_it_that_is_not_as_it_starts() {
+    let mut config = Config::default();
+    // As it starts: the browser's panel on `Auto`, Claude Code's limits off.
+    assert!(advanced_set(Page::Tools, &config, false).is_empty());
+    // Claude Code's limits are not in the config, so the page says what it read of them.
+    assert_eq!(advanced_set(Page::Tools, &config, true), [tools_page::ADVANCED_TOOLS]);
+    config.browser_panel = config::BrowserPanel::Manual;
+    assert_eq!(advanced_set(Page::Tools, &config, false), [tools_page::ADVANCED_TOOLS]);
+    // The two together are still one group, named once.
+    assert_eq!(advanced_set(Page::Tools, &config, true), [tools_page::ADVANCED_TOOLS]);
+    // What is set on Tools opens no group of another page, and the other pages' settings open nothing on Tools.
+    for page in Page::ALL.into_iter().filter(|page| *page != Page::Tools) {
+        assert!(advanced_set(page, &config, true).is_empty(), "{} opens a group for what is set on Tools", page.title());
+    }
+    config.browser_panel = config::BrowserPanel::Auto;
+    config.terminal.history_file = "~/.cache/zsh/history".into();
+    config.agent_programs = vec!["my-agent".to_string()];
+    assert!(advanced_set(Page::Tools, &config, false).is_empty());
 }
 
 #[test]

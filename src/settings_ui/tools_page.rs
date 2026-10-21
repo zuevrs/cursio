@@ -32,6 +32,37 @@ const LEVEL_RING: f32 = 18.0;
 const POINTER_ABOUT: &str = "Its key, and talking after the frame, are set on the Shortcuts page";
 const TRY_WORDS: &str = "point screen frame picture region screenshot show agent button";
 
+/// Whether a row inside `More` is not as it is when nothing was chosen. That is what makes the fold start open (`advanced_set`, the one rule
+/// of every fold of the Settings pages), so that a person is never left with a setting turned on behind a line they have to find: the
+/// browser's panel comes up only when asked (`Auto` is how it starts), or Claude Code's limits are shown (`limits_on`: they are in Claude
+/// Code's own file and not in the config, so the page says what it read). The rest of what is inside says nothing that could be on or off:
+/// the pointer row is a way to the Shortcuts page, `Try it now` is a button, the browsers found are a list and the profile's reset is a
+/// press. The three levels, `Also the screen` among them, are in the card over the fold, which is always drawn.
+pub(super) fn more_is_set(config: &Config, limits_on: bool) -> bool {
+    config.browser_panel != config::BrowserPanel::default() || limits_on
+}
+
+/// Whether Claude Code's status line is Cursio's, as the page asks it when it opens. A test says its own (`set_test_limits`): the answer
+/// is in the settings file of Claude Code on the Mac that runs the test, and a test of the page must not depend on that.
+pub(super) fn limits_now() -> bool {
+    #[cfg(test)]
+    if let Some(on) = TEST_LIMITS.with(|slot| slot.get()) {
+        return on;
+    }
+    crate::install::usage_on()
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_LIMITS: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// What `limits_now` says for the test that is running, instead of what the Mac says (none: ask the Mac).
+#[cfg(test)]
+pub(super) fn set_test_limits(on: Option<bool>) {
+    TEST_LIMITS.with(|slot| slot.set(on));
+}
+
 /// One of the three levels of what an agent may do: what is chosen, its name, what an agent can do at it, and when that is what you want.
 pub(super) struct Level {
     pub(super) set: config::ToolsSet,
