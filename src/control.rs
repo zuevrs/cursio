@@ -2451,14 +2451,150 @@ fn machine_cmd(rest: &[String]) -> Done {
 
 // ---- agents ----------------------------------------------------------------------------------
 
+/// How a pane of each form is interrupted without ending the pane or its program:
+/// a TSP pane gets its protocol cancel, a Thread gets its `Input::Cancel` frame,
+/// and a Terminal pane gets Escape.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InterruptKind {
+    Tsp,
+    Thread,
+    Terminal,
+}
+
+impl InterruptKind {
+    /// The bytes written to the pane's input to interrupt its current turn or question.
+    pub fn bytes(self) -> Vec<u8> {
+        match self {
+            Self::Tsp => crate::tsp::Command::Cancel.encode(),
+            Self::Thread => crate::chat::input_command(&crate::chat::Input::Cancel).into_bytes(),
+            Self::Terminal => b"\x1b".to_vec(),
+        }
+    }
+}
+
+/// Which interrupt form applies to a pane given whether TSP is active and whether its Thread is open.
+pub fn interrupt_kind(tsp_active: bool, is_thread: bool) -> InterruptKind {
+    if tsp_active {
+        InterruptKind::Tsp
+    } else if is_thread {
+        InterruptKind::Thread
+    } else {
+        InterruptKind::Terminal
+    }
+}
+
 fn agent(rest: &[String]) -> Done {
     match rest.first().map(String::as_str) {
         Some("start") => agent_start(&rest[1..]),
         Some("prompt") => agent_prompt(&rest[1..]),
+        Some("stop") => agent_stop(&rest[1..]),
         Some("explain") => agent_explain(&rest[1..]),
-        Some("stop" | "close" | "kill") => close(&rest[1..]),
-        _ => Err("cursio agent start ... | cursio agent prompt PANE TEXT... | cursio agent explain [PANE] [--json] (see `cursio --help`)".into()),
+        Some("close" | "kill") => close(&rest[1..]),
+        _ => Err("cursio agent start ... | cursio agent prompt PANE TEXT... | cursio agent stop PANE | cursio agent explain [PANE] [--json] (see `cursio --help`)".into()),
     }
+}
+
+fn refuse_own_pane(pane: u32, caller: Option<u32>) -> Result<(), String> {
+    if caller == Some(pane) {
+        return Err(format!(
+            "pane {pane} is the pane you are running in: typing into it, pressing keys in it, answering it or ending it is not yours to do. Start a pane of your own with pane_spawn or agent_start."
+        ));
+    }
+    Ok(())
+}
+
+fn format_stop(info: &PaneInfo) -> String {
+    if info.status.is_some() || info.exited.is_some() {
+        describe(info)
+    } else {
+        "stopped".to_string()
+    }
+}
+
+fn stop_json(info: &PaneInfo) -> Value {
+    json!({
+        "pane": info.id,
+        "name": info.name,
+        "state": state_word(info),
+        "exited": info.exited,
+        "message": info.status.as_ref().and_then(|s| s.message.clone()),
+    })
+}
+
+pub(crate) fn interrupt_pane_and_wait(
+    line: &mut Line,
+    pane: u32,
+    caller: Option<u32>,
+    timeout: Option<Duration>,
+) -> Result<PaneInfo, String> {
+    refuse_own_pane(pane, caller)?;
+    let before = panes_of(line)?
+        .into_iter()
+        .find(|p| p.id == pane)
+        .ok_or_else(|| format!("there is no pane {pane} (`cursio ps` lists them)"))?;
+    let was_busy = matches!(
+        before.status.as_ref().map(|s| s.state),
+        Some(AgentState::Working | AgentState::Waiting)
+    );
+    let before_serial = before.status.as_ref().map(|s| s.serial).unwrap_or(0);
+    expect_ok(
+        line.call(&Request::Keys {
+            pane,
+            keys: vec!["interrupt".to_string()],
+            from: caller,
+            when_idle: false,
+            force: false,
+        })
+        .map_err(io)?,
+    )?;
+    let limit = timeout.unwrap_or(Duration::from_secs(2));
+    let deadline = Instant::now() + limit;
+    let in_flight_deadline = Instant::now() + limit.min(Duration::from_millis(120));
+    let mut saw_busy = was_busy;
+    loop {
+        let info = panes_of(line)?
+            .into_iter()
+            .find(|p| p.id == pane)
+            .ok_or_else(|| format!("there is no pane {pane} (`cursio ps` lists them)"))?;
+        let now_busy = matches!(
+            info.status.as_ref().map(|s| s.state),
+            Some(AgentState::Working | AgentState::Waiting)
+        );
+        let now_serial = info.status.as_ref().map(|s| s.serial).unwrap_or(0);
+        if now_busy {
+            saw_busy = true;
+        }
+        if saw_busy {
+            if !now_busy || Instant::now() >= deadline {
+                return Ok(info);
+            }
+        } else if now_serial > before_serial
+            || info.status.is_none()
+            || info
+                .status
+                .as_ref()
+                .and_then(|s| s.message.as_deref())
+                .is_some_and(|m| m.eq_ignore_ascii_case("cancelled") || m.eq_ignore_ascii_case("interrupted"))
+            || Instant::now() >= in_flight_deadline
+        {
+            return Ok(info);
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+fn agent_stop(rest: &[String]) -> Done {
+    let args = Args::read(rest, &["--json"], &["--timeout"])?;
+    let timeout = args.number(&["--timeout"])?.map(Duration::from_secs_f64);
+    let mut line = connect(false)?;
+    let pane = target(&mut line, args.words.first())?;
+    let after = interrupt_pane_and_wait(&mut line, pane, mine(), timeout)?;
+    if args.flag(&["--json"]) {
+        println!("{}", serde_json::to_string_pretty(&stop_json(&after)).unwrap_or_default());
+    } else {
+        println!("{}", format_stop(&after));
+    }
+    Ok(0)
 }
 
 fn agent_explain(rest: &[String]) -> Done {
@@ -3608,4 +3744,5 @@ mod tests {
     }
 
     include!("control_orch_answers_tests.rs");
+    include!("control_orch_stop_tests.rs");
 }

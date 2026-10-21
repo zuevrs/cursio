@@ -1189,6 +1189,33 @@ pub fn pane_tools() -> Vec<Tool> {
                 Ok(Argv::of(&["tab", "go"]).machine(params).word("--").word(tab).done(30))
             },
         ),
+        Tool::new(
+            "agent_stop",
+            "Stop Agent Turn",
+            "Interrupt the current turn in an agent pane without closing the pane or ending the agent. \
+             In a Thread pane it cancels the running turn and drops any prompt that was waiting in the queue; \
+             in a Terminal pane it sends Escape (`esc`), which cancels the turn in Claude Code and Codex while keeping the session open.",
+            Group::Panes,
+            Effect::Does,
+            vec![
+                text("pane", PANE).must(),
+                number(
+                    "timeout",
+                    "Seconds to wait at most for the pane to settle after the interrupt (2 when left out).",
+                ),
+                machine(),
+            ],
+            |params| {
+                let waits = seconds(params, 2, 3600.0);
+                Ok(Argv::of(&["agent", "stop"])
+                    .machine(params)
+                    .option("--timeout", params.number("timeout").map(|_| waits.to_string()))
+                    .word("--")
+                    .word(params.pane()?)
+                    .done(15 + waits)
+                    .answering(&[0, 1, 2, 3, 4, 124]))
+            },
+        ),
     ]
 }
 
@@ -3136,6 +3163,7 @@ mod tests {
 
     mod more;
     mod orch_answers;
+    mod orch_stop;
 
     fn words(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()
@@ -3815,6 +3843,7 @@ mod tests {
             ("agent_prompt", json!({"prompt": "go"})),
             ("agent_answer", json!({"option": 1})),
             ("pane_close", json!({})),
+            ("agent_stop", json!({})),
         ];
         for (tool, extra) in &works {
             for wanted in [json!(7), json!("7"), json!(" 7 "), json!("build")] {

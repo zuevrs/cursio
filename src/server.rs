@@ -3635,7 +3635,32 @@ impl Server {
                 }
                 done(Ok(()));
             });
-        let _ = spawned;
+                let _ = spawned;
+    }
+
+    /// Interrupts the active agent turn or question in `id` without ending the pane or its program,
+    /// using the shared `control::interrupt_kind` rule (TSP `Cancel`, Thread `Input::Cancel`, or Terminal `Escape`).
+    pub(crate) fn interrupt(self: &Arc<Self>, id: u32) -> Result<control::InterruptKind, String> {
+        let pane = self.pane(id).ok_or_else(|| "no such pane".to_string())?;
+        let kind = {
+            let mut inner = lock(&pane.inner);
+            if inner.exited.is_some() {
+                return Err("the program in that pane has ended".into());
+            }
+            let tsp_active = inner.tsp.is_some() || inner.ask.is_some();
+            let is_thread = pane.chat.is_some() && !inner.chat_over;
+            let kind = control::interrupt_kind(tsp_active, is_thread);
+            if kind == control::InterruptKind::Tsp
+                && inner.ask.as_ref().is_some_and(|ask| ask.id.is_some())
+            {
+                inner.set_ask(pane.id, None);
+            }
+            kind
+        };
+        lock(&self.held_inputs).remove(&id);
+        self.after_input(&pane);
+        pane.write(kind.bytes());
+        Ok(kind)
     }
 
     /// Says something to the program in a pane, as pasting it would. With
@@ -3763,6 +3788,22 @@ impl Server {
                 }
             }
             Request::Keys { pane, keys, from, when_idle, force } => {
+                if keys.len() == 1 && keys[0].eq_ignore_ascii_case("interrupt") {
+                    if from == Some(pane) {
+                        client.reply(&Reply::Error {
+                            pane: Some(pane),
+                            message: format!(
+                                "pane {pane} is the pane you are running in: typing into it, pressing keys in it, answering it or ending it is not yours to do. Start a pane of your own with pane_spawn or agent_start."
+                            ),
+                        });
+                    } else {
+                        match self.interrupt(pane) {
+                            Ok(_) => client.reply(&Reply::Ok),
+                            Err(message) => client.reply(&Reply::Error { pane: Some(pane), message }),
+                        };
+                    }
+                    return true;
+                }
                 if let Some(unknown) = keys.iter().find(|key| control::key_bytes(key, false).is_none()) {
                     client.reply(&Reply::Error {
                         pane: Some(pane),
