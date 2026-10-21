@@ -339,6 +339,292 @@ pub(crate) fn dsh_sessions() -> PathBuf {
     crate::plugins::dsh::folder().join("sessions")
 }
 
+/// Stateful per-file line folder for `dsh` session logs (`.jsonl.zstd` / `.jsonl`).
+#[derive(Clone, Default)]
+pub struct DshFold {
+    usage: crate::sessions::Usage,
+    has_usage: bool,
+    current_model: Option<String>,
+    models: Vec<crate::sessions::ByModel>,
+    last_said: Option<String>,
+    cost_nanos: u64,
+}
+
+impl DshFold {
+    pub fn line(&mut self, text: &str) {
+        let trimmed = text.trim();
+        if !trimmed.starts_with('{') {
+            return;
+        }
+        let Ok(line) = serde_json::from_str::<Value>(trimmed) else {
+            return;
+        };
+        let kind = line
+            .get("event")
+            .and_then(Value::as_str)
+            .or_else(|| line.get("type").and_then(Value::as_str))
+            .unwrap_or_default();
+        let data = line.get("data").unwrap_or(&line);
+
+        if let Some(model) = data
+            .get("header")
+            .and_then(|h| h.get("config"))
+            .and_then(|c| c.get("model"))
+            .and_then(Value::as_str)
+            .or_else(|| data.get("model").and_then(Value::as_str))
+            .or_else(|| data.get("message").and_then(|m| m.get("model")).and_then(Value::as_str))
+            .or_else(|| line.get("model").and_then(Value::as_str))
+            .map(str::trim)
+            .filter(|m| !m.is_empty())
+        {
+            self.current_model = Some(model.to_string());
+        }
+
+        if matches!(kind, "assistant/message" | "assistant" | "message") {
+            let msg = data.get("message").unwrap_or(data);
+            if let Some(text) = extract_assistant_text(msg) {
+                self.last_said = Some(text);
+            }
+        }
+
+        let usage_obj = data
+            .get("usage")
+            .or_else(|| data.get("message").and_then(|m| m.get("usage")))
+            .or_else(|| line.get("usage"))
+            .or_else(|| matches!(kind, "usage" | "response/usage" | "turn/usage" | "step/usage").then_some(data));
+        if let Some(u) = usage_obj
+            && let Some((used, cost)) = parse_dsh_usage(u)
+        {
+            if used.total() > 0 || used.cached > 0 {
+                self.usage.add(used);
+                self.has_usage = true;
+                let model = self.current_model.clone();
+                match self.models.iter_mut().find(|p| p.model == model) {
+                    Some(part) => part.usage.add(used),
+                    None => self.models.push(crate::sessions::ByModel { model, usage: used }),
+                }
+            }
+            self.cost_nanos = self.cost_nanos.saturating_add(cost);
+        }
+    }
+
+    pub fn snapshot(
+        &self,
+    ) -> (
+        Option<crate::sessions::Usage>,
+        Vec<crate::sessions::ByModel>,
+        Option<String>,
+        u64,
+    ) {
+        (
+            self.has_usage.then_some(self.usage),
+            self.models.clone(),
+            self.last_said.clone(),
+            self.cost_nanos,
+        )
+    }
+}
+
+fn extract_assistant_text(msg: &Value) -> Option<String> {
+    match msg.get("content") {
+        Some(Value::String(s)) if !s.trim().is_empty() => Some(s.trim().to_string()),
+        Some(Value::Array(parts)) => {
+            let joined: Vec<&str> = parts
+                .iter()
+                .filter(|p| p.get("type").and_then(Value::as_str) == Some("text"))
+                .filter_map(|p| p.get("text").and_then(Value::as_str))
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .collect();
+            (!joined.is_empty()).then(|| joined.join(" "))
+        }
+        _ => None,
+    }
+}
+
+fn parse_dsh_usage(u: &Value) -> Option<(crate::sessions::Usage, u64)> {
+    if !u.is_object() {
+        return None;
+    }
+    let num = |k: &str| u.get(k).and_then(Value::as_u64);
+    let cached = num("cache_read_input_tokens")
+        .or_else(|| num("cached_input_tokens"))
+        .or_else(|| num("prompt_cache_hit_tokens"))
+        .or_else(|| num("cache_read_tokens"))
+        .or_else(|| num("cacheRead"))
+        .or_else(|| num("cached"))
+        .unwrap_or(0);
+    let cache_write = num("cache_creation_input_tokens")
+        .or_else(|| num("cache_write_tokens"))
+        .or_else(|| num("prompt_cache_miss_tokens"))
+        .or_else(|| num("cacheWrite"))
+        .unwrap_or(0);
+    let out = num("output_tokens")
+        .or_else(|| num("outputTokens"))
+        .or_else(|| num("completion_tokens"))
+        .or_else(|| num("completionTokens"))
+        .or_else(|| num("output"))
+        .unwrap_or(0);
+    let fresh = if let Some(inp) = num("input_tokens").or_else(|| num("inputTokens")).or_else(|| num("input")) {
+        inp.saturating_add(cache_write)
+    } else if let Some(prompt) = num("prompt_tokens").or_else(|| num("promptTokens")) {
+        prompt.saturating_sub(cached).saturating_add(cache_write)
+    } else if let Some(total) = num("used").or_else(|| num("total_tokens")).or_else(|| num("totalTokens")) {
+        total.saturating_sub(out).saturating_sub(cached)
+    } else {
+        0
+    };
+    let cost_usd = u
+        .get("cost")
+        .and_then(|c| {
+            c.as_f64()
+                .or_else(|| c.get("total").and_then(Value::as_f64))
+                .or_else(|| c.get("amount").and_then(Value::as_f64))
+        })
+        .or_else(|| u.get("cost_usd").and_then(Value::as_f64))
+        .filter(|v| v.is_finite() && *v > 0.0);
+    let cost_nanos = cost_usd.map(|v| (v * 1_000_000_000.0).round() as u64).unwrap_or(0);
+    if fresh == 0 && out == 0 && cached == 0 && cost_nanos == 0 {
+        return None;
+    }
+    Some((crate::sessions::Usage { fresh, out, cached }, cost_nanos))
+}
+
+/// Scans `sessions_dir` (`<dsh_home>/sessions`) for `dsh` sessions belonging to `roots`.
+pub(crate) fn dsh_past_sessions(
+    roots: &[PathBuf],
+    sessions_dir: &Path,
+    now: std::time::SystemTime,
+) -> Vec<crate::sessions::Past> {
+    if !sessions_dir.is_dir() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut seen_files = std::collections::HashSet::new();
+    for root in roots {
+        let cwd_str = root.to_string_lossy();
+        let key = if cwd_str.is_empty() {
+            "_no-cwd".to_string()
+        } else {
+            dsh_project_key(&cwd_str)
+        };
+        let project_dir = sessions_dir.join(key);
+        let Ok(entries) = std::fs::read_dir(&project_dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let entry_path = entry.path();
+            let Some(file_path) = best_dsh_session_file(&entry_path) else {
+                continue;
+            };
+            if !seen_files.insert(file_path.clone()) {
+                continue;
+            }
+            let Ok(meta) = std::fs::metadata(&file_path) else {
+                continue;
+            };
+            let at = meta.modified().unwrap_or(now);
+            let fallback_id = entry_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("dsh-session")
+                .to_string();
+            let (id, title) = dsh_head_info(&file_path, &fallback_id);
+            out.push(crate::sessions::Past {
+                product: crate::sessions::Product::Dsh,
+                id,
+                title,
+                cwd: root.clone(),
+                at,
+                file: Some(file_path),
+                archived: false,
+                named: false,
+            });
+        }
+    }
+    out
+}
+
+fn best_dsh_session_file(entry: &Path) -> Option<PathBuf> {
+    if entry.is_file() {
+        let name = entry.file_name()?.to_str()?;
+        if name.ends_with(".jsonl.zstd") || name.ends_with(".jsonl.zst") || name.ends_with(".jsonl") {
+            return Some(entry.to_path_buf());
+        }
+        return None;
+    }
+    let dir = std::fs::read_dir(entry).ok()?;
+    let mut best: Option<(u8, PathBuf)> = None;
+    for item in dir.flatten() {
+        let path = item.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let rank = if name.ends_with(".jsonl.zstd") {
+            3
+        } else if name.ends_with(".jsonl.zst") {
+            2
+        } else if name.ends_with(".jsonl") {
+            1
+        } else {
+            continue;
+        };
+        if best.as_ref().is_none_or(|(r, _)| rank >= *r) {
+            best = Some((rank, path));
+        }
+    }
+    best.map(|(_, p)| p)
+}
+
+fn dsh_head_info(path: &Path, fallback_id: &str) -> (String, String) {
+    let mut id = fallback_id.to_string();
+    let mut title = String::from("dsh session");
+    let Ok(bytes) = std::fs::read(path) else {
+        return (id, title);
+    };
+    let Some(decoded) = crate::acp::dsh_history::decode_bytes(&bytes) else {
+        return (id, title);
+    };
+    for line in decoded.lines().take(64) {
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        if v.get("type").and_then(Value::as_str) == Some("session")
+            && let Some(sid) = v.get("id").and_then(Value::as_str).filter(|s| !s.is_empty())
+        {
+            id = sid.to_string();
+        }
+        let kind = v
+            .get("event")
+            .and_then(Value::as_str)
+            .or_else(|| v.get("type").and_then(Value::as_str));
+        let data = v.get("data").unwrap_or(&v);
+        if kind == Some("session/title")
+            && let Some(t) = data.get("title").and_then(Value::as_str).filter(|s| !s.trim().is_empty())
+        {
+            title = t.trim().to_string();
+            break;
+        }
+        if kind == Some("user/message") {
+            let is_plugin = data
+                .get("source")
+                .and_then(|s| s.get("kind"))
+                .and_then(Value::as_str)
+                .is_some_and(|k| k != "user");
+            if !is_plugin
+                && let Some(content) = data.get("content")
+                && let Some(asked) = crate::sessions::asked(content)
+            {
+                title = asked;
+            }
+        }
+    }
+    (id, title)
+}
+
 /// The newest time of a file, or of a folder and of what is directly in it, in seconds since 1970. dsh appends to the log
 /// that is in a session's folder, which does not change the time of the folder itself.
 fn newest_time(path: &Path) -> Option<u64> {
@@ -639,5 +925,56 @@ mod tests {
         let dir = folder("dsh-no-hist");
         assert!(QUIRKS.local_history("nonexistent-session-id", &dir).is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dsh_jsonl_zstd_fixture_is_decoded_and_folded_into_sessions_and_spend() {
+        use ruzstd::encoding::{CompressionLevel, compress_to_vec};
+        let home = folder("dsh-zstd-fold");
+        let root = home.join("project");
+        std::fs::create_dir_all(&root).unwrap();
+        let cwd_str = root.to_string_lossy().into_owned();
+        let sessions_dir = home.join(".dsh").join("sessions");
+        let session_dir = sessions_dir
+            .join(dsh_project_key(&cwd_str))
+            .join(dsh_segment("session-dsh-42"));
+        std::fs::create_dir_all(&session_dir).unwrap();
+
+        let frame0 = format!(
+            "{{\"type\":\"session\",\"version\":3,\"id\":\"session-dsh-42\",\"createdAt\":1700000000000,\"cwd\":{cwd_json}}}\n",
+            cwd_json = serde_json::to_string(&cwd_str).unwrap()
+        );
+        let frame1 = concat!(
+            "{\"type\":\"event\",\"seq\":1,\"event\":\"user/message\",\"data\":{\"source\":{\"kind\":\"user\"},\"content\":[{\"type\":\"text\",\"text\":\"Inspect token usage\"}]}}\n",
+            "{\"type\":\"event\",\"seq\":2,\"event\":\"request/header\",\"data\":{\"header\":{\"config\":{\"model\":\"deepseek-chat\"}}}}\n",
+            "{\"type\":\"event\",\"seq\":3,\"event\":\"assistant/message\",\"data\":{\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Checked the files.\"}],\"usage\":{\"input_tokens\":1200,\"output_tokens\":300,\"cache_read_input_tokens\":500,\"cost\":{\"total\":0.02}}}}}\n"
+        );
+        let frame2 = "{\"type\":\"event\",\"seq\":4,\"event\":\"assistant/message\",\"data\":{\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"All done.\"}],\"usage\":{\"prompt_tokens\":2500,\"prompt_cache_hit_tokens\":500,\"completion_tokens\":400,\"cost\":0.03}}}}\n";
+
+        let mut zstd_bytes = Vec::new();
+        for chunk in [frame0.as_str(), frame1, frame2] {
+            zstd_bytes.extend_from_slice(&compress_to_vec(chunk.as_bytes(), CompressionLevel::Uncompressed));
+        }
+        let zstd_path = session_dir.join("session.v3.jsonl.zstd");
+        std::fs::write(&zstd_path, &zstd_bytes).unwrap();
+
+        let homes = crate::sessions::Homes::of(&home, None, None, None, None);
+        let now = crate::sessions::wall_now();
+        let past_list = crate::sessions::earlier(&root, &homes, 10, now);
+        assert_eq!(past_list.len(), 1);
+        assert_eq!(past_list[0].product, crate::sessions::Product::Dsh);
+        assert_eq!(past_list[0].id, "session-dsh-42");
+        assert_eq!(past_list[0].title, "Inspect token usage");
+
+        let digest = crate::sessions::digest(&past_list[0]).expect("decoded and folded dsh session");
+        let usage = digest.usage.expect("dsh usage folded");
+        assert_eq!(usage.fresh, 1200 + 2000);
+        assert_eq!(usage.out, 300 + 400);
+        assert_eq!(usage.cached, 500 + 500);
+        assert_eq!(usage.total(), 3900);
+        assert_eq!(digest.cost_nanos, 50_000_000);
+        assert_eq!(digest.recap.as_deref(), Some("All done."));
+
+        let _ = std::fs::remove_dir_all(&home);
     }
 }
