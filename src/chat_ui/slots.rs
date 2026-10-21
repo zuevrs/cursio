@@ -529,7 +529,11 @@ impl ChatView {
         let button = named(
             round_button("chat-omp-settings", assets::SETTINGS, theme, HEIGHT)
                 .stop("chat-omp-settings")
-                .tooltip(widgets::tip_with(label.to_string(), "Model, thinking, tools and more".to_string(), theme))
+                .tooltip(widgets::tip_with(
+                    label.to_string(),
+                    if self.mock_sheet_vendor(cx).is_some() { "Its file, its servers and its rules".to_string() } else { "Model, thinking, tools and more".to_string() },
+                    theme,
+                ))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_omp_settings(window, cx))),
             || "chat-omp-settings".to_string(),
         );

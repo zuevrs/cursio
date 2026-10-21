@@ -194,7 +194,7 @@ impl Offer {
             Offer::Symbol(symbol) => format!("{} \u{b7} {}:{}", symbol.kind, symbol.path, symbol.line),
             Offer::Skill(skill) => skill.about.clone(),
             Offer::Hint(hint) => hint.about.to_string(),
-            Offer::OmpSettings => OMP_SETTINGS_ABOUT.to_string(),
+            Offer::OmpSettings => settings_about(),
             Offer::Builtin(own) => own.which.about().to_string(),
             Offer::Pick(pick) => pick.note.clone(),
             Offer::TerminalOnly(away) if away.terminal => String::new(),
@@ -288,6 +288,23 @@ pub fn slash(list: &[Command], skills: &[Skill], typed: &str, most: usize) -> Ve
 
 /// What the row of omp's settings says of itself.
 const OMP_SETTINGS_ABOUT: &str = "Open omp's settings, in this Thread";
+
+thread_local! {
+    /// mock (design10): whose settings the row of `/settings` opens, as the door's label says it (`Claude Code settings`); none: omp's.
+    static SETTINGS_OF: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// mock (design10): the thread that the offers are made for says whose settings the row of `/settings` opens.
+pub fn settings_of(door: Option<&str>) {
+    SETTINGS_OF.with(|cell| *cell.borrow_mut() = door.map(|door| door.trim_end_matches(" settings").to_string()));
+}
+
+fn settings_about() -> String {
+    SETTINGS_OF.with(|cell| match cell.borrow().as_deref() {
+        Some(who) if who != "omp" => format!("Open {who}'s settings, in this Thread"),
+        _ => OMP_SETTINGS_ABOUT.to_string(),
+    })
+}
 
 /// The row of omp's settings among the rows of a `/` that begins a message in a thread of omp. It stands where the word goes with
 /// `settings` as the commands do (before the first row that goes with the word no better, and before the commands of the agent's own

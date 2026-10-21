@@ -440,8 +440,12 @@ impl Workspace {
             entries.push(Entry::switch(&agent, to == Form::Chat));
         }
         // The settings of omp, where the pane in front is a thread of omp.
-        if self.front_omp_thread(cx).is_some() {
-            entries.push(Entry::thread_settings());
+        if let Some(chat) = self.front_omp_thread(cx) {
+            let who = chat.read(cx).settings_door(cx).map(|door| door.trim_end_matches(" settings"));
+            entries.push(match who {
+                Some(who) if who != "omp" => Entry::thread_settings_of(who),
+                _ => Entry::thread_settings(),
+            });
         }
         // The layout of the tabs is offered as the other one, and not as what it is. A task is made on this Mac, and
         // can be archived from a tab that is in one that Cursio made.

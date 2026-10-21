@@ -53,6 +53,9 @@ impl ChatView {
         if let Some(open) = &self.omp_sheet {
             open.sheet.update(cx, |sheet, cx| sheet.set_theme(theme, cx));
         }
+        if let Some(open) = &self.agent_sheet {
+            open.sheet.update(cx, |sheet, cx| sheet.set_theme(theme, cx));
+        }
         cx.notify();
     }
 
@@ -110,6 +113,11 @@ impl ChatView {
     /// Types, as the input method would.
     pub fn type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if text.is_empty() {
+            return;
+        }
+        // mock (design10): the settings sheet of another agent is over the thread: what is typed is for the field that it has open.
+        if let Some(open) = &self.agent_sheet {
+            open.sheet.update(cx, |sheet, cx| sheet.type_text(text, window, cx));
             return;
         }
         // The sheet of omp's settings is over the thread: what is typed is for its search, or for the field that it has open.

@@ -696,17 +696,14 @@ pub const fn all() -> &'static [VendorId] {
 /// Only omp has one today (`src/chat_ui/omp_settings/`); when another agent's settings sheet is built (`research3_native_threads`),
 /// add its label to its arm here so both the pane head's menu (`header_menu_rows`) and the Thread footer gear (`ChatView::bar`)
 /// show it from this one table.
-pub const fn settings_door(vendor: VendorId) -> Option<&'static str> {
+pub fn settings_door(vendor: VendorId) -> Option<&'static str> {
     match vendor {
         VendorId::Omp => Some("omp settings"),
-        VendorId::Claude
-        | VendorId::Codex
-        | VendorId::Pi
-        | VendorId::Cursor
-        | VendorId::OpenCode
-        | VendorId::Gemini
-        | VendorId::Grok
-        | VendorId::Dsh => None,
+        // mock (design10_agent_settings_sheet): the other agents have a door only while `CURSIO_MOCK_SHEET` is set.
+        #[cfg(feature = "gui")]
+        other => crate::agent_sheet::door_label(other),
+        #[cfg(not(feature = "gui"))]
+        _ => None,
     }
 }
 

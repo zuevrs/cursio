@@ -343,6 +343,8 @@ struct Pane {
     own_name: Option<String>,
     /// The sheet of omp's settings, while it is open over omp's own screen in this pane (`omp_door`). A Thread holds its own.
     omp_sheet: Option<crate::chat_ui::OmpDoor>,
+    /// mock (design10): the settings sheet of another agent, while it is open over that agent's own screen in this pane.
+    agent_sheet: Option<crate::chat_ui::AgentDoor>,
 }
 
 impl Pane {
@@ -355,6 +357,9 @@ impl Pane {
     /// the conversation, or on the screen.
     fn focus_handle(&self, cx: &gpui_kit::App) -> FocusHandle {
         if let Some(door) = self.omp_sheet.as_ref().filter(|_| !self.shows_chat()) {
+            return door.focus(cx);
+        }
+        if let Some(door) = self.agent_sheet.as_ref().filter(|_| !self.shows_chat()) {
             return door.focus(cx);
         }
         match &self.chat {

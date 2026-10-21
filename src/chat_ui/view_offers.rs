@@ -108,6 +108,7 @@ impl ChatView {
                 let skills = self.mentions.skills.clone().unwrap_or_default();
                 let rows = chat_offer::offers(&talk, &skills, &word.typed, OFFERS_MOST);
                 // In a thread of omp the window's own `/settings` is among them, in the place of omp's command of that name.
+                chat_offer::settings_of(self.settings_door(cx));
                 let rows = if self.is_omp_thread(cx) { chat_offer::with_omp_settings(rows, &word.typed, OFFERS_MOST) } else { rows };
                 // What is typed is all of the one command that goes with it: Enter is for sending it.
                 if text.get(word.range.clone()).is_some_and(|typed| chat_offer::is_all_typed(&rows, typed)) {

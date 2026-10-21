@@ -75,6 +75,9 @@ mod model_search;
 mod motion;
 mod newroom;
 mod notes;
+mod agent_sheet;
+// mock (design10): the sheet of the other agents' settings over a pane that shows their screen, held by the pane.
+pub(crate) use agent_sheet::Door as AgentDoor;
 mod omp_settings;
 // The sheet of omp's settings over the screen of omp that a pane shows (`workspace::omp_door`), held by the pane.
 pub(crate) use omp_settings::Door as OmpDoor;
@@ -743,6 +746,8 @@ pub struct ChatView {
     offering: Option<Offering>,
     /// The sheet of omp's settings over this thread, while it is open (see `omp_settings`).
     omp_sheet: Option<omp_settings::Open>,
+    /// mock (design10): the settings sheet of another agent over this thread, while it is open (see `agent_sheet`).
+    agent_sheet: Option<agent_sheet::Open>,
     /// Pictures that were not attached because the agent takes none (see `Event::Takes`): each is offered as a path instead, as a pill
     /// over the field, until it is taken, or the message is sent.
     path_offers: Vec<String>,
@@ -1243,6 +1248,7 @@ impl ChatView {
             machine: None,
             offering: None,
             omp_sheet: None,
+            agent_sheet: None,
             path_offers: Vec::new(),
             states,
             index: None,
