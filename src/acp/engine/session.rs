@@ -511,7 +511,7 @@ impl Engine {
                 let words = "waiting for the program that has this session open to let go of it (it can take a minute)\u{2026}";
                 let shown = self.look.dim(words);
                 self.note(out, &shown);
-                // A window shows it too: what it would have is a chat that is starting, and nothing to say why for a minute.
+                // A window shows it too: what it would have is a chat that is starting, and nothing to say why while it asks again.
                 self.window(out, chat::Event::Note { text: words.to_string(), bad: false });
             }
             return;

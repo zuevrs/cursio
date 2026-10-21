@@ -1216,3 +1216,110 @@ fn a_stand_in_that_starts_a_grandchild_in_its_own_session_leaves_nothing_of_the_
     assert!(took < Duration::from_secs(2), "ending the first stand-in did not wait on the setsid grandchild's pipes: {took:?}");
 }
 
+#[test]
+fn a_held_session_shows_waiting_within_a_second_and_reaches_failed_in_about_ten_seconds_not_eighty() {
+    assert_eq!(HELD_RETRIES, 5);
+    assert_eq!(HELD_RETRY_AFTER, Duration::from_secs(2));
+    let retry_budget = HELD_RETRY_AFTER * HELD_RETRIES;
+    assert_eq!(retry_budget, Duration::from_secs(10));
+
+    let held_err = |id: u64| {
+        json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "error": {
+                "code": -32600,
+                "message": "Invalid request: This Codex session is in use by another Codex client."
+            }
+        })
+    };
+
+    let mut talk = Talk::new(Options {
+        name: Some("Codex".into()),
+        resume: Some("sess-9".into()),
+        ..chatty()
+    });
+    up_with(&mut talk, json!({"loadSession": true}));
+
+    // On the first refusal (within 0 s, before any retry tick), the engine immediately emits the waiting note.
+    talk.hears(held_err(2));
+    assert_eq!(talk.exit, None);
+    let first_events = talk.heard();
+    assert_eq!(waiting_notes(&first_events), 1, "{first_events:?}");
+    #[cfg(feature = "gui")]
+    {
+        let mut log = chat::ChatLog::default();
+        for ev in &first_events {
+            log.apply(ev.clone());
+        }
+        assert!(crate::chat_states::waiting_for_holder(&log));
+        assert_eq!(
+            crate::chat_states::describe(&crate::chat_states::state_of(&log, None, false), "Codex"),
+            "loading: Another program has this conversation open. Codex lets only one write to it."
+        );
+    }
+
+    // After 5 retries of 2 s (10 s total, not 80 s), the engine gives up and enters the failed state.
+    let mut waited = Duration::ZERO;
+    for id in 3..=u64::from(HELD_RETRIES) + 2 {
+        talk.later(HELD_RETRY_AFTER);
+        waited += HELD_RETRY_AFTER;
+        talk.ev(Ev::Tick);
+        talk.hears(held_err(id));
+    }
+    assert_eq!(waited, Duration::from_secs(10), "retry budget must be 10 s, not 80 s");
+    assert!(talk.plain().contains("no session: Invalid request: This Codex session is in use by another Codex client."), "{}", talk.plain());
+    let final_events = talk.heard();
+    assert_eq!(waiting_notes(&final_events), 0, "waiting note is emitted only on the first refusal: {final_events:?}");
+    assert_eq!(final_events.iter().rev().find(|ev| **ev != chat::Event::Beat), Some(&chat::Event::Over));
+    #[cfg(feature = "gui")]
+    {
+        let mut log = chat::ChatLog::default();
+        for ev in first_events.iter().chain(&final_events) {
+            log.apply(ev.clone());
+        }
+        assert!(crate::chat_states::did_not_open(&log));
+        assert_eq!(
+            crate::chat_states::describe(&crate::chat_states::state_of(&log, None, false), "Codex"),
+            "failed: This Thread did not open: Another program has this conversation open. Codex lets only one write to it. [1 lines]"
+        );
+    }
+}
+
+#[test]
+fn every_phrase_of_the_unified_held_list_is_recognised_by_both_engine_and_chat_states() {
+    let expected = [
+        "session is in use",
+        "already in use",
+        "in use by another",
+        "active writer",
+        "is locked by",
+        "locked by another",
+        "another process is using",
+    ];
+    assert_eq!(HELD_SESSION_PHRASES, &expected);
+
+    for phrase in HELD_SESSION_PHRASES {
+        let failure = Failure {
+            code: -32600,
+            message: format!("Invalid request: {phrase}"),
+            data: None,
+        };
+        assert!(held_by_another(&failure), "acp::engine::held_by_another missed {phrase:?}");
+
+        let mut talk = Talk::new(Options { resume: Some("sess-9".into()), ..chatty() });
+        up_with(&mut talk, json!({"loadSession": true}));
+        talk.hears(json!({"jsonrpc": "2.0", "id": 2, "error": {"code": -32600, "message": format!("Invalid request: {phrase}")}}));
+        assert_eq!(waiting_notes(&talk.heard()), 1, "engine did not enter waiting state on {phrase:?}");
+        talk.later(HELD_RETRY_AFTER);
+        talk.ev(Ev::Tick);
+        assert_eq!(talk.sent_methods(), ["initialize", "session/load", "session/load"], "engine did not retry on {phrase:?}");
+
+        #[cfg(feature = "gui")]
+        assert!(
+            crate::chat_states::is_held_failure(&format!("no session: Invalid request: {phrase}")),
+            "chat_states::is_held_failure missed {phrase:?}"
+        );
+    }
+}
+
