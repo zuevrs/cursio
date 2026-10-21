@@ -449,6 +449,94 @@ pub(super) fn block(node: &MarkdownNode, theme: Theme) -> AnyElement {
     }
 }
 
+// ---- the pictures of a tool's row ---------------------------------------------------------------------------------------------
+
+/// How tall a picture in the card of a tool's row is at most, in points: a thumbnail of what the agent saw, and a press on it shows the
+/// file. The Thread's own pictures (`PROSE_HEIGHT`) are the ones that are made to be read.
+const TOOL_HEIGHT: f32 = 200.0;
+/// The proportions that the box of a thumbnail keeps at most, its width over its height: a strip of 2 by 1000 pixels is a thin box with
+/// the picture fitted into it, and not a box of twelve thousand points.
+const TOOL_SHAPE: (f32, f32) = (0.25, 8.0);
+
+/// The address of the picture that a line of a tool's card is, when that is all the line is: how a picture that a tool sent comes into
+/// its card (`![image](file:///...)`, written by `acp::transcript::picture_text`). Words round it, any other kind of address and a line
+/// that only looks like one are words, and stay lines of the card.
+pub(super) fn picture_line(line: &str) -> Option<&str> {
+    let (alt, rest) = line.trim().strip_prefix("![")?.split_once("](")?;
+    let url = rest.strip_suffix(')')?;
+    let whole = !alt.contains(['[', ']']) && !url.contains(|c: char| c.is_whitespace() || c == '(' || c == ')');
+    (whole && is_scheme(url, "file:")).then_some(url)
+}
+
+/// The lines of a tool's card, as its pictures (their addresses) and its words, each in the order they came. Only a line of what the tool
+/// printed can be a picture.
+pub(super) fn split_pictures(lines: &[Detail]) -> (Vec<&str>, Vec<Detail>) {
+    let (mut pictures, mut words) = (Vec::new(), Vec::new());
+    for line in lines {
+        match line {
+            Detail::Output(text) => match picture_line(text) {
+                Some(url) => pictures.push(url),
+                None => words.push(line.clone()),
+            },
+            other => words.push(other.clone()),
+        }
+    }
+    (pictures, words)
+}
+
+/// Whether a line of a tool's card is a picture: the row that has one is open at rest, since what the agent saw is what its row is for.
+pub(super) fn carries(lines: &[Detail]) -> bool {
+    lines.iter().any(|line| matches!(line, Detail::Output(text) if picture_line(text).is_some()))
+}
+
+/// The box of a thumbnail, from its pixels: the width it is drawn at, in points, and its proportions. A point is a pixel and a picture
+/// is not drawn larger than it is; one taller than `TOOL_HEIGHT` is scaled down to that, its width with it, and one smaller than a hand
+/// (`controls::HIT`) is given a hand, to be pressed on. The column cuts the width again where it is narrower, and the proportions bring
+/// the height with it.
+pub(super) fn tool_box((width, height): (u32, u32)) -> (f32, f32) {
+    let (width, height) = (width.max(1) as f32, height.max(1) as f32);
+    let high = (height * (TOOL_HEIGHT / height).min(1.0)).max(crate::controls::HIT);
+    let shape = (width / height).clamp(TOOL_SHAPE.0, TOOL_SHAPE.1);
+    (high * shape, shape)
+}
+
+/// What stands where a picture of a tool's card cannot be drawn: one quiet line, named for a script.
+fn tool_unavailable(name: String, theme: Theme) -> AnyElement {
+    named(div().text_size(px(META)).text_color(dim(theme)).child("Picture unavailable"), move || name.clone()).into_any_element()
+}
+
+/// One picture of a tool's card as a thumbnail: a box of its proportions with the picture laid over it, and a press on it shows the file
+/// (`links::open`, which shows a file of this computer in Finder), as a picture of a card does. The picture is a file that the engine
+/// kept on the computer the agent runs on: where that is not this one, or the file has been cleaned away, or it is no picture that the
+/// Thread draws, one quiet line stands in its place and the address is not said.
+fn tool_thumb(uri: &str, ix: usize, at: usize, theme: Theme) -> AnyElement {
+    let (name, gone) = (format!("chat-toolpic-{ix}-{at}"), format!("chat-toolpic-{ix}-{at}-unavailable"));
+    let Prose::File(path) = prose_of(uri) else { return tool_unavailable(gone, theme) };
+    let Some(pixels) = file_pixels(&path) else { return tool_unavailable(gone, theme) };
+    let (width, ratio) = tool_box(pixels);
+    let uri = uri.to_string();
+    let frame = div()
+        .id(("tool-picture", ix * MOST + at))
+        .w(px(width))
+        .max_w(relative(1.0))
+        .aspect_ratio(ratio)
+        .flex_none()
+        .rounded(px(R_SMALL))
+        .overflow_hidden()
+        .cursor_pointer()
+        .tooltip(widgets::tip("Open the picture", None, None, theme))
+        .on_click(move |_: &ClickEvent, _, cx| crate::links::open(&uri, cx))
+        .child(laid_over(ImageSource::from(path), move || tool_unavailable(gone.clone(), theme)));
+    named(frame, move || name.clone()).into_any_element()
+}
+
+/// The pictures of a tool's card, as thumbnails side by side where the column has room for them, in the inset of the lines above them.
+/// A card draws four at most, as a question does (`MOST`).
+pub(super) fn tool_pictures(addresses: &[&str], ix: usize, theme: Theme) -> Div {
+    let thumbs = addresses.iter().take(MOST).enumerate().map(|(at, uri)| tool_thumb(uri, ix, at, theme));
+    div().w_full().flex().flex_wrap().items_start().gap(px(S2)).px(px(S3)).pb(px(S1)).children(thumbs)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

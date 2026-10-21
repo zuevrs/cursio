@@ -150,6 +150,7 @@ mod thoughts_off;
 mod ask_one;
 mod page_fold;
 mod tool_rows;
+mod tool_pictures;
 mod omp_sheet_kit;
 mod omp_sheet_start;
 mod omp_sheet_roles;
