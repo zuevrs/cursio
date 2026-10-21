@@ -78,9 +78,12 @@ impl EventEmitter<WelcomeEvent> for WelcomeView {}
 const WIDTH: f32 = 560.0;
 
 /// A window lower than this is short: the card is given less air (a smaller head and foot, less between its parts and from the edge of the
-/// window), so that in 560 x 360 the marks, the line, the switch with its sentence and Continue are all in the first view and "What
-/// exactly?" with them, and a body that goes on does so only for what is added to it.
-const SHORT: f32 = 440.0;
+/// window, and lines of a set height), so that in 560 x 360 the marks, the line, one or two lines that ask to sign in, the switch with its
+/// sentence, "What exactly?" and Continue are all in the first view, and a body that goes on does so only for what is added to it (a third
+/// line to sign in, the extra lines of the mix). The cards of Claude Code and Codex are the only ones that can say that an agent has to sign
+/// in, so two is the most today. 500 is where the roomy card, 90 % of the window, holds the marks, the line, two sign-in lines, the switch
+/// and "What exactly?" with nothing scrolled (at 440, where it was, the roomy card held one of them with 10 points short, and two from 489).
+const SHORT: f32 = 500.0;
 
 /// How big the mark of an agent is.
 const MARK: f32 = 36.0;
@@ -559,44 +562,57 @@ impl WelcomeView {
             .children(self.rows.iter().map(|row| self.mark(row)))
     }
 
-    /// A line of the status under the marks.
+    /// A gap of the screen: the first number in a short window (under `SHORT`), where one or two lines that ask to sign in have to leave the
+    /// switch, "What exactly?" and Continue in the first view, the second otherwise. A control keeps at least `controls::HIT` in both.
+    fn gap(&self, short: f32, roomy: f32) -> f32 {
+        if self.short { short } else { roomy }
+    }
+
+    /// A line of the status under the marks. In a short window its height is its own (20), not the font's, so that where it falls does not
+    /// depend on the machine's fonts.
     fn line(&self, text: impl Into<SharedString>) -> Div {
         div()
             .flex_none()
-            .pt(px(if self.short { 10.0 } else { 14.0 }))
+            .pt(px(self.gap(6.0, 14.0)))
             .text_size(px(13.5))
+            .when(self.short, |line| line.line_height(px(20.0)))
             .font_weight(gpui_kit::FontWeight::MEDIUM)
             .text_color(self.theme.text)
             .child(text.into())
     }
 
-    /// The line of an agent that has to sign in first, with the small action that starts its own sign-in in a terminal tab.
+    /// The line of an agent that has to sign in first, with the small action that starts its own sign-in in a terminal tab. In a short window
+    /// the action is `HIT` high (not 28) and the line has the height of the action.
     fn sign_in_line(&self, ix: usize, agent: Agent, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let slug = probe::slug(agent.title(), String::new);
+        let mut action = widgets::button(("sign-in", ix), Stand::SignIn.action().unwrap_or_default(), Kind::Secondary, theme);
+        if self.short {
+            action = action.h(px(controls::HIT));
+        }
         div()
             .flex_none()
-            .pt(px(6.0))
+            .pt(px(self.gap(2.0, 6.0)))
             .flex()
             .items_center()
             .gap(px(controls::MD))
             .child(
                 div()
                     .text_size(px(13.5))
+                    .when(self.short, |text| text.line_height(px(20.0)))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(theme.text)
                     .child(SharedString::from(plan::sign_in_line(agent))),
             )
             .child(named(
-                widgets::button(("sign-in", ix), Stand::SignIn.action().unwrap_or_default(), Kind::Secondary, theme)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.sign_in(agent, cx))),
+                action.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.sign_in(agent, cx))),
                 move || format!("sign-in-{slug}"),
             ))
     }
 
-    /// A line in the tone of the sentence under the switch.
+    /// A line in the tone of the sentence under the switch (16 high in a short window, 18 otherwise).
     fn said(&self, text: impl Into<SharedString>) -> Div {
-        div().text_size(px(12.5)).line_height(px(18.0)).text_color(self.theme.text_dim).child(text.into())
+        div().text_size(px(12.5)).line_height(px(self.gap(16.0, 18.0))).text_color(self.theme.text_dim).child(text.into())
     }
 
     /// The one switch, with its words, and the one sentence under it (true of every agent), and a line for what the sentence does not say of
@@ -637,13 +653,13 @@ impl WelcomeView {
         let all = plan::plan(&self.rows, true);
         div()
             .flex_none()
-            .mt(px(if self.short { controls::SM } else { controls::LG }))
-            .p(px(controls::MD))
+            .mt(px(self.gap(6.0, controls::LG)))
+            .p(px(self.gap(10.0, controls::MD)))
             .rounded(px(controls::RADIUS_CARD))
             .tone(&theme, Tone::Sunken)
             .flex()
             .flex_col()
-            .gap(px(6.0))
+            .gap(px(self.gap(4.0, 6.0)))
             .child(named(
                 div()
                     .id("welcome-switch-row")
@@ -711,13 +727,14 @@ impl WelcomeView {
     /// The press-down that shows the facts: "What exactly?".
     fn exactly_block(&self, cx: &mut Context<Self>) -> Div {
         let open = self.exactly;
-        let button = named(
-            widgets::button("welcome-exactly", "What exactly?", if open { Kind::Secondary } else { Kind::Quiet }, self.theme)
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_exactly(cx))),
-            || "welcome-exactly".to_string(),
-        );
+        let mut button = widgets::button("welcome-exactly", "What exactly?", if open { Kind::Secondary } else { Kind::Quiet }, self.theme);
+        // In a short window the button is `HIT` high, not 28: it is one of the things that must be in the first view.
+        if self.short {
+            button = button.h(px(controls::HIT));
+        }
+        let button = named(button.on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_exactly(cx))), || "welcome-exactly".to_string());
         // The button's own padding is pulled back so that its word starts where the text above it starts.
-        div().flex_none().pt(px(8.0)).flex().flex_col().items_start().child(div().ml(px(-12.0)).child(button)).when(open, |column| {
+        div().flex_none().pt(px(self.gap(4.0, 8.0))).flex().flex_col().items_start().child(div().ml(px(-12.0)).child(button)).when(open, |column| {
             column.child(self.table())
         })
     }
@@ -757,7 +774,7 @@ impl WelcomeView {
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .px(px(controls::XL))
-            .pb(px(12.0))
+            .pb(px(self.gap(6.0, 12.0)))
             .flex()
             .flex_col()
     }
@@ -778,7 +795,7 @@ impl Render for WelcomeView {
         let short = self.short;
         // The card stands 5 % down and is 90 % high; in a short window it takes what is left between two small margins.
         let (top, height) = if short {
-            (12.0, f32::from(viewport.height) - 24.0)
+            (8.0, f32::from(viewport.height) - 16.0)
         } else {
             ((f32::from(viewport.height) * 0.05).max(24.0), (f32::from(viewport.height) * 0.9).min(720.0))
         };
@@ -799,7 +816,11 @@ impl Render for WelcomeView {
             for (ix, agent) in readiness.needs_sign_in.iter().enumerate() {
                 let line = self.sign_in_line(ix, *agent, cx);
                 // The first of them is the line under the marks when nothing is ready.
-                parts.push(if readiness.ready.is_empty() && ix == 0 { line.pt(px(14.0)).into_any_element() } else { line.into_any_element() });
+                parts.push(if readiness.ready.is_empty() && ix == 0 {
+                    line.pt(px(self.gap(10.0, 14.0))).into_any_element()
+                } else {
+                    line.into_any_element()
+                });
             }
         }
         for (_, why) in &self.failed {
@@ -876,8 +897,8 @@ impl Render for WelcomeView {
                         div()
                             .flex_none()
                             .px(px(controls::XL))
-                            .pt(px(if short { 14.0 } else { 22.0 }))
-                            .pb(px(if short { 6.0 } else { 12.0 }))
+                            .pt(px(if short { 10.0 } else { 22.0 }))
+                            .pb(px(if short { 2.0 } else { 12.0 }))
                             .flex()
                             .items_start()
                             .gap(px(12.0))
@@ -886,6 +907,9 @@ impl Render for WelcomeView {
                                     .flex_1()
                                     .min_w_0()
                                     .text_size(px(21.0))
+                                    // In a short window the title's line is 26 high, not the 34 of the font's own: the head is what the
+                                    // first view has to give back.
+                                    .when(short, |title| title.line_height(px(26.0)))
                                     .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                     .text_color(theme.text)
                                     .child("Welcome to Cursio"),
@@ -899,7 +923,7 @@ impl Render for WelcomeView {
                     .child(widgets::scrolling(body, &self.scroll).child(fades))
                     .child(
                         div()
-                            .h(px(if short { 48.0 } else { 56.0 }))
+                            .h(px(if short { 44.0 } else { 56.0 }))
                             .flex_none()
                             .px(px(controls::XL))
                             .flex()
