@@ -107,11 +107,19 @@ pub(super) fn after_look(stop: StopState, now: Instant, looks: &[(PaneId, rail::
     stop.looked(now, looks.iter().any(|(_, look)| *look == rail::Look::Working))
 }
 
-/// A card that was sent Stop: its tab, the panes that were told (the card's panes at work at that moment), and how it stands.
+/// The panes among `looks` that have stopped: the agent ended its turn or went quiet. One that asks or failed has not stopped, it has
+/// something to say, and it stays where the person will see it.
+pub(super) fn stopped(looks: &[(PaneId, rail::Look)]) -> Vec<PaneId> {
+    looks.iter().filter(|(_, look)| matches!(look, rail::Look::Done | rail::Look::Idle)).map(|(pane, _)| *pane).collect()
+}
+
+/// A card that was sent Stop: its tab, the panes that were told (the card's panes at work at that moment), how it stands, and the
+/// listening to those panes that lets the card be told the moment one of them says it is done.
 struct Sent {
     tab: u64,
     panes: Vec<PaneId>,
     stop: StopState,
+    _listening: Vec<Subscription>,
 }
 
 /// What the Board has sent Stop to, by tab. It goes with the overview, and so does the look that follows it.
@@ -178,7 +186,20 @@ impl Workspace {
         };
         let stop = overview.board.stops.of(tab).pressed(now);
         overview.board.stops.sent.retain(|sent| sent.tab != tab);
-        overview.board.stops.sent.push(Sent { tab, panes, stop });
+        // The window's own listening to a pane is the first to hear that it is done and marks it as wanting a look; this one is the second,
+        // in the same turn of the events, and takes the mark away (`seen_after_stop`) before a frame is drawn with the card in Needs you.
+        let _listening = panes
+            .iter()
+            .filter_map(|pane| self.panes.get(pane))
+            .map(|pane| {
+                cx.subscribe(&pane.terminal, |this, _, _: &crate::terminal::TerminalEvent, cx| {
+                    this.board_stop_look(cx);
+                })
+            })
+            .collect();
+        if let Some(overview) = self.overview.as_mut() {
+            overview.board.stops.sent.push(Sent { tab, panes, stop, _listening });
+        }
         self.board_stop_watch(cx);
         cx.notify();
     }
@@ -213,8 +234,10 @@ impl Workspace {
         }
         let agents = self.agents(cx);
         let mut changed = false;
+        let mut obeyed = Vec::new();
         for record in &mut sent {
             let looks: Vec<(PaneId, rail::Look)> = self.badges(&record.panes, &agents).iter().map(|badge| (badge.pane, badge.look)).collect();
+            obeyed.extend(stopped(&looks));
             let stop = after_look(record.stop, now, &looks);
             // The line that says it did not stop ends by the clock: the card is drawn again for that too.
             changed |= stop != record.stop || record.stop.line(now) != stop.line(now);
@@ -229,10 +252,24 @@ impl Workspace {
                 overview.board.stops.watch = None;
             }
         }
+        for pane in obeyed {
+            self.seen_after_stop(pane, cx);
+        }
         if changed {
             cx.notify();
         }
         more
+    }
+
+    /// A pane stopped because Stop was pressed on its card: what it said (`Interrupted by you.`) is not news to the person who pressed it,
+    /// so it does not call for them in Needs you or in the count of the head. It is what the window does when the pane is in front of the
+    /// person (`see_focused`); the agent's words stay on the card, which goes to the lane of its state.
+    fn seen_after_stop(&mut self, pane: PaneId, cx: &mut Context<Self>) {
+        if let Some(pane) = self.panes.get_mut(&pane).filter(|pane| pane.attention) {
+            pane.attention = false;
+            self.report_attention(cx);
+            cx.notify();
+        }
     }
 }
 

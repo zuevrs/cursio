@@ -87,3 +87,11 @@ fn stop_goes_to_a_pane_that_works_and_to_none_that_does_not() {
     assert!(targets(&[member(1, rail::Look::Waiting), member(2, rail::Look::Error), member(3, rail::Look::Idle)]).is_empty());
     assert!(targets(&[]).is_empty());
 }
+
+#[test]
+fn a_pane_has_stopped_when_its_agent_ended_its_turn_or_went_quiet_and_not_when_it_asks_or_failed() {
+    use rail::Look::{Done, Error, Idle, Waiting, Working};
+    assert_eq!(stopped(&[(1, Done), (2, Idle), (3, Working), (4, Waiting), (5, Error)]), vec![1, 2]);
+    assert!(stopped(&[(3, Working), (4, Waiting), (5, Error)]).is_empty());
+    assert!(stopped(&[]).is_empty());
+}
