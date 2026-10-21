@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::chat_tools as tools;
+use crate::design::card as anatomy;
 use crate::design::{self, Tone};
 
 /// How tall a command card is at most (what is more is scrolled, as Cursor's shell card does).
@@ -1291,9 +1292,9 @@ fn plan_lines(plan: PlanParts<'_>, theme: Theme, mono: &SharedString, view: &Wea
         .on_click(move |_: &ClickEvent, _, cx| {
             reveal.update(cx, |this, cx| this.reveal(item, cx)).ok();
         });
-    // Open, it ends in the line that parts it from the card or the queued lines under it, which are of a tone that a dark scheme does not
-    // tell from its own (shut, it ends in the line of how far it has come).
-    lines.extend([list.into_any_element(), to_plan.into_any_element(), named(dock_divider(theme), || "plan-divider".to_string()).into_any_element()]);
+    // Open, it ends in its last row and the room under it: the strip has no line of its own, in the calm way the card has none inside it, and
+    // what is under it, the queued lines or the field, begins where this ends.
+    lines.extend([list.into_any_element(), to_plan.into_any_element()]);
     lines
 }
 
@@ -1302,14 +1303,13 @@ fn plan_lines(plan: PlanParts<'_>, theme: Theme, mono: &SharedString, view: &Wea
 /// and a plan needs no goal. The card is where the plan is looked at; this is only so that the plan is not lost when the card is scrolled
 /// away.
 pub(super) fn plan_strip(goal: Option<AnyElement>, plan: Option<PlanParts<'_>>, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>) -> AnyElement {
-    let both = goal.is_some() && plan.is_some();
-    let card = div().w_full().min_w_0().flex().flex_col().overflow_hidden().rounded_t(px(design::R_PANEL)).bg(card_ground(theme)).children(goal);
-    // The goal and the plan are two lines of one card, set apart by the line that the card has between its parts.
-    let card = card.when(both, |this| this.child(div().flex_none().w_full().h(px(1.0)).bg(theme.card_border)));
+    // The cap of what docks to the field: the corner of the anatomy on its top, the ground of the field's own family, and no line, no edge
+    // and no shadow of its own (a card has no line inside it: the goal and the plan are two rows of it, and where it ends the next fill
+    // begins). Only how far the plan has come is a line, because it is a measure and not a rule.
+    let card = div().w_full().min_w_0().flex().flex_col().overflow_hidden().rounded_t(px(anatomy::CORNER)).bg(card_ground(theme)).children(goal);
     let card = match plan {
         Some(plan) => card.children(plan_lines(plan, theme, mono, view)),
-        // A goal alone ends in the line that parts it from the card or the queued lines under it, as an open plan does.
-        None => card.child(named(dock_divider(theme), || "chat-goal-divider".to_string())),
+        None => card,
     };
     named(card, || "plan-strip".to_string()).into_any_element()
 }
