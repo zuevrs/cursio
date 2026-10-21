@@ -156,6 +156,7 @@ mod omp_sheet_start;
 mod omp_sheet_roles;
 mod copy_overlay;
 mod thinking_slider;
+mod cursor_pairs;
 mod fast_mode_home;
 mod context_doors;
 mod ghost_chips;
