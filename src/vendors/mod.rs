@@ -708,11 +708,6 @@ pub fn settings_door(vendor: VendorId) -> Option<&'static str> {
     }
 }
 
-/// The label of the in-window settings door for the agent named `who` in a Thread's `ChatLog`.
-pub fn settings_door_of_who(who: &str) -> Option<&'static str> {
-    by_key(who).and_then(settings_door)
-}
-
 /// Whether `Send now` on a queued message steers the running turn in place for the agent named `who` in a Thread's `ChatLog`,
 /// rather than stopping the turn and starting the message as a new turn.
 pub fn steers_in_turn(who: &str) -> bool {
