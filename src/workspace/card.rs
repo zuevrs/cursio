@@ -653,7 +653,7 @@ fn earlier_in(far: Option<&Arc<Far>>, root: &Path, all: bool) -> Result<Vec<sess
     match far {
         None => Ok(match sessions::Homes::here() {
             Some(homes) if all => sessions::earlier_everywhere(&homes, session_rows::READ_ALL, sessions::wall_now()),
-            Some(homes) => sessions::earlier(root, &homes, session_rows::READ_PROJECT, sessions::wall_now()),
+            Some(homes) => sessions::earlier_listed(root, &homes, session_rows::READ_PROJECT, sessions::wall_now()),
             None => Vec::new(),
         }),
         Some(far) => {

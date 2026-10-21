@@ -562,7 +562,7 @@ pub fn wall_now() -> SystemTime {
 pub fn earlier_here(root: &Path, most: usize) -> Vec<Told> {
     let now = wall_now();
     match Homes::here() {
-        Some(homes) => earlier(root, &homes, most, now).iter().map(|past| past.told(now)).collect(),
+        Some(homes) => earlier_listed(root, &homes, most, now).iter().map(|past| past.told(now)).collect(),
         None => Vec::new(),
     }
 }
@@ -715,6 +715,17 @@ pub fn earlier(root: &Path, homes: &Homes, most: usize, now: SystemTime) -> Vec<
     }
     all.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
     all.truncate(most);
+    all
+}
+
+/// What the Sessions card lists of a project from files: `earlier` without the agents whose list is what they say they have
+/// (`VendorSpec::asked_sessions`, one of the two ways a product has: its rows come from asking it, with the titles and the ids it
+/// gives). dsh is one. `earlier` keeps dsh's logs for `Spend`, which reads what a session used; as rows of the card they shadowed what
+/// dsh says of the same session with a row named `dsh session`, and with the id of the log's own event, which is not the one that dsh
+/// resumes (the card lost its times and its fold, and `dsh_history_gui.sh` saw `session/resume` asked for another id).
+pub fn earlier_listed(root: &Path, homes: &Homes, most: usize, now: SystemTime) -> Vec<Past> {
+    let mut all = earlier(root, homes, most, now);
+    all.retain(|past| past.product.spec().asked_sessions.is_none());
     all
 }
 
