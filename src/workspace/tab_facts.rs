@@ -1042,3 +1042,7 @@ mod tests {
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "tab_facts/look_tests.rs"]
 mod look_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "tab_facts/card_tests.rs"]
+mod card_tests;
