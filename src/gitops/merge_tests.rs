@@ -1,0 +1,259 @@
+//! The merge of a pull request (`pr_merge`, what `Pr::holds` says, and `cursio git pr merge`), against a stand-in `gh` that answers by what
+//! it is asked and keeps every call it gets. Nothing here runs the real `gh` or reaches GitHub: `Place::fake_gh` puts the stand-in where
+//! `program()` would find one, and the folder is a throwaway repository.
+
+use super::gh::{self, Hold};
+use super::tests::Place;
+use super::*;
+use serde_json::Value;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+
+/// A check run of the pull request, in the shape that `gh pr view --json statusCheckRollup` prints.
+fn run_of(name: &str, status: &str, conclusion: &str) -> String {
+    format!(
+        r#"{{"__typename":"CheckRun","completedAt":"2026-10-21T08:03:00Z","conclusion":"{conclusion}","detailsUrl":"https://github.com/o/r/actions/runs/1/job/{name}","name":"{name}","startedAt":"2026-10-21T08:00:00Z","status":"{status}","workflowName":"CI"}}"#
+    )
+}
+
+fn green(name: &str) -> String {
+    run_of(name, "COMPLETED", "SUCCESS")
+}
+
+/// What `gh pr view --json ...` prints for pull request `number` of the branch `cursio/fix-parser`.
+fn view_of(number: u64, state: &str, draft: bool, mergeable: &str, review: &str, checks: &[String]) -> String {
+    format!(
+        r#"{{"baseRefName":"main","headRefName":"cursio/fix-parser","isDraft":{draft},"mergeable":"{mergeable}","number":{number},"reviewDecision":"{review}","state":"{state}","statusCheckRollup":[{}],"title":"Keep going after a parse error","url":"https://github.com/o/r/pull/{number}"}}"#,
+        checks.join(",")
+    )
+}
+
+/// A pull request that nothing holds back: open, not a draft, three checks passed, merges cleanly.
+fn ready(number: u64) -> String {
+    view_of(number, "OPEN", false, "MERGEABLE", "", &[green("build"), green("test"), green("clippy")])
+}
+
+/// A stand-in `gh` that answers by the verb: `pr view` prints what the file `view` has (and ends as `view-code` says, with `view-err`),
+/// `pr merge` says what `merge-err` has and ends as `merge-code` says (and makes `view-after`, when there is one, what `pr view` prints
+/// from then on: the pull request after it was merged), and anything else is refused. Every call is kept, as `Place::gh_args` reads
+/// them. It starts from the place's own stand-in (which is what makes `program()` find it) and replaces it by a rename, as `fake_gh`
+/// does, so that no one runs a half-written file.
+fn verbs(place: &Place, view: &str, merge_err: &str, merge_code: i32) {
+    place.fake_gh();
+    let script = [
+        "#!/bin/sh",
+        "D=\"$(dirname \"$0\")/..\"",
+        "{ for a in \"$@\"; do printf '%s\\n' \"$a\"; done; echo ---; } >> \"$D/gh-args\"",
+        "case \"$1 $2\" in",
+        "  \"pr view\") cat \"$D/view\"; cat \"$D/view-err\" >&2 2>/dev/null; exit \"$(cat \"$D/view-code\" 2>/dev/null || echo 0)\" ;;",
+        "  \"pr merge\") [ -f \"$D/view-after\" ] && cp \"$D/view-after\" \"$D/view\"; cat \"$D/merge-err\" >&2; exit \"$(cat \"$D/merge-code\")\" ;;",
+        "esac",
+        "echo \"stand-in gh: not supported: $*\" >&2",
+        "exit 2",
+        "",
+    ]
+    .join("\n");
+    let tmp = place.dir.join("bin/.gh.verbs.tmp");
+    fs::write(&tmp, script).unwrap();
+    fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::rename(&tmp, place.dir.join("bin/gh")).unwrap();
+    says(place, view, merge_err, merge_code);
+}
+
+/// What the verbs of the stand-in say from now on; the pull request is there, and the merge after it is not yet what it says.
+fn says(place: &Place, view: &str, merge_err: &str, merge_code: i32) {
+    fs::write(place.dir.join("view"), view).unwrap();
+    for gone in ["view-err", "view-code", "view-after"] {
+        let _ = fs::remove_file(place.dir.join(gone));
+    }
+    fs::write(place.dir.join("merge-err"), merge_err).unwrap();
+    fs::write(place.dir.join("merge-code"), merge_code.to_string()).unwrap();
+}
+
+/// The branch has no pull request: `gh` says so, as it does for a branch that was never given one.
+fn no_pull_request(place: &Place) {
+    fs::write(place.dir.join("view"), "").unwrap();
+    fs::write(place.dir.join("view-err"), "no pull requests found for branch \"cursio/fix-parser\"").unwrap();
+    fs::write(place.dir.join("view-code"), "1").unwrap();
+}
+
+/// What `pr view` prints once the merge has gone through.
+fn after_the_merge(place: &Place, view: &str) {
+    fs::write(place.dir.join("view-after"), view).unwrap();
+}
+
+/// The words of each call that the stand-in has had since the last `gh_forget`, one string for each call.
+fn calls(place: &Place) -> Vec<String> {
+    place.gh_args().into_iter().map(|call| call.join(" ")).collect()
+}
+
+fn merges(place: &Place) -> Vec<String> {
+    calls(place).into_iter().filter(|call| call.starts_with("pr merge")).collect()
+}
+
+/// Runs `cursio git --root ROOT ...`: `(how it ended, out, err)`.
+fn git_in(root: &Path, words: &[&str]) -> (i32, String, String) {
+    let mut all = vec!["--root".to_string(), root.display().to_string()];
+    all.extend(words.iter().map(|word| word.to_string()));
+    cli::answer(&all)
+}
+
+fn json_in(root: &Path, words: &[&str]) -> (i32, Value) {
+    let mut all = words.to_vec();
+    all.insert(0, "--json");
+    let (code, out, err) = git_in(root, &all);
+    assert!(err.is_empty(), "{err}");
+    (code, serde_json::from_str(&out).unwrap())
+}
+
+#[test]
+fn a_pull_request_that_nothing_holds_back_is_merged_as_one_squashed_commit_and_gh_is_given_no_other_word() {
+    let Some(place) = Place::new("merge_ok") else { return };
+    let repo = place.repo("p");
+    verbs(&place, &ready(12), "", 0);
+    assert_eq!(pr_merge(&repo, 12), Ok(()));
+    let said = calls(&place);
+    assert_eq!(said.len(), 2, "GitHub is asked again, and then told to merge, and nothing else: {said:?}");
+    assert!(said[0].starts_with("pr view --json "), "{said:?}");
+    assert_eq!(said[1], "pr merge 12 --squash", "one way of merging, with no other option");
+    for never in ["--admin", "--delete-branch", "--auto", "--merge", "--rebase", "--force", "-d"] {
+        assert!(said.iter().all(|call| !call.split(' ').any(|word| word == never)), "{never} is never given to gh: {said:?}");
+    }
+}
+
+#[test]
+fn when_github_refuses_the_squash_its_own_words_are_given_back_and_no_other_way_of_merging_is_tried() {
+    let Some(place) = Place::new("merge_refused") else { return };
+    let repo = place.repo("p");
+    let protected = "X Pull request #12 is not mergeable: the base branch policy prohibits the merge.\nTo have the pull request merged after all conditions have been met, use `--auto`.\nTo use administrator privileges to immediately merge the pull request, add the `--admin` flag.";
+    verbs(&place, &ready(12), protected, 1);
+    let refused = pr_merge(&repo, 12).unwrap_err();
+    assert!(matches!(refused, Error::GhFailed { code: Some(1), .. }), "{refused:?}");
+    assert_eq!(refused.to_string(), "gh said: X Pull request #12 is not mergeable: the base branch policy prohibits the merge.", "its own sentence, one line");
+    assert!(refused.output().unwrap().contains("--admin"), "the whole of what it said is kept, for whoever wants it");
+    assert_eq!(merges(&place), ["pr merge 12 --squash"], "one try, not a second with --merge, --auto or --admin: {:?}", calls(&place));
+    // Not signed in, and a network that is not there: the same, in the words that failures of `gh` have.
+    says(&place, &ready(12), "To get started with GitHub CLI, please run:  gh auth login", 4);
+    assert_eq!(pr_merge(&repo, 12), Err(Error::GhNotSignedIn));
+    says(&place, &ready(12), "error connecting to api.github.com", 1);
+    assert!(matches!(pr_merge(&repo, 12), Err(Error::Offline { .. })));
+    assert_eq!(merges(&place).len(), 3, "each press is one try, and none is tried again by itself: {:?}", calls(&place));
+    place.no_gh();
+    assert_eq!(pr_merge(&repo, 12), Err(Error::GhMissing));
+}
+
+#[test]
+fn a_pull_request_that_something_holds_back_is_refused_before_gh_is_asked_to_merge_it() {
+    let Some(place) = Place::new("merge_held") else { return };
+    let repo = place.repo("p");
+    let two = [green("build"), green("test")];
+    let cases: Vec<(&str, String, &str)> = vec![
+        ("a draft", view_of(12, "OPEN", true, "MERGEABLE", "", &two), "It is a draft."),
+        ("a failing check", view_of(12, "OPEN", false, "MERGEABLE", "", &[green("build"), run_of("clippy", "COMPLETED", "FAILURE")]), "1 check is failing: clippy."),
+        ("a check still running", view_of(12, "OPEN", false, "MERGEABLE", "", &[green("build"), run_of("test", "IN_PROGRESS", "")]), "1 of 2 checks are still running."),
+        ("a conflict", view_of(12, "OPEN", false, "CONFLICTING", "", &two), "It conflicts with main."),
+        ("changes asked for", view_of(12, "OPEN", false, "MERGEABLE", "CHANGES_REQUESTED", &two), "A reviewer asked for changes."),
+        ("a review that is waited for", view_of(12, "OPEN", false, "MERGEABLE", "REVIEW_REQUIRED", &two), "It needs a review first."),
+        ("a GitHub that has not worked it out", view_of(12, "OPEN", false, "UNKNOWN", "", &two), "GitHub has not worked out yet whether it merges cleanly."),
+        ("a check that says what is not known", view_of(12, "OPEN", false, "MERGEABLE", "", &[green("build"), run_of("odd", "COMPLETED", "SOMETHING_NEW")]), "GitHub did not say how a check stands."),
+        ("a merge that was made already", view_of(12, "MERGED", false, "UNKNOWN", "", &two), "It is merged already."),
+        ("a pull request that was closed", view_of(12, "CLOSED", false, "UNKNOWN", "", &two), "It was closed without being merged."),
+    ];
+    for (what, view, sentence) in cases {
+        place.gh_forget();
+        verbs(&place, &view, "", 0);
+        assert_eq!(pr_merge(&repo, 12), Err(Error::NotReady { why: sentence.to_string() }), "{what}");
+        assert_eq!(calls(&place).len(), 1, "{what}: GitHub was asked what it says and was not asked to merge: {:?}", calls(&place));
+        assert!(merges(&place).is_empty(), "{what}");
+    }
+    // Several at once: the first of them is the one that is said, and they are all there to be read.
+    let many = view_of(12, "OPEN", true, "CONFLICTING", "CHANGES_REQUESTED", &[run_of("clippy", "COMPLETED", "FAILURE"), run_of("test", "COMPLETED", "CANCELLED"), green("build")]);
+    let pr = gh::parse_pr(&many).unwrap();
+    assert_eq!(
+        pr.holds(),
+        [Hold::Failing { count: 2, names: vec!["clippy".to_string(), "test".to_string()] }, Hold::Conflicts, Hold::ChangesRequested, Hold::Draft],
+        "a check that was cancelled holds it back as one that failed does"
+    );
+    assert_eq!(pr.holds()[0].says("main"), "2 checks are failing: clippy, test.");
+    // A long list of failures is cut after three names.
+    let names: Vec<String> = ["a", "b", "c", "d", "e"].iter().map(|name| name.to_string()).collect();
+    assert_eq!(Hold::Failing { count: 5, names }.says("main"), "5 checks are failing: a, b, c, and 2 more.");
+    assert_eq!(Hold::Pending { running: 1, total: 1 }.says("main"), "The check is still running.");
+    assert_eq!(Hold::Conflicts.says("develop"), "It conflicts with develop.");
+}
+
+#[test]
+fn a_pull_request_with_no_checks_at_all_is_not_held_back_for_that_and_one_that_is_ready_has_no_holds() {
+    assert_eq!(gh::parse_pr(&view_of(12, "OPEN", false, "MERGEABLE", "", &[])).unwrap().holds(), []);
+    assert_eq!(gh::parse_pr(&view_of(12, "OPEN", false, "MERGEABLE", "APPROVED", &[green("build")])).unwrap().holds(), []);
+    // A check that was left out does not hold it back either.
+    let skipped = view_of(12, "OPEN", false, "MERGEABLE", "", &[green("build"), run_of("deploy", "COMPLETED", "SKIPPED")]);
+    assert_eq!(gh::parse_pr(&skipped).unwrap().holds(), []);
+}
+
+#[test]
+fn only_the_pull_request_of_the_branch_is_merged_a_number_that_is_another_one_is_refused_and_so_is_a_branch_with_none() {
+    let Some(place) = Place::new("merge_own") else { return };
+    let repo = place.repo("p");
+    verbs(&place, &ready(12), "", 0);
+    assert_eq!(pr_merge(&repo, 13), Err(Error::NotItsOwn { number: 13 }));
+    assert_eq!(calls(&place).len(), 1, "GitHub was asked which pull request the branch has, and nothing was merged: {:?}", calls(&place));
+    assert!(merges(&place).is_empty());
+    assert_eq!(Error::NotItsOwn { number: 13 }.to_string(), "#13 is not the pull request of this branch, and only that one is merged from here");
+    // The branch has none: there is nothing of its own to merge.
+    place.gh_forget();
+    no_pull_request(&place);
+    assert_eq!(pr_merge(&repo, 12), Err(Error::NoSuchItem { number: 12 }));
+    assert!(merges(&place).is_empty(), "{:?}", calls(&place));
+}
+
+#[test]
+fn a_merge_from_the_command_line_is_not_made_without_a_yes_and_is_not_even_looked_at() {
+    let Some(place) = Place::new("merge_cli_yes") else { return };
+    let repo = place.repo("p");
+    verbs(&place, &ready(12), "", 0);
+    let (code, out, err) = git_in(&repo, &["pr", "merge", "12"]);
+    assert_eq!((code, out.as_str(), err.as_str()), (1, "", "cursio git: that cannot be taken back, and was not confirmed\n"));
+    assert!(calls(&place).is_empty(), "gh was not run at all: {:?}", calls(&place));
+    let (code, said) = json_in(&repo, &["pr", "merge", "12"]);
+    assert_eq!((code, said["error"]["kind"].as_str()), (1, Some("not_confirmed")));
+    // The number is needed, and is a number of a pull request.
+    for words in [vec!["pr", "merge", "--yes"], vec!["pr", "merge", "twelve", "--yes"], vec!["pr", "merge", "1", "2", "--yes"], vec!["pr", "merge", "--wat", "12"]] {
+        let (code, _, err) = git_in(&repo, &words);
+        assert_eq!(code, 2, "{words:?}: {err}");
+    }
+    assert!(calls(&place).is_empty(), "{:?}", calls(&place));
+    assert!(cli::answer(&["--help".to_string()]).1.contains("pr merge NUMBER --yes"));
+}
+
+#[test]
+fn a_merge_from_the_command_line_says_what_github_says_after_it_and_refuses_what_pr_merge_refuses() {
+    let Some(place) = Place::new("merge_cli_go") else { return };
+    let repo = place.repo("p");
+    verbs(&place, &ready(12), "", 0);
+    // The stand-in says open before the merge and merged after it: the second `pr view` is what the card reads again.
+    after_the_merge(&place, &view_of(12, "MERGED", false, "UNKNOWN", "", &[green("build")]));
+    let (code, out, err) = git_in(&repo, &["pr", "merge", "12", "--yes"]);
+    assert_eq!((code, err.as_str()), (0, ""), "{out}");
+    assert_eq!(out, "merged #12 into main as one commit (squash)\n");
+    assert_eq!(calls(&place).iter().filter(|call| call.starts_with("pr view")).count(), 2, "asked, then asked again after: {:?}", calls(&place));
+    assert_eq!(merges(&place), ["pr merge 12 --squash"]);
+    // A merge that went through where the read after it says it is still open (a merge queue) is told as it is.
+    says(&place, &ready(12), "", 0);
+    let (code, out, _) = git_in(&repo, &["pr", "merge", "12", "--yes"]);
+    assert_eq!(code, 0);
+    assert!(out.contains("asked GitHub to merge #12") && out.contains("does not say merged yet"), "{out}");
+    // The data for a program: the number, and what GitHub says of it now.
+    after_the_merge(&place, &view_of(12, "MERGED", false, "UNKNOWN", "", &[green("build")]));
+    let (code, said) = json_in(&repo, &["pr", "merge", "12", "--yes"]);
+    assert_eq!((code, said["ok"].clone(), said["merged"]["number"].clone(), said["merged"]["pr"]["state"].clone()), (0, Value::Bool(true), 12.into(), "merged".into()));
+    // Not the branch's own, and not ready: refused, with the exit status of a failure and nothing merged.
+    place.gh_forget();
+    says(&place, &ready(12), "", 0);
+    let (code, said) = json_in(&repo, &["pr", "merge", "13", "--yes"]);
+    assert_eq!((code, said["error"]["kind"].as_str()), (1, Some("not_its_own")));
+    says(&place, &view_of(12, "OPEN", false, "MERGEABLE", "", &[run_of("clippy", "COMPLETED", "FAILURE")]), "", 0);
+    let (code, _, err) = git_in(&repo, &["pr", "merge", "12", "--yes"]);
+    assert_eq!((code, err.as_str()), (1, "cursio git: it is not ready to merge: 1 check is failing: clippy.\n"));
+    assert!(merges(&place).is_empty(), "{:?}", calls(&place));
+}
