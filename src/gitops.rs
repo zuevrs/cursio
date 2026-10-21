@@ -26,13 +26,15 @@ use std::time::{Duration, Instant};
 
 mod cli;
 mod gh;
+#[cfg(test)]
+mod merge_tests;
 mod report;
 pub mod watcher;
 pub use cli::command;
 /// What the window asks of the command line in this process; the headless server has no window to ask.
 #[cfg(feature = "gui")]
 pub use cli::answer;
-pub use gh::{Check, CheckState, Checks, ItemKind, Mergeable, Pr, PrState, Review, Summary, checks, issue_view, named, pr_create, pr_for_branch, pull_view};
+pub use gh::{Check, CheckState, Checks, ItemKind, Mergeable, Pr, PrState, Review, Summary, checks, issue_view, named, pr_create, pr_for_branch, pr_merge, pull_view};
 /// What the window hands over: an issue or a pull request that somebody wrote, and a person's words for one. The headless server reads them
 /// through `cursio git` and has no window to name them in.
 #[cfg(feature = "gui")]
@@ -120,6 +122,10 @@ pub enum Error {
     MergeCommit,
     /// GitHub has no issue or pull request of that number for the project (or at the address that was given).
     NoSuchItem { number: u64 },
+    /// A merge was asked of a pull request that is not the one of this folder's branch: only that one is merged from here.
+    NotItsOwn { number: u64 },
+    /// A merge was asked of a pull request that something holds back, and why in a sentence (see `Hold`).
+    NotReady { why: String },
 }
 
 impl Error {
@@ -191,6 +197,8 @@ impl std::fmt::Display for Error {
             Error::NothingToUndo => write!(f, "there is no earlier commit to go back to"),
             Error::MergeCommit => write!(f, "the last commit is a merge: take it back in a terminal, where its two sides can be told apart"),
             Error::NoSuchItem { number } => write!(f, "GitHub has no issue or pull request #{number} for this project"),
+            Error::NotItsOwn { number } => write!(f, "#{number} is not the pull request of this branch, and only that one is merged from here"),
+            Error::NotReady { why } => write!(f, "it is not ready to merge: {why}"),
         }
     }
 }

@@ -3,8 +3,9 @@
 //! plain functions over what it printed (`parse_pr`), so that every shape of it is tested with no network.
 //!
 //! `gh` that is missing, `gh` that is not signed in, and a folder that has no GitHub remote are three different errors,
-//! each in words that say what to do. Merging is not here: a pull request is made and watched from the card, and
-//! merged where the person decides to.
+//! each in words that say what to do. A pull request is made and watched from the card, and merged only where the person
+//! has been asked and said yes (`pr_merge`: one way, a squash, of the branch's own pull request, never forced and never
+//! with an administrator's override; what holds a pull request back is `Pr::holds`).
 
 use super::{Error, Ran, run, trouble};
 use serde::{Deserialize, Serialize};
@@ -212,6 +213,105 @@ pub struct Pr {
     pub checks: Checks,
 }
 
+// ---- what holds a pull request back ------------------------------------------------
+
+/// What keeps a pull request from being merged from here, in the order that a person is told: the first is the one a card says.
+/// A pull request that nothing holds back is open, and its checks have passed (or it has none), and it merges cleanly.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Hold {
+    /// It is merged already: there is nothing left to merge.
+    Merged,
+    /// It was closed without being merged.
+    Closed,
+    /// Checks failed or were cancelled: how many, and which.
+    Failing { count: usize, names: Vec<String> },
+    /// Checks are not done: how many of how many.
+    Pending { running: usize, total: usize },
+    /// It conflicts with the branch it goes into.
+    Conflicts,
+    /// A reviewer asked for changes.
+    ChangesRequested,
+    /// The branch asks for a review that nobody has given yet.
+    ReviewRequired,
+    /// It is a draft.
+    Draft,
+    /// GitHub has not worked out yet whether it merges cleanly.
+    Unsure,
+    /// A check says something that is not known, which is not taken for a pass.
+    Unclear,
+}
+
+/// How many names of failing checks a sentence lists before it says how many more there are.
+const NAMES_SAID: usize = 3;
+
+impl Hold {
+    /// What it is, as one plain sentence; `base` is the branch the pull request goes into.
+    pub fn says(&self, base: &str) -> String {
+        match self {
+            Hold::Merged => "It is merged already.".to_string(),
+            Hold::Closed => "It was closed without being merged.".to_string(),
+            Hold::Failing { count, names } => {
+                let verb = if *count == 1 { "check is" } else { "checks are" };
+                let mut which: Vec<String> = names.iter().take(NAMES_SAID).cloned().collect();
+                if names.len() > NAMES_SAID {
+                    which.push(format!("and {} more", names.len() - NAMES_SAID));
+                }
+                let which = if which.is_empty() { String::new() } else { format!(": {}", which.join(", ")) };
+                format!("{count} {verb} failing{which}.")
+            }
+            Hold::Pending { total: 1, .. } => "The check is still running.".to_string(),
+            Hold::Pending { running, total } => format!("{running} of {total} checks are still running."),
+            Hold::Conflicts => format!("It conflicts with {base}."),
+            Hold::ChangesRequested => "A reviewer asked for changes.".to_string(),
+            Hold::ReviewRequired => "It needs a review first.".to_string(),
+            Hold::Draft => "It is a draft.".to_string(),
+            Hold::Unsure => "GitHub has not worked out yet whether it merges cleanly.".to_string(),
+            Hold::Unclear => "GitHub did not say how a check stands.".to_string(),
+        }
+    }
+}
+
+impl Pr {
+    /// Everything that keeps it from being merged from here now; empty when nothing does. A merged or a closed pull request has
+    /// just that one thing, and the rest of what it says is no longer of use.
+    pub fn holds(&self) -> Vec<Hold> {
+        match self.state {
+            PrState::Merged => return vec![Hold::Merged],
+            PrState::Closed => return vec![Hold::Closed],
+            PrState::Open => {}
+        }
+        let mut holds = Vec::new();
+        match self.checks.summary {
+            Summary::Failing(count) => {
+                let failed = |check: &&Check| matches!(check.state, CheckState::Failed | CheckState::Cancelled);
+                let names = self.checks.items.iter().filter(failed).map(|check| check.name.clone()).collect();
+                holds.push(Hold::Failing { count, names });
+            }
+            Summary::Pending(running) => holds.push(Hold::Pending { running, total: self.checks.items.len() }),
+            Summary::Unknown => holds.push(Hold::Unclear),
+            Summary::Passing | Summary::None => {}
+        }
+        if self.mergeable == Mergeable::Conflicting {
+            holds.push(Hold::Conflicts);
+        }
+        match self.review {
+            Some(Review::ChangesRequested) => holds.push(Hold::ChangesRequested),
+            Some(Review::Required) => holds.push(Hold::ReviewRequired),
+            Some(Review::Approved) | None => {}
+        }
+        if self.draft {
+            holds.push(Hold::Draft);
+        }
+        // GitHub that has not said is a reason only when nothing else is: the answer comes in a moment, and a card that
+        // is held back for a real reason has no use for a second, vaguer one.
+        if self.mergeable == Mergeable::Unknown && holds.is_empty() {
+            holds.push(Hold::Unsure);
+        }
+        holds
+    }
+}
+
 // ---- reading what gh printed -------------------------------------------------------
 
 #[derive(Deserialize)]
@@ -398,6 +498,28 @@ pub fn pr_create(root: &Path, title: &str, body: &str, base: Option<&str>, draft
         });
     }
     url_in(&ran.out()).ok_or(Error::GhFailed { code: ran.code, output: format!("it made a pull request and said no address: {said}") })
+}
+
+/// Merges pull request `number` on GitHub as ONE squashed commit, and does nothing else: the branch and the worktree stay, nothing is
+/// forced, and `gh` is never given an option that goes round what protects the branch (no `--admin`; and when GitHub refuses a squash
+/// no other way of merging is tried: its own words are given back for the person to read).
+///
+/// A merge moves a branch of the project on GitHub, so it is made only of the branch's OWN pull request and only when nothing holds it
+/// back. GitHub is asked again just before (a check may have turned red since the card was drawn), and a number that is not the one of
+/// this folder's branch, a pull request that is not open, a draft, checks that fail or still run, a conflict and a review that is waited
+/// for are refused here, before `gh` is run to merge. The person's yes is the caller's: a window asks in a sheet, and `cursio git pr
+/// merge` is refused without `--yes`.
+pub fn pr_merge(root: &Path, number: u64) -> Result<(), Error> {
+    let own = pr_for_branch(root)?.ok_or(Error::NoSuchItem { number })?;
+    if own.number != number {
+        return Err(Error::NotItsOwn { number });
+    }
+    if let Some(hold) = own.holds().first() {
+        return Err(Error::NotReady { why: hold.says(&own.base) });
+    }
+    let number = number.to_string();
+    let ran = gh(root, &["pr", "merge", &number, "--squash"], None, CREATE)?;
+    if ran.ok() { Ok(()) } else { Err(failure(&ran)) }
 }
 
 // ---- an issue or a pull request that someone else wrote ------------------------------
