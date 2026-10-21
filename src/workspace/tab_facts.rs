@@ -14,6 +14,8 @@
 use super::*;
 use super::overview::Act;
 use super::proc_rows::{ProcRow, RowState};
+// The anatomy of a card (its numbers, its frame, head, facts and foot). `card` is already a module of `workspace`, the two panels.
+use crate::design::card as anatomy;
 use crate::facts::{self, Facts, Last};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -440,7 +442,10 @@ pub(super) fn facts_line(pieces: Vec<facts::Piece>, theme: Theme, size: f32) -> 
         }))
 }
 
-const HOVER_THUMB_W: f32 = 296.0;
+/// How wide the card of a tab is (the card of a pane's processes is as wide), and so how wide the miniature in it is: the width less the
+/// padding on both sides, 296.
+const WIDTH: f32 = 320.0;
+const HOVER_THUMB_W: f32 = WIDTH - 2.0 * anatomy::PAD;
 const HOVER_THUMB_H: f32 = 148.0;
 pub(super) const HOVER_THUMB_DELAY: Duration = Duration::from_millis(350);
 
@@ -515,18 +520,10 @@ struct Listed {
 
 /// How many rows of what runs the card lists before it counts the rest.
 const PROCS_SHOWN: usize = 4;
-/// How tall a row of the list of programs is, and how large its mark.
-const PROGRAM_ROW: f32 = 28.0;
+/// How large the mark of a row of the list of programs is (the row is `anatomy::ROW` high).
 const PROGRAM_MARK: f32 = 16.0;
 /// How far in a program that another one began stands.
 const PROGRAM_KID: f32 = 10.0;
-/// What a fact of the card (`Last`, `Branch`) is set in: its label over its value, each with the line of its own, and the room between
-/// one fact and the next, which is more than the room between a label and its value so that each pair reads as one.
-const FACT_LABEL: f32 = 11.0;
-const FACT_LABEL_LINE: f32 = 14.0;
-const FACT_VALUE: f32 = 12.0;
-const FACT_VALUE_LINE: f32 = 17.0;
-const FACTS_GAP: f32 = 8.0;
 
 impl Render for FactsCard {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -559,12 +556,14 @@ impl Render for FactsCard {
                     move || format!("{name}-{tab}"),
                 )
             };
-            div()
-                .flex()
-                .justify_end()
-                .gap(px(8.0))
-                .child(button(Act::Resume, widgets::Kind::Secondary, "tab-card-open"))
-                .child(button(Act::Answer, widgets::Kind::Primary, "tab-card-answer"))
+            // The card's one foot, at its bottom right: Open, then Answer, the one that is wanted, last.
+            probe::named(
+                anatomy::foot([
+                    button(Act::Resume, widgets::Kind::Secondary, "tab-card-open").into_any_element(),
+                    button(Act::Answer, widgets::Kind::Primary, "tab-card-answer").into_any_element(),
+                ]),
+                move || format!("tab-card-foot-{tab}"),
+            )
         });
         // How the tab stands has the whole width under the name, in its tone; each other fact is a row of its own.
         let state = self.rows.first().filter(|row| row.is_state()).cloned();
@@ -602,15 +601,9 @@ impl Render for FactsCard {
             // and the marks of the programs begin too. The label stood in a column of its own at the left and the value at 88 points from
             // the edge, a place that nothing above it was at, and the two were of two sizes in one line, on two baselines; stacked, there is
             // no column to be off and no line to share.
-            let label = probe::named(
-                div().min_w_0().truncate().text_size(px(FACT_LABEL)).line_height(px(FACT_LABEL_LINE)).text_color(theme.text_faint).child(row.label),
-                move || format!("tab-card-label-{tab}-{at}"),
-            );
-            let value = probe::named(
-                div().min_w_0().text_size(px(FACT_VALUE)).line_height(px(FACT_VALUE_LINE)).child(value),
-                move || format!("tab-card-value-{tab}-{at}"),
-            );
-            probe::named(div().flex().flex_col().gap(px(1.0)).child(label).child(value), move || format!("tab-card-fact-{tab}-{at}"))
+            let label = probe::named(anatomy::label(&theme, row.label), move || format!("tab-card-label-{tab}-{at}"));
+            let value = probe::named(anatomy::sub(theme.text).child(value), move || format!("tab-card-value-{tab}-{at}"));
+            probe::named(anatomy::fact(label, value), move || format!("tab-card-fact-{tab}-{at}"))
         });
         // The programs of the tab: a row for each, with the mark of its pane, its name and the folder under it, and at the right how it
         // stands in the colour of how it stands (a program that runs has no word). What another pane began is a step in and has the
@@ -641,7 +634,7 @@ impl Render for FactsCard {
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    .h(px(PROGRAM_ROW))
+                    .h(px(anatomy::ROW))
                     .rounded(px(6.0))
                     .when(row.kid, |this| this.pl(px(PROGRAM_KID)).child(glyph(assets::GIT_BRANCH, controls::ICON_SMALL, theme.text_faint)))
                     .child(mark::tile(PROGRAM_MARK, tint, face, None, theme, ("tab-program-mark", u64::from(pane))))
@@ -676,7 +669,7 @@ impl Render for FactsCard {
                     .text_color(theme.text_faint)
                     .child(SharedString::from(format!("+ {} more", self.more)))
             });
-            probe::named(div().flex().flex_col().gap(px(2.0)), move || format!("tab-card-programs-{tab}")).children(rows).children(more)
+            probe::named(div().flex().flex_col().gap(px(anatomy::ROW_GAP)), move || format!("tab-card-programs-{tab}")).children(rows).children(more)
         });
         // What runs in the tab's panes: the same rows as the card of a pane has (the mark, the name with the folder under it), with what it
         // holds in memory at the end, or how it stands when it is not running, and no Stop. A press opens the card of its pane.
@@ -710,7 +703,7 @@ impl Render for FactsCard {
                     .text_color(theme.text_faint)
                     .child(SharedString::from(format!("+ {more} more")))
             });
-            probe::named(div().flex().flex_col().gap(px(2.0)), move || format!("tab-card-procs-{tab}")).children(rows).children(more)
+            probe::named(div().flex().flex_col().gap(px(anatomy::ROW_GAP)), move || format!("tab-card-procs-{tab}")).children(rows).children(more)
         });
         // The picture has no caption over it: what the tab says of itself is in the rows below, once.
         let thumb = (!arts.is_empty()).then(|| {
@@ -729,63 +722,43 @@ impl Render for FactsCard {
                 || "tab-hover-thumb".to_string(),
             )
         });
+        // The lines under the name: how the tab stands (in the colour of how it stands), or else what the place says of it.
+        let stands = state.map(|row| {
+            let tone = match row.tone {
+                facts::Tone::Calm => widgets::tip_hint(theme),
+                facts::Tone::Dirty => theme.warn,
+                facts::Tone::Failing => theme.danger,
+                facts::Tone::Waiting => theme.waiting,
+            };
+            // What asks for the person or has failed is a little heavier than the quiet words of what works: it is read first.
+            let loud = row.tone != facts::Tone::Calm;
+            probe::named(
+                anatomy::sub(tone)
+                    .line_clamp(4)
+                    .text_ellipsis()
+                    .when(loud, |this| this.font_weight(gpui_kit::FontWeight::MEDIUM))
+                    .child(SharedString::from(row.value)),
+                move || format!("tab-card-state-{tab}"),
+            )
+        });
+        let hint = self.hint.clone().map(|hint| anatomy::sub(widgets::tip_hint(theme)).line_clamp(2).text_ellipsis().child(hint));
+        let facts = has_rows.then(|| {
+            probe::named(div().flex().flex_col().gap(px(anatomy::GAP)), move || format!("tab-card-facts-{tab}")).children(rows)
+        });
+        // The anatomy of a card says the rest: its corner, its tone and its one ring (no border, no shadow of our own), its padding and the
+        // room between its parts, with no line between them, and the foot last.
         probe::named(
-            probe::named(div(), || "tab-card".to_string())
-                .flex()
-                .flex_col()
-                .gap(px(5.0))
-                .w(px(320.0))
-                .max_w(px(320.0))
-                .px(px(11.0))
-                .py(px(9.0))
-                .rounded(px(widgets::RADIUS))
-                .bg(widgets::tip_fill(theme))
-                .border_1()
-                .border_color(theme.overlay_border)
-                .shadow(soft_shadow(gpui_kit::black().opacity(0.22), 18.0))
+            probe::named(anatomy::frame(&theme, crate::design::Tone::Floating), || "tab-card".to_string())
+                .w(px(WIDTH))
+                .max_w(px(WIDTH))
+                .p(px(anatomy::PAD))
+                .gap(px(anatomy::GAP))
                 .children(thumb)
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(12.0))
-                        .line_height(px(17.0))
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
-                        .text_color(theme.text)
-                        .child(self.label.clone()),
-                )
-                .children(state.map(|row| {
-                    let tone = match row.tone {
-                        facts::Tone::Calm => widgets::tip_hint(theme),
-                        facts::Tone::Dirty => theme.warn,
-                        facts::Tone::Failing => theme.danger,
-                        facts::Tone::Waiting => theme.waiting,
-                    };
-                    // What asks for the person or has failed is a little heavier than the quiet words of what works: it is read first.
-                    let loud = row.tone != facts::Tone::Calm;
-                    probe::named(
-                        div()
-                            .min_w_0()
-                            .line_clamp(4)
-                            .text_ellipsis()
-                            .text_size(px(11.5))
-                            .line_height(px(16.0))
-                            .text_color(tone)
-                            .when(loud, |this| this.font_weight(gpui_kit::FontWeight::MEDIUM))
-                            .child(SharedString::from(row.value)),
-                        move || format!("tab-card-state-{tab}"),
-                    )
-                }))
-                .children(self.hint.clone().map(|hint| {
-                    div().min_w_0().line_clamp(2).text_ellipsis().text_size(px(11.5)).line_height(px(16.0)).text_color(widgets::tip_hint(theme)).child(hint)
-                }))
-                .children(buttons)
-                .when_some(programs, |this, block| this.child(div().h(px(1.0)).my(px(2.0)).bg(theme.card_border)).child(block))
-                .when_some(procs, |this, block| this.child(div().h(px(1.0)).my(px(2.0)).bg(theme.card_border)).child(block))
-                .when(has_rows, |this| {
-                    let facts = probe::named(div().flex().flex_col().gap(px(FACTS_GAP)), move || format!("tab-card-facts-{tab}")).children(rows);
-                    this.child(div().h(px(1.0)).my(px(2.0)).bg(theme.card_border)).child(facts)
-                }),
+                .child(probe::named(anatomy::head(&theme, self.label.clone(), stands.into_iter().chain(hint)), move || format!("tab-card-head-{tab}")))
+                .children(programs)
+                .children(procs)
+                .children(facts)
+                .children(buttons),
             move || format!("tab-card-{tab}"),
         )
         .into_any_element()
