@@ -27,6 +27,8 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 mod lines;
 use lines::{LineRange, Page, Picked, Row};
+#[cfg(all(test, feature = "offscreen"))]
+mod beside_tests;
 
 /// What is known of the file that is looked at.
 pub(super) enum Shown {
@@ -108,6 +110,10 @@ pub(super) struct Preview {
     _reading: Option<Task<()>>,
     /// What the document that a plugin drew of the file says back to the peek (a click that no field took).
     hears: Option<Subscription>,
+    /// The Thread that asked for the file (the pane that had the keys when a chip, a row of the tree or a card opened it): the file is
+    /// read beside it when its pane has the room (`file_beside`), and `Add to prompt` puts the words on its line. None when the pane
+    /// that had the keys was no Thread.
+    asker: Option<PaneId>,
 }
 
 impl Preview {
@@ -274,6 +280,18 @@ impl Workspace {
         self.files.card.preview.is_some()
     }
 
+    /// Whatever is looked at is put away but the file: what shutting the Files panel does when the file is still beside its Thread.
+    pub(in crate::workspace) fn put_away_but_the_file(&mut self) {
+        self.files.card.peek = None;
+    }
+
+    /// The Thread that asked for the file that is looked at, while its pane is there and still shows a Thread: the pane the file is read
+    /// beside, and the one that `Add to prompt` writes to.
+    pub(in crate::workspace) fn preview_asker(&self) -> Option<PaneId> {
+        let asker = self.files.card.preview.as_ref()?.asker?;
+        self.panes.get(&asker).is_some_and(|pane| pane.shows_chat()).then_some(asker)
+    }
+
     /// Opens a file of the project to be read. What is read is read out of the way of the window; until it has come the place says so.
     pub(in crate::workspace) fn preview_open(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) else { return };
@@ -320,6 +338,9 @@ impl Workspace {
             });
             (Shown::Reading, 0, Some(task))
         };
+        // The Thread that had the keys when the file was asked for is the one it is read beside: a second file asked for by another
+        // Thread goes to that one, and one asked for with the keys in a Terminal covers the panes as it always did.
+        let asker = self.tabs.get(self.active).map(|tab| tab.focused).filter(|id| self.panes.get(id).is_some_and(|pane| pane.shows_chat()));
         self.files.card.put_away();
         self.files.card.preview = Some(Preview {
             root,
@@ -332,6 +353,7 @@ impl Workspace {
             page: Page::default(),
             _reading: reading,
             hears: None,
+            asker,
         });
         self.files_menu = None;
         window.focus(&self.peek_focus, cx);
@@ -469,6 +491,7 @@ impl Workspace {
             size_said(preview.size),
             if preview.far { ", on another computer" } else { "" },
         ));
+        self.describe_viewer(out);
         if let Shown::Text { lang, .. } = preview.file() {
             out.push_str(&match lang {
                 Some(lang) => format!("preview colour: {lang:?}\n"),
@@ -629,6 +652,14 @@ impl Workspace {
     /// under it).
     fn preview_send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(text) = self.preview_message(cx) else { return };
+        // The Thread that asked for the file takes the words, whichever pane has the keys now: with the file beside it that is the Thread
+        // the person is looking at, and a line of another one would be a surprise.
+        if let Some(asker) = self.preview_asker() {
+            self.files.card.preview = None;
+            self.hand_to(send::Taker::Pane(asker), asker, text, window, cx);
+            cx.notify();
+            return;
+        }
         let (who, choices) = self.who(cx);
         let refusal = match (&who, choices.first()) {
             (Who::Nobody, _) => Some(ask::NO_AGENT),
@@ -1234,6 +1265,7 @@ mod tests {
             page: Page::default(),
             _reading: None,
             hears: None,
+            asker: None,
         }
     }
 

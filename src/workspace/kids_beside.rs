@@ -44,7 +44,7 @@ pub(super) fn beside(root: &Node, parent: PaneId, kid: PaneId, began: impl Fn(Pa
 impl Workspace {
     /// The rectangle the panes of a tab are laid out in, as `render` makes it for the tab in front: the window less the sidebar, the
     /// panels that have room beside the panes, and the bar. Asked here for the tab that a pane is to join, which may be a tab behind.
-    fn panes_area(&self, window: &Window) -> Rect {
+    pub(super) fn panes_area(&self, window: &Window) -> Rect {
         let viewport = crate::scale::viewport(window);
         let (width, height) = (f32::from(viewport.width), f32::from(viewport.height));
         let left = self.side_width(width);

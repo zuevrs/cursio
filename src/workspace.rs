@@ -58,6 +58,7 @@ mod tab_hook;
 mod proc_rows;
 mod proc_card;
 mod kids_beside;
+mod file_beside;
 #[cfg(test)]
 mod proc_rows_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -608,6 +609,14 @@ struct FilesPanel {
     width: Option<f32>,
     /// Its edge is being dragged.
     resizing: bool,
+    /// How wide the file that is read beside its Thread is, once the divider between them was taken (`file_beside`): none is its share.
+    viewer_width: Option<f32>,
+    /// Where the pointer was when the divider between the Thread and the file was last pressed, and how wide the file was: a drag of the
+    /// divider measures from there.
+    viewer_press: Option<(f32, f32)>,
+    /// Where the Thread that asked for the open file and the file stood in the last frame, when the file was beside it: a scripted run
+    /// reads it, and the drag of the divider measures against it.
+    beside_seen: std::cell::Cell<Option<file_beside::Beside>>,
     /// Where a file is looked for by a few letters of its name. It is made
     /// when it is first wanted.
     search: Option<Entity<Field>>,
@@ -1360,6 +1369,14 @@ impl Render for Workspace {
         self.report_attention(cx);
         // A zoomed pane has all the room; the others are not drawn, and go on running behind it.
         self.layout = self.tabs[self.active].root.layout_zoomed(area, GAP, self.tabs[self.active].zoomed);
+        // A file that is read beside the Thread that asked for it takes room from that one pane, and no other moves.
+        let beside = self.beside_of(&self.layout);
+        if let Some(beside) = &beside
+            && let Some(slot) = self.layout.panes.iter_mut().find(|(id, _)| *id == beside.asker)
+        {
+            slot.1 = beside.thread;
+        }
+        self.files.beside_seen.set(beside);
         // A header that was carried is let go of when the drag is over, whichever way it ended.
         if self.carrying.is_some() && !cx.has_active_drag() {
             self.carrying = None;
@@ -1488,7 +1505,10 @@ impl Render for Workspace {
             root = root.child(self.render_peek(area, window, cx));
         }
         if self.previewing() {
-            root = root.child(self.render_preview(area, window, cx));
+            root = root.child(self.render_preview(beside.map_or(area, |beside| beside.file), window, cx));
+        }
+        if let Some(beside) = &beside {
+            root = root.child(self.render_viewer_edge(beside, cx));
         }
         if self.browser.window_open {
             root = root.child(self.render_browser_window(area, window, cx));
