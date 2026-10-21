@@ -68,15 +68,11 @@ impl Workspace {
         Place::of(self.focused_pane().and_then(|pane| pane.project.as_ref()), self.files.tree.as_ref().map(|tree| tree.root()))
     }
 
-    /// What the panels call the place of the pane in front, as text for a scripted run: what the head of the sessions and the head of the
-    /// files call it, and what the line of the funnel's menu says for it (`switch` in the text: the name scripts know it by).
+    /// What the panels call the place of the pane in front, as text for a scripted run: what the head of the sessions calls it (the head of
+    /// the files has the switch and the cross only, no name), and what the line of the funnel's menu says for it (`switch` in the text: the
+    /// name scripts know it by).
     pub(super) fn describe_place(&self) -> String {
-        format!(
-            "place: {} | files head {} | switch {}\n",
-            self.sessions_project_name("Sessions"),
-            self.project_name("Files"),
-            self.place().map_or("This project", |place| place.this()),
-        )
+        format!("place: {} | switch {}\n", self.sessions_project_name("Sessions"), self.place().map_or("This project", |place| place.this()))
     }
 
     /// What the head of the sessions calls the project: the project of the pane in front (not the folder its files are at, which can

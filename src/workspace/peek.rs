@@ -1084,9 +1084,30 @@ impl Workspace {
         self.card_stop(id, button, 999.0, window, cx, move |this, window, cx| this.peek_file(forward, window, cx)).flex_none().into_any_element()
     }
 
-    /// The button that hands something to the agent in front: one look wherever it is. It is lit when the pane takes what it
+    /// The title of the tip of a button that adds `what` to the prompt of the agent in front: the button has the one name of the act
+    /// (`Add to prompt`) wherever it lands, and the tip says whose prompt, by the name of the agent that is in front (`Add this piece to
+    /// Claude’s prompt`), or of an agent that is not (`to an agent’s prompt`).
+    pub(super) fn add_to_agent(&self, what: &str, cx: &gpui_kit::App) -> String {
+        let pane = self.tabs.get(self.active).map(|tab| tab.focused);
+        let name = pane.and_then(|pane| self.agents(cx).into_iter().find(|agent| agent.key.1 == pane).map(|agent| agent.title().to_string()));
+        match name {
+            Some(name) => format!("Add {what} to {name}\u{2019}s prompt"),
+            None => format!("Add {what} to an agent\u{2019}s prompt"),
+        }
+    }
+
+    /// The tip of the button of a piece of a change: where it goes (see `add_to_agent`), and what the pane does with it.
+    fn hunk_help(&self, target: Target, cx: &gpui_kit::App) -> (String, &'static str) {
+        match target {
+            Target::Agent => (self.add_to_agent("this piece", cx), "It goes on that pane’s line, to add to and send"),
+            Target::Line => ("Add this piece to the line in front".to_string(), "It is not run: it waits there for you"),
+            Target::Nowhere => ("The pane in front does not take it".to_string(), "Bring an agent in front: it would run there as lines that are typed"),
+        }
+    }
+
+    /// The button that adds something to the prompt of the agent in front: one look wherever it is. It is lit when the pane takes what it
     /// hands, and quiet when it does not, still clickable, for a click says why.
-    fn send_pill(&self, id: impl Into<ElementId>, words: &str, target: Target, help: (&'static str, &'static str)) -> widgets::Pill {
+    fn send_pill(&self, id: impl Into<ElementId>, words: &str, target: Target, help: (String, &str)) -> widgets::Pill {
         let theme = self.theme;
         let colours = if target == Target::Nowhere {
             widgets::Colours { fill: theme.chip, text: theme.text_faint, hover: theme.pill_hover, press: crate::design::press(&theme) }
@@ -1108,7 +1129,7 @@ impl Workspace {
             .font_weight(gpui_kit::FontWeight::MEDIUM)
             .child(glyph(assets::SEND, controls::ICON, colours.text))
             .child(SharedString::from(words.to_string()))
-            .tooltip(widgets::tip(help.0, Some(help.1), None, theme))
+            .tooltip(widgets::tip_with(help.0, help.1.to_string(), theme))
     }
 
     /// The line over a piece of a change: where it is in the file, what it put in and took out, and the button that hands it
@@ -1124,13 +1145,8 @@ impl Workspace {
     ) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let (added, removed) = hunk.counts();
-        let help = match target {
-            Target::Agent => ("Hand this piece to the agent in front", "It goes on that pane’s line, to add to and send"),
-            Target::Line => ("Put this piece on the line in front", "It is not run: it waits there for you"),
-            Target::Nowhere => ("The pane in front does not take it", "Bring an agent in front: it would run there as lines that are typed"),
-        };
         let button = self
-            .send_pill(("peek-send", ix), words, target, help)
+            .send_pill(("peek-send", ix), words, target, self.hunk_help(target, cx))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.send_hunk(ix, window, cx)));
         div()
             .flex_none()
@@ -1373,9 +1389,9 @@ impl Workspace {
     /// The button that hands the comments to the agent in front, or says that it cannot.
     fn review_send_button(&self, id: &'static str, target: Target, label: &str, cx: &mut Context<Self>) -> widgets::Pill {
         let help = match target {
-            Target::Agent => ("Hand the comments to the agent in front", "They go on that pane’s line as one message, to add to and send"),
-            Target::Line => ("Put the comments on the line in front", "They are not run: they wait there for you"),
-            Target::Nowhere => ("The pane in front does not take them", "Bring an agent in front: it would run there as lines that are typed"),
+            Target::Agent => (self.add_to_agent("the comments", cx), "They go on that pane’s line as one message, to add to and send"),
+            Target::Line => ("Add the comments to the line in front".to_string(), "They are not run: they wait there for you"),
+            Target::Nowhere => ("The pane in front does not take them".to_string(), "Bring an agent in front: it would run there as lines that are typed"),
         };
         self.send_pill(id, label, target, help).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.review_send(window, cx)))
     }
@@ -1449,7 +1465,7 @@ impl Workspace {
                     let (added, removed) = shown.counts();
                     let target = self.hunk_target(cx);
                     format!(
-                        "peek: {} {} +{added} -{removed}, {} hunk{}, scrolled {:.0}/{:.0}, button: {}{}\n",
+                        "peek: {} {} +{added} -{removed}, {} hunk{}, scrolled {:.0}/{:.0}, button: {}, tip: {}{}\n",
                         peek.path,
                         peek.mark.letter(),
                         shown.hunks.len(),
@@ -1457,6 +1473,7 @@ impl Workspace {
                         f32::from(peek.scroll.offset().y).abs(),
                         f32::from(peek.scroll.max_offset().y),
                         target.label(),
+                        self.hunk_help(target, cx).0,
                         if peek.updated.is_some_and(|at| at.elapsed() < UPDATED_FOR) { ", updated" } else { "" },
                     )
                 }
