@@ -1070,9 +1070,10 @@ fn the_offers_stand_8_points_over_the_card_when_nothing_is_on_its_edge(cx: &mut 
 }
 
 #[gpui_kit::test]
-fn the_menu_of_a_model_that_does_not_think_says_so_after_its_two_levels(cx: &mut TestAppContext) {
+fn the_menu_of_a_model_that_does_not_think_says_so_after_its_switch(cx: &mut TestAppContext) {
     use crate::chat_options::fixtures;
-    // omp's catalogue marks DeepSeek-V4.1-Flash as a model that does not reason: its menu has an Off and an Auto, and says why.
+    // omp's catalogue marks DeepSeek-V4.1-Flash as a model that does not reason: its two levels, an Off and an Auto, are one row with a
+    // switch (a track of two stops is no track), and the menu says why.
     let items = fixtures::learned(&fixtures::omp_non_reasoning());
     let at = items.iter().position(|setting| setting.id == "model").expect("omp has a model");
     let (_guard, handle, terminal, _view) = chat_window(cx, true, vec![]);
@@ -1092,8 +1093,9 @@ fn the_menu_of_a_model_that_does_not_think_says_so_after_its_two_levels(cx: &mut
         window.render_frame(cx);
         let boxes = boxes_drawn();
         let top = |name: &str| boxes.get(name).unwrap_or_else(|| panic!("no {name} in the open menu: {boxes:?}")).1;
-        let (off, auto, note) = (top("chat-setting-thinking-off"), top("chat-setting-thinking-auto"), top("chat-model-levels-note"));
-        assert!(top("chat-setting-model-anthropic-claude-sonnet-4-5") < off && off < auto && auto < note, "the levels, then the note: {off} {auto} {note}");
+        let (switch, note) = (top("chat-setting-thinking-switch"), top("chat-model-levels-note"));
+        assert!(top("chat-setting-model-anthropic-claude-sonnet-4-5") < switch && switch < note, "the switch, then the note: {switch} {note}");
+        assert!(!boxes.keys().any(|name| name.starts_with("chat-setting-thinking-") && name != "chat-setting-thinking-switch") && !boxes.contains_key("chat-level-slider"), "a row, not rows and not a track: {boxes:?}");
         assert!(!boxes.keys().any(|name| name.starts_with("chat-setting-agent-")), "and no agents under the note: {boxes:?}");
     })
     .unwrap();

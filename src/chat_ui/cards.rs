@@ -645,23 +645,14 @@ pub(super) fn model_items(
     let lines = model_search::plan(control, query);
     let levels_id = control.levels_id.as_deref().unwrap_or("effort");
     for line in &lines {
-        // MOCK (design7_thinking_slider, way A): one slider row where the section `Thinking` and its rows were.
-        if level_mock::way() == level_mock::Way::Slider {
-            match line {
-                Line::Level(_) => continue,
-                Line::Thinking => {
-                    menu = menu.item(level_mock::slider_item(view, control, live.clone()));
-                    continue;
-                }
-                _ => {}
-            }
-        }
         menu = menu.item(match line {
             Line::Group(name) => quiet_label(name, format!("chat-model-group-{}", crate::probe::slug(name, || "group".to_string())), live.clone()),
             Line::Model(row) => choice_item(view, &control.id, &row.value, &row.title, row.tip.as_deref(), row.current, row.thinks, live.clone()),
             Line::Rule => PopupMenuItem::separator(),
             Line::Thinking => quiet_label("Thinking", "chat-model-thinking".to_string(), live.clone()),
             Line::Level(level) => choice_item(view, levels_id, &level.value, &level.label, level.tip.as_deref(), level.current, false, live.clone()),
+            Line::Slider => level_slider::slider_item(view, control, live.clone()),
+            Line::Switch => level_slider::switch_item(view, control, live.clone()),
             Line::Note(note) => note_item(note, live.clone()),
             Line::Nothing => quiet_label("No model has these words", "chat-model-nothing".to_string(), live.clone()),
         });

@@ -1,28 +1,88 @@
-//! MOCK for the study `design7_thinking_slider`, NEVER MERGED: how a person sets how hard the agent thinks, drawn two ways beside
-//! today's, in the running window. The environment variable `CURSIO_MOCK_LEVEL` picks the way: unset is today's menu (the baseline of
-//! the pictures), `a` is a slider under the models in the model chip's menu, `b` takes the level out of the model chip and gives it a
-//! chip of its own with a short menu. Both read the LIVE settings of the agent each frame, so what is drawn is what the engine
-//! believes: a change is optimistic at once, and a level that the agent refuses snaps back with the agent's own words.
+//! How much the model thinks, as a slider that the menu of the model's chip holds under the models (design7: the owner chose A). It reads
+//! the LIVE settings of the agent each frame, so what is drawn is what the engine believes: a change is optimistic at once, and a level
+//! that the agent refuses snaps back with the agent's own words under the track.
 
 use super::*;
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 
-/// Which of the drawn ways is on.
+// ---- which form the levels take ----
+
+/// The most stops a track has: with more levels than this the stops would be closer than a finger is wide, and the rows of today say
+/// them better.
+pub(super) const MOST_STOPS: usize = 6;
+
+/// How the levels that an agent offers are drawn in the menu of the model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Way {
-    /// Today: a quiet label `Thinking` under the models and one row for each level.
-    Today,
-    /// A: a track with one stop for each level the agent offers, under the models.
+pub(super) enum Form {
+    /// A track with one stop for each level, the lit one named: three to six levels that go from less to more.
     Slider,
-    /// B: the level has its own chip beside the model's, which opens a short menu of the levels.
-    Chip,
+    /// One row with a switch, in the place of a track of two stops: the agent has two levels and one of them is off (Cursor's On and
+    /// Off, omp's Off and Auto on a model that does not reason). `on` and `off` are the places of the two among the levels.
+    Switch { on: usize, off: usize },
+    /// The rows of before, a label and a row for each level: what has no order a track could show, or has more levels than it can hold.
+    Rows,
 }
 
-pub(super) fn way() -> Way {
-    match std::env::var("CURSIO_MOCK_LEVEL").as_deref() {
-        Ok("a") => Way::Slider,
-        Ok("b") => Way::Chip,
-        _ => Way::Today,
+/// What a level is called with the agent's letters and spaces taken out: `Extra High`, `extra-high` and `xhigh` are compared in words.
+fn letters(text: &str) -> String {
+    text.chars().filter(|ch| ch.is_alphanumeric()).collect::<String>().to_lowercase()
+}
+
+/// How far up the scale a level is, from what the agents call theirs, or none where the words say no place on it (the agent's own
+/// default, a name that nobody has used). A rank is only compared with the ranks of the same list: nothing is said of what the words mean
+/// to the model, only that `low` comes before `high`.
+fn rank_of(level: &chat_options::LevelRow) -> Option<u8> {
+    [&level.value, &level.label].into_iter().find_map(|word| match letters(word).as_str() {
+        "off" | "none" | "no" | "false" | "disabled" => Some(0),
+        "minimal" | "min" | "minimum" | "lowest" => Some(1),
+        "low" => Some(2),
+        "medium" | "med" | "mid" | "moderate" => Some(3),
+        "high" => Some(4),
+        "xhigh" | "extrahigh" | "veryhigh" => Some(5),
+        "max" | "maximum" | "highest" => Some(6),
+        _ => None,
+    })
+}
+
+/// Whether a level is the agent's own choice and not a point of the scale: `Default`, `Provider default` and `Auto`. It is a ring on the
+/// track and not a dot, and it has no rank.
+fn is_own_choice(level: &chat_options::LevelRow) -> bool {
+    chat_options::is_usual(&level.label) || level.label.eq_ignore_ascii_case("auto")
+}
+
+/// Whether the levels go from less to more in the order that the agent lists them: every one that is not its own choice has a rank, and
+/// the ranks rise. At least two have one, or there is no scale to put a track along.
+fn in_order(levels: &[chat_options::LevelRow]) -> bool {
+    let (mut before, mut ranked) = (None, 0);
+    for level in levels.iter().filter(|level| !is_own_choice(level)) {
+        let Some(rank) = rank_of(level) else { return false };
+        if before.is_some_and(|before| rank <= before) {
+            return false;
+        }
+        (before, ranked) = (Some(rank), ranked + 1);
+    }
+    ranked >= 2
+}
+
+/// Which form the levels of this model control take. Only what is in the agent's own list is drawn: a level is never made up, renamed or
+/// put in another order.
+pub(super) fn form_of(control: &chat_options::ModelControl) -> Form {
+    let levels = &control.levels;
+    // A list with no level lit has no place to put the knob.
+    if control.levels_id.is_none() || !levels.iter().any(|level| level.current) {
+        return Form::Rows;
+    }
+    match levels.len() {
+        2 => {
+            let off = |level: &chat_options::LevelRow| rank_of(level) == Some(0);
+            match (off(&levels[0]), off(&levels[1])) {
+                (true, false) => Form::Switch { on: 1, off: 0 },
+                (false, true) => Form::Switch { on: 0, off: 1 },
+                _ => Form::Rows,
+            }
+        }
+        3..=MOST_STOPS if in_order(levels) => Form::Slider,
+        _ => Form::Rows,
     }
 }
 
@@ -47,52 +107,27 @@ fn refusal(view: &WeakEntity<ChatView>, cx: &App, id: &str) -> Option<String> {
     chars.next().map(|first| first.to_uppercase().chain(chars).collect())
 }
 
-/// B: the footer with the levels taken out of the model, which is what its chip and its menu are made of in this way.
-pub(super) fn model_only(mut footer: chat_options::Footer) -> chat_options::Footer {
-    if let Some(model) = footer.model.as_mut() {
-        model.levels.clear();
-        model.level = None;
-        model.levels_note = None;
-        model.levels_id = None;
-    }
-    footer
+/// The row of the model chip's menu for a model with two levels, one of them off: `Thinking` and a switch, as every option that is a plain
+/// on and off has in its menu (`cards::switch_item`: a press on the row sends the other level and shuts the menu). It is named
+/// `chat-setting-{id}-switch`, as those are.
+pub(super) fn switch_item(view: &WeakEntity<ChatView>, control: &chat_options::ModelControl, live: LiveTheme) -> PopupMenuItem {
+    // `plan` gives this line only for a control that is a switch, and reads the same control.
+    let Form::Switch { on, off } = form_of(control) else { return PopupMenuItem::separator() };
+    let (on, off) = (&control.levels[on], &control.levels[off]);
+    let option = chat_options::OtherControl {
+        id: control.levels_id.clone().unwrap_or_default(),
+        name: "Thinking".to_string(),
+        kind: chat_options::OtherKind::Switch { on: on.current, on_value: on.value.clone(), off_value: off.value.clone() },
+        note: None,
+        rows: Vec::new(),
+        chip: None,
+        marked: false,
+    };
+    let next = if on.current { &off.value } else { &on.value };
+    cards::switch_item(view, &option, on.current, next, live)
 }
 
-/// B: the menu of the level chip, and the list that the overflow shows for it: a quiet head, then a row for each level.
-fn level_menu(control: &chat_options::ModelControl, live: LiveTheme, view: &WeakEntity<ChatView>) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
-    let (control, view) = (Arc::new(control.clone()), view.clone());
-    move |menu, _, _| {
-        let id = control.levels_id.as_deref().unwrap_or("effort");
-        let mut menu = menu.min_w(px(200.0)).max_w(px(OTHER_MENU_MAX)).item(quiet_label("Thinking", "chat-level-head".to_string(), live.clone()));
-        for level in &control.levels {
-            menu = menu.item(choice_item(&view, id, &level.value, &level.label, level.tip.as_deref(), level.current, false, live.clone()));
-        }
-        menu
-    }
-}
-
-/// B: the chip of the level beside the model's: the brain and the agent's own word for the level, with a caret like every chip.
-pub(super) fn chip_entry(
-    chat: &ChatView,
-    cx: &mut Context<ChatView>,
-    at: usize,
-    control: &chat_options::ModelControl,
-    live: LiveTheme,
-    view: &WeakEntity<ChatView>,
-) -> slots::Entry {
-    let theme = chat.theme;
-    let word = control.levels.iter().find(|level| level.current).map_or_else(|| "Thinking".to_string(), |level| level.label.clone());
-    let parts = vec![
-        glyph(BRAIN, crate::controls::ICON_SMALL, theme.text_faint).into_any_element(),
-        named(chip_words(word).text_color(theme.text), || "chat-level-name".to_string()).into_any_element(),
-    ];
-    let menu = level_menu(control, live.clone(), view);
-    let listed = level_menu(control, live, view);
-    let chip = chat.setting_chip(cx, at, "level", parts, theme.pill_hover.opacity(0.0), theme.pill_hover, menu);
-    slots::Entry::new(slots::Slot::Level, named(chip, || "chat-level-picker".to_string()).into_any_element()).listed(listed)
-}
-
-/// A: the row of the model chip's menu that holds the slider. It cannot be chosen as a row (the slider is what is pressed in it).
+/// The row of the model chip's menu that holds the slider. It cannot be chosen as a row (the slider is what is pressed in it).
 pub(super) fn slider_item(view: &WeakEntity<ChatView>, control: &chat_options::ModelControl, live: LiveTheme) -> PopupMenuItem {
     let (view, stops) = (view.clone(), control.levels.len());
     let at = control.levels.iter().position(|level| level.current).unwrap_or(0);
@@ -106,7 +141,7 @@ pub(super) fn slider_item(view: &WeakEntity<ChatView>, control: &chat_options::M
     .disabled(true)
 }
 
-/// A: the slider, a small view of its own so that it keeps the pointer and the keys it is given between frames.
+/// The slider, a small view of its own so that it keeps the pointer and the keys it is given between frames.
 pub(super) struct LevelSlider {
     view: WeakEntity<ChatView>,
     live: LiveTheme,
@@ -214,7 +249,7 @@ impl Render for LevelSlider {
         let lit = if held { shown.min(stops - 1) } else { at };
 
         // Where the words of the rows above stand (the body is padded by S3 for the knob, which hangs over the ends of the track).
-        let heading = named(div().ml(px(-S3)).text_size(px(META)).text_color(theme.text_faint).child("Thinking"), || "chat-level-title".to_string());
+        let heading = named(div().ml(px(-S3)).text_size(px(META)).text_color(theme.text_faint).child("Thinking"), || "chat-model-thinking".to_string());
 
         // The track is the kit's slider, in the colours of the window; the stops are laid over it, and a box of 24 by 28 over each one is
         // what a script (or a finger) names.
@@ -324,5 +359,84 @@ impl Render for LevelSlider {
             .child(names)
             .children(note)
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chat_options::fixtures;
+
+    fn level(value: &str, label: &str, current: bool) -> chat_options::LevelRow {
+        chat_options::LevelRow { value: value.into(), label: label.into(), tip: None, current }
+    }
+
+    /// The model control of a stand-in agent's settings, as the menu reads it.
+    fn control(who: &str, said: &serde_json::Value) -> chat_options::ModelControl {
+        chat_options::footer(who, &fixtures::learned(said)).model.expect("the agent has a model control")
+    }
+
+    /// A control of this id with these levels and the first one lit.
+    fn with_levels(words: &[(&str, &str)]) -> chat_options::ModelControl {
+        let mut control = control("Claude", &fixtures::claude_code());
+        control.levels = words.iter().enumerate().map(|(at, (value, label))| level(value, label, at == 0)).collect();
+        control
+    }
+
+    #[test]
+    fn the_real_level_sets_of_the_agents_take_the_form_that_their_order_gives() {
+        // The ring (`Default`, `Provider default`, `Auto`) is a stop of the agent's own choosing; what has an order along the way is a track.
+        assert_eq!(form_of(&control("Claude", &fixtures::claude_code())), Form::Slider, "Claude: Default, Low, Medium, High, Max");
+        assert_eq!(form_of(&control("Codex", &fixtures::codex())), Form::Slider, "Codex: Low, Medium, High, Extra High");
+        assert_eq!(form_of(&control("Cursor", &fixtures::cursor_select())), Form::Slider, "Cursor with a select: Low, Medium, High");
+        assert_eq!(form_of(&control("OpenCode", &fixtures::opencode())), Form::Slider, "OpenCode: Default, High, Max");
+        assert_eq!(form_of(&control("pi", &fixtures::pi())), Form::Slider, "pi: Off to Xhigh, six stops");
+        assert_eq!(form_of(&control("omp", &fixtures::omp_reasoning())), Form::Slider, "omp on a model that reasons: Off, Auto, Minimal to High");
+        assert_eq!(form_of(&control("dsh", &fixtures::dsh())), Form::Slider, "a Provider default and Low, Medium, High");
+        // Two levels with an Off in them are a switch, and which of the two is the on is said by their places.
+        assert_eq!(form_of(&control("Cursor", &fixtures::cursor_boolean())), Form::Switch { on: 0, off: 1 }, "Cursor's On and Off");
+        assert_eq!(form_of(&control("omp", &fixtures::omp_non_reasoning())), Form::Switch { on: 1, off: 0 }, "omp's Off and Auto on a model that does not reason");
+    }
+
+    #[test]
+    fn what_a_track_cannot_say_is_the_rows_of_before() {
+        let one_more = |mut control: chat_options::ModelControl, at: usize, value: &str| {
+            control.levels.insert(at, level(value, value, false));
+            control
+        };
+        // Seven levels are more than a finger is wide apart on a menu: the rows say them.
+        let seven = with_levels(&[("off", "Off"), ("minimal", "Minimal"), ("low", "Low"), ("medium", "Medium"), ("high", "High"), ("xhigh", "Xhigh"), ("max", "Max")]);
+        assert_eq!(seven.levels.len(), 7);
+        assert_eq!(form_of(&seven), Form::Rows, "seven levels");
+        assert_eq!(form_of(&with_levels(&[("off", "Off"), ("minimal", "Minimal"), ("low", "Low"), ("medium", "Medium"), ("high", "High"), ("xhigh", "Xhigh")])), Form::Slider, "six are the most");
+        // A name that is on no scale, a level out of its place and two of the same height have no track to stand along.
+        assert_eq!(form_of(&one_more(control("Claude", &fixtures::claude_code()), 2, "turbo")), Form::Rows, "a word that is on no scale");
+        assert_eq!(form_of(&with_levels(&[("high", "High"), ("low", "Low"), ("medium", "Medium")])), Form::Rows, "high before low");
+        assert_eq!(form_of(&with_levels(&[("low", "Low"), ("low2", "low"), ("high", "High")])), Form::Rows, "two lows");
+        assert_eq!(form_of(&with_levels(&[("slow", "Slow"), ("fast", "Fast"), ("faster", "Faster")])), Form::Rows, "words of no order");
+        // One level with a rank and a ring is no scale either.
+        assert_eq!(form_of(&with_levels(&[("default", "Default"), ("auto", "Auto"), ("high", "High")])), Form::Rows, "a ring, a ring and one rank");
+        // Two levels are a switch only where one of them is Off; Low and High are two rows, each a choice.
+        assert_eq!(form_of(&with_levels(&[("low", "Low"), ("high", "High")])), Form::Rows, "two levels that are not on and off");
+        assert_eq!(form_of(&with_levels(&[("off", "Off"), ("none", "None")])), Form::Rows, "two offs");
+        // No level lit, no knob to put anywhere; no id, nothing to send.
+        let mut unlit = control("Claude", &fixtures::claude_code());
+        unlit.levels.iter_mut().for_each(|level| level.current = false);
+        assert_eq!(form_of(&unlit), Form::Rows, "no level in use");
+        let mut nameless = control("Claude", &fixtures::claude_code());
+        nameless.levels_id = None;
+        assert_eq!(form_of(&nameless), Form::Rows, "no id to send the choice under");
+    }
+
+    #[test]
+    fn the_agents_own_names_for_a_height_are_one_scale() {
+        let rank = |value: &str, label: &str| rank_of(&level(value, label, false));
+        assert_eq!(rank("xhigh", "Extra High"), Some(5), "Codex's name and its value are one height");
+        assert_eq!(rank("", "Extra-High"), rank("", "extra high"), "spaces, dashes and capitals do not make a level");
+        assert_eq!(rank("false", "Off"), Some(0));
+        assert_eq!(rank("max", "Max"), Some(6));
+        assert_eq!(rank("", "Provider default"), None, "an agent's own choice has no height");
+        assert!(is_own_choice(&level("", "Provider default", false)) && is_own_choice(&level("default", "Default", false)) && is_own_choice(&level("auto", "Auto", false)));
+        assert!(!is_own_choice(&level("off", "Off", false)) && !is_own_choice(&level("high", "High", false)));
     }
 }

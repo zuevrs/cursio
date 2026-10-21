@@ -24,9 +24,13 @@ pub(super) enum Line<'a> {
     Model(&'a chat_options::ModelRow),
     /// The rule between the models and how much the model thinks.
     Rule,
-    /// The label of the part about how much the model thinks.
+    /// The label of the part about how much the model thinks, over the rows of its levels (`level_slider::Form::Rows`).
     Thinking,
     Level(&'a chat_options::LevelRow),
+    /// How much the model thinks as a track with a stop for each level, which has its own label (`level_slider::Form::Slider`).
+    Slider,
+    /// How much the model thinks as one row with a switch, for a model that has two levels, one of them off (`level_slider::Form::Switch`).
+    Switch,
     /// What the agent cannot say with a level, in small print: it cannot be chosen.
     Note(&'a str),
     /// What a query that no model has says.
@@ -75,8 +79,14 @@ pub(super) fn plan<'a>(control: &'a chat_options::ModelControl, query: &str) -> 
         if !out.is_empty() {
             out.push(Line::Rule);
         }
-        out.push(Line::Thinking);
-        out.extend(control.levels.iter().map(Line::Level));
+        match level_slider::form_of(control) {
+            level_slider::Form::Slider => out.push(Line::Slider),
+            level_slider::Form::Switch { .. } => out.push(Line::Switch),
+            level_slider::Form::Rows => {
+                out.push(Line::Thinking);
+                out.extend(control.levels.iter().map(Line::Level));
+            }
+        }
         if let Some(note) = &control.levels_note {
             out.push(Line::Note(note));
         }
@@ -175,6 +185,11 @@ mod tests {
         LevelRow { value: value.into(), label: value.into(), tip: None, current: false }
     }
 
+    /// The levels of a list, the one at `at` the level that is on.
+    fn levels(words: &[&str], at: usize) -> Vec<LevelRow> {
+        words.iter().enumerate().map(|(place, word)| LevelRow { current: place == at, ..level(word) }).collect()
+    }
+
     fn control(rows: Vec<ModelRow>, levels: Vec<LevelRow>, note: Option<&str>) -> ModelControl {
         ModelControl {
             id: "model".into(),
@@ -201,7 +216,8 @@ mod tests {
     }
 
     /// The plan in words: `[Group]` for a label, the title of a model, `-` for the rule, `(Thinking)` for the label of the levels, `>level`
-    /// for a level, `"note"` for the note, `<none>` for what is said when nothing matches.
+    /// for a level, `(slider)` and `(switch)` for the two forms that take the place of that label and its levels, `"note"` for the note,
+    /// `<none>` for what is said when nothing matches.
     fn told(lines: &[Line]) -> Vec<String> {
         lines
             .iter()
@@ -211,6 +227,8 @@ mod tests {
                 Line::Rule => "-".to_string(),
                 Line::Thinking => "(Thinking)".to_string(),
                 Line::Level(level) => format!(">{}", level.value),
+                Line::Slider => "(slider)".to_string(),
+                Line::Switch => "(switch)".to_string(),
                 Line::Note(note) => format!("\"{note}\""),
                 Line::Nothing => "<none>".to_string(),
             })
@@ -252,11 +270,43 @@ mod tests {
 
     #[test]
     fn how_much_it_thinks_follows_the_models_set_apart_by_a_rule_and_a_note_ends_it() {
-        let levels = vec![level("off"), level("auto")];
-        let omp = control(vec![row("a", "A", ""), row("b", "B", "")], levels.clone(), Some("not a reasoning model"));
-        assert_eq!(told(&plan(&omp, "")), ["A", "B", "-", "(Thinking)", ">off", ">auto", "\"not a reasoning model\""]);
-        let claude = control(vec![row("a", "A", "")], levels, None);
-        assert_eq!(told(&plan(&claude, "")), ["A", "-", "(Thinking)", ">off", ">auto"], "no note where the agent says none");
+        // Two levels, one of them off, are one row with a switch; with the note of omp under it. Three that go from less to more are a track.
+        let two = levels(&["off", "auto"], 0);
+        let omp = control(vec![row("a", "A", ""), row("b", "B", "")], two.clone(), Some("not a reasoning model"));
+        assert_eq!(told(&plan(&omp, "")), ["A", "B", "-", "(switch)", "\"not a reasoning model\""]);
+        let cursor = control(vec![row("a", "A", "")], two, None);
+        assert_eq!(told(&plan(&cursor, "")), ["A", "-", "(switch)"], "no note where the agent says none");
+        let claude = control(vec![row("a", "A", "")], levels(&["default", "low", "medium", "high", "max"], 3), None);
+        assert_eq!(told(&plan(&claude, "")), ["A", "-", "(slider)"], "the track is one line: it has its own label and no row for a level");
+    }
+
+    #[test]
+    fn levels_that_a_track_cannot_say_are_the_rows_of_before_with_their_label() {
+        let more = |words: &[&str]| told(&plan(&control(vec![row("a", "A", "")], levels(words, 0), None), ""));
+        assert_eq!(more(&["low", "medium", "high", "max", "ultra", "extreme", "insane"]), ["A", "-", "(Thinking)", ">low", ">medium", ">high", ">max", ">ultra", ">extreme", ">insane"], "seven levels are more than a track holds");
+        assert_eq!(more(&["slow", "fast", "faster"]), ["A", "-", "(Thinking)", ">slow", ">fast", ">faster"], "words that say no order are not put along a track");
+        assert_eq!(more(&["high", "low", "medium"]), ["A", "-", "(Thinking)", ">high", ">low", ">medium"], "nor are levels that the agent lists from more to less");
+        assert_eq!(more(&["low", "high"]), ["A", "-", "(Thinking)", ">low", ">high"], "two levels that are not an on and an off stay rows");
+        assert_eq!(more(&["default", "auto", "high"]), ["A", "-", "(Thinking)", ">default", ">auto", ">high"], "one level with a place on the scale is no scale");
+        assert_eq!(more(&["low"]), ["A", "-", "(Thinking)", ">low"], "a list of one is a row");
+        let none_lit = control(vec![row("a", "A", "")], vec![level("low"), level("medium"), level("high")], None);
+        assert_eq!(told(&plan(&none_lit, "")), ["A", "-", "(Thinking)", ">low", ">medium", ">high"], "a track needs a level that is on to put its knob at");
+    }
+
+    #[test]
+    fn a_track_is_for_what_has_three_to_six_levels_in_order_and_the_agents_own_choice_is_no_stop_on_the_scale() {
+        let track = |words: &[&str]| told(&plan(&control(vec![row("a", "A", "")], levels(words, 1), None), ""));
+        for words in [
+            &["low", "medium", "high"][..],
+            &["default", "low", "medium", "high", "max"],
+            &["provider default", "low", "medium", "high"],
+            &["off", "auto", "minimal", "low", "medium", "high"],
+            &["off", "minimal", "low", "medium", "high", "xhigh"],
+            &["low", "medium", "high", "xhigh"],
+            &["off", "low", "high", "max"],
+        ] {
+            assert_eq!(track(words), ["A", "-", "(slider)"], "{words:?}");
+        }
     }
 
     #[test]
