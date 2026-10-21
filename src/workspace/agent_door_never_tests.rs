@@ -49,8 +49,9 @@ fn the_sheet_over_the_screen_of_each_agent_that_has_one_writes_nothing_starts_no
 fn a_pane_that_has_no_agent_in_front_of_it_has_no_line_to_press_and_no_sheet_is_made_for_it(cx: &mut TestAppContext) {
     let home = TestHome::of_all_seven("door-never-none");
     let before = home.snapshot();
-    // A shell, a program that is not an agent, and an agent that has no screen of its own that Cursio knows (Gemini CLI, dsh).
-    for program in ["zsh", "vim", "gemini", "dsh"] {
+    // A shell, a program that is not an agent, and an agent of the catalogue that is not one of the nine that have a card (Goose). Gemini CLI and
+    // dsh were the example here before `fix16_agent_dsh_gemini` gave them a screen of their own: their screens have the line now.
+    for program in ["zsh", "vim", "goose"] {
         let (_guard, handle, workspace) = window_of(cx, &home, &[(PANE, program)], false);
         cx.update_window(handle, |_, _, cx| {
             let ws = workspace.read(cx);
