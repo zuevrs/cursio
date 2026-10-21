@@ -1548,38 +1548,17 @@ impl Workspace {
             .items_center()
             .gap(px(7.0))
             .children(disc)
+            // The name and its folder are one line in one size (`name_and_rest`): the folder was 11 points beside a name of 12.5 and stood
+            // on a line of its own, 0.6 points off.
             .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .items_baseline()
-                    .gap(px(6.0))
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .child(
-                        div()
-                            .min_w_0()
-                            .flex_shrink(1.0)
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .text_size(px(12.5))
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
-                            .text_color(theme.text)
-                            .child(SharedString::from(name)),
-                    )
-                    .when_some(folder, |this, folder| {
-                        this.child(
-                            div()
-                                .min_w_0()
-                                .flex_shrink(2.0)
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .text_size(px(11.0))
-                                .text_color(theme.text_faint)
-                                .child(SharedString::from(folder)),
-                        )
-                    }),
+                super::name_and_rest::name_and_rest(
+                    12.5,
+                    6.0,
+                    (SharedString::from(name), theme.text, gpui_kit::FontWeight::MEDIUM),
+                    folder.map(|folder| (SharedString::from(folder), theme.text_faint)),
+                    ("overview-title", ix),
+                )
+                .flex_1(),
             )
             .when_some(chip, |this, (word, colour, fill)| {
                 this.child(
