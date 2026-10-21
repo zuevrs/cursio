@@ -30,6 +30,12 @@ impl ChatView {
         let live = self.card_theme.clone();
         let (who, settings) = (log.who.clone(), log.settings.clone());
         let footer = chat_options::footer(&who, &settings);
+        // The first level that the agent says for how much it thinks is the one that the Thread opened with (the track's arrow goes back to it).
+        if let Some(control) = &footer.model
+            && let (Some(id), Some(level)) = (&control.levels_id, control.levels.iter().find(|level| level.current))
+        {
+            self.opened_levels.borrow_mut().entry(id.clone()).or_insert_with(|| level.value.clone());
+        }
         let view = cx.entity().downgrade();
         let bare = theme.pill_hover.opacity(0.0);
         // What a chip is known by to the window is the place of its setting among the others, told by the id that the agent gave it.

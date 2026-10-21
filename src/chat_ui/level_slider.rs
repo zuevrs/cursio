@@ -1,9 +1,17 @@
-//! How much the model thinks, as a slider that the menu of the model's chip holds under the models (design7: the owner chose A). It reads
-//! the LIVE settings of the agent each frame, so what is drawn is what the engine believes: a change is optimistic at once, and a level
-//! that the agent refuses snaps back with the agent's own words under the track.
+//! How much the model thinks, as a track that the menu of the model's chip holds under the models (design7: the owner chose A, and the
+//! look of Codex's slider at its top level: a thick pill, a white knob, the lit level's name big over it, a glow at the top stop). It
+//! reads the LIVE settings of the agent each frame, so what is drawn is what the engine believes: a change is optimistic at once, and a
+//! level that the agent refuses snaps back with the agent's own words under the track.
+//!
+//! The kit's slider is only the behaviour here (its track is what is pressed, its indicator the length the knob runs over, and what it
+//! says is the stop under the hand): everything that is seen is drawn by this file from the theme's colours.
 
 use super::*;
-use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
+use crate::controls;
+use gpui_kit::base::{Slider as Behaviour, SliderIndicator, SliderTrack};
+use gpui_kit::component::slider::{SliderEvent, SliderState};
+use gpui_kit::{Animation, AnimationExt as _, BoxShadow, Hsla};
+use std::time::{Duration, Instant};
 
 // ---- which form the levels take ----
 
@@ -94,22 +102,9 @@ fn live_control(view: &WeakEntity<ChatView>, cx: &App) -> Option<chat_options::M
     chat_options::footer(&log.who, &log.settings).model
 }
 
-/// What the agent said when it refused the level that was just asked for: the red note that the engine puts at the end of the Thread
-/// (`changed`: `{id} did not change to {value}: {the agent's words}`), as the words after the colon with a capital.
-fn refusal(view: &WeakEntity<ChatView>, cx: &App, id: &str) -> Option<String> {
-    let chat = view.upgrade()?;
-    let terminal = chat.read(cx).terminal.clone();
-    let log = terminal.read(cx).chat()?;
-    let Item::Note { text, bad: true } = log.items.last()? else { return None };
-    let rest = text.strip_prefix(id)?.strip_prefix(" did not change to ")?;
-    let said = rest.split_once(": ").map_or(rest, |(_, said)| said);
-    let mut chars = said.chars();
-    chars.next().map(|first| first.to_uppercase().chain(chars).collect())
-}
-
 /// The row of the model chip's menu for a model with two levels, one of them off: `Thinking` and a switch, as every option that is a plain
 /// on and off has in its menu (`cards::switch_item`: a press on the row sends the other level and shuts the menu). It is named
-/// `chat-setting-{id}-switch`, as those are.
+/// `chat-setting-{id}-switch`, as those are, and it has no glow: a switch is not a scale.
 pub(super) fn switch_item(view: &WeakEntity<ChatView>, control: &chat_options::ModelControl, live: LiveTheme) -> PopupMenuItem {
     // `plan` gives this line only for a control that is a switch, and reads the same control.
     let Form::Switch { on, off } = form_of(control) else { return PopupMenuItem::separator() };
@@ -127,39 +122,161 @@ pub(super) fn switch_item(view: &WeakEntity<ChatView>, control: &chat_options::M
     cards::switch_item(view, &option, on.current, next, live)
 }
 
-/// The row of the model chip's menu that holds the slider. It cannot be chosen as a row (the slider is what is pressed in it).
-pub(super) fn slider_item(view: &WeakEntity<ChatView>, control: &chat_options::ModelControl, live: LiveTheme) -> PopupMenuItem {
+// ---- where the stops are pressed
+
+/// The knob is 32 points across and the pill it runs in 28 tall: the knob stands a little proud of the pill, as Codex's does.
+const KNOB: f32 = 32.0;
+const PILL: f32 = 28.0;
+/// The height of the strip that the pill and the knob lie in, and of every stop's pressed zone: a little air round the knob for its shadow.
+const REEL: f32 = 36.0;
+/// How far the pill and the pressed strip reach beyond the first stop and the last: the knob's radius, so that the knob at an end is
+/// inside the pill, and an end stop is pressed by 16 points of its own as well as by half a step (six stops over the least menu would
+/// leave an end zone of 17 points without it, and a finger is 24).
+const PAD: f32 = KNOB / 2.0;
+
+/// Where the zone of a stop ends and the next one begins, as a fraction of the way between the first stop and the last: halfway between
+/// the two. A press is the stop whose zone it is in (the kit rounds the place of the pointer to the nearest stop), so these are the real
+/// pressed zones, and the boxes that a script names are cut at the same places.
+fn cuts(stops: usize) -> Vec<f32> {
+    (0..stops.saturating_sub(1)).map(|ix| (ix as f32 + 0.5) / (stops - 1) as f32).collect()
+}
+
+/// The zones of `stops` stops over a way of `way` points between the first and the last, as (left, width) from the left end of the pill:
+/// the zones are side by side and fill the pill, the first and the last reaching `PAD` beyond their stops.
+#[cfg(test)]
+fn zones(stops: usize, way: f32) -> Vec<(f32, f32)> {
+    let cuts = cuts(stops);
+    (0..stops)
+        .map(|ix| {
+            let left = if ix == 0 { 0.0 } else { PAD + cuts[ix - 1] * way };
+            let right = if ix == stops - 1 { PAD + way + PAD } else { PAD + cuts[ix] * way };
+            (left, right - left)
+        })
+        .collect()
+}
+
+// ---- the glow
+
+/// The colour the track glows with at its top stop: the scheme's own `pick` turned a little way round the colour wheel (blue towards
+/// violet) and made light, so that every scheme has a glow of its own colour and the themes are given nothing new.
+fn glow_of(theme: &Theme) -> Hsla {
+    Hsla { h: (theme.pick.h + 0.12).rem_euclid(1.0), s: theme.pick.s.clamp(0.55, 0.95), l: 0.70, a: 1.0 }
+}
+
+/// What the fill is at a place on the track, 0 at the first stop and 1 at the last: the plain `pick` low down, and more of the glow the
+/// higher the knob is (by the square of the place, so that the middle of the track is still nearly `pick`).
+fn fill_at(theme: &Theme, place: f32) -> Hsla {
+    crate::theme::mix(theme.pick, glow_of(theme), place.clamp(0.0, 1.0).powi(2))
+}
+
+/// The ink of the lit level's name: the colour of the fill at its place, moved only as far as it takes to be read on the menu.
+fn name_ink(theme: &Theme, place: f32) -> Hsla {
+    crate::theme::readable(fill_at(theme, place), theme.overlay, 4.5)
+}
+
+/// Where the stars of the glow stand: their place along the fill (a fraction of its length, none near the knob that covers its end), how
+/// far from the top of the pill, how big they are and how long one twinkle takes in milliseconds. A few, and always the same ones, so
+/// that the glow is one picture and not a new one each time the knob goes to the top.
+const STARS: [(f32, f32, f32, u64); 9] = [
+    (0.05, 8.0, 2.0, 2600),
+    (0.14, 19.0, 1.5, 3300),
+    (0.25, 10.0, 2.5, 2900),
+    (0.36, 20.0, 1.5, 3700),
+    (0.47, 7.0, 2.0, 3100),
+    (0.57, 18.0, 2.5, 2700),
+    (0.68, 11.0, 1.5, 3500),
+    (0.77, 20.0, 2.0, 3000),
+    (0.86, 9.0, 2.5, 3400),
+];
+
+/// A star: a small light dot, still unless motion is wanted, and then it dims and returns, slowly (`widgets::moves()` is false for
+/// reduced motion and in a scripted run, and a run that steps the clock by hand takes its pictures of the still one).
+fn star(ix: usize, theme: &Theme) -> AnyElement {
+    let (at, top, size, period) = STARS[ix];
+    let rest = 0.55 + 0.15 * (ix % 3) as f32;
+    let dot = widgets::dot(theme.on_pick.opacity(rest), size).absolute().left(relative(at)).top(px(top));
+    if !widgets::moves() || widgets::step_mode() {
+        return dot.into_any_element();
+    }
+    dot.with_animation(("chat-level-star", ix), Animation::new(Duration::from_millis(period)).repeat(), move |dot, delta| {
+        dot.opacity(0.35 + 0.65 * (1.0 - (delta * 2.0 - 1.0).abs()))
+    })
+    .into_any_element()
+}
+
+/// What lifts the knob off the track: what a floating thing casts, and the one line that a box has (`design::edge_ring`), so that a white
+/// knob on a pale well is seen on a paper scheme too, where the shadow alone is faint.
+fn knob_shadow(theme: &Theme) -> Vec<BoxShadow> {
+    let mut shadow = design::shadow(theme, design::Tone::Floating);
+    shadow.push(design::edge_ring(design::edge_on(theme, theme.on_pick)));
+    shadow
+}
+
+// ---- the reset arrow
+
+/// Where the reset arrow takes the knob: the agent's own choice if it has one on the track (`Default`, `Auto`, `Provider default`), else
+/// the level that the Thread opened with if the track has it. None where the knob is there already.
+fn reset_target(levels: &[chat_options::LevelRow], shown: usize, opened: Option<&str>) -> Option<usize> {
+    let target = levels.iter().position(is_own_choice).or_else(|| opened.and_then(|value| levels.iter().position(|level| level.value == value)))?;
+    (target != shown).then_some(target)
+}
+
+// ---- the slider in the menu
+
+/// The row of the model chip's menu that holds the track. It cannot be chosen as a row (the track is what is pressed in it). `opened_from`
+/// is where the keyboard was when the menu was opened: Esc gives it back there.
+pub(super) fn slider_item(view: &WeakEntity<ChatView>, control: &chat_options::ModelControl, live: LiveTheme, opened_from: Option<FocusHandle>) -> PopupMenuItem {
     let (view, stops) = (view.clone(), control.levels.len());
-    let at = control.levels.iter().position(|level| level.current).unwrap_or(0);
-    // The keyboard goes to the slider as the menu opens, except in a menu that has a field to search in: that has it.
+    // The keyboard goes to the track as the menu opens, except in a menu that has a field to search in: that has it.
     let grab = !control.searchable;
     PopupMenuItem::element(move |window, cx| {
-        let (view, live) = (view.clone(), live.clone());
-        let state = window.use_keyed_state("chat-level-slider-state", cx, move |window, cx| LevelSlider::new(view, live, stops, at, grab, window, cx));
+        let (view, live, from) = (view.clone(), live.clone(), opened_from.clone());
+        let state = window.use_keyed_state("chat-level-slider-state", cx, move |window, cx| LevelSlider::new(view, live, from, stops, grab, window, cx));
         named(div().w_full().child(state), || "chat-level-slider".to_string())
     })
     .disabled(true)
 }
 
-/// The slider, a small view of its own so that it keeps the pointer and the keys it is given between frames.
+/// A choice that this track made, kept until the agent has said what it makes of it.
+struct Sent {
+    index: usize,
+    id: String,
+    value: String,
+    /// How many items the Thread had when it was asked: what the agent says of it comes after.
+    after: usize,
+    /// Whether the settings have said the level was taken (the engine says so at once, before the agent answers).
+    confirmed: bool,
+    at: Instant,
+}
+
+/// The track, a small view of its own so that it keeps the hand and the keys it is given between frames.
 pub(super) struct LevelSlider {
     view: WeakEntity<ChatView>,
     live: LiveTheme,
     slider: Entity<SliderState>,
     focus: FocusHandle,
+    opened_from: Option<FocusHandle>,
     /// Whether a key has been pressed in it: the ring of the focus is drawn only then, as for every control of the window.
     keys: bool,
-    _change: Subscription,
+    /// The stop under the hand while it holds the knob: nothing is sent until it lets go.
+    hand: Option<usize>,
+    /// The last level this track asked the agent for.
+    sent: Option<Sent>,
+    _events: Subscription,
     _watch: Subscription,
 }
 
 impl LevelSlider {
-    fn new(view: WeakEntity<ChatView>, live: LiveTheme, stops: usize, at: usize, grab: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let slider = cx.new(|_| SliderState::new().min(0.0).max(stops.saturating_sub(1).max(1) as f32).step(1.0).default_value(at as f32));
-        let _change = cx.subscribe(&slider, |this, _, event: &SliderEvent, cx| {
-            if let SliderEvent::Change(value) = event {
-                this.choose(value.end().round() as usize, cx);
+    fn new(view: WeakEntity<ChatView>, live: LiveTheme, opened_from: Option<FocusHandle>, stops: usize, grab: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let slider = cx.new(|_| SliderState::new().min(0.0).max(stops.saturating_sub(1).max(1) as f32).step(1.0));
+        let _events = cx.subscribe(&slider, |this, _, event: &SliderEvent, cx| match event {
+            // The knob follows the hand and says the stop under it; nothing is asked of the agent yet.
+            SliderEvent::Change(value) => {
+                this.hand = Some(value.end().round() as usize);
+                cx.notify();
             }
+            // The hand lets go (a click is a press and a letting go, so a click is one choice too): the stop it let go on is the choice.
+            SliderEvent::Release(value) => this.choose(value.end().round() as usize, cx),
         });
         let _watch = cx.observe(&slider, |_, _, cx| cx.notify());
         let focus = cx.focus_handle();
@@ -167,65 +284,68 @@ impl LevelSlider {
             let focus = focus.clone();
             window.defer(cx, move |window, cx| focus.focus(window, cx));
         }
-        Self { view, live, slider, focus, keys: false, _change, _watch }
+        Self { view, live, slider, focus, opened_from, keys: false, hand: None, sent: None, _events, _watch }
     }
 
-    /// Asks the agent for the level at `index`, when it is not the one it has.
+    /// Asks the agent for the level at `index`, when it is not the one it has. The knob goes there at once and stays until the settings
+    /// say it is there (or the agent refuses, or it is not sent).
     fn choose(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.hand = None;
         let Some(control) = live_control(&self.view, cx) else { return };
         let Some(level) = control.levels.get(index) else { return };
+        cx.notify();
         if level.current {
             return;
         }
         let (id, value) = (control.levels_id.clone().unwrap_or_default(), level.value.clone());
-        self.view.update(cx, |chat, cx| chat.set(id, value, cx)).ok();
+        let Some(chat) = self.view.upgrade() else { return };
+        let after = chat.read(cx).terminal.read(cx).chat().map_or(0, |log| log.items.len());
+        let sent = chat.update(cx, |chat, cx| chat.tell(&chat::Input::Set { id: id.clone(), value: value.clone() }, cx));
+        // What was not sent is not waited for: the note of the window says so, and the knob stays where the level is.
+        self.sent = sent.then(|| Sent { index, id, value, after, confirmed: false, at: Instant::now() });
+    }
+
+    /// The stop the knob is at: under the hand while it holds the knob, at the level that was just asked for until the settings say it is
+    /// the level, and at the agent's level.
+    fn shown(&mut self, at: usize) -> usize {
+        if let Some(hand) = self.hand {
+            return hand;
+        }
+        let Some(sent) = self.sent.as_mut() else { return at };
+        if sent.index == at {
+            sent.confirmed = true;
+        }
+        // A level that nothing has taken or refused in three seconds is no longer waited for.
+        if sent.confirmed || sent.at.elapsed() > Duration::from_secs(3) { at } else { sent.index }
+    }
+
+    /// What the agent said when it refused the level that this track asked for last: the words of the red note that the engine puts at the
+    /// end of the Thread (`changed`: `{id} did not change to {value}: {the agent's words}`), with a capital. Only a note that came after
+    /// the asking counts, so a refusal is no longer there once another level is asked for.
+    fn refusal(&self, cx: &App) -> Option<String> {
+        let sent = self.sent.as_ref()?;
+        let chat = self.view.upgrade()?;
+        let terminal = chat.read(cx).terminal.clone();
+        let log = terminal.read(cx).chat()?;
+        let lead = format!("{} did not change to {}: ", sent.id, sent.value);
+        let said = log.items.get(sent.after..)?.iter().rev().find_map(|item| match item {
+            Item::Note { text, bad: true } => text.strip_prefix(&lead),
+            _ => None,
+        })?;
+        let mut chars = said.chars();
+        chars.next().map(|first| first.to_uppercase().chain(chars).collect())
+    }
+
+    /// The level that the Thread opened with, for the reset arrow of an agent that has no level of its own choosing.
+    fn opened(&self, id: &str, cx: &App) -> Option<String> {
+        let chat = self.view.upgrade()?;
+        let opened = chat.read(cx).opened_levels.borrow().get(id).cloned();
+        opened
     }
 }
 
-/// The length of the track in a menu of its least width (the menu's 260 points less the body's padding and the room the knob needs):
-/// the names are placed against it, so a wider menu only has more room than this says.
-const TRACK: f32 = 200.0;
-/// How far the focus ring stands outside the words: the block is padded by this much more and pulled out by the same, so that the ring
-/// is clear of the first and the last name (they hang over the ends of the track) while the words stay where the rows' words are.
-const RING: f32 = 4.0;
-/// The width of the slider's block: the track, the padding on each side for the knob and the ring, and the one point of the ring's line.
-/// It is fixed so that the stops stay under the hand while the level, and so the words of its note, change (a block as wide as its note
-/// moved them by up to 18 points as a drag went on).
-const BODY: f32 = TRACK + 2.0 * (S3 + RING) + 2.0;
-
-/// Which names of the levels are drawn under the stops. The first stands with its left edge `S3` before the track, the last with its right
-/// edge `S3` after it, the others are centred on their stop; a width is a guess of 6 points a letter at `META`. All are drawn when no two
-/// touch (6 points of air); when two do, the lit one comes first and the first and the last are added if they clear what is there.
-fn names_shown(labels: &[&str], lit: usize) -> Vec<bool> {
-    let stops = labels.len();
-    let spacing = TRACK / (stops.saturating_sub(1).max(1)) as f32;
-    let rect = |ix: usize| {
-        let width = labels[ix].chars().count() as f32 * 6.0;
-        if ix == 0 {
-            (-S3, -S3 + width)
-        } else if ix == stops - 1 {
-            (TRACK + S3 - width, TRACK + S3)
-        } else {
-            let at = ix as f32 * spacing;
-            (at - width / 2.0, at + width / 2.0)
-        }
-    };
-    let clear = |a: usize, b: usize| {
-        let (a, b) = (rect(a), rect(b));
-        a.1 + 6.0 <= b.0 || b.1 + 6.0 <= a.0
-    };
-    if (1..stops).all(|ix| clear(ix - 1, ix)) {
-        return vec![true; stops];
-    }
-    let mut shown = vec![false; stops];
-    shown[lit.min(stops - 1)] = true;
-    for ix in [0, stops - 1] {
-        if (0..stops).filter(|&other| shown[other]).all(|other| clear(ix, other)) {
-            shown[ix] = true;
-        }
-    }
-    shown
-}
+/// How wide the names under the two ends of the track may be, of the pill: the one that is longer than that is cut with an ellipsis.
+const END_NAME: f32 = 0.46;
 
 impl Render for LevelSlider {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -235,105 +355,178 @@ impl Render for LevelSlider {
         if stops < 2 {
             return div().into_any_element();
         }
-        let at = control.levels.iter().position(|level| level.current).unwrap_or(0);
-        // The knob is where the agent says the level is; while a hand holds it, it is where the hand has it.
-        let held = cx.has_active_drag();
-        let (shown, raw) = {
-            let state = self.slider.read(cx);
-            (state.value().end().round() as usize, state.percentage().end)
-        };
         let last = (stops - 1) as f32;
-        if !held && (shown != at || (raw - at as f32 / last).abs() > 0.001) {
-            self.slider.update(cx, |state, cx| state.set_value(at as f32, window, cx));
-        }
-        let lit = if held { shown.min(stops - 1) } else { at };
-
-        // Where the words of the rows above stand (the body is padded by S3 for the knob, which hangs over the ends of the track).
-        let heading = named(div().ml(px(-S3)).text_size(px(META)).text_color(theme.text_faint).child("Thinking"), || "chat-model-thinking".to_string());
-
-        // The track is the kit's slider, in the colours of the window; the stops are laid over it, and a box of 24 by 28 over each one is
-        // what a script (or a finger) names.
-        let mut stops_row = div().absolute().size_full();
-        for (ix, level) in control.levels.iter().enumerate() {
-            let f = ix as f32 / last;
-            if ix != lit {
-                let ink = if ix < lit { theme.on_pick.opacity(0.85) } else { theme.text_faint };
-                // `Default`, `Provider default` and `Auto` are the agent's own choice, not a point on the scale: a ring, not a dot.
-                let own = chat_options::is_usual(&level.label) || level.label.eq_ignore_ascii_case("auto");
-                let dot = div().absolute().top(px(10.5)).left(relative(f)).ml(px(-3.5)).size(px(7.0)).rounded_full();
-                stops_row = stops_row.child(if own { dot.border_1().border_color(ink) } else { dot.bg(ink) });
+        self.slider.update(cx, |state, cx| {
+            if state.max_value() != last {
+                *state = SliderState::new().min(0.0).max(last).step(1.0).default_value(0.0);
+                cx.notify();
             }
-            let slug = crate::probe::slug(&level.value, || "value".to_string());
-            // The kit's track ends at its first and last stop, so a press on the very edge is outside it: the boxes that are named for a
-            // script's tap (24 by 28, as a finger needs) are laid six points inside at the two ends, where the tap lands on the track.
-            let inset = if ix == 0 { -6.0 } else if ix == stops - 1 { -18.0 } else { -12.0 };
-            stops_row = stops_row.child(named(div().absolute().top_0().h_full().left(relative(f)).ml(px(inset)).w(px(24.0)), || format!("chat-level-stop-{slug}")));
-        }
-        let track = div()
-            .relative()
-            .w_full()
-            .h(px(28.0))
+        });
+        let at = control.levels.iter().position(|level| level.current).unwrap_or(0);
+        let shown = self.shown(at).min(stops - 1);
+        // Where the knob stands along its way: under the hand, wherever the hand has it (it goes between the stops); else on its stop.
+        let place = match self.hand {
+            Some(_) => self.slider.read(cx).percentage().end.clamp(0.0, 1.0),
+            None => shown as f32 / last,
+        };
+        let level = &control.levels[shown];
+        let id = control.levels_id.clone().unwrap_or_default();
+        let top = place >= 0.999;
+
+        // ---- the head: the label, and the arrow back
+        let reset = reset_target(&control.levels, shown, self.opened(&id, cx).as_deref());
+        let back = match reset {
+            Some(target) => {
+                let words = control.levels[target].label.clone();
+                let hint = if is_own_choice(&control.levels[target]) { "What the agent chooses" } else { "Where this Thread began" };
+                let button = controls::small_button("chat-level-reset", assets::UNDO, theme)
+                    .on(design::Tone::Floating)
+                    .tooltip(widgets::tip_with(format!("Back to {words}"), hint.to_string(), theme))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.keys = false;
+                        this.choose(target, cx);
+                    }));
+                named(button, || "chat-level-reset".to_string()).into_any_element()
+            }
+            // Where the arrow is not, its room is kept, so that nothing moves when it comes.
+            None => div().flex_none().size(px(controls::ICON_BUTTON_SMALL)).into_any_element(),
+        };
+        let head = div()
             .flex()
             .items_center()
-            .child(Slider::new(&self.slider).bg(theme.pick).text_color(theme.on_pick))
-            .child(stops_row);
+            .justify_between()
+            .h(px(controls::HIT))
+            .child(named(div().text_size(px(META)).text_color(theme.text_faint).child("Thinking"), || "chat-model-thinking".to_string()))
+            .child(back);
 
-        // The names: all of them where they fit, and the lit one, with the first and the last where they clear it, where they do not
-        // (`Provider default` over a track of four stops runs into the next name). The lit one is in full ink: it is what the chip will say.
-        let mut names = div().relative().w_full().h(px(16.0));
-        let labels: Vec<&str> = control.levels.iter().map(|level| level.label.as_str()).collect();
-        let shown = names_shown(&labels, lit);
+        // ---- the name of the lit level, big, in the colour of its place; and the agent's words about it
+        let name = named(
+            div()
+                .w_full()
+                .h(px(24.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(16.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(name_ink(&theme, place))
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .text_ellipsis()
+                .child(SharedString::from(level.label.clone())),
+            || "chat-level-name".to_string(),
+        );
+        // Two lines are kept for the note when the agent words its levels, so that the block is as tall on a level with a short note as on
+        // one with a long one (a note of its own height would move the track under the hand).
+        let room = if control.levels.iter().any(|level| level.tip.is_some()) { 2.0 * MENU_SMALL_LINE } else { 0.0 };
+        let note = level.tip.clone().filter(|_| room > 0.0).map(|tip| {
+            named(
+                div().w_full().min_h(px(room)).text_size(px(META)).line_height(px(MENU_SMALL_LINE)).text_color(theme.text_faint).text_center().child(SharedString::from(tip)),
+                || "chat-level-note".to_string(),
+            )
+        });
+
+        // ---- the track
+        let pill = div().absolute().left_0().right_0().top(px((REEL - PILL) / 2.0)).h(px(PILL)).rounded_full().bg(theme.sunken);
+        let from = fill_at(&theme, 0.0);
+        let fill = div()
+            .absolute()
+            .left(px(-PAD))
+            .right(relative(1.0 - place))
+            .top(px((REEL - PILL) / 2.0))
+            .h(px(PILL))
+            .rounded_full()
+            .bg(gpui_kit::linear_gradient(90.0, gpui_kit::linear_color_stop(from, 0.0), gpui_kit::linear_color_stop(fill_at(&theme, place), 1.0)))
+            .when(top, |fill| fill.children((0..STARS.len()).map(|ix| star(ix, &theme))));
+        // A notch for each stop that is not under the knob: a dot, and for the agent's own choice a ring.
+        let mut notches = Vec::new();
         for (ix, level) in control.levels.iter().enumerate() {
-            if !shown[ix] {
+            if ix == shown {
                 continue;
             }
-            let ink = if ix == lit { theme.text } else { theme.text_faint };
-            let word = div()
-                .flex_none()
-                .whitespace_nowrap()
-                .text_size(px(META))
-                .text_color(ink)
-                .when(ix == lit, |this| this.font_weight(FontWeight::MEDIUM))
-                .child(SharedString::from(level.label.clone()));
-            names = names.child(if ix == 0 {
-                div().absolute().top_0().left(px(-S3)).child(word)
-            } else if ix == stops - 1 {
-                div().absolute().top_0().right(px(-S3)).child(word)
-            } else {
-                div().absolute().top_0().left(relative(ix as f32 / last)).w(px(0.0)).flex().justify_center().child(word)
-            });
+            let f = ix as f32 / last;
+            let ink = if f < place { theme.on_pick.opacity(0.85) } else { theme.text_faint };
+            let dot = div().absolute().top(px(REEL / 2.0 - 3.5)).left(relative(f)).ml(px(-3.5)).size(px(7.0)).rounded_full();
+            notches.push(if is_own_choice(level) { dot.border_1().border_color(ink) } else { dot.bg(ink) });
         }
+        let knob = named(
+            div()
+                .absolute()
+                .top(px((REEL - KNOB) / 2.0))
+                .left(relative(place))
+                .ml(px(-KNOB / 2.0))
+                .size(px(KNOB))
+                .rounded_full()
+                .bg(theme.on_pick)
+                .shadow(knob_shadow(&theme)),
+            || "chat-level-knob".to_string(),
+        );
+        // The zones that a press is a stop in: the boxes that a script names are these, cut where the kit cuts them (halfway between two
+        // stops), the first and the last reaching `PAD` out over the ends of the way.
+        let cuts = cuts(stops);
+        let mut zones = Vec::new();
+        for (ix, level) in control.levels.iter().enumerate() {
+            let slug = crate::probe::slug(&level.value, || "value".to_string());
+            let zone = div().absolute().top_0().h_full();
+            let zone = if ix == 0 { zone.left(px(-PAD)) } else { zone.left(relative(cuts[ix - 1])) };
+            let zone = if ix == stops - 1 { zone.right(px(-PAD)) } else { zone.right(relative(1.0 - cuts[ix])) };
+            zones.push(named(zone, move || format!("chat-level-stop-{slug}")));
+        }
+        let way = SliderIndicator::new(&self.slider).absolute().left(px(PAD)).right(px(PAD)).top_0().h_full().child(fill).children(notches).child(knob).children(zones);
+        let track = Behaviour::new(&self.slider).w_full().h(px(REEL)).child(
+            named(SliderTrack::new(&self.slider).relative().w_full().h(px(REEL)).cursor_pointer().child(pill).child(way), || "chat-level-track".to_string()),
+        );
 
-        let id = control.levels_id.clone().unwrap_or_default();
-        // Two lines are kept for the note when the agent words its levels, so that the block is as tall on a level with a short note as on
-        // one with a long one (a note of its own height moved the track under the hand).
-        let room = if control.levels.iter().any(|level| level.tip.is_some()) { 2.0 * MENU_SMALL_LINE } else { 0.0 };
-        let note = refusal(&self.view, cx, &id)
-            .map(|said| (said, theme.danger))
-            .or_else(|| control.levels[lit].tip.clone().map(|tip| (tip, theme.text_faint)))
-            .map(|(words, ink)| {
+        // ---- under the track: the names of its two ends (which way is more is never a guess), or the agent's words where it refused
+        let refusal = self.refusal(cx);
+        let ends = match refusal {
+            Some(said) => named(
+                div().w_full().min_h(px(16.0)).text_size(px(META)).line_height(px(MENU_SMALL_LINE)).text_color(theme.danger).text_center().child(SharedString::from(said)),
+                || "chat-level-refusal".to_string(),
+            ),
+            None => {
+                let end = |label: &str| div().max_w(relative(END_NAME)).whitespace_nowrap().overflow_hidden().text_ellipsis().child(SharedString::from(label.to_string()));
                 named(
-                    div().w_full().min_h(px(room)).text_size(px(META)).line_height(px(MENU_SMALL_LINE)).text_color(ink).child(SharedString::from(words)),
-                    || "chat-level-note".to_string(),
+                    div()
+                        .w_full()
+                        .h(px(16.0))
+                        .flex()
+                        .justify_between()
+                        .text_size(px(META))
+                        .text_color(theme.text_faint)
+                        .child(end(&control.levels[0].label))
+                        .child(end(&control.levels[stops - 1].label)),
+                    || "chat-level-ends".to_string(),
                 )
-            });
+            }
+        };
 
+        // ---- the keys: one stop at a time, the ends; Up, Down and Enter are the menu's, and Esc gives the keyboard back
         let keys = cx.listener(|this, event: &KeyDownEvent, window, cx| {
+            let key = event.keystroke.key.as_str();
+            if key == "escape" {
+                // The menu shuts on this key as it does everywhere; the keyboard goes back to where the menu was opened from, and not to
+                // the window's first stop.
+                if let Some(from) = this.opened_from.clone() {
+                    window.focus(&from, cx);
+                }
+                return;
+            }
             let Some(control) = live_control(&this.view, cx) else { return };
             let stops = control.levels.len();
             if stops < 2 {
                 return;
             }
             let at = control.levels.iter().position(|level| level.current).unwrap_or(0);
-            let to = match event.keystroke.key.as_str() {
-                "left" => at.saturating_sub(1),
-                "right" => (at + 1).min(stops - 1),
+            let now = this.shown(at).min(stops - 1);
+            let to = match key {
+                "left" => now.saturating_sub(1),
+                "right" => (now + 1).min(stops - 1),
                 "home" => 0,
                 "end" => stops - 1,
                 _ => return,
             };
             this.keys = true;
-            this.slider.update(cx, |state, cx| state.set_value(to as f32, window, cx));
             this.choose(to, cx);
             cx.stop_propagation();
         });
@@ -343,21 +536,22 @@ impl Render for LevelSlider {
             .track_focus(&self.focus)
             .on_key_down(keys)
             .role(gpui_kit::Role::Group)
-            .aria_label(SharedString::from(format!("Thinking, {}", control.levels[lit].label)))
-            .w(px(BODY))
-            .mx(px(-RING))
-            .px(px(S3 + RING))
-            .py(px(S2))
+            .aria_label(SharedString::from(format!("Thinking, {}", level.label)))
+            .w(px(0.0))
+            .min_w_full()
+            .pt(px(S1))
+            .pb(px(S2))
             .flex()
             .flex_col()
             .gap(px(S1))
             .rounded(px(design::R_SMALL))
-            .border_1()
-            .border_color(if ring { theme.focus } else { theme.focus.opacity(0.0) })
-            .child(heading)
-            .child(track)
-            .child(names)
+            .when(ring, |block| block.shadow(design::focus_ring(&theme)))
+            .child(head)
+            .child(name)
             .children(note)
+            .child(div().h(px(S1)))
+            .child(track)
+            .child(ends)
             .into_any_element()
     }
 }
@@ -426,6 +620,70 @@ mod tests {
         let mut nameless = control("Claude", &fixtures::claude_code());
         nameless.levels_id = None;
         assert_eq!(form_of(&nameless), Form::Rows, "no id to send the choice under");
+    }
+
+    #[test]
+    fn the_zones_of_two_to_six_stops_fill_the_pill_with_no_gap_and_each_is_a_finger_wide_over_the_least_menu() {
+        // The least menu is 260 wide and its row 220: the pill is the row, and the stops stand between the two knob radii of it.
+        let way = 220.0 - 2.0 * PAD;
+        for stops in 2..=MOST_STOPS {
+            let zones = zones(stops, way);
+            assert_eq!(zones.len(), stops);
+            let mut end = 0.0;
+            for (ix, (left, width)) in zones.iter().enumerate() {
+                assert!((left - end).abs() < 1e-3, "{stops} stops: zone {ix} begins where the one before ends");
+                assert!(*width >= controls::HIT, "{stops} stops: zone {ix} is {width} points wide, a finger needs {}", controls::HIT);
+                end = left + width;
+            }
+            assert!((end - (way + 2.0 * PAD)).abs() < 1e-3, "{stops} stops: the last zone ends with the pill");
+        }
+        // Without the knob's radius at the two ends, six stops would leave the first and the last under a finger: that is what `PAD` is for.
+        let bare = (way / 5.0) / 2.0;
+        assert!(bare < controls::HIT && bare + PAD >= controls::HIT, "an end zone is half a step, and with the pad a finger");
+    }
+
+    #[test]
+    fn the_cuts_are_halfway_between_stops() {
+        assert_eq!(cuts(3), vec![0.25, 0.75]);
+        assert_eq!(cuts(2), vec![0.5]);
+        assert_eq!(cuts(6).len(), 5);
+        assert!(cuts(6).windows(2).all(|pair| pair[1] > pair[0]));
+        assert!(cuts(1).is_empty() && cuts(0).is_empty());
+    }
+
+    #[test]
+    fn the_glow_is_the_schemes_own_colour_turned_and_the_name_is_read_on_every_scheme() {
+        let rgb = |color: Hsla| {
+            let rgb = color.to_rgb();
+            (rgb.r, rgb.g, rgb.b)
+        };
+        for theme in crate::theme::schemes::all().iter().map(Theme::from_scheme) {
+            let (low, pick) = (rgb(fill_at(&theme, 0.0)), rgb(theme.pick));
+            assert!((low.0 - pick.0).abs() + (low.1 - pick.1).abs() + (low.2 - pick.2).abs() < 1e-3, "the lowest stop is the plain pick");
+            assert_ne!(rgb(fill_at(&theme, 1.0)), pick, "the top stop glows with another colour than the pick");
+            let turned = (glow_of(&theme).h - theme.pick.h).rem_euclid(1.0);
+            assert!((turned - 0.12).abs() < 1e-3, "the glow is the pick turned by a fraction of the wheel, and nothing is added to the theme");
+            for place in [0.0, 0.25, 0.5, 0.75, 1.0] {
+                let ink = name_ink(&theme, place);
+                let seen = crate::theme::contrast(ink, theme.overlay);
+                assert!(seen >= 4.4, "the name at {place} is read on the menu ({seen:.2}:1)");
+            }
+        }
+    }
+
+    #[test]
+    fn the_arrow_goes_back_to_the_agents_own_choice_or_to_where_the_thread_began_and_is_not_there_when_the_knob_is() {
+        let claude = control("Claude", &fixtures::claude_code());
+        let at = |value: &str| claude.levels.iter().position(|level| level.value == value).expect("a level of the agent");
+        assert_eq!(reset_target(&claude.levels, at("high"), None), Some(at("default")), "Claude's Default is its own choice");
+        assert_eq!(reset_target(&claude.levels, at("default"), None), None, "the knob is on it already");
+        assert_eq!(reset_target(&claude.levels, at("high"), Some("low")), Some(at("default")), "the agent's own choice wins over where the Thread began");
+        let pi = control("pi", &fixtures::pi());
+        let at = |value: &str| pi.levels.iter().position(|level| level.value == value).expect("a level of the agent");
+        assert_eq!(reset_target(&pi.levels, at("high"), Some("medium")), Some(at("medium")), "pi has no choice of its own: back to where the Thread began");
+        assert_eq!(reset_target(&pi.levels, at("medium"), Some("medium")), None, "the knob is where the Thread began");
+        assert_eq!(reset_target(&pi.levels, at("high"), None), None, "where the Thread began is not known");
+        assert_eq!(reset_target(&pi.levels, at("high"), Some("turbo")), None, "where the Thread began is not on the track");
     }
 
     #[test]

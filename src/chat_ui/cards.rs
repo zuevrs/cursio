@@ -625,9 +625,11 @@ pub(super) fn model_menu(
         // A menu that is searched is as wide as it may be from the start, so that it does not narrow and widen as words are typed.
         let least = if control.searchable { MODEL_MENU_MAX } else { MODEL_MENU_MIN };
         let menu = menu.min_w(px(least)).max_w(px(MODEL_MENU_MAX)).max_h(px(360.0)).scrollable(true);
+        // Where the keyboard is as the menu opens (the menu takes it after this): Esc on the track of the levels gives it back there.
+        let opened_from = window.focused(cx);
         let fill = {
             let (control, live, view) = (control.clone(), live.clone(), view.clone());
-            move |menu: PopupMenu, query: &str| model_items(menu, &control, query, &live, &view)
+            move |menu: PopupMenu, query: &str| model_items(menu, &control, query, &live, &view, &opened_from)
         };
         if control.searchable { model_search::with_field(menu, window, cx, live.clone(), view.clone(), fill) } else { fill(menu, "") }
     }
@@ -640,6 +642,7 @@ pub(super) fn model_items(
     query: &str,
     live: &LiveTheme,
     view: &WeakEntity<ChatView>,
+    opened_from: &Option<FocusHandle>,
 ) -> PopupMenu {
     use model_search::Line;
     let lines = model_search::plan(control, query);
@@ -651,7 +654,7 @@ pub(super) fn model_items(
             Line::Rule => PopupMenuItem::separator(),
             Line::Thinking => quiet_label("Thinking", "chat-model-thinking".to_string(), live.clone()),
             Line::Level(level) => choice_item(view, levels_id, &level.value, &level.label, level.tip.as_deref(), level.current, false, live.clone()),
-            Line::Slider => level_slider::slider_item(view, control, live.clone()),
+            Line::Slider => level_slider::slider_item(view, control, live.clone(), opened_from.clone()),
             Line::Switch => level_slider::switch_item(view, control, live.clone()),
             Line::Note(note) => note_item(note, live.clone()),
             Line::Nothing => quiet_label("No model has these words", "chat-model-nothing".to_string(), live.clone()),
