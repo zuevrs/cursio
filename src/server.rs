@@ -5322,7 +5322,7 @@ fn run_stop_timer(server: std::sync::Weak<Server>) {
 }
 
 /// How many lines of a screen say that the user stopped the agent: what Claude
-/// Code writes when Escape (or a "no") ended its turn, and Codex.
+/// Code, Codex, Grok, omp, pi and dsh write when Escape (or a "no" / Ctrl-C) ended a turn.
 pub(crate) fn stops_on(screen: &str) -> usize {
     screen
         .lines()
@@ -5330,6 +5330,16 @@ pub(crate) fn stops_on(screen: &str) -> usize {
             line.contains("What should Claude do instead?")
                 || line.contains("Conversation interrupted")
                 || line.contains("interrupted by user")
+                || line.contains("Interrupted by user")
+                || line.contains("Cancelled by user")
+                || line.contains("Canceled by user")
+                || line.contains("Aborted by user")
+                || line.contains("Request cancelled")
+                || line.contains("Request canceled")
+                || line.contains("Turn cancelled")
+                || line.contains("Turn canceled")
+                || line.contains("Operation cancelled")
+                || line.contains("Operation canceled")
         })
         .count()
 }
@@ -5822,6 +5832,12 @@ sleep 6
     fn the_screens_of_stopped_agents_are_told_from_those_that_run() {
         assert_eq!(stops_on(CLAUDE_STOPPED), 1);
         assert_eq!(stops_on(CODEX_STOPPED), 1);
+        assert_eq!(stops_on("Interrupted by user\n"), 1);
+        assert_eq!(stops_on("Cancelled by user\n"), 1);
+        assert_eq!(stops_on("Aborted by user\n"), 1);
+        assert_eq!(stops_on("Request cancelled\n"), 1);
+        assert_eq!(stops_on("Turn cancelled\n"), 1);
+        assert_eq!(stops_on("Operation cancelled\n"), 1);
         assert_eq!(stops_on(CLAUDE_RUNNING), 0);
         assert_eq!(stops_on(&format!("{CLAUDE_STOPPED}{CLAUDE_STOPPED}")), 2);
         assert_eq!(stops_on(""), 0);

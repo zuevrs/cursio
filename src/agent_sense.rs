@@ -54,9 +54,14 @@ pub fn teachable(program: &str) -> bool {
 /// What an agent says while it works, to be interrupted.
 const INTERRUPT: &[&str] = &[
     "to interrupt",
+    "esc to interrupt",
+    "press esc to interrupt",
     "esc interrupt",
     "esc to cancel,",
+    "esc to cancel",
     "esc to stop",
+    "ctrl+c to interrupt",
+    "ctrl+c to cancel",
     "ctrl+c to stop",
     "ctrl-c to stop",
     "to stop generating",
@@ -70,6 +75,9 @@ const ASK: &[&str] = &[
     "always allow",
     "allow this",
     "allow all edits",
+    "allow tool",
+    "approve tool",
+    "deny (esc)",
     "don't ask again",
     "do you want to proceed",
     "do you want to make this edit",
@@ -82,6 +90,7 @@ const ASK: &[&str] = &[
 const CONTROLS: &[&str] = &[
     "? for shortcuts",
     "shift+tab",
+    "shift+tab to cycle",
     "accept edits",
     "bypass permissions",
     "auto-accept",
@@ -98,6 +107,7 @@ const CONTROLS: &[&str] = &[
     "/permissions",
     "/login",
     "ctrl+t",
+    "ctrl+o",
     "ctrl+p commands",
     "@file",
     "@path",
@@ -169,6 +179,9 @@ const ASKED: &[&str] = &[
     "would you like to run",
     "yes, proceed",
     "allow for this session",
+    "allow tool",
+    "approve tool",
+    "deny (esc)",
     "enter to select",
     "ready to code?",
     // Cursor's agent: the line over a command it wants to run, and its choices.
@@ -367,6 +380,14 @@ mod tests {
         assert_eq!(seen(resting), None);
         assert_eq!(seen(""), None);
         assert_eq!(seen("$ ls\nREADME.md\n$ "), None);
+
+        // Grok, omp, pi and dsh working and asking lines.
+        assert_eq!(seen("Thinking... (esc to interrupt)\n> \n"), Some(Seen::Working));
+        assert_eq!(seen("Working (press esc to interrupt)\n> \n"), Some(Seen::Working));
+        assert_eq!(seen("Generating (ctrl+c to interrupt)\n> \n"), Some(Seen::Working));
+        assert_eq!(seen("Running (ctrl+c to cancel)\n> \n"), Some(Seen::Working));
+        assert_eq!(seen("Approve tool: bash\nDeny (Esc)\n"), Some(Seen::Asking));
+        assert_eq!(seen("Allow tool bash?\nWaiting for approval\n"), Some(Seen::Asking));
     }
 
     #[test]
