@@ -105,3 +105,52 @@ fn a_file_that_is_only_offered_is_not_in_the_message_when_it_is_sent_with_no_pre
     .unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[gpui_kit::test]
+fn the_doors_of_the_field_put_cards_and_words_there_and_only_send_says_them(cx: &mut TestAppContext) {
+    let dir = a_project("chips-all-doors");
+    let said = vec![
+        Event::Hello { who: "Cursor Agent".into(), cwd: dir.to_string_lossy().into_owned(), ready: true, session: Some("s-all-doors".into()) },
+        Event::Takes { image: false },
+    ];
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    let text = |path: &std::path::Path| path.to_string_lossy().into_owned();
+    let (chosen, dropped, shot, folder) = (dir.join("chosen.txt"), dir.join("dropped.txt"), dir.join("shot.png"), dir.join("src"));
+    std::fs::write(&chosen, "one").unwrap();
+    std::fs::write(&dropped, "two").unwrap();
+    std::fs::write(&shot, [0x89, b'P', b'N', b'G']).unwrap();
+    forget_told();
+    cx.update_window(handle, |_, window, cx| {
+        // The + button: the sheet of the Finder ends in `attach`; the file becomes a card, and nothing is said.
+        view.update(cx, |view, cx| view.attach(std::slice::from_ref(&chosen), cx));
+        assert_eq!(view.read(cx).attached(), vec![text(&chosen)]);
+        assert!(said_so().is_empty(), "said: {:?}", said_so());
+        // A drop: a file is a card and a folder is its path in the words.
+        view.update(cx, |view, cx| view.drop_paths(&[dropped.clone(), folder.clone()], window, cx));
+        assert_eq!(view.read(cx).attached(), vec![text(&chosen), text(&dropped)]);
+        assert!(view.read(cx).draft(cx).contains("src"), "the folder is in the words: {:?}", view.read(cx).draft(cx));
+        assert!(said_so().is_empty(), "said: {:?}", said_so());
+        // A picture for an agent that takes none is offered as its path: it is not attached and it is not in the words until it is pressed.
+        view.update(cx, |view, cx| view.attach(std::slice::from_ref(&shot), cx));
+        assert_eq!(view.read(cx).attached().len(), 2, "the picture is not attached");
+        assert_eq!(view.read(cx).path_offers, vec![text(&shot)]);
+        assert!(!view.read(cx).draft(cx).contains("shot.png"));
+        assert!(said_so().is_empty(), "said: {:?}", said_so());
+        // The doors that put things on the line (the viewer's head, a piece of a diff, the Files tree, the bar over a selection, the
+        // Manager's brief) all end in `add_text`: words, at the end of what is written, and not said.
+        view.update(cx, |view, cx| view.add_text("@Cargo.toml ", window, cx));
+        assert!(view.read(cx).draft(cx).contains("@Cargo.toml"));
+        assert!(said_so().is_empty(), "said: {:?}", said_so());
+        // Only Send says it: one message, the words, and the two cards that were attached (not the folder, not the picture).
+        view.update(cx, |view, cx| view.send(window, cx));
+        match said_so().as_slice() {
+            [Input::Say { text: words, files }] => {
+                assert!(words.contains("@Cargo.toml") && words.contains("src"), "{words}");
+                assert_eq!(files, &vec![text(&chosen), text(&dropped)]);
+            }
+            other => panic!("one message was said: {other:?}"),
+        }
+    })
+    .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
