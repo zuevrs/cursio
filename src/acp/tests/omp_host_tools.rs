@@ -1,5 +1,24 @@
 use super::*;
 
+/// Stages an executable script in a hidden file, syncs and closes it, and renames it into place so
+/// concurrent `fork`+`exec` in the test process cannot see an open write descriptor (`ETXTBSY`).
+fn write_stand_in(dir: &std::path::Path, name: &str, body: &str) -> std::path::PathBuf {
+    use std::io::Write;
+    let stage = dir.join(format!(".{name}.stage"));
+    let path = dir.join(name);
+    let mut file = std::fs::File::create(&stage).unwrap();
+    file.write_all(body.as_bytes()).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    file.sync_all().unwrap();
+    drop(file);
+    std::fs::rename(&stage, &path).unwrap();
+    path
+}
+
 #[test]
 fn three_omp_rpc_agent_start_host_tool_calls_in_one_turn_complete_without_hanging() {
     let dir = std::env::temp_dir().join(format!(
@@ -12,12 +31,10 @@ fn three_omp_rpc_agent_start_host_tool_calls_in_one_turn_complete_without_hangin
     ));
     std::fs::create_dir_all(&dir).unwrap();
     let started_log = dir.join("started.log");
-    let fake_cursio = dir.join("fake-cursio.sh");
-    {
-        use std::io::Write;
-        let mut f = std::fs::File::create(&fake_cursio).unwrap();
-        writeln!(
-            f,
+    let fake_cursio = write_stand_in(
+        &dir,
+        "fake-cursio.sh",
+        &format!(
             "#!/bin/sh\n\
              if [ \"$1\" = \"agent\" ] && [ \"$2\" = \"start\" ]; then\n\
                name=\"\"\n\
@@ -36,14 +53,8 @@ fn three_omp_rpc_agent_start_host_tool_calls_in_one_turn_complete_without_hangin
              printf '{{\"ok\":true}}\\n'\n",
             started_log.display(),
             started_log.display(),
-        )
-        .unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&fake_cursio, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
-    }
+        ),
+    );
 
     // Stand-in `omp --mode rpc` that executes three sequential `write` calls to `xd://agent_start`
     // in one assistant turn, waiting for each `host_tool_result` on stdin before starting the next.
@@ -147,7 +158,10 @@ while True:
         }
     }
 
-    let deadline = Instant::now() + Duration::from_secs(2);
+    // Under a load of >100 (two concurrent gate runs), spawning `python3` and three `sh` child
+    // processes in sequence can take over 2 s of wall time; the loop exits as soon as `Done`
+    // arrives (~60 ms on a quiet machine).
+    let deadline = Instant::now() + Duration::from_secs(30);
     let mut sent_prompt = false;
     let mut turn_finished = false;
     while Instant::now() < deadline && !turn_finished {
@@ -213,12 +227,10 @@ fn parallel_and_cancelled_host_tool_calls_do_not_wedge_the_rpc_stream() {
     ));
     std::fs::create_dir_all(&dir).unwrap();
     let started_log = dir.join("started.log");
-    let fake_cursio = dir.join("fake-cursio.sh");
-    {
-        use std::io::Write;
-        let mut f = std::fs::File::create(&fake_cursio).unwrap();
-        writeln!(
-            f,
+    let fake_cursio = write_stand_in(
+        &dir,
+        "fake-cursio.sh",
+        &format!(
             "#!/bin/sh\n\
              if [ \"$1\" = \"agent\" ] && [ \"$2\" = \"start\" ]; then\n\
                name=\"\"\n\
@@ -232,7 +244,7 @@ fn parallel_and_cancelled_host_tool_calls_do_not_wedge_the_rpc_stream() {
                printf '%s\\n' \"$name\" >> \"{}\"\n\
                if [ \"$name\" = \"slow-1\" ]; then\n\
                  i=0\n\
-                 while [ $i -lt 40 ]; do\n\
+                 while [ $i -lt 200 ]; do\n\
                    if grep -q '^fast-2$' \"{}\" 2>/dev/null && grep -q '^fast-3$' \"{}\" 2>/dev/null; then\n\
                      printf '201\\n'\n\
                      exit 0\n\
@@ -244,7 +256,7 @@ fn parallel_and_cancelled_host_tool_calls_do_not_wedge_the_rpc_stream() {
                  exit 1\n\
                fi\n\
                if [ \"$name\" = \"hang-forever\" ]; then\n\
-                 sleep 10\n\
+                 sleep 30\n\
                  exit 0\n\
                fi\n\
                printf '202\\n'\n\
@@ -254,14 +266,8 @@ fn parallel_and_cancelled_host_tool_calls_do_not_wedge_the_rpc_stream() {
             started_log.display(),
             started_log.display(),
             started_log.display(),
-        )
-        .unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&fake_cursio, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
-    }
+        ),
+    );
 
     let fake_omp_py = dir.join("fake_omp_parallel.py");
     std::fs::write(
@@ -366,7 +372,7 @@ while True:
     }
 
     // 1. Run parallel host_tool_calls where slow-1 only succeeds if fast-2 and fast-3 run concurrently.
-    let deadline = Instant::now() + Duration::from_secs(2);
+    let deadline = Instant::now() + Duration::from_secs(30);
     let mut sent_parallel = false;
     let mut parallel_how = None;
     while Instant::now() < deadline && parallel_how.is_none() {
@@ -409,7 +415,7 @@ while True:
             let _ = agent.to.send(line);
         }
     }
-    let cancel_deadline = Instant::now() + Duration::from_secs(2);
+    let cancel_deadline = Instant::now() + Duration::from_secs(30);
     let mut sent_cancel = false;
     let mut cancel_done = false;
     while Instant::now() < cancel_deadline && !cancel_done {
