@@ -417,7 +417,7 @@ pub(crate) fn check_orchestration_caps(
     let live_children = live_children_of(relations, parent).len() as u32;
     if live_children >= config.max_children {
         return Err(format!(
-            "refused: pane {parent} already started {live_children} agents; raise `orchestration.max_children` in config.toml or Settings"
+            "refused: pane {parent} already started {live_children} agents; finished helpers keep their places until closed with `pane_close` (`cursio close`), or raise `orchestration.max_children` in config.toml or Settings"
         ));
     }
     Ok(())
@@ -458,7 +458,7 @@ pub(crate) fn check_adoption(config: &config::OrchestrationConfig, relations: &[
     let live_children = live_children_of(relations, parent).len() as u32;
     if this.exited.is_none() && live_children >= config.max_children {
         return Err(format!(
-            "refused: pane {parent} already started {live_children} agents; raise `orchestration.max_children` in config.toml or Settings"
+            "refused: pane {parent} already started {live_children} agents; finished helpers keep their places until closed with `pane_close` (`cursio close`), or raise `orchestration.max_children` in config.toml or Settings"
         ));
     }
     Ok(())

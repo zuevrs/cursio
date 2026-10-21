@@ -2464,6 +2464,31 @@ fn agent_explain(rest: &[String]) -> Done {
 const COMING_UP: Duration = Duration::from_secs(40);
 const SETTLE: Duration = Duration::from_millis(1500);
 
+/// Recognizes a shell or launcher error line printed when a command typed into a fresh pane could not start.
+pub(crate) fn shell_start_error(text: &str) -> Option<String> {
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let lower = line.to_ascii_lowercase();
+        let shell_prefixed = ["zsh:", "bash:", "sh:", "dash:", "fish:", "ksh:", "csh:", "tcsh:", "env:", "cursio:"]
+            .iter()
+            .any(|p| lower.starts_with(p));
+        let not_found = lower.contains("command not found")
+            || lower.contains("unknown command")
+            || (shell_prefixed
+                && (lower.contains(": not found")
+                    || lower.contains("no such file or directory")
+                    || lower.contains("permission denied")
+                    || lower.contains("cannot run ")));
+        if not_found {
+            return Some(line.to_string());
+        }
+    }
+    None
+}
+
 /// Waits for what was typed into a new pane to have started a program, and
 /// for that program to have drawn itself: what is said to it before is said
 /// to the shell, which would run it.
@@ -2489,11 +2514,19 @@ pub(crate) fn wait_until_up_from(
         let panes = panes_of(line)?;
         let info = panes.iter().find(|info| info.id == pane).ok_or("the pane is gone")?;
         if let Some(code) = info.exited {
+            let _ = line.call(&Request::Close { pane });
             return Err(format!("the program ended before it came up ({code})"));
         }
-        if !procinfo::is_shell(&info.process)
-            && let Reply::Text { text, .. } = line.call(&Request::Read { pane, lines: 0, marked: false }).map_err(io)?
-        {
+        let screen = match line.call(&Request::Read { pane, lines: 0, marked: false }).map_err(io)? {
+            Reply::Text { text, .. } => Some(text),
+            _ => None,
+        };
+        if procinfo::is_shell(&info.process) {
+            if let Some(err) = screen.as_deref().and_then(shell_start_error) {
+                let _ = line.call(&Request::Close { pane });
+                return Err(err);
+            }
+        } else if let Some(text) = screen {
             if text.contains("Ctrl-C stops what it is doing") {
                 return Ok(());
             }
@@ -2506,6 +2539,7 @@ pub(crate) fn wait_until_up_from(
             }
         }
         if started.elapsed() >= COMING_UP {
+            let _ = line.call(&Request::Close { pane });
             return Err("the program did not come up (is it installed?)".into());
         }
         std::thread::sleep(POLL);
@@ -2531,6 +2565,7 @@ pub(crate) fn agent_start_prompt_from(
         }
         return Err(err);
     }
+    println!("{pane}");
     prompt_agent_from(line, caller, pane, prompt, wait, timeout)
 }
 
@@ -2584,11 +2619,12 @@ fn agent_start(rest: &[String]) -> Done {
             idem,
         },
     )?;
-    println!("{pane}");
     if existing.contains(&pane) {
+        println!("{pane}");
         return Ok(0);
     }
     let Some(prompt) = args.option(&["--prompt"]) else {
+        println!("{pane}");
         return Ok(0);
     };
     agent_start_prompt_from(&mut line, parent_pane, pane, prompt, args.flag(&["--wait"]), timeout)
