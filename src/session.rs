@@ -928,10 +928,65 @@ impl Session {
     }
 
     /// Records `parent` as the parent pane of `child`.
-    #[cfg(all(test, feature = "offscreen"))]
-    pub fn set_parent_pane(&self, child: u32, parent: u32) {
+    pub fn note_parent_pane(&self, child: u32, parent: u32) {
         if child != parent {
             lock(&self.shared.parent_panes).insert(child, parent);
+        }
+    }
+
+    /// Records `parent` as the parent pane of `child`.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub fn set_parent_pane(&self, child: u32, parent: u32) {
+        self.note_parent_pane(child, parent);
+    }
+
+    /// A closed stand-in session with `server_id` and `panes` already running on it, for testing `Workspace::restore`.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub fn from_panes_for_test(server_id: u64, panes: Vec<PaneInfo>) -> Session {
+        let first_free = panes
+            .iter()
+            .map(|pane| pane.id)
+            .filter(|id| *id < wire::LAUNCHED_FROM)
+            .max()
+            .unwrap_or(0)
+            + 1;
+        let managers: HashSet<u32> = panes.iter().filter(|pane| pane.manager).map(|pane| pane.id).collect();
+        let parent_panes: HashMap<u32, u32> = panes
+            .iter()
+            .filter_map(|p| p.parent.map(|parent| (p.id, parent)))
+            .filter(|&(c, p)| c != p)
+            .collect();
+        Session {
+            shared: Arc::new(Shared {
+                link: Mutex::new(Link::Down),
+                sinks: Mutex::new(HashMap::new()),
+                server_id: AtomicU64::new(server_id),
+                panes,
+                next_pane: AtomicU32::new(first_free),
+                persistent: false,
+                reach: None,
+                palette: Mutex::new(None),
+                stream: Mutex::new(None),
+                closed: AtomicBool::new(true),
+                news: Mutex::new(None),
+                elsewhere: Mutex::new(Vec::new()),
+                condition: Mutex::new(Condition::Up),
+                nudge: Nudge::default(),
+                pulse: Mutex::new(Pulse::now()),
+                lists_wanted: AtomicU32::new(0),
+                chat_tokens: AtomicBool::new(true),
+                manager: AtomicBool::new(true),
+                parent_panes: Mutex::new(parent_panes),
+                managers: Mutex::new(managers),
+                feeds: Mutex::new(HashMap::new()),
+                shell_pids: Mutex::new(HashMap::new()),
+                subagent_wakes: Mutex::new(Vec::new()),
+                plugins: AtomicBool::new(false),
+                plugin_list: Mutex::new(Vec::new()),
+                machine: Mutex::new(None),
+                wake: Mutex::new(None),
+                tabs_opened: Mutex::new(Vec::new()),
+            }),
         }
     }
 
@@ -1716,6 +1771,12 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
             Outgoing::Reply(Reply::Panes(panes)) => {
                 let wanted = shared.lists_wanted.fetch_update(Ordering::AcqRel, Ordering::Acquire, |left| left.checked_sub(1));
                 for info in panes.into_iter().filter(|_| wanted.is_ok()) {
+                    if let Some(parent) = info.parent.filter(|&p| p != info.id) {
+                        lock(&shared.parent_panes).insert(info.id, parent);
+                        if !lock(&shared.feeds).contains_key(&parent) {
+                            ask_feed(shared, parent);
+                        }
+                    }
                     // Panes of a tab group are shown together as one tab (`News::TabOpened`).
                     if info.id >= wire::LAUNCHED_FROM && info.tab.is_none() {
                         bring_news(shared, News::Appeared(Box::new(info)));
@@ -3173,5 +3234,28 @@ sleep 30
             })
             .collect();
         assert_eq!(chats, vec![user.to_string(), said.to_string()]);
+    }
+
+    #[test]
+    fn panes_reply_records_parent_panes_before_announcing_launched_children() {
+        let server = fake(42);
+        let session = server.session(Duration::from_secs(2));
+        let mut news = session.news();
+        session.shared.lists_wanted.store(1, Ordering::Release);
+
+        let k1 = wire::LAUNCHED_FROM;
+        let k2 = wire::LAUNCHED_FROM + 1;
+        let mut first = info(k1, Some("omp-1"));
+        first.parent = Some(4);
+        let mut second = info(k2, Some("omp-2"));
+        second.parent = Some(4);
+        server.say(&Reply::Panes(vec![info(4, Some("omp")), first.clone(), second.clone()]));
+
+        assert_eq!(
+            news_within(&mut news, 2),
+            vec![News::Appeared(Box::new(first)), News::Appeared(Box::new(second))],
+        );
+        assert_eq!(session.parent_pane(k1), Some(4));
+        assert_eq!(session.parent_pane(k2), Some(4));
     }
 }

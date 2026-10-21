@@ -594,15 +594,25 @@ impl Workspace {
         self.sidebar.asked.take_if(|asked| asked.pane == pane && asked.manager == Some(manager)).is_some_and(|asked| asked.made)
     }
 
-    /// The server says `pane` has a parent now: what `adoption_heard` says, and, for an add that the list of the tabs asked for, the pane
-    /// stands beside its Manager as a pane that the Manager began does (`kids_beside`).
+    /// The server says `pane` has a parent now: what `adoption_heard` says, and, for an add that the list of the tabs asked for (or a
+    /// launched helper whose `News::Parent` arrived after `News::Appeared`), the pane stands beside its Manager as a pane that the
+    /// Manager began does (`kids_beside`).
     pub(super) fn parent_heard(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         let asked = self.sidebar.asked.filter(|asked| asked.pane == pane && asked.at.elapsed() < super::managers::ADOPT_WAIT);
         let ours = matches!(self.adopting, Some((who, _, _)) if who == pane);
         self.adoption_heard(pane, cx);
-        let Some(Asked { manager: Some(manager), .. }) = asked.filter(|_| ours) else { return };
-        if self.session.parent_pane(pane) == Some(manager) {
-            self.sidebar.asked = None;
+        if let Some(Asked { manager: Some(manager), .. }) = asked.filter(|_| ours) {
+            if self.session.parent_pane(pane) == Some(manager) {
+                self.sidebar.asked = None;
+                self.stand_beside(pane, manager, window, cx);
+            }
+            return;
+        }
+        if !ours
+            && pane >= crate::wire::LAUNCHED_FROM
+            && self.tabs.iter().any(|tab| !tab.pinned && matches!(tab.root, Node::Leaf(only) if only == pane))
+            && let Some(manager) = self.session.parent_pane(pane)
+        {
             self.stand_beside(pane, manager, window, cx);
         }
     }
