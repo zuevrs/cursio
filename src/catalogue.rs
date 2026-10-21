@@ -1481,7 +1481,7 @@ pub fn agent_roster(config: &Config) -> Vec<RosterEntry> {
 
 /// The nine known coding agents, probed in `dirs` and `home`.
 pub fn agent_roster_in(config: &Config, dirs: &[PathBuf], home: Option<&Path>) -> Vec<RosterEntry> {
-    const PROBE_WITHIN: Duration = Duration::from_millis(800);
+    const PROBE_WITHIN: Duration = VERSION_WITHIN;
     let candidates = crate::agents::candidates(config);
     let mut programs: Vec<&str> = candidates.iter().flat_map(crate::agents::Agent::programs).collect();
     for vendor in crate::vendors::VendorId::ALL {

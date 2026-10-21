@@ -55,7 +55,7 @@ fn each_level_has_what_it_should_and_the_writing_tools_are_not_in_the_lower_ones
     for tool in PUBLISH {
         assert!(!read.contains(&tool) && !panes.contains(&tool) && every.contains(&tool), "{tool}");
     }
-    assert_eq!(read.len(), 11 + READS.len(), "the panes' and the browser's that only look, and the project's: {read:?}");
+    assert_eq!(read.len(), 12 + READS.len(), "the panes' and the browser's that only look, and the project's: {read:?}");
     // The listing of `cursio mcp tools` says which level has each.
     for tool in all_tools(&all()) {
         let first = if read.contains(&tool.name) {

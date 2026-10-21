@@ -59,8 +59,10 @@ fn agent_roster_lists_all_nine_agents_with_version_form_sign_in_and_models() {
     // Gemini credential file in `home`.
     std::fs::write(home.join(".gemini").join("oauth_creds.json"), "{}").unwrap();
 
-    let mut config = Config::default();
-    config.own_screen_agents = vec!["claude".to_string()];
+    let config = Config {
+        own_screen_agents: vec!["claude".to_string()],
+        ..Default::default()
+    };
 
     let roster = agent_roster_in(&config, std::slice::from_ref(&bin), Some(&home));
     assert_eq!(roster.len(), 9);
