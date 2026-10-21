@@ -333,6 +333,41 @@ pub fn mode_bar_words(setting: &chat::Setting) -> String {
     short(words, CHIP_WORDS)
 }
 
+/// A model that Cursor Agent lists twice, once with thinking off and once with it on (`claude-4.5-sonnet` and `claude-4.5-sonnet-thinking`):
+/// the places of the two ids in the list of its model option.
+#[derive(Clone, Copy)]
+struct Twins {
+    off: usize,
+    on: usize,
+}
+
+impl Twins {
+    /// Whether the model option is on one of the two ids.
+    fn in_use(&self, model: &chat::Setting) -> bool {
+        model.choices[self.off].value == model.current || model.choices[self.on].value == model.current
+    }
+}
+
+/// The models that Cursor Agent lists twice. Nothing for another agent, and nothing where the agent has an option of its own for how much it
+/// thinks (`thought_level`): it has said how, and is read as it says. An id that has thinking on and whose model with it off is not in the
+/// list stays a model like the others, and so does a model that has no twin in it.
+fn twins_in(who: &str, model: &chat::Setting, has_own_levels: bool) -> Vec<Twins> {
+    let cursor = crate::vendors::acp_vendor(&[], who, false).is_some_and(|spec| spec.id == crate::vendors::VendorId::Cursor);
+    if has_own_levels || !cursor {
+        return Vec::new();
+    }
+    model
+        .choices
+        .iter()
+        .enumerate()
+        .filter_map(|(off, choice)| {
+            let twin = crate::vendors::cursor::thinking_twin(&choice.value)?;
+            let on = model.choices.iter().position(|other| other.value == twin)?;
+            Some(Twins { off, on })
+        })
+        .collect()
+}
+
 /// Builds the pure model of the composer footer controls from the agent's name (`who`) and session `settings`.
 pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
     let at_of = |cat: &str| settings.iter().position(|s| s.category == cat || s.id == cat);
@@ -341,8 +376,24 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
     let effort_setting = effort_at.map(|at| &settings[at]);
     let has_multi_levels = effort_setting.is_some_and(|e| e.choices.len() > 2);
 
-    let (level, levels_id, levels_title, levels, levels_note) = match effort_setting {
-        Some(effort) => {
+    // Cursor Agent, where it lists thinking as a model of its own, has ONE row for the two ids, and how much the model thinks is a control
+    // with an Off and an On whose values are the two ids. Nothing is made up: the agent is asked for the model, as for any other row, and the
+    // id that the Thread runs on says which of the two is on (so a Thread that is gone back to shows the level that it was on).
+    let twins = model_at.map_or_else(Vec::new, |at| twins_in(who, &settings[at], effort_at.is_some()));
+    let pair = model_at.and_then(|at| twins.iter().find(|twins| twins.in_use(&settings[at])).map(|twins| (*twins, at)));
+
+    let (level, levels_id, levels_title, levels, levels_note) = match (effort_setting, pair) {
+        (None, Some((pair, at))) => {
+            let model = &settings[at];
+            let row = |place: usize, label: &str| {
+                let choice = &model.choices[place];
+                LevelRow { value: choice.value.clone(), label: label.to_string(), tip: None, current: choice.value == model.current }
+            };
+            let thinking = model.choices[pair.on].value == model.current;
+            let level = if thinking { "Thinking on" } else { "Thinking off" };
+            (Some(level.to_string()), Some(model.id.clone()), "Thinking".to_string(), vec![row(pair.off, "Off"), row(pair.on, "On")], None)
+        }
+        (Some(effort), _) => {
             let levels: Vec<LevelRow> = effort
                 .choices
                 .iter()
@@ -364,7 +415,7 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
             };
             (chip_level_of(effort), Some(effort.id.clone()), title, levels, levels_note)
         }
-        None => (None, None, "Thinking".to_string(), Vec::new(), None),
+        (None, None) => (None, None, "Thinking".to_string(), Vec::new(), None),
     };
 
     let others: Vec<OtherControl> = settings
@@ -388,23 +439,30 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
 
     let model = if let Some(at) = model_at {
         let setting = &settings[at];
-        let mark = [setting.current_name(), setting.current.as_str()]
-            .into_iter()
-            .find(|words| has_known_logo(words))
-            .unwrap_or(who)
-            .to_string();
+        // The chip and the mark of a model that is listed twice are the model's own, with thinking on or off: the two ids are one model.
+        let (name, value) = match pair {
+            Some((pair, _)) => (setting.choices[pair.off].name.as_str(), setting.choices[pair.off].value.as_str()),
+            None => (setting.current_name(), setting.current.as_str()),
+        };
+        let mark = [name, value].into_iter().find(|words| has_known_logo(words)).unwrap_or(who).to_string();
         let rows: Vec<ModelRow> = setting
             .choices
             .iter()
-            .map(|choice| {
-                let is_current = choice.value == setting.current;
+            .enumerate()
+            .filter(|(at, _)| !twins.iter().any(|twins| twins.on == *at))
+            .map(|(at, choice)| {
+                // The row of a model that is listed twice is lit for either id and says the id in use, so that a press on the row that is lit
+                // asks the agent for nothing it does not have already (and not for thinking off); where it is not lit, a press asks for the
+                // model with thinking off, as a press on any model does. The agent has a thinking id for it, so it is one that thinks.
+                let twin = twins.iter().find(|twins| twins.off == at).map(|twins| &setting.choices[twins.on]);
+                let is_current = choice.value == setting.current || twin.is_some_and(|twin| twin.value == setting.current);
                 let tip = (!choice.note.is_empty() && choice.note != choice.name && choice.note != choice.value)
                     .then(|| choice.note.clone());
                 ModelRow {
-                    value: choice.value.clone(),
+                    value: if is_current { setting.current.clone() } else { choice.value.clone() },
                     title: choice.name.clone(),
                     tip,
-                    thinks: model_thinks(choice, is_current, has_multi_levels),
+                    thinks: twin.is_some() || model_thinks(choice, is_current, has_multi_levels),
                     group: choice.group.clone(),
                     current: is_current,
                 }
@@ -413,7 +471,7 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
         let searchable = rows.len() > 8;
         Some(ModelControl {
             id: setting.id.clone(),
-            chip: model_chip_label(setting.current_name()),
+            chip: model_chip_label(name),
             level,
             mark,
             searchable,
@@ -1046,6 +1104,9 @@ pub(crate) mod fixtures {
         })
     }
 }
+
+#[cfg(test)]
+mod cursor_pairs_tests;
 
 #[cfg(test)]
 mod tests {
