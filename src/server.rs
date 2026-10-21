@@ -2616,9 +2616,9 @@ impl Server {
             self.apply_helper(&parent, &mut parent_inner, &helper_note);
             if matches!(state, AgentState::Waiting | AgentState::Done | AgentState::Error) {
                 if state == AgentState::Waiting {
-                    let who = wake.child_name.as_deref().unwrap_or("subagent");
-                    let asked_words = wake.ask.as_deref().unwrap_or("Needs input");
-                    let summary = format!("Subagent pane {} ({who}) needs input: {asked_words}", wake.child_pane);
+                    // What the Manager's row says while a helper asks, and the notification of the system after it: the sentence of the
+                    // Thread's own note (`reviewer needs you: Run the tests?`).
+                    let summary = crate::manager::wake_text(&wake);
                     if !parent_busy {
                         if parent_inner.last_status_source != Some("subagent") {
                             parent_inner.own_state = parent_inner.status.as_ref().map(|s| s.state);

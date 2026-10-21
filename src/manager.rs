@@ -351,6 +351,23 @@ pub fn wake_note(who: &str, state: AgentState, said: Option<&str>) -> Option<Str
     })
 }
 
+/// What a wake of a child says in the child's own words, when it said any: the server puts `Needs input`, `Done` and `Failed` where
+/// nothing was said, and those are no words to repeat after what the sentence already says (`reviewer needs you`, `builder is done`).
+pub fn wake_said(wake: &crate::wire::SubagentWake) -> Option<&str> {
+    match wake.state {
+        AgentState::Waiting => wake.ask.as_deref().or(wake.message.as_deref()).filter(|ask| *ask != "Needs input"),
+        AgentState::Done | AgentState::Error => wake.message.as_deref().filter(|msg| !crate::server::is_generic_end_message(msg)),
+        AgentState::Working => None,
+    }
+}
+
+/// The sentence a person reads of a wake wherever the Thread's own note is not the place: the system's notification and the message of the
+/// Manager's row while a helper asks. It is `wake_note`, and `builder is working` for a helper at work.
+pub fn wake_text(wake: &crate::wire::SubagentWake) -> String {
+    let who = wake.child_name.as_deref().unwrap_or("subagent");
+    wake_note(who, wake.state, wake_said(wake)).unwrap_or_else(|| format!("{who} is working"))
+}
+
 /// What the window tells a manager's two views of its feed (the Sessions row, the strip over its chat): how its panes stand, and what
 /// they did lately.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -635,6 +652,33 @@ mod tests {
         assert!(wake_note("a", AgentState::Waiting, None).unwrap().ends_with(&word(AgentState::Waiting)));
         assert!(wake_note("a", AgentState::Done, None).unwrap().ends_with(&word(AgentState::Done)));
         assert!(wake_note("a", AgentState::Error, None).unwrap().ends_with(&word(AgentState::Error)));
+    }
+
+    #[test]
+    fn the_notification_of_a_wake_and_the_row_of_the_manager_say_the_note_and_not_subagent_pane_needs_input() {
+        let wake = |state, message: Option<&str>, ask: Option<&str>| crate::wire::SubagentWake {
+            parent_pane: 1,
+            child_pane: 2,
+            child_name: Some("reviewer".to_string()),
+            state,
+            message: message.map(str::to_string),
+            ask: ask.map(str::to_string),
+            report: None,
+            waited: false,
+        };
+        // A child that asks: what it asked, or nothing but the sentence when the server could only say `Needs input`.
+        assert_eq!(wake_text(&wake(AgentState::Waiting, None, Some("Run the tests?"))), "reviewer needs you: Run the tests?");
+        assert_eq!(wake_text(&wake(AgentState::Waiting, Some("Needs input"), Some("Needs input"))), "reviewer needs you");
+        // A child that ends: what it said last, and not `Done` or `Failed` again after the word that says it.
+        assert_eq!(wake_text(&wake(AgentState::Done, Some("Wrote the schema"), None)), "reviewer is done: \u{201c}Wrote the schema\u{201d}");
+        assert_eq!(wake_text(&wake(AgentState::Done, Some("Done"), None)), "reviewer is done");
+        assert_eq!(wake_text(&wake(AgentState::Error, Some("Failed"), None)), "reviewer failed");
+        assert_eq!(wake_text(&wake(AgentState::Error, Some("exit 1"), None)), "reviewer failed: exit 1");
+        assert_eq!(wake_text(&wake(AgentState::Working, None, None)), "reviewer is working");
+        for state in [AgentState::Waiting, AgentState::Done, AgentState::Error, AgentState::Working] {
+            let text = wake_text(&wake(state, None, None));
+            assert!(!text.contains("Subagent") && !text.contains("needs input") && !text.contains("finished"), "{text}");
+        }
     }
 
     #[test]

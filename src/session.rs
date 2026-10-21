@@ -1662,27 +1662,11 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                     wakes.push(wake.clone());
                 }
                 if let Some(sink) = sink(wake.parent_pane) {
-                    let who = wake.child_name.as_deref().unwrap_or("subagent");
-                    let body = match wake.state {
-                        wire::AgentState::Waiting => {
-                            let ask = wake.ask.as_deref().or(wake.message.as_deref()).unwrap_or("Needs input");
-                            format!("Subagent pane {} ({who}) needs input: {ask}", wake.child_pane)
-                        }
-                        wire::AgentState::Done => {
-                            let msg = wake.message.as_deref().unwrap_or("Done");
-                            format!("Subagent pane {} ({who}) finished: {msg}", wake.child_pane)
-                        }
-                        wire::AgentState::Error => {
-                            let msg = wake.message.as_deref().unwrap_or("Failed");
-                            format!("Subagent pane {} ({who}) failed: {msg}", wake.child_pane)
-                        }
-                        wire::AgentState::Working => {
-                            format!("Subagent pane {} ({who}) is working", wake.child_pane)
-                        }
-                    };
+                    // What a person reads in the system's notification: the sentence of the Thread's own note (`reviewer needs you: Run the
+                    // tests?`), with the agent's name over it, and not `Subagent pane 5 (reviewer) needs input`.
                     sink.proxy.send(Incoming::Notice(Notice {
-                        title: Some(format!("Subagent pane {}", wake.child_pane)),
-                        body,
+                        title: Some(wake.child_name.clone().unwrap_or_else(|| "subagent".to_string())),
+                        body: crate::manager::wake_text(&wake),
                     }));
                 }
             }
@@ -3116,8 +3100,11 @@ sleep 30
         let until = Instant::now() + Duration::from_secs(2);
         let mut saw_notice = false;
         while Instant::now() < until {
+            // fix14_manager_words: the notification says the sentence of the Thread's note, titled by the agent (it said `Subagent pane 111
+            // (worker-111) needs input: ...` under `Subagent pane 111`).
             if let Ok(Incoming::Notice(notice)) = parent_rx.try_recv()
-                && notice.body.contains("Allow file write?")
+                && notice.body == "worker-111 needs you: Allow file write?"
+                && notice.title.as_deref() == Some("worker-111")
             {
                 saw_notice = true;
                 break;
