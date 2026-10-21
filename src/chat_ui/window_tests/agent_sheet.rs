@@ -44,7 +44,7 @@ pub(super) fn is_open(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &E
 }
 
 /// The window is this wide and this high, and drawn again.
-fn resize(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32, height: f32) {
+pub(super) fn resize(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32, height: f32) {
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(width), px(height)));
         window.bounds_changed(cx);
@@ -57,7 +57,7 @@ fn resize(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32, height: 
 }
 
 /// The last drawn box `(x, y, width, height)` of a control, in points.
-fn boxed(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) -> (f32, f32, f32, f32) {
+pub(super) fn boxed(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) -> (f32, f32, f32, f32) {
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         let (x, y, w, h, ..) = crate::probe::drawn_of(name).unwrap_or_else(|| panic!("{name} is not drawn in:\n{}", crate::probe::all()));
@@ -67,7 +67,7 @@ fn boxed(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) -> (f32, 
 }
 
 /// The names that the sheet drew, in the order of the probe's table.
-fn names(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String> {
+pub(super) fn names(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String> {
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         crate::probe::all().lines().filter_map(|line| line.split_once(": ").map(|(name, _)| name.to_string())).filter(|name| name.starts_with("agent-")).collect()
@@ -77,7 +77,7 @@ fn names(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String> {
 
 /// What `open` was asked to do with a path of this test's home, a line each, as `files::opened` keeps them (a list of the whole run: a
 /// test's home has a name of its own, and only its lines are these).
-fn asked_of_the_mac(home: &TestHome) -> Vec<String> {
+pub(super) fn asked_of_the_mac(home: &TestHome) -> Vec<String> {
     let home = home.home().to_string_lossy().into_owned();
     crate::files::opened().into_iter().filter(|line| line.contains(&home)).collect()
 }

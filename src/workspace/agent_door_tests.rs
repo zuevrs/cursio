@@ -22,13 +22,13 @@ const ENDED: PaneId = 76;
 const OMP_SCREEN: PaneId = 77;
 
 /// The words that a head menu says of a pane, in order, and its keys: what a person reads and what a script clicks.
-fn menu_of(ws: &Workspace, id: PaneId, cx: &gpui_kit::App) -> (String, Vec<String>) {
+pub(super) fn menu_of(ws: &Workspace, id: PaneId, cx: &gpui_kit::App) -> (String, Vec<String>) {
     let lines = pane_menu_lines(PaneMenuKind::Head, ws.pane_facts(id, PaneMenuKind::Head, cx));
     (lines.says(), lines.keys().into_iter().flatten().map(str::to_string).collect())
 }
 
 /// A pane that shows a Thread of the agent `who`, in the project folder of `home`.
-fn begins_a_thread(ws: &Entity<Workspace>, id: PaneId, who: &str, home: &TestHome, cx: &mut TestAppContext) {
+pub(super) fn begins_a_thread(ws: &Entity<Workspace>, id: PaneId, who: &str, home: &TestHome, cx: &mut TestAppContext) {
     let project = home.project();
     let (who, cwd) = (who.to_string(), project.to_string_lossy().into_owned());
     cx.update(|cx| {
@@ -43,7 +43,7 @@ fn begins_a_thread(ws: &Entity<Workspace>, id: PaneId, who: &str, home: &TestHom
 
 /// A window with the panes `ids` in one tab, each a stand-in in the Terminal form: `process` says the program that runs in it (as the
 /// pane's own program would be named) and `cwd` is the project of `home`. `machine` is the window of another computer.
-fn window_of(cx: &mut TestAppContext, home: &TestHome, ids: &[(PaneId, &'static str)], machine: bool) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+pub(super) fn window_of(cx: &mut TestAppContext, home: &TestHome, ids: &[(PaneId, &'static str)], machine: bool) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     let project = home.project();
     let ids: Vec<(PaneId, &'static str)> = ids.to_vec();
     let (guard, handle, workspace) = window(cx, move |window, cx| {
@@ -72,7 +72,7 @@ fn window_of(cx: &mut TestAppContext, home: &TestHome, ids: &[(PaneId, &'static 
 }
 
 /// The line of the pane's head menu for the agent's settings is clicked: the menu is opened by hand, as the pane's `...` does.
-fn press_settings_line(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, id: PaneId) {
+pub(super) fn press_settings_line(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, id: PaneId) {
     let at = gpui_kit::point(gpui_kit::px(300.0), gpui_kit::px(200.0));
     cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_head_menu(id, at, window, cx))).unwrap();
     click(cx, handle, "pane-menu-", "pane-menu-agent-settings");
@@ -81,16 +81,16 @@ fn press_settings_line(cx: &mut TestAppContext, handle: AnyWindowHandle, workspa
 }
 
 /// What the sheet over a Thread says of itself, or None when it is shut.
-fn thread_sheet(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, id: PaneId) -> Option<String> {
+pub(super) fn thread_sheet(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, id: PaneId) -> Option<String> {
     cx.update_window(handle, |_, _, cx| workspace.read(cx).panes[&id].chat.as_ref().and_then(|chat| chat.read(cx).agent_sheet_report(cx))).unwrap()
 }
 
 /// What the sheet over an agent's screen says of itself, or None when it is shut.
-fn screen_sheet(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, id: PaneId) -> Option<String> {
+pub(super) fn screen_sheet(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, id: PaneId) -> Option<String> {
     cx.update_window(handle, |_, _, cx| workspace.read(cx).panes[&id].agent_sheet.as_ref().map(|door| door.report(cx))).unwrap()
 }
 
-fn esc(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+pub(super) fn esc(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     cx.update_window(handle, |_, window, cx| {
         window.press("escape", cx);
         window.render_frame(cx);
