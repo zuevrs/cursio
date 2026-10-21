@@ -97,7 +97,8 @@ impl Tool {
         let said = self
             .args
             .clone()
-            .or_else(|| (!starts && child::is_mcp(&self.title, self.name.as_deref())).then(|| child::args_of(self.input.as_ref())).flatten());
+            .or_else(|| (!starts && child::is_mcp(&self.title, self.name.as_deref())).then(|| child::args_of(self.input.as_ref())).flatten())
+            .or_else(|| (!starts && self.kind == "other").then(|| dialect::omp_device_intent_of(self.name.as_deref(), self.input.as_ref())).flatten());
         (self.title.clone(), kind, self.parent.clone(), self.agent.clone().filter(|agent| !agent.is_empty()), said)
     }
 }

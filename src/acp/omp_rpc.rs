@@ -1023,10 +1023,32 @@ pub fn tool_kind_for(tool_name: &str, args: &Value) -> &'static str {
 
 /// Builds a human-readable title for a tool execution frame.
 pub fn tool_title(tool_name: &str, args: &Value, intent: Option<&str>) -> String {
+    if let Some((scheme, rest)) = super::dialect::omp_uri_in_args(args) {
+        if matches!(tool_name, "edit" | "write" | "notebook" | "ast_edit") {
+            return super::dialect::omp_device_call_title(scheme, rest);
+        }
+        if tool_name == "read" {
+            if let Some(intent) = intent
+                .or_else(|| args.get("i").and_then(Value::as_str))
+                .or_else(|| args.get("intent").and_then(Value::as_str))
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                return intent.to_string();
+            }
+            return super::dialect::omp_uri_read_title(scheme, rest);
+        }
+    }
     if let Some(intent) = intent.map(str::trim).filter(|s| !s.is_empty()) {
         return intent.to_string();
     }
-    if let Some(intent) = args.get("intent").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(intent) = args
+        .get("intent")
+        .or_else(|| args.get("i"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         return intent.to_string();
     }
     for key in ["path", "file_path", "command", "pattern", "url", "query"] {
@@ -1035,6 +1057,21 @@ pub fn tool_title(tool_name: &str, args: &Value, intent: Option<&str>) -> String
         }
     }
     tool_name.to_string()
+}
+
+/// Extracts the secondary `Tool.args` text for an `omp` tool call:
+/// for a device/URI write (`write xd://agent_start`), the call's intent (`Starting first omp agent`);
+/// for a shell command, the command string.
+pub fn tool_args(tool_name: &str, args: &Value, intent: Option<&str>) -> Option<String> {
+    if matches!(tool_name, "edit" | "write" | "notebook" | "ast_edit") && super::dialect::omp_uri_in_args(args).is_some() {
+        return intent
+            .or_else(|| args.get("i").and_then(Value::as_str))
+            .or_else(|| args.get("intent").and_then(Value::as_str))
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+    }
+    args.get("command").and_then(Value::as_str).map(str::to_string)
 }
 
 /// Extracts ACP `locations` (`[{path, line}]`) from tool arguments or results.
@@ -1466,13 +1503,22 @@ pub fn translate_event_to_acp(session_id: &str, event: &RpcEvent, elicit_id: u64
             let title = tool_title(tool_name, args, intent.as_deref());
             let kind = tool_kind_for(tool_name, args);
             let locations = tool_locations(args, None);
+            let mut raw_input = args.clone();
+            if let Some(intent) = intent.as_deref().map(str::trim).filter(|s| !s.is_empty())
+                && let Some(obj) = raw_input.as_object_mut()
+                && !obj.contains_key("i")
+                && !obj.contains_key("intent")
+            {
+                obj.insert("i".to_string(), Value::String(intent.to_string()));
+            }
             let mut update = json!({
                 "sessionUpdate": "tool_call",
                 "toolCallId": tool_call_id,
+                "name": tool_name,
                 "title": title,
                 "kind": kind,
                 "status": "in_progress",
-                "rawInput": args,
+                "rawInput": raw_input,
             });
             if !locations.is_empty() {
                 update["locations"] = Value::Array(locations);
@@ -1802,7 +1848,7 @@ pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event
                 kind,
                 parent: None,
                 agent: None,
-                args: args.get("command").and_then(Value::as_str).map(str::to_string),
+                args: tool_args(tool_name, args, intent.as_deref()),
             }];
             if matches!(tool_name.as_str(), "todo" | "todo_write")
                 && let Some(phases) = plan::phases_of_result(args)
@@ -1820,7 +1866,7 @@ pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event
                 kind,
                 parent: None,
                 agent: None,
-                args: args.get("command").and_then(Value::as_str).map(str::to_string),
+                args: tool_args(tool_name, args, None),
             }]
         }
         RpcEvent::ToolExecutionEnd { tool_call_id, tool_name, result, is_error } => {
@@ -3694,14 +3740,17 @@ impl OmpRpcBridge {
                                                         .or_else(|| block.get("input"))
                                                         .cloned()
                                                         .unwrap_or_else(|| json!({}));
+                                                    let intent = block.get("intent").and_then(Value::as_str);
+                                                    let title = tool_title(name, &args, intent);
+                                                    let kind = tool_kind_for(name, &args);
                                                     to_engine.push(session_update_notice(
                                                         &self.session_id,
                                                         json!({
                                                             "sessionUpdate": "tool_call",
                                                             "toolCallId": call_id,
                                                             "name": name,
-                                                            "title": name,
-                                                            "kind": "other",
+                                                            "title": title,
+                                                            "kind": kind,
                                                             "status": "in_progress",
                                                             "rawInput": args
                                                         }),

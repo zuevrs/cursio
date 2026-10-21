@@ -393,6 +393,49 @@ pub(crate) fn omp_uri_in_args(args: &Value) -> Option<(&str, &str)> {
     raw_path_in(args).and_then(omp_uri_parts)
 }
 
+/// Formats the object of a device/URI write (`xd://agent_start` -> `"agent_start"`, `proc://job1/kill` -> `"job1/kill"`).
+pub(crate) fn omp_device_call_title(scheme: &str, rest: &str) -> String {
+    let clean = rest.trim().trim_matches('/');
+    if clean.is_empty() {
+        scheme.trim().to_ascii_lowercase()
+    } else {
+        clean.to_string()
+    }
+}
+
+/// Formats the title of an omp internal URI read when no human intent was supplied
+/// (`xd://agent_start` -> `"Read agent_start docs"`, `skill://foo` -> `"Read skill://foo"`).
+pub(crate) fn omp_uri_read_title(scheme: &str, rest: &str) -> String {
+    let clean = rest.trim().trim_matches('/');
+    if scheme.eq_ignore_ascii_case("xd") {
+        if clean.is_empty() {
+            "Read xd:// docs".to_string()
+        } else {
+            format!("Read {clean} docs")
+        }
+    } else if clean.is_empty() {
+        format!("Read {}://", scheme.to_ascii_lowercase())
+    } else {
+        format!("Read {}://{clean}", scheme.to_ascii_lowercase())
+    }
+}
+
+/// Extracts the quiet intent description (`i` or `intent`) for an omp device/URI write call.
+pub(crate) fn omp_device_intent_of(tool_name: Option<&str>, input: Option<&Value>) -> Option<String> {
+    let input = input?;
+    omp_uri_in_args(input)?;
+    if tool_name.is_some_and(|name| name.eq_ignore_ascii_case("read")) {
+        return None;
+    }
+    input
+        .get("i")
+        .or_else(|| input.get("intent"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
 /// Maps a tool call's raw `kind`, `_meta` tool name, `title`, and `rawInput` into Cursio's canonical `Tool` kind
 /// (`"read"`, `"edit"`, `"execute"`, `"search"`, `"fetch"`, `"subagent"`, `"think"`, `"other"`).
 pub(super) fn canonical_kind(raw_kind: Option<&str>, tool_name: Option<&str>, title: &str, input: Option<&Value>) -> String {
@@ -662,6 +705,29 @@ pub(super) fn normalize_title(
     input: Option<&Value>,
     output: Option<&Value>,
 ) -> String {
+    if let Some((scheme, rest)) = input.and_then(omp_uri_in_args).or_else(|| {
+        title
+            .split_whitespace()
+            .find_map(|tok| omp_uri_parts(tok.trim_matches(|c: char| matches!(c, '`' | '\'' | '"' | '(' | ')' | ':' | ','))))
+    }) {
+        if kind == "other" {
+            return omp_device_call_title(scheme, rest);
+        }
+        if kind == "read" {
+            if is_bare_tool_title(title, tool_name) || title.contains("://") {
+                if let Some(intent) = input
+                    .and_then(|inp| inp.get("i").or_else(|| inp.get("intent")))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    return intent.to_string();
+                }
+                return omp_uri_read_title(scheme, rest);
+            }
+            return title.to_string();
+        }
+    }
     let span = file_span_of(input, output);
     if is_bare_tool_title(title, tool_name) {
         if let Some(token) = tool_name.or(Some(title.trim()))
