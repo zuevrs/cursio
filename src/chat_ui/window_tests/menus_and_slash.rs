@@ -1031,12 +1031,13 @@ fn a_suggestion_is_a_quiet_one_line_chip_with_a_cross_that_turns_it_away_and_cha
     cx.update_window(handle, |_, window, cx| {
         let seen = drawn_at(window, cx, 860.0);
         let chip = *seen.get("chat-suggest-error").unwrap_or_else(|| panic!("the failed command is offered: {:?}", names_with(&seen, "chat-")));
-        // One line: the chip is as high as a pill is, and the command in it is a line of its words, not the lines of a heredoc.
-        assert!((chip.3 - PILL).abs() <= 0.5, "the chip is {} high, not {PILL}: {chip:?}", chip.3);
+        // One line: the chip is CHIP high (PILL + 2.0: the 24 of its cross and a point of dashed outline above and below; before the
+        // ghost chips it was a pill of PILL with no outline), and the command in it is a line of its words, not the lines of a heredoc.
+        assert!((chip.3 - CHIP).abs() <= 0.5, "the chip is {} high, not {CHIP}: {chip:?}", chip.3);
         let command = seen["chat-suggest-error-command"];
         assert!(command.3 < 20.0, "the command is one line, not {} high: {command:?}", command.3);
         assert!(chip.2 <= SUGGESTION_MAX + 0.5, "and the chip is no wider than a chip is: {chip:?}");
-        // The cross is at the end of the chip, in it, and as high as it.
+        // The cross is at the end of the chip, in its outline, and is the 24 of a control that a hand can hit.
         let cross = seen["chat-suggest-error-dismiss"];
         assert!(cross.0 > chip.0 + chip.2 / 2.0 && cross.0 + cross.2 <= chip.0 + chip.2 + 0.5, "the cross is at the end of the chip: {cross:?} {chip:?}");
         assert!((cross.3 - PILL).abs() <= 0.5, "{cross:?}");
