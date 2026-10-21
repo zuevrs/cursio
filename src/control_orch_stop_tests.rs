@@ -66,3 +66,88 @@ fn interrupt_kind_and_agent_stop_cancel_thread_tsp_and_terminal_and_refuse_own_p
     handle_term.join().unwrap();
     assert_eq!(format_stop(&after_term), "done: Interrupted");
 }
+
+#[test]
+fn agent_prompt_with_interrupt_stops_first_then_prompts_and_waits_for_the_new_turn() {
+    use std::os::unix::net::UnixStream;
+
+    let server = crate::server::Server::new_test_server();
+    let _manager_rx = server.add_test_pane(1, None, "cursio", Some("claude"));
+    let child_rx = server.add_test_pane(2, Some(1), "cursio", Some("codex"));
+
+    let (client_stream, server_stream) = UnixStream::pair().unwrap();
+    let s = server.clone();
+    std::thread::spawn(move || s.serve(server_stream));
+    let mut line = Line::over(client_stream).unwrap();
+
+    // 1. `prompt_agent_with` refuses own pane with `interrupt: true` too.
+    let refused = prompt_agent_with((&mut line, Some(1)), 1, "redirect", false, None, false, false, true).unwrap_err();
+    assert!(refused.contains("pane 1 is the pane you are running in"), "{refused}");
+
+    // 2. `interrupt: true` with `wait: false`: cancels the running turn first, then sends the new prompt.
+    server.say_test_pane(2, AgentState::Working, Some("codex"), Some("Turn 1"));
+    let s2 = server.clone();
+    let handle = std::thread::spawn(move || {
+        let cancel_bytes = child_rx.recv_timeout(Duration::from_secs(2)).expect("cancel bytes first");
+        assert_eq!(
+            cancel_bytes,
+            crate::chat::input_command(&crate::chat::Input::Cancel).into_bytes()
+        );
+        s2.say_test_pane(2, AgentState::Done, Some("codex"), Some("Cancelled"));
+        // Next comes the new prompt (`say_with` sends the prompt text and then `\r`).
+        let mut received = Vec::new();
+        while let Ok(chunk) = child_rx.recv_timeout(Duration::from_millis(400)) {
+            received.extend_from_slice(&chunk);
+            if received.ends_with(b"\r") {
+                break;
+            }
+        }
+        let text = String::from_utf8_lossy(&received).to_string();
+        assert!(text.contains("Turn 2 redirect"), "expected Turn 2 redirect, got: {text:?}");
+        s2.say_test_pane(2, AgentState::Working, Some("codex"), Some("Turn 2"));
+    });
+    let code = prompt_agent_with((&mut line, Some(1)), 2, "Turn 2 redirect", false, None, false, false, true).unwrap();
+    handle.join().unwrap();
+    assert_eq!(code, 0);
+
+    // 3. `interrupt: true` with `wait: true`: waits for the new turn (`Turn 3`) and does not return early on the cancelled turn's `Done`.
+    let child_rx2 = server.add_test_pane(3, Some(1), "cursio", Some("codex"));
+    server.say_test_pane(3, AgentState::Working, Some("codex"), Some("Long turn"));
+    let s3 = server.clone();
+    let handle_wait = std::thread::spawn(move || {
+        let cancel_bytes = child_rx2.recv_timeout(Duration::from_secs(2)).expect("cancel bytes");
+        assert_eq!(
+            cancel_bytes,
+            crate::chat::input_command(&crate::chat::Input::Cancel).into_bytes()
+        );
+        s3.say_test_pane(3, AgentState::Done, Some("codex"), Some("Cancelled"));
+        let mut received = Vec::new();
+        while let Ok(chunk) = child_rx2.recv_timeout(Duration::from_millis(400)) {
+            received.extend_from_slice(&chunk);
+            if received.ends_with(b"\r") {
+                break;
+            }
+        }
+        s3.say_test_pane(3, AgentState::Working, Some("codex"), Some("Turn 3"));
+        std::thread::sleep(Duration::from_millis(60));
+        s3.say_test_pane(3, AgentState::Done, Some("codex"), Some("Turn 3 finished"));
+    });
+    let code_wait = prompt_agent_with(
+        (&mut line, Some(1)),
+        3,
+        "Turn 3 work",
+        true,
+        Some(Duration::from_secs(3)),
+        false,
+        false,
+        true,
+    )
+    .unwrap();
+    handle_wait.join().unwrap();
+    assert_eq!(code_wait, 0);
+    let after = panes_of(&mut line).unwrap().into_iter().find(|p| p.id == 3).unwrap();
+    assert_eq!(
+        after.status.as_ref().and_then(|s| s.message.as_deref()),
+        Some("Turn 3 finished")
+    );
+}

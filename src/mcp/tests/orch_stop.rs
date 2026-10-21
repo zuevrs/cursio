@@ -25,4 +25,27 @@ fn agent_stop_plans_argv_with_answering_codes_and_refuses_own_pane() {
         vec!["agent", "stop", "--machine", "devbox", "--timeout", "4", "--", "worker"]
     );
     assert_eq!(call_timeout.fine, &[0, 1, 2, 3, 4, 124]);
+
+    let prompt_interrupt = comes_to(
+        "agent_prompt",
+        json!({ "pane": 5, "prompt": "do Y instead", "interrupt": true }),
+        &Options::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        prompt_interrupt.argv,
+        vec!["agent", "prompt", "--interrupt", "--", "5", "-"]
+    );
+    assert_eq!(prompt_interrupt.stdin.as_deref(), Some("do Y instead"));
+
+    let prompt_interrupt_wait = comes_to(
+        "agent_prompt",
+        json!({ "pane": "worker", "prompt": "do Y", "interrupt": true, "wait": true, "timeout": 15 }),
+        &Options::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        prompt_interrupt_wait.argv,
+        vec!["agent", "prompt", "--wait", "--interrupt", "--timeout", "15", "--", "worker", "-"]
+    );
 }

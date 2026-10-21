@@ -2795,9 +2795,10 @@ fn agent_start(rest: &[String]) -> Done {
 }
 
 fn agent_prompt(rest: &[String]) -> Done {
-    let args = Args::read(rest, &["--wait", "--force"], &["--timeout", "--when"])?;
+    let args = Args::read(rest, &["--wait", "--force", "--interrupt"], &["--timeout", "--when"])?;
     let when_idle = parse_when_idle(&args)?;
     let force = args.flag(&["--force"]);
+    let interrupt = args.flag(&["--interrupt"]);
     let mut words = args.words.iter();
     let pane = words.next();
     let text: Vec<&str> = words.map(String::as_str).collect();
@@ -2814,21 +2815,7 @@ fn agent_prompt(rest: &[String]) -> Done {
     let timeout = args.number(&["--timeout"])?.map(Duration::from_secs_f64);
     let mut line = connect(false)?;
     let pane = target(&mut line, pane)?;
-    prompt_agent(&mut line, pane, &text, args.flag(&["--wait"]), timeout, when_idle, force)
-}
-
-/// Gives an agent work, and with `wait` waits until it has done it, or wants
-/// something.
-fn prompt_agent(
-    line: &mut Line,
-    pane: u32,
-    text: &str,
-    wait: bool,
-    timeout: Option<Duration>,
-    when_idle: bool,
-    force: bool,
-) -> Done {
-    prompt_agent_with((line, mine()), pane, text, wait, timeout, when_idle, force)
+    prompt_agent_with((&mut line, mine()), pane, &text, args.flag(&["--wait"]), timeout, when_idle, force, interrupt)
 }
 
 pub(crate) fn prompt_agent_from(
@@ -2839,10 +2826,11 @@ pub(crate) fn prompt_agent_from(
     wait: bool,
     timeout: Option<Duration>,
 ) -> Done {
-    prompt_agent_with((line, caller), pane, text, wait, timeout, false, false)
+    prompt_agent_with((line, caller), pane, text, wait, timeout, false, false, false)
 }
 
-fn prompt_agent_with(
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn prompt_agent_with(
     (line, caller): (&mut Line, Option<u32>),
     pane: u32,
     text: &str,
@@ -2850,13 +2838,28 @@ fn prompt_agent_with(
     timeout: Option<Duration>,
     when_idle: bool,
     force: bool,
+    interrupt: bool,
 ) -> Done {
+    refuse_own_pane(pane, caller)?;
+    let when_idle = if interrupt {
+        let _ = interrupt_pane_and_wait(line, pane, caller, None)?;
+        false
+    } else {
+        when_idle
+    };
+    let panes = panes_of(line)?;
+    let info = panes.iter().find(|info| info.id == pane);
     // What the agent said before is not what it says about this.
-    let before = panes_of(line)?
-        .iter()
-        .find(|info| info.id == pane)
+    let before = info
         .and_then(|info| info.status.as_ref().map(|status| status.serial))
         .unwrap_or(0);
+    let had_status = info.is_some_and(|info| info.status.is_some());
+    let was_working = !interrupt
+        && info.is_some_and(|info| {
+            info.status
+                .as_ref()
+                .is_some_and(|status| status.state == AgentState::Working)
+        });
     let baseline = match line.call(&Request::Read { pane, lines: 0, marked: true }).map_err(io)? {
         Reply::Text { text, .. } => Some(text),
         _ => None,
@@ -2885,6 +2888,22 @@ fn prompt_agent_with(
         return Err(err);
     }
     if !wait {
+        if was_working {
+            println!(
+                "queued: the prompt waits until the current turn ends (stopping the helper drops it; pass --interrupt or interrupt: true to stop and redirect)"
+            );
+        } else if had_status {
+            let start_deadline = Instant::now() + Duration::from_millis(250);
+            while Instant::now() < start_deadline {
+                if let Ok(list) = panes_of(line)
+                    && let Some(now) = list.into_iter().find(|p| p.id == pane)
+                    && now.status.as_ref().is_some_and(|s| s.serial > before)
+                {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(15));
+            }
+        }
         return Ok(0);
     }
     let wait = Wait { goal: Goal::Settled, after: before, timeout, fall_back: true, baseline };
