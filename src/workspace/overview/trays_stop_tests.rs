@@ -4,6 +4,7 @@
 //! pinned (`step_clock_in_test`) and moved by hand, so that nothing here sleeps.
 
 use super::height_tests::window_with_threads;
+use super::lanes_tests::press;
 use super::names_tests::{Opened, attach_seen_tab, open, pane_info, quiet_workspace, status_of};
 use super::*;
 use crate::wire::AgentState;
@@ -401,4 +402,16 @@ fn the_button_of_a_narrow_row_that_waits_keeps_the_word_stop_inside_the_row_and_
     let (before, after, row) = stop_in_the_list(cx, 320.0, 810);
     assert_eq!(after[2], before[2], "in a narrow row the button keeps its width, so its word: {before:?} then {after:?}");
     assert!(after[0] >= row[0] && after[0] + after[2] <= row[0] + row[2], "the button is whole inside the row: {after:?} in {row:?}");
+}
+
+#[gpui_kit::test]
+fn enter_on_a_card_at_work_still_opens_its_tab_and_does_not_press_stop(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let opened = window_of_agents(cx, (1440.0, 900.0), 695, &[AgentState::Working, AgentState::Working]);
+    open(cx, &opened, ViewMode::Board);
+    press(cx, &opened, "down");
+    let _ = take_interrupted_bytes();
+    press(cx, &opened, "enter");
+    assert_eq!(opened.2.read_with(cx, |ws, _| ws.active), 1, "Enter opens the tab the keys are on");
+    assert!(take_interrupted_bytes().is_empty(), "and nothing was stopped by it");
 }

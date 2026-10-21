@@ -735,6 +735,8 @@ impl Workspace {
         )
         .when(stop, |button| button.text_color(theme.danger))
         .when(busy, |button| button.opacity(0.5))
+        // A stop of the Tab key like any button of the library, known by its name to a script (`controls::stop_here`, the step `keyboard`).
+        .key_context(crate::controls::stop_context(format!("{}-{ix}", act.slug())))
         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
             cx.stop_propagation();
             this.board_do(act, ix, window, cx);
