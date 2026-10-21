@@ -1060,15 +1060,18 @@ pub fn pane_tools() -> Vec<Tool> {
                 yes("wait", "Wait until the agent is done with it, or needs the user."),
                 number("timeout", "Seconds to wait at most, with wait (30 when left out)."),
                 pick("when", "When to send it: now (the default) or idle (wait until the pane is idle).", &["now", "idle"]),
+                yes("interrupt", "Stop the current turn first and send this prompt as the next turn."),
                 machine(),
             ],
             |params| {
                 let prompt = params.some("prompt").ok_or("prompt is empty")?;
                 let wait = params.yes("wait");
+                let interrupt = params.yes("interrupt");
                 let waits = seconds(params, WAITS, 3600.0);
                 Ok(Argv::of(&["agent", "prompt"])
                     .machine(params)
                     .flag("--wait", wait)
+                    .flag("--interrupt", interrupt)
                     .option("--timeout", wait.then(|| waits.to_string()))
                     .option("--when", params.some("when"))
                     .word("--")
