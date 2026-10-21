@@ -2610,7 +2610,7 @@ mod tests {
         assert_eq!(kids_words(&kids(&[Look::Working, Look::Waiting])), "2 panes \u{b7} 1 needs you");
         assert_eq!(kids_words(&kids(&[Look::Waiting, Look::Waiting, Look::Done])), "3 panes \u{b7} 2 need you");
         assert_eq!(kids_words(&kids(&[Look::Error, Look::Done])), "2 panes \u{b7} 1 failed");
-        assert_eq!(kids_words(&kids(&[Look::Error, Look::Waiting])), "2 panes \u{b7} 1 asking, 1 failed");
+        assert_eq!(kids_words(&kids(&[Look::Error, Look::Waiting])), "2 panes \u{b7} 1 needs you, 1 failed");
     }
 
     #[test]

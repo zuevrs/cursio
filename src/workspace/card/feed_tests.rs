@@ -42,8 +42,9 @@ fn the_block_of_a_manager_with_five_panes_is_its_fold_line_five_lines_and_the_co
 fn what_happened_is_never_cut_and_the_age_goes_whole_or_not_at_all() {
     let room = room_of_a_line(232.0);
     assert_eq!(room, 232.0 - 12.0 - (design::SM + calm::TILE + design::SM) - design::SM);
-    // `waiting for you` with `just now` after it does not fit in that room beside the open button: the age is the one that goes.
-    let waiting = line(76.0, 38.0);
+    // `Done in 45s` (58 points, the longest thing a line says now that `Needs you` is what `waiting for you`, 76 points, was) with
+    // `just now` after it does not fit in that room beside the open button: the age is the one that goes.
+    let waiting = line(58.0, 38.0);
     assert!(line_needs(waiting, true) > room, "{} points needed for all of it in {room}", line_needs(waiting, true));
     assert!(line_needs(waiting, false) <= room, "{} points needed without the age in {room}", line_needs(waiting, false));
     assert!(!age_has_room(room, waiting));
@@ -59,6 +60,32 @@ fn what_happened_is_never_cut_and_the_age_goes_whole_or_not_at_all() {
 }
 
 #[test]
+fn a_name_is_cut_when_it_is_longer_than_it_may_be_or_the_line_has_no_room_for_it_and_the_line_then_says_it_whole() {
+    let room = room_of_a_line(232.0);
+    // `reviewer` beside `Needs you` stands whole, and so does a name that is as long as a name may be when the panel is wide enough.
+    assert!(!name_is_cut(room, line(48.0, 38.0)));
+    assert!(!name_is_cut(room_of_a_line(320.0), Widths { name: NAME_MOST, ..line(48.0, 38.0) }));
+    // Longer than the most a name takes: cut, whatever the room.
+    assert!(name_is_cut(room_of_a_line(900.0), Widths { name: NAME_MOST + 1.0, ..line(48.0, 38.0) }));
+    // A narrow list that has no room for the name beside what happened and the button: cut. What happened is never cut, so the name goes.
+    assert!(name_is_cut(120.0, line(76.0, 38.0)));
+    // The hover of such a line is the whole of it, with the name the line could not say.
+    let said = crate::manager::Line {
+        n: 1,
+        pane: 2,
+        name: "a-reviewer-with-a-very-long-name".into(),
+        kind: crate::wire::FeedKind::Waiting,
+        words: "Needs you".into(),
+        ago: "just now".into(),
+        times: 1,
+        said: None,
+        there: true,
+    };
+    let widths = Widths { name: 160.0, ..line(48.0, 38.0) };
+    assert_eq!(said.hover(name_is_cut(room, widths), !age_has_room(room, widths)).map(|hover| hover.0).as_deref(), Some("a-reviewer-with-a-very-long-name: Needs you, just now"));
+}
+
+#[test]
 fn feed_lines_already_said_by_an_unfolded_live_child_row_are_left_out_while_ended_folded_and_repeated_runs_stay() {
     use crate::wire::FeedKind;
     let feed_line = |kind: FeedKind, times: usize, there: bool| crate::manager::Line {
@@ -66,7 +93,7 @@ fn feed_lines_already_said_by_an_unfolded_live_child_row_are_left_out_while_ende
         pane: 2,
         name: "reviewer".into(),
         kind,
-        words: "waiting for you".into(),
+        words: "Needs you".into(),
         ago: "just now".into(),
         times,
         said: None,

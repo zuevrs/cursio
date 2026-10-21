@@ -304,7 +304,12 @@ impl Workspace {
                 .line_height(px(13.0))
                 .text_color(theme.danger)
                 .when(!self.files.card.has_menu() && self.pane_menu.is_none(), |el| {
-                    el.tooltip(widgets::tip_with(words.to_string(), "Open Settings, Agents.".to_string(), theme))
+                    // The note is short (`one level only`); the tooltip says what it means, and where a click goes.
+                    let hint = match family::refusal_hint(words) {
+                        Some(means) => format!("{means} Open Settings, Agents."),
+                        None => "Open Settings, Agents.".to_string(),
+                    };
+                    el.tooltip(widgets::tip_with(words.to_string(), hint, theme))
                 })
                 .child(SharedString::from(words.to_string()))
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
@@ -358,16 +363,17 @@ impl Workspace {
         } else {
             theme.text_faint
         };
-        self.fold_toggle(ix, agent, folded, words, ink, cx)
+        self.fold_toggle(ix, agent, folded, words, None, ink, cx)
     }
 
     /// The control that folds the panes of `agent` away and opens them: a chevron and `words`, `HIT` high and as wide as the room it has (a
     /// line of its own, under the row of the head or in the head of its feed). What the person chose stays, whatever the panes do after.
-    pub(super) fn fold_toggle(&self, ix: usize, agent: &rail::Agent, folded: bool, words: String, ink: Hsla, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// `started` is how many it started when `words` do not say it (the head of a feed says only how they stand): the tooltip says it first.
+    pub(super) fn fold_toggle(&self, ix: usize, agent: &rail::Agent, folded: bool, words: String, started: Option<usize>, ink: Hsla, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let head = agent.key.clone();
         let menu_open = self.files.card.has_menu() || self.pane_menu.is_some();
-        let hint = if folded { "Show the panes it started." } else { "Fold the panes it started away." };
+        let (title, hint) = family::fold_tip(&words, started, folded);
         probe::named(
             div()
                 .id(("session-family-toggle", ix))
@@ -380,7 +386,7 @@ impl Workspace {
                 .cursor_pointer()
                 .text_size(px(10.5))
                 .text_color(ink)
-                .when(!menu_open, |el| el.tooltip(widgets::tip_with(words.clone(), hint.to_string(), theme)))
+                .when(!menu_open, |el| el.tooltip(widgets::tip_with(title.clone(), hint.to_string(), theme)))
                 .child(glyph(if folded { assets::CHEVRON_RIGHT } else { assets::CHEVRON_DOWN }, crate::controls::ICON_SMALL, ink))
                 .child(div().min_w_0().truncate().child(SharedString::from(words)))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {

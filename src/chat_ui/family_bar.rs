@@ -1,6 +1,6 @@
 //! The one bar over a chat's field for the panes that the chat started (`cursio agent start` from its agent): a head that says how many were
 //! started and how they stand (`3 agents started · 1 working, 1 needs you`), and a row for each pane with its name, its latest event in words
-//! (`reviewer · Needs you`, `fixer · Failed: Build failed`, `builder · Finished`, what a working one is at), the way to it (Open) and the
+//! (`reviewer · Needs you`, `fixer · Failed: Build failed`, `builder · Done`, what a working one is at), the way to it (Open) and the
 //! way to stop it (Stop). A pane that asks has its question under its row and a place to answer it where it stands (`Answer...`, Send): what
 //! is written there is typed into that pane, as an answer in the rail is. A start that the caps refused is one row over the others.
 //!
@@ -214,6 +214,9 @@ fn head_of(bar: &Bar, open: bool, theme: Theme, view: &WeakEntity<ChatView>) -> 
         .gap(px(S2))
         .px(px(S3))
         .py(px(S1 + 2.0))
+        .when_some(bar.refused.as_ref().filter(|_| refused_only).and_then(|note| Some((note.clone(), family::refusal_hint(note)?))), |this, (note, means)| {
+            this.tooltip(widgets::tip_with(note, means, theme))
+        })
         .when(!refused_only, |this| {
             this.cursor_pointer().hover(|style| style.bg(theme.pill_hover)).on_click(move |_: &ClickEvent, _, cx| {
                 toggle.update(cx, |this, cx| this.toggle_family(cx)).ok();
@@ -234,15 +237,18 @@ fn head_of(bar: &Bar, open: bool, theme: Theme, view: &WeakEntity<ChatView>) -> 
     named(head, || "chat-family-pill".to_string()).into_any_element()
 }
 
-/// The row of a start that was refused, over the others, in the colour of what went wrong.
+/// The row of a start that was refused, over the others, in the colour of what went wrong; pointed at, it says what the note means.
 fn refusal_line(refusal: &Event, theme: Theme) -> AnyElement {
+    let words = refusal.words();
     div()
+        .id("chat-family-refused")
         .w_full()
         .min_w_0()
         .truncate()
         .text_size(px(META))
         .text_color(legible(theme.danger, theme))
-        .child(SharedString::from(refusal.words()))
+        .when_some(family::refusal_hint(&words), |this, means| this.tooltip(widgets::tip_with(words.clone(), means, theme)))
+        .child(SharedString::from(words))
         .into_any_element()
 }
 
@@ -287,7 +293,7 @@ fn kin_row(kin: &Kin, event: Event, answer: Option<(Entity<Field>, bool)>, theme
         Look::Error => legible(theme.danger, theme),
         _ => dim,
     };
-    let more = kin.said.as_deref().map(str::trim).filter(|said| !said.is_empty() && !asking && *said != words).map(str::to_string);
+    let hover = family::row_tip(&event, kin.said.as_deref());
     let (go, stop) = (view.clone(), view.clone());
     // accent: press — the Open word button of the bar of the panes a thread started
     let open = word_button("chat-family-open", pane, "Open", legible(theme.accent, theme), theme, move |_, cx| {
@@ -305,7 +311,10 @@ fn kin_row(kin: &Kin, event: Event, answer: Option<(Entity<Field>, bool)>, theme
         .items_center()
         .gap(px(S2))
         .text_size(px(META))
-        .when_some(more, |line, more| line.tooltip(widgets::tip_with(words.clone(), more, theme)))
+        .when_some(hover, |line, (title, said)| match said {
+            Some(said) => line.tooltip(widgets::tip_with(title, said, theme)),
+            None => line.tooltip(widgets::tip_of(title, None, theme)),
+        })
         .child(div().w(px(14.0)).flex_none().flex().items_center().justify_center().child(widgets::dot(tone, 6.0)))
         .child(
             div()
