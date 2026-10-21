@@ -260,6 +260,6 @@ mod tests {
 
     #[test]
     fn the_grip_is_as_big_as_a_thing_that_is_pressed_and_the_gap_is_inside_it() {
-        assert!(GRIP >= controls::HIT && GRIP > GAP);
+        const { assert!(GRIP >= controls::HIT && GRIP > GAP) };
     }
 }
