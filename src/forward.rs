@@ -308,7 +308,11 @@ fn supervise(run: &Run, program: &str, machine: &MachineConfig, unit: Duration) 
             }
             std::thread::sleep(LOOK);
         }
-        let _ = drained.recv_timeout(Duration::from_millis(500));
+        // Wait for the stderr reader thread to finish reading the exited child's pipe: on a quiet
+        // machine EOF arrives immediately, while under heavy load (>100) the freshly spawned reader
+        // thread can take over 500 ms to be scheduled, which would leave `said` empty and cause
+        // `supervise` to mistake "address already in use" for "ssh ended without saying why".
+        let _ = drained.recv_timeout(Duration::from_secs(10));
         let said = said.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
         let lower = said.to_lowercase();
         if remote::needs_of(&said).is_some() {
