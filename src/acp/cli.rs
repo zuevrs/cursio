@@ -413,6 +413,18 @@ pub(super) fn start_agent_mode(
             crate::plugins::refresh_if_old(crate::plugins::Which::Pi);
         }
     }
+    let steer_sock = crate::codex_bridge::is_codex_adapter(command).then(|| {
+        let sock = crate::codex_bridge::steer_socket_for_child();
+        cmd.env(crate::codex_bridge::STEER_SOCK_ENV, &sock);
+        if command.iter().any(|w| w.contains("@agentclientprotocol/codex-acp"))
+            && std::env::var_os("CODEX_PATH").is_none()
+            && let Ok(exe) = std::env::current_exe()
+            && exe.file_name().is_some_and(|name| name == "cursio")
+        {
+            cmd.env("CURSIO_CODEX", crate::codex_bridge::codex_program()).env("CODEX_PATH", exe);
+        }
+        sock
+    });
     // A fork in another thread while a stand-in script was being written can hold the script's write count open for a moment, and
     // `execve` then says ETXTBSY (only in the multi-threaded test binary, in practice). The crate's one bounded retry of such
     // errors waits it out; it is far under what a person notices, and the same in a test and in a window.
@@ -427,7 +439,13 @@ pub(super) fn start_agent_mode(
     let (lines, written) = mpsc::channel::<String>();
     let waiting = Arc::new(AtomicUsize::new(0));
     let to = Outbox { lines, waiting: waiting.clone(), most: MOST_WAITING };
-    let (write_tx, write_retired, write_backlog, write_bridge) = (tx.clone(), retired.clone(), backlog.clone(), bridge.clone());
+    let (write_tx, write_retired, write_backlog, write_bridge, write_steer) = (
+        tx.clone(),
+        retired.clone(),
+        backlog.clone(),
+        bridge.clone(),
+        steer_sock.clone(),
+    );
     std::thread::spawn(move || {
         let mut stdin = stdin;
         for line in written {
@@ -437,6 +455,13 @@ pub(super) fn start_agent_mode(
             let (out_lines, loopbacks) = if let Some(ref b) = write_bridge {
                 let mut guard = b.lock().unwrap_or_else(|e| e.into_inner());
                 guard.from_engine(&line)
+            } else if let Some(ref sock) = write_steer
+                && crate::codex_bridge::is_steer_request(&line)
+                && sock.exists()
+                && let Some(reply) = crate::codex_bridge::send_steer_via_socket(sock, &line)
+                && let Some(msg) = super::wire::parse(&reply)
+            {
+                (Vec::new(), vec![msg])
             } else {
                 (vec![line], Vec::new())
             };

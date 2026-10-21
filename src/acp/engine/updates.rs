@@ -54,6 +54,11 @@ impl Engine {
             (Phase::Session(mine), Ok(result)) if mine == id => self.session_ready(result, out),
             (Phase::Session(mine), Err(failure)) if mine == id => self.session_failed(failure, out),
             (Phase::Turn(mine), result) if mine == id => self.turn_over(result, out),
+            (Phase::Turn(_), Ok(result)) => {
+                if let Some(turn_id) = text(&result, "turnId").map(str::trim).filter(|s| !s.is_empty()) {
+                    self.agent_turn_id = Some(turn_id.to_string());
+                }
+            }
             _ => {}
         }
     }
@@ -85,6 +90,15 @@ impl Engine {
         let Some(update) = params.get("update") else {
             return;
         };
+        if matches!(self.phase, Phase::Turn(_))
+            && let Some(turn_id) = text(params, "turnId")
+                .or_else(|| text(update, "turnId"))
+                .or_else(|| update.get("_meta").and_then(|meta| text(meta, "turnId")))
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        {
+            self.agent_turn_id = Some(turn_id.to_string());
+        }
         if self.is_replaying()
             && let Some(total) = params
                 .get("total")
@@ -486,6 +500,13 @@ impl Engine {
 
     pub(super) fn show(&mut self, draw: Draw, out: &mut Vec<Out>) {
         if self.compacting && !self.is_replaying() && matches!(draw, Draw::Said { .. }) {
+            return;
+        }
+        if !self.is_replaying()
+            && let Draw::Asked(words) = &draw
+            && let Some(pos) = self.steered.iter().position(|s| s == words)
+        {
+            self.steered.remove(pos);
             return;
         }
         self.window_draws(&draw, false, out);

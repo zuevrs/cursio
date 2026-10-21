@@ -967,6 +967,93 @@ fn send_now_while_the_agent_is_starting_leaves_the_message_first_in_line_and_ask
     assert_eq!(waiting(&talk), ["one"]);
 }
 
+/// The fake ACP agent accepts a `turn/steer` request, records its parameters, and answers with the active `turnId`.
+fn accept_steer(talk: &mut Talk) -> Vec<Value> {
+    let steers: Vec<Value> = talk.sent.iter().filter(|m| m["method"] == "turn/steer").cloned().collect();
+    for req in &steers {
+        let id = req["id"].clone();
+        let turn_id = req["params"]["expectedTurnId"].clone();
+        talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {"turnId": turn_id}}));
+    }
+    steers
+}
+
+#[test]
+fn codex_send_now_steers_the_live_turn_without_cancelling_running_tools() {
+    let mut talk = Talk::new(Options {
+        command: vec!["npx".into(), "-y".into(), "@agentclientprotocol/codex-acp".into()],
+        prompt: Some("inspect src/main.rs".into()),
+        ..chatty()
+    });
+    talk.up();
+    let mut log = chat::ChatLog::default();
+    for event in talk.heard() {
+        log.apply(event);
+    }
+
+    // A tool is running in the live turn when the user queues two messages and presses Send now on the second.
+    talk.update(call("t1", "Read src/main.rs", "read", "in_progress"));
+    talk.says(chat::Input::Say { text: "later".into(), files: vec![] });
+    talk.says(chat::Input::Say { text: "also check Cargo.toml".into(), files: vec![] });
+    for event in talk.heard() {
+        log.apply(event);
+    }
+
+    talk.says(chat::Input::SendNow { at: 1, text: "also check Cargo.toml".into() });
+    for event in talk.heard() {
+        log.apply(event);
+    }
+
+    // Codex receives `turn/steer` for the active turn; `session/cancel` is never sent.
+    assert_eq!(cancels(&talk), 0, "Codex Send now must not cancel the turn");
+    let steers = accept_steer(&mut talk);
+    assert_eq!(steers.len(), 1);
+    assert_eq!(steers[0]["params"]["threadId"], "s1");
+    assert_eq!(steers[0]["params"]["expectedTurnId"], "3");
+    assert_eq!(steers[0]["params"]["input"][0]["text"], "also check Cargo.toml");
+
+    // Only the steered message left the queue; "later" remains queued in the strip, and the steered message is in the turn.
+    assert_eq!(waiting(&talk), ["later"]);
+    let queued_in_log: Vec<&str> = log
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            chat::Item::User { text, queued: true, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(queued_in_log, ["later"]);
+    let in_turn_users: Vec<&str> = log
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            chat::Item::User { text, queued: false, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(in_turn_users, ["inspect src/main.rs", "also check Cargo.toml"]);
+
+    // The tool that was spinning before `Send now` completes in place without being aborted or duplicated.
+    talk.update(call("t1", "Read src/main.rs", "read", "completed"));
+    talk.update(said("Checked both files."));
+    for event in talk.heard() {
+        log.apply(event);
+    }
+    let tools: Vec<(&str, &chat::ToolState)> = log
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            chat::Item::Tool(tool) => Some((tool.id.as_str(), &tool.state)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(tools, [("t1", &chat::ToolState::Done)]);
+
+    // When the live turn finishes, the remaining queued message starts the next turn.
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
+    assert_eq!(prompts_sent(&talk), ["inspect src/main.rs", "later"]);
+}
+
 #[test]
 fn manager_wait_start_wait_prompt_wait_and_gap_before_pane_wait_start_one_turn() {
     use crate::control::{Goal, Wait, WaitState, agent_start_prompt_from, prompt_agent_from, wait_for_from, wait_rich_from};

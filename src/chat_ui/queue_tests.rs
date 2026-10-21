@@ -262,3 +262,71 @@ fn new_line_divider_tracks_unread_turn_carrier_and_clears_on_user_send(cx: &mut 
     .unwrap();
 }
 
+#[gpui_kit::test]
+fn codex_send_now_in_window_moves_queued_message_into_live_turn_and_keeps_running_tool(cx: &mut TestAppContext) {
+    let said = vec![
+        Event::Hello { who: "Codex".into(), cwd: "/work/app".into(), ready: true, session: None },
+        Event::User { text: "inspect src/main.rs".into(), queued: false, files: Vec::new() },
+        Event::Started,
+        Event::ToolBegan {
+            id: "t1".into(),
+            title: "Read src/main.rs".into(),
+            kind: "read".into(),
+            parent: None,
+            agent: None,
+            args: None,
+        },
+        waiting("also check Cargo.toml", &[]),
+    ];
+    let (_guard, handle, terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        assert!(crate::probe::all().contains("queue-send-now-0:"), "queued strip renders Send now before steering");
+
+        // Codex steers the turn in place: the queued message becomes part of the turn without cancelling it.
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(
+                &[
+                    Event::User { text: "also check Cargo.toml".into(), queued: false, files: Vec::new() },
+                    Event::Started,
+                    Event::ToolEnded {
+                        id: "t1".into(),
+                        title: "Read src/main.rs".into(),
+                        ok: true,
+                        details: Vec::new(),
+                        stopped: false,
+                    },
+                ],
+                cx,
+            )
+        });
+        view.update(cx, |view, cx| view.sync(cx));
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let all = crate::probe::all();
+        assert!(!all.contains("queue-send-now-0:"), "strip is cleared once steered into the turn:\n{all}");
+        assert!(all.contains("msg-copy-2:"), "the steered message has its row inside the turn:\n{all}");
+
+        let chat = view.read(cx).terminal.read(cx).chat().expect("chat log");
+        assert!(
+            !chat.items.iter().any(|item| matches!(item, chat::Item::User { queued: true, .. })),
+            "no queued items remain"
+        );
+        assert!(chat.working.is_some(), "turn is still running, not cancelled");
+        let tools: Vec<(&str, &chat::ToolState)> = chat
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                chat::Item::Tool(tool) => Some((tool.id.as_str(), &tool.state)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(tools, [("t1", &chat::ToolState::Done)]);
+    })
+    .unwrap();
+}
+

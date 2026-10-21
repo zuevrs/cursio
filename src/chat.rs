@@ -1516,13 +1516,28 @@ impl ChatLog {
     }
 
     /// A tool of this turn: what an agent numbers its tools by is its own, and may begin again with the next
-    /// turn, which is not the same tool.
+    /// turn, which is not the same tool. When a follow-up message was steered into the turn while a tool was still
+    /// running, `turn_start()` moves past that steered message, so a running tool after the last turn footer is also
+    /// part of the live turn.
     fn tool_mut(&mut self, id: &str) -> Option<&mut Tool> {
         let turn = self.turn_start();
-        self.items[turn..].iter_mut().rev().find_map(|item| match item {
-            Item::Tool(tool) if tool.id == id => Some(tool),
+        let after_footer = self.items.iter().rposition(|item| matches!(item, Item::Footer { .. })).map_or(0, |at| at + 1);
+        let idx = self.items[turn..]
+            .iter()
+            .rposition(|item| matches!(item, Item::Tool(tool) if tool.id == id))
+            .map(|pos| turn + pos)
+            .or_else(|| {
+                (after_footer < turn).then(|| {
+                    self.items[after_footer..turn]
+                        .iter()
+                        .rposition(|item| matches!(item, Item::Tool(tool) if tool.id == id && tool.state == ToolState::Running))
+                        .map(|pos| after_footer + pos)
+                })?
+            });
+        match idx.and_then(|at| self.items.get_mut(at)) {
+            Some(Item::Tool(tool)) => Some(tool),
             _ => None,
-        })
+        }
     }
 
     fn ask_mut(&mut self, id: u64) -> Option<&mut Ask> {

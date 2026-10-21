@@ -37,7 +37,7 @@ use std::ffi::OsString;
 use std::io::{self, BufRead, Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
-use std::os::unix::net::UnixStream;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -446,11 +446,51 @@ impl Link {
 
 /// The program that is Codex here: the one that was asked for, else what `CODEX_PATH` names (the adapter's own way of
 /// saying it), else `codex` from the PATH.
-fn codex_program() -> String {
+pub(crate) fn codex_program() -> String {
     ["CURSIO_CODEX", "CODEX_PATH"]
         .iter()
         .find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()))
         .unwrap_or_else(|| "codex".to_string())
+}
+
+/// The environment variable naming the side-channel Unix socket through which `cursio acp` sends `turn/steer` to the
+/// `cursio app-server` relay of this Codex Thread.
+pub const STEER_SOCK_ENV: &str = "CURSIO_CODEX_STEER_SOCK";
+
+/// Whether `command` launches the Codex ACP adapter (`@agentclientprotocol/codex-acp` or `codex-acp`).
+pub fn is_codex_adapter(command: &[String]) -> bool {
+    command
+        .iter()
+        .any(|word| word.contains("@agentclientprotocol/codex-acp") || word.rsplit('/').next() == Some("codex-acp"))
+}
+
+/// A fresh Unix socket path in `/tmp` for steering one `cursio app-server` relay.
+pub fn steer_socket_for_child() -> PathBuf {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    PathBuf::from(format!("/tmp/cursio-steer-{}-{n}.sock", std::process::id()))
+}
+
+/// Whether a JSON-RPC line from `Engine` is a `turn/steer` request.
+pub fn is_steer_request(line: &str) -> bool {
+    line.contains("\"turn/steer\"")
+        && serde_json::from_str::<Value>(line)
+            .ok()
+            .and_then(|v| v.get("method").and_then(Value::as_str).map(|m| m == "turn/steer"))
+            .unwrap_or(false)
+}
+
+/// Sends a `turn/steer` JSON-RPC line over the side-channel socket to `cursio app-server` and reads its one-line reply.
+pub fn send_steer_via_socket(socket: &Path, line: &str) -> Option<String> {
+    let mut stream = UnixStream::connect(socket).ok()?;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+    stream.write_all(line.as_bytes()).and_then(|()| stream.write_all(b"\n")).and_then(|()| stream.flush()).ok()?;
+    let mut reader = io::BufReader::new(stream);
+    let mut reply = String::new();
+    reader.read_line(&mut reply).ok()?;
+    let trimmed = reply.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
 }
 
 // ---- the control socket of the shared server ---------------------------------------------------
@@ -720,16 +760,124 @@ pub fn command(args: &[String]) -> i32 {
     if error.kind() == io::ErrorKind::NotFound { 127 } else { 126 }
 }
 
+/// What the relay knows of the active thread and turn on the app-server connection, so a `turn/steer` request can
+/// supply the server's own thread and turn identifiers even when the caller only knows the ACP prompt number.
+#[derive(Default)]
+struct ActiveTurn {
+    thread_id: Option<String>,
+    turn_id: Option<String>,
+    steer_replies: Vec<(Value, UnixStream)>,
+}
+
+/// Inspects a line going to the app-server, records any thread or turn identifier it carries, and normalises a
+/// `turn/steer` request to the app-server wire format (no `jsonrpc` field, and `threadId` / `expectedTurnId` filled in
+/// from the active turn when needed).
+fn note_client_line(active: &Mutex<ActiveTurn>, line: &str, reply_to: Option<UnixStream>) -> String {
+    let Ok(mut value) = serde_json::from_str::<Value>(line) else { return line.to_string() };
+    let method = value.get("method").and_then(Value::as_str).unwrap_or_default().to_string();
+    let mut state = active.lock().unwrap_or_else(|e| e.into_inner());
+    if matches!(method.as_str(), "thread/resume" | "thread/start" | "turn/start")
+        && let Some(tid) = value.pointer("/params/threadId").and_then(Value::as_str).filter(|s| !s.is_empty())
+    {
+        state.thread_id = Some(tid.to_string());
+    }
+    if method == "turn/steer" {
+        if let Some(obj) = value.as_object_mut() {
+            obj.remove("jsonrpc");
+        }
+        if let (Some(stream), Some(id)) = (reply_to, value.get("id").cloned()) {
+            state.steer_replies.push((id, stream));
+        }
+        if let Some(params) = value.get_mut("params").and_then(Value::as_object_mut) {
+            if let Some(ref tid) = state.thread_id {
+                params.insert("threadId".to_string(), json!(tid));
+            }
+            if let Some(ref turn_id) = state.turn_id {
+                let replace_turn = match params.get("expectedTurnId").and_then(Value::as_str) {
+                    None | Some("") => true,
+                    Some(given) => given != turn_id && given.chars().all(|c| c.is_ascii_digit()),
+                };
+                if replace_turn {
+                    params.insert("expectedTurnId".to_string(), json!(turn_id));
+                }
+            }
+        }
+        return value.to_string();
+    }
+    line.to_string()
+}
+
+/// Inspects a line coming from the app-server, updates the active thread and turn identifiers, and if the message is
+/// the answer to a side-channel `turn/steer` request, returns the socket stream and the JSON-RPC 2.0 response line for
+/// `cursio acp`.
+fn note_server_line(active: &Mutex<ActiveTurn>, line: &str) -> Option<(UnixStream, String)> {
+    let Ok(mut value) = serde_json::from_str::<Value>(line) else { return None };
+    let mut state = active.lock().unwrap_or_else(|e| e.into_inner());
+    match value.get("method").and_then(Value::as_str) {
+        Some("thread/started") => {
+            if let Some(tid) = value.pointer("/params/thread/id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                state.thread_id = Some(tid.to_string());
+            }
+        }
+        Some("turn/started") => {
+            if let Some(tid) = value.pointer("/params/threadId").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                state.thread_id = Some(tid.to_string());
+            }
+            if let Some(turn_id) = value.pointer("/params/turn/id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                state.turn_id = Some(turn_id.to_string());
+            }
+        }
+        Some("turn/completed") => {
+            state.turn_id = None;
+        }
+        None => {
+            if let Some(tid) = value.pointer("/result/thread/id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                state.thread_id = Some(tid.to_string());
+            }
+            if let Some(turn_id) = value.pointer("/result/turn/id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                state.turn_id = Some(turn_id.to_string());
+            }
+            if let Some(id) = value.get("id")
+                && let Some(pos) = state.steer_replies.iter().position(|(waiting_id, _)| waiting_id == id)
+            {
+                let (_, stream) = state.steer_replies.remove(pos);
+                if let Some(obj) = value.as_object_mut() {
+                    obj.insert("jsonrpc".to_string(), json!("2.0"));
+                }
+                return Some((stream, value.to_string()));
+            }
+        }
+        _ => {}
+    }
+    None
+}
+
 /// Carries what comes in on `input` (a line each) to the daemon, and what the daemon says (a message each) to
 /// `output`, until one of them ends: 0 when it is the input, which is the adapter being done with us, 1 when it is the
 /// daemon.
-fn pump(input: impl BufRead + Send + 'static, mut output: impl Write, link: Link) -> i32 {
+fn pump(input: impl BufRead + Send + 'static, output: impl Write, link: Link) -> i32 {
+    let steer_sock = std::env::var_os(STEER_SOCK_ENV).filter(|v| !v.is_empty()).map(PathBuf::from);
+    pump_with_steer(input, output, link, steer_sock.as_deref())
+}
+
+fn pump_with_steer(
+    input: impl BufRead + Send + 'static,
+    mut output: impl Write,
+    link: Link,
+    steer_sock: Option<&Path>,
+) -> i32 {
     let hung_up = Arc::new(AtomicBool::new(false));
-    let (out, flag) = (link.out.clone(), hung_up.clone());
+    let active = Arc::new(Mutex::new(ActiveTurn::default()));
+    let (out, flag, reader_active) = (link.out.clone(), hung_up.clone(), active.clone());
     let reader = std::thread::Builder::new().name("codex relay".into()).spawn(move || {
         for line in input.lines() {
             let Ok(line) = line else { break };
-            if !line.trim().is_empty() && out.send(&line).is_err() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let forwarded = note_client_line(&reader_active, trimmed, None);
+            if out.send(&forwarded).is_err() {
                 break;
             }
         }
@@ -739,7 +887,27 @@ fn pump(input: impl BufRead + Send + 'static, mut output: impl Write, link: Link
     if reader.is_err() {
         return 1;
     }
-    loop {
+    if let Some(sock_path) = steer_sock {
+        let _ = std::fs::remove_file(sock_path);
+        if let Ok(listener) = UnixListener::bind(sock_path) {
+            let (steer_out, steer_active, steer_flag) = (link.out.clone(), active.clone(), hung_up.clone());
+            let _ = std::thread::Builder::new().name("codex steer".into()).spawn(move || {
+                for stream in listener.incoming().flatten() {
+                    if steer_flag.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let Ok(reply_copy) = stream.try_clone() else { continue };
+                    let mut buf = io::BufReader::new(stream);
+                    let mut line = String::new();
+                    if buf.read_line(&mut line).is_ok() && !line.trim().is_empty() {
+                        let forwarded = note_client_line(&steer_active, line.trim(), Some(reply_copy));
+                        let _ = steer_out.send(&forwarded);
+                    }
+                }
+            });
+        }
+    }
+    let code = loop {
         match link.incoming.recv_timeout(Duration::from_millis(200)) {
             Ok(Incoming::Message(text)) => {
                 // A line each: a message that is spread over lines is said again on one.
@@ -747,27 +915,61 @@ fn pump(input: impl BufRead + Send + 'static, mut output: impl Write, link: Link
                     true => serde_json::from_str::<Value>(&text).map_or(text, |value| value.to_string()),
                     false => text,
                 };
+                if let Some((mut reply_stream, reply_line)) = note_server_line(&active, &line) {
+                    let _ = reply_stream
+                        .write_all(reply_line.as_bytes())
+                        .and_then(|()| reply_stream.write_all(b"\n"))
+                        .and_then(|()| reply_stream.flush());
+                    continue;
+                }
                 if output.write_all(line.as_bytes()).and_then(|()| output.write_all(b"\n")).and_then(|()| output.flush()).is_err() {
-                    return 0;
+                    break 0;
                 }
             }
             Ok(Incoming::Ready) => {}
             Ok(Incoming::Closed(why)) => {
                 if hung_up.load(Ordering::Relaxed) {
-                    return 0;
+                    break 0;
                 }
                 eprintln!("cursio: app-server: {}", why.unwrap_or_else(|| "the shared Codex server closed the connection".to_string()));
-                return 1;
+                break 1;
             }
-            Err(RecvTimeoutError::Timeout) if hung_up.load(Ordering::Relaxed) => return 0,
+            Err(RecvTimeoutError::Timeout) if hung_up.load(Ordering::Relaxed) => break 0,
             Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return if hung_up.load(Ordering::Relaxed) { 0 } else { 1 },
+            Err(RecvTimeoutError::Disconnected) => break if hung_up.load(Ordering::Relaxed) { 0 } else { 1 },
         }
+    };
+    if let Some(sock_path) = steer_sock {
+        let _ = std::fs::remove_file(sock_path);
     }
+    code
 }
 
-/// `cursio app-server`: the adapter's server, which is the daemon.
-pub fn relay(_args: &[String]) -> i32 {
+/// `cursio app-server`: the adapter's server, which is the daemon when `CURSIO_CODEX_SOCK` names one, or a local
+/// `codex app-server` child with steering relay when `CURSIO_CODEX_STEER_SOCK` is set for a fresh Thread.
+pub fn relay(args: &[String]) -> i32 {
+    if std::env::var_os("CURSIO_CODEX_SOCK").is_none() && std::env::var_os(STEER_SOCK_ENV).is_some() {
+        let codex = codex_program();
+        let mut child = match Command::new(&codex)
+            .arg("app-server")
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+        {
+            Ok(child) => child,
+            Err(error) => {
+                eprintln!("cursio: app-server: cannot run {codex}: {error}");
+                return if error.kind() == io::ErrorKind::NotFound { 127 } else { 126 };
+            }
+        };
+        let ( Some(stdin), Some(stdout) ) = (child.stdin.take(), child.stdout.take()) else { return 1 };
+        let Ok(link) = Link::connect_within(stdout, stdin, Framing::Lines, Proxy(Some(child)), Duration::ZERO) else {
+            return 1;
+        };
+        return pump(io::BufReader::new(io::stdin()), io::stdout(), link);
+    }
     serve(&Target::here(), io::BufReader::new(io::stdin()), io::stdout())
 }
 
@@ -793,7 +995,6 @@ mod tests {
         Link::connect_within(reader, writer, framing, proxy, UPGRADE_WITHIN)
     }
     use std::collections::VecDeque;
-    use std::os::unix::net::UnixListener;
     use std::sync::Condvar;
     use std::thread::JoinHandle;
 
@@ -906,6 +1107,7 @@ mod tests {
         let mut buffer = Vec::new();
         let mut chunk = [0u8; 4096];
         let mut upgraded = false;
+        let mut active_turn: Option<String> = None;
         loop {
             let Ok(n) = input.read(&mut chunk) else { return };
             if n == 0 {
@@ -948,6 +1150,32 @@ mod tests {
                         let upto = (from + page).min(loaded.len());
                         let next = if upto < loaded.len() { json!(upto.to_string()) } else { Value::Null };
                         say(&mut from_daemon, json!({"id": id, "result": {"data": loaded[from..upto], "nextCursor": next}}));
+                    }
+                    "thread/resume" | "thread/start" => {
+                        let tid = message["params"]["threadId"]
+                            .as_str()
+                            .or_else(|| loaded.first().map(String::as_str))
+                            .unwrap_or("t-1")
+                            .to_string();
+                        say(&mut from_daemon, json!({"id": id, "result": {"thread": {"id": tid}}}));
+                    }
+                    "turn/start" => {
+                        let tid = message["params"]["threadId"].as_str().unwrap_or("t-1").to_string();
+                        let turn_id = message["params"]["turnId"].as_str().unwrap_or("turn-1").to_string();
+                        active_turn = Some(turn_id.clone());
+                        say(&mut from_daemon, json!({"method": "turn/started", "params": {"threadId": tid, "turn": {"id": turn_id}}}));
+                        say(&mut from_daemon, json!({"id": id, "result": {"turn": {"id": turn_id}}}));
+                    }
+                    "turn/steer" => {
+                        let tid = message["params"]["threadId"].as_str().unwrap_or_default();
+                        let expected = message["params"]["expectedTurnId"].as_str().unwrap_or_default();
+                        let has_input = message["params"]["input"].as_array().is_some_and(|items| !items.is_empty());
+                        let turn_matches = active_turn.as_deref().map_or(!expected.is_empty(), |active| active == expected);
+                        if loaded.iter().any(|known| known == tid) && turn_matches && has_input {
+                            say(&mut from_daemon, json!({"id": id, "result": {"turnId": expected}}));
+                        } else {
+                            say(&mut from_daemon, json!({"id": id, "error": {"code": -32600, "message": "no active turn to steer"}}));
+                        }
                     }
                     other => say(&mut from_daemon, json!({"id": id, "error": {"code": -32601, "message": format!("no {other}")}})),
                 }
@@ -1516,5 +1744,65 @@ mod tests {
         drop(link);
         let (lock, _) = &*(to_proxy_reader.0).0;
         assert!(lock.lock().unwrap().1, "the input of the proxy is closed");
+    }
+
+    #[test]
+    fn the_relay_forwards_turn_steer_and_fills_the_active_thread_and_turn_ids() {
+        let (link, server) = stand_in(&["t-1"], 50, true);
+        let (adapter_reader, mut adapter_in) = pipe();
+        let (mut adapter_out, relay_out) = pipe();
+        let steer_sock = steer_socket_for_child();
+        let steer_copy = steer_sock.clone();
+        let relay_thread = std::thread::spawn(move || {
+            pump_with_steer(io::BufReader::new(adapter_reader), relay_out, link, Some(&steer_copy))
+        });
+
+        let mut out_lines = io::BufReader::new(&mut adapter_out);
+        let next_json = |out_lines: &mut io::BufReader<&mut PipeReader>, want_id: u64| -> Value {
+            loop {
+                let mut line = String::new();
+                out_lines.read_line(&mut line).unwrap();
+                let value: Value = serde_json::from_str(&line).unwrap();
+                if value.get("id") == Some(&json!(want_id)) {
+                    return value;
+                }
+            }
+        };
+
+        writeln!(adapter_in, "{}", json!({"id": 1, "method": "thread/resume", "params": {"threadId": "t-1"}})).unwrap();
+        assert_eq!(next_json(&mut out_lines, 1)["result"]["thread"]["id"], "t-1");
+
+        writeln!(adapter_in, "{}", json!({"id": 2, "method": "turn/start", "params": {"threadId": "t-1", "turnId": "turn-live-7"}})).unwrap();
+        assert_eq!(next_json(&mut out_lines, 2)["result"]["turn"]["id"], "turn-live-7");
+
+        // Wait briefly for the steer socket listener to be ready, then steer via the side-channel socket with an ACP prompt number.
+        let until = Instant::now() + Duration::from_secs(2);
+        while !steer_sock.exists() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let steer_req = json!({
+            "jsonrpc": "2.0",
+            "id": 9,
+            "method": "turn/steer",
+            "params": {
+                "threadId": "s1",
+                "expectedTurnId": "3",
+                "input": [{"type": "text", "text": "also check Cargo.toml", "text_elements": []}],
+            },
+        })
+        .to_string();
+        let reply = send_steer_via_socket(&steer_sock, &steer_req).expect("steer reply");
+        let reply_val: Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(reply_val["id"], 9);
+        assert_eq!(reply_val["result"]["turnId"], "turn-live-7");
+
+        drop(adapter_in);
+        assert_eq!(relay_thread.join().unwrap(), 0);
+        server.thread.join().unwrap();
+        let heard = server.heard.lock().unwrap();
+        let steered = heard.messages.iter().find(|m| m["method"] == "turn/steer").expect("daemon heard turn/steer");
+        assert!(steered.get("jsonrpc").is_none(), "codex app-server frames omit jsonrpc: {steered}");
+        assert_eq!(steered["params"]["expectedTurnId"], "turn-live-7");
+        assert_eq!(steered["params"]["input"][0]["text"], "also check Cargo.toml");
     }
 }
