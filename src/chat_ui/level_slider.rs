@@ -346,8 +346,7 @@ impl LevelSlider {
     /// The level that the Thread opened with, for the reset arrow of an agent that has no level of its own choosing.
     fn opened(&self, id: &str, cx: &App) -> Option<String> {
         let chat = self.view.upgrade()?;
-        let opened = chat.read(cx).opened_levels.borrow().get(id).cloned();
-        opened
+        chat.read(cx).opened_levels.borrow().get(id).cloned()
     }
 }
 

@@ -65,13 +65,15 @@ fn the_stops_are_the_zones_that_a_press_lands_in_and_each_is_a_finger_wide_from_
     // The link is up, so that a choice is asked of the agent and nothing says a word of the notes of the window: what a press chose is
     // what `said_so` has. Each set is opened twice, with the first level lit and with the last, so that every stop is pressed for a choice
     // (a press on the stop that is lit asks for nothing).
+    // A stop's value and the box of its zone.
+    type Zone<'a> = (&'a str, (f32, f32, f32, f32));
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     for (what, list) in [("three", THREE.to_vec()), ("four", FOUR.to_vec()), ("five", FIVE.to_vec()), ("six", SIX.to_vec())] {
         for lit in [list[0].0, list[list.len() - 1].0] {
             let items = settings_with(&list, lit);
             let boxes = menu_boxes(cx, handle, &terminal, &view, "Claude", &items, 0);
             let track = *boxes.get("chat-level-track").unwrap_or_else(|| panic!("{what}: no track in {boxes:?}"));
-            let zones: Vec<(&str, (f32, f32, f32, f32))> = list
+            let zones: Vec<Zone> = list
                 .iter()
                 .map(|(value, _, _)| (*value, *boxes.get(&stop_name(value)).unwrap_or_else(|| panic!("{what}: no stop for {value} in {boxes:?}"))))
                 .collect();
