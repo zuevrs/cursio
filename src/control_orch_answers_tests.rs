@@ -174,4 +174,29 @@ fn wait_state_parses_working_and_multi_pane_wait_prints_one_line_per_pane() {
     );
 }
 
+#[test]
+fn notes_and_agent_done_examples_match_exit_table_and_parser() {
+    for expected in [
+        "0 done",
+        "2 waiting for you or",
+        "3 the program in the pane ended",
+        "4 stalled",
+        "5 refused",
+        "124 not in time",
+    ] {
+        assert!(NOTES.contains(expected), "NOTES missing {expected:?}: {NOTES}");
+    }
+    assert!(!NOTES.contains("1 not in time"), "NOTES must not say 1 not in time: {NOTES}");
+    assert!(
+        crate::schedule_cmd::USAGE.contains(r#"on agent_done "NAME/SEAT""#),
+        "schedule_cmd USAGE must use NAME/SEAT: {}",
+        crate::schedule_cmd::USAGE
+    );
+    assert!(
+        crate::schedule::Spec::parse(r#"on agent_done "NAME/SEAT""#).is_ok(),
+        "example in USAGE and config must parse"
+    );
+}
+
+
 

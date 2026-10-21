@@ -60,7 +60,7 @@ pub fn when_words(when: &str) -> String {
     match parsed {
         Spec::Every(seconds) => format!("Every {}", long_span(seconds)),
         Spec::FileChanged { glob, debounce } => format!("When files that match {glob} change and are quiet for {}", long_span(debounce)),
-        Spec::AgentDone { rig, seat } => format!("When {seat} of the rig {rig} is done"),
+        Spec::AgentDone { rig, seat } => format!("When {seat} of {rig} is done"),
         Spec::At(_) => {
             let words: Vec<&str> = when.split_whitespace().collect();
             let first = words.first().map(|word| word.to_ascii_lowercase());
@@ -223,7 +223,7 @@ mod tests {
         assert_eq!(when_words("@daily"), "Every day at midnight");
         assert_eq!(when_words("0 9 * * 1-5"), "On the cron line 0 9 * * 1-5");
         assert_eq!(when_words("on file_changed \"src/**/*.rs\""), "When files that match src/**/*.rs change and are quiet for 30 seconds");
-        assert_eq!(when_words("on agent_done \"duo/builder\""), "When builder of the rig duo is done");
+        assert_eq!(when_words("on agent_done \"duo/builder\""), "When builder of duo is done");
         assert_eq!(when_words("sometimes"), "sometimes", "what is no schedule is given back as it was typed");
     }
 

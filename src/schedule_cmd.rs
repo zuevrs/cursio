@@ -12,7 +12,7 @@ use crate::server::{self, Line};
 use crate::wire::{Reply, Request};
 use crate::zone::{Unix, Zone};
 
-const USAGE: &str = "\
+pub(crate) const USAGE: &str = "\
 usage: cursio schedule list [--json]
            the schedules of the config, when each runs next, and how it last went
        cursio schedule run NAME
@@ -28,7 +28,7 @@ usage: cursio schedule list [--json]
 
 A schedule is a [[schedule]] in the config: a name, a `when` (`every 30m`, `daily 09:00`,
 `weekdays 18:30`, `weekly mon 10:00`, a cron line, `on file_changed \"src/**/*.rs\" debounce 30s`,
-`on agent_done \"pane\"`), and what it starts: an `agent` or a `command` with
+`on agent_done \"NAME/SEAT\"`), and what it starts: an `agent` or a `command` with
 a `project`. The session server keeps them: it must be running (it stays up while a schedule
 is on). `cursio doctor` says what is wrong with the ones that cannot run.
 ";

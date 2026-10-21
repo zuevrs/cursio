@@ -968,7 +968,7 @@ mod tests {
         );
         assert_eq!(
             check_when("on agent_done \"duo/builder\"", &msk(), NOW),
-            WhenCheck::Event("When builder of the rig duo is done".to_string())
+            WhenCheck::Event("When builder of duo is done".to_string())
         );
     }
 
