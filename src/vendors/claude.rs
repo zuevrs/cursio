@@ -1,6 +1,8 @@
 //! Vendor specification for Claude Code.
 
 use super::{McpCliSetup, McpConfigShape, SessionFold, VendorHooks, VendorId, VendorSessionStore, VendorSpec};
+use super::settings_sheet::{Counted, FileFormat, KeyKind, Rule, RuleBase, SettingKey, SettingsFile, Skip, folder_file, project_file, word};
+use super::SettingsSheet;
 use crate::hooks::{Told, Verdict, run_for, step, text, wants};
 use crate::install::{
     Hooked, agent_folder, hooks_add, hooks_has, hooks_remove, json_command, read_for_status, shown, status_json,
@@ -69,6 +71,52 @@ pub const SPEC: VendorSpec = VendorSpec {
         ink: super::MarkInk::Solid(0xD77757),
         source: "Claude Code's own theme key `claude`, rgb(215,119,87), read in the installed `claude` 2.1.295; the tile of the icon in Claude.app is the near #D86F4C (median of its orange pixels)",
     },
+    settings_sheet: Some(&SHEET),
+};
+
+/// What the settings sheet says of Claude Code (`agent_sheet`). `model` and `env` were seen on a real `~/.claude/settings.json`;
+/// `permissions.defaultMode` and `alwaysThinkingEnabled` are Claude Code's documented settings (`.par/ref/study_rex_video/src/agents/`).
+/// `AGENTS.md` is read only where no `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` is in the folder or above it (its memory page).
+const SHEET: SettingsSheet = SettingsSheet {
+    door: "Claude Code settings",
+    file: Some(SettingsFile { names: &["settings.json"], format: FileFormat::Json }),
+    keys: &[
+        SettingKey {
+            id: "mode",
+            label: "Permission mode",
+            about: "How a new Thread starts: ask first, accept edits, or plan only",
+            paths: &[&["permissions", "defaultMode"]],
+            kind: KeyKind::Choice(&[word("default", "Ask"), word("acceptEdits", "Accept edits"), word("plan", "Plan")]),
+        },
+        SettingKey { id: "think", label: "Always think", about: "Extended thinking on in every new Thread", paths: &[&["alwaysThinkingEnabled"]], kind: KeyKind::Switch },
+        SettingKey { id: "model", label: "Model", about: "What a new Thread starts with", paths: &[&["model"]], kind: KeyKind::Text },
+        SettingKey {
+            id: "rules",
+            label: "Permission rules",
+            about: "The commands and files Claude Code may or may not use",
+            paths: &[&["permissions"]],
+            kind: KeyKind::PermissionRules,
+        },
+    ],
+    counted: &[Counted { path: &["env"], one: "environment variable", many: "environment variables" }],
+    rules: &[
+        project_file("CLAUDE.md"),
+        project_file(".claude/CLAUDE.md"),
+        project_file("CLAUDE.local.md"),
+        Rule::File {
+            base: RuleBase::Project,
+            name: "AGENTS.md",
+            skip: Some(Skip {
+                unless: &["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"],
+                why: "Not read: a CLAUDE.md is here",
+                above: Some("Not read: a CLAUDE.md is in a folder above"),
+            }),
+        },
+        folder_file("CLAUDE.md"),
+    ],
+    rules_hint: "No CLAUDE.md here. Claude Code reads CLAUDE.md, and AGENTS.md when there is no CLAUDE.md.",
+    project_servers: &[".mcp.json"],
+    note: None,
 };
 
 impl VendorHooks for ClaudeHooks {

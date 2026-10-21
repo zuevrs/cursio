@@ -1,6 +1,8 @@
 //! Vendor specification for OpenCode.
 
 use super::{McpConfigShape, VendorAcpQuirks, VendorAskedStore, VendorHooks, VendorId, VendorSpec};
+use super::settings_sheet::{FileFormat, KeyKind, Rule, RuleBase, SettingKey, SettingsFile, Skip, folder_file, project_file, word};
+use super::SettingsSheet;
 use crate::acp::plan;
 use crate::hooks::{Verdict, warp};
 use crate::install::Hooked;
@@ -67,6 +69,39 @@ pub const SPEC: VendorSpec = VendorSpec {
         ink: super::MarkInk::Mono,
         source: "the favicon inside the opencode binary of the opencode-ai package: #131010, greys and white, no hue",
     },
+    settings_sheet: Some(&SHEET),
+};
+
+/// What the settings sheet says of OpenCode (`agent_sheet`). `model`, `small_model` and `share` are keys of its documented config schema,
+/// from memory; its file may be `opencode.jsonc` with comments, which the sheet reads and never writes. Its Claude Code fallback,
+/// `CLAUDE.md`, is read only where there is no `AGENTS.md` (its rules page).
+const SHEET: SettingsSheet = SettingsSheet {
+    door: "OpenCode settings",
+    file: Some(SettingsFile { names: &["opencode.json", "opencode.jsonc"], format: FileFormat::Jsonc }),
+    keys: &[
+        SettingKey { id: "model", label: "Model", about: "What a new Thread starts with", paths: &[&["model"]], kind: KeyKind::Text },
+        SettingKey { id: "small", label: "Small model", about: "For titles and other small jobs", paths: &[&["small_model"]], kind: KeyKind::Text },
+        SettingKey {
+            id: "share",
+            label: "Sharing",
+            about: "Whether a Thread gets a public link",
+            paths: &[&["share"]],
+            kind: KeyKind::Choice(&[word("manual", "Manual"), word("auto", "Auto"), word("disabled", "Off")]),
+        },
+    ],
+    counted: &[],
+    rules: &[
+        project_file("AGENTS.md"),
+        Rule::File {
+            base: RuleBase::Project,
+            name: "CLAUDE.md",
+            skip: Some(Skip { unless: &["AGENTS.md"], why: "Not read: AGENTS.md comes first", above: None }),
+        },
+        folder_file("AGENTS.md"),
+    ],
+    rules_hint: "No AGENTS.md here. OpenCode reads AGENTS.md, and CLAUDE.md when there is none.",
+    project_servers: &["opencode.json"],
+    note: None,
 };
 
 impl VendorAcpQuirks for OpenCodeQuirks {

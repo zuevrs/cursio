@@ -32,6 +32,7 @@ const UI: &[&str] = &[
     "src/chat_states.rs",
     "src/chat_states/",
     "src/chat_offer.rs",
+    "src/agent_sheet.rs",
     "src/chat_msgs.rs",
     "src/chat_checkpoint.rs",
     "src/chat_tools.rs",

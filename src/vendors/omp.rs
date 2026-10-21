@@ -67,6 +67,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         ink: super::MarkInk::Mono,
         source: "no icon of omp's is on this Mac: the site's icon is a gradient on a dark tile (assets/logos/NOTICE) and none could be sampled",
     },
+    settings_sheet: None,
 };
 
 impl VendorSessionStore for OmpSessions {

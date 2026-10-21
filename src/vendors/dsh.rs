@@ -1,6 +1,7 @@
 //! Vendor specification for DeepSeek CLI (`dsh`).
 
 use super::{VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
+use super::SettingsSheet;
 use crate::hooks::{Told, Verdict, other_step, text};
 use crate::install::{Hooked, backup_path, change, read_for_status, shown};
 use crate::plugins;
@@ -56,6 +57,20 @@ pub const SPEC: VendorSpec = VendorSpec {
         ink: super::MarkInk::Mono,
         source: "DSH Desktop.app's icon.icns and the favicon.svg of @deepseek-ai/dsh-web-frontend: a black whale (#090909) on a #F7F7F8 tile, white in a dark scheme; DeepSeek's blue, #4D6BFE, is only the label of dsh-skill-badge and not the icon's",
     },
+    settings_sheet: Some(&SHEET),
+};
+
+/// What the settings sheet says of dsh (`agent_sheet`): its folder holds sessions and a plugin list and no settings file that Cursio knows of,
+/// so the page offers the folder and nothing is read.
+const SHEET: SettingsSheet = SettingsSheet {
+    door: "dsh settings",
+    file: None,
+    keys: &[],
+    counted: &[],
+    rules: &[],
+    rules_hint: "Cursio does not know which files dsh reads for rules.",
+    project_servers: &[],
+    note: None,
 };
 
 pub struct DshAsked;

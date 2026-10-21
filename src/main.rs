@@ -15,11 +15,10 @@ extern crate gpui_kit as gpui;
 
 // The session server, and the protocol it is spoken to in.
 mod accounts;
-#[cfg(feature = "gui")]
-mod agent_sheet;
 mod acp;
 mod activity;
 mod agent_sense;
+mod agent_sheet;
 mod agents;
 mod ask;
 mod asked;

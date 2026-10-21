@@ -1,155 +1,97 @@
-//! mock (design10_agent_settings_sheet; never merged): what the in-window settings sheet of the agents other than omp could say, read
-//! from each agent's OWN files, and what writing one of its settings back costs.
+//! What the settings sheet of the agents other than omp says, read from each agent's OWN files (`~/.claude/settings.json`,
+//! `~/.codex/config.toml` ...) and from nothing else. The window side is `chat_ui::agent_sheet`; this file has no window in it, so what it
+//! reads is tested with throwaway folders. What is known of each agent (which file, which keys, which rule files, which of them it skips)
+//! is on its card (`vendors::settings_sheet`); this is the one reader of all of them.
 //!
-//! The window side is `chat_ui::agent_sheet`; this file has no window in it, so that what it reads and what it writes are tested
-//! with throwaway folders. `CURSIO_MOCK_SHEET=a|b` is the switch of the mock: `a` is the read-and-open sheet (nothing is written), `b`
-//! is the same sheet with controls that write the agent's file. Unset, nothing in the app changes.
-//!
-//! Rules this file keeps, because the sheet must never break them: a value that may be a secret (an `env` variable, a header, a
-//! provider's options, an argument that looks like a flag) is never put into a `Facts`; a parse error is told by its line, never by the
-//! text of the line; a file is written whole or not at all, through a symlink and not over it, with the mode it had.
+//! Three rules, because the sheet must never break them:
+//! - It reads and never writes: not a byte of an agent's file, not a folder, not a mode. A test lists the fixture files before and after.
+//! - A value that may be a secret is never put into a `Facts`. A key the card does not name is not read; an `env` is counted and not read;
+//!   a server is told by its program (and, for a launcher such as `npx`, the package it starts) or by the host of its address, and never
+//!   by an option, an environment value, a header or the rest of a URL; a parse error is told by its line and never by the text.
+//! - What it cannot say, it does not say: a file it cannot read is told in words that carry nothing of the file or of the system.
 
+use crate::vendors::settings_sheet::{FileFormat, KeyKind, Rule, RuleBase, SettingKey, SettingsFile, SettingsSheet, Skip};
 use crate::vendors::{McpConfigShape, VendorId};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
-/// The two ways that are drawn.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Way {
-    /// A: reads the files and opens them; Cursio writes nothing.
-    Read,
-    /// B: the same sheet, and the few settings that the agent's file really takes are controls that write it back.
-    Write,
+/// The largest file that is read. `~/.claude.json` keeps the history of every project and grows for years; above this the sheet says
+/// it did not read the file, and never that the file is empty.
+const MAX_BYTES: u64 = 16 * 1024 * 1024;
+/// The longest value shown, in letters: a model's name is never longer, and a page must not break on one that is.
+const MAX_SHOWN: usize = 80;
+/// The most rule files of one folder that are listed.
+const MAX_RULE_FILES: usize = 40;
+/// What is said of a key that is there and is not one value (a list, a table): that it is set, and nothing of what is in it.
+const SET_NOT_SHOWN: &str = "Set, not shown";
+
+/// Where an agent keeps its files on this computer. `here` is what the agent itself would use now (its own environment variables for the
+/// folder included); `under` is a home laid out as the agent's card says by default, which a test makes in a throwaway folder.
+#[derive(Clone, Debug)]
+pub struct Places {
+    pub home: PathBuf,
+    /// The agent's own folder (`~/.claude`, `~/.codex` ...).
+    pub folder: PathBuf,
+    /// The file that lists the agent's servers for the person (`~/.claude.json` is not in the agent's folder), when it has one.
+    pub user_servers: Option<PathBuf>,
 }
 
-/// The mock's switch.
-pub fn mock_way() -> Option<Way> {
-    match std::env::var("CURSIO_MOCK_SHEET").ok().as_deref() {
-        Some("a") => Some(Way::Read),
-        Some("b") => Some(Way::Write),
-        _ => None,
+impl Places {
+    #[cfg(not(test))]
+    pub fn here(vendor: VendorId) -> Places {
+        let spec = vendor.spec();
+        Places { home: crate::procinfo::home().unwrap_or_default(), folder: spec.current_home(), user_servers: spec.current_mcp_file() }
     }
-}
 
-/// The label of the door (the pane menu's row, the offer of `/settings`, the footer's gear) for an agent that has a sheet in the mock.
-pub fn door_label(vendor: VendorId) -> Option<&'static str> {
-    mock_way()?;
-    Some(match vendor {
-        VendorId::Claude => "Claude Code settings",
-        VendorId::Codex => "Codex settings",
-        VendorId::Cursor => "Cursor Agent settings",
-        VendorId::OpenCode => "OpenCode settings",
-        VendorId::Pi => "pi settings",
-        VendorId::Gemini => "Gemini CLI settings",
-        VendorId::Dsh => "dsh settings",
-        VendorId::Omp | VendorId::Grok => return None,
-    })
-}
+    /// In a test the home is the one the test made, or one that is not there: no test reads the files of the person who runs it.
+    #[cfg(test)]
+    pub fn here(vendor: VendorId) -> Places {
+        test_home::places(vendor)
+    }
 
-/// How a settings file is written.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Format {
-    Json,
-    /// JSON that its agent also reads with comments and trailing commas in it (OpenCode's `opencode.jsonc`).
-    Jsonc,
-    Toml,
-}
-
-impl Format {
-    pub fn name(self) -> &'static str {
-        match self {
-            Format::Json => "JSON",
-            Format::Jsonc => "JSONC",
-            Format::Toml => "TOML",
-        }
+    #[cfg(test)]
+    pub fn under(vendor: VendorId, home: &Path) -> Places {
+        let spec = vendor.spec();
+        Places { home: home.to_path_buf(), folder: spec.default_home_in(home), user_servers: spec.mcp_file_under_home(home) }
     }
 }
 
 /// What is on disk at the place of an agent's settings file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FileState {
-    Found { bytes: u64, lines: usize, comments: bool },
+    /// The file is there and reads: its size in bytes and its lines.
+    Found { bytes: u64, lines: usize },
     /// No file yet: the agent runs on its own defaults.
     Missing,
-    /// There is something there that cannot be read as a settings file, in words with no text of the file in them.
+    /// There is something there that cannot be read as a settings file, in words that have no text of the file in them.
     Unreadable(String),
 }
 
 #[derive(Clone, Debug)]
 pub struct FileFact {
     pub path: PathBuf,
-    pub format: Format,
+    /// The path as a person writes it, with `~` for the home folder.
+    pub label: String,
+    pub format: FileFormat,
     pub state: FileState,
-    pub folder_exists: bool,
 }
 
-/// One choice of a setting: the value as the file writes it, the words it is shown as, and, when it asks for a second press, what
-/// it means.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Choice {
-    pub value: &'static str,
-    pub label: &'static str,
-    pub risk: Option<&'static str>,
-}
-
-const fn pick(value: &'static str, label: &'static str) -> Choice {
-    Choice { value, label, risk: None }
-}
-
-const fn risky(value: &'static str, label: &'static str, risk: &'static str) -> Choice {
-    Choice { value, label, risk: Some(risk) }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    Choice(&'static [Choice]),
-    Switch,
-    Text,
-    /// A sentence about the file that is not one value (how many rules are allowed): said, never a control.
-    Fact,
-}
-
-/// A setting that a sheet could show, and in B change: where it is in the file and what it is made of.
-#[derive(Clone, Copy, Debug)]
-pub struct Def {
-    pub id: &'static str,
-    pub label: &'static str,
-    pub about: &'static str,
-    pub path: &'static [&'static str],
-    pub kind: Kind,
-}
-
+/// One key of the card, and what the file says of it.
 #[derive(Clone, Debug)]
 pub struct Setting {
-    pub def: Def,
-    /// What the file says, as text (`true` and `false` for a switch); none when the key is not there.
-    pub value: Option<String>,
-    /// For `Kind::Fact`: the sentence.
-    pub said: Option<String>,
-}
-
-impl Setting {
-    /// The words of the value in the sheet of A.
-    pub fn shown(&self) -> String {
-        if let Some(said) = &self.said {
-            return said.clone();
-        }
-        let Some(value) = &self.value else { return "Not set".to_string() };
-        match self.def.kind {
-            Kind::Choice(choices) => choices.iter().find(|choice| choice.value == value).map_or_else(|| value.clone(), |choice| choice.label.to_string()),
-            Kind::Switch => if value == "true" { "On" } else { "Off" }.to_string(),
-            Kind::Text | Kind::Fact => value.clone(),
-        }
-    }
+    pub key: SettingKey,
+    /// The words the sheet shows for the value, or none when the file does not set the key.
+    pub shown: Option<String>,
 }
 
 #[derive(Clone, Debug)]
 pub struct ServerFact {
     pub name: String,
-    /// The program and what it runs, or the host of a URL: never an environment value, a header, a path of a URL or an option.
+    /// The program and the package a launcher starts, or the host of an address; see `how_it_runs`.
     pub how: String,
+    /// What the entry says of being on; none when it does not say.
     pub on: Option<bool>,
-    /// It is Cursio's own entry (`cursio mcp install`).
+    /// The entry that `cursio mcp install` made.
     pub ours: bool,
     pub scope: &'static str,
 }
@@ -157,7 +99,7 @@ pub struct ServerFact {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RuleState {
     Read,
-    /// The agent has the file in its list and does not read it here, and why.
+    /// The agent has this file on its list and does not read it here, and why.
     Skipped(&'static str),
 }
 
@@ -169,127 +111,94 @@ pub struct RuleFact {
     pub state: RuleState,
 }
 
+/// Everything the sheet says of one agent. It is read once when the sheet opens; the sheet never reads again while it is open.
 #[derive(Clone, Debug)]
 pub struct Facts {
     pub vendor: VendorId,
     pub title: &'static str,
     pub folder: PathBuf,
+    pub folder_label: String,
+    pub folder_exists: bool,
+    /// The settings file; none for an agent that has none (dsh).
     pub file: Option<FileFact>,
     pub settings: Vec<Setting>,
+    /// What is to be said of the file itself, under its size (how many environment variables it sets).
+    pub file_notes: Vec<String>,
+    /// Whether the agent has servers at all: dsh has not, and its page has no such part.
+    pub has_servers: bool,
     pub servers: Vec<ServerFact>,
     /// The files that the servers were read from, as people write them.
     pub servers_from: Vec<String>,
-    pub servers_note: Option<String>,
+    /// A line for each list of servers that could not be read.
+    pub servers_notes: Vec<String>,
     pub rules: Vec<RuleFact>,
     /// What the agent reads for rules when nothing is there.
     pub rules_hint: &'static str,
+    /// What the card says of the agent that the rest does not (pi has no approval step).
     pub notes: Vec<String>,
-    /// What is to be said of the file itself, under its size.
-    pub file_notes: Vec<String>,
-    /// The agent rewrites this file itself while it runs: B draws its rows as words.
-    pub rewritten_by_agent: bool,
-}
-
-// ---- what each agent's file takes ---------------------------------------------------------------------------------------------------
-
-const CLAUDE_MODES: &[Choice] = &[pick("default", "Ask"), pick("acceptEdits", "Accept edits"), pick("plan", "Plan")];
-const CLAUDE: &[Def] = &[
-    Def { id: "mode", label: "Permission mode", about: "How a new Thread starts: ask first, accept edits, or plan only", path: &["permissions", "defaultMode"], kind: Kind::Choice(CLAUDE_MODES) },
-    Def { id: "think", label: "Always think", about: "Extended thinking on in every new Thread", path: &["alwaysThinkingEnabled"], kind: Kind::Switch },
-    Def { id: "model", label: "Model", about: "What a new Thread starts with", path: &["model"], kind: Kind::Text },
-    Def { id: "rules", label: "Permission rules", about: "The commands and files Claude Code may or may not use", path: &["permissions"], kind: Kind::Fact },
-];
-
-const CODEX_APPROVALS: &[Choice] = &[
-    pick("untrusted", "Untrusted"),
-    pick("on-request", "On request"),
-    pick("on-failure", "On failure"),
-    risky("never", "Never", "Codex will run every command without asking you."),
-];
-const CODEX_SANDBOXES: &[Choice] = &[
-    pick("read-only", "Read only"),
-    pick("workspace-write", "Workspace"),
-    risky("danger-full-access", "Full access", "Codex may change any file on this computer, with no limit."),
-];
-const CODEX_EFFORTS: &[Choice] =
-    &[pick("minimal", "Minimal"), pick("low", "Low"), pick("medium", "Medium"), pick("high", "High"), pick("xhigh", "Extra high")];
-const CODEX: &[Def] = &[
-    Def { id: "approval", label: "Approval", about: "When a new Thread asks before it runs a command", path: &["approval_policy"], kind: Kind::Choice(CODEX_APPROVALS) },
-    Def { id: "sandbox", label: "Sandbox", about: "What a new Thread may change", path: &["sandbox_mode"], kind: Kind::Choice(CODEX_SANDBOXES) },
-    Def { id: "network", label: "Network in the workspace sandbox", about: "Whether commands may reach the network", path: &["sandbox_workspace_write", "network_access"], kind: Kind::Switch },
-    Def { id: "effort", label: "Reasoning", about: "How long a new Thread thinks", path: &["model_reasoning_effort"], kind: Kind::Choice(CODEX_EFFORTS) },
-    Def { id: "model", label: "Model", about: "What a new Thread starts with", path: &["model"], kind: Kind::Text },
-];
-
-const PI_LEVELS: &[Choice] =
-    &[pick("off", "Off"), pick("minimal", "Minimal"), pick("low", "Low"), pick("medium", "Medium"), pick("high", "High"), pick("xhigh", "Max")];
-const PI_THEMES: &[Choice] = &[pick("dark", "Dark"), pick("light", "Light")];
-const PI: &[Def] = &[
-    Def { id: "level", label: "Thinking", about: "How much a new Thread reasons", path: &["defaultThinkingLevel"], kind: Kind::Choice(PI_LEVELS) },
-    Def { id: "theme", label: "Theme", about: "The colours of pi's own screen", path: &["theme"], kind: Kind::Choice(PI_THEMES) },
-    Def { id: "model", label: "Model", about: "What a new Thread starts with", path: &["defaultModel"], kind: Kind::Text },
-];
-
-const CURSOR_APPROVALS: &[Choice] = &[pick("allowlist", "Allow list"), risky("unrestricted", "Run everything", "Cursor Agent will run every command without asking you.")];
-const CURSOR: &[Def] = &[
-    Def { id: "approval", label: "Approval", about: "Which commands run without asking", path: &["approvalMode"], kind: Kind::Choice(CURSOR_APPROVALS) },
-    Def { id: "vim", label: "Vim keys", about: "In Cursor Agent's own screen", path: &["editor", "vimMode"], kind: Kind::Switch },
-    Def { id: "rules", label: "Permission rules", about: "The commands and files Cursor Agent may or may not use", path: &["permissions"], kind: Kind::Fact },
-];
-
-const OPENCODE_SHARES: &[Choice] = &[pick("manual", "Manual"), pick("auto", "Auto"), pick("disabled", "Off")];
-const OPENCODE: &[Def] = &[
-    Def { id: "model", label: "Model", about: "What a new Thread starts with", path: &["model"], kind: Kind::Text },
-    Def { id: "small", label: "Small model", about: "For titles and other small jobs", path: &["small_model"], kind: Kind::Text },
-    Def { id: "share", label: "Sharing", about: "Whether a conversation gets a public link", path: &["share"], kind: Kind::Choice(OPENCODE_SHARES) },
-];
-
-const GEMINI: &[Def] = &[Def { id: "theme", label: "Theme", about: "The colours of Gemini CLI's own screen", path: &["theme"], kind: Kind::Text }];
-
-fn defs_of(vendor: VendorId) -> &'static [Def] {
-    match vendor {
-        VendorId::Claude => CLAUDE,
-        VendorId::Codex => CODEX,
-        VendorId::Pi => PI,
-        VendorId::Cursor => CURSOR,
-        VendorId::OpenCode => OPENCODE,
-        VendorId::Gemini => GEMINI,
-        VendorId::Omp | VendorId::Grok | VendorId::Dsh => &[],
-    }
-}
-
-/// Where the agent's settings file is, and how it is written. OpenCode's is the `.jsonc` when there is one.
-fn settings_file(vendor: VendorId, folder: &Path) -> Option<(PathBuf, Format)> {
-    let json = |name: &str| Some((folder.join(name), Format::Json));
-    match vendor {
-        VendorId::Claude | VendorId::Pi | VendorId::Gemini => json("settings.json"),
-        VendorId::Cursor => json("cli-config.json"),
-        VendorId::Codex => Some((folder.join("config.toml"), Format::Toml)),
-        VendorId::OpenCode => {
-            let jsonc = folder.join("opencode.jsonc");
-            Some((if jsonc.exists() { jsonc } else { folder.join("opencode.json") }, Format::Jsonc))
-        }
-        VendorId::Omp | VendorId::Grok | VendorId::Dsh => None,
-    }
 }
 
 // ---- reading ------------------------------------------------------------------------------------------------------------------------
 
 /// A path as a person writes it: `~` for the home folder.
-pub fn tilde(path: &Path) -> String {
-    match crate::procinfo::home().and_then(|home| path.strip_prefix(&home).ok().map(|rest| rest.to_path_buf())) {
-        Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
-        Some(rest) => format!("~/{}", rest.display()),
-        None => path.display().to_string(),
+pub fn tilde_in(home: &Path, path: &Path) -> String {
+    if home.as_os_str().is_empty() {
+        return path.display().to_string();
+    }
+    match path.strip_prefix(home) {
+        Ok(rest) if rest.as_os_str().is_empty() => "~".to_string(),
+        Ok(rest) => format!("~/{}", rest.display()),
+        Err(_) => path.display().to_string(),
     }
 }
 
-fn read_text(path: &Path) -> Result<String, std::io::ErrorKind> {
-    match std::fs::metadata(path) {
-        Ok(meta) if meta.is_file() && meta.len() <= 4 * 1024 * 1024 => std::fs::read_to_string(path).map_err(|error| error.kind()),
-        Ok(_) => Err(std::io::ErrorKind::InvalidInput),
-        Err(error) => Err(error.kind()),
+/// Why a file was not read, as a kind that has no text of the file and none of the system's own words in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Why {
+    Missing,
+    NotAFile,
+    TooBig,
+    Denied,
+    NotText,
+    Other,
+}
+
+impl Why {
+    fn of(kind: std::io::ErrorKind) -> Why {
+        match kind {
+            std::io::ErrorKind::NotFound => Why::Missing,
+            std::io::ErrorKind::PermissionDenied => Why::Denied,
+            std::io::ErrorKind::InvalidData => Why::NotText,
+            _ => Why::Other,
+        }
     }
+
+    fn sentence(self) -> &'static str {
+        match self {
+            Why::Missing => "There is no file.",
+            Why::NotAFile => "It is not a plain file.",
+            Why::TooBig => "It is very large, so Cursio did not read it.",
+            Why::Denied => "Cursio may not read it.",
+            Why::NotText => "It is not text.",
+            Why::Other => "Cursio could not read it.",
+        }
+    }
+}
+
+/// The text of a file that is a plain file, of a size that is read. A link is followed, as the agent follows it.
+fn read_text(path: &Path) -> Result<String, Why> {
+    let meta = std::fs::metadata(path).map_err(|error| Why::of(error.kind()))?;
+    if !meta.is_file() {
+        return Err(Why::NotAFile);
+    }
+    if meta.len() > MAX_BYTES {
+        return Err(Why::TooBig);
+    }
+    std::fs::read_to_string(path).map_err(|error| Why::of(error.kind()))
+}
+
+fn count_lines(path: &Path) -> Option<usize> {
+    read_text(path).ok().map(|text| text.lines().count())
 }
 
 /// The line (1-based) of a byte offset.
@@ -297,27 +206,38 @@ fn line_at(text: &str, offset: usize) -> usize {
     text[..offset.min(text.len())].bytes().filter(|byte| *byte == b'\n').count() + 1
 }
 
-/// A settings file read as one JSON tree, whatever it is written in; and whether it has comments or trailing commas.
-fn parse(text: &str, format: Format) -> Result<(Value, bool), String> {
+/// A settings file read as one tree of values, whatever it is written in; comments are read past and the file is never changed.
+fn parse(text: &str, format: FileFormat) -> Result<Value, String> {
     match format {
-        Format::Json | Format::Jsonc => crate::mcp_setup::parse_lenient(text)
-            .map(|(value, comments)| (value, comments))
-            .map_err(|error| format!("Not valid JSON at line {}.", error.line())),
-        Format::Toml => match toml::from_str::<toml::Table>(text) {
-            Ok(table) => {
-                let comments = text.lines().any(|line| line.contains('#'));
-                Ok((serde_json::to_value(table).unwrap_or(Value::Null), comments))
-            }
-            Err(error) => {
-                let line = error.span().map_or(1, |span| line_at(text, span.start));
-                Err(format!("Not valid TOML at line {line}."))
-            }
+        FileFormat::Json | FileFormat::Jsonc => crate::mcp_setup::parse_lenient(text).map(|(value, _)| value).map_err(|error| {
+            let line = error.line();
+            // The reader of JSON with comments reports the line of the first mistake it met when it read the text as plain JSON: with a
+            // comment above, that is the comment's line and not the mistake's. So a line is told only when no comment can be above it.
+            let comment_above = text.lines().take(line).any(|above| above.contains("//") || above.contains("/*"));
+            if comment_above { "Not valid JSON.".to_string() } else { format!("Not valid JSON at line {line}.") }
+        }),
+        FileFormat::Toml => match toml::from_str::<toml::Table>(text) {
+            Ok(table) => Ok(serde_json::to_value(table).unwrap_or(Value::Null)),
+            Err(error) => match error.span() {
+                Some(span) => Err(format!("Not valid TOML at line {}.", line_at(text, span.start))),
+                None => Err("Not valid TOML.".to_string()),
+            },
         },
     }
 }
 
 fn walk<'a>(root: &'a Value, path: &[&str]) -> Option<&'a Value> {
     path.iter().try_fold(root, |value, key| value.get(*key))
+}
+
+/// A value cut to what a page can hold.
+fn cut(text: &str) -> String {
+    if text.chars().count() <= MAX_SHOWN {
+        return text.to_string();
+    }
+    let mut cut: String = text.chars().take(MAX_SHOWN).collect();
+    cut.push('\u{2026}');
+    cut
 }
 
 fn as_text(value: &Value) -> Option<String> {
@@ -329,15 +249,59 @@ fn as_text(value: &Value) -> Option<String> {
     }
 }
 
-/// The program of a server and what it runs, or the host of its address. Never an option (`--api-key X`), an environment value, a
-/// header or the rest of a URL: any of those may be a secret.
+/// The count of what an agent allows, asks about and denies, from a `permissions` table: `4 allowed · 2 denied`; none when it has no rule.
+fn rules_sentence(table: &Value) -> Option<String> {
+    let count = |key: &str| table.get(key).and_then(Value::as_array).map_or(0, Vec::len);
+    let parts: Vec<String> = [(count("allow"), "allowed"), (count("ask"), "ask first"), (count("deny"), "denied")]
+        .into_iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, word)| format!("{n} {word}"))
+        .collect();
+    if parts.is_empty() { None } else { Some(parts.join(" \u{b7} ")) }
+}
+
+/// The words of what the file says for one key, when it says anything: the first of the key's places that holds a value.
+fn shown_of(key: &SettingKey, root: &Value) -> Option<String> {
+    let value = key.paths.iter().find_map(|path| walk(root, path).filter(|value| !value.is_null()))?;
+    if key.kind == KeyKind::PermissionRules && value.is_object() {
+        return rules_sentence(value);
+    }
+    Some(match key.kind {
+        KeyKind::Switch => match value {
+            Value::Bool(true) => "On".to_string(),
+            Value::Bool(false) => "Off".to_string(),
+            other => as_text(other).map_or_else(|| SET_NOT_SHOWN.to_string(), |text| cut(&text)),
+        },
+        KeyKind::Choice(words) => match as_text(value) {
+            Some(text) => words.iter().find(|word| word.value == text).map_or_else(|| cut(&text), |word| word.shown.to_string()),
+            None => SET_NOT_SHOWN.to_string(),
+        },
+        KeyKind::Text | KeyKind::PermissionRules => as_text(value).map_or_else(|| SET_NOT_SHOWN.to_string(), |text| cut(&text)),
+    })
+}
+
+/// How many entries a list or a table has.
+fn entries_of(value: &Value) -> usize {
+    match value {
+        Value::Object(map) => map.len(),
+        Value::Array(list) => list.len(),
+        _ => 0,
+    }
+}
+
+/// The launchers that start a package named right after them, and the flags of theirs that take no value: with one of these the package
+/// is the first word that is not a flag, and with any other flag first the package is not told (a flag may take a secret).
+const LAUNCHERS: &[&str] = &["npx", "bunx", "pnpx", "uvx"];
+const LAUNCHER_FLAGS: &[&str] = &["-y", "--yes", "-q", "--quiet", "--no-install"];
+
+/// The program of a server, and the package when it is a launcher's; or the host of its address. Never an option (`--api-key X`), an
+/// environment value, a header, a user name and password in an address, or the rest of a URL: any of those may be a secret.
 fn how_it_runs(entry: &Value) -> String {
-    let base = |program: &str| Path::new(program).file_name().map_or_else(|| program.to_string(), |name| name.to_string_lossy().into_owned());
     let (program, args): (Option<String>, Vec<String>) = match entry.get("command") {
-        Some(Value::String(program)) => (
-            Some(program.clone()),
-            entry.get("args").and_then(Value::as_array).map(|args| args.iter().filter_map(|arg| arg.as_str().map(str::to_string)).collect()).unwrap_or_default(),
-        ),
+        Some(Value::String(program)) => {
+            let args = entry.get("args").and_then(Value::as_array).map(|args| args.iter().filter_map(|arg| arg.as_str().map(str::to_string)).collect());
+            (Some(program.clone()), args.unwrap_or_default())
+        }
         Some(Value::Array(words)) => {
             let mut words = words.iter().filter_map(|word| word.as_str().map(str::to_string));
             (words.next(), words.collect())
@@ -345,510 +309,240 @@ fn how_it_runs(entry: &Value) -> String {
         _ => (None, Vec::new()),
     };
     if let Some(program) = program {
-        let package = args.iter().find(|arg| !arg.starts_with('-') && !arg.contains('=') && !arg.contains(' '));
-        return match package {
-            Some(package) => format!("{} {}", base(&program), package),
-            None => base(&program),
-        };
+        let name = Path::new(&program).file_name().map_or_else(|| program.clone(), |name| name.to_string_lossy().into_owned());
+        if LAUNCHERS.contains(&name.as_str()) {
+            let package = args.iter().find(|arg| !LAUNCHER_FLAGS.contains(&arg.as_str())).filter(|arg| !arg.starts_with('-'));
+            if let Some(package) = package {
+                return cut(&format!("{name} {package}"));
+            }
+        }
+        return cut(&name);
     }
-    let address = entry.get("url").or_else(|| entry.get("serverUrl")).or_else(|| entry.get("httpUrl")).and_then(Value::as_str);
+    let address = ["url", "serverUrl", "httpUrl"].iter().find_map(|key| entry.get(*key).and_then(Value::as_str));
     match address {
         Some(url) => {
             let rest = url.split("://").nth(1).unwrap_or(url);
-            rest.split(['/', '?', '#']).next().unwrap_or(rest).split('@').next_back().unwrap_or(rest).to_string()
+            let host = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+            cut(host.rsplit('@').next().unwrap_or(host))
         }
         None => "No command or address".to_string(),
     }
 }
 
 fn servers_of(root: &Value, shape: McpConfigShape, scope: &'static str, out: &mut Vec<ServerFact>) {
-    let map = match shape {
-        McpConfigShape::StandardMcpServers { top_key } => root.get(top_key),
-        McpConfigShape::OpenCodeMcp | McpConfigShape::CodexToml => root.get(shape.top_key()),
-    };
-    let Some(map) = map.and_then(Value::as_object) else { return };
+    let Some(map) = root.get(shape.top_key()).and_then(Value::as_object) else { return };
     for (name, entry) in map {
         out.push(ServerFact {
-            name: name.clone(),
+            name: cut(name),
             how: how_it_runs(entry),
             on: entry.get("enabled").and_then(Value::as_bool),
-            ours: name == "cursio",
+            ours: name == crate::mcp_setup::NAME,
             scope,
         });
     }
 }
 
-fn count_lines(path: &Path) -> Option<usize> {
-    read_text(path).ok().map(|text| text.lines().count())
+/// The settings file of an agent: the first of its names that is there, or else the first.
+fn file_path(file: &SettingsFile, folder: &Path) -> PathBuf {
+    file.names.iter().map(|name| folder.join(name)).find(|path| path.exists()).unwrap_or_else(|| folder.join(file.names[0]))
 }
 
-/// What an agent reads for rules in this folder, and in its own folder. Only what is there is listed.
-fn rules_of(vendor: VendorId, folder: &Path, project: &Path) -> (Vec<RuleFact>, &'static str) {
-    let mut out = Vec::new();
-    let mut add = |label: String, path: &Path, state: RuleState| {
-        if let Some(lines) = count_lines(path) {
-            out.push(RuleFact { label, lines, state });
+/// Whether a file that the agent reads before this one is in a folder above the project, up to the home folder (or to the root, for a
+/// project that is not under it).
+fn above_has(project: &Path, home: &Path, names: &[&str]) -> bool {
+    let to_home = !home.as_os_str().is_empty() && project.starts_with(home);
+    for dir in project.ancestors().skip(1) {
+        if names.iter().any(|name| dir.join(name).is_file()) {
+            return true;
         }
-    };
-    let there = |rel: &str| project.join(rel).is_file();
-    match vendor {
-        VendorId::Claude => {
-            let claude_here = there("CLAUDE.md") || there(".claude/CLAUDE.md") || there("CLAUDE.local.md");
-            for rel in ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"] {
-                add(rel.to_string(), &project.join(rel), RuleState::Read);
-            }
-            let state = if claude_here { RuleState::Skipped("Not read: a CLAUDE.md is here") } else { RuleState::Read };
-            add("AGENTS.md".to_string(), &project.join("AGENTS.md"), state);
-            add(tilde(&folder.join("CLAUDE.md")), &folder.join("CLAUDE.md"), RuleState::Read);
-            (out, "No CLAUDE.md here. Claude Code reads CLAUDE.md, and AGENTS.md when there is no CLAUDE.md.")
+        if to_home && dir == home {
+            break;
         }
-        VendorId::Codex => {
-            for (base, label) in [(folder.to_path_buf(), true), (project.to_path_buf(), false)] {
-                let name = |file: &str| if label { tilde(&base.join(file)) } else { file.to_string() };
-                let over = base.join("AGENTS.override.md").is_file();
-                add(name("AGENTS.override.md"), &base.join("AGENTS.override.md"), RuleState::Read);
-                let state = if over { RuleState::Skipped("Not read: AGENTS.override.md comes first") } else { RuleState::Read };
-                add(name("AGENTS.md"), &base.join("AGENTS.md"), state);
-            }
-            (out, "No AGENTS.md here. Codex reads AGENTS.md from your folder and from the project.")
-        }
-        VendorId::Cursor => {
-            if let Ok(entries) = std::fs::read_dir(project.join(".cursor/rules")) {
-                let mut files: Vec<_> = entries.flatten().map(|entry| entry.path()).filter(|path| path.extension().is_some_and(|ext| ext == "mdc" || ext == "md")).collect();
-                files.sort();
-                for path in files {
-                    let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-                    add(format!(".cursor/rules/{name}"), &path, RuleState::Read);
-                }
-            }
-            add("AGENTS.md".to_string(), &project.join("AGENTS.md"), RuleState::Read);
-            (out, "No rules here. Cursor Agent reads .cursor/rules and AGENTS.md.")
-        }
-        VendorId::OpenCode => {
-            let agents_here = there("AGENTS.md");
-            add("AGENTS.md".to_string(), &project.join("AGENTS.md"), RuleState::Read);
-            let state = if agents_here { RuleState::Skipped("Not read: AGENTS.md comes first") } else { RuleState::Read };
-            add("CLAUDE.md".to_string(), &project.join("CLAUDE.md"), state);
-            add(tilde(&folder.join("AGENTS.md")), &folder.join("AGENTS.md"), RuleState::Read);
-            (out, "No AGENTS.md here. OpenCode reads AGENTS.md, and CLAUDE.md when there is none.")
-        }
-        VendorId::Pi => {
-            add("AGENTS.md".to_string(), &project.join("AGENTS.md"), RuleState::Read);
-            add("CLAUDE.md".to_string(), &project.join("CLAUDE.md"), RuleState::Read);
-            add(".pi/SYSTEM.md".to_string(), &project.join(".pi/SYSTEM.md"), RuleState::Read);
-            add(tilde(&folder.join("AGENTS.md")), &folder.join("AGENTS.md"), RuleState::Read);
-            (out, "No AGENTS.md here. pi reads AGENTS.md or CLAUDE.md from the project and from its folder.")
-        }
-        VendorId::Gemini => {
-            add("GEMINI.md".to_string(), &project.join("GEMINI.md"), RuleState::Read);
-            add(tilde(&folder.join("GEMINI.md")), &folder.join("GEMINI.md"), RuleState::Read);
-            (out, "No GEMINI.md here. Gemini CLI reads GEMINI.md from the project and from its folder.")
-        }
-        VendorId::Omp | VendorId::Grok | VendorId::Dsh => (out, "Cursio does not know which files dsh reads for rules."),
+    }
+    false
+}
+
+/// Why the agent does not read a rule file that is there, when it does not.
+fn skipped(skip: &Skip, dir: &Path, base: RuleBase, project: &Path, home: &Path) -> Option<&'static str> {
+    if skip.unless.iter().any(|name| dir.join(name).is_file()) {
+        return Some(skip.why);
+    }
+    match skip.above {
+        Some(above) if base == RuleBase::Project && above_has(project, home, skip.unless) => Some(above),
+        _ => None,
     }
 }
 
-/// Where an agent's MCP servers are listed, with the scope each list has.
-fn server_files(vendor: VendorId, folder: &Path, home: &Path, project: &Path) -> Vec<(PathBuf, &'static str, McpConfigShape)> {
-    let spec = vendor.spec();
-    let Some(shape) = spec.mcp_shape else { return Vec::new() };
+/// The rule files that are there, in the order the card lists them, and for each whether the agent reads it.
+fn rules_of(sheet: &SettingsSheet, places: &Places, project: &Path) -> Vec<RuleFact> {
     let mut out = Vec::new();
-    match vendor {
-        VendorId::Claude => {
-            out.push((home.join(".claude.json"), "you", shape));
-            out.push((project.join(".mcp.json"), "project", shape));
-        }
-        VendorId::Codex => {
-            out.push((folder.join("config.toml"), "you", shape));
-            out.push((project.join(".codex/config.toml"), "project", shape));
-        }
-        VendorId::Cursor => {
-            out.push((folder.join("mcp.json"), "you", shape));
-            out.push((project.join(".cursor/mcp.json"), "project", shape));
-        }
-        VendorId::OpenCode => {
-            if let Some((file, _)) = settings_file(vendor, folder) {
-                out.push((file, "you", shape));
+    for rule in sheet.rules {
+        match rule {
+            Rule::File { base, name, skip } => {
+                let dir = match base {
+                    RuleBase::Project => project,
+                    RuleBase::AgentFolder => places.folder.as_path(),
+                };
+                let path = dir.join(name);
+                let Some(lines) = count_lines(&path) else { continue };
+                let label = match base {
+                    RuleBase::Project => name.to_string(),
+                    RuleBase::AgentFolder => tilde_in(&places.home, &path),
+                };
+                let state = skip.as_ref().and_then(|skip| skipped(skip, dir, *base, project, &places.home)).map_or(RuleState::Read, RuleState::Skipped);
+                out.push(RuleFact { label, lines, state });
             }
-            out.push((project.join("opencode.json"), "project", shape));
+            Rule::Folder { dir } => {
+                let folder = project.join(dir);
+                let Ok(entries) = std::fs::read_dir(&folder) else { continue };
+                let mut names: Vec<String> = entries
+                    .flatten()
+                    .filter(|entry| entry.path().is_file())
+                    .filter_map(|entry| entry.file_name().into_string().ok())
+                    .filter(|name| name.ends_with(".mdc") || name.ends_with(".md"))
+                    .collect();
+                names.sort();
+                names.truncate(MAX_RULE_FILES);
+                for name in names {
+                    if let Some(lines) = count_lines(&folder.join(&name)) {
+                        out.push(RuleFact { label: format!("{dir}/{name}"), lines, state: RuleState::Read });
+                    }
+                }
+            }
         }
-        VendorId::Pi => out.push((folder.join("mcp.json"), "you", shape)),
-        VendorId::Gemini => {
-            out.push((folder.join("settings.json"), "you", shape));
-            out.push((project.join(".gemini/settings.json"), "project", shape));
-        }
-        VendorId::Omp | VendorId::Grok | VendorId::Dsh => {}
     }
     out
 }
 
 impl Facts {
-    /// Everything the sheet says, from the files of `vendor` in this folder. It reads and never writes.
-    pub fn read(vendor: VendorId, project: &Path) -> Facts {
+    /// Everything the sheet says of `vendor` on this computer, for a Thread or a pane in `project`; none for an agent with no sheet.
+    pub fn read(vendor: VendorId, project: &Path) -> Option<Facts> {
+        Facts::read_in(vendor, &Places::here(vendor), project)
+    }
+
+    /// The same from the files of `places`. It reads and never writes.
+    pub fn read_in(vendor: VendorId, places: &Places, project: &Path) -> Option<Facts> {
         let spec = vendor.spec();
-        let home = crate::procinfo::home().unwrap_or_default();
-        let folder = spec.current_home();
+        let sheet = spec.settings_sheet?;
         let mut facts = Facts {
             vendor,
             title: spec.display_name,
-            folder: folder.clone(),
+            folder: places.folder.clone(),
+            folder_label: tilde_in(&places.home, &places.folder),
+            folder_exists: places.folder.is_dir(),
             file: None,
             settings: Vec::new(),
+            file_notes: Vec::new(),
+            has_servers: spec.mcp_shape.is_some(),
             servers: Vec::new(),
             servers_from: Vec::new(),
-            servers_note: None,
+            servers_notes: Vec::new(),
             rules: Vec::new(),
-            rules_hint: "",
-            notes: Vec::new(),
-            file_notes: Vec::new(),
-            rewritten_by_agent: vendor == VendorId::Cursor,
+            rules_hint: sheet.rules_hint,
+            notes: sheet.note.map(str::to_string).into_iter().collect(),
         };
+        let mut settings_path = None;
         let mut root: Option<Value> = None;
-        if let Some((path, format)) = settings_file(vendor, &folder) {
+        if let Some(file) = &sheet.file {
+            let path = file_path(file, &places.folder);
             let state = match read_text(&path) {
-                Err(std::io::ErrorKind::NotFound) => FileState::Missing,
-                Err(std::io::ErrorKind::InvalidInput) => FileState::Unreadable("It is not a plain file, or it is very large.".to_string()),
-                Err(_) => FileState::Unreadable("Cursio may not read it.".to_string()),
+                Err(Why::Missing) => FileState::Missing,
+                Err(why) => FileState::Unreadable(why.sentence().to_string()),
                 Ok(text) if text.trim().is_empty() => {
                     root = Some(Value::Object(Default::default()));
-                    FileState::Found { bytes: text.len() as u64, lines: text.lines().count(), comments: false }
+                    FileState::Found { bytes: text.len() as u64, lines: text.lines().count() }
                 }
-                Ok(text) => match parse(&text, format) {
-                    Ok((value, comments)) => {
+                Ok(text) => match parse(&text, file.format) {
+                    Ok(value) => {
                         root = Some(value);
-                        FileState::Found { bytes: text.len() as u64, lines: text.lines().count(), comments }
+                        FileState::Found { bytes: text.len() as u64, lines: text.lines().count() }
                     }
-                    Err(why) => FileState::Unreadable(why),
+                    Err(words) => FileState::Unreadable(words),
                 },
             };
-            facts.file = Some(FileFact { folder_exists: folder.is_dir(), path, format, state });
-        } else {
-            facts.file = None;
+            facts.file = Some(FileFact { label: tilde_in(&places.home, &path), path: path.clone(), format: file.format, state });
+            settings_path = Some(path);
         }
-        let empty = Value::Object(Default::default());
-        let root_ref = root.as_ref().unwrap_or(&empty);
-        for def in defs_of(vendor) {
-            let readable = root.is_some() || matches!(facts.file.as_ref().map(|file| &file.state), Some(FileState::Missing));
-            if !readable {
+        // A file that is not there holds no key: each is simply not set. A file that cannot be read says nothing of any.
+        let on_defaults = matches!(facts.file.as_ref().map(|file| &file.state), Some(FileState::Missing));
+        if root.is_some() || on_defaults {
+            let empty = Value::Object(Default::default());
+            let tree = root.as_ref().unwrap_or(&empty);
+            facts.settings = sheet.keys.iter().map(|key| Setting { key: *key, shown: shown_of(key, tree) }).collect();
+            for counted in sheet.counted {
+                match walk(tree, counted.path).map_or(0, entries_of) {
+                    0 => {}
+                    1 => facts.file_notes.push(format!("1 {} is set here. Its value is not shown.", counted.one)),
+                    many => facts.file_notes.push(format!("{many} {} are set here. Their values are not shown.", counted.many)),
+                }
+            }
+        }
+        if let Some(shape) = spec.mcp_shape {
+            facts.read_servers(shape, places, project, sheet, settings_path.as_deref());
+        }
+        facts.rules = rules_of(sheet, places, project);
+        Some(facts)
+    }
+
+    /// The agent's servers: each list that is there, and a line for each list that cannot be read.
+    fn read_servers(&mut self, shape: McpConfigShape, places: &Places, project: &Path, sheet: &SettingsSheet, settings: Option<&Path>) {
+        let spec = self.vendor.spec();
+        let mut lists: Vec<(PathBuf, String, &'static str)> = Vec::new();
+        if let Some(user) = &places.user_servers {
+            lists.push((user.clone(), tilde_in(&places.home, user), "you"));
+        }
+        for rel in sheet.project_servers {
+            lists.push((project.join(rel), (*rel).to_string(), "project"));
+        }
+        let mut seen: Vec<PathBuf> = Vec::new();
+        for (path, label, scope) in lists {
+            if seen.contains(&path) {
                 continue;
             }
-            let value = walk(root_ref, def.path).and_then(as_text);
-            let said = match (def.kind, def.id) {
-                (Kind::Fact, "rules") => {
-                    let count = |key: &str| walk(root_ref, &["permissions", key]).and_then(Value::as_array).map_or(0, Vec::len);
-                    let (allow, deny) = (count("allow"), count("deny"));
-                    Some(if allow + deny == 0 { "None".to_string() } else { format!("{allow} allowed \u{b7} {deny} denied") })
+            seen.push(path.clone());
+            let text = match read_text(&path) {
+                Ok(text) => text,
+                Err(Why::Missing) => continue,
+                Err(why) => {
+                    // The settings file's own trouble is said once, on its own card.
+                    if settings != Some(path.as_path()) {
+                        self.servers_notes.push(format!("{label}: {}", why.sentence()));
+                    }
+                    continue;
                 }
-                _ => None,
             };
-            facts.settings.push(Setting { def: *def, value, said });
-        }
-        if vendor == VendorId::Claude
-            && let Some(env) = root_ref.get("env").and_then(Value::as_object)
-            && !env.is_empty()
-        {
-            facts.file_notes.push(format!("{} environment variables are set here. Their values are not shown.", env.len()));
-        }
-        if vendor == VendorId::Pi {
-            facts.notes.push("pi has no approval step: it runs a tool call without asking, so there is no setting for it here.".to_string());
-        }
-        // The servers: each list that is there, and a line for each that cannot be read.
-        for (path, scope, shape) in server_files(vendor, &folder, &home, project) {
-            let Ok(text) = read_text(&path) else { continue };
-            let format = if shape == McpConfigShape::CodexToml { Format::Toml } else { Format::Jsonc };
+            let format = if shape == McpConfigShape::CodexToml { FileFormat::Toml } else { FileFormat::Jsonc };
             match parse(&text, format) {
-                Ok((value, _)) => {
-                    let before = facts.servers.len();
-                    servers_of(&value, shape, scope, &mut facts.servers);
-                    if vendor == VendorId::Claude && scope == "you" {
-                        // Claude Code keeps a project's own servers in the same file, under the project's path.
-                        if let Some(own) = value.get("projects").and_then(|projects| projects.get(project.to_string_lossy().as_ref())) {
-                            servers_of(own, shape, "this project (private)", &mut facts.servers);
+                Ok(value) => {
+                    let before = self.servers.len();
+                    servers_of(&value, shape, scope, &mut self.servers);
+                    if spec.mcp_has_embedded_projects_table && scope == "you" {
+                        // Claude Code keeps a project's own servers in the person's file, under the project's path.
+                        let own = value.get("projects").and_then(|projects| projects.get(project.to_string_lossy().as_ref()));
+                        if let Some(own) = own {
+                            servers_of(own, shape, "this project (private)", &mut self.servers);
                         }
                     }
-                    if facts.servers.len() > before || scope == "you" {
-                        facts.servers_from.push(tilde(&path));
+                    if self.servers.len() > before || scope == "you" {
+                        self.servers_from.push(label);
                     }
                 }
-                Err(why) => facts.servers_note = Some(format!("{}: {}", tilde(&path), why.to_lowercase())),
-            }
-        }
-        let (rules, hint) = rules_of(vendor, &folder, project);
-        facts.rules = rules;
-        facts.rules_hint = hint;
-        facts
-    }
-
-    /// Whether B may write this agent's settings, and if not, why.
-    pub fn why_not_written(&self) -> Option<String> {
-        let file = self.file.as_ref()?;
-        if !file.folder_exists {
-            return Some(format!("{} has no folder on this computer yet. Start it once and it makes one; Cursio does not.", self.title));
-        }
-        if self.rewritten_by_agent {
-            return Some(format!("{} rewrites this file itself while it runs, with its caches and account details beside the settings. Cursio only reads it.", self.title));
-        }
-        match &file.state {
-            FileState::Unreadable(_) => Some("The file cannot be read, so Cursio will not write to it.".to_string()),
-            FileState::Found { comments: true, .. } if file.format != Format::Toml => {
-                Some("This file has comments. Writing it from here would lose them, so Cursio leaves it to your editor.".to_string())
-            }
-            _ => None,
-        }
-    }
-}
-
-// ---- writing (B) --------------------------------------------------------------------------------------------------------------------
-
-/// The indentation a JSON file is written with, so that a write changes the line it means to and no other.
-fn indent_of(text: &str) -> Vec<u8> {
-    text.lines()
-        .find(|line| line.starts_with(' ') || line.starts_with('\t'))
-        .map(|line| line.chars().take_while(|ch| *ch == ' ' || *ch == '\t').collect::<String>().into_bytes())
-        .unwrap_or_else(|| b"  ".to_vec())
-}
-
-fn set_json(root: &mut Value, path: &[&str], value: Option<Value>) {
-    let Some((last, parents)) = path.split_last() else { return };
-    let mut at = root;
-    for key in parents {
-        if !at.is_object() {
-            return;
-        }
-        if value.is_none() && at.get(*key).is_none() {
-            return;
-        }
-        at = at.as_object_mut().unwrap().entry(key.to_string()).or_insert_with(|| Value::Object(Default::default()));
-    }
-    if let Some(map) = at.as_object_mut() {
-        match value {
-            Some(value) => {
-                map.insert(last.to_string(), value);
-            }
-            None => {
-                map.shift_remove(*last);
-            }
-        }
-    }
-}
-
-fn set_toml(text: &str, path: &[&str], value: Option<&Value>) -> Result<String, String> {
-    use toml_edit::{DocumentMut, Item, Table};
-    let mut doc: DocumentMut = text.parse().map_err(|_| "The file is not valid TOML.".to_string())?;
-    let Some((last, parents)) = path.split_last() else { return Ok(text.to_string()) };
-    let mut table: &mut Table = doc.as_table_mut();
-    for key in parents {
-        if value.is_none() && !table.contains_key(key) {
-            return Ok(text.to_string());
-        }
-        let item = table.entry(key).or_insert(Item::Table(Table::new()));
-        let Some(next) = item.as_table_mut() else { return Err(format!("`{key}` is not a table in this file.")) };
-        table = next;
-    }
-    match value {
-        None => {
-            table.remove(last);
-        }
-        Some(value) => {
-            let new: toml_edit::Value = match value {
-                Value::Bool(flag) => (*flag).into(),
-                Value::String(text) => text.as_str().into(),
-                Value::Number(number) => number.as_i64().unwrap_or(0).into(),
-                _ => return Err("That value cannot be written to TOML.".to_string()),
-            };
-            // A value that is replaced keeps what stood before and after it on its line, the comment included.
-            match table.get_mut(last).and_then(Item::as_value_mut) {
-                Some(old) => {
-                    let decor = old.decor().clone();
-                    let mut new = new;
-                    *new.decor_mut() = decor;
-                    *old = new;
-                }
-                None => {
-                    table.insert(last, Item::Value(new));
+                Err(words) => {
+                    if settings != Some(path.as_path()) {
+                        self.servers_notes.push(format!("{label}: {words}"));
+                    }
                 }
             }
         }
     }
-    Ok(doc.to_string())
-}
 
-/// What a write of one key came to: the file's new text, or why it was not written.
-pub fn rewritten(text: &str, format: Format, path: &[&str], value: Option<&Value>) -> Result<String, String> {
-    match format {
-        Format::Toml => set_toml(text, path, value),
-        Format::Json | Format::Jsonc => {
-            let (mut root, comments) = if text.trim().is_empty() {
-                (Value::Object(Default::default()), false)
-            } else {
-                crate::mcp_setup::parse_lenient(text).map_err(|error| format!("Not valid JSON at line {}.", error.line()))?
-            };
-            if comments {
-                return Err("This file has comments. Cursio will not rewrite it.".to_string());
-            }
-            set_json(&mut root, path, value.cloned());
-            let indent = indent_of(text);
-            let mut out = Vec::new();
-            let formatter = serde_json::ser::PrettyFormatter::with_indent(&indent);
-            let mut serializer = serde_json::Serializer::with_formatter(&mut out, formatter);
-            serde::Serialize::serialize(&root, &mut serializer).map_err(|error| error.to_string())?;
-            let mut text_out = String::from_utf8(out).map_err(|error| error.to_string())?;
-            if text.is_empty() || text.ends_with('\n') {
-                text_out.push('\n');
-            }
-            Ok(text_out)
-        }
+    /// Whether Cursio can open the settings file: it is there and is a file. A file that is not valid is opened too, to be mended.
+    pub fn can_open_file(&self) -> bool {
+        self.file.as_ref().is_some_and(|file| file.path.is_file())
     }
-}
-
-/// Writes one key of an agent's settings file and nothing else: whole or not at all, through a link and not over it, with the mode the
-/// file had. `value` None takes the key out, so that the agent is on its own default for it again.
-pub fn write_setting(file: &FileFact, path: &[&str], value: Option<&Value>) -> Result<(), String> {
-    if !file.folder_exists {
-        return Err("The agent's folder is not there yet, and Cursio does not make it.".to_string());
-    }
-    let target = std::fs::canonicalize(&file.path).unwrap_or_else(|_| file.path.clone());
-    let text = match std::fs::read_to_string(&target) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(_) => return Err("The file cannot be read.".to_string()),
-    };
-    let next = rewritten(&text, file.format, path, value)?;
-    if next == text {
-        return Ok(());
-    }
-    let private = std::fs::metadata(&target).map(|meta| std::os::unix::fs::PermissionsExt::mode(&meta.permissions()) & 0o077 == 0).unwrap_or(false);
-    crate::library::write_atomic(&target, next.as_bytes(), private)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn folder(name: &str) -> PathBuf {
-        let path = std::env::temp_dir().join(format!("cursio-agent-sheet-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(&path).unwrap();
-        path
-    }
-
-    const CODEX_FILE: &str = "# My Codex settings\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"   # untrusted | on-failure | on-request | never\n\n[sandbox_workspace_write]\nnetwork_access = false\n\n[mcp_servers.docs]\ncommand = \"npx\"\nargs = [\"-y\", \"@acme/docs-mcp\", \"--token=abc\"]\n";
-
-    #[test]
-    fn a_toml_write_changes_the_one_value_and_keeps_every_comment_and_the_order() {
-        let next = rewritten(CODEX_FILE, Format::Toml, &["approval_policy"], Some(&Value::String("never".into()))).unwrap();
-        assert!(next.contains("approval_policy = \"never\"   # untrusted | on-failure | on-request | never"), "{next}");
-        assert!(next.starts_with("# My Codex settings\n"), "{next}");
-        let changed = CODEX_FILE.lines().zip(next.lines()).filter(|(a, b)| a != b).count();
-        assert_eq!((changed, CODEX_FILE.lines().count(), next.lines().count()), (1, 10, 10), "{next}");
-    }
-
-    #[test]
-    fn a_toml_key_that_is_new_goes_into_its_table_and_a_reset_takes_it_out_again() {
-        let on = rewritten(CODEX_FILE, Format::Toml, &["sandbox_workspace_write", "network_access"], Some(&Value::Bool(true))).unwrap();
-        assert!(on.contains("network_access = true"), "{on}");
-        let new_table = rewritten("model = \"x\"\n", Format::Toml, &["sandbox_workspace_write", "network_access"], Some(&Value::Bool(true))).unwrap();
-        assert!(new_table.contains("[sandbox_workspace_write]") && new_table.contains("network_access = true"), "{new_table}");
-        let off = rewritten(&on, Format::Toml, &["approval_policy"], None).unwrap();
-        assert!(!off.contains("approval_policy") && off.contains("# My Codex settings"), "{off}");
-    }
-
-    #[test]
-    fn a_json_write_keeps_the_order_the_indent_and_the_keys_it_does_not_know() {
-        let before = "{\n    \"env\": {\n        \"A\": \"1\"\n    },\n    \"model\": \"opus\",\n    \"hooks\": {\"x\": [1, 2]}\n}\n";
-        let next = rewritten(before, Format::Json, &["permissions", "defaultMode"], Some(&Value::String("plan".into()))).unwrap();
-        let root: Value = serde_json::from_str(&next).unwrap();
-        assert_eq!(root["permissions"]["defaultMode"], "plan");
-        assert_eq!(root["hooks"]["x"][1], 2);
-        let keys: Vec<_> = root.as_object().unwrap().keys().cloned().collect();
-        assert_eq!(keys, ["env", "model", "hooks", "permissions"], "an old key stays where it was and the new one comes last");
-        assert!(next.contains("\n    \"model\": \"opus\""), "four spaces stay four spaces: {next}");
-        assert!(next.ends_with("}\n"));
-    }
-
-    #[test]
-    fn a_json_file_with_comments_or_a_trailing_comma_is_never_rewritten() {
-        let jsonc = "{\n  // my model\n  \"model\": \"a/b\",\n}\n";
-        let error = rewritten(jsonc, Format::Jsonc, &["model"], Some(&Value::String("c/d".into()))).unwrap_err();
-        assert!(error.contains("comments"), "{error}");
-    }
-
-    #[test]
-    fn a_file_that_cannot_be_parsed_is_told_by_its_line_and_never_by_its_text() {
-        let home = folder("broken");
-        let path = home.join("settings.json");
-        std::fs::write(&path, "{\n  \"model\": \"opus\",\n  \"env\": { \"TOKEN\": sk-live-1234 }\n}\n").unwrap();
-        let why = match parse(&std::fs::read_to_string(&path).unwrap(), Format::Json) {
-            Err(why) => why,
-            Ok(_) => panic!("it is not JSON"),
-        };
-        assert_eq!(why, "Not valid JSON at line 3.");
-        assert!(!why.contains("sk-live"), "{why}");
-        let toml = parse("model = \"x\"\napproval_policy = on request token=sk-live-9\n", Format::Toml).unwrap_err();
-        assert_eq!(toml, "Not valid TOML at line 2.");
-    }
-
-    #[test]
-    fn a_server_is_said_by_its_program_and_its_package_or_its_host_and_no_secret_gets_in() {
-        let entries = serde_json::json!({
-            "docs": {"command": "/usr/local/bin/npx", "args": ["-y", "@acme/docs-mcp", "--api-key", "sk-secret-1"], "env": {"TOKEN": "sk-secret-2"}},
-            "web": {"type": "http", "url": "https://user:pw@mcp.example.com:8443/v1/mcp?key=sk-secret-3", "headers": {"Authorization": "Bearer sk-secret-4"}},
-            "cursio": {"command": "/w/cursio", "args": ["mcp"]},
-            "local": {"type": "local", "command": ["bun", "run", "x.ts"], "enabled": false},
-        });
-        let mut out = Vec::new();
-        servers_of(&serde_json::json!({ "mcpServers": entries }), McpConfigShape::StandardMcpServers { top_key: "mcpServers" }, "you", &mut out);
-        let said: Vec<(String, String)> = out.iter().map(|server| (server.name.clone(), server.how.clone())).collect();
-        assert_eq!(
-            said,
-            [("docs".into(), "npx @acme/docs-mcp".into()), ("web".into(), "mcp.example.com:8443".into()), ("cursio".into(), "cursio mcp".into()), ("local".into(), "bun run".into())]
-        );
-        assert!(out[2].ours && out[3].on == Some(false));
-        assert!(!format!("{out:?}").contains("sk-secret"), "{out:?}");
-    }
-
-    #[test]
-    fn claude_reads_agents_md_only_where_there_is_no_claude_md() {
-        let project = folder("claude-rules");
-        let agent = folder("claude-home");
-        std::fs::write(project.join("AGENTS.md"), "one\ntwo\n").unwrap();
-        let (rules, _) = rules_of(VendorId::Claude, &agent, &project);
-        assert_eq!(rules.len(), 1);
-        assert_eq!((rules[0].label.as_str(), rules[0].lines, &rules[0].state), ("AGENTS.md", 2, &RuleState::Read));
-        std::fs::write(project.join("CLAUDE.md"), "x\n").unwrap();
-        let (rules, _) = rules_of(VendorId::Claude, &agent, &project);
-        let agents = rules.iter().find(|rule| rule.label == "AGENTS.md").unwrap();
-        assert!(matches!(agents.state, RuleState::Skipped(_)), "{rules:?}");
-    }
-
-    #[test]
-    fn a_write_goes_through_a_link_and_keeps_the_mode_of_the_file() {
-        use std::os::unix::fs::{PermissionsExt, symlink};
-        let home = folder("link");
-        let real = home.join("dotfiles-config.toml");
-        std::fs::write(&real, CODEX_FILE).unwrap();
-        std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o600)).unwrap();
-        let link = home.join("config.toml");
-        symlink(&real, &link).unwrap();
-        let file = FileFact { path: link.clone(), format: Format::Toml, state: FileState::Missing, folder_exists: true };
-        write_setting(&file, &["sandbox_mode"], Some(&Value::String("read-only".into()))).unwrap();
-        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the link is still a link");
-        assert!(std::fs::read_to_string(&real).unwrap().contains("sandbox_mode = \"read-only\""));
-        assert_eq!(std::fs::metadata(&real).unwrap().permissions().mode() & 0o777, 0o600);
-    }
-
-    #[test]
-    fn a_folder_that_the_agent_has_not_made_is_never_made_by_a_write() {
-        let home = folder("nofolder");
-        let missing = home.join(".codex");
-        let file = FileFact { path: missing.join("config.toml"), format: Format::Toml, state: FileState::Missing, folder_exists: false };
-        let error = write_setting(&file, &["sandbox_mode"], Some(&Value::String("read-only".into()))).unwrap_err();
-        assert!(error.contains("not there yet"), "{error}");
-        assert!(!missing.exists(), "no folder, no file");
-        // and the same file in a folder that is there is made by the first change
-        std::fs::create_dir_all(&missing).unwrap();
-        let file = FileFact { folder_exists: true, ..file };
-        write_setting(&file, &["sandbox_mode"], Some(&Value::String("read-only".into()))).unwrap();
-        assert_eq!(std::fs::read_to_string(missing.join("config.toml")).unwrap(), "sandbox_mode = \"read-only\"\n");
-    }
-}
+pub(crate) mod test_home;
+#[cfg(test)]
+mod tests;

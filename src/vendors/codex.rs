@@ -1,6 +1,8 @@
 //! Vendor specification for Codex.
 
 use super::{McpCliSetup, McpConfigShape, SessionFold, VendorAcpQuirks, VendorHooks, VendorId, VendorSessionStore, VendorSpec};
+use super::settings_sheet::{FileFormat, KeyKind, Rule, RuleBase, SettingKey, SettingsFile, Skip, folder_file, project_file, word};
+use super::SettingsSheet;
 use crate::codex_hooks;
 use crate::hooks::{Told, Verdict, run_for, text};
 use crate::install::{
@@ -67,6 +69,70 @@ pub const SPEC: VendorSpec = VendorSpec {
         ink: super::MarkInk::Gradient(&[0xB6B1FA, 0x7089F7, 0x3731F5]),
         source: "the cloud of ChatGPT.app's icon-codex-dark-color.png and icon-codex-light.png (the same in both): the mean colour of its pixels at 10 %, 50 % and 90 % of its height",
     },
+    settings_sheet: Some(&SHEET),
+};
+
+/// What the settings sheet says of Codex (`agent_sheet`). `model` and `model_reasoning_effort` were seen on a real `~/.codex/config.toml`;
+/// `approval_policy` and `sandbox_mode` are read by this card already (`study_native_threads`); `sandbox_workspace_write.network_access` is
+/// from Codex's own documentation, from memory. In its folder and in a project Codex reads `AGENTS.override.md` before `AGENTS.md`.
+const SHEET: SettingsSheet = SettingsSheet {
+    door: "Codex settings",
+    file: Some(SettingsFile { names: &["config.toml"], format: FileFormat::Toml }),
+    keys: &[
+        SettingKey {
+            id: "approval",
+            label: "Approval",
+            about: "When a new Thread asks before it runs a command",
+            paths: &[&["approval_policy"]],
+            kind: KeyKind::Choice(&[word("untrusted", "Untrusted"), word("on-request", "On request"), word("on-failure", "On failure"), word("never", "Never")]),
+        },
+        SettingKey {
+            id: "sandbox",
+            label: "Sandbox",
+            about: "What a new Thread may change",
+            paths: &[&["sandbox_mode"]],
+            kind: KeyKind::Choice(&[word("read-only", "Read only"), word("workspace-write", "Project"), word("danger-full-access", "Full access")]),
+        },
+        SettingKey {
+            id: "network",
+            label: "Network",
+            about: "Whether commands may reach the network when the sandbox is Project",
+            paths: &[&["sandbox_workspace_write", "network_access"]],
+            kind: KeyKind::Switch,
+        },
+        SettingKey {
+            id: "effort",
+            label: "Reasoning",
+            about: "How long a new Thread thinks",
+            paths: &[&["model_reasoning_effort"]],
+            kind: KeyKind::Choice(&[
+                word("minimal", "Minimal"),
+                word("low", "Low"),
+                word("medium", "Medium"),
+                word("high", "High"),
+                word("xhigh", "Extra high"),
+            ]),
+        },
+        SettingKey { id: "model", label: "Model", about: "What a new Thread starts with", paths: &[&["model"]], kind: KeyKind::Text },
+    ],
+    counted: &[],
+    rules: &[
+        folder_file("AGENTS.override.md"),
+        Rule::File {
+            base: RuleBase::AgentFolder,
+            name: "AGENTS.md",
+            skip: Some(Skip { unless: &["AGENTS.override.md"], why: "Not read: AGENTS.override.md comes first", above: None }),
+        },
+        project_file("AGENTS.override.md"),
+        Rule::File {
+            base: RuleBase::Project,
+            name: "AGENTS.md",
+            skip: Some(Skip { unless: &["AGENTS.override.md"], why: "Not read: AGENTS.override.md comes first", above: None }),
+        },
+    ],
+    rules_hint: "No AGENTS.md here. Codex reads AGENTS.md from your folder and from the project.",
+    project_servers: &[".codex/config.toml"],
+    note: None,
 };
 
 impl VendorAcpQuirks for CodexQuirks {
