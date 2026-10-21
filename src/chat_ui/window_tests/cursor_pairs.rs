@@ -1,0 +1,202 @@
+//! Cursor Agent's model that it lists twice (`claude-4.5-sonnet` and `claude-4.5-sonnet-thinking`), as the menu of the model's chip draws it:
+//! ONE row for the model and, under the models, a switch called Thinking whose press asks the agent for the one id or the other.
+//! `chat_options::footer` makes the pair of the two ids (its own tests are `chat_options/cursor_pairs_tests.rs`), the engine carries them
+//! as two values of one option (`acp/tests/cursor_pairs.rs`), and this is what the window does with them. No agent runs: what the window
+//! says goes to `said_so`, and the answers that the engine would give are told to the pane by hand, in the order the engine tells them.
+
+use super::*;
+
+const WHO: &str = "Cursor Agent";
+const BASE: &str = "claude-4.5-sonnet";
+const TWIN: &str = "claude-4.5-sonnet-thinking";
+
+/// The models that Cursor Agent lists, `current` in use: one that is listed twice and one that is not.
+fn cursor_models(current: &str) -> chat::Setting {
+    models_of(&[("", BASE, "Claude 4.5 Sonnet", ""), ("", TWIN, "Claude 4.5 Sonnet Thinking", ""), ("", "gpt-5.2", "GPT-5.2", "")], current)
+}
+
+/// The name that a script knows the row of a model by.
+fn row_of(value: &str) -> String {
+    format!("chat-setting-model-{}", crate::probe::slug(value, || "value".to_string()))
+}
+
+/// The name of the brain that stands after the name of a model that thinks.
+fn brain_of(value: &str) -> String {
+    format!("chat-menu-model-{}-brain", crate::probe::slug(value, || "value".to_string()))
+}
+
+fn set(value: &str) -> chat::Input {
+    chat::Input::Set { id: "model".into(), value: value.into() }
+}
+
+/// What the window reads of the settings that the pane holds now, as the chip and the menu are drawn from them.
+fn model_now(terminal: &Entity<Terminal>, cx: &mut TestAppContext) -> crate::chat_options::ModelControl {
+    cx.update(|cx| {
+        let log = terminal.read(cx).chat().expect("a conversation");
+        crate::chat_options::footer(&log.who, &log.settings).model.expect("a model chip")
+    })
+}
+
+#[gpui_kit::test]
+fn the_menu_has_one_row_for_a_model_that_is_listed_twice_and_a_switch_called_thinking_under_the_models(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    let items = vec![cursor_models(BASE)];
+    let boxes = menu_boxes(cx, handle, &terminal, &view, WHO, &items, 0);
+    // The models in the order of the list, the twin among them with no row of its own, and the switch under them.
+    assert_eq!(names_with(&boxes, "chat-setting-model-"), [row_of(BASE), row_of("gpt-5.2"), "chat-setting-model-switch".to_string()], "{boxes:?}");
+    assert!(!boxes.contains_key(&row_of(TWIN)), "the twin has no row: {boxes:?}");
+    // Two levels are a switch in disguise, as r52 draws them: no track and no stops, and a row that is a finger high that says what it is.
+    for gone in ["chat-level-slider", "chat-level-track", "chat-level-knob", "chat-level-name", "chat-model-thinking"] {
+        assert!(!boxes.contains_key(gone), "{gone} is drawn: {boxes:?}");
+    }
+    assert!(boxes.contains_key("chat-menu-model-switch-title"), "the row says what it is: {boxes:?}");
+    let row = boxes["chat-setting-model-switch"];
+    assert!(row.3 >= crate::controls::HIT, "the row is {} high, a finger needs {}", row.3, crate::controls::HIT);
+    // The model that has a thinking id has the brain after its name, and one that has none does not.
+    assert!(boxes.contains_key(&brain_of(BASE)), "{boxes:?}");
+    assert!(!boxes.contains_key(&brain_of("gpt-5.2")), "{boxes:?}");
+    // The chip says the model, and how much it thinks.
+    let model = model_now(&terminal, cx);
+    assert_eq!((model.chip.as_str(), model.level.as_deref()), ("Claude 4.5 Sonnet", Some("Thinking off")));
+    cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
+}
+
+#[gpui_kit::test]
+fn a_model_that_has_no_twin_gets_no_switch_and_no_label_of_thinking(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    // (the list, how many rows it has): the one in use is a model that is not listed twice, though another is, or no model in the list
+    // has a twin, or the only thinking id is one whose model is not in the list and stands as the row it is.
+    let lists = [
+        (cursor_models("gpt-5.2"), 2),
+        (models_of(&[("", "alpha", "Alpha", ""), ("", "beta", "Beta", "")], "alpha"), 2),
+        (models_of(&[("", "alpha", "Alpha", ""), ("", "beta-thinking", "Beta Thinking", "")], "beta-thinking"), 2),
+    ];
+    for (setting, rows) in lists {
+        let current = setting.current.clone();
+        let boxes = menu_boxes(cx, handle, &terminal, &view, WHO, &[setting], 0);
+        for gone in ["chat-setting-model-switch", "chat-menu-model-switch-title", "chat-model-thinking", "chat-level-slider", "chat-level-track"] {
+            assert!(!boxes.contains_key(gone), "{gone} is drawn with {current} in use: {boxes:?}");
+        }
+        assert_eq!(names_with(&boxes, "chat-setting-model-").len(), rows, "{current}: {boxes:?}");
+        assert!(model_now(&terminal, cx).levels.is_empty(), "{current}");
+        cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
+    }
+}
+
+#[gpui_kit::test]
+fn the_switch_asks_for_the_other_id_and_for_nothing_else_both_ways_and_shuts_the_menu(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    // Off asks for the id of the model with thinking on, and on asks for the model's own id.
+    for (lit, other) in [(BASE, TWIN), (TWIN, BASE)] {
+        let items = vec![cursor_models(lit)];
+        let boxes = menu_boxes(cx, handle, &terminal, &view, WHO, &items, 0);
+        assert!(boxes.contains_key("chat-setting-model-switch"), "{lit}: {boxes:?}");
+        let model = model_now(&terminal, cx);
+        assert_eq!(model.level.as_deref(), Some(if lit == TWIN { "Thinking on" } else { "Thinking off" }), "{lit}");
+        let (_, on, next) = crate::chat_ui::level_slider::option_of(&model).expect("a switch");
+        assert_eq!((on, next.as_str()), (lit == TWIN, other), "{lit}: what the row says and what its press asks for");
+        cx.update_window(handle, |_, window, cx| {
+            forget_told();
+            click_on(window, cx, "chat-setting-model-switch");
+        })
+        .unwrap();
+        cx.update_window(handle, |_, window, cx| {
+            assert_eq!(said_so(), [set(other)], "{lit}: a press is the other id, and no other thing is said");
+            assert!(!drawn_again(window, cx).contains_key("chat-setting-model-switch"), "{lit}: and the menu is shut");
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+fn a_press_on_the_row_in_use_asks_for_the_id_in_use_and_a_press_on_another_asks_for_that_model_with_thinking_off(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    // (the id in use, the row that is pressed, what it asks for)
+    let cases = [
+        // Thinking is on: the row of the model is named for the id in use, and pressing it does not turn thinking off behind a back.
+        (TWIN, row_of(TWIN), TWIN),
+        (TWIN, row_of("gpt-5.2"), "gpt-5.2"),
+        (BASE, row_of(BASE), BASE),
+        // Another model is in use: the pair's row asks for the model with thinking off, as a press on any model asks for the model.
+        ("gpt-5.2", row_of(BASE), BASE),
+    ];
+    for (lit, pressed, asks) in cases {
+        let items = vec![cursor_models(lit)];
+        let boxes = menu_boxes(cx, handle, &terminal, &view, WHO, &items, 0);
+        assert!(boxes.contains_key(&pressed), "{lit}: {pressed} is a row of the menu: {boxes:?}");
+        cx.update_window(handle, |_, window, cx| {
+            forget_told();
+            click_on(window, cx, &pressed);
+        })
+        .unwrap();
+        assert_eq!(said_so(), [set(asks)], "{lit}: a press on {pressed}");
+        cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
+    }
+}
+
+#[gpui_kit::test]
+fn a_thinking_that_the_agent_refuses_takes_the_switch_back_and_the_agents_words_stand_in_the_note_of_the_thread(cx: &mut TestAppContext) {
+    // The engine takes an id at once and, when the agent says no, puts the old one back and adds a red note to the end of the Thread
+    // (`changed` in `acp/engine/session.rs`: `{id} did not change to {value}: {the agent's words}`). A switch has no track to say the
+    // words under, as the track of the levels does: the note is where they are, and the model that the Thread had is the one it keeps.
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    let tell = |cx: &mut TestAppContext, events: Vec<Event>| cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&events, cx)));
+    menu_boxes(cx, handle, &terminal, &view, WHO, &[cursor_models(BASE)], 0);
+    cx.update_window(handle, |_, window, cx| {
+        forget_told();
+        click_on(window, cx, "chat-setting-model-switch");
+    })
+    .unwrap();
+    assert_eq!(said_so(), [set(TWIN)], "the press asks for the model with thinking on");
+    // The engine takes it at once: the chip says so, and nothing is said of a refusal.
+    tell(cx, vec![Event::Settings { items: vec![cursor_models(TWIN)] }]);
+    assert_eq!(model_now(&terminal, cx).level.as_deref(), Some("Thinking on"));
+    assert!(cx.update(|cx| notes(&terminal, cx)).is_empty());
+    // The agent says no: the settings go back, and the note of the engine comes after them.
+    let words = format!("model did not change to {TWIN}: not on your plan");
+    tell(cx, vec![Event::Settings { items: vec![cursor_models(BASE)] }, Event::Note { text: words.clone(), bad: true }]);
+    let model = model_now(&terminal, cx);
+    assert_eq!((model.chip.as_str(), model.level.as_deref()), ("Claude 4.5 Sonnet", Some("Thinking off")), "the Thread keeps the model it had");
+    let (_, on, next) = crate::chat_ui::level_slider::option_of(&model).expect("a switch");
+    assert_eq!((on, next.as_str()), (false, TWIN), "the switch is off again, and another press asks again");
+    assert_eq!(cx.update(|cx| notes(&terminal, cx)), [words], "the agent's words are in the Thread, once");
+    // The window draws the chip and the menu of that: no words of a track, and the models are the rows they were.
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn_again(window, cx);
+        assert!(!boxes.contains_key("chat-level-refusal") && !boxes.contains_key("chat-level-track"), "{boxes:?}");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_commands_of_the_thread_take_the_pair_as_the_menu_does(cx: &mut TestAppContext) {
+    let hello = Event::Hello { who: WHO.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) };
+    let (_guard, handle, terminal, view) = slash_window(cx, vec![hello, Event::Settings { items: vec![cursor_models(BASE)] }]);
+    forget_told();
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.add_text("/model", window, cx))).unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| view.offer_accept(Some(0), window, cx));
+        assert_eq!(view.read(cx).draft(cx), "/model ", "the command asks which, and is not run");
+        // The models, one for the pair, and then how much they think, which is Off and On.
+        assert_eq!(view.read(cx).offers().unwrap().0, ["Claude 4.5 Sonnet", "GPT-5.2", "Off", "On"]);
+        assert!(said_so().is_empty());
+        // On is the model with thinking on, and the Thread says what was set in the words of the level.
+        view.update(cx, |view, cx| view.offer_accept(Some(3), window, cx));
+        assert_eq!(said_so(), [set(TWIN)]);
+    })
+    .unwrap();
+    assert_eq!(cx.update(|cx| quiet_notes(&terminal, cx)), ["Thinking set to On."]);
+    // The command of thinking alone lists the two levels, and the one in use is lit.
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Settings { items: vec![cursor_models(TWIN)] }], cx)));
+    forget_told();
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.add_text("/thinking", window, cx))).unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| view.offer_accept(Some(0), window, cx));
+        assert_eq!(view.read(cx).offers().unwrap().0, ["Off", "On"]);
+        view.update(cx, |view, cx| view.offer_accept(Some(0), window, cx));
+        assert_eq!(said_so(), [set(BASE)], "Off is the model's own id");
+    })
+    .unwrap();
+}
