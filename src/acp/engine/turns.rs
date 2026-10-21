@@ -452,14 +452,7 @@ impl Engine {
         }
         crate::asked::record_subagent_wake(&wake);
         let who = wake.child_name.as_deref().unwrap_or("subagent");
-        // What it said, when it said anything: the server puts `Needs input`, `Done` and `Failed` where nothing was said, and those are no words
-        // to repeat after what the note already says (`reviewer needs you`, `builder is done`).
-        let said = match wake.state {
-            AgentState::Waiting => wake.ask.as_deref().or(wake.message.as_deref()).filter(|ask| *ask != "Needs input"),
-            AgentState::Done | AgentState::Error => wake.message.as_deref().filter(|msg| !crate::server::is_generic_end_message(msg)),
-            _ => return,
-        };
-        let Some(note) = crate::manager::wake_note(who, wake.state, said) else {
+        let Some(note) = crate::manager::wake_note(who, wake.state, crate::manager::wake_said(&wake)) else {
             return;
         };
         let bad = wake.state == AgentState::Error;
