@@ -78,6 +78,10 @@ impl Render for ChatView {
         forget_named("chat-level-");
         forget_named("chat-reconnecting-line");
         forget_named("chat-new-line");
+        // The row over the field of the empty Thread (`newroom`): its words and its door are drawn only while the field stands in the middle.
+        for name in ["chat-new-agent", "chat-new-folder", "chat-new-where", "chat-starting"] {
+            forget_named(name);
+        }
         // Back at the end of the conversation, there is nothing in it that was not seen.
         if self.unread > 0 && !self.list.read(cx).is_scrolled_up() {
             self.unread = 0;
@@ -86,12 +90,9 @@ impl Render for ChatView {
         let terminal = self.terminal.clone();
         let mono = self.mono.clone();
         let (covered, hides) = (self.states.read(cx).covers(cx), self.states.read(cx).hides_the_list(cx));
-        // A list of offers over the empty room cuts its mark in half where it is tall (a pi Thread's, which has the most commands, at 760 points of
-        // window): while one is open the room is left out, and it is there again when the list goes.
+        // A list of offers over the room of a Thread that began anew cuts its mark in half where it is tall (a pi Thread's, which has the most
+        // commands, at 760 points of window): while one is open that room is left out, and it is there again when the list goes.
         let room_under_offers = self.offering.is_some() && self.states.read(cx).fresh(cx);
-        if room_under_offers {
-            forget_named("chat-state-");
-        }
         self.address(window, cx);
         let restarting = self.restarting;
         let (who, cwd, usable, nothing, starting, working, hints) = terminal
@@ -109,6 +110,9 @@ impl Render for ChatView {
                 )
             })
             .unwrap_or_default();
+        // The field stands in the middle of the pane while the Thread has nothing in it or its agent is starting (see `newroom`).
+        let plain_fresh = self.states.read(cx).plain_fresh(cx);
+        let wants_middle = plain_fresh || (starting && !covered);
 
         // The end of the list glides in its box while the reader follows it and motion is wanted (see `glide`).
         self.find_end(cx);
@@ -433,7 +437,10 @@ impl Render for ChatView {
         };
         // The list of what can be named stands 8 points over what is highest over the card: the working line where it is above the strips,
         // and where it is on the card's top edge (half of it over the card) the list clears it, not only the card.
-        let offers = self.offers_list(if edge.is_some() { CHIP / 2.0 } else { 0.0 }, cx);
+        let lift = if edge.is_some() { CHIP / 2.0 } else { 0.0 };
+        // Where the field stands: in the middle of the pane, or at the foot, where a list of offers that would reach over the head puts it.
+        let middle = self.field_stands(wants_middle, lift) == newroom::Stand::Middle;
+        let offers = self.offers_list(lift, cx);
         // The composer is one card, as thin as Cursor's: its fill and the edge of the design, with no tint of the mode. While the keyboard
         // has the field, a ring of one point in the text's colour takes the edge's place, and fades in and out. It is an overlay of its own,
         // so that it takes no room: nothing inside the card moves for the edge, the ring, nor the outline of a file dragged over it.
@@ -551,7 +558,8 @@ impl Render for ChatView {
                         .flex_col()
                         .children(offers)
                         .children(status_above)
-                        .child(div().w_full().min_w_0().relative().flex().flex_col().children(strip).children(queued).child(field).children(edge)),
+                        .child(div().w_full().min_w_0().relative().flex().flex_col().children(strip).children(queued).child(field).children(edge))
+                        .when(middle, |this| this.child(self.anchor_mark())),
                 )
                 // Under the card, with no card of its own: where the session is, what it is given, how full its context is.
                 .children(footer),
@@ -560,6 +568,19 @@ impl Render for ChatView {
         .px(px(S4))
         .pb(px(S2));
 
+        // What hangs under the field in the middle of the pane: the starters (not while a list of offers is open over the field), or the line
+        // of the start. A Thread that began anew keeps its room in the box of the list, as it was.
+        let hanging = plain_fresh && middle && self.offering.is_none();
+        let states_in_list = !plain_fresh && !room_under_offers;
+        if !hanging && !states_in_list {
+            forget_named("chat-state-");
+        }
+        let hang = if hanging {
+            Some(self.states.clone().into_any_element())
+        } else {
+            (starting && !covered && middle).then(|| starting_view(&who, theme))
+        };
+        let placed = if middle { self.in_the_middle(composer, hang, cx) } else { vec![composer.into_any_element()] };
         named(
             div()
                 .size_full()
@@ -703,11 +724,11 @@ impl Render for ChatView {
                             )
                         })
                         .when(nothing && !covered, |this| this.child(greeting(&who, &cwd, hints, theme)))
-                        .when(starting && !covered, |this| this.child(starting_view(&who, theme)))
-                        .when(!room_under_offers, |this| this.child(self.states.clone())),
+                        .when(states_in_list, |this| this.child(self.states.clone()))
+                        .when(middle, |this| this.child(self.top_mark())),
                 )
                 .child(rest::pane_mark(&marks, &view))
-                .child(composer)
+                .children(placed)
                 .children(selection)
                 .children(self.msg_menu_layer(cx))
                 .children(self.omp_sheet.as_ref().map(|open| open.sheet.clone())),

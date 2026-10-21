@@ -488,7 +488,14 @@ fn a_level_that_the_agent_refuses_takes_the_knob_back_and_the_agents_words_stand
     // D3. The engine takes a level at once, and when the agent says no it puts the old level back and adds a red note to the end of the
     // Thread (`changed` in `acp/engine/session.rs`: `{id} did not change to {value}: {the agent's words}`). The track says the same under
     // itself, where the hand is, in the place of the names of its two ends; the note of the Thread is the engine's and stays.
-    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    // Mended with the new room (build10_new_thread): the Thread has had a message. The red note of the refusal is the first thing in a Thread
+    // that has nothing in it, and brings its field down from the middle to the foot with the menu open, so the track would be measured again.
+    let said = vec![
+        Event::User { text: "hello".into(), queued: false, files: Vec::new() },
+        Event::Said { text: "Done.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+    ];
+    let (_guard, handle, terminal, view) = chat_window(cx, true, said);
     let boxes = menu_over(cx, handle, &terminal, &view, &FIVE, "medium");
     assert!(boxes.contains_key("chat-level-ends") && !boxes.contains_key("chat-level-refusal"), "at rest the track names its ends: {boxes:?}");
     let track = boxes["chat-level-track"];

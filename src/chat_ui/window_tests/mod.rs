@@ -129,6 +129,7 @@ mod bars;
 mod light_rows;
 mod fold_failures;
 mod keyboard;
+mod new_room;
 mod undo_turns;
 mod edits_card_undo;
 mod suggested_files;

@@ -62,31 +62,22 @@ pub(super) fn short(value: &str, most: usize) -> String {
     }
 }
 
-/// What the conversation shows while the agent is starting and nothing is said yet: its mark, and that it is on its way up.
+/// What stands under the field while the agent is starting and nothing is said yet (the field is already in the middle of the pane, so
+/// that it does not jump when the agent is up): that it is on its way up, in one quiet line.
 pub(super) fn starting_view(who: &str, theme: Theme) -> AnyElement {
     let name = if who.is_empty() { "the agent".to_string() } else { who.to_string() };
-    let (face, tint) = if who.is_empty() { (widgets::Face::Glyph(assets::BOT), 0x6b7280) } else { (agent_face(who), crate::mark::auto_rgb(who)) };
-    div()
-        .absolute()
-        .inset_0()
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap(px(S3))
-        .px(px(S5))
-        .child(widgets::disc(36.0, tint, face, None, theme))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(S2))
-                .text_size(px(ROW))
-                .text_color(dim(theme))
-                .child(widgets::spinner(12.0, theme.working(), "chat-starting"))
-                .child(SharedString::from(format!("Starting {name}\u{2026}"))),
-        )
-        .into_any_element()
+    named(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(S2))
+            .text_size(px(ROW))
+            .text_color(dim(theme))
+            .child(widgets::spinner(12.0, theme.working(), "chat-starting"))
+            .child(SharedString::from(format!("Starting {name}\u{2026}"))),
+        || "chat-starting".to_string(),
+    )
+    .into_any_element()
 }
 
 /// The words on a chip. They give way before the chip is pushed out of its row: where it has become narrower than they are they are cut

@@ -24,5 +24,6 @@ mod strip_over;
 mod tool_pictures;
 mod page_switch;
 mod row_look;
+mod new_room;
 use rows_and_slots::*;
 use code_and_blocks::*;

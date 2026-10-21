@@ -1473,28 +1473,35 @@ fn stop_returns_waiting_messages_to_composer_after_existing_text(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
-fn the_empty_room_is_left_out_while_the_list_of_offers_is_over_it_and_is_back_when_the_list_is_gone(cx: &mut TestAppContext) {
+fn the_room_stays_where_it_is_while_the_list_of_offers_is_over_it_in_a_tall_window_and_nothing_is_left_behind_when_it_is_gone(cx: &mut TestAppContext) {
     let commands = vec![chat::Command { name: "review".into(), about: "Review a change".into(), hint: None }];
-    // A conversation that nothing was said in: the room has its mark, its name and its starters, and a list of offers would cut the mark.
+    // A conversation that nothing was said in: the room is the field in the middle with a row over it (the agent told its commands, so
+    // it has no starters).
     let (_guard, handle, _terminal, view) = slash_window(cx, vec![claude_settings("default"), Event::Commands { items: commands }]);
-    cx.update_window(handle, |_, window, cx| {
-        window.resize(gpui_kit::size(px(1000.0), px(760.0)));
-        window.bounds_changed(cx);
-        let before = frames_of(window, cx);
-        assert!(before.contains_key("chat-state-room"), "the room is drawn before anything is typed: {:?}", names_with(&before, "chat-"));
-        assert!(!before.contains_key("chat-offers"), "and no list is");
-        view.update(cx, |view, cx| view.add_text("/", window, cx));
-    })
-    .unwrap();
+    let field_at = cx
+        .update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(1000.0), px(760.0)));
+            window.bounds_changed(cx);
+            let before = frames_of(window, cx);
+            assert!(before.contains_key("chat-state-room"), "the room is drawn before anything is typed: {:?}", names_with(&before, "chat-"));
+            assert!(!before.contains_key("chat-offers"), "and no list is");
+            view.update(cx, |view, cx| view.add_text("/", window, cx));
+            before["chat-field"].1
+        })
+        .unwrap();
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
         let open = frames_of(window, cx);
         assert!(open.contains_key("chat-offers"), "the list is drawn: {:?}", names_with(&open, "chat-"));
-        assert!(!open.contains_key("chat-state-room"), "the room is not drawn behind it, to be cut: {:?}", names_with(&open, "chat-state"));
+        // Mended with the new room (build10_new_thread): the old room was left out because the list would cut its mark. The new one is the
+        // field in the middle with the row over it, and a list over it cuts nothing in a window this tall (the field comes down only when
+        // the list would reach the head: `window_tests/new_room.rs`), so the room stays where it is, and the list stands over the row.
+        assert!(open.contains_key("chat-state-room"), "the room stays in a tall window: {:?}", names_with(&open, "chat-"));
+        assert!((open["chat-field"].1 - field_at).abs() <= 0.5, "and so does the field: {} then {field_at}", open["chat-field"].1);
         view.update(cx, |view, cx| view.offer_close(cx));
         let gone = frames_of(window, cx);
         assert!(!gone.contains_key("chat-offers"), "the list is gone");
-        assert!(gone.contains_key("chat-state-room"), "and the room is back: {:?}", names_with(&gone, "chat-"));
+        assert!(gone.contains_key("chat-state-room") && (gone["chat-field"].1 - field_at).abs() <= 0.5, "and the room is as it was: {:?}", names_with(&gone, "chat-"));
     })
     .unwrap();
 }

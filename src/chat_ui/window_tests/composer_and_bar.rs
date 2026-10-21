@@ -1224,7 +1224,15 @@ fn the_field_is_one_line_over_its_controls_when_empty_and_grows_a_line_for_each_
         setting("model", "Model", "model", "sonnet", "Claude Sonnet"),
         setting("effort", "Effort", "thought_level", "default", "Default"),
     ];
-    let said = vec![Event::Settings { items }, Event::Usage { used: 42_000, size: 100_000, cost: None }];
+    // Mended with the new room (build10_new_thread): this pin is about the field at the foot of a Thread that has something in it, where it
+    // grows upwards. A Thread with nothing in it has the field in the middle, and grows it round the middle (`window_tests/new_room.rs`).
+    let said = vec![
+        Event::User { text: "hello".into(), queued: false, files: Vec::new() },
+        Event::Said { text: "Done.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+        Event::Settings { items },
+        Event::Usage { used: 42_000, size: 100_000, cost: None },
+    ];
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(760.0)));

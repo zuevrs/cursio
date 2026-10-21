@@ -73,6 +73,7 @@ mod level_slider;
 mod mermaid;
 mod model_search;
 mod motion;
+mod newroom;
 mod notes;
 mod omp_settings;
 // The sheet of omp's settings over the screen of omp that a pane shows (`workspace::omp_door`), held by the pane.
@@ -603,6 +604,9 @@ pub enum ChatEvent {
     /// `Continue in a copy` on the waiting or failed card of a held session: starts a forked copy (`--fork`) of the session in this
     /// pane's place (`Workspace::fork_thread_here`).
     ForkThread(Option<String>),
+    /// The name of the agent in the row over the field of the empty Thread was pressed: the hand-off door that the head of the pane has, at the
+    /// place given (the foot of what was pressed).
+    HandOff(gpui_kit::Point<gpui_kit::Pixels>),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -860,6 +864,8 @@ pub struct ChatView {
     glide: glide::State,
     /// The room under the end of the list while a turn is at work (see `rest`).
     rest: rest::State,
+    /// Where the field stands while the Thread is empty, and the door of the agent in the row over it (see `newroom`).
+    placing: newroom::Placing,
     dropped_queue_seq: u64,
     /// The strip at the side of the conversation, a view of its own so that a move of the pointer over it does not ask for the whole
     /// conversation again (see `history_rail`).
@@ -1297,6 +1303,7 @@ impl ChatView {
             plugin_actions: Vec::new(),
             glide: glide::State::default(),
             rest: rest::State::default(),
+            placing: newroom::Placing::default(),
             dropped_queue_seq: 0,
             rail,
             stop_asked: false,
