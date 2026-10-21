@@ -146,6 +146,8 @@ const BANNED_PHRASES: &[(&str, &str)] = &[
 pub(crate) const KEPT_CAPITALS: &[&str] = &[
     "Cursio", "Terminal", "Thread", "Settings", "Automations", "Library", "Board", "Manager", "Sessions", "Files", "Changes", "GitHub", "Git",
     "Mac", "Claude", "Code", "Codex", "Cursor", "Gemini", "OpenCode", "Google", "Finder", "Xcode", "Zed", "iTerm", "Homebrew", "Node",
+    // The macOS app that a button sends the person to (`Allow in System Settings`), a proper name as Finder is.
+    "System",
     // The pages of Settings, which a button can open, and the names of keys, which a shortcut is spelled with.
     "Computers", "Shortcuts", "Dictation", "Enter", "Return", "Tab", "Esc", "Escape", "Shift", "Space", "Backspace", "Delete",
 ];

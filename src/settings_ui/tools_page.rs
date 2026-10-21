@@ -25,6 +25,9 @@ const MORE_ABOUT: &str = "Pointing at the screen, the browser, Claude Code\u{201
 /// The size of the mark that every row of the list starts with.
 const MARK: f32 = 28.0;
 
+/// The size of the ring that a level is chosen by: what stands under the words of the level is set in by it.
+const LEVEL_RING: f32 = 18.0;
+
 /// The words under the pointer row, which says where the key for pointing at the screen is set.
 const POINTER_ABOUT: &str = "Its key, and talking after the frame, are set on the Shortcuts page";
 const TRY_WORDS: &str = "point screen frame picture region screenshot show agent button";
@@ -328,7 +331,9 @@ impl SettingsView {
         let chosen = self.config.tools.set;
         #[cfg(all(test, feature = "offscreen"))]
         LEVELS.iter().for_each(|level| built(Pick::Tools(level.set)));
-        let rows: Vec<Div> = LEVELS.iter().map(|level| div().flex_none().child(self.level_row(level, chosen, cx))).collect();
+        let mut rows: Vec<Div> = LEVELS.iter().map(|level| div().flex_none().child(self.level_row(level, chosen, cx))).collect();
+        // Under the last row, which is `Also the screen`: what macOS has not let Cursio do yet, while that is the level.
+        rows.extend(self.screen_access_row(cx));
         let at = LEVELS.iter().position(|level| level.set == chosen).unwrap_or(0);
         let sets: Vec<config::ToolsSet> = LEVELS.iter().map(|level| level.set).collect();
         div().flex_none().child(self.stop_of(
@@ -353,7 +358,7 @@ impl SettingsView {
         let set = level.set;
         let ring = div()
             .flex_none()
-            .size(px(18.0))
+            .size(px(LEVEL_RING))
             .mt(px(2.0))
             .flex()
             .items_center()
@@ -392,6 +397,67 @@ impl SettingsView {
                 ),
             move || level.probe(),
         )
+    }
+
+    /// What macOS has let Cursio do is asked again: when the page opens, when the settings file changes (the level may have become
+    /// `Also the screen`) and when the window comes back to the front (the person was in System Settings, switching it on). Only the Tools
+    /// page asks, and only while the level is the one that needs it: what is not drawn is not looked into.
+    pub(super) fn read_screen_access(&mut self, cx: &mut Context<Self>) {
+        if self.page != Page::Tools {
+            return;
+        }
+        let access = if self.config.tools.set == config::ToolsSet::Screen { crate::screen::access() } else { crate::screen::Access::ALL };
+        if access != self.screen_access {
+            self.screen_access = access;
+            cx.notify();
+        }
+    }
+
+    /// The sentence under the row `Also the screen`: there only while that is the level and macOS has not let Cursio do both things.
+    fn screen_access_said(&self) -> Option<&'static str> {
+        if self.config.tools.set != config::ToolsSet::Screen {
+            return None;
+        }
+        self.screen_access.sentence()
+    }
+
+    /// Under the row `Also the screen`, while macOS has not let Cursio read the screen and work the mouse and keyboard: what is missing in
+    /// one sentence, and the one button that asks. Nothing at all when the level is another, or when both are allowed.
+    fn screen_access_row(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let said = self.screen_access_said()?;
+        let theme = self.theme;
+        Some(
+            div()
+                .flex_none()
+                .flex()
+                .flex_col()
+                .items_start()
+                .gap(px(controls::SM))
+                // The words stand under the words of the level, not under its ring: the ring and its gap are the room at the left.
+                .pl(px(controls::MD + LEVEL_RING + controls::MD))
+                .pr(px(controls::MD))
+                .pt(px(controls::XS))
+                .pb(px(controls::MD))
+                .child(named(
+                    div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(said),
+                    || "tools-screen-access-note".to_string(),
+                ))
+                .child(named(
+                    widgets::button("tools-screen-allow", "Allow in System Settings", Kind::Secondary, theme)
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.allow_screen(cx))),
+                    || "tools-screen-access-allow".to_string(),
+                )),
+        )
+    }
+
+    /// The button under the row `Also the screen`: has macOS ask for what is missing (its own question, shown the first time, the way
+    /// `cursio screen check --ask` has it ask) and opens the pane of System Settings where that is switched on. What the person allowed
+    /// there is read when the window comes back to the front.
+    fn allow_screen(&mut self, cx: &mut Context<Self>) {
+        if let Some(pane) = crate::screen::ask_access(self.screen_access) {
+            crate::links::open(pane.pane_address(), cx);
+        }
+        self.read_screen_access(cx);
     }
 
     /// Who has the tools: the Threads of Cursio first, then each agent that can be given them, and the note that goes with the list.
@@ -622,14 +688,19 @@ impl SettingsView {
         }
         let threads = if self.config.chat_tools() != config::ChatTools::None { "Has tools" } else { "No tools" };
         let agents: Vec<String> = self.tools.iter().map(|entry| format!("{} {}", entry.agent.title(), self.tool_stands(entry).word())).collect();
-        format!(
+        let mut line = format!(
             "  tools: level {}; {} {threads}; {}; panel {}; more {}\n",
             level_name(self.config.tools.set),
             mcp_setup::TOOLS_FOR_THREADS,
             if agents.is_empty() { "no agents".to_string() } else { agents.join(", ") },
             self.tools_open.map_or("none", |agent| agent.title()),
             if self.expanded_advanced.contains(ADVANCED_TOOLS) { "open" } else { "shut" },
-        )
+        );
+        // A second line only while the row under `Also the screen` is drawn: at rest the page says what it always said.
+        if let Some(said) = self.screen_access_said() {
+            line.push_str(&format!("  tools screen access: {said}\n"));
+        }
+        line
     }
 }
 

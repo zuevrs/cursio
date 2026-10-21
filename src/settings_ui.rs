@@ -652,6 +652,10 @@ pub struct SettingsView {
     trouble: Vec<String>,
     /// Whether macOS lets Cursio listen.
     access: Access,
+    /// What macOS has let Cursio do of the screen (Screen Recording, Accessibility): read when the Tools page opens or its level changes
+    /// and when the window comes back to the front, and told under the row `Also the screen` while something is missing.
+    screen_access: crate::screen::Access,
+    _screen_back: Subscription,
     /// What each agent has of Cursio's tools.
     tools: Vec<ToolEntry>,
     /// The agent whose tools are being put on its list, or taken off it.
@@ -722,6 +726,12 @@ impl SettingsView {
         let computers = computers::Extras::new(theme, window, cx);
         let schedules = schedules::Extras::new(theme, window, cx);
         let initial_page = Page::ALL[last_page_idx().min(Page::ALL.len() - 1)];
+        // Coming back from System Settings, where the screen was switched on, is a reason to ask macOS again.
+        let screen_back = cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                this.read_screen_access(cx);
+            }
+        });
         let view = SettingsView {
             focus: cx.focus_handle(),
             config: config.clone(),
@@ -767,6 +777,12 @@ impl SettingsView {
             refused: None,
             trouble: Vec::new(),
             access: speech::access(),
+            screen_access: if initial_page == Page::Tools && config.tools.set == config::ToolsSet::Screen {
+                crate::screen::access()
+            } else {
+                crate::screen::Access::ALL
+            },
+            _screen_back: screen_back,
             tools: if initial_page == Page::Tools { read_tools() } else { Vec::new() },
             tools_busy: None,
             tools_said: Vec::new(),
@@ -844,6 +860,8 @@ impl SettingsView {
         if self.page == Page::Schedules {
             self.look_at_schedules(cx);
         }
+        // The level may be `Also the screen` now: macOS is asked what it has let Cursio do.
+        self.read_screen_access(cx);
         cx.notify();
     }
 
@@ -906,6 +924,7 @@ impl SettingsView {
             self.claude_limits = crate::install::usage_on();
             self.limits_said = None;
         }
+        self.read_screen_access(cx);
         if page == Page::Library {
             self.library_open(cx);
         }
