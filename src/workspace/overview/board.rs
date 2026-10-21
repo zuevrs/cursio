@@ -46,6 +46,8 @@ pub(in crate::workspace) enum Act {
     FixReview,
     /// Tell the agents of the tab that work to stop (`stop.rs`).
     Stop,
+    /// Ask to merge the pull request of the task on GitHub: the sheet that comes first is the one place it is done (`merge.rs`).
+    Merge,
 }
 
 impl Act {
@@ -59,6 +61,7 @@ impl Act {
             Act::Resume => "Open",
             Act::FixReview => "Fix review",
             Act::Stop => "Stop",
+            Act::Merge => "Merge",
         }
     }
 
@@ -90,6 +93,7 @@ impl Act {
             Act::Resume => "board-open",
             Act::FixReview => "board-fix-review",
             Act::Stop => "board-stop",
+            Act::Merge => "board-merge",
         }
     }
 }
@@ -121,11 +125,14 @@ pub(super) struct Standing {
     /// The tab has a pane of its own at work that Stop can reach (`stop::targets`): a card of a Manager whose only panes at work are the
     /// helpers beside it has none, and offers no Stop.
     pub(super) can_stop: bool,
+    /// How the pull request of the tab's task stands for a Merge (`merge.rs`): nothing is known of it, which is also what a tab with no
+    /// pull request is, and is what `Default` is.
+    pub(super) merge: merge::Merge,
 }
 
 /// What a card that is pointed at offers: one quiet button and one that is the thing to do, and nothing else. Only the next step is
 /// shown: a failed check or a review that asks for changes takes the place of Ship, and Archive is for what is done and was made as
-/// a task.
+/// a task, with Merge in front of it while its pull request is ready to be merged.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Offer {
     pub(super) quiet: Option<Act>,
@@ -156,8 +163,19 @@ pub(super) fn offer(column: Column, standing: Standing) -> Offer {
         // Review opens the changes and Ship commits them: a folder with no repository has neither, and the buttons would lead nowhere.
         Column::ReviewReady if standing.no_repo => Offer { quiet: Some(Act::Resume), main: None },
         Column::ReviewReady => Offer { quiet: Some(Act::Diff), main: fix.or(Some(Act::Ship)) },
+        // Ship ends with the pull request. Once its checks have passed and it merges cleanly, the one thing to do for a task that is done is
+        // Merge; before that the card has Open and its line says what is waited for; after the merge the card is Archive's again. A pull
+        // request whose checks fail or whose review asks for changes keeps Fix CI and Fix review (`merge::merge_of` leaves those to them).
+        Column::IdleDone if standing.task => {
+            let main = match standing.merge {
+                merge::Merge::Ready => Some(Act::Merge),
+                merge::Merge::Waiting | merge::Merge::Blocked => None,
+                merge::Merge::Unknown | merge::Merge::Merged => fix.or(Some(Act::Archive)),
+            };
+            Offer { quiet: Some(Act::Resume), main }
+        }
         // Archive takes a task away: there is nothing of the kind to take away from a tab that is in none.
-        Column::IdleDone => Offer { quiet: Some(Act::Resume), main: fix.or(standing.task.then_some(Act::Archive)) },
+        Column::IdleDone => Offer { quiet: Some(Act::Resume), main: fix },
     }
 }
 
@@ -219,6 +237,9 @@ pub(super) struct PrView {
     pub(super) trouble: Option<String>,
     pub(super) url: String,
     pub(super) open: bool,
+    /// How it stands for a Merge, and what a task that is done says of it while it waits and once it is merged (`merge.rs`).
+    pub(super) merge: merge::Merge,
+    pub(super) merge_line: Option<String>,
 }
 
 impl PrView {
@@ -240,6 +261,8 @@ impl PrView {
             trouble: trouble_of(pr),
             url: pr.url.clone(),
             open,
+            merge: merge::merge_of(pr),
+            merge_line: merge::line_of(pr),
         }
     }
 }
@@ -426,6 +449,7 @@ impl Glance {
             no_repo: !repo,
             asking: input.look == Some(rail::Look::Waiting),
             can_stop: input.can_stop,
+            merge: pr.map_or(merge::Merge::Unknown, |pr| pr.merge),
         };
         let words = Words {
             note: input.note,
@@ -434,7 +458,7 @@ impl Glance {
             last: input.last,
             look: input.look,
             files: counted.map(|counted| counted.files).or(known).unwrap_or(0),
-            trouble: pr.and_then(|pr| pr.trouble.as_deref()),
+            trouble: merge::trouble_of(column, standing.task, pr),
         };
         Glance {
             branch: input.branch.map(|branch| facts::cut_middle(&branch.name, BRANCH_CHARS)),
@@ -581,11 +605,25 @@ pub(super) fn store_asked(
     let reading = cache.entry(root).or_default();
     reading.asking = false;
     reading.watcher.record(now, &found);
+    let known = reading.pr.as_ref().filter(|asked| asked.branch == branch).and_then(|asked| asked.view.as_ref());
     let view = match found {
-        Ok(pr) => pr.map(|pr| PrView::of(&pr)),
-        Err(_) => reading.pr.as_ref().filter(|asked| asked.branch == branch).and_then(|asked| asked.view.clone()),
+        // A read that was out while a merge was made must not open the pull request again (`merge::newest`).
+        Ok(pr) => pr.map(|pr| merge::newest(known, PrView::of(&pr))),
+        Err(_) => known.cloned(),
     };
     reading.pr = Some(Asked { branch, view });
+}
+
+/// The folder at `root` is asked about again at the next chance: what the watcher keeps back is let go.
+pub(super) fn ask_again(cache: &mut HashMap<PathBuf, Reading>, root: &Path) {
+    if let Some(reading) = cache.get_mut(root) {
+        reading.watcher = Watcher::new();
+    }
+}
+
+/// The number of the pull request that was read for `branch` of the folder at `root` when it is merged.
+pub(super) fn merged_in(cache: &HashMap<PathBuf, Reading>, root: &Path, branch: Option<&str>) -> Option<u64> {
+    cached(cache, root, branch).pr.filter(|pr| pr.merge == merge::Merge::Merged).map(|pr| pr.pill.number)
 }
 
 /// The jobs that were out are gone (the Board was put away before they came back): the folders they were reading are due again.
@@ -619,7 +657,7 @@ thread_local! {
 }
 
 /// What the Board has read of the folders of `machine` (none: of this Mac), to be looked at or stored into.
-fn reads<R>(machine: Option<&str>, with: impl FnOnce(&mut HashMap<PathBuf, Reading>) -> R) -> R {
+pub(super) fn reads<R>(machine: Option<&str>, with: impl FnOnce(&mut HashMap<PathBuf, Reading>) -> R) -> R {
     match machine {
         None => READ.with(|cache| with(&mut cache.borrow_mut())),
         Some(name) => READ_THERE.with(|all| with(all.borrow_mut().entry(name.to_string()).or_default())),
@@ -955,6 +993,8 @@ impl Workspace {
                 self.open_archive_task(window, cx);
             }
             Act::Stop => self.board_stop(ix, cx),
+            // The tab comes to the front under the sheet, as Archive's does: Merge opens the one sheet and merges nothing itself.
+            Act::Merge => self.board_go(ix, window, cx),
         }
     }
 
@@ -1185,29 +1225,36 @@ mod tests {
         // Never more than two, and a card that is not at work always has its tab one click away.
         for column in Column::ALL {
             for bits in 0..64u8 {
-                let standing = Standing {
-                    ci_failed: bits & 1 != 0,
-                    sent_back: bits & 2 != 0,
-                    task: bits & 4 != 0,
-                    no_repo: bits & 8 != 0,
-                    asking: bits & 16 != 0,
-                    can_stop: bits & 32 != 0,
-                };
-                let given = offer(column, standing);
-                assert!(given.acts().count() <= 2, "{column:?} {standing:?}");
-                assert!(given.quiet.is_some(), "{column:?} {standing:?}");
-                assert!(given.main != Some(Act::Resume), "the quiet one is never offered twice: {column:?} {standing:?}");
-                assert_eq!(given.acts().any(|act| act == Act::Stop), column == Column::Working && standing.can_stop, "{column:?} {standing:?}");
+                for merge in [merge::Merge::Unknown, merge::Merge::Ready, merge::Merge::Waiting, merge::Merge::Blocked, merge::Merge::Merged] {
+                    let standing = Standing {
+                        ci_failed: bits & 1 != 0,
+                        sent_back: bits & 2 != 0,
+                        task: bits & 4 != 0,
+                        no_repo: bits & 8 != 0,
+                        asking: bits & 16 != 0,
+                        can_stop: bits & 32 != 0,
+                        merge,
+                    };
+                    let given = offer(column, standing);
+                    assert!(given.acts().count() <= 2, "{column:?} {standing:?}");
+                    assert!(given.quiet.is_some(), "{column:?} {standing:?}");
+                    assert!(given.main != Some(Act::Resume), "the quiet one is never offered twice: {column:?} {standing:?}");
+                    assert_eq!(given.acts().any(|act| act == Act::Stop), column == Column::Working && standing.can_stop, "{column:?} {standing:?}");
+                    // Merge is for a task that is done, whose pull request is ready, and for nothing else.
+                    let wanted = column == Column::IdleDone && standing.task && merge == merge::Merge::Ready;
+                    assert_eq!(given.acts().any(|act| act == Act::Merge), wanted, "{column:?} {standing:?}");
+                }
             }
         }
     }
 
     #[test]
     fn the_buttons_are_named_for_a_script_by_what_they_do_and_the_card_they_are_on() {
-        let names: Vec<(&str, &str)> = [Act::Answer, Act::Diff, Act::Ship, Act::FixCi, Act::Archive, Act::Resume, Act::FixReview, Act::Stop]
-            .into_iter()
-            .map(|act| (act.slug(), act.label()))
-            .collect();
+        let names: Vec<(&str, &str)> =
+            [Act::Answer, Act::Diff, Act::Ship, Act::FixCi, Act::Archive, Act::Resume, Act::FixReview, Act::Stop, Act::Merge]
+                .into_iter()
+                .map(|act| (act.slug(), act.label()))
+                .collect();
         assert_eq!(
             names,
             [
@@ -1219,6 +1266,7 @@ mod tests {
                 ("board-open", "Open"),
                 ("board-fix-review", "Fix review"),
                 ("board-stop", "Stop"),
+                ("board-merge", "Merge"),
             ]
         );
         assert_eq!(Act::FixCi.reading(), "Reading\u{2026}");

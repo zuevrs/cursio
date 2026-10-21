@@ -38,7 +38,7 @@ pub use gh::{Check, CheckState, Checks, ItemKind, Mergeable, Pr, PrState, Review
 /// What the window hands over: an issue or a pull request that somebody wrote, and a person's words for one. The headless server reads them
 /// through `cursio git` and has no window to name them in.
 #[cfg(feature = "gui")]
-pub use gh::{Item, Named};
+pub use gh::{Hold, Item, Named};
 /// What a pull request has to say to an agent: the checks that failed and the words of reviewers (see `report`).
 pub use report::{failed_ci_report, pr_review_comments};
 /// The same, as what a window puts on the line of an agent: the headless server has no window to do that. A project on another
