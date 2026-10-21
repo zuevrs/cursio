@@ -1602,7 +1602,11 @@ pub fn spend(rows: &[Used], now: SystemTime, offset: i64, days: usize) -> Spend 
             cached: row.usage.cached.saturating_sub(told.cached),
         };
         if rest.total() > 0 || rest.cached > 0 {
-            add_part(&mut by_model, None, rest);
+            let fallback = match row.product {
+                Product::Cursor | Product::OpenCode | Product::Gemini | Product::Dsh => Some(row.product.name().to_string()),
+                Product::Claude | Product::Codex | Product::Omp | Product::Pi => None,
+            };
+            add_part(&mut by_model, fallback, rest);
         }
         match by_project.iter_mut().find(|(root, _)| *root == row.root) {
             Some((_, kinds)) => kinds.add_cost(row.product, row.usage, row.cost_nanos),
