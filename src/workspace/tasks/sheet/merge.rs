@@ -251,7 +251,7 @@ impl Workspace {
             || "task-merge-confirm".to_string(),
         );
         let status = ask.problem.as_ref().map(|problem| self.task_line(problem.clone(), Line::Bad));
-        self.task_panel()
+        super::panel(&theme)
             .child(div().text_size(px(15.0)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text).child(SharedString::from(view.title)))
             .children(view.lines.into_iter().map(|(words, how)| self.task_line(words, how)))
             .children(status)
