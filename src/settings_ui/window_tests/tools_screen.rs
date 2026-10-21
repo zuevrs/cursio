@@ -16,10 +16,16 @@ fn at(set: config::ToolsSet) -> Config {
     Config { tools: config::ToolsConfig { set }, ..Config::default() }
 }
 
-/// The page with macOS saying `access`, opened on the level `set`.
+/// The page with macOS saying `access`, opened on the level `set`, after the card has risen: it rises for 120 ms of the wall clock when the
+/// page opens, and a box read in the middle of that is a fraction of a point off, which `probe::all` prints rounded to a whole point, so
+/// two rows that touch overlapped by one from run to run (the gate of r53 failed the order test 24 runs of 25, alone: `panes` 188 + 127
+/// against `look` 314; settled, 40 runs of 40 pass).
 fn page(cx: &mut TestAppContext, set: config::ToolsSet, access: Access) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
     crate::screen::pretend_access(Some(access));
-    tools_window(cx, &at(set))
+    let opened = tools_window(cx, &at(set));
+    drawn(cx, opened.1);
+    crate::widgets::advance_clock(std::time::Duration::from_millis(500));
+    opened
 }
 
 /// The window comes back to the front: the system says it was not and then was.
@@ -79,7 +85,7 @@ fn each_state_says_its_one_sentence_under_the_screen_level_with_the_button_under
         assert!(said(cx, &view).contains(&format!("  tools screen access: {said_so}\n")), "{}", said(cx, &view));
         // The three levels are still the three levels: the other two rows are over this one, in order.
         let (panes, look) = (boxes.at("tools-set-panes-and-browser"), boxes.at("tools-set-look-only"));
-        assert!(panes.bottom() <= look.y + 0.5 && look.bottom() <= level.y + 0.5, "{context}");
+        assert!(panes.bottom() <= look.y + 0.5 && look.bottom() <= level.y + 0.5, "{context}, panes {panes:?}, look {look:?}");
         // And the list of agents is under all of it.
         assert!(boxes.at("tools-row-threads").y >= button.bottom(), "the list of who has the tools begins after the row {context}");
     }
