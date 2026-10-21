@@ -18,13 +18,20 @@ use crate::control::Args;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
+mod tree;
+use tree::{AxNode, MOST_TREE_DEPTH, TreeSnapshot};
+
 pub const USAGE: &str = "\
 usage: cursio screen windows [--app NAME] [--all] [--json]
                               the windows on the screen, front to back
        cursio screen front    the app that is in front
        cursio screen shot (--window ID | --app NAME) [-o FILE] [--native]
                               a picture of one window (never of the whole screen)
-       cursio screen click X Y [--window ID] [--right] [--double]
+       cursio screen tree (--window ID | --app NAME) [--depth N]
+                              the elements of one window with [ref] numbers
+       cursio screen press REF [--window ID]
+                              press element [ref] from the last `screen tree`
+       cursio screen click (X Y | --ref REF) [--window ID] [--right] [--double]
        cursio screen move X Y [--window ID]
        cursio screen drag X1 Y1 X2 Y2 [--window ID]
        cursio screen scroll X Y LINES [--window ID]
@@ -624,6 +631,10 @@ trait Desktop {
     fn read_log(&self) -> Result<String, std::io::Error>;
     fn capture(&mut self, id: u32, out: &Path) -> Result<(), String>;
     fn resize(&mut self, path: &Path, width: u32, height: u32) -> Result<(), String>;
+    fn tree(&self, window: &Window, depth: usize) -> Result<Vec<AxNode>, String>;
+    fn save_tree(&mut self, snapshot: &TreeSnapshot);
+    fn load_tree(&self, window_id: Option<u32>) -> Option<TreeSnapshot>;
+    fn press_ax(&mut self, window: &Window, path: &[usize]) -> Result<(), String>;
     fn move_to(&mut self, x: f64, y: f64) -> Result<(), String>;
     fn click(&mut self, x: f64, y: f64, right: bool, clicks: u32) -> Result<(), String>;
     fn drag(&mut self, from: (f64, f64), to: (f64, f64)) -> Result<(), String>;
@@ -664,6 +675,18 @@ impl Desktop for RealDesktop {
     }
     fn resize(&mut self, path: &Path, width: u32, height: u32) -> Result<(), String> {
         platform::resize(path, width, height)
+    }
+    fn tree(&self, window: &Window, depth: usize) -> Result<Vec<AxNode>, String> {
+        platform::tree(window, depth)
+    }
+    fn save_tree(&mut self, snapshot: &TreeSnapshot) {
+        tree::save_snapshot(snapshot);
+    }
+    fn load_tree(&self, window_id: Option<u32>) -> Option<TreeSnapshot> {
+        tree::load_snapshot(window_id)
+    }
+    fn press_ax(&mut self, window: &Window, path: &[usize]) -> Result<(), String> {
+        platform::press_element(window, path)
     }
     fn move_to(&mut self, x: f64, y: f64) -> Result<(), String> {
         platform::move_to(x, y)
@@ -710,6 +733,8 @@ fn dispatch(sys: &mut impl Desktop, verb: &str, rest: &[String]) -> Done {
         "windows" | "ls" => windows_command(sys, rest),
         "front" => front_command(sys),
         "shot" => shot_command(sys, rest),
+        "tree" => tree_command(sys, rest),
+        "press" => press_command(sys, rest),
         "click" => click_command(sys, rest),
         "move" => move_command(sys, rest),
         "drag" => drag_command(sys, rest),
@@ -900,13 +925,150 @@ fn where_is(windows: &[Window], aim: &Aim) -> String {
     )
 }
 
+fn tree_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
+    let args = Args::read(rest, &[], &["--window", "--app", "--depth", "--only"])?;
+    need_to_control(sys)?;
+    let only = only_of(&args);
+    let depth = match args.option(&["--depth"]) {
+        Some(raw) => {
+            let parsed = raw
+                .trim()
+                .parse::<usize>()
+                .map_err(|_| format!("{raw} is not a depth (1 to {MOST_TREE_DEPTH})"))?;
+            if parsed == 0 {
+                return Err(format!("depth must be between 1 and {MOST_TREE_DEPTH}"));
+            }
+            parsed.min(MOST_TREE_DEPTH)
+        }
+        None => MOST_TREE_DEPTH,
+    };
+    let windows = sys.windows()?;
+    let window = window_for_picture(&windows, &args, &only)?;
+    let roots = sys.tree(&window, depth)?;
+    let (outline, snapshot) = tree::build_outline(&window, &roots, depth);
+    sys.save_tree(&snapshot);
+    Ok((0, outline))
+}
+
+fn act_on_ref(
+    sys: &mut impl Desktop,
+    args: &Args,
+    ref_raw: &str,
+    what_verb: &str,
+    right: bool,
+    clicks: u32,
+) -> Done {
+    need_to_control(sys)?;
+    let only = only_of(args);
+    let windows = sys.windows()?;
+    let own_pid = sys.own_pid();
+    let wanted_window = match args.option(&["--window"]) {
+        Some(id) => Some(id.parse::<u32>().map_err(|_| format!("{id} is not the number of a window (`cursio screen windows`)"))?),
+        None => None,
+    };
+    let cleaned = ref_raw.trim().trim_start_matches('[').trim_end_matches(']');
+    let ref_num: usize = cleaned
+        .parse()
+        .map_err(|_| format!("{ref_raw} is not an element [ref] number (`cursio screen tree`)"))?;
+
+    if let Some(id) = wanted_window
+        && let Some(win) = windows.iter().find(|window| window.id == id)
+    {
+        if is_cursio_window(win, own_pid) {
+            sys.note(&format!("refused: {what_verb} [{ref_num}]: {OWN_WINDOW_REFUSAL}"));
+            return Err(OWN_WINDOW_REFUSAL.to_string());
+        }
+        if !only.is_empty() && !is_among(&only, &win.app, None) {
+            let why = format!("window {} is of {}, and this is kept to {}", win.id, win.app, only.join(", "));
+            sys.note(&format!("refused: {what_verb} [{ref_num}]: {why}"));
+            return Err(why);
+        }
+    }
+
+    let Some(snapshot) = sys.load_tree(wanted_window) else {
+        let why = format!("ref [{ref_num}] is stale: run `cursio screen tree` on the window first");
+        sys.note(&format!("refused: {what_verb} [{ref_num}]: {why}"));
+        return Err(why);
+    };
+    let Some(window) = windows.iter().find(|window| window.id == snapshot.window_id) else {
+        let why = format!(
+            "ref [{ref_num}] is stale: window {} is no longer on the screen (`cursio screen tree`)",
+            snapshot.window_id
+        );
+        sys.note(&format!("refused: {what_verb} [{ref_num}]: {why}"));
+        return Err(why);
+    };
+
+    if is_cursio_window(window, own_pid) {
+        sys.note(&format!("refused: {what_verb} [{ref_num}]: {OWN_WINDOW_REFUSAL}"));
+        return Err(OWN_WINDOW_REFUSAL.to_string());
+    }
+    if !only.is_empty() && !is_among(&only, &window.app, None) {
+        let why = format!("window {} is of {}, and this is kept to {}", window.id, window.app, only.join(", "));
+        sys.note(&format!("refused: {what_verb} [{ref_num}]: {why}"));
+        return Err(why);
+    }
+
+    let live_roots = sys.tree(window, snapshot.depth)?;
+    let (entry, live) = match tree::resolve_ref(&snapshot, window, &live_roots, ref_num) {
+        Ok(found) => found,
+        Err(why) => {
+            sys.note(&format!("refused: {what_verb} [{ref_num}]: {why}"));
+            return Err(why);
+        }
+    };
+
+    if !right && clicks == 1 && live.can_press {
+        let desc = if entry.label.is_empty() {
+            entry.role.clone()
+        } else {
+            format!("{} \"{}\"", entry.role, entry.label)
+        };
+        let place = format!("[{ref_num}] {desc} ({} window {})", window.app, window.id);
+        sys.note(&format!("press {place}"));
+        sys.press_ax(window, &entry.path)?;
+        return Ok((0, format!("pressed {place}\n")));
+    }
+
+    let Some((fx, fy, fw, fh)) = live.frame.or(entry.frame) else {
+        return Err(format!(
+            "element [{ref_num}] ({}) does not support AXPress and has no bounding box",
+            entry.role
+        ));
+    };
+    let (cx, cy) = (fx + fw / 2.0, fy + fh / 2.0);
+    let aim = Aim { x: cx, y: cy, window: Some(window.clone()) };
+    if let Err(why) = allow_point_for(&windows, &only, &aim, own_pid) {
+        sys.note(&format!("refused: {what_verb} [{ref_num}] {},{}: {why}", points(cx), points(cy)));
+        return Err(why);
+    }
+    let place = where_is(&windows, &aim);
+    let what = format!("{}{}", if right { "right-" } else { "" }, if clicks > 1 { "double-click" } else { "click" });
+    sys.note(&format!("{what} [{ref_num}] {place}"));
+    sys.click(cx, cy, right, clicks)?;
+    Ok((0, format!("{what}ed [{ref_num}] {place}\n")))
+}
+
+fn press_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
+    let args = Args::read(rest, &[], &["--window", "--only", "--ref"])?;
+    let ref_word = args
+        .option(&["--ref"])
+        .map(String::from)
+        .or_else(|| args.words.first().cloned())
+        .ok_or_else(|| "press which [ref]? (`cursio screen press REF`, from `cursio screen tree`)".to_string())?;
+    act_on_ref(sys, &args, &ref_word, "press", false, 1)
+}
+
 fn click_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
-    let args = Args::read(rest, &["--right", "--double"], &["--window", "--only"])?;
+    let args = Args::read(rest, &["--right", "--double"], &["--window", "--only", "--ref"])?;
+    let (right, double) = (args.flag(&["--right"]), args.flag(&["--double"]));
+    if let Some(ref_word) = args.option(&["--ref"]).map(String::from) {
+        return act_on_ref(sys, &args, &ref_word, "click", right, if double { 2 } else { 1 });
+    }
     need_to_control(sys)?;
     let only = only_of(&args);
     let windows = sys.windows()?;
     let aim = target(sys, &args, 0, "click", &only, &windows)?;
-    let (right, double) = (args.flag(&["--right"]), args.flag(&["--double"]));
     let place = where_is(&windows, &aim);
     let what = format!("{}{}", if right { "right-" } else { "" }, if double { "double-click" } else { "click" });
     sys.note(&format!("{what} {place}"));
@@ -1299,6 +1461,12 @@ mod other {
     pub fn resize(_: &Path, _: u32, _: u32) -> Result<(), String> {
         Err(MACOS_ONLY.into())
     }
+    pub fn tree(_: &Window, _: usize) -> Result<Vec<AxNode>, String> {
+        Err(MACOS_ONLY.into())
+    }
+    pub fn press_element(_: &Window, _: &[usize]) -> Result<(), String> {
+        Err(MACOS_ONLY.into())
+    }
     pub fn move_to(_: f64, _: f64) -> Result<(), String> {
         Err(MACOS_ONLY.into())
     }
@@ -1457,6 +1625,14 @@ mod mac {
             .output()
             .map_err(|error| format!("sips could not be run: {error}"))?;
         if done.status.success() { Ok(()) } else { Err("the picture could not be made smaller".to_string()) }
+    }
+
+    pub fn tree(window: &Window, depth: usize) -> Result<Vec<AxNode>, String> {
+        tree::mac::read_tree(window, depth)
+    }
+
+    pub fn press_element(window: &Window, path: &[usize]) -> Result<(), String> {
+        tree::mac::press_element(window, path)
     }
 
     fn source() -> Result<CGEventSource, String> {
@@ -1630,6 +1806,7 @@ mod mac {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tree::{MOST_ELEMENT_TEXT, MOST_TREE_ELEMENTS};
 
     fn window(id: u32, app: &str, title: &str, at: (f64, f64), size: (f64, f64)) -> Window {
         Window {
@@ -1849,6 +2026,7 @@ mod tests {
         Scroll(f64, f64, i32),
         Type(String),
         Keys(Vec<Key>),
+        AxPress(u32, Vec<usize>),
     }
 
     struct FakeDesktop {
@@ -1857,6 +2035,9 @@ mod tests {
         can_control: bool,
         windows: Vec<Window>,
         front: Option<Front>,
+        trees: std::collections::HashMap<u32, Vec<AxNode>>,
+        snapshots: Vec<TreeSnapshot>,
+        last_tree_window: Option<u32>,
         log: Vec<String>,
         events: Vec<Posted>,
     }
@@ -1869,6 +2050,9 @@ mod tests {
                 can_control: true,
                 windows,
                 front,
+                trees: std::collections::HashMap::new(),
+                snapshots: Vec::new(),
+                last_tree_window: None,
                 log: Vec::new(),
                 events: Vec::new(),
             }
@@ -1911,6 +2095,22 @@ mod tests {
             std::fs::write(out, png).map_err(|error| error.to_string())
         }
         fn resize(&mut self, _path: &Path, _width: u32, _height: u32) -> Result<(), String> {
+            Ok(())
+        }
+        fn tree(&self, window: &Window, _depth: usize) -> Result<Vec<AxNode>, String> {
+            Ok(self.trees.get(&window.id).cloned().unwrap_or_default())
+        }
+        fn save_tree(&mut self, snapshot: &TreeSnapshot) {
+            self.last_tree_window = Some(snapshot.window_id);
+            self.snapshots.retain(|old| old.window_id != snapshot.window_id);
+            self.snapshots.push(snapshot.clone());
+        }
+        fn load_tree(&self, window_id: Option<u32>) -> Option<TreeSnapshot> {
+            let wanted = window_id.or(self.last_tree_window)?;
+            self.snapshots.iter().find(|snap| snap.window_id == wanted).cloned()
+        }
+        fn press_ax(&mut self, window: &Window, path: &[usize]) -> Result<(), String> {
+            self.events.push(Posted::AxPress(window.id, path.to_vec()));
             Ok(())
         }
         fn move_to(&mut self, x: f64, y: f64) -> Result<(), String> {
@@ -2008,6 +2208,17 @@ mod tests {
     fn looking_at_cursios_own_window_with_windows_or_shot_stays_allowed() {
         let windows = vec![window(2, "Cursio", "Main Thread", (100.0, 100.0), (300.0, 200.0))];
         let mut desk = FakeDesktop::new(windows, Some(Front { name: "Cursio".into(), bundle: None, pid: Some(4242) }));
+        desk.trees.insert(
+            2,
+            vec![AxNode {
+                role: "AXButton".into(),
+                title: "Send".into(),
+                enabled: Some(true),
+                frame: Some((120.0, 140.0, 60.0, 28.0)),
+                can_press: true,
+                ..AxNode::default()
+            }],
+        );
 
         let (_, list) = desk.run(&["windows"]).expect("listing windows is allowed");
         assert!(list.contains("Cursio") && list.contains("Main Thread"), "{list}");
@@ -2017,5 +2228,192 @@ mod tests {
         let (_, shot) = desk.run(&["shot", "--window", "2", "-o", &out_str]).expect("screenshot of own window is allowed");
         let _ = std::fs::remove_file(&out_file);
         assert!(shot.contains("300x200"), "{shot}");
+
+        let (_, tree_out) = desk.run(&["tree", "--window", "2"]).expect("reading tree of own window is allowed");
+        assert!(tree_out.contains("[1] AXButton \"Send\" enabled at 20,40 60x28"), "{tree_out}");
+    }
+
+    #[test]
+    fn the_window_tree_prints_numbered_refs_in_window_points_and_never_prints_secure_values() {
+        let win = window(5, "Safari", "Sign in", (100.0, 50.0), (800.0, 600.0));
+        let roots = vec![AxNode {
+            role: "AXGroup".into(),
+            description: "Login form".into(),
+            frame: Some((110.0, 70.0, 400.0, 300.0)),
+            children: vec![
+                AxNode {
+                    role: "AXTextField".into(),
+                    title: "Email".into(),
+                    value: Some("roman@example.com".into()),
+                    enabled: Some(true),
+                    focused: true,
+                    frame: Some((120.0, 90.0, 200.0, 24.0)),
+                    ..AxNode::default()
+                },
+                AxNode {
+                    role: "AXSecureTextField".into(),
+                    title: "Password".into(),
+                    value: Some("super-secret-password-1".into()),
+                    enabled: Some(true),
+                    frame: Some((120.0, 130.0, 200.0, 24.0)),
+                    ..AxNode::default()
+                },
+                AxNode {
+                    role: "AXTextField".into(),
+                    subrole: Some("AXSecureTextField".into()),
+                    description: "Token".into(),
+                    value: Some("super-secret-token-2".into()),
+                    enabled: Some(false),
+                    frame: Some((120.0, 170.0, 200.0, 24.0)),
+                    ..AxNode::default()
+                },
+                AxNode {
+                    role: "AXButton".into(),
+                    title: "Continue".into(),
+                    enabled: Some(true),
+                    can_press: true,
+                    frame: Some((120.0, 210.0, 100.0, 32.0)),
+                    ..AxNode::default()
+                },
+            ],
+            ..AxNode::default()
+        }];
+
+        let mut desk = FakeDesktop::new(vec![win], None);
+        desk.trees.insert(5, roots);
+        let (_, out) = desk.run(&["tree", "--app", "Safari"]).expect("tree succeeds");
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(
+            lines,
+            vec![
+                "[1] AXGroup \"Login form\" at 10,20 400x300",
+                "  [2] AXTextField \"Email\" = \"roman@example.com\" enabled focused at 20,40 200x24",
+                "  [3] AXSecureTextField \"Password\" enabled at 20,80 200x24",
+                "  [4] AXTextField \"Token\" disabled at 20,120 200x24",
+                "  [5] AXButton \"Continue\" enabled at 20,160 100x32",
+            ]
+        );
+        assert!(!out.contains("super-secret"), "secure text field values must never appear: {out}");
+    }
+
+    #[test]
+    fn the_window_tree_is_bounded_in_depth_element_count_and_text_length() {
+        let win = window(5, "Notes", "Note", (0.0, 0.0), (500.0, 500.0));
+
+        // 1. Depth bound: build a chain of 10 nested groups.
+        let mut deep = AxNode { role: "AXStaticText".into(), title: "leaf".into(), ..AxNode::default() };
+        for level in (0..9).rev() {
+            deep = AxNode {
+                role: "AXGroup".into(),
+                title: format!("level-{level}"),
+                children: vec![deep],
+                ..AxNode::default()
+            };
+        }
+        let (out_d3, snap_d3) = tree::build_outline(&win, std::slice::from_ref(&deep), 3);
+        assert_eq!(snap_d3.refs.len(), 3);
+        assert!(out_d3.ends_with("... (7 more elements left out)\n"), "{out_d3}");
+
+        // Even if depth > 8 is asked for, it is clamped to MOST_TREE_DEPTH (8).
+        let (out_d99, snap_d99) = tree::build_outline(&win, &[deep], 99);
+        assert_eq!(snap_d99.depth, MOST_TREE_DEPTH);
+        assert_eq!(snap_d99.refs.len(), 8);
+        assert!(out_d99.ends_with("... (2 more elements left out)\n"), "{out_d99}");
+
+        // 2. Element count bound (MOST_TREE_ELEMENTS = 400) and text length bound (MOST_ELEMENT_TEXT = 200).
+        let long_title = "a".repeat(260);
+        let long_value = "v".repeat(260);
+        let many: Vec<AxNode> = (0..412)
+            .map(|i| AxNode {
+                role: "AXStaticText".into(),
+                title: if i == 0 { long_title.clone() } else { format!("row-{i}") },
+                value: if i == 0 { Some(long_value.clone()) } else { None },
+                ..AxNode::default()
+            })
+            .collect();
+        let (out_many, snap_many) = tree::build_outline(&win, &many, 8);
+        assert_eq!(snap_many.refs.len(), MOST_TREE_ELEMENTS);
+        assert!(out_many.ends_with("... (12 more elements left out)\n"), "{out_many}");
+        let first_line = out_many.lines().next().unwrap();
+        assert_eq!(snap_many.refs[0].label.chars().count(), MOST_ELEMENT_TEXT);
+        assert!(first_line.contains('\u{2026}'), "{first_line}");
+        assert!(!first_line.contains(&"a".repeat(201)), "{first_line}");
+        assert!(!first_line.contains(&"v".repeat(201)), "{first_line}");
+    }
+
+    #[test]
+    fn pressing_or_clicking_a_ref_uses_ax_press_or_box_centre_and_refuses_own_window_or_stale_refs() {
+        let windows = vec![
+            window(5, "Safari", "Form", (100.0, 50.0), (500.0, 400.0)),
+            window(2, "Cursio", "Thread", (700.0, 50.0), (400.0, 400.0)),
+        ];
+        let mut desk = FakeDesktop::new(windows, Some(Front { name: "Safari".into(), bundle: None, pid: Some(5) }));
+        desk.trees.insert(
+            5,
+            vec![
+                AxNode {
+                    role: "AXButton".into(),
+                    title: "Submit".into(),
+                    enabled: Some(true),
+                    can_press: true,
+                    frame: Some((120.0, 90.0, 80.0, 30.0)),
+                    ..AxNode::default()
+                },
+                AxNode {
+                    role: "AXStaticText".into(),
+                    title: "Plain row".into(),
+                    can_press: false,
+                    frame: Some((140.0, 150.0, 100.0, 20.0)),
+                    ..AxNode::default()
+                },
+            ],
+        );
+        desk.trees.insert(
+            2,
+            vec![AxNode {
+                role: "AXButton".into(),
+                title: "Own button".into(),
+                can_press: true,
+                frame: Some((720.0, 70.0, 80.0, 30.0)),
+                ..AxNode::default()
+            }],
+        );
+
+        // Before `screen tree` is run, pressing a ref is refused as stale.
+        let before_tree = desk.run(&["press", "1"]).expect_err("no tree yet");
+        assert!(before_tree.contains("stale"), "{before_tree}");
+
+        // Take the tree of Safari window 5.
+        desk.run(&["tree", "--window", "5"]).expect("tree");
+
+        // [1] supports AXPress -> invokes AXPress directly.
+        let (_, pressed) = desk.run(&["press", "1"]).expect("press 1");
+        assert!(pressed.contains("pressed [1] AXButton \"Submit\" (Safari window 5)"), "{pressed}");
+        assert_eq!(desk.events, vec![Posted::AxPress(5, vec![0])]);
+        desk.events.clear();
+
+        // [2] does not support AXPress -> clicks the centre of its box (140 + 50, 150 + 10) = (190, 160).
+        let (_, clicked) = desk.run(&["click", "--ref", "2"]).expect("click --ref 2");
+        assert!(clicked.contains("clicked [2] 190,160 (Safari window 5)"), "{clicked}");
+        assert_eq!(desk.events, vec![Posted::Click(190.0, 160.0, false, 1)]);
+        desk.events.clear();
+
+        // Out-of-range ref is refused with "stale".
+        let out_of_range = desk.run(&["press", "99"]).expect_err("out of range");
+        assert!(out_of_range.contains("stale"), "{out_of_range}");
+
+        // Mutate the live element's label -> [1] is now stale and refused.
+        desk.trees.get_mut(&5).unwrap()[0].title = "Delete Everything".into();
+        let changed = desk.run(&["press", "1"]).expect_err("tree changed");
+        assert!(changed.contains("stale"), "{changed}");
+        assert!(desk.events.is_empty());
+
+        // Reading Cursio's own tree works, but pressing its ref is refused by the Group 1 guard.
+        desk.run(&["tree", "--window", "2"]).expect("tree of own window is allowed");
+        let own_err = desk.run(&["press", "1"]).expect_err("pressing own window ref must be refused");
+        assert_eq!(own_err, OWN_WINDOW_REFUSAL);
+        let own_click_err = desk.run(&["click", "--ref", "1", "--window", "2"]).expect_err("clicking own window ref must be refused");
+        assert_eq!(own_click_err, OWN_WINDOW_REFUSAL);
+        assert!(desk.events.is_empty());
     }
 }
