@@ -102,6 +102,14 @@ pub fn words(tool: &Tool, state: ToolState) -> (String, String) {
         "move" => (&["move", "moving", "rename", "renaming", "mv"], "Moving", "Moved"),
         "search" => (&["grep", "glob", "search", "searching", "searched", "find", "list", "ls", "websearch"], "Searching", if state == ToolState::Stopped { "Search" } else { "Searched" }),
         "fetch" => (&["fetch", "fetching", "fetched", "webfetch", "web"], "Fetching", if state == ToolState::Stopped { "Fetch" } else { "Fetched" }),
+        "call" => (&["call", "calling", "called"], "Calling", "Called"),
+        "other"
+            if first_word(title).is_some_and(|word| matches!(word.as_str(), "call" | "calling" | "called"))
+                || (server_of(title).is_none()
+                    && (tool.args.is_some() || (!title.is_empty() && !title.contains(char::is_whitespace)))) =>
+        {
+            (&["call", "calling", "called"], "Calling", "Called")
+        }
         _ => (&[], "", ""),
     };
     let object = match first_word(title) {
