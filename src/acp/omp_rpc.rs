@@ -1011,6 +1011,16 @@ pub fn tool_kind(tool_name: &str) -> &'static str {
     }
 }
 
+/// Maps an `omp` tool name and its arguments to an ACP `ToolKind` string.
+/// A `write` or `edit` to an internal URI (`xd://agent_start`, `proc://...`, `skill://...`) is a device or host call (`"other"`),
+/// never a file edit (`"edit"`).
+pub fn tool_kind_for(tool_name: &str, args: &Value) -> &'static str {
+    if matches!(tool_name, "edit" | "write" | "notebook" | "ast_edit") && super::dialect::omp_uri_in_args(args).is_some() {
+        return "other";
+    }
+    tool_kind(tool_name)
+}
+
 /// Builds a human-readable title for a tool execution frame.
 pub fn tool_title(tool_name: &str, args: &Value, intent: Option<&str>) -> String {
     if let Some(intent) = intent.map(str::trim).filter(|s| !s.is_empty()) {
@@ -1038,7 +1048,7 @@ pub fn tool_locations(args: &Value, result: Option<&Value>) -> Vec<Value> {
             .and_then(|d| d.get("path").or_else(|| d.get("file_path")))
             .and_then(Value::as_str);
     }
-    let Some(path) = path.filter(|s| !s.is_empty()) else {
+    let Some(path) = path.filter(|s| !s.is_empty() && !super::dialect::is_omp_uri(s)) else {
         return Vec::new();
     };
     let line = args.get("offset").or_else(|| args.get("line")).and_then(Value::as_u64);
@@ -1454,7 +1464,7 @@ pub fn translate_event_to_acp(session_id: &str, event: &RpcEvent, elicit_id: u64
             .collect(),
         RpcEvent::ToolExecutionStart { tool_call_id, tool_name, args, intent } => {
             let title = tool_title(tool_name, args, intent.as_deref());
-            let kind = tool_kind(tool_name);
+            let kind = tool_kind_for(tool_name, args);
             let locations = tool_locations(args, None);
             let mut update = json!({
                 "sessionUpdate": "tool_call",
@@ -1785,7 +1795,7 @@ pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event
         },
         RpcEvent::ToolExecutionStart { tool_call_id, tool_name, args, intent } => {
             let title = tool_title(tool_name, args, intent.as_deref());
-            let kind = tool_kind(tool_name).to_string();
+            let kind = tool_kind_for(tool_name, args).to_string();
             let mut out = vec![chat::Event::ToolBegan {
                 id: tool_call_id.clone(),
                 title,
@@ -1803,7 +1813,7 @@ pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event
         }
         RpcEvent::ToolExecutionUpdate { tool_call_id, tool_name, args, .. } => {
             let title = tool_title(tool_name, args, None);
-            let kind = tool_kind(tool_name).to_string();
+            let kind = tool_kind_for(tool_name, args).to_string();
             vec![chat::Event::ToolBegan {
                 id: tool_call_id.clone(),
                 title,

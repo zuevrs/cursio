@@ -350,10 +350,63 @@ fn kind_from_tool_token(token: &str) -> Option<&'static str> {
     }
 }
 
+/// Internal URI schemes routed by omp's `InternalUrlRouter` (`xd://`, `proc://`, `skill://`, `agent://`, `memory://`, etc.).
+/// A `write` or `edit` to one of these is a device or host call, not a file edit.
+const OMP_URI_SCHEMES: &[&str] = &[
+    "xd",
+    "proc",
+    "agent",
+    "skill",
+    "rule",
+    "memory",
+    "history",
+    "artifact",
+    "local",
+    "cfg",
+    "ssh",
+    "security",
+    "vault",
+    "issue",
+    "pr",
+    "mcp",
+    "omp",
+    "attachment",
+    "conflict",
+];
+
+/// Splits an omp internal URI (`xd://agent_start`, `proc://job1/kill`, `skill://foo`) into `(scheme, rest)` when its scheme is
+/// one of omp's internal URI schemes.
+pub(crate) fn omp_uri_parts(raw: &str) -> Option<(&str, &str)> {
+    let trimmed = raw.trim();
+    let (scheme, rest) = trimmed.split_once("://")?;
+    let is_known = OMP_URI_SCHEMES.iter().any(|candidate| scheme.eq_ignore_ascii_case(candidate));
+    (is_known && !rest.is_empty()).then_some((scheme, rest))
+}
+
+/// True when `raw` is an omp internal URI (`xd://...`, `proc://...`, `skill://...`, etc.).
+pub(crate) fn is_omp_uri(raw: &str) -> bool {
+    omp_uri_parts(raw).is_some()
+}
+
+/// Extracts `(scheme, rest)` when a tool input object targets an omp internal URI in `path` / `file_path` / `file`.
+pub(crate) fn omp_uri_in_args(args: &Value) -> Option<(&str, &str)> {
+    raw_path_in(args).and_then(omp_uri_parts)
+}
+
 /// Maps a tool call's raw `kind`, `_meta` tool name, `title`, and `rawInput` into Cursio's canonical `Tool` kind
 /// (`"read"`, `"edit"`, `"execute"`, `"search"`, `"fetch"`, `"subagent"`, `"think"`, `"other"`).
 pub(super) fn canonical_kind(raw_kind: Option<&str>, tool_name: Option<&str>, title: &str, input: Option<&Value>) -> String {
     let raw = raw_kind.map(str::trim).unwrap_or_default();
+    if input.and_then(omp_uri_in_args).is_some()
+        || title
+            .split_whitespace()
+            .any(|tok| is_omp_uri(tok.trim_matches(|c: char| matches!(c, '`' | '\'' | '"' | '(' | ')' | ':' | ','))))
+    {
+        let is_read = raw.eq_ignore_ascii_case("read")
+            || tool_name.and_then(kind_from_tool_token) == Some("read")
+            || title.trim_start().to_ascii_lowercase().starts_with("read");
+        return if is_read { "read".to_string() } else { "other".to_string() };
+    }
     match raw {
         "read" | "edit" | "execute" | "search" | "fetch" | "subagent" | "think" | "delete" => return raw.to_string(),
         "write" | "patch" | "apply_patch" | "file_edit" | "str_replace" | "multiedit" => return "edit".to_string(),
@@ -391,11 +444,14 @@ pub(super) fn canonical_kind(raw_kind: Option<&str>, tool_name: Option<&str>, ti
 /// Normalizes a file path string and extracts any inline `:start-end`, `:line`, or `#Lstart-Lend` suffix.
 pub(super) fn normalize_path(raw: &str) -> Option<FileSpan> {
     let mut trimmed = raw.trim();
-    if trimmed.is_empty() {
+    if trimmed.is_empty() || is_omp_uri(trimmed) {
         return None;
     }
     if let Some(rest) = trimmed.strip_prefix("file://") {
         trimmed = rest;
+    }
+    if trimmed.contains("://") {
+        return None;
     }
     while let Some(rest) = trimmed.strip_prefix("./") {
         trimmed = rest;
@@ -857,6 +913,9 @@ fn diffs_in_value(value: &Value, default_path: Option<&str>) -> Vec<Value> {
 
 /// Extracts normalized `{"type": "diff", ...}` blocks from `raw_output` and (when completed) `input`.
 pub(super) fn diffs_of(raw_output: Option<&Value>, input: Option<&Value>, status: &str) -> Vec<Value> {
+    if input.and_then(omp_uri_in_args).is_some() {
+        return Vec::new();
+    }
     let default_path = file_span_of(input, raw_output).map(|span| span.path);
     if let Some(raw) = raw_output {
         let found = diffs_in_value(raw, default_path.as_deref());
