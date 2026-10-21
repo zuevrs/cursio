@@ -22,12 +22,6 @@ fn settings_with(list: &[(&str, &str, &str)], current: &str) -> Vec<chat::Settin
     vec![three_models(), levels_among("effort", list, current)]
 }
 
-/// What the engine tells the pane when the agent says what it has: the settings again (it says so at once for a change that was asked,
-/// and again after the agent answered).
-fn agent_has(cx: &mut TestAppContext, terminal: &Entity<Terminal>, items: Vec<chat::Setting>) {
-    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Settings { items }], cx)));
-}
-
 /// A press and a let-go of the left button at a point of the window, by the real input path.
 fn press_at(window: &mut Window, cx: &mut App, x: f32, y: f32) {
     mouse_down(window, cx, x, y);
