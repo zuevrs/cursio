@@ -349,7 +349,8 @@ impl Render for HookGhost {
             .flex()
             .flex_col()
             .justify_center()
-            .rounded(px(design::R_FULL))
+            // It carries the tab, so it has the chip's corner (the lifted tab of the strip, `tabs::TabGhost`, has it too).
+            .rounded(px(design::R_CONTROL))
             .tone(&theme, Tone::Floating)
             .overflow_hidden()
             .whitespace_nowrap()
