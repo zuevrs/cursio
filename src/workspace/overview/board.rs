@@ -72,6 +72,13 @@ impl Act {
         }
     }
 
+    /// What the button says in a place that is `short` of room for its longer words: while it waits, the words of `reading`, except that
+    /// Stop in a row too narrow for them keeps its own word, dimmed, and the sentence of the row says the rest. A word of a button is never
+    /// cut in the middle, and `Reading...` is short enough where it is.
+    pub(super) fn said(self, busy: bool, short: bool) -> &'static str {
+        if busy && !(short && self == Act::Stop) { self.reading() } else { self.label() }
+    }
+
     /// What a script calls the button, with the card's number after it (`board-answer-3`).
     pub(super) fn slug(self) -> &'static str {
         match self {

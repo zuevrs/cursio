@@ -724,12 +724,12 @@ impl Workspace {
     /// A button of a grown card or of a row: the one that is the thing to do is the primary, except Stop, which ends the work and is not the
     /// next step of it: it is a quiet button with its word in the colour of what cannot be undone. A button that waits says so in its
     /// `reading` words and is dimmed.
-    fn inbox_button(&self, ix: usize, act: Act, primary: bool, busy: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn inbox_button(&self, ix: usize, act: Act, primary: bool, busy: bool, short: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let stop = act == Act::Stop;
         let button = widgets::button(
             (act.slug(), ix),
-            if busy { act.reading() } else { act.label() },
+            act.said(busy, short),
             if primary && !stop { widgets::Kind::Primary } else { widgets::Kind::Secondary },
             theme,
         )
@@ -742,8 +742,9 @@ impl Workspace {
         probe::named(button, move || format!("{}-{ix}", act.slug())).into_any_element()
     }
 
-    /// The buttons a card or a row offers: the quiet one, then the one to do.
-    fn inbox_buttons(&self, face: &Face, cx: &mut Context<Self>) -> Div {
+    /// The buttons a card or a row offers: the quiet one, then the one to do. `short` is a row too narrow for the longer word of a button
+    /// that waits (`Act::said`).
+    fn inbox_buttons(&self, face: &Face, short: bool, cx: &mut Context<Self>) -> Div {
         let offer = face.glance.offer;
         div()
             .flex()
@@ -751,8 +752,8 @@ impl Workspace {
             .items_center()
             .justify_end()
             .gap(px(design::SM))
-            .children(offer.quiet.map(|act| self.inbox_button(face.ix, act, false, face.reading == Some(act), cx)))
-            .children(offer.main.map(|act| self.inbox_button(face.ix, act, true, face.reading == Some(act), cx)))
+            .children(offer.quiet.map(|act| self.inbox_button(face.ix, act, false, face.reading == Some(act), short, cx)))
+            .children(offer.main.map(|act| self.inbox_button(face.ix, act, true, face.reading == Some(act), short, cx)))
     }
 
     /// The click on a card or a row, the middle click, and the pointer coming and going: how the two of them are reached.
@@ -795,7 +796,7 @@ impl Workspace {
         let opened = grown > 0.0 || decides;
         let noted = face.glance.noted;
         // A card that asks with offers has them as its buttons, in the open part; any other has the buttons of its own state.
-        let buttons = (grown > 0.0 && !decides).then(|| self.inbox_buttons(&face, cx));
+        let buttons = (grown > 0.0 && !decides).then(|| self.inbox_buttons(&face, false, cx));
         let counts = card_counts(face.counts, column, face.glance.delta);
         let title = div()
             .h(px(TITLE_H))
