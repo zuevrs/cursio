@@ -965,6 +965,9 @@ mod tests {
         assert_eq!(past_list[0].product, crate::sessions::Product::Dsh);
         assert_eq!(past_list[0].id, "session-dsh-42");
         assert_eq!(past_list[0].title, "Inspect token usage");
+        // The card lists dsh by asking it (`asked_sessions`, with its own titles and ids): the log is read for what the session used
+        // and is not a row of that list (r53: it shadowed what dsh says, and `dsh_gui.sh` and `dsh_history_gui.sh` failed).
+        assert!(crate::sessions::earlier_listed(&root, &homes, 10, now).is_empty());
 
         let digest = crate::sessions::digest(&past_list[0]).expect("decoded and folded dsh session");
         let usage = digest.usage.expect("dsh usage folded");
