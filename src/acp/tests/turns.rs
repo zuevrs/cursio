@@ -1080,6 +1080,44 @@ fn claude_code_send_now_cancels_the_turn_and_starts_the_message_as_a_new_turn() 
 }
 
 #[test]
+fn other_agents_keep_cancel_and_send_with_new_turn_tip_while_omp_stays_in_turn_steering() {
+    for (cmd, who) in [
+        (vec!["cursor-agent".to_string(), "acp".to_string()], "Cursor Agent 1.0"),
+        (vec!["opencode".to_string(), "acp".to_string()], "OpenCode 0.3"),
+        (vec!["npx".to_string(), "-y".to_string(), "pi-acp".to_string()], "pi 0.1"),
+        (vec!["gemini".to_string(), "--experimental-acp".to_string()], "Gemini 1.0"),
+    ] {
+        let mut talk = Talk::new(Options { command: cmd, prompt: Some("first".into()), ..chatty() });
+        talk.up();
+        talk.says(chat::Input::Say { text: "queued".into(), files: vec![] });
+        talk.heard();
+        talk.says(chat::Input::SendNow { at: 0, text: "queued".into() });
+        assert_eq!(cancels(&talk), 1, "{who} cancels the active turn on Send now");
+        assert_eq!(
+            crate::vendors::send_now_tip(who),
+            Some("This agent starts the message as a new turn"),
+            "{who} shows the honest new-turn tooltip"
+        );
+    }
+
+    // `omp` keeps its in-turn steering (`omp/steer`) and shows no cancel tooltip.
+    let mut omp = Talk::new(Options {
+        command: vec!["omp".into(), "--mode".into(), "rpc".into()],
+        omp_rpc: true,
+        prompt: Some("first".into()),
+        ..chatty()
+    });
+    omp.up();
+    omp.says(chat::Input::Say { text: "steer omp".into(), files: vec![] });
+    omp.heard();
+    omp.says(chat::Input::SendNow { at: 0, text: "steer omp".into() });
+    assert_eq!(cancels(&omp), 0, "omp steers in place without session/cancel");
+    assert!(omp.sent.iter().any(|m| m["method"] == "omp/steer"), "omp sends omp/steer");
+    assert_eq!(crate::vendors::send_now_tip("omp 1.2"), None);
+    assert_eq!(crate::vendors::send_now_tip("Codex 0.157.0"), None);
+}
+
+#[test]
 fn manager_wait_start_wait_prompt_wait_and_gap_before_pane_wait_start_one_turn() {
     use crate::control::{Goal, Wait, WaitState, agent_start_prompt_from, prompt_agent_from, wait_for_from, wait_rich_from};
     use crate::server::{Line, Server};

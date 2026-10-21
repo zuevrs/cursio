@@ -693,7 +693,16 @@ pub fn settings_door_of_who(who: &str) -> Option<&'static str> {
 /// Whether `Send now` on a queued message steers the running turn in place for the agent named `who` in a Thread's `ChatLog`,
 /// rather than stopping the turn and starting the message as a new turn.
 pub fn steers_in_turn(who: &str) -> bool {
-    by_key(who).is_some_and(|vendor| matches!(vendor, VendorId::Codex | VendorId::Omp))
+    let trimmed = who.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let first_word = lower.split_whitespace().next().unwrap_or(&lower);
+    by_key(&lower)
+        .or_else(|| by_key(first_word))
+        .or_else(|| by_binary(first_word))
+        .is_some_and(|vendor| matches!(vendor, VendorId::Codex | VendorId::Omp))
 }
 
 /// What the queued strip's `Send now` button says in its tooltip when the agent does not steer a live turn in place.
