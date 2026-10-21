@@ -157,6 +157,7 @@ mod copy_overlay;
 mod thinking_slider;
 mod fast_mode_home;
 mod context_doors;
+mod ghost_chips;
 use composer_and_bar::*;
 use mentions_and_drafts::*;
 use edit_and_revert::*;
