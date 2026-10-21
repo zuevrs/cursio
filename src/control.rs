@@ -531,6 +531,7 @@ pub enum WaitState {
     Blocked,
     Exited,
     Stalled,
+    Working,
 }
 
 impl WaitState {
@@ -540,6 +541,7 @@ impl WaitState {
             "blocked" | "waiting" | "needs-input" | "needs_input" | "error" | "failed" => Some(WaitState::Blocked),
             "exited" | "exit" | "ended" | "end" => Some(WaitState::Exited),
             "stalled" | "stall" | "hung" => Some(WaitState::Stalled),
+            "working" | "work" | "running" | "busy" => Some(WaitState::Working),
             _ => None,
         }
     }
@@ -552,14 +554,14 @@ impl WaitState {
                 continue;
             }
             let st = WaitState::parse(trimmed).ok_or_else(|| {
-                format!("{trimmed} is not a wait state (expected idle, blocked, exited, or stalled)")
+                format!("{trimmed} is not a wait state (expected idle, blocked, exited, stalled, or working)")
             })?;
             if !out.contains(&st) {
                 out.push(st);
             }
         }
         if out.is_empty() {
-            return Err("--state wants at least one of: idle, blocked, exited, stalled".into());
+            return Err("--state wants at least one of: idle, blocked, exited, stalled, working".into());
         }
         Ok(out)
     }
@@ -570,12 +572,13 @@ impl WaitState {
             WaitState::Blocked => "blocked",
             WaitState::Exited => "exited",
             WaitState::Stalled => "stalled",
+            WaitState::Working => "working",
         }
     }
 
     pub fn exit_code(self) -> i32 {
         match self {
-            WaitState::Idle => EXIT_IDLE,
+            WaitState::Idle | WaitState::Working => EXIT_IDLE,
             WaitState::Blocked => EXIT_BLOCKED,
             WaitState::Exited => EXIT_EXITED,
             WaitState::Stalled => EXIT_STALLED,
@@ -650,7 +653,8 @@ pub fn evaluate_wait_panes(
             exp.screen_prompt_match.as_deref(),
             exp.silence_secs,
             stalled_after,
-        );
+        )
+        .or_else(|| (exp.state == Some(AgentState::Working)).then_some(WaitState::Working));
         if let Some(st) = classified.filter(|st| wanted.contains(st)) {
             let hit = (pane_id, st, Some(exp.clone()));
             if any {
@@ -668,9 +672,38 @@ pub fn evaluate_wait_panes(
         WaitState::Blocked => 3,
         WaitState::Stalled => 2,
         WaitState::Exited => 1,
-        WaitState::Idle => 0,
+        WaitState::Idle | WaitState::Working => 0,
     };
     matches.into_iter().max_by_key(|(_, st, _)| rank(*st))
+}
+
+pub(crate) fn wait_match_text(
+    targets: &[u32],
+    matched_pane: u32,
+    st: WaitState,
+    exp: Option<&PaneExplain>,
+    explained: &[PaneExplain],
+    stalled_after: f64,
+) -> String {
+    if targets.len() == 1 {
+        let detail = wait_pane_detail(exp);
+        format!("{}{detail}", st.word())
+    } else {
+        targets
+            .iter()
+            .map(|&id| {
+                let pane_exp = explained.iter().find(|e| e.pane == id);
+                let word = if id == matched_pane {
+                    st.word()
+                } else {
+                    wait_pane_state_word(id, explained, stalled_after)
+                };
+                let detail = wait_pane_detail(pane_exp);
+                format!("pane {id} {word}{detail}")
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
 }
 
 /// The current wait state word of `pane_id` from `explained` (`idle`, `blocked`, `stalled`, `exited`, or `working`).
@@ -1738,7 +1771,7 @@ fn wait(rest: &[String]) -> Done {
                     wanted.push(st);
                 } else {
                     return Err(format!(
-                        "{for_word} is not something to wait for (idle, blocked, exited, stalled)"
+                        "{for_word} is not something to wait for (idle, blocked, exited, stalled, working)"
                     ));
                 }
             } else {
@@ -1878,16 +1911,10 @@ fn wait_rich_with(
                     });
                     println!("{}", serde_json::to_string_pretty(&body).unwrap_or_default());
                 } else {
-                    let detail = exp
-                        .as_ref()
-                        .and_then(|e| e.active_ask.as_deref().or(e.message.as_deref()))
-                        .map(|m| format!(": {}", clip(m, 200)))
-                        .unwrap_or_default();
-                    if targets.len() > 1 {
-                        println!("pane {pane_id} {}{detail}", st.word());
-                    } else {
-                        println!("{}{detail}", st.word());
-                    }
+                    println!(
+                        "{}",
+                        wait_match_text(targets, pane_id, st, exp.as_ref(), &explained, stalled_after)
+                    );
                 }
                 return Ok(code);
             }
