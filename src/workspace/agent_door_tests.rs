@@ -124,12 +124,14 @@ fn the_head_menu_of_a_thread_and_of_an_agents_own_screen_has_a_line_for_its_sett
         assert!(says.contains("Codex settings") && keys.contains(&"agent-settings".to_string()), "Codex's own screen has its line: {says} {keys:?}");
         let (says, _) = menu_of(ws, PI_SCREEN, cx);
         assert!(says.contains("pi settings"), "pi's own screen has its line: {says}");
+        // Gemini CLI has a Terminal form since `fix16_agent_dsh_gemini`, so its own screen is one more of them.
+        let (says, keys) = menu_of(ws, GEMINI_SCREEN, cx);
+        assert!(says.contains("Gemini CLI settings") && keys.contains(&"agent-settings".to_string()), "Gemini CLI's own screen has its line: {says} {keys:?}");
         // omp keeps the line that it had, under the key its scripts click.
         let (says, keys) = menu_of(ws, OMP_SCREEN, cx);
         assert!(says.contains("omp settings") && keys.contains(&"omp-settings".to_string()) && !keys.contains(&"agent-settings".to_string()), "{says} {keys:?}");
-        // A shell has none, and an agent that has ended has no program to change the settings of; Gemini CLI has no screen of its own that
-        // Cursio knows, so its sheet is opened from a Thread only.
-        for (id, why) in [(SHELL, "a shell"), (ENDED, "an agent that has ended"), (GEMINI_SCREEN, "a screen of Gemini CLI (it has no Terminal form)")] {
+        // A shell has none, and an agent that has ended has no program to change the settings of.
+        for (id, why) in [(SHELL, "a shell"), (ENDED, "an agent that has ended")] {
             let (says, keys) = menu_of(ws, id, cx);
             assert!(!keys.contains(&"agent-settings".to_string()) && !keys.contains(&"omp-settings".to_string()), "{why} has no line: {says} {keys:?}");
         }
