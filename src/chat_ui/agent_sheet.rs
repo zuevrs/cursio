@@ -1,32 +1,26 @@
-//! mock (design10_agent_settings_sheet; never merged): the window side of the settings sheet of the agents other than omp. It is a layer
-//! over the Thread as omp's sheet is (`omp_settings::sheet`), but it has no tabs and no search: an agent's files are small, so the sheet
-//! is one calm page: the file, what a new Thread starts with, the MCP servers, the rules that are read. `CURSIO_MOCK_SHEET=a` draws it
-//! as words and two buttons; `=b` draws the settings that the agent's file takes as controls that write it back (`agent_sheet`).
+//! The window side of the settings sheet of the agents other than omp (Claude Code, Codex, Cursor Agent, OpenCode, pi, Gemini CLI, dsh). It
+//! is a layer over the Thread as omp's sheet is (`omp_settings::sheet`: the same scrim, card and foot) with no tabs and no search: an
+//! agent's files are small, so it is one calm page: the file, what a new Thread starts with, the servers, the rules that are read. It
+//! says what the agent's own files say and has two buttons, one for the file and one for its folder. It changes nothing, in any file.
+//! What it says is read by `crate::agent_sheet`; what each agent has to say is on its card (`vendors::settings_sheet`).
 
-use crate::agent_sheet::{self as facts, Choice, Facts, FileState, Kind, RuleState, Setting, Way};
+use crate::agent_sheet::{Facts, FileState, RuleFact, RuleState, ServerFact, Setting};
 use crate::assets;
 use crate::chat_ui::ChatView;
-use crate::controls::{self, FieldState};
+use crate::controls;
 use crate::design::{Surface as _, Tone};
-use crate::field::{Field, FieldEvent};
 use crate::probe::{forget_named, named};
 use crate::scale::{self, px};
 use crate::theme::Theme;
 use crate::vendors::VendorId;
 use crate::widgets;
-use crate::workspace::glyph;
-use gpui_kit::component::button::ButtonVariants as _;
-use gpui_kit::component::switch::Switch;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClickEvent, Context, Div, Entity, EventEmitter, FocusHandle, FontWeight, InteractiveElement,
-    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
-    Subscription, Window, canvas, div,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Div, Entity, EventEmitter, FocusHandle, FontWeight, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
+    MouseDownEvent, ParentElement, Render, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, canvas, div,
 };
-use serde_json::Value;
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -34,42 +28,23 @@ use std::rc::Rc;
 const WIDTH: f32 = 600.0;
 const HEIGHT: f32 = 660.0;
 const MARGIN: f32 = controls::LG;
-/// Under this width of the card the control of a row goes under its words.
+/// Under this width of the card the value of a row goes under its words.
 const STACK_BELOW: f32 = 520.0;
-const FIELD_WIDTH: f32 = 200.0;
 const TITLE_LINE: f32 = 22.0;
-/// The column at the end of a row of B that holds the word Reset.
-const RESET_WIDTH: f32 = 52.0;
 
 pub(in crate::chat_ui) enum SheetEvent {
     Close,
-    /// The person wants the file, or the folder, in the editor of the window.
-    Open(PathBuf),
-}
-
-struct Edit {
-    id: &'static str,
-    field: Entity<Field>,
-    _changes: Subscription,
 }
 
 pub(in crate::chat_ui) struct AgentSheet {
     theme: Theme,
     mono: SharedString,
-    way: Way,
-    vendor: VendorId,
-    project: PathBuf,
-    /// Over the agent's own screen and not over a Thread: what is changed reaches the next start, and not the next Thread.
+    /// Over the agent's own screen and not over a Thread: what is edited in a file reaches the next start, and not the next Thread.
     screen: bool,
     facts: Facts,
     pub(in crate::chat_ui) focus: FocusHandle,
     scroll: ScrollHandle,
     room: Rc<Cell<(f32, f32)>>,
-    /// B: a choice that asks for a second press: the setting and the value that waits.
-    confirming: Option<(&'static str, &'static str)>,
-    /// B: how the last write of each setting went.
-    results: HashMap<&'static str, Result<(), String>>,
-    edit: Option<Edit>,
 }
 
 impl EventEmitter<SheetEvent> for AgentSheet {}
@@ -80,128 +55,67 @@ pub(in crate::chat_ui) struct Open {
 }
 
 impl AgentSheet {
-    fn new(theme: Theme, mono: SharedString, vendor: VendorId, project: PathBuf, way: Way, screen: bool, cx: &mut Context<Self>) -> Self {
-        let facts = Facts::read(vendor, &project);
-        AgentSheet {
-            theme,
-            mono,
-            way,
-            vendor,
-            project,
-            screen,
-            facts,
-            focus: cx.focus_handle(),
-            scroll: ScrollHandle::new(),
-            room: Rc::new(Cell::new((0.0, 0.0))),
-            confirming: None,
-            results: HashMap::new(),
-            edit: None,
-        }
+    fn new(theme: Theme, mono: SharedString, facts: Facts, screen: bool, cx: &mut Context<Self>) -> Self {
+        AgentSheet { theme, mono, screen, facts, focus: cx.focus_handle(), scroll: ScrollHandle::new(), room: Rc::new(Cell::new((0.0, 0.0))) }
     }
 
     pub(in crate::chat_ui) fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
         self.theme = theme;
-        if let Some(edit) = &self.edit {
-            edit.field.update(cx, |field, cx| field.set_theme(theme, cx));
-        }
         cx.notify();
     }
 
-    fn reload(&mut self) {
-        self.facts = Facts::read(self.vendor, &self.project);
-    }
-
-    /// B: a value is written to the file, or taken out of it, and what the file says is read again.
-    fn write(&mut self, id: &'static str, value: Option<Value>, cx: &mut Context<Self>) {
-        let Some(setting) = self.facts.settings.iter().find(|setting| setting.def.id == id).cloned() else { return };
-        let Some(file) = self.facts.file.clone() else { return };
-        let outcome = facts::write_setting(&file, setting.def.path, value.as_ref());
-        self.results.insert(id, outcome);
-        self.confirming = None;
-        self.edit = None;
-        self.reload();
-        cx.notify();
-    }
-
-    fn choose(&mut self, id: &'static str, choice: Choice, cx: &mut Context<Self>) {
-        if choice.risk.is_some() && self.confirming != Some((id, choice.value)) {
-            self.confirming = Some((id, choice.value));
-            self.results.remove(id);
-            cx.notify();
-            return;
-        }
-        self.write(id, Some(Value::String(choice.value.to_string())), cx);
-    }
-
-    fn begin_edit(&mut self, id: &'static str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(setting) = self.facts.settings.iter().find(|setting| setting.def.id == id) else { return };
-        let text = setting.value.clone().unwrap_or_default();
-        let theme = self.theme;
-        let field = cx.new(|cx| Field::new("Not set", theme, 12.5, window, cx));
-        field.update(cx, |field, cx| {
-            field.preset(&text, window, cx);
-            field.select_all(window, cx);
-        });
-        let changes = cx.subscribe_in(&field, window, |this, _, _: &FieldEvent, _, cx| {
-            this.results.clear();
-            cx.notify();
-        });
-        window.focus(&field.read(cx).focus.clone(), cx);
-        self.edit = Some(Edit { id, field, _changes: changes });
-        cx.notify();
-    }
-
-    fn commit_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(edit) = &self.edit else { return };
-        let (id, text) = (edit.id, edit.field.read(cx).text().trim().to_string());
-        let value = if text.is_empty() { None } else { Some(Value::String(text)) };
-        window.focus(&self.focus, cx);
-        self.write(id, value, cx);
-    }
-
-    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn key_down(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
         let keys = &event.keystroke;
-        let plain = !keys.modifiers.control && !keys.modifiers.platform && !keys.modifiers.alt;
-        match keys.key.as_str() {
-            "escape" if plain => {
-                if self.edit.take().is_some() || self.confirming.take().is_some() {
-                    window.focus(&self.focus, cx);
-                    cx.notify();
-                } else {
-                    cx.emit(SheetEvent::Close);
-                }
-                cx.stop_propagation();
-            }
-            "enter" if plain && self.edit.is_some() => {
-                self.commit_edit(window, cx);
-                cx.stop_propagation();
-            }
-            _ => {}
+        if keys.key == "escape" && !keys.modifiers.control && !keys.modifiers.platform && !keys.modifiers.alt {
+            cx.emit(SheetEvent::Close);
+            cx.stop_propagation();
         }
     }
 
-    /// Words typed as an input method delivers them (or a script types them): they go to the field that is open.
-    pub(in crate::chat_ui) fn type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(edit) = &self.edit {
-            edit.field.update(cx, |field, cx| field.type_text(text, window, cx));
-        }
+    /// What stands at the foot: that nothing is written here, and when a file that is edited by hand takes effect.
+    fn foot(&self) -> String {
+        let next = if self.screen { "the next start" } else { "the next Thread" };
+        format!("Read from the files. Cursio changes nothing here: edit a file, and {next} has it.")
     }
 
-    /// What the sheet says, for a scripted run.
+    /// What the sheet says, for a scripted run and for a test: the file, what it sets, the servers and the rules, and the foot.
     pub(in crate::chat_ui) fn report(&self) -> String {
         let facts = &self.facts;
-        let file = facts.file.as_ref().map_or_else(|| "no file".to_string(), |file| format!("{} {:?}", facts::tilde(&file.path), file.state));
-        let settings: Vec<String> = facts.settings.iter().map(|setting| format!("{}={}", setting.def.id, setting.shown())).collect();
+        let file = match &facts.file {
+            None => "none".to_string(),
+            Some(file) => match &file.state {
+                FileState::Found { bytes, lines } => format!("{} found {bytes} bytes {lines} lines", file.label),
+                FileState::Missing => format!("{} missing", file.label),
+                FileState::Unreadable(why) => format!("{} unreadable: {why}", file.label),
+            },
+        };
+        let settings: Vec<String> = facts.settings.iter().map(|setting| format!("{}={}", setting.key.id, setting.shown.as_deref().unwrap_or("Not set"))).collect();
         let servers: Vec<String> = facts.servers.iter().map(|server| format!("{}:{}", server.name, server.how)).collect();
-        let rules: Vec<String> = facts.rules.iter().map(|rule| format!("{} ({} lines, {:?})", rule.label, rule.lines, rule.state)).collect();
+        let rules: Vec<String> = facts
+            .rules
+            .iter()
+            .map(|rule| match &rule.state {
+                RuleState::Read => format!("{} ({} lines)", rule.label, rule.lines),
+                RuleState::Skipped(why) => format!("{} ({} lines, {why})", rule.label, rule.lines),
+            })
+            .collect();
         format!(
-            "agent sheet {:?} {}: file {file} | {} | servers [{}] | rules [{}]",
-            self.way,
+            "agent sheet {}: file {file} | settings [{}] | servers [{}] | rules [{}] | foot: {}",
             facts.title,
             settings.join(", "),
             servers.join(", "),
-            rules.join(", ")
+            rules.join(", "),
+            self.foot()
         )
+    }
+}
+
+/// What the card of the file says of what is there, and in which ink: the quiet one, and the red of a mistake for a file that cannot be read.
+pub(in crate::chat_ui) fn state_words(state: &FileState, title: &str, theme: &Theme) -> (String, Hsla) {
+    match state {
+        FileState::Found { bytes, lines } => (format!("{bytes} bytes \u{b7} {lines} lines"), theme.text_dim),
+        FileState::Missing => (format!("No file yet. {title} is on its own defaults."), theme.text_dim),
+        FileState::Unreadable(why) => (why.clone(), theme.danger),
     }
 }
 
@@ -233,7 +147,7 @@ impl Render for AgentSheet {
             .size_full()
         };
         let header = self.header(cx);
-        let page = self.page(stacked, window, cx);
+        let page = self.page(stacked, cx);
         let foot = div()
             .flex_none()
             .px(px(controls::LG))
@@ -251,12 +165,10 @@ impl Render for AgentSheet {
             .overflow_hidden()
             .rounded(px(controls::RADIUS_SHEET))
             .tone(&theme, Tone::Floating)
+            // A click inside is not a click on the scrim; it takes the keyboard back to the sheet.
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                    if this.edit.is_some() {
-                        this.edit = None;
-                    }
                     window.focus(&this.focus, cx);
                     cx.stop_propagation();
                 }),
@@ -288,33 +200,9 @@ impl Render for AgentSheet {
 }
 
 impl AgentSheet {
-    /// What stands at the foot: where a change is written, or that nothing is.
-    fn foot(&self) -> String {
-        let facts = &self.facts;
-        let next = if self.screen { "the next start" } else { "the next Thread" };
-        match self.way {
-            Way::Read => format!("Read from the files. Cursio changes nothing here: edit a file, and {next} has it."),
-            Way::Write => match (facts.file.as_ref(), facts.why_not_written()) {
-                (_, Some(_)) => format!("Read from the files. Cursio changes nothing here: edit a file, and {next} has it."),
-                (Some(file), None) => format!(
-                    "A change writes only its own key in {}. {} {} has it.",
-                    facts::tilde(&file.path),
-                    match file.format {
-                        facts::Format::Toml => "Its comments and its order stay.",
-                        _ => "Its order and its indent stay.",
-                    },
-                    if self.screen { "The next start" } else { "The next Thread" }
-                ),
-                (None, None) => format!("{} has no settings file that Cursio knows of: nothing is written.", facts.title),
-            },
-        }
-    }
-
     fn header(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let title = format!("{} settings", self.facts.title);
-        let writes = self.way == Way::Write && self.facts.file.is_some() && self.facts.why_not_written().is_none();
-        let about = if writes { "What it starts with. A change goes into its own file." } else { "What it starts with, read from its own files." };
         let close = named(
             controls::icon_button("agent-close", assets::CLOSE, theme)
                 .on(Tone::Floating)
@@ -341,7 +229,7 @@ impl AgentSheet {
                         div().text_size(px(controls::SECTION_TITLE)).line_height(px(controls::SECTION_LINE)).font_weight(FontWeight::SEMIBOLD).text_color(theme.text).child(SharedString::from(title)),
                         || "agent-title".to_string(),
                     ))
-                    .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(about)),
+                    .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child("What it starts with, read from its own files.")),
             )
             .child(close)
     }
@@ -375,26 +263,21 @@ impl AgentSheet {
         .into_any_element()
     }
 
-    fn page(&mut self, stacked: bool, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let theme = self.theme;
+    fn page(&mut self, stacked: bool, cx: &mut Context<Self>) -> AnyElement {
         let mut lines: Vec<AnyElement> = Vec::new();
         lines.push(self.head("Config file", "agent-head-file"));
         lines.push(self.file_block(cx));
-        let unreadable = matches!(self.facts.file.as_ref().map(|file| &file.state), Some(FileState::Unreadable(_)));
-        let no_file = matches!(self.facts.file.as_ref().map(|file| &file.state), Some(FileState::Missing));
-        if !self.facts.settings.is_empty() && !(no_file && self.way == Way::Read) {
+        let state = self.facts.file.as_ref().map(|file| &file.state);
+        let unreadable = matches!(state, Some(FileState::Unreadable(_)));
+        let no_file = matches!(state, Some(FileState::Missing));
+        if !self.facts.settings.is_empty() && !no_file {
             lines.push(self.head("A new Thread starts with", "agent-head-settings"));
-            let why_not = if self.way == Way::Write { self.facts.why_not_written() } else { None };
-            let (shown, left): (Vec<Setting>, Vec<Setting>) = if self.way == Way::Write {
-                (self.facts.settings.clone(), Vec::new())
-            } else {
-                self.facts.settings.clone().into_iter().partition(|setting| setting.value.is_some() || setting.said.as_deref().is_some_and(|said| said != "None"))
-            };
+            let (shown, left): (Vec<Setting>, Vec<Setting>) = self.facts.settings.clone().into_iter().partition(|setting| setting.shown.is_some());
             for (at, setting) in shown.iter().enumerate() {
-                lines.push(self.row(at, setting, why_not.is_some(), stacked, cx));
+                lines.push(self.row(at, setting, stacked));
             }
             if !left.is_empty() {
-                let names: Vec<&str> = left.iter().map(|setting| setting.def.label).collect();
+                let names: Vec<&str> = left.iter().map(|setting| setting.key.label).collect();
                 let title = self.facts.title;
                 let words = if shown.is_empty() {
                     format!("None of these is in the file: {}. {title} uses its own default for each.", names.join(", "))
@@ -410,7 +293,7 @@ impl AgentSheet {
         for note in self.facts.notes.clone() {
             lines.push(self.quiet_line(note, "agent-note"));
         }
-        if self.facts.vendor != VendorId::Dsh {
+        if self.facts.has_servers {
             let count = self.facts.servers.len();
             lines.push(self.head(if count == 0 { "MCP servers".to_string() } else { format!("MCP servers ({count})") }, "agent-head-servers"));
             if count == 0 {
@@ -420,10 +303,10 @@ impl AgentSheet {
                 };
                 lines.push(self.quiet_line(words, "agent-no-servers"));
             }
-            for (at, server) in self.facts.servers.clone().iter().enumerate() {
+            for (at, server) in self.facts.servers.iter().enumerate() {
                 lines.push(self.server_row(at, server));
             }
-            if let Some(note) = self.facts.servers_note.clone() {
+            for note in self.facts.servers_notes.clone() {
                 lines.push(self.quiet_line(format!("Not read: {note}"), "agent-servers-note"));
             }
         }
@@ -431,7 +314,7 @@ impl AgentSheet {
         if self.facts.rules.is_empty() {
             lines.push(self.quiet_line(self.facts.rules_hint, "agent-no-rules"));
         }
-        for (at, rule) in self.facts.rules.clone().iter().enumerate() {
+        for (at, rule) in self.facts.rules.iter().enumerate() {
             lines.push(self.rule_row(at, rule));
         }
         let list = div()
@@ -445,7 +328,6 @@ impl AgentSheet {
             .flex()
             .flex_col()
             .children(lines);
-        let _ = theme;
         named(widgets::scrolling(list, &self.scroll), || "agent-page".to_string()).into_any_element()
     }
 
@@ -453,57 +335,38 @@ impl AgentSheet {
     fn file_block(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let mono = self.mono.clone();
-        let folder = self.facts.folder.clone();
-        let mut file_notes = self.facts.file_notes.clone();
-        if self.way == Way::Write {
-            file_notes.extend(self.facts.why_not_written());
-        }
-        let (path_line, state_line, state_ink, format, file_path, can_open_file, can_open_folder) = match &self.facts.file {
+        let title = self.facts.title;
+        let (path_line, state_line, state_ink, format, file_path) = match &self.facts.file {
             Some(file) => {
-                let (words, ink): (String, _) = match &file.state {
-                    FileState::Found { bytes, lines, .. } => (format!("{bytes} bytes \u{b7} {lines} lines"), theme.text_dim),
-                    FileState::Missing if self.way == Way::Write && self.facts.why_not_written().is_none() && file.folder_exists => {
-                        (format!("No file yet. The first change you make here creates it; until then {} is on its own defaults.", self.facts.title), theme.text_dim)
-                    }
-                    FileState::Missing => (format!("No file yet. {} is on its own defaults.", self.facts.title), theme.text_dim),
-                    FileState::Unreadable(why) => (why.clone(), theme.danger),
-                };
-                (
-                    facts::tilde(&file.path),
-                    words,
-                    ink,
-                    Some(file.format.name()),
-                    Some(file.path.clone()),
-                    matches!(file.state, FileState::Found { .. } | FileState::Unreadable(_)),
-                    file.folder_exists,
-                )
+                let (words, ink) = state_words(&file.state, title, &theme);
+                (file.label.clone(), words, ink, Some(file.format.name()), Some(file.path.clone()))
             }
-            None => (
-                facts::tilde(&folder),
-                format!("{} has no settings file that Cursio knows of.", self.facts.title),
-                theme.text_dim,
-                None,
-                None,
-                false,
-                folder.is_dir(),
-            ),
+            None => (self.facts.folder_label.clone(), format!("{title} has no settings file that Cursio knows of."), theme.text_dim, None, None),
         };
-        let open_file = file_path.clone().map(|path| {
+        let can_open_file = self.facts.can_open_file();
+        let can_open_folder = self.facts.folder_exists;
+        // An agent with no settings file has no button for one.
+        let open_file = file_path.map(|path| {
             named(
                 widgets::button("agent-open-file", "Open config file", widgets::Kind::Secondary, theme)
                     .bg(crate::design::fill(&theme, Tone::Raised))
                     .disabled(!can_open_file)
-                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SheetEvent::Open(path.clone())))),
+                    // The file is the person's to edit in the editor they have for text (as the settings' own link does), and the sheet goes:
+                    // what it says is read when it is opened, so it is opened again to read the file as it is after the edit.
+                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                        crate::files::open(&path, crate::files::Open::Text);
+                        cx.emit(SheetEvent::Close);
+                    })),
                 || "agent-open-file".to_string(),
             )
         });
         let open_folder = {
-            let path = folder.clone();
+            let path = self.facts.folder.clone();
             named(
                 widgets::button("agent-open-folder", "Open folder", widgets::Kind::Secondary, theme)
                     .bg(crate::design::fill(&theme, Tone::Raised))
                     .disabled(!can_open_folder)
-                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SheetEvent::Open(path.clone())))),
+                    .on_click(move |_: &ClickEvent, _, _| crate::files::open(&path, crate::files::Open::Show)),
                 || "agent-open-folder".to_string(),
             )
         };
@@ -530,8 +393,8 @@ impl AgentSheet {
                         div().text_size(px(12.0)).line_height(px(17.0)).text_color(state_ink).child(SharedString::from(state_line)),
                         || "agent-file-state".to_string(),
                     ))
-                    .children(file_notes.into_iter().map(|note| {
-                        named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(note)), || "agent-file-note".to_string())
+                    .children(self.facts.file_notes.iter().map(|note| {
+                        named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(note.clone())), || "agent-file-note".to_string())
                     }))
                     .child(div().flex().items_center().gap(px(controls::SM)).children(open_file).child(open_folder)),
             ),
@@ -540,106 +403,31 @@ impl AgentSheet {
         .into_any_element()
     }
 
-    /// One setting: its words at the left, and at the right what the file says (A) or the control that writes it (B).
-    fn row(&mut self, at: usize, setting: &Setting, read_only: bool, stacked: bool, cx: &mut Context<Self>) -> AnyElement {
+    /// One setting that the file sets: its words at the left, and at the right what the file says; under the words in a narrow sheet.
+    fn row(&self, at: usize, setting: &Setting, stacked: bool) -> AnyElement {
         let theme = self.theme;
-        let def = setting.def;
-        let live = self.way == Way::Write && !read_only && def.kind != Kind::Fact;
-        let wide = matches!(def.kind, Kind::Choice(choices) if choices.iter().map(|choice| choice.label.chars().count()).sum::<usize>() > 22) || matches!(def.kind, Kind::Text);
-        let stack = live && (stacked || wide);
-        let failure = match self.results.get(def.id) {
-            Some(Err(why)) => Some(why.clone()),
-            _ => None,
-        };
-        let saved = matches!(self.results.get(def.id), Some(Ok(())));
-        let waiting = self.confirming.filter(|(id, _)| *id == def.id).and_then(|(_, value)| match def.kind {
-            Kind::Choice(choices) => choices.iter().find(|choice| choice.value == value).copied(),
-            _ => None,
-        });
-        // After a write the sheet says so beside the name of the setting, once, and the file it read again is what the value shows.
-        let saved_mark = saved.then(|| {
-            named(
-                div().flex_none().flex().items_center().gap(px(4.0)).text_size(px(11.5)).text_color(theme.text_faint).child(glyph(assets::CHECK, 12.0, theme.text_faint)).child("Saved"),
-                move || format!("agent-saved-{}", def.id),
-            )
-        });
-        let title = div()
-            .flex()
-            .items_center()
-            .gap(px(controls::SM))
-            .child(div().min_w_0().truncate().text_size(px(13.5)).line_height(px(TITLE_LINE)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(def.label))
-            .children(saved_mark);
+        let key = setting.key;
         let words = div()
             .flex_1()
             .min_w_0()
             .flex()
             .flex_col()
             .gap(px(2.0))
-            .child(title)
-            .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(def.about))
-            .children(failure.map(|why| named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.danger).child(SharedString::from(why)), move || format!("agent-failure-{}", def.id))))
-            .children(waiting.map(|choice| {
-                let risk = choice.risk.unwrap_or_default();
-                named(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(controls::XS))
-                        .pt(px(controls::XS))
-                        .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.warn).child(SharedString::from(risk)))
-                        .child(
-                            div()
-                                .flex()
-                                .gap(px(controls::SM))
-                                .child(named(
-                                    widgets::button(("agent-confirm", at), format!("Use {}", choice.label), widgets::Kind::Secondary, theme)
-                                        .danger()
-                                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.choose(def.id, choice, cx))),
-                                    move || format!("agent-confirm-{}", def.id),
-                                ))
-                                .child(named(
-                                    widgets::button(("agent-cancel", at), "Cancel", widgets::Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                                        this.confirming = None;
-                                        cx.notify();
-                                    })),
-                                    move || format!("agent-cancel-{}", def.id),
-                                )),
-                        ),
-                    move || format!("agent-risk-{}", def.id),
-                )
-            }));
-        let value_el: AnyElement = if live { self.control(at, setting, cx) } else { self.said(setting) };
-        // The way back to the agent's own default: a faint word at the end of a row. Where the key is not in the file the agent is on its own
-        // default, and a faint `Not set` stands in its place (a field says it itself).
-        let way_back: Option<AnyElement> = live.then(|| {
-            if setting.value.is_some() {
-                named(
-                    widgets::button(("agent-reset", at), "Reset", widgets::Kind::Quiet, theme)
-                        .h(px(24.0))
-                        .px(px(6.0))
-                        .text_size(px(12.0))
-                        .text_color(theme.text_faint)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.write(def.id, None, cx))),
-                    move || format!("agent-reset-{}", def.id),
-                )
-                .into_any_element()
-            } else if def.kind == Kind::Text {
-                div().into_any_element()
-            } else {
-                named(div().text_size(px(12.0)).text_color(theme.text_faint).child("Not set"), move || format!("agent-unset-{}", def.id)).into_any_element()
-            }
-        });
-        // Beside the control when the row has it at its right, in a column of its own so that the controls above one another end at the same
-        // place; at the right end of the name's line when the control stands under its words, so that a long track never runs past the card.
-        let (column, corner) = if stack {
-            (None, way_back)
-        } else {
-            (way_back.map(|word| div().flex_none().w(px(RESET_WIDTH)).flex().justify_end().child(word)), None)
-        };
+            .child(div().min_w_0().truncate().text_size(px(13.5)).line_height(px(TITLE_LINE)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(key.label))
+            .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(key.about));
+        let value = named(
+            div()
+                .flex_none()
+                .max_w(px(260.0))
+                .truncate()
+                .text_size(px(13.0))
+                .text_color(theme.text)
+                .child(SharedString::from(setting.shown.clone().unwrap_or_default())),
+            move || format!("agent-value-{}", key.id),
+        );
         named(
             div()
                 .id(("agent-row", at))
-                .relative()
                 .w_full()
                 .flex_none()
                 .min_h(px(scale::row_height(scale::Row::Setting)))
@@ -647,101 +435,16 @@ impl AgentSheet {
                 .py(px(scale::row_pad(scale::Row::Setting)))
                 .rounded(px(controls::RADIUS_CARD))
                 .flex()
-                .when(stack, |line| line.flex_col().gap(px(controls::XS)))
-                .when(!stack, |line| line.items_start().gap(px(controls::XL)))
+                .when(stacked, |line| line.flex_col().gap(px(controls::XS)))
+                .when(!stacked, |line| line.items_start().gap(px(controls::XL)))
                 .child(words)
-                .child({
-                    let line = div().flex_none().min_h(px(TITLE_LINE)).flex().items_center().gap(px(controls::SM));
-                    line.child(value_el).children(column)
-                })
-                .children(corner.map(|word| {
-                    div().absolute().top(px(scale::row_pad(scale::Row::Setting))).right(px(controls::MD)).h(px(TITLE_LINE)).flex().items_center().child(word)
-                })),
-            move || format!("agent-row-{}", def.id),
+                .child(div().flex_none().min_h(px(TITLE_LINE)).flex().items_center().child(value)),
+            move || format!("agent-row-{}", key.id),
         )
         .into_any_element()
     }
 
-    /// A: what the file says, as words.
-    fn said(&self, setting: &Setting) -> AnyElement {
-        let theme = self.theme;
-        let shown = setting.shown();
-        let unset = setting.value.is_none() && setting.said.is_none();
-        let id = setting.def.id;
-        named(
-            div()
-                .flex_none()
-                .max_w(px(260.0))
-                .truncate()
-                .text_size(px(13.0))
-                .text_color(if unset { theme.text_faint } else { theme.text })
-                .child(SharedString::from(shown)),
-            move || format!("agent-value-{id}"),
-        )
-        .into_any_element()
-    }
-
-    /// B: the control that writes the setting: a switch, a row of segments, or a thin field.
-    fn control(&mut self, at: usize, setting: &Setting, cx: &mut Context<Self>) -> AnyElement {
-        let theme = self.theme;
-        let def = setting.def;
-        match def.kind {
-            Kind::Switch => {
-                let on = setting.value.as_deref() == Some("true");
-                named(
-                    div().id(("agent-switch-box", at)).flex().flex_none().child(Switch::new(("agent-switch", at)).checked(on).tab_stop(false).on_click(cx.listener(
-                        move |this, flipped: &bool, _, cx| this.write(def.id, Some(Value::Bool(*flipped)), cx),
-                    ))),
-                    move || format!("agent-set-{}", def.id),
-                )
-                .into_any_element()
-            }
-            Kind::Choice(choices) => {
-                let current = setting.value.clone().unwrap_or_default();
-                let track = controls::segmented(theme).children(choices.iter().enumerate().map(|(ix, choice)| {
-                    let choice = *choice;
-                    let name = format!("agent-set-{}-{}", def.id, choice.value);
-                    // The segment that is lit is what the file says. The choice that waits for its second press is in the card above.
-                    let lit = choice.value == current;
-                    named(
-                        controls::segment(("agent-segment", at * 10 + ix), choice.label, lit, theme)
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.choose(def.id, choice, cx))),
-                        move || name,
-                    )
-                }));
-                named(track, move || format!("agent-set-{}", def.id)).into_any_element()
-            }
-            Kind::Text => {
-                if let Some(edit) = self.edit.as_ref().filter(|edit| edit.id == def.id) {
-                    return named(
-                        controls::field_well(&theme, FieldState::Focused)
-                            .id(("agent-field", at))
-                            .w(px(FIELD_WIDTH))
-                            .cursor_text()
-                            .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
-                            .child(div().flex_1().min_w_0().child(edit.field.clone())),
-                        move || format!("agent-set-{}", def.id),
-                    )
-                    .into_any_element();
-                }
-                let shown = setting.value.clone().unwrap_or_else(|| "Not set".to_string());
-                named(
-                    controls::field_well(&theme, FieldState::Rest)
-                        .id(("agent-field", at))
-                        .w(px(FIELD_WIDTH))
-                        .cursor_text()
-                        .hover_tone(&theme, Tone::Sunken)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.begin_edit(def.id, window, cx)))
-                        .child(div().min_w_0().truncate().text_color(if setting.value.is_none() { theme.text_faint } else { theme.text }).child(SharedString::from(shown))),
-                    move || format!("agent-set-{}", def.id),
-                )
-                .into_any_element()
-            }
-            Kind::Fact => self.said(setting),
-        }
-    }
-
-    fn server_row(&self, at: usize, server: &facts::ServerFact) -> AnyElement {
+    fn server_row(&self, at: usize, server: &ServerFact) -> AnyElement {
         let theme = self.theme;
         let name = server.name.clone();
         let key = crate::probe::slug(&name, || at.to_string());
@@ -770,11 +473,11 @@ impl AgentSheet {
         .into_any_element()
     }
 
-    fn rule_row(&self, at: usize, rule: &facts::RuleFact) -> AnyElement {
+    fn rule_row(&self, at: usize, rule: &RuleFact) -> AnyElement {
         let theme = self.theme;
-        let (right, ink) = match &rule.state {
-            RuleState::Read => (format!("{} lines", rule.lines), theme.text_faint),
-            RuleState::Skipped(why) => (why.to_string(), theme.text_faint),
+        let right = match &rule.state {
+            RuleState::Read => format!("{} lines", rule.lines),
+            RuleState::Skipped(why) => why.to_string(),
         };
         let skipped = matches!(rule.state, RuleState::Skipped(_));
         named(
@@ -798,7 +501,7 @@ impl AgentSheet {
                         .text_color(if skipped { theme.text_dim } else { theme.text })
                         .child(SharedString::from(rule.label.clone())),
                 )
-                .child(div().flex_none().text_size(px(11.5)).text_color(ink).child(SharedString::from(right))),
+                .child(div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(right))),
             move || format!("agent-rule-{at}"),
         )
         .into_any_element()
@@ -808,23 +511,26 @@ impl AgentSheet {
 // ---- the thread's side ---------------------------------------------------------------------------------------------------------------
 
 impl ChatView {
-    /// The vendor of this Thread's agent, when it has a sheet of the mock.
-    pub(in crate::chat_ui) fn mock_sheet_vendor(&self, cx: &App) -> Option<VendorId> {
-        let log = self.terminal.read(cx).chat()?;
-        let vendor = crate::vendors::by_key(&log.who)?;
-        facts::door_label(vendor).map(|_| vendor)
+    /// The agent of this Thread, when it has this sheet (`vendors::settings_door`) and the Thread runs on this computer: the sheet reads
+    /// this computer's files, and a Thread on another one has other files.
+    pub(in crate::chat_ui) fn sheet_vendor(&self, cx: &App) -> Option<VendorId> {
+        if !self.local {
+            return None;
+        }
+        let vendor = crate::vendors::by_key(&self.terminal.read(cx).chat()?.who)?;
+        vendor.spec().settings_sheet.map(|_| vendor)
     }
 
-    /// Opens the sheet of the mock over this Thread: the files that are read are the agent's, under this home, and the rules are those of
-    /// the Thread's folder.
+    /// Opens the sheet over this Thread: the files that are read are the agent's, under this home, and the rules are those of the
+    /// Thread's folder. Nothing is written.
     pub(in crate::chat_ui) fn open_agent_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(vendor), Some(way)) = (self.mock_sheet_vendor(cx), facts::mock_way()) else { return };
+        let Some(vendor) = self.sheet_vendor(cx) else { return };
         let project = self.agent_root(cx).or_else(|| std::env::current_dir().ok()).unwrap_or_default();
+        let Some(facts) = Facts::read(vendor, &project) else { return };
         let (theme, mono) = (self.theme, self.mono.clone());
-        let sheet = cx.new(|cx| AgentSheet::new(theme, mono, vendor, project, way, false, cx));
+        let sheet = cx.new(|cx| AgentSheet::new(theme, mono, facts, false, cx));
         let events = cx.subscribe_in(&sheet, window, |this, _, event: &SheetEvent, window, cx| match event {
             SheetEvent::Close => this.close_agent_sheet(window, cx),
-            SheetEvent::Open(path) => cx.emit(crate::chat_ui::ChatEvent::OpenFile(path.clone())),
         });
         let focus = sheet.read(cx).focus.clone();
         window.focus(&focus, cx);
@@ -853,6 +559,8 @@ pub(crate) struct Door {
 }
 
 impl Door {
+    /// The sheet over the pane's screen, for `vendor` in `project`; none for an agent that has no sheet. `put_away` is what the pane does
+    /// when the sheet is closed (by its cross, Esc, or the person going to the file to edit it).
     pub(crate) fn open<T: 'static>(
         theme: Theme,
         vendor: VendorId,
@@ -862,13 +570,11 @@ impl Door {
         cx: &mut Context<T>,
         put_away: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
     ) -> Option<Self> {
-        let way = facts::mock_way()?;
+        let facts = Facts::read(vendor, &project)?;
         let mono = SharedString::from(config.font.family.clone());
-        let sheet = cx.new(|cx| AgentSheet::new(theme, mono, vendor, project, way, true, cx));
-        let events = cx.subscribe_in(&sheet, window, move |this, _, event: &SheetEvent, window, cx| {
-            if matches!(event, SheetEvent::Close) {
-                put_away(this, window, cx);
-            }
+        let sheet = cx.new(|cx| AgentSheet::new(theme, mono, facts, true, cx));
+        let events = cx.subscribe_in(&sheet, window, move |this, _, event: &SheetEvent, window, cx| match event {
+            SheetEvent::Close => put_away(this, window, cx),
         });
         let focus = sheet.read(cx).focus.clone();
         window.focus(&focus, cx);
@@ -885,10 +591,6 @@ impl Door {
 
     pub(crate) fn focus(&self, cx: &App) -> FocusHandle {
         self.sheet.read(cx).focus.clone()
-    }
-
-    pub(crate) fn type_text(&self, text: &str, window: &mut Window, cx: &mut App) {
-        self.sheet.update(cx, |sheet, cx| sheet.type_text(text, window, cx));
     }
 
     pub(crate) fn report(&self, cx: &App) -> String {
