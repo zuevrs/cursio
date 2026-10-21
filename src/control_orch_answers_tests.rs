@@ -115,3 +115,63 @@ fn a_start_that_cannot_work_answers_at_once_closes_the_dead_pane_and_max_childre
     );
 }
 
+#[test]
+fn wait_state_parses_working_and_multi_pane_wait_prints_one_line_per_pane() {
+    assert_eq!(WaitState::parse("working"), Some(WaitState::Working));
+    assert_eq!(WaitState::parse_list("idle,working").unwrap(), vec![WaitState::Idle, WaitState::Working]);
+    assert_eq!(WaitState::Working.word(), "working");
+    assert_eq!(WaitState::Working.exit_code(), EXIT_IDLE);
+
+    let p7 = PaneExplain {
+        pane: 7,
+        name: Some("w1".into()),
+        parent_pane: Some(1),
+        child_panes: Vec::new(),
+        process: "codex".into(),
+        pid: 42,
+        child_pids: Vec::new(),
+        exited: None,
+        state: Some(AgentState::Working),
+        message: Some("Editing src/main.rs".into()),
+        last_hook_event: Some("working".into()),
+        last_hook_age_secs: Some(1.0),
+        screen_prompt_match: None,
+        active_turn: Some("t1".into()),
+        active_ask: None,
+        silence_secs: 1.0,
+    };
+    let p8 = PaneExplain {
+        pane: 8,
+        name: Some("w2".into()),
+        state: Some(AgentState::Done),
+        message: Some("Finished tests".into()),
+        active_turn: None,
+        ..p7.clone()
+    };
+    let explained = [p7.clone(), p8.clone()];
+
+    // `for: "working"` matches on one pane and on several (`any: true` and `any: false`).
+    let single_work = evaluate_wait_panes(&[7], &explained, &[WaitState::Working], false, 120.0);
+    assert_eq!(single_work.as_ref().map(|(id, st, _)| (*id, *st)), Some((7, WaitState::Working)));
+    let any_work = evaluate_wait_panes(&[7, 8], &explained, &[WaitState::Working], true, 120.0);
+    assert_eq!(any_work.as_ref().map(|(id, st, _)| (*id, *st)), Some((7, WaitState::Working)));
+    assert!(evaluate_wait_panes(&[7, 8], &explained, &[WaitState::Working], false, 120.0).is_none());
+
+    // Multi-pane `wait_rich_with` prints one line for each pane it waited on.
+    let p7_done = PaneExplain {
+        state: Some(AgentState::Done),
+        message: Some("Edited src/main.rs".into()),
+        active_turn: None,
+        ..p7
+    };
+    let both_done = [p7_done.clone(), p8];
+    let (matched_id, matched_st, matched_exp) =
+        evaluate_wait_panes(&[7, 8], &both_done, &[WaitState::Idle], false, 120.0).unwrap();
+    let text = wait_match_text(&[7, 8], matched_id, matched_st, matched_exp.as_ref(), &both_done, 120.0);
+    assert_eq!(
+        text,
+        "pane 7 idle: Edited src/main.rs\npane 8 idle: Finished tests"
+    );
+}
+
+
