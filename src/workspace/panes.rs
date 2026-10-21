@@ -501,6 +501,8 @@ impl Workspace {
                     TerminalEvent::Subagents => cx.notify(),
                     TerminalEvent::Chat => {
                         this.chat_changed(id, window, cx);
+                        // A turn that ended and changed files is the one the first group of the changes is of.
+                        this.turn_noted(id, cx);
                         this.nudge_card(id, cx);
                         this.touch(cx);
                     }

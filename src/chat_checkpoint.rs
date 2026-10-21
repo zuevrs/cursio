@@ -6,6 +6,9 @@ use crate::chat::Item;
 use crate::checkpoint::{self, Checkpoint, Report, Why};
 use std::path::{Path, PathBuf};
 
+mod turn_files;
+pub use turn_files::changed_files;
+
 /// What is said of a turn whose checkpoints are not there any more.
 const GONE: &str = "The checkpoint of this turn is gone: it was cleared away, or the project's git was changed.";
 

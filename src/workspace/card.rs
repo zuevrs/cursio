@@ -26,6 +26,7 @@ pub(in crate::workspace) use session_marks::Archiving;
 mod session_rows;
 mod session_tail;
 mod ship_view;
+pub(super) mod turn_group;
 mod review_ask;
 mod usage_card;
 mod usage_foot;
@@ -198,6 +199,8 @@ pub(super) struct Card {
     pub(super) changes_scope: ReviewScope,
     /// What the Changes view keeps beyond what git says: the commit box, what is asked a second time, the pull request.
     pub(super) ship: ship::Ship,
+    /// The files that the last turn of a Thread changed, which are the first group of the changes (`turn_group`).
+    pub(super) turn: turn_group::TurnGroup,
     /// The files that are picked in the Files view (clicked with ⌘ held), in the order they were picked in, to be sent to the
     /// agent together (`files_choice`).
     pub(super) chosen: Vec<PathBuf>,
@@ -1076,6 +1079,9 @@ impl Workspace {
             self.card_count_changes(&root, false, cx);
         }
         if self.files.open {
+            // What the last turn of a Thread changed (the first group of the changes) is read while the panel is there, whichever
+            // of its views is shown, so that it is already there when the changes are.
+            self.turn_follow(&root, cx);
             // The checks of the pull request, while the panel is there to show them; and what git says of the changes, while
             // they are what the panel shows.
             self.ship_poll(&root, cx);
