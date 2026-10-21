@@ -360,7 +360,9 @@ fn lit(lines: &[Detail], most: usize, look: &Look, lang: Option<highlight::Lang>
         return details_lit(lines, most.min(MOST_CARD), look.theme, look.mono, lang).into_any_element();
     }
     let (addresses, words) = pictures::split_pictures(lines);
-    details_lit(&words, most.min(MOST_CARD), look.theme, look.mono, lang).child(pictures::tool_pictures(&addresses, look.ix, look.theme)).into_any_element()
+    details_lit(&words, most.min(MOST_CARD), look.theme, look.mono, lang)
+        .child(pictures::tool_pictures(&addresses, look.ix, look.theme, !words.is_empty()))
+        .into_any_element()
 }
 
 /// What a tool printed without the escapes of the terminal.

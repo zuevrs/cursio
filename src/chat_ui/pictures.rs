@@ -532,9 +532,12 @@ fn tool_thumb(uri: &str, ix: usize, at: usize, theme: Theme) -> AnyElement {
 
 /// The pictures of a tool's card, as thumbnails side by side where the column has room for them, in the inset of the lines above them.
 /// A card draws four at most, as a question does (`MOST`).
-pub(super) fn tool_pictures(addresses: &[&str], ix: usize, theme: Theme) -> Div {
+pub(super) fn tool_pictures(addresses: &[&str], ix: usize, theme: Theme, after_words: bool) -> Div {
     let thumbs = addresses.iter().take(MOST).enumerate().map(|(at, uri)| tool_thumb(uri, ix, at, theme));
-    div().w_full().flex().flex_wrap().items_start().gap(px(S2)).px(px(S3)).pb(px(S1)).children(thumbs)
+    // Under the last line of words a picture keeps a gap of its own (it touched the line, seen in the first picture of the row); with no words
+    // the room that the card keeps above its lines is the gap.
+    let above = if after_words { S2 } else { 0.0 };
+    div().w_full().flex().flex_wrap().items_start().gap(px(S2)).px(px(S3)).pt(px(above)).pb(px(S1)).children(thumbs)
 }
 
 #[cfg(test)]

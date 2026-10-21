@@ -58,6 +58,7 @@ fn a_picture_a_tool_sent_is_a_thumbnail_in_its_row_which_is_open_at_rest_and_the
     let said = turn(vec![
         call("call-1", "screen_screenshot", vec![Detail::Output("window 12, 720x450".into()), line_of(&shot)]),
         call("call-2", "screen_windows", vec![Detail::Output("window 12, 720x450".into())]),
+        call("call-3", "screen_windows", vec![Detail::Output("window 12, 720x450".into()), Detail::Output("window 13, 400x300".into())]),
     ]);
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
@@ -73,14 +74,23 @@ fn a_picture_a_tool_sent_is_a_thumbnail_in_its_row_which_is_open_at_rest_and_the
         assert!(thumb.1 >= body.1 && thumb.1 + thumb.3 <= body.1 + body.3 + 0.5, "inside the card of its row: {thumb:?} in {body:?}");
         assert!(!rest.contains_key("chat-toolpic-1-0-unavailable"), "a picture that is there has no word for its absence");
 
-        // The card of the row of words, opened, is what this card is without its picture: the picture takes its own height and a point or
-        // so of room, and the line that names the file takes none, since it is not a line of the card.
-        view.update(cx, |view, cx| view.toggle("tool-3", 3, cx));
+        // The card of the row of words, opened, is what this card is without its picture: the picture takes its own height, the gap that
+        // keeps it from the last line of words (8) and a point or so of room, and the line that names the file takes none, since it is
+        // not a line of the card.
+        view.update(cx, |view, cx| {
+            view.toggle("tool-3", 3, cx);
+            view.toggle("tool-5", 5, cx);
+        });
         drawn_again(window, cx);
         crate::widgets::advance_clock(std::time::Duration::from_millis(600));
         let both = drawn_again(window, cx);
-        let (with, without) = (both["chat-tool-body-1"].3, both["chat-tool-body-3"].3);
-        assert!((with - without - (200.0 + 4.0)).abs() < 1.5, "the card with the picture is {with} high and the one with words only {without}: the difference is the picture and no line of text");
+        let (with, without, two_lines) = (both["chat-tool-body-1"].3, both["chat-tool-body-3"].3, both["chat-tool-body-5"].3);
+        assert!((with - without - (200.0 + 8.0 + 4.0)).abs() < 1.5, "the card with the picture is {with} high and the one with words only {without}: the difference is the picture, its gap and no line of text");
+        // The gap is ABOVE the picture, between it and the last line of words: it stands under the room that the card keeps above its lines (8),
+        // the one line of words (what a second line adds to a card) and the gap (8). Without the gap it stood 8 higher and touched the line.
+        let (line, offset) = (two_lines - without, thumb.1 - body.1);
+        assert!(line > 10.0 && line < 30.0, "a line of words is {line} high");
+        assert!(offset >= 8.0 + line + 8.0 - 0.5, "the picture stands {offset} under the top of its card; the room above, one line ({line}) and a gap of 8 are {}", 8.0 + line + 8.0);
 
         // The person may shut it, and the picture is gone with the card once the card has gone back: a card that shuts is drawn as it
         // goes (it is seen to shut at the first frame after the press), so the motion clock is moved past that.
@@ -124,7 +134,7 @@ fn a_picture_that_is_gone_or_is_no_picture_is_one_quiet_line_in_its_place_and_it
         for (ix, name) in [(1, "chat-toolpic-1-0-unavailable"), (3, "chat-toolpic-3-0-unavailable")] {
             let (body, quiet) = (both[&format!("chat-tool-body-{ix}")].3, both[name]);
             assert!(quiet.3 > 8.0 && quiet.3 < 24.0, "{name} is one line: {quiet:?}");
-            assert!((body - words_only - (quiet.3 + 4.0)).abs() < 1.5, "the card of {name} is {body} high and the one of words only {words_only}: the quiet line is all that is added");
+            assert!((body - words_only - (quiet.3 + 8.0 + 4.0)).abs() < 1.5, "the card of {name} is {body} high and the one of words only {words_only}: the quiet line and its gap are all that is added");
         }
     })
     .unwrap();
