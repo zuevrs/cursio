@@ -520,6 +520,13 @@ const PROGRAM_ROW: f32 = 28.0;
 const PROGRAM_MARK: f32 = 16.0;
 /// How far in a program that another one began stands.
 const PROGRAM_KID: f32 = 10.0;
+/// What a fact of the card (`Last`, `Branch`) is set in: its label over its value, each with the line of its own, and the room between
+/// one fact and the next, which is more than the room between a label and its value so that each pair reads as one.
+const FACT_LABEL: f32 = 11.0;
+const FACT_LABEL_LINE: f32 = 14.0;
+const FACT_VALUE: f32 = 12.0;
+const FACT_VALUE_LINE: f32 = 17.0;
+const FACTS_GAP: f32 = 8.0;
 
 impl Render for FactsCard {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -562,7 +569,7 @@ impl Render for FactsCard {
         // How the tab stands has the whole width under the name, in its tone; each other fact is a row of its own.
         let state = self.rows.first().filter(|row| row.is_state()).cloned();
         let has_rows = self.rows.iter().any(|row| !row.is_state());
-        let rows = self.rows.iter().filter(|row| !row.is_state()).cloned().map(|row| {
+        let rows = self.rows.iter().filter(|row| !row.is_state()).cloned().enumerate().map(|(at, row)| {
             let tone = match row.tone {
                 facts::Tone::Calm => theme.text,
                 facts::Tone::Dirty => theme.warn,
@@ -591,14 +598,19 @@ impl Render for FactsCard {
                     }))
                     .into_any_element()
             };
-            div()
-                .flex()
-                .items_baseline()
-                .gap(px(10.0))
-                .text_size(px(12.0))
-                .line_height(px(17.0))
-                .child(div().w(px(78.0)).flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(row.label))
-                .child(div().flex_1().min_w_0().child(value))
+            // A fact is its label over its value, both from the one left edge of the card, where the name, the line of how the tab stands
+            // and the marks of the programs begin too. The label stood in a column of its own at the left and the value at 88 points from
+            // the edge, a place that nothing above it was at, and the two were of two sizes in one line, on two baselines; stacked, there is
+            // no column to be off and no line to share.
+            let label = probe::named(
+                div().min_w_0().truncate().text_size(px(FACT_LABEL)).line_height(px(FACT_LABEL_LINE)).text_color(theme.text_faint).child(row.label),
+                move || format!("tab-card-label-{tab}-{at}"),
+            );
+            let value = probe::named(
+                div().min_w_0().text_size(px(FACT_VALUE)).line_height(px(FACT_VALUE_LINE)).child(value),
+                move || format!("tab-card-value-{tab}-{at}"),
+            );
+            probe::named(div().flex().flex_col().gap(px(1.0)).child(label).child(value), move || format!("tab-card-fact-{tab}-{at}"))
         });
         // The programs of the tab: a row for each, with the mark of its pane, its name and the folder under it, and at the right how it
         // stands in the colour of how it stands (a program that runs has no word). What another pane began is a step in and has the
@@ -770,7 +782,10 @@ impl Render for FactsCard {
                 .children(buttons)
                 .when_some(programs, |this, block| this.child(div().h(px(1.0)).my(px(2.0)).bg(theme.card_border)).child(block))
                 .when_some(procs, |this, block| this.child(div().h(px(1.0)).my(px(2.0)).bg(theme.card_border)).child(block))
-                .when(has_rows, |this| this.child(div().h(px(1.0)).my(px(2.0)).bg(theme.card_border)).children(rows)),
+                .when(has_rows, |this| {
+                    let facts = probe::named(div().flex().flex_col().gap(px(FACTS_GAP)), move || format!("tab-card-facts-{tab}")).children(rows);
+                    this.child(div().h(px(1.0)).my(px(2.0)).bg(theme.card_border)).child(facts)
+                }),
             move || format!("tab-card-{tab}"),
         )
         .into_any_element()
@@ -1050,3 +1065,7 @@ mod tests {
         assert!(!said_on_last_row("Нормально — жду задачу.", quiet.last.as_ref()));
     }
 }
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "tab_facts/look_tests.rs"]
+mod look_tests;
