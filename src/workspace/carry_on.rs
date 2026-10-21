@@ -312,7 +312,7 @@ impl Workspace {
 }
 
 /// Extracts `(binary, full_tail_after_dash_dash)` when `command` is a `cursio acp ... -- <custom>` command whose adapter after
-/// `--` is not one of the built-in `Product` adapters (`npx`, `omp`, `cursor-agent`, `opencode`).
+/// `--` is not one of the built-in `Product` adapters (`npx`, `omp`, `cursor-agent`, `opencode`, `gemini`, `dsh`).
 fn custom_acp_after_dash_dash(command: &str) -> Option<(&str, &str)> {
     let (before, after) = command.split_once(" -- ")?;
     if !split_command_words(before).contains(&"acp") {
@@ -1224,9 +1224,12 @@ mod tests {
                 "Product::adapter for {product:?} ({adapter}) must be recognized as a built-in Product adapter"
             );
         }
+        // Gemini CLI and dsh are Products since `fix16_agent_dsh_gemini` (the loop above has them): their adapters are built in. A program
+        // that no Product runs is custom.
+        assert_eq!(custom_acp_after_dash_dash("\"$CURSIO_BIN\" acp --name \"Gemini CLI\" -- gemini --acp"), None);
         assert_eq!(
-            custom_acp_after_dash_dash("\"$CURSIO_BIN\" acp --name \"Gemini CLI\" -- gemini --acp"),
-            Some(("gemini", "gemini --acp"))
+            custom_acp_after_dash_dash("\"$CURSIO_BIN\" acp --name \"Goose\" -- goose acp"),
+            Some(("goose", "goose acp"))
         );
         assert_eq!(
             custom_acp_after_dash_dash("\"$CURSIO_BIN\" acp -- /opt/custom-agent --stdio"),

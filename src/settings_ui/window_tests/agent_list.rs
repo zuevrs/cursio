@@ -233,8 +233,9 @@ fn the_page_has_one_list_with_a_row_for_each_agent_that_is_here_and_no_other_pla
 fn how_an_agent_opens_is_on_a_line_of_its_own_under_the_buttons_in_every_panel_with_a_chip_or_without_one(cx: &mut TestAppContext) {
     // the calm Agents page (build6_settings_agents): the choice is in the row's panel, which a press on the row opens (one at a time).
     let home = home_of("opens");
-    let ids = ["claude-code", "codex", "gemini-cli", "opencode"];
-    let agents = entries_named(&["Claude Code", "Codex", "Gemini CLI", "OpenCode"]);
+    // Grok is the agent with two forms and no account chip: Gemini CLI has one since it is a Product (`fix16_agent_dsh_gemini`).
+    let ids = ["claude-code", "codex", "grok", "opencode"];
+    let agents = entries_named(&["Claude Code", "Codex", "Grok", "OpenCode"]);
     let (_guard, handle, view) = the_list(cx, &Config::default(), agents.into_iter().map(|entry| (entry, State::Found)).collect(), &home);
     for width in [900.0, 640.0] {
         super::welcome_settings::narrow(cx, handle, width, 900.0);

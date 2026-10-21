@@ -198,8 +198,9 @@ fn a_thread_of_an_agent_with_no_screen_has_no_start_a_new_thread(cx: &mut TestAp
     }
     assert_eq!(state_buttons(DeadEnd::DidNotOpen, "Helper", false, false), vec![DeadEndButton::TryAgain]);
 
-    // Window check: `chat-state-new` is not drawn for an agent without its own screen ("Helper" and "Gemini CLI").
-    for who in ["Helper", "Gemini CLI"] {
+    // Window check: `chat-state-new` is not drawn for an agent without its own screen ("Helper" and "Goose": not one of the eight, and
+    // Gemini CLI and dsh have a screen since `fix16_agent_dsh_gemini`, so they are in the table above with the others).
+    for who in ["Helper", "Goose"] {
         let failed = room_of(
             cx,
             true,

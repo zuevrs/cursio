@@ -338,10 +338,19 @@ fn a_path_pressed_in_a_tool_row_opens_the_file_beside_the_thread_without_opening
         ws.toggle_files(window, cx);
     });
     assert!(opened.2.read_with(cx, |ws, _| ws.files.open), "the right dock is open");
+    // An open panel looks at the folder of the pane in front, and the stand-in tree is gone after its first frame (a stand-in terminal has no
+    // folder, so it is the one the test runs in): the path that is pressed is a file of the project that the panel shows.
+    let root = opened.2.read_with(cx, |ws, _| ws.files.tree.as_ref().map(|tree| tree.root().to_path_buf())).expect("the open panel has a tree");
     cx.update(|cx| {
-        chat.update(cx, |_, cx| cx.emit(crate::chat_ui::ChatEvent::OpenFile(PathBuf::from(ROOT).join("2/src/main.rs"))));
+        chat.update(cx, |_, cx| cx.emit(crate::chat_ui::ChatEvent::OpenFile(root.join("src/main.rs"))));
     });
     let over = step(cx, &opened, nothing);
     assert!(opened.2.read_with(cx, |ws, _| ws.files.open), "the right dock stays open");
-    assert!(over.previewing && over.seen.is_none(), "with the right dock open at 990 wide, the file covers the Thread");
+    assert!(
+        over.previewing && over.seen.is_none(),
+        "with the right dock open at 990 wide, the file covers the Thread (the panel's tree is of {root:?}): previewing {} seen {:?} panes {:?}",
+        over.previewing,
+        over.seen,
+        over.of
+    );
 }

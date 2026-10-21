@@ -1244,7 +1244,8 @@ fn a_command_of_the_agents_screen_that_is_chosen_in_the_list_opens_the_terminal(
 
 #[gpui_kit::test]
 fn an_agent_with_no_terminal_of_its_own_has_nowhere_to_go_for_a_screen_and_no_new_thread(cx: &mut TestAppContext) {
-    let mut said = vec![Event::Hello { who: "dsh".into(), cwd: "/w".into(), ready: true, session: Some("s-dsh".into()) }];
+    // Not one of the eight (a custom ACP server): dsh and Gemini CLI have a screen of their own since `fix16_agent_dsh_gemini`.
+    let mut said = vec![Event::Hello { who: "Helper".into(), cwd: "/w".into(), ready: true, session: Some("s-helper".into()) }];
     said.extend(one_turn());
     let (_guard, handle, terminal, view) = slash_window(cx, said);
     let (seen, _listening) = watch_events(&view, cx);
@@ -1254,7 +1255,7 @@ fn an_agent_with_no_terminal_of_its_own_has_nowhere_to_go_for_a_screen_and_no_ne
         write_and_send(&view, "/new", window, cx);
         assert!(said_so().is_empty(), "{:?}", said_so());
         // Thread has its capital (fix6_thread_capital).
-        assert_eq!(quiet_notes(&terminal, cx), ["/settings is not available in a Thread with dsh.", "dsh has no terminal to start a new Thread in."]);
+        assert_eq!(quiet_notes(&terminal, cx), ["/settings is not available in a Thread with Helper.", "Helper has no terminal to start a new Thread in."]);
         // Choosing the row in the list says the same, and opens nothing.
         view.update(cx, |view, cx| view.add_text("/the", window, cx));
     })
@@ -1263,7 +1264,7 @@ fn an_agent_with_no_terminal_of_its_own_has_nowhere_to_go_for_a_screen_and_no_ne
     cx.update_window(handle, |_, window, cx| {
         assert_eq!(view.read(cx).offers().unwrap().0, ["/theme"]);
         view.update(cx, |view, cx| view.offer_accept(Some(0), window, cx));
-        assert_eq!(quiet_notes(&terminal, cx).last().map(String::as_str), Some("/theme is not available in a Thread with dsh."));
+        assert_eq!(quiet_notes(&terminal, cx).last().map(String::as_str), Some("/theme is not available in a Thread with Helper."));
     })
     .unwrap();
     assert!(seen.borrow().is_empty(), "nothing was opened or started: {:?}", seen.borrow());

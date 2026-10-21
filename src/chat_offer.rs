@@ -1346,7 +1346,12 @@ mod tests {
         talk("omp", vec![models(), levels(), modes()], agent)
     }
 
-    /// An agent that is not one of the six: no terminal of its own to go to.
+    /// An agent that is not one of the eight (a custom ACP server): no terminal of its own to go to.
+    fn helper() -> Talk {
+        talk("Helper", vec![models(), modes()], vec![])
+    }
+
+    /// dsh: it starts as a Thread and has a screen of its own as the other form (`Product::Dsh`, `fix16_agent_dsh_gemini`).
     fn dsh() -> Talk {
         talk("dsh", vec![models(), modes()], vec![])
     }
@@ -1388,8 +1393,10 @@ mod tests {
         // Every one of them, for an agent that has what they need.
         let every = talk("Codex", vec![models(), levels(), modes(), setting("fast-mode", "", "false", &[("true", "On"), ("false", "Off")])], vec![]);
         assert_eq!(builtins(&every), Builtin::ALL.to_vec());
-        // An agent that is not one of the six has no terminal to start another thread in, and no compacting of its own.
-        assert_eq!(builtins(&dsh()), [Builtin::Model, Builtin::Mode, Builtin::Plan, Builtin::Undo, Builtin::Diff]);
+        // An agent that is not one of the eight has no terminal to start another thread in, and no compacting of its own.
+        assert_eq!(builtins(&helper()), [Builtin::Model, Builtin::Mode, Builtin::Plan, Builtin::Undo, Builtin::Diff]);
+        // dsh has a screen of its own now, so its pane starts the next Thread and a branch by it, as the others' do.
+        assert_eq!(builtins(&dsh()), [Builtin::Model, Builtin::Mode, Builtin::Plan, Builtin::New, Builtin::Fork, Builtin::Undo, Builtin::Diff]);
         // A thread that is not ready runs none: the agent is not there to be told.
         assert!(builtins(&Talk { ready: false, ..claude() }).is_empty());
         // Plan is the window's only where the agent has a plan mode to switch to.
@@ -1436,12 +1443,12 @@ mod tests {
         assert_eq!(rows[0].badge(), Some("Open in Terminal"));
         assert_eq!(rows[0].section(), Some(Section::Terminal));
         assert_eq!(rows[0].text(), "/settings ");
-        for who in ["omp", "Claude", "Codex", "pi", "OpenCode", "Cursor Agent"] {
+        for who in ["omp", "Claude", "Codex", "pi", "OpenCode", "Cursor Agent", "Gemini CLI", "dsh"] {
             let rows = offers(&talk(who, vec![], vec![]), &[], "settings", 8);
             assert_eq!(rows[0].badge(), Some("Open in Terminal"), "{who}");
         }
         // An agent with no screen of its own has nowhere to send it: the row says so, with no tag (Thread has its capital: fix6_thread_capital).
-        let rows = offers(&dsh(), &[], "set", 40);
+        let rows = offers(&helper(), &[], "set", 40);
         assert_eq!(titles(&rows), ["/settings", "/setup"]);
         assert_eq!(rows[0].badge(), None);
         assert_eq!(rows[0].note(), "Not available in a Thread");
@@ -1517,9 +1524,9 @@ mod tests {
         let fresh = Talk { last_user: None, ..claude() };
         assert!(why(&fresh, "/fork").contains("message"), "{}", why(&fresh, "/fork"));
         assert!(why(&fresh, "/undo").contains("message"));
-        assert!(why(&dsh(), "/new").contains("dsh"), "{}", why(&dsh(), "/new"));
-        assert!(why(&dsh(), "/fork").contains("dsh"), "{}", why(&dsh(), "/fork"));
-        assert!(why(&dsh(), "/thinking").contains("dsh"));
+        assert!(why(&helper(), "/new").contains("Helper"), "{}", why(&helper(), "/new"));
+        assert!(why(&helper(), "/fork").contains("Helper"), "{}", why(&helper(), "/fork"));
+        assert!(why(&helper(), "/thinking").contains("Helper"));
         assert!(why(&Talk { ready: false, ..claude() }, "/model").contains("ready"));
     }
 

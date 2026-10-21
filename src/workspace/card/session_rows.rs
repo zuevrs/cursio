@@ -2072,12 +2072,13 @@ mod tests {
         items.push(item("Gemini CLI", "g1", "Plan the release", "/work/api", 500));
         let listed = chips_of(&items, &chosen(&[]));
         assert_eq!(seen(&listed)[7..], [("Gemini CLI", 1, false)]);
-        assert_eq!(listed[7].key.as_deref(), Some("gemini cli"));
+        // Gemini CLI is a `Product` since `fix16_agent_dsh_gemini`, so the filter knows it by the key of the Product; it has no chip of the six.
+        assert_eq!(listed[7].key.as_deref(), Some("gemini"));
         assert_eq!(listed[7].slug, "gemini-cli");
         // One that was chosen and has no row any more (the setting is kept between runs) still has its chip, to be let go of: else
         // the list would be empty and nothing in the head would say why.
-        let stale = chips_of(&items[..4], &chosen(&["gemini cli"]));
-        assert_eq!(seen(&stale)[7..], [("gemini cli", 0, true)]);
+        let stale = chips_of(&items[..4], &chosen(&["gemini"]));
+        assert_eq!(seen(&stale)[7..], [("gemini", 0, true)]);
         assert!(!stale[0].on);
         assert_eq!(chips_of(&items[..4], &chosen(&[])).len(), 7);
     }
