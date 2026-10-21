@@ -200,3 +200,35 @@ fn the_commands_of_the_thread_take_the_pair_as_the_menu_does(cx: &mut TestAppCon
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn a_thread_that_is_gone_back_to_shows_the_pair_with_the_level_it_was_on(cx: &mut TestAppContext) {
+    // `session/load` says the options of the session, and its model is the id that the session was left on: the level is read from it.
+    let said = vec![
+        Event::Hello { who: WHO.into(), cwd: "/w".into(), ready: true, session: Some("sess-9".into()) },
+        Event::Resumed { loaded: true, told: 5 },
+        Event::Settings { items: vec![cursor_models(TWIN)] },
+    ];
+    let (_guard, handle, terminal, _view) = chat_window(cx, true, said);
+    let model = model_now(&terminal, cx);
+    assert_eq!((model.chip.as_str(), model.level.as_deref()), ("Claude 4.5 Sonnet", Some("Thinking on")));
+    assert_eq!(model.rows.len(), 2, "the model and the one that is not listed twice");
+    let (_, on, next) = crate::chat_ui::level_slider::option_of(&model).expect("a switch");
+    assert_eq!((on, next.as_str()), (true, BASE));
+    // The menu, opened from the chip, has the same: one row for the model, lit, and the switch that asks for the model's own id.
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        window.render_frame(cx);
+        window.click(("setting", 0usize), cx);
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let boxes = boxes_drawn();
+        assert_eq!(names_with(&boxes, "chat-setting-model-"), [row_of(TWIN), row_of("gpt-5.2"), "chat-setting-model-switch".to_string()], "{boxes:?}");
+        forget_told();
+        click_on(window, cx, "chat-setting-model-switch");
+        assert_eq!(said_so(), [set(BASE)]);
+    })
+    .unwrap();
+}
