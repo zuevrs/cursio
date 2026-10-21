@@ -1,0 +1,563 @@
+use super::{Window, one_line, points};
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+/// The deepest `cursio screen tree` walks into a window's elements.
+pub const MOST_TREE_DEPTH: usize = 8;
+
+/// The most elements `cursio screen tree` prints for one window.
+pub const MOST_TREE_ELEMENTS: usize = 400;
+
+/// The most characters of a title, description or value printed on one line.
+pub const MOST_ELEMENT_TEXT: usize = 200;
+
+/// One element of a window's accessibility tree.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AxNode {
+    pub role: String,
+    pub subrole: Option<String>,
+    pub title: String,
+    pub description: String,
+    pub value: Option<String>,
+    pub enabled: Option<bool>,
+    pub focused: bool,
+    /// Bounding box in screen points `(x, y, width, height)`.
+    pub frame: Option<(f64, f64, f64, f64)>,
+    pub can_press: bool,
+    pub children: Vec<AxNode>,
+    /// Children that were not read when the platform walk stopped at a bound.
+    pub omitted_children: usize,
+}
+
+impl AxNode {
+    /// Whether this element is a password or secure text field whose value must
+    /// never be read or printed.
+    pub fn is_secure(&self) -> bool {
+        self.role.trim().eq_ignore_ascii_case("AXSecureTextField")
+            || self
+                .subrole
+                .as_deref()
+                .is_some_and(|subrole| subrole.trim().eq_ignore_ascii_case("AXSecureTextField"))
+    }
+
+    /// The clipped title or description shown in quotes on the element's line.
+    pub fn label(&self) -> String {
+        let raw = if !self.title.trim().is_empty() {
+            self.title.trim()
+        } else {
+            self.description.trim()
+        };
+        if raw.is_empty() {
+            String::new()
+        } else {
+            one_line(raw, MOST_ELEMENT_TEXT)
+        }
+    }
+
+    /// The clipped value shown after `=`, or `None` when empty or when the
+    /// element is a secure text field.
+    pub fn safe_value(&self) -> Option<String> {
+        if self.is_secure() {
+            return None;
+        }
+        let val = self.value.as_deref()?.trim();
+        if val.is_empty() {
+            None
+        } else {
+            Some(one_line(val, MOST_ELEMENT_TEXT))
+        }
+    }
+
+    fn total_elements(&self) -> usize {
+        1 + self.omitted_children + self.children.iter().map(Self::total_elements).sum::<usize>()
+    }
+}
+
+/// One numbered `[ref]` from the last `screen_tree` of a window.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TreeRef {
+    pub index: usize,
+    pub path: Vec<usize>,
+    pub role: String,
+    pub label: String,
+    pub frame: Option<(f64, f64, f64, f64)>,
+    pub can_press: bool,
+}
+
+/// What `screen_tree` remembers about a window so `screen_press` or
+/// `screen_click --ref` can find the element again and tell when it is stale.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TreeSnapshot {
+    pub window_id: u32,
+    pub pid: i32,
+    pub app: String,
+    pub title: String,
+    pub depth: usize,
+    pub refs: Vec<TreeRef>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct StoredTrees {
+    last_window_id: Option<u32>,
+    snapshots: Vec<TreeSnapshot>,
+}
+
+fn tree_state_path() -> PathBuf {
+    crate::config::data_dir().join("screen-tree.json")
+}
+
+pub fn save_snapshot(snapshot: &TreeSnapshot) {
+    let path = tree_state_path();
+    if let Some(folder) = path.parent() {
+        let _ = std::fs::create_dir_all(folder);
+    }
+    let mut stored = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<StoredTrees>(&text).ok())
+        .unwrap_or_default();
+    stored.last_window_id = Some(snapshot.window_id);
+    stored.snapshots.retain(|old| old.window_id != snapshot.window_id);
+    stored.snapshots.push(snapshot.clone());
+    if stored.snapshots.len() > 16 {
+        let drop_count = stored.snapshots.len() - 16;
+        stored.snapshots.drain(0..drop_count);
+    }
+    if let Ok(json) = serde_json::to_string(&stored) {
+        let _ = std::fs::write(&path, json);
+    }
+}
+
+pub fn load_snapshot(window_id: Option<u32>) -> Option<TreeSnapshot> {
+    let text = std::fs::read_to_string(tree_state_path()).ok()?;
+    let stored: StoredTrees = serde_json::from_str(&text).ok()?;
+    let wanted = window_id.or(stored.last_window_id)?;
+    stored.snapshots.into_iter().find(|snap| snap.window_id == wanted)
+}
+
+/// Formats a window's accessibility nodes into a compact text outline with
+/// 1-indexed `[ref]` numbers, enforcing depth, element-count, text-length and
+/// secure-field bounds.
+pub fn build_outline(window: &Window, roots: &[AxNode], requested_depth: usize) -> (String, TreeSnapshot) {
+    let max_depth = requested_depth.clamp(1, MOST_TREE_DEPTH);
+    let mut out = String::new();
+    let mut refs = Vec::new();
+    let mut left_out = 0usize;
+    let mut path = Vec::new();
+
+    for (idx, node) in roots.iter().enumerate() {
+        path.push(idx);
+        walk_node(window, node, 0, max_depth, &mut path, &mut out, &mut refs, &mut left_out);
+        path.pop();
+    }
+
+    if refs.is_empty() {
+        out.push_str("no elements\n");
+    } else if left_out > 0 {
+        out.push_str(&format!("... ({left_out} more elements left out)\n"));
+    }
+
+    let snapshot = TreeSnapshot {
+        window_id: window.id,
+        pid: window.pid,
+        app: window.app.clone(),
+        title: window.title.clone(),
+        depth: max_depth,
+        refs,
+    };
+    (out, snapshot)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn walk_node(
+    window: &Window,
+    node: &AxNode,
+    level: usize,
+    max_depth: usize,
+    path: &mut Vec<usize>,
+    out: &mut String,
+    refs: &mut Vec<TreeRef>,
+    left_out: &mut usize,
+) {
+    if refs.len() >= MOST_TREE_ELEMENTS {
+        *left_out += node.total_elements();
+        return;
+    }
+
+    let index = refs.len() + 1;
+    let role = if node.role.trim().is_empty() { "AXUnknown" } else { node.role.trim() };
+    let label = node.label();
+    let value = node.safe_value();
+
+    let indent = "  ".repeat(level);
+    out.push_str(&format!("{indent}[{index}] {role}"));
+    if !label.is_empty() {
+        out.push_str(&format!(" \"{}\"", label.replace('"', "\\\"")));
+    }
+    if let Some(val) = &value {
+        out.push_str(&format!(" = \"{}\"", val.replace('"', "\\\"")));
+    }
+    match node.enabled {
+        Some(true) => out.push_str(" enabled"),
+        Some(false) => out.push_str(" disabled"),
+        None => {}
+    }
+    if node.focused {
+        out.push_str(" focused");
+    }
+    if let Some((x, y, w, h)) = node.frame {
+        let rx = x - window.x;
+        let ry = y - window.y;
+        out.push_str(&format!(" at {},{} {}x{}", points(rx), points(ry), points(w), points(h)));
+    }
+    out.push('\n');
+
+    refs.push(TreeRef {
+        index,
+        path: path.clone(),
+        role: role.to_string(),
+        label,
+        frame: node.frame,
+        can_press: node.can_press,
+    });
+
+    *left_out += node.omitted_children;
+    if level + 1 >= max_depth {
+        let skipped: usize = node.children.iter().map(AxNode::total_elements).sum();
+        *left_out += skipped;
+        return;
+    }
+
+    for (child_idx, child) in node.children.iter().enumerate() {
+        path.push(child_idx);
+        walk_node(window, child, level + 1, max_depth, path, out, refs, left_out);
+        path.pop();
+    }
+}
+
+/// Looks up `[ref]` in `snapshot` and checks that the element still exists at
+/// the same path with the same role and label in `live_roots`.
+pub fn resolve_ref<'a>(
+    snapshot: &'a TreeSnapshot,
+    window: &Window,
+    live_roots: &'a [AxNode],
+    ref_num: usize,
+) -> Result<(&'a TreeRef, &'a AxNode), String> {
+    if snapshot.window_id != window.id || !snapshot.app.eq_ignore_ascii_case(&window.app) {
+        return Err(format!(
+            "ref [{ref_num}] is stale: window {} changed since `cursio screen tree` was run",
+            window.id
+        ));
+    }
+    if ref_num == 0 || ref_num > snapshot.refs.len() {
+        return Err(format!(
+            "ref [{ref_num}] is stale or out of range (window {} had {} elements in `cursio screen tree`)",
+            window.id,
+            snapshot.refs.len()
+        ));
+    }
+    let entry = &snapshot.refs[ref_num - 1];
+    let Some(live) = node_at_path(live_roots, &entry.path) else {
+        return Err(format!(
+            "ref [{ref_num}] is stale: element [{ref_num}] is no longer in window {} (`cursio screen tree`)",
+            window.id
+        ));
+    };
+    let live_role = if live.role.trim().is_empty() { "AXUnknown" } else { live.role.trim() };
+    if live_role != entry.role || live.label() != entry.label {
+        return Err(format!(
+            "ref [{ref_num}] is stale: element [{ref_num}] in window {} changed from {} \"{}\" to {} \"{}\" (`cursio screen tree`)",
+            window.id,
+            entry.role,
+            entry.label,
+            live_role,
+            live.label()
+        ));
+    }
+    Ok((entry, live))
+}
+
+fn node_at_path<'a>(roots: &'a [AxNode], path: &[usize]) -> Option<&'a AxNode> {
+    let (&first, rest) = path.split_first()?;
+    let mut current = roots.get(first)?;
+    for &idx in rest {
+        current = current.children.get(idx)?;
+    }
+    Some(current)
+}
+
+#[cfg(target_os = "macos")]
+pub mod mac {
+    use super::*;
+    use core_foundation::array::{CFArray, CFArrayRef};
+    use core_foundation::base::{CFType, CFTypeRef, TCFType};
+    use core_foundation::boolean::CFBoolean;
+    use core_foundation::number::CFNumber;
+    use core_foundation::string::{CFString, CFStringRef};
+    use core_graphics::geometry::{CGPoint, CGSize};
+    use std::ffi::c_void;
+
+    type AXUIElementRef = *const c_void;
+    type AXValueRef = *const c_void;
+    type AXError = i32;
+
+    const K_AX_ERROR_SUCCESS: AXError = 0;
+    const K_AX_VALUE_CGPOINT_TYPE: u32 = 1;
+    const K_AX_VALUE_CGSIZE_TYPE: u32 = 2;
+
+    #[link(name = "ApplicationServices", kind = "framework")]
+    unsafe extern "C" {
+        fn AXUIElementCreateApplication(pid: libc::pid_t) -> AXUIElementRef;
+        fn AXUIElementCopyAttributeValue(
+            element: AXUIElementRef,
+            attribute: CFStringRef,
+            value: *mut CFTypeRef,
+        ) -> AXError;
+        fn AXUIElementCopyActionNames(element: AXUIElementRef, names: *mut CFArrayRef) -> AXError;
+        fn AXUIElementPerformAction(element: AXUIElementRef, action: CFStringRef) -> AXError;
+        fn AXValueGetValue(value: AXValueRef, the_type: u32, value_ptr: *mut c_void) -> bool;
+    }
+
+    fn copy_attr(element: AXUIElementRef, name: &'static str) -> Option<CFType> {
+        let attr = CFString::from_static_string(name);
+        let mut out: CFTypeRef = std::ptr::null();
+        let err = unsafe { AXUIElementCopyAttributeValue(element, attr.as_concrete_TypeRef(), &mut out) };
+        if err == K_AX_ERROR_SUCCESS && !out.is_null() {
+            Some(unsafe { CFType::wrap_under_create_rule(out) })
+        } else {
+            None
+        }
+    }
+
+    fn attr_string(element: AXUIElementRef, name: &'static str) -> Option<String> {
+        let val = copy_attr(element, name)?;
+        if let Some(s) = val.downcast::<CFString>() {
+            return Some(s.to_string());
+        }
+        if let Some(n) = val.downcast::<CFNumber>() {
+            if let Some(i) = n.to_i64() {
+                return Some(i.to_string());
+            }
+            if let Some(f) = n.to_f64() {
+                return Some(points(f));
+            }
+        }
+        if let Some(b) = val.downcast::<CFBoolean>() {
+            return Some((b == CFBoolean::true_value()).to_string());
+        }
+        None
+    }
+
+    fn attr_bool(element: AXUIElementRef, name: &'static str) -> Option<bool> {
+        let val = copy_attr(element, name)?;
+        if let Some(b) = val.downcast::<CFBoolean>() {
+            return Some(b == CFBoolean::true_value());
+        }
+        if let Some(n) = val.downcast::<CFNumber>() {
+            return n.to_i64().map(|v| v != 0);
+        }
+        None
+    }
+
+    fn attr_number(element: AXUIElementRef, name: &'static str) -> Option<i64> {
+        copy_attr(element, name)?.downcast::<CFNumber>()?.to_i64()
+    }
+
+    fn attr_frame(element: AXUIElementRef) -> Option<(f64, f64, f64, f64)> {
+        let pos_val = copy_attr(element, "AXPosition")?;
+        let size_val = copy_attr(element, "AXSize")?;
+        let mut pt = CGPoint::new(0.0, 0.0);
+        let mut sz = CGSize::new(0.0, 0.0);
+        let ok_pt = unsafe {
+            AXValueGetValue(
+                pos_val.as_CFTypeRef() as AXValueRef,
+                K_AX_VALUE_CGPOINT_TYPE,
+                (&mut pt as *mut CGPoint).cast::<c_void>(),
+            )
+        };
+        let ok_sz = unsafe {
+            AXValueGetValue(
+                size_val.as_CFTypeRef() as AXValueRef,
+                K_AX_VALUE_CGSIZE_TYPE,
+                (&mut sz as *mut CGSize).cast::<c_void>(),
+            )
+        };
+        if ok_pt && ok_sz {
+            Some((pt.x, pt.y, sz.width, sz.height))
+        } else {
+            None
+        }
+    }
+
+    fn attr_children(element: AXUIElementRef) -> Vec<CFType> {
+        let Some(val) = copy_attr(element, "AXChildren") else {
+            return Vec::new();
+        };
+        let Some(array) = val.downcast::<CFArray>() else {
+            return Vec::new();
+        };
+        let mut out = Vec::with_capacity(array.len() as usize);
+        for item in array.iter() {
+            if !(*item).is_null() {
+                out.push(unsafe { CFType::wrap_under_get_rule(*item as CFTypeRef) });
+            }
+        }
+        out
+    }
+
+    fn supports_press(element: AXUIElementRef) -> bool {
+        let mut names_ref: CFArrayRef = std::ptr::null();
+        let err = unsafe { AXUIElementCopyActionNames(element, &mut names_ref) };
+        if err != K_AX_ERROR_SUCCESS || names_ref.is_null() {
+            return false;
+        }
+        let names: CFArray<CFString> = unsafe { CFArray::wrap_under_create_rule(names_ref) };
+        names.iter().any(|name| name.to_string() == "AXPress")
+    }
+
+    fn find_ax_window(window: &Window) -> Result<CFType, String> {
+        let app_ptr = unsafe { AXUIElementCreateApplication(window.pid) };
+        if app_ptr.is_null() {
+            return Err(format!("could not reach {} (pid {}) through Accessibility", window.app, window.pid));
+        }
+        let app = unsafe { CFType::wrap_under_create_rule(app_ptr as CFTypeRef) };
+        let Some(windows_val) = copy_attr(app.as_CFTypeRef() as AXUIElementRef, "AXWindows") else {
+            return Err(format!("{} has no accessible windows", window.app));
+        };
+        let Some(array) = windows_val.downcast::<CFArray>() else {
+            return Err(format!("{} has no accessible windows", window.app));
+        };
+        let mut candidates = Vec::new();
+        for item in array.iter() {
+            if !(*item).is_null() {
+                candidates.push(unsafe { CFType::wrap_under_get_rule(*item as CFTypeRef) });
+            }
+        }
+        if candidates.is_empty() {
+            return Err(format!("{} has no accessible windows", window.app));
+        }
+
+        // 1. Exact match by AXWindowNumber when the app exposes it.
+        for candidate in &candidates {
+            let elem = candidate.as_CFTypeRef() as AXUIElementRef;
+            if attr_number(elem, "AXWindowNumber") == Some(i64::from(window.id)) {
+                return Ok(candidate.clone());
+            }
+        }
+
+        // 2. Match by bounds and title.
+        let mut best: Option<(i32, CFType)> = None;
+        for candidate in candidates {
+            let elem = candidate.as_CFTypeRef() as AXUIElementRef;
+            let mut score = 0;
+            if let Some(title) = attr_string(elem, "AXTitle")
+                && !window.title.is_empty()
+                && title == window.title
+            {
+                score += 4;
+            }
+            if let Some((x, y, w, h)) = attr_frame(elem) {
+                if (x - window.x).abs() <= 2.0 && (y - window.y).abs() <= 2.0 {
+                    score += 3;
+                }
+                if (w - window.width).abs() <= 2.0 && (h - window.height).abs() <= 2.0 {
+                    score += 2;
+                }
+            }
+            if best.as_ref().is_none_or(|(best_score, _)| score > *best_score) {
+                best = Some((score, candidate));
+            }
+        }
+        best.map(|(_, win)| win).ok_or_else(|| format!("window {} was not found in {}", window.id, window.app))
+    }
+
+    pub fn read_tree(window: &Window, depth: usize) -> Result<Vec<AxNode>, String> {
+        let ax_win = find_ax_window(window)?;
+        let max_depth = depth.clamp(1, MOST_TREE_DEPTH);
+        let mut seen = 0usize;
+        let children = attr_children(ax_win.as_CFTypeRef() as AXUIElementRef);
+        let mut roots = Vec::with_capacity(children.len());
+        for child in children {
+            roots.push(read_element(child.as_CFTypeRef() as AXUIElementRef, 0, max_depth, &mut seen));
+        }
+        Ok(roots)
+    }
+
+    fn read_element(element: AXUIElementRef, level: usize, max_depth: usize, seen: &mut usize) -> AxNode {
+        let role = attr_string(element, "AXRole").unwrap_or_else(|| "AXUnknown".to_string());
+        let subrole = attr_string(element, "AXSubrole");
+        let is_secure = role.trim().eq_ignore_ascii_case("AXSecureTextField")
+            || subrole
+                .as_deref()
+                .is_some_and(|s| s.trim().eq_ignore_ascii_case("AXSecureTextField"));
+        let title = attr_string(element, "AXTitle").unwrap_or_default();
+        let description = attr_string(element, "AXDescription").unwrap_or_default();
+        // Never read AXValue from a secure text field.
+        let value = if is_secure { None } else { attr_string(element, "AXValue") };
+        let enabled = attr_bool(element, "AXEnabled");
+        let focused = attr_bool(element, "AXFocused").unwrap_or(false);
+        let frame = attr_frame(element);
+        let can_press = supports_press(element);
+
+        *seen += 1;
+        let raw_children = attr_children(element);
+        if level + 1 >= max_depth || *seen >= MOST_TREE_ELEMENTS {
+            return AxNode {
+                role,
+                subrole,
+                title,
+                description,
+                value,
+                enabled,
+                focused,
+                frame,
+                can_press,
+                children: Vec::new(),
+                omitted_children: raw_children.len(),
+            };
+        }
+
+        let mut children = Vec::new();
+        let mut omitted_children = 0usize;
+        for child in raw_children {
+            if *seen >= MOST_TREE_ELEMENTS {
+                omitted_children += 1;
+            } else {
+                children.push(read_element(child.as_CFTypeRef() as AXUIElementRef, level + 1, max_depth, seen));
+            }
+        }
+
+        AxNode {
+            role,
+            subrole,
+            title,
+            description,
+            value,
+            enabled,
+            focused,
+            frame,
+            can_press,
+            children,
+            omitted_children,
+        }
+    }
+
+    pub fn press_element(window: &Window, path: &[usize]) -> Result<(), String> {
+        let ax_win = find_ax_window(window)?;
+        let mut current = ax_win;
+        for &idx in path {
+            let children = attr_children(current.as_CFTypeRef() as AXUIElementRef);
+            current = children.into_iter().nth(idx).ok_or_else(|| {
+                format!("the element is stale: window {} changed since `cursio screen tree` was run", window.id)
+            })?;
+        }
+        let action = CFString::from_static_string("AXPress");
+        let err = unsafe {
+            AXUIElementPerformAction(current.as_CFTypeRef() as AXUIElementRef, action.as_concrete_TypeRef())
+        };
+        if err == K_AX_ERROR_SUCCESS {
+            Ok(())
+        } else {
+            Err(format!("AXPress failed on window {} (AXError {err})", window.id))
+        }
+    }
+}

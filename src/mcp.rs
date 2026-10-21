@@ -1955,15 +1955,68 @@ pub fn screen_tools(only: Vec<String>) -> Vec<Tool> {
             },
         ),
         Tool::new(
-            "screen_click",
-            "Click",
-            "Click with the real mouse at a place (a button, a field, a link): the first click on a window of \
-             another app may only bring it to the front, so look again after it. Says what window it was on.",
+            "screen_tree",
+            "Elements of a window",
+            "The controls, fields and text elements of one window from the macOS Accessibility tree, with [ref] numbers \
+             for screen_press or screen_click. Values of secure password fields are never read.",
+            Group::Screen,
+            Effect::Reads,
+            vec![
+                whole("window", "The window's number from screen_windows."),
+                text("app", "Or an app, for its front window."),
+                whole("depth", "How deep in the element tree to walk (1 to 8; 8 when left out)."),
+            ],
+            {
+                let screen = screen.clone();
+                move |params: &Params| {
+                    let window = params.whole("window").filter(|window| *window > 0);
+                    if window.is_none() && params.some("app").is_none() {
+                        return Err("window is needed: the number of one from screen_windows (or app)".to_string());
+                    }
+                    let depth = params.whole("depth").filter(|depth| *depth > 0).map(|depth| depth.clamp(1, 8).to_string());
+                    Ok(screen("tree")
+                        .option("--window", window.map(|window| window.to_string()))
+                        .option("--app", if window.is_some() { None } else { params.some("app") })
+                        .option("--depth", depth)
+                        .done(30))
+                }
+            },
+        ),
+        Tool::new(
+            "screen_press",
+            "Press an element",
+            "Press element [ref] from the last screen_tree of that window (invokes AXPress when the control supports it, \
+             or clicks the centre of its box).",
             Group::Screen,
             Effect::Does,
             vec![
-                place("x"),
-                place("y"),
+                whole("ref", "The [ref] number from the last screen_tree: 3 for [3].").must(),
+                window(),
+            ],
+            {
+                let screen = screen.clone();
+                move |params: &Params| {
+                    let target = params
+                        .whole("ref")
+                        .filter(|target| *target > 0)
+                        .map(|target| target.to_string())
+                        .ok_or_else(|| "ref is needed: the [ref] number from the last screen_tree".to_string())?;
+                    Ok(on(screen("press"), params).word("--").word(target).done(30))
+                }
+            },
+        ),
+        Tool::new(
+            "screen_click",
+            "Click",
+            "Click with the real mouse at a place (a button, a field, a link) or on an element [ref] from the last \
+             screen_tree: the first click on a window of another app may only bring it to the front, so look again \
+             after it. Says what window it was on.",
+            Group::Screen,
+            Effect::Does,
+            vec![
+                number("x", "In points: from the corner of the window, or of the screen."),
+                number("y", "In points: from the corner of the window, or of the screen."),
+                whole("ref", "Or the [ref] number of an element from the last screen_tree."),
                 window(),
                 pick("button", "left (the default) or right.", &["left", "right"]),
                 yes("double", "Click twice, as a double click."),
@@ -1973,10 +2026,12 @@ pub fn screen_tools(only: Vec<String>) -> Vec<Tool> {
                 move |params: &Params| {
                     let argv = on(screen("click"), params)
                         .flag("--right", params.text("button") == Some("right"))
-                        .flag("--double", params.yes("double"))
-                        .word("--")
-                        .word(at(params, "x")?)
-                        .word(at(params, "y")?);
+                        .flag("--double", params.yes("double"));
+                    let argv = if let Some(target) = params.whole("ref").filter(|target| *target > 0) {
+                        argv.option("--ref", Some(target.to_string()))
+                    } else {
+                        argv.word("--").word(at(params, "x")?).word(at(params, "y")?)
+                    };
                     Ok(argv.done(30))
                 }
             },
@@ -3259,8 +3314,8 @@ mod tests {
         // And what only looks says so, for a client that lets those through unasked.
         let looks = named(Effect::Reads);
         assert!(looks.contains(&"pane_list") && looks.contains(&"pane_read") && looks.contains(&"pane_wait") && looks.contains(&"tab_list"));
-        assert!(looks.contains(&"screen_windows") && looks.contains(&"screen_screenshot"));
-        assert!(!looks.contains(&"screen_click") && !looks.contains(&"screen_type"));
+        assert!(looks.contains(&"screen_windows") && looks.contains(&"screen_screenshot") && looks.contains(&"screen_tree"));
+        assert!(!looks.contains(&"screen_click") && !looks.contains(&"screen_press") && !looks.contains(&"screen_type"));
         assert!(!looks.contains(&"pane_send") && !looks.contains(&"browser_open"));
     }
 
@@ -3309,9 +3364,9 @@ mod tests {
         let watching = names(&Options::parse(&words(&["--panes", "--read-only"])).unwrap());
         assert_eq!(watching, ["pane_list", "pane_whoami", "pane_read", "pane_wait", "agent_explain", "tab_list"]);
         let seeing = names(&Options::parse(&words(&["--screen", "--read-only"])).unwrap());
-        assert_eq!(seeing, ["screen_windows", "screen_screenshot"]);
+        assert_eq!(seeing, ["screen_windows", "screen_screenshot", "screen_tree"]);
         let hands = names(&Options::parse(&words(&["--screen"])).unwrap());
-        assert!(hands.contains(&"screen_click") && hands.contains(&"screen_type") && hands.contains(&"screen_key"));
+        assert!(hands.contains(&"screen_click") && hands.contains(&"screen_press") && hands.contains(&"screen_type") && hands.contains(&"screen_key"));
     }
 
     // ---- what a tool runs ----
@@ -3451,6 +3506,11 @@ mod tests {
                 json!({ "app": "Cursio", "all": true }),
                 vec!["screen", "windows", "--app", "Cursio", "--all"],
             ),
+            ("screen_tree", json!({ "window": 5 }), vec!["screen", "tree", "--window", "5"]),
+            ("screen_tree", json!({ "app": "Safari", "depth": 4 }), vec!["screen", "tree", "--app", "Safari", "--depth", "4"]),
+            ("screen_press", json!({ "ref": 3 }), vec!["screen", "press", "--", "3"]),
+            ("screen_press", json!({ "ref": 3, "window": 5 }), vec!["screen", "press", "--window", "5", "--", "3"]),
+            ("screen_click", json!({ "ref": 4, "window": 5 }), vec!["screen", "click", "--window", "5", "--ref", "4"]),
             ("screen_click", json!({ "x": 10, "y": 20.5 }), vec!["screen", "click", "--", "10", "20.5"]),
             (
                 "screen_click",
@@ -3510,6 +3570,8 @@ mod tests {
         for (tool, given) in [
             ("screen_windows", json!({})),
             ("screen_screenshot", json!({ "window": 1 })),
+            ("screen_tree", json!({ "window": 1 })),
+            ("screen_press", json!({ "ref": 1 })),
             ("screen_click", json!({ "x": 1, "y": 1 })),
             ("screen_move", json!({ "x": 1, "y": 1 })),
             ("screen_drag", json!({ "from_x": 1, "from_y": 1, "to_x": 2, "to_y": 2 })),
@@ -4464,7 +4526,8 @@ mod tests {
             for arg in &tool.args {
                 if arg.need
                     || (tool.name == "pane_wait" && arg.name == "pane")
-                    || (tool.name == "screen_screenshot" && arg.name == "window")
+                    || (matches!(tool.name, "screen_screenshot" | "screen_tree") && arg.name == "window")
+                    || (tool.name == "screen_click" && matches!(arg.name, "x" | "y"))
                 {
                     if tool.name == "browser_tab" && arg.name == "action" {
                         given.insert("action".into(), json!("new"));
