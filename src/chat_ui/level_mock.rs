@@ -150,6 +150,10 @@ impl LevelSlider {
 /// The length of the track in a menu of its least width (the menu's 260 points less the body's padding and the room the knob needs):
 /// the names are placed against it, so a wider menu only has more room than this says.
 const TRACK: f32 = 200.0;
+/// The width of the slider's block: the track, the padding on each side for the knob and the one point of the focus ring. It is fixed so
+/// that the stops stay under the hand while the level, and so the words of its note, change (a block as wide as its note moved them by up
+/// to 18 points as a drag went on).
+const BODY: f32 = TRACK + 2.0 * S3 + 2.0;
 
 /// Which names of the levels are drawn under the stops. The first stands with its left edge `S3` before the track, the last with its right
 /// edge `S3` after it, the others are centred on their stop; a width is a guess of 6 points a letter at `META`. All are drawn when no two
@@ -263,12 +267,15 @@ impl Render for LevelSlider {
         }
 
         let id = control.levels_id.clone().unwrap_or_default();
+        // Two lines are kept for the note when the agent words its levels, so that the block is as tall on a level with a short note as on
+        // one with a long one (a note of its own height moved the track under the hand).
+        let room = if control.levels.iter().any(|level| level.tip.is_some()) { 2.0 * MENU_SMALL_LINE } else { 0.0 };
         let note = refusal(&self.view, cx, &id)
             .map(|said| (said, theme.danger))
             .or_else(|| control.levels[lit].tip.clone().map(|tip| (tip, theme.text_faint)))
             .map(|(words, ink)| {
                 named(
-                    div().w_full().text_size(px(META)).line_height(px(MENU_SMALL_LINE)).text_color(ink).child(SharedString::from(words)),
+                    div().w_full().min_h(px(room)).text_size(px(META)).line_height(px(MENU_SMALL_LINE)).text_color(ink).child(SharedString::from(words)),
                     || "chat-level-note".to_string(),
                 )
             });
@@ -299,7 +306,7 @@ impl Render for LevelSlider {
             .on_key_down(keys)
             .role(gpui_kit::Role::Group)
             .aria_label(SharedString::from(format!("Thinking, {}", control.levels[lit].label)))
-            .w_full()
+            .w(px(BODY))
             .px(px(S3))
             .py(px(S2))
             .flex()
