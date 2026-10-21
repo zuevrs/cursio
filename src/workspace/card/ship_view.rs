@@ -1531,8 +1531,9 @@ impl Workspace {
 
     // ---- one piece of a change ---------------------------------------------------------------------
 
-    /// The buttons over a piece of a change: Stage/Unstage hunk, and (for unstaged hunks) Revert hunk.
-    pub(in crate::workspace) fn ship_hunk_buttons(&self, ix: usize, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+    /// The buttons over a piece of a change: Stage/Unstage hunk, and (for unstaged hunks) Revert hunk. Each is a stop of the Tab key while
+    /// it can be pressed.
+    pub(in crate::workspace) fn ship_hunk_buttons(&self, ix: usize, window: &Window, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let theme = self.theme;
         let Some(peek) = self.files.card.peek.as_ref() else { return Vec::new() };
         let Some(scope) = peek.scope else { return Vec::new() };
@@ -1543,37 +1544,40 @@ impl Workspace {
         let idle = self.files.card.ship.busy.is_none();
         let mut buttons = Vec::new();
         if !staged {
-            buttons.push(
-                probe::named(
-                    foot_button(("peek-revert", ix), "Revert hunk", false, idle, theme)
-                        .tooltip(widgets::tip(
-                            "Discard this hunk in the working tree",
-                            Some("The rest of the file stays as it is"),
-                            None,
-                            theme,
-                        ))
-                        .when(idle, |button| {
-                            button.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.ship_revert_hunk(ix, window, cx)))
-                        }),
-                    move || format!("peek-revert-{ix}"),
-                )
-                .into_any_element(),
+            let revert = probe::named(
+                foot_button(("peek-revert", ix), "Revert hunk", false, idle, theme)
+                    .tooltip(widgets::tip("Discard this hunk in the working tree", Some("The rest of the file stays as it is"), None, theme))
+                    .when(idle, |button| {
+                        button.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.ship_revert_hunk(ix, window, cx)))
+                    }),
+                move || format!("peek-revert-{ix}"),
             );
+            buttons.push(if idle {
+                self.card_stop(&format!("peek-revert-{ix}"), revert, 999.0, window, cx, move |this, window, cx| this.ship_revert_hunk(ix, window, cx))
+                    .flex_none()
+                    .into_any_element()
+            } else {
+                revert.into_any_element()
+            });
         }
-        buttons.push(
-            probe::named(
-                foot_button(("peek-stage", ix), if staged { "Unstage hunk" } else { "Stage hunk" }, false, idle, theme)
-                    .tooltip(widgets::tip(
-                        if staged { "Take this piece out of the next commit" } else { "Put this piece in the next commit" },
-                        Some("The rest of the file stays as it is"),
-                        None,
-                        theme,
-                    ))
-                    .when(idle, |button| button.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.ship_hunk(ix, window, cx)))),
-                move || format!("peek-stage-{ix}"),
-            )
-            .into_any_element(),
+        let stage = probe::named(
+            foot_button(("peek-stage", ix), if staged { "Unstage hunk" } else { "Stage hunk" }, false, idle, theme)
+                .tooltip(widgets::tip(
+                    if staged { "Take this piece out of the next commit" } else { "Put this piece in the next commit" },
+                    Some("The rest of the file stays as it is"),
+                    None,
+                    theme,
+                ))
+                .when(idle, |button| button.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.ship_hunk(ix, window, cx)))),
+            move || format!("peek-stage-{ix}"),
         );
+        buttons.push(if idle {
+            self.card_stop(&format!("peek-stage-{ix}"), stage, 999.0, window, cx, move |this, window, cx| this.ship_hunk(ix, window, cx))
+                .flex_none()
+                .into_any_element()
+        } else {
+            stage.into_any_element()
+        });
         buttons
     }
 

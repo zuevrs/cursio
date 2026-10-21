@@ -976,6 +976,12 @@ fn small_action(id: impl Into<ElementId>, icon: &'static str, label: impl Into<S
         .child(label.into())
 }
 
+/// Whether a stop of the Tab key (by its name) is in an overlay over the panes: the file that is open (`preview-`, `file-preview-`) or the
+/// change that is looked at (`peek-`). The names are the ones the scripts click.
+fn of_overlay(name: &str) -> bool {
+    ["peek-", "preview-", "file-preview-"].iter().any(|prefix| name.starts_with(prefix))
+}
+
 /// A small button with words in it: the one that does the thing (Primary: the one fill of the place), or the one that does not
 /// (Ghost: words, and a tone when it is pointed at).
 pub(super) fn small_button(id: impl Into<ElementId>, label: impl Into<SharedString>, primary: bool, theme: Theme) -> Stateful<gpui_kit::Div> {
@@ -2232,7 +2238,7 @@ impl Workspace {
             SharedString::from(name.to_string()),
             &theme,
         )
-        .on_key_down(Self::stop_keys(cx, activate))
+        .on_key_down(Self::stop_keys(cx, name, activate))
         .child(element)
     }
 
@@ -2263,16 +2269,19 @@ impl Workspace {
             .tab_stop(true)
             .key_context(controls::stop_context(name.to_string()))
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-            .on_key_down(Self::stop_keys(cx, activate))
+            .on_key_down(Self::stop_keys(cx, name, activate))
             .child(element)
             .when(ringed, |stop| stop.child(div().absolute().top_0().left_0().size_full().rounded(px(radius)).shadow(design::focus_ring(&theme))))
     }
 
-    /// What a stop of the Tab key does with a key: Enter and Space press it, Esc gives the keyboard back to the pane.
-    fn stop_keys<F>(cx: &mut Context<Self>, activate: F) -> impl Fn(&KeyDownEvent, &mut Window, &mut gpui_kit::App) + 'static
+    /// What a stop of the Tab key does with a key: Enter and Space press it, Esc gives the keyboard back to the pane. A stop of an overlay
+    /// (`of_overlay`) leaves Esc alone: it is the overlay's own, which puts the file or the change away, and the pane under it is not where
+    /// the keyboard should go while the overlay is up.
+    fn stop_keys<F>(cx: &mut Context<Self>, name: &str, activate: F) -> impl Fn(&KeyDownEvent, &mut Window, &mut gpui_kit::App) + 'static
     where
         F: Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     {
+        let overlay = of_overlay(name);
         cx.listener(move |this, event: &KeyDownEvent, window, cx| {
             if event.keystroke.modifiers.platform || event.keystroke.modifiers.control || event.keystroke.modifiers.alt {
                 return;
@@ -2283,7 +2292,7 @@ impl Workspace {
                     cx.stop_propagation();
                     cx.notify();
                 }
-                "escape" => {
+                "escape" if !overlay => {
                     this.focus_current(window, cx);
                     cx.stop_propagation();
                     cx.notify();
@@ -2500,6 +2509,10 @@ impl Workspace {
 #[cfg(test)]
 #[path = "card/ask_tests.rs"]
 mod ask_tests;
+
+#[cfg(test)]
+#[path = "card/stop_tests.rs"]
+mod stop_tests;
 
 #[cfg(test)]
 mod tests {

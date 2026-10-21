@@ -528,16 +528,18 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The switch in the head: one under the other, or side by side.
-    pub(super) fn view_toggle(&self, cx: &mut Context<Self>) -> gpui_kit::Div {
+    /// The switch in the head: one under the other, or side by side. Each choice is a stop of the Tab key, as the choices of the switch of
+    /// the panel at the right are.
+    pub(super) fn view_toggle(&self, window: &Window, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;
         let view = self.config.diff_view;
         let choice = |id: &'static str, label: &'static str, this: DiffView, cx: &mut Context<Self>| {
-            probe::named(
+            let segment = probe::named(
                 controls::segment(id, label, view == this, theme)
                     .on_click(cx.listener(move |this_one, _: &ClickEvent, _, cx| this_one.kit_view(this, cx))),
                 move || id.to_string(),
-            )
+            );
+            self.card_stop(id, segment, 999.0, window, cx, move |this_one, _, cx| this_one.kit_view(this, cx))
         };
         probe::named(
             controls::segmented(theme)
