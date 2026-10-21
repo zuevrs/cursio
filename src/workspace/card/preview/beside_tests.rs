@@ -80,7 +80,7 @@ fn step(cx: &mut TestAppContext, opened: &Opened, what: impl FnOnce(&mut Workspa
         window.render_frame(cx);
         let ws = view.read(cx);
         out = Some(Rects {
-            of: ws.layout.panes.iter().copied().collect(),
+            of: ws.layout.panes.to_vec(),
             seen: ws.files.beside_seen.get(),
             previewing: ws.previewing(),
         });
