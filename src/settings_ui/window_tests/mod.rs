@@ -23,6 +23,7 @@ mod computers;
 mod computers_calm;
 mod computers_form;
 mod computers_idle;
+mod folds_open;
 mod keyboard;
 mod one_place;
 mod page_fits;
