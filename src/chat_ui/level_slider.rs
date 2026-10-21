@@ -102,12 +102,10 @@ fn live_control(view: &WeakEntity<ChatView>, cx: &App) -> Option<chat_options::M
     chat_options::footer(&log.who, &log.settings).model
 }
 
-/// The row of the model chip's menu for a model with two levels, one of them off: `Thinking` and a switch, as every option that is a plain
-/// on and off has in its menu (`cards::switch_item`: a press on the row sends the other level and shuts the menu). It is named
-/// `chat-setting-{id}-switch`, as those are, and it has no glow: a switch is not a scale.
-pub(super) fn switch_item(view: &WeakEntity<ChatView>, control: &chat_options::ModelControl, live: LiveTheme) -> PopupMenuItem {
-    // `plan` gives this line only for a control that is a switch, and reads the same control.
-    let Form::Switch { on, off } = form_of(control) else { return PopupMenuItem::separator() };
+/// What a model with two levels, one of them off, is to the menu: the option `Thinking`, which is on where the lit level is the other of
+/// the two, and the level that a press on its row asks for (the other one). None for a control that is no such pair.
+pub(super) fn option_of(control: &chat_options::ModelControl) -> Option<(chat_options::OtherControl, bool, String)> {
+    let Form::Switch { on, off } = form_of(control) else { return None };
     let (on, off) = (&control.levels[on], &control.levels[off]);
     let option = chat_options::OtherControl {
         id: control.levels_id.clone().unwrap_or_default(),
@@ -119,7 +117,16 @@ pub(super) fn switch_item(view: &WeakEntity<ChatView>, control: &chat_options::M
         marked: false,
     };
     let next = if on.current { &off.value } else { &on.value };
-    cards::switch_item(view, &option, on.current, next, live)
+    Some((option, on.current, next.clone()))
+}
+
+/// The row of the model chip's menu for a model with two levels, one of them off: `Thinking` and a switch, as every option that is a plain
+/// on and off has in its menu (`cards::switch_item`: a press on the row sends the other level and shuts the menu). It is named
+/// `chat-setting-{id}-switch`, as those are, and it has no glow: a switch is not a scale.
+pub(super) fn switch_item(view: &WeakEntity<ChatView>, control: &chat_options::ModelControl, live: LiveTheme) -> PopupMenuItem {
+    // `plan` gives this line only for a control that is a switch, and reads the same control.
+    let Some((option, on, next)) = option_of(control) else { return PopupMenuItem::separator() };
+    cards::switch_item(view, &option, on, &next, live)
 }
 
 // ---- where the stops are pressed
@@ -223,15 +230,14 @@ fn reset_target(levels: &[chat_options::LevelRow], shown: usize, opened: Option<
 
 // ---- the slider in the menu
 
-/// The row of the model chip's menu that holds the track. It cannot be chosen as a row (the track is what is pressed in it). `opened_from`
-/// is where the keyboard was when the menu was opened: Esc gives it back there.
-pub(super) fn slider_item(view: &WeakEntity<ChatView>, control: &chat_options::ModelControl, live: LiveTheme, opened_from: Option<FocusHandle>) -> PopupMenuItem {
+/// The row of the model chip's menu that holds the track. It cannot be chosen as a row (the track is what is pressed in it).
+pub(super) fn slider_item(view: &WeakEntity<ChatView>, control: &chat_options::ModelControl, live: LiveTheme) -> PopupMenuItem {
     let (view, stops) = (view.clone(), control.levels.len());
     // The keyboard goes to the track as the menu opens, except in a menu that has a field to search in: that has it.
     let grab = !control.searchable;
     PopupMenuItem::element(move |window, cx| {
-        let (view, live, from) = (view.clone(), live.clone(), opened_from.clone());
-        let state = window.use_keyed_state("chat-level-slider-state", cx, move |window, cx| LevelSlider::new(view, live, from, stops, grab, window, cx));
+        let (view, live) = (view.clone(), live.clone());
+        let state = window.use_keyed_state("chat-level-slider-state", cx, move |window, cx| LevelSlider::new(view, live, stops, grab, window, cx));
         named(div().w_full().child(state), || "chat-level-slider".to_string())
     })
     .disabled(true)
@@ -255,7 +261,6 @@ pub(super) struct LevelSlider {
     live: LiveTheme,
     slider: Entity<SliderState>,
     focus: FocusHandle,
-    opened_from: Option<FocusHandle>,
     /// Whether a key has been pressed in it: the ring of the focus is drawn only then, as for every control of the window.
     keys: bool,
     /// The stop under the hand while it holds the knob: nothing is sent until it lets go.
@@ -267,7 +272,7 @@ pub(super) struct LevelSlider {
 }
 
 impl LevelSlider {
-    fn new(view: WeakEntity<ChatView>, live: LiveTheme, opened_from: Option<FocusHandle>, stops: usize, grab: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(view: WeakEntity<ChatView>, live: LiveTheme, stops: usize, grab: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let slider = cx.new(|_| SliderState::new().min(0.0).max(stops.saturating_sub(1).max(1) as f32).step(1.0));
         let _events = cx.subscribe(&slider, |this, _, event: &SliderEvent, cx| match event {
             // The knob follows the hand and says the stop under it; nothing is asked of the agent yet.
@@ -284,13 +289,15 @@ impl LevelSlider {
             let focus = focus.clone();
             window.defer(cx, move |window, cx| focus.focus(window, cx));
         }
-        Self { view, live, slider, focus, opened_from, keys: false, hand: None, sent: None, _events, _watch }
+        Self { view, live, slider, focus, keys: false, hand: None, sent: None, _events, _watch }
     }
 
     /// Asks the agent for the level at `index`, when it is not the one it has. The knob goes there at once and stays until the settings
     /// say it is there (or the agent refuses, or it is not sent).
     fn choose(&mut self, index: usize, cx: &mut Context<Self>) {
         self.hand = None;
+        // What was asked before, and what the agent said of it, is no longer what the track is about.
+        self.sent = None;
         let Some(control) = live_control(&self.view, cx) else { return };
         let Some(level) = control.levels.get(index) else { return };
         cx.notify();
@@ -307,7 +314,7 @@ impl LevelSlider {
 
     /// The stop the knob is at: under the hand while it holds the knob, at the level that was just asked for until the settings say it is
     /// the level, and at the agent's level.
-    fn shown(&mut self, at: usize) -> usize {
+    fn shown(&mut self, at: usize, refused: bool) -> usize {
         if let Some(hand) = self.hand {
             return hand;
         }
@@ -315,25 +322,25 @@ impl LevelSlider {
         if sent.index == at {
             sent.confirmed = true;
         }
-        // A level that nothing has taken or refused in three seconds is no longer waited for.
-        if sent.confirmed || sent.at.elapsed() > Duration::from_secs(3) { at } else { sent.index }
+        // The agent has said no (and its note may come in the same frame as the settings that took the level back): the knob is where
+        // the level is. A level that nothing has taken or refused in three seconds is no longer waited for either.
+        if refused || sent.confirmed || sent.at.elapsed() > Duration::from_secs(3) { at } else { sent.index }
     }
 
-    /// What the agent said when it refused the level that this track asked for last: the words of the red note that the engine puts at the
-    /// end of the Thread (`changed`: `{id} did not change to {value}: {the agent's words}`), with a capital. Only a note that came after
-    /// the asking counts, so a refusal is no longer there once another level is asked for.
+    /// The stop the knob is at for the settings of this control now.
+    fn stop_of_knob(&mut self, control: &chat_options::ModelControl, cx: &App) -> usize {
+        let at = control.levels.iter().position(|level| level.current).unwrap_or(0);
+        let refused = self.refusal(cx).is_some();
+        self.shown(at, refused).min(control.levels.len().saturating_sub(1))
+    }
+
+    /// What the agent said when it refused the level that this track asked for last, with a capital (`refusal_words`).
     fn refusal(&self, cx: &App) -> Option<String> {
         let sent = self.sent.as_ref()?;
         let chat = self.view.upgrade()?;
         let terminal = chat.read(cx).terminal.clone();
         let log = terminal.read(cx).chat()?;
-        let lead = format!("{} did not change to {}: ", sent.id, sent.value);
-        let said = log.items.get(sent.after..)?.iter().rev().find_map(|item| match item {
-            Item::Note { text, bad: true } => text.strip_prefix(&lead),
-            _ => None,
-        })?;
-        let mut chars = said.chars();
-        chars.next().map(|first| first.to_uppercase().chain(chars).collect())
+        refusal_words(&log.items, &sent.id, &sent.value, sent.after)
     }
 
     /// The level that the Thread opened with, for the reset arrow of an agent that has no level of its own choosing.
@@ -341,6 +348,29 @@ impl LevelSlider {
         let chat = self.view.upgrade()?;
         let opened = chat.read(cx).opened_levels.borrow().get(id).cloned();
         opened
+    }
+}
+
+/// What the agent said when it refused the level `value` of the setting `id` that was asked for when the Thread had `after` items: the
+/// words of the red note that the engine puts at the end of the Thread (`changed` in `acp/engine/session.rs`: `{id} did not change to
+/// {value}: {the agent's words}`, and `acp::tests::options` pins those words), with a capital. Only a note that came after the asking
+/// counts, so a refusal of an earlier asking is no longer there once another level is asked for.
+fn refusal_words(items: &[Item], id: &str, value: &str, after: usize) -> Option<String> {
+    let lead = format!("{id} did not change to {value}: ");
+    let said = items.get(after..)?.iter().rev().find_map(|item| match item {
+        Item::Note { text, bad: true } => text.strip_prefix(&lead),
+        _ => None,
+    })?;
+    let mut chars = said.chars();
+    chars.next().map(|first| first.to_uppercase().chain(chars).collect())
+}
+
+/// What the track says of itself to a screen reader: what it is, the level that is lit, and the agent's words where it refused the one
+/// that was asked for (which are drawn under the track, and would not be heard otherwise).
+fn spoken(level: &str, refusal: Option<&str>) -> String {
+    match refusal {
+        Some(said) => format!("Thinking, {level}. Not changed: {said}"),
+        None => format!("Thinking, {level}"),
     }
 }
 
@@ -362,8 +392,9 @@ impl Render for LevelSlider {
                 cx.notify();
             }
         });
+        let refusal = self.refusal(cx);
         let at = control.levels.iter().position(|level| level.current).unwrap_or(0);
-        let shown = self.shown(at).min(stops - 1);
+        let shown = self.shown(at, refusal.is_some()).min(stops - 1);
         // Where the knob stands along its way: under the hand, wherever the hand has it (it goes between the stops); else on its stop.
         let place = match self.hand {
             Some(_) => self.slider.read(cx).percentage().end.clamp(0.0, 1.0),
@@ -478,7 +509,7 @@ impl Render for LevelSlider {
         );
 
         // ---- under the track: the names of its two ends (which way is more is never a guess), or the agent's words where it refused
-        let refusal = self.refusal(cx);
+        let said_to_a_reader = spoken(&level.label, refusal.as_deref());
         let ends = match refusal {
             Some(said) => named(
                 div().w_full().min_h(px(16.0)).text_size(px(META)).line_height(px(MENU_SMALL_LINE)).text_color(theme.danger).text_center().child(SharedString::from(said)),
@@ -501,15 +532,14 @@ impl Render for LevelSlider {
             }
         };
 
-        // ---- the keys: one stop at a time, the ends; Up, Down and Enter are the menu's, and Esc gives the keyboard back
-        let keys = cx.listener(|this, event: &KeyDownEvent, window, cx| {
+        // ---- the keys: one stop at a time, the ends. Up, Down, Enter and Esc are the menu's: Esc shuts it and the keyboard goes back to where
+        // it was as the menu opened, as for every menu of the window.
+        let keys = cx.listener(|this, event: &KeyDownEvent, _, cx| {
             let key = event.keystroke.key.as_str();
-            if key == "escape" {
-                // The menu shuts on this key as it does everywhere; the keyboard goes back to where the menu was opened from, and not to
-                // the window's first stop.
-                if let Some(from) = this.opened_from.clone() {
-                    window.focus(&from, cx);
-                }
+            // Tab does nothing here: the window root's Tab is taken away in this context (`app::bind_keys`), and what is above the track
+            // does not get it either (a permission that waits would take the keyboard behind the open menu).
+            if key == "tab" {
+                cx.stop_propagation();
                 return;
             }
             let Some(control) = live_control(&this.view, cx) else { return };
@@ -517,8 +547,7 @@ impl Render for LevelSlider {
             if stops < 2 {
                 return;
             }
-            let at = control.levels.iter().position(|level| level.current).unwrap_or(0);
-            let now = this.shown(at).min(stops - 1);
+            let now = this.stop_of_knob(&control, cx);
             let to = match key {
                 "left" => now.saturating_sub(1),
                 "right" => (now + 1).min(stops - 1),
@@ -527,16 +556,23 @@ impl Render for LevelSlider {
                 _ => return,
             };
             this.keys = true;
-            this.choose(to, cx);
             cx.stop_propagation();
+            // At an end, or already asked for: the key has nowhere to take the knob, and nothing is sent.
+            if to != now {
+                this.choose(to, cx);
+            }
         });
         let ring = self.keys && self.focus.is_focused(window);
         div()
             .id("chat-level-slider-body")
+            // Tab and Shift-Tab are bound to nothing in this context (`app::bind_keys`): the window root would take the keyboard out of the
+            // open menu to the first stop of the window and leave the menu open behind it, where Esc does not reach it. The menu is left by
+            // Esc, which gives the keyboard back to where it was, or by a choice.
+            .key_context("LevelSlider")
             .track_focus(&self.focus)
             .on_key_down(keys)
             .role(gpui_kit::Role::Group)
-            .aria_label(SharedString::from(format!("Thinking, {}", level.label)))
+            .aria_label(SharedString::from(said_to_a_reader))
             .w(px(0.0))
             .min_w_full()
             .pt(px(S1))
@@ -575,6 +611,12 @@ mod tests {
         let mut control = control("Claude", &fixtures::claude_code());
         control.levels = words.iter().enumerate().map(|(at, (value, label))| level(value, label, at == 0)).collect();
         control
+    }
+
+    #[test]
+    fn the_track_tells_a_screen_reader_the_level_and_the_agents_words_where_it_refused() {
+        assert_eq!(spoken("Medium", None), "Thinking, Medium");
+        assert_eq!(spoken("Medium", Some("No such level")), "Thinking, Medium. Not changed: No such level");
     }
 
     #[test]
@@ -684,6 +726,39 @@ mod tests {
         assert_eq!(reset_target(&pi.levels, at("medium"), Some("medium")), None, "the knob is where the Thread began");
         assert_eq!(reset_target(&pi.levels, at("high"), None), None, "where the Thread began is not known");
         assert_eq!(reset_target(&pi.levels, at("high"), Some("turbo")), None, "where the Thread began is not on the track");
+    }
+
+    #[test]
+    fn two_levels_with_an_off_are_the_option_thinking_and_a_press_asks_for_the_other_level() {
+        // Cursor's On and Off: it is on, so the press asks for Off.
+        let cursor = control("Cursor", &fixtures::cursor_boolean());
+        let (option, on, next) = option_of(&cursor).expect("a pair with an off is an option");
+        assert_eq!((option.name.as_str(), on, Some(option.id.as_str())), ("Thinking", true, cursor.levels_id.as_deref()));
+        assert_eq!(next, cursor.levels.iter().find(|level| level.label.eq_ignore_ascii_case("off")).expect("an Off").value);
+        // omp on a model that does not reason: Off is lit, so the press asks for Auto, the other of the two.
+        let omp = control("omp", &fixtures::omp_non_reasoning());
+        let (option, on, next) = option_of(&omp).expect("omp's Off and Auto are an option too");
+        assert_eq!((option.name.as_str(), on, next.as_str()), ("Thinking", false, "auto"));
+        // What is a track, or the rows of before, is no option.
+        assert!(option_of(&control("Claude", &fixtures::claude_code())).is_none());
+        assert!(option_of(&with_levels(&[("low", "Low"), ("high", "High")])).is_none(), "Low and High are two choices, not an on and an off");
+    }
+
+    #[test]
+    fn the_agents_words_of_a_refusal_are_read_from_its_note_with_a_capital_and_only_when_they_came_after_the_asking() {
+        let note = |text: &str, bad: bool| Item::Note { text: text.into(), bad };
+        let items = vec![
+            note("effort did not change to max: not on your plan", true),
+            note("effort did not change to max: a plain note is no refusal", false),
+            note("mode did not change to plan: no such mode", true),
+        ];
+        assert_eq!(refusal_words(&items, "effort", "max", 0).as_deref(), Some("Not on your plan"));
+        assert_eq!(refusal_words(&items, "mode", "plan", 0).as_deref(), Some("No such mode"));
+        assert_eq!(refusal_words(&items, "effort", "max", 1), None, "a note from before the asking is not the answer to it");
+        assert_eq!(refusal_words(&items, "effort", "high", 0), None, "the words about another level are not this level's");
+        assert_eq!(refusal_words(&items, "effort", "max", 9), None, "nothing came after the asking");
+        let again = vec![note("effort did not change to max: first", true), note("effort did not change to max: second", true)];
+        assert_eq!(refusal_words(&again, "effort", "max", 0).as_deref(), Some("Second"), "the last word of the agent is the one that stands");
     }
 
     #[test]
