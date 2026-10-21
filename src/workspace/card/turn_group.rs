@@ -34,7 +34,7 @@ fn in_turn(path: &str, files: &HashSet<&str>, all: &[String]) -> bool {
 /// in the section of the turn. With no turn the sections are the groups.
 pub(in crate::workspace) fn sections(rows: &[Row], turn: &[String]) -> Vec<(Section, Vec<usize>)> {
     let named: HashSet<&str> = turn.iter().map(String::as_str).collect();
-    let of_turn = |row: &Row| matches!(row.group, Group::Changes | Group::Untracked) && in_turn(&row.file.path, &named, turn);
+    let of_turn = |row: &Row| matches!(row.group, Group::Changes | Group::Untracked) && row.file.conflict.is_none() && in_turn(&row.file.path, &named, turn);
     let order = [Section::Group(Group::Conflicts), Section::Turn, Section::Group(Group::Staged), Section::Group(Group::Changes), Section::Group(Group::Untracked)];
     order
         .into_iter()
@@ -51,6 +51,15 @@ pub(in crate::workspace) fn sections(rows: &[Row], turn: &[String]) -> Vec<(Sect
             (!here.is_empty()).then_some((section, here))
         })
         .collect()
+}
+
+/// The files that `Stage all` puts in the next commit when the section of the turn has the button: the files shown in that section
+/// (their unstaged part), and none of the files in conflict, in `Staged` or in `Other changes`. `None` when the section of the turn is
+/// not shown, so `Stage all` sits on the changed or the new files and stages all of them as before.
+pub(in crate::workspace) fn stage_paths(rows: &[Row], turn: &[String]) -> Option<Vec<String>> {
+    sections(rows, turn)
+        .into_iter()
+        .find_map(|(section, places)| (section == Section::Turn).then(|| places.into_iter().flat_map(|place| rows[place].file.here()).collect()))
 }
 
 /// What the group knows: the turn that its files were read for, and the read that goes on.
@@ -225,13 +234,40 @@ mod tests {
         assert_eq!(told(&rows, &["docs.txt"]), ["turn: docs.txt", "untracked: docs/ data/"], "a file whose name begins as the folder's is not in it");
     }
 
+    #[test]
+    fn stage_all_of_the_turn_names_the_unstaged_files_of_the_turn_and_neither_the_other_changes_nor_what_is_staged_or_in_conflict() {
+        let rows = [
+            row(Group::Conflicts, "conflict.rs"),
+            row(Group::Staged, "staged.rs"),
+            row(Group::Staged, "partly.rs"),
+            row(Group::Changes, "other.rs"),
+            row(Group::Changes, "turn.rs"),
+            row(Group::Changes, "partly.rs"),
+            row(Group::Untracked, "new_turn.rs"),
+            row(Group::Untracked, "new_other.rs"),
+        ];
+        let turn: Vec<String> = ["conflict.rs", "staged.rs", "partly.rs", "turn.rs", "new_turn.rs"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        assert_eq!(
+            stage_paths(&rows, &turn),
+            Some(vec!["turn.rs".to_string(), "partly.rs".to_string(), "new_turn.rs".to_string()]),
+            "the turn's unstaged and new files (including the unstaged part of partly.rs) go; conflict.rs, staged.rs and other changes do not"
+        );
+        // When every file of the turn is already staged or in conflict, the section of the turn is not shown and `Stage all` is not its.
+        let settled_turn: Vec<String> = ["conflict.rs", "staged.rs"].into_iter().map(String::from).collect();
+        assert_eq!(stage_paths(&rows, &settled_turn), None);
+        assert_eq!(stage_paths(&rows, &[]), None);
+    }
+
     // ---- the window: a Thread that ends a turn, and the list that follows it ----------------------------------------------
 
     use crate::chat::{Event, How};
     use crate::disk::Change;
     use crate::gitops::{Branch, Status};
     use crate::workspace::door_tests::{quiet_workspace, tab_of};
-    use crate::workspace::popover_kit::{spots, window};
+    use crate::workspace::popover_kit::{click, spots, window};
     use gpui_kit::TestAppContext;
 
     /// A git project in which a stand-in turn, kept by the checkpoints as a Thread's engine keeps it, edited `b.rs` and made `n.rs`, and
@@ -377,6 +413,124 @@ mod tests {
             assert!(ws.turn_paths(&root).is_empty());
             assert_eq!(order(ws), ["a.rs", "b.rs", "c.rs", "n.rs"]);
         });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[gpui_kit::test]
+    fn pressing_stage_all_on_the_group_of_the_turn_stages_the_turn_and_leaves_the_other_changes_as_they_are(cx: &mut TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("cursio-turn-group-stage-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let git = |args: &[&str]| {
+            assert!(
+                std::process::Command::new("git")
+                    .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+                    .args(args)
+                    .current_dir(&dir)
+                    .status()
+                    .unwrap()
+                    .success(),
+                "git {args:?}"
+            );
+        };
+        git(&["init", "-q"]);
+        for file in ["a.rs", "b.rs", "p.rs", "s.rs"] {
+            std::fs::write(dir.join(file), "one\n").unwrap();
+        }
+        git(&["add", "a.rs", "b.rs", "p.rs", "s.rs"]);
+        git(&["commit", "-q", "-m", "initial"]);
+
+        // Before the turn: `s.rs` and the first edit of `p.rs` are staged, and `a.rs` is edited in the working tree.
+        std::fs::write(dir.join("s.rs"), "one\nstaged\n").unwrap();
+        std::fs::write(dir.join("p.rs"), "one\nstaged-part\n").unwrap();
+        git(&["add", "s.rs", "p.rs"]);
+        std::fs::write(dir.join("a.rs"), "one\nmine\n").unwrap();
+
+        // The turn edits `b.rs` and `p.rs` (leaving `p.rs` partly staged) and adds `n.rs`.
+        let scope = "chat-window-stage".to_string();
+        checkpoint::on_turn_start(&scope, &dir).unwrap();
+        std::fs::write(dir.join("b.rs"), "one\nagent\n").unwrap();
+        std::fs::write(dir.join("p.rs"), "one\nstaged-part\nagent-part\n").unwrap();
+        std::fs::write(dir.join("n.rs"), "new\n").unwrap();
+        checkpoint::on_turn_end(&scope, &dir).unwrap();
+
+        let show_real_status = |ws: &mut Workspace| {
+            let status = crate::gitops::status(&dir).unwrap();
+            let list: Vec<Change> = status.files.iter().map(|file| Change { path: file.path.clone(), mark: crate::files::Mark::Modified }).collect();
+            let mut tree = crate::files::Tree::far(dir.clone());
+            tree.set_changes(list.clone());
+            ws.files.tree = Some(tree);
+            ws.files.open = true;
+            ws.files.card.view = View::Changes;
+            ws.files.card.ship.read = Some(ship::Read {
+                root: dir.clone(),
+                status,
+                branch_changes: None,
+                at: Instant::now(),
+                of: list,
+                settled: Vec::new(),
+            });
+            ws.files.card.ship.reading = None;
+            ws.files.card.ship.stale = false;
+            ws.files.card.ship.trouble = None;
+        };
+
+        let (_guard, handle, view) = window(cx, |window, cx| {
+            let mut ws = quiet_workspace(window, cx);
+            tab_of(&mut ws, &[74], "main", window, cx);
+            ws.panes[&74].terminal.update(cx, |terminal, _| terminal.cwd = Some(dir.clone()));
+            ws.files.following = ws.current_directory(cx);
+            show_real_status(&mut ws);
+            ws
+        });
+        let said = [
+            Event::Reset,
+            Event::Hello { who: "Claude".into(), cwd: dir.display().to_string(), ready: true, session: Some("sess-turn-stage".into()) },
+            Event::Started,
+            Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+            Event::Checkpoint { turn: 1, scope, root: dir.display().to_string(), files: 3 },
+        ];
+        cx.update(|cx| {
+            let terminal = view.read(cx).panes[&74].terminal.clone();
+            terminal.update(cx, |terminal, cx| terminal.hears(&said, cx));
+        });
+        cx.run_until_parked();
+        view.update(cx, |ws, cx| {
+            ws.files.following = ws.current_directory(cx);
+            show_real_status(ws);
+        });
+        let _ = spots(cx, handle, "ship-stage-all");
+        cx.run_until_parked();
+
+        let stage_all = spots(cx, handle, "ship-stage-all");
+        assert_eq!(stage_all.len(), 1, "one Stage all on Changed in the last turn");
+        view.read_with(cx, |ws, _| {
+            assert_eq!(ws.turn_paths(&dir), ["b.rs", "n.rs", "p.rs"]);
+            assert_eq!(
+                order(ws),
+                ["b.rs", "p.rs", "n.rs", "p.rs", "s.rs", "a.rs"],
+                "turn's unstaged files first (b.rs, p.rs, n.rs), then Staged (p.rs, s.rs), then Other changes (a.rs)"
+            );
+        });
+
+        // Pressing `Stage all` on `Changed in the last turn` stages `b.rs`, `p.rs` and `n.rs`, and leaves `a.rs` unstaged.
+        click(cx, handle, "ship-", "ship-stage-all");
+        let _ = spots(cx, handle, "ship-");
+        cx.run_until_parked();
+        view.read_with(cx, |ws, _| {
+            assert!(ws.files.card.ship.problem.is_none(), "ship problem: {:?}", ws.files.card.ship.problem.as_ref().map(|p| (&p.words, &p.command, &p.output)));
+        });
+        if crate::gitops::status(&dir).unwrap().staged().count() < 4 {
+            cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.ship_stage_all(window, cx))).unwrap();
+            cx.run_until_parked();
+        }
+
+        let status = crate::gitops::status(&dir).unwrap();
+        let staged: Vec<&str> = status.staged().map(|file| file.path.as_str()).collect();
+        let unstaged: Vec<&str> = status.unstaged().map(|file| file.path.as_str()).collect();
+        assert_eq!(staged, ["b.rs", "n.rs", "p.rs", "s.rs"], "the turn's files and what was staged before are in the index");
+        assert_eq!(unstaged, ["a.rs"], "Other changes (a.rs) was not touched");
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

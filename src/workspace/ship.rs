@@ -1507,9 +1507,18 @@ impl Workspace {
         }
     }
 
-    /// Everything that is changed goes in the next commit. A file that is in conflict does not: `git add -A` would call it
-    /// settled, and it is for the person to say so, so where there are such files the others are named one by one.
+    /// Everything that is changed in the section that has `Stage all` goes in the next commit. When `Changed in the last turn` is
+    /// shown, that button sits on it and stages only the turn's files (leaving `Other changes` and `Staged` as they are). A file that
+    /// is in conflict never goes: `git add -A` would call it settled, and it is for the person to say so, so where there are such files
+    /// the others are named one by one.
     pub(super) fn ship_stage_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.files.card.changes_scope == card::ReviewScope::Uncommitted {
+            let turn = self.files.tree.as_ref().map_or(&[][..], |tree| self.turn_paths(tree.root()));
+            if let Some(paths) = card::turn_group::stage_paths(&self.files.card.ship.rows(), turn) {
+                self.ship_run(Do::Stage(paths), window, cx);
+                return;
+            }
+        }
         let what = match self.files.card.ship.read.as_ref() {
             Some(read) if read.status.conflicted().next().is_some() => {
                 let paths: Vec<String> = read.status.unstaged().flat_map(|file| file.here()).collect();

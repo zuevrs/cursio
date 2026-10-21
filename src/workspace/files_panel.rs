@@ -590,8 +590,12 @@ impl Workspace {
     /// put away or the project is another: one at a time. Called with every frame; it does something only when
     /// the project is different. A project on another computer is not heard from here (it is asked of, on the timer
     /// and when its agent speaks), nor is a folder that is no clone, or one that the system will not be listened to
-    /// in: they are looked at on the timer, as they were.
+    /// in: they are looked at on the timer, as they were. Under `test` the OS watcher thread is not started (`cursio-watch`
+    /// would wake GPUI's single-threaded test scheduler from another thread).
     fn follow_live(&mut self, cx: &mut Context<Self>) {
+        #[cfg(test)]
+        let wanted: Option<&Path> = None;
+        #[cfg(not(test))]
         let wanted = if self.files.open && self.machine.is_none() { self.files.tree.as_ref().map(|tree| tree.root()) } else { None };
         if self.files.live.tried.as_deref() == wanted {
             return;
