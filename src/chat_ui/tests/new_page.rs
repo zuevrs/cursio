@@ -36,23 +36,23 @@ fn holding() -> Page {
 
 #[test]
 fn a_message_sent_from_the_end_of_a_thread_that_is_taller_than_the_box_in_a_tall_pane_gets_a_page() {
-    assert!(gives_a_page(&Sent { from_bottom: true, pane: 860.0, thread_fits: false }));
+    assert!(gives_a_page(&Sent { allowed: true, from_bottom: true, pane: 860.0, thread_fits: false }));
 }
 
 #[test]
 fn a_message_sent_from_scrolled_up_gets_no_page() {
-    assert!(!gives_a_page(&Sent { from_bottom: false, pane: 860.0, thread_fits: false }), "the reader scrolled up: the list does what it did");
+    assert!(!gives_a_page(&Sent { allowed: true, from_bottom: false, pane: 860.0, thread_fits: false }), "the reader scrolled up: the list does what it did");
 }
 
 #[test]
 fn a_thread_that_is_no_taller_than_the_box_gets_no_page() {
-    assert!(!gives_a_page(&Sent { from_bottom: true, pane: 860.0, thread_fits: true }), "the message is where it would be: there is no room to give");
+    assert!(!gives_a_page(&Sent { allowed: true, from_bottom: true, pane: 860.0, thread_fits: true }), "the message is where it would be: there is no room to give");
 }
 
 #[test]
 fn a_pane_that_is_not_tall_gets_no_page_and_one_that_is_tall_gets_it() {
     for (pane, page) in [(300.0, false), (699.0, false), (rest::TALL, true), (1200.0, true)] {
-        assert_eq!(gives_a_page(&Sent { from_bottom: true, pane, thread_fits: false }), page, "a pane of {pane} points");
+        assert_eq!(gives_a_page(&Sent { allowed: true, from_bottom: true, pane, thread_fits: false }), page, "a pane of {pane} points");
     }
 }
 

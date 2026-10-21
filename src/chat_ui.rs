@@ -871,6 +871,9 @@ pub struct ChatView {
     note_room: std::rc::Rc<std::cell::Cell<f32>>,
     /// Whether the thoughts of the agent have rows (the switch `Show thinking` of the settings: `view_thoughts`).
     thought_rows: Thoughts,
+    /// Whether a message sent from the end of the Thread may get a page (the switch `New message at the top` of the settings: what the file says
+    /// when the Thread is made, and what the settings say after that, read when the next message is sent: `page_sends`).
+    new_page: bool,
 }
 
 /// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
@@ -1299,6 +1302,7 @@ impl ChatView {
             stop_asked: false,
             note_room: Default::default(),
             thought_rows,
+            new_page: config_of_the_thread().new_page(),
         };
         if let Some(log) = view.terminal.read(cx).chat() {
             let texts: Vec<String> = log

@@ -38,6 +38,7 @@ mod search_ranking;
 mod welcome_settings;
 mod shortcut_keys;
 mod thinking_switch;
+mod new_page_switch;
 mod agents_calm;
 mod projects_calm;
 mod tools_calm;
