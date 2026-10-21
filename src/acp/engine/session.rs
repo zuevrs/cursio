@@ -347,6 +347,12 @@ impl Engine {
         format!("{} does not take tools, so this Thread has none of Cursio's tools", self.who)
     }
 
+    /// `pi` gets Cursio's tools from its `~/.pi/agent/extensions/cursio.ts` extension even though `pi-acp` refuses `mcpServers`
+    /// in `session/new`, so its Thread has tools when tools are on and its footer does not say `No tools`.
+    fn pi_has_extension_tools(&self) -> bool {
+        self.vendor().is_some_and(|v| v.id == crate::vendors::VendorId::Pi)
+    }
+
     pub(super) fn new_session(&mut self, out: &mut Vec<Out>) {
         let id = self.next_id();
         let cwd = self.opts.cwd.to_string_lossy().into_owned();
@@ -461,7 +467,7 @@ impl Engine {
         }
         // After that, not before: a chat takes back what it was told while it started, and this is for good.
         // That is how the agent works, a state of the thread and no event of it: the footer says it as a word, and the conversation has no row.
-        if self.servers_refused {
+        if self.servers_refused && !self.pi_has_extension_tools() {
             self.set_quiet(out, chat::QuietKey::Tools, Some(tools_state(&self.who)));
         }
         if let Some(words) = self.fork_fallback_note.take() {
@@ -503,8 +509,10 @@ impl Engine {
         // is up (`session_ready`): a chat takes back what it was told while it started.
         if !self.opts.mcp_servers.is_empty() && !self.servers_refused && names_servers(&failure) {
             self.servers_refused = true;
-            let shown = self.look.dim(&self.no_tools_words());
-            self.note(out, &shown);
+            if !self.pi_has_extension_tools() {
+                let shown = self.look.dim(&self.no_tools_words());
+                self.note(out, &shown);
+            }
             return self.new_session(out);
         }
         if !self.servers_refused

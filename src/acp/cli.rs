@@ -399,6 +399,20 @@ pub(super) fn start_agent_mode(
     {
         cmd.env(var, dir);
     }
+    if let Some((tools_word, mcp_args)) = tools::last_thread_tools_env() {
+        cmd.env("CURSIO_TOOLS", &tools_word);
+        cmd.env("CURSIO_MCP_ARGS", &mcp_args);
+        if std::env::var_os("CURSIO_BIN").is_none()
+            && let Ok(exe) = std::env::current_exe()
+        {
+            cmd.env("CURSIO_BIN", exe);
+        }
+        if tools_word != "none"
+            && crate::vendors::acp_vendor(command, "", omp_rpc).is_some_and(|v| v.id == crate::vendors::VendorId::Pi)
+        {
+            crate::plugins::refresh_if_old(crate::plugins::Which::Pi);
+        }
+    }
     // A fork in another thread while a stand-in script was being written can hold the script's write count open for a moment, and
     // `execve` then says ETXTBSY (only in the multi-threaded test binary, in practice). The crate's one bounded retry of such
     // errors waits it out; it is far under what a person notices, and the same in a test and in a window.

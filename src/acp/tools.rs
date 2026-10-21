@@ -205,6 +205,7 @@ impl ToolScope {
 thread_local! {
     static LAST_PARSED_SCOPE: RefCell<Option<ToolScope>> = const { RefCell::new(None) };
     static LAST_SKIPPED_MCP_NOTES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    static LAST_THREAD_TOOLS_ENV: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
 }
 
 pub(super) fn remember_parsed_scope(scope: Option<ToolScope>) {
@@ -221,6 +222,18 @@ pub(super) fn remember_skipped_mcp_notes(notes: Vec<String>) {
 
 pub(super) fn take_skipped_mcp_notes() -> Vec<String> {
     LAST_SKIPPED_MCP_NOTES.with(|slot| std::mem::take(&mut *slot.borrow_mut()))
+}
+
+pub(super) fn remember_thread_tools_env(level: ChatTools, scope: &ToolScope) {
+    let word = level.word().to_string();
+    let args = scope.serve_args().unwrap_or_default().join(" ");
+    LAST_THREAD_TOOLS_ENV.with(|slot| {
+        *slot.borrow_mut() = Some((word, args));
+    });
+}
+
+pub(super) fn last_thread_tools_env() -> Option<(String, String)> {
+    LAST_THREAD_TOOLS_ENV.with(|slot| slot.borrow().clone())
 }
 
 pub(super) fn active_scope_for(level: ChatTools) -> ToolScope {
@@ -375,6 +388,7 @@ pub fn servers_for_session(
 pub(super) fn servers_here(level: ChatTools, project_root: &Path) -> Vec<McpServerSpec> {
     remember_skipped_mcp_notes(Vec::new());
     let scope = active_scope_for(level);
+    remember_thread_tools_env(level, &scope);
     if scope.is_none() {
         return Vec::new();
     }
