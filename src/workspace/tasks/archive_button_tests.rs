@@ -25,7 +25,7 @@ fn asked(cx: &mut TestAppContext, standing: Standing, working: bool) -> String {
         .update(cx, |_, _, cx| {
             workspace.update(cx, |ws, cx| {
                 let here = worktree::Here { root: PathBuf::from("/projects/alpha-worktrees/fix"), name: "fix".to_string(), branch: Some("cursio/fix".to_string()) };
-                let ask = ArchiveTask { here, standing, working, problem: None, focus: cx.focus_handle(), work: None };
+                let ask = ArchiveTask { here, standing, working, problem: None, focus: cx.focus_handle(), work: None, merged_pr: None };
                 ws.task = Some(Dialog::Archive(Box::new(ask)));
             })
         })

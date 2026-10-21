@@ -994,7 +994,10 @@ impl Workspace {
             }
             Act::Stop => self.board_stop(ix, cx),
             // The tab comes to the front under the sheet, as Archive's does: Merge opens the one sheet and merges nothing itself.
-            Act::Merge => self.board_go(ix, window, cx),
+            Act::Merge => {
+                self.board_go(ix, window, cx);
+                self.open_merge_task(window, cx);
+            }
         }
     }
 

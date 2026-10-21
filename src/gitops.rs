@@ -28,6 +28,18 @@ mod cli;
 mod gh;
 #[cfg(test)]
 mod merge_tests;
+/// A `gh` of a test's own for the tests of the window, which are outside this module (`Place::fake_gh` does the same for the tests in it): the
+/// calls of the test's thread run it in the place of the first `gh` on the path, and `None` says there is none. A merge (`pr_merge`) is
+/// never run by a test that names none, so the real `gh` is not asked to merge.
+#[cfg(test)]
+pub(crate) fn use_gh_in_tests(program: Option<std::path::PathBuf>) {
+    tests::set_gh(Some(program));
+}
+/// The usual lookup again, after `use_gh_in_tests`.
+#[cfg(test)]
+pub(crate) fn forget_gh_in_tests() {
+    tests::set_gh(None);
+}
 mod report;
 pub mod watcher;
 pub use cli::command;
@@ -1899,6 +1911,10 @@ mod tests {
 
     pub(super) fn gh() -> Option<Option<PathBuf>> {
         GH.with(|gh| gh.borrow().clone())
+    }
+
+    pub(super) fn set_gh(program: Option<Option<PathBuf>>) {
+        GH.with(|gh| *gh.borrow_mut() = program);
     }
 
     fn test_name() -> String {
