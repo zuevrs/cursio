@@ -330,3 +330,34 @@ fn codex_send_now_in_window_moves_queued_message_into_live_turn_and_keeps_runnin
     .unwrap();
 }
 
+#[gpui_kit::test]
+fn claude_code_send_now_tip_states_that_the_message_starts_as_a_new_turn(cx: &mut TestAppContext) {
+    assert_eq!(
+        crate::vendors::send_now_tip("Claude Code"),
+        Some("This agent starts the message as a new turn")
+    );
+    assert_eq!(crate::vendors::send_now_tip("Codex"), None);
+
+    let said = vec![
+        Event::Hello { who: "Claude Code".into(), cwd: "/work/app".into(), ready: true, session: None },
+        Event::User { text: "Running turn".into(), queued: false, files: Vec::new() },
+        Event::Started,
+        waiting("also check Cargo.toml", &[]),
+    ];
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let all = crate::probe::all();
+        assert!(all.contains("queue-send-now-0:"), "Claude Code queued strip renders Send now:\n{all}");
+        let chat = view.read(cx).terminal.read(cx).chat().expect("chat log");
+        assert_eq!(
+            crate::vendors::send_now_tip(&chat.who),
+            Some("This agent starts the message as a new turn")
+        );
+    })
+    .unwrap();
+}
+

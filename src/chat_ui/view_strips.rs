@@ -216,6 +216,11 @@ impl ChatView {
         }
         let total = rows.len();
         let all_gone = rows.is_empty();
+        let send_now_tip = self
+            .terminal
+            .read(cx)
+            .chat()
+            .and_then(|log| crate::vendors::send_now_tip(&log.who));
         let mut entries: Vec<AnyElement> = rows
             .into_iter()
             .enumerate()
@@ -236,7 +241,7 @@ impl ChatView {
                     .opacity(0.0)
                     .group_hover(group.clone(), |style| style.opacity(1.0))
                     .in_focus(|style| style.opacity(1.0))
-                    .child(send_now_button(("queue-send-now", n), place, text, theme, &view))
+                    .child(send_now_button(("queue-send-now", n), place, text, send_now_tip, theme, &view))
                     .child(named(
                         div().flex_none().child(widgets::list_button(
                             ("queue-more-list", n),

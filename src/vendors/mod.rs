@@ -696,6 +696,15 @@ pub fn steers_in_turn(who: &str) -> bool {
     by_key(who).is_some_and(|vendor| matches!(vendor, VendorId::Codex | VendorId::Omp))
 }
 
+/// What the queued strip's `Send now` button says in its tooltip when the agent does not steer a live turn in place.
+pub const SEND_NOW_NEW_TURN_TIP: &str = "This agent starts the message as a new turn";
+
+/// The tooltip for `Send now` on a queued message of `who`: `None` when the agent steers the live turn in place, and
+/// the honest new-turn line when `Send now` stops the turn and starts the message as a new turn.
+pub fn send_now_tip(who: &str) -> Option<&'static str> {
+    (!steers_in_turn(who)).then_some(SEND_NOW_NEW_TURN_TIP)
+}
+
 /// Looks up a vendor by its key, TUI binary, display name, chip label, or known alias (case-insensitive, ignoring a trailing `" (ACP)"`).
 pub fn by_key(word: &str) -> Option<VendorId> {
     let trimmed = word.trim();
