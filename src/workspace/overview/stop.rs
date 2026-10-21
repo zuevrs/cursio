@@ -94,12 +94,17 @@ impl StopState {
 pub(super) struct Member {
     pub(super) pane: PaneId,
     pub(super) look: rail::Look,
+    /// The pane that began this one, when an agent did (a Manager's helper): none for a pane a person opened.
+    pub(super) began_by: Option<PaneId>,
 }
 
-/// The panes of a card that Stop goes to: every one that works. A card that said `Stopping...` while one of its panes went on would be
-/// telling the person that the agent had stopped when part of it had not.
+/// The panes of a card that Stop goes to: every one of its own that works. A card that said `Stopping...` while one of its panes went on
+/// would be telling the person that the agent had stopped when part of it had not. A helper that stands beside the Manager that began it,
+/// in the same tab, is not the card's own: the card is the Manager's and stops the Manager. A helper in a tab of its own is a card of its
+/// own, and that card stops it (stopping a helper from its Manager is the Manager's `agent_stop`).
 pub(super) fn targets(members: &[Member]) -> Vec<PaneId> {
-    members.iter().filter(|member| member.look == rail::Look::Working).map(|member| member.pane).collect()
+    let begun_here = |member: &Member| member.began_by.is_some_and(|parent| members.iter().any(|other| other.pane == parent));
+    members.iter().filter(|member| member.look == rail::Look::Working && !begun_here(member)).map(|member| member.pane).collect()
 }
 
 /// What a look at the panes that a card sent Stop to finds: where the Stop stands now.
@@ -159,7 +164,11 @@ impl Workspace {
         let Some(tab) = self.tabs.get(ix) else {
             return Vec::new();
         };
-        let members: Vec<Member> = self.badges(&tab.root.leaves(), agents).iter().map(|badge| Member { pane: badge.pane, look: badge.look }).collect();
+        let members: Vec<Member> = self
+            .badges(&tab.root.leaves(), agents)
+            .iter()
+            .map(|badge| Member { pane: badge.pane, look: badge.look, began_by: self.session.parent_pane(badge.pane) })
+            .collect();
         targets(&members)
     }
 

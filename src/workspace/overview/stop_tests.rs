@@ -78,7 +78,7 @@ fn a_look_at_the_panes_follows_the_stop_through_its_states() {
 
 #[test]
 fn stop_goes_to_a_pane_that_works_and_to_none_that_does_not() {
-    let member = |pane, look| Member { pane, look };
+    let member = |pane, look| Member { pane, look, began_by: None };
     assert_eq!(targets(&[member(1, rail::Look::Working)]), vec![1]);
     assert_eq!(targets(&[member(1, rail::Look::Done), member(2, rail::Look::Working)]), vec![2]);
     // Every pane of the card that works, in the card's order, and none that does not.
@@ -94,4 +94,17 @@ fn a_pane_has_stopped_when_its_agent_ended_its_turn_or_went_quiet_and_not_when_i
     assert_eq!(stopped(&[(1, Done), (2, Idle), (3, Working), (4, Waiting), (5, Error)]), vec![1, 2]);
     assert!(stopped(&[(3, Working), (4, Waiting), (5, Error)]).is_empty());
     assert!(stopped(&[]).is_empty());
+}
+
+#[test]
+fn a_managers_card_stops_the_manager_and_not_the_helpers_that_stand_beside_it() {
+    use rail::Look::{Done, Working};
+    let (manager, beside, alone) = (Member { pane: 1, look: Working, began_by: None }, Member { pane: 2, look: Working, began_by: Some(1) }, Member { pane: 3, look: Working, began_by: None });
+    assert_eq!(targets(&[manager, beside]), vec![1], "the Manager is stopped and the helper beside it, which is not the card's own, is not");
+    // A helper in a tab of its own is the whole of its card: its parent is in another tab.
+    assert_eq!(targets(&[Member { began_by: Some(1), ..beside }]), vec![2]);
+    // Two panes that a person opened side by side are both the card's.
+    assert_eq!(targets(&[manager, alone]), vec![1, 3]);
+    // A Manager that is not at work leaves nothing to stop in a card whose only pane at work is a helper beside it.
+    assert!(targets(&[Member { look: Done, ..manager }, beside]).is_empty());
 }

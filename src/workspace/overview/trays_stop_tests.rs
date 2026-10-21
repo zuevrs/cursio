@@ -11,9 +11,12 @@ use crate::workspace::popover_kit;
 use crate::workspace::rail_agents::take_interrupted_bytes;
 use gpui_kit::TestAppContext;
 
-/// A window of tabs that are each one Terminal agent that says how it stands: `states` in the order of the tabs, the panes `first` and on,
-/// the tabs named `agent N`. The tabs are seen, so that each card is in the lane of its own state.
-fn window_of_agents(cx: &mut TestAppContext, (width, height): (f32, f32), first: PaneId, states: &[AgentState]) -> Opened {
+/// A window `size` big of a workspace that `build` fills with tabs.
+fn window_built(
+    cx: &mut TestAppContext,
+    (width, height): (f32, f32),
+    build: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static,
+) -> Opened {
     let guard = crate::probe::lock_window();
     let options = gpui_kit::WindowOptions {
         window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds::new(
@@ -22,17 +25,12 @@ fn window_of_agents(cx: &mut TestAppContext, (width, height): (f32, f32), first:
         ))),
         ..Default::default()
     };
-    let states = states.to_vec();
     let (handle, view) = cx.update(|cx| {
         gpui_kit::init(cx);
         gpui_kit::open_window(options, cx, move |window, cx| {
             cx.new(|cx| {
                 let mut ws = quiet_workspace(window, cx);
-                for (at, state) in states.iter().enumerate() {
-                    let pane = first + at as PaneId;
-                    let info = pane_info(pane, "claude", Some(status_of(*state, "Working", "run the tests", pane as u64)));
-                    attach_seen_tab(&mut ws, &info, Some(&format!("agent {at}")), window, cx);
-                }
+                build(&mut ws, window, cx);
                 ws.active = 0;
                 ws
             })
@@ -42,38 +40,54 @@ fn window_of_agents(cx: &mut TestAppContext, (width, height): (f32, f32), first:
     (guard, handle, view)
 }
 
+/// A pane that is seen (nobody rang for it), saying that it is in `state`, to be put in a tab.
+fn agent(pane: PaneId, state: AgentState) -> PaneInfo {
+    pane_info(pane, "claude", Some(status_of(state, "Working", "run the tests", pane as u64)))
+}
+
+/// A window of tabs that are each one Terminal agent that says how it stands: `states` in the order of the tabs, the panes `first` and on,
+/// the tabs named `agent N`. The tabs are seen, so that each card is in the lane of its own state.
+fn window_of_agents(cx: &mut TestAppContext, size: (f32, f32), first: PaneId, states: &[AgentState]) -> Opened {
+    let states = states.to_vec();
+    window_built(cx, size, move |ws, window, cx| {
+        for (at, state) in states.iter().enumerate() {
+            attach_seen_tab(ws, &agent(first + at as PaneId, *state), Some(&format!("agent {at}")), window, cx);
+        }
+    })
+}
+
+/// A second pane, seen, beside the one that the first tab has: the tab is then two panes side by side.
+fn split_beside(ws: &mut Workspace, tab: usize, info: &PaneInfo, window: &mut Window, cx: &mut Context<Workspace>) -> PaneId {
+    let beside = ws.attach_pane(info, window, cx);
+    ws.session.unregister(beside);
+    if let Some(pane) = ws.panes.get_mut(&beside) {
+        pane.attention = false;
+    }
+    let root = std::mem::replace(&mut ws.tabs[tab].root, Node::Leaf(beside));
+    ws.tabs[tab].root = Node::Split { axis: Axis::Columns, ratio: 0.5, first: Box::new(root), second: Box::new(Node::Leaf(beside)) };
+    beside
+}
+
 /// A window of one tab with two Terminal agents side by side, panes `first` and `first + 1`, in the `states` given, and a tab of one agent
-/// at work after it (pane `first + 2`) that is not to be touched. Every pane is seen, so that the cards are where their states put them.
+/// at work after it (pane `first + 2`) that is not to be touched.
 fn window_of_a_pair(cx: &mut TestAppContext, first: PaneId, states: [AgentState; 2]) -> Opened {
-    let guard = crate::probe::lock_window();
-    let options = gpui_kit::WindowOptions {
-        window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds::new(
-            gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)),
-            gpui_kit::size(gpui_kit::px(1440.0), gpui_kit::px(900.0)),
-        ))),
-        ..Default::default()
-    };
-    let (handle, view) = cx.update(|cx| {
-        gpui_kit::init(cx);
-        gpui_kit::open_window(options, cx, move |window, cx| {
-            cx.new(|cx| {
-                let mut ws = quiet_workspace(window, cx);
-                let working = |pane: PaneId, state| pane_info(pane, "claude", Some(status_of(state, "Working", "run the tests", pane as u64)));
-                let left = attach_seen_tab(&mut ws, &working(first, states[0]), Some("pair"), window, cx);
-                let right = ws.attach_pane(&working(first + 1, states[1]), window, cx);
-                ws.session.unregister(right);
-                if let Some(pane) = ws.panes.get_mut(&right) {
-                    pane.attention = false;
-                }
-                ws.tabs[0].root = Node::Split { axis: Axis::Columns, ratio: 0.5, first: Box::new(Node::Leaf(left)), second: Box::new(Node::Leaf(right)) };
-                attach_seen_tab(&mut ws, &working(first + 2, AgentState::Working), Some("alone"), window, cx);
-                ws.active = 0;
-                ws
-            })
-        })
-        .expect("a window")
-    });
-    (guard, handle, view)
+    window_built(cx, (1440.0, 900.0), move |ws, window, cx| {
+        attach_seen_tab(ws, &agent(first, states[0]), Some("pair"), window, cx);
+        split_beside(ws, 0, &agent(first + 1, states[1]), window, cx);
+        attach_seen_tab(ws, &agent(first + 2, AgentState::Working), Some("alone"), window, cx);
+    })
+}
+
+/// A window of a Manager's family: its tab has the Manager (pane `first`, in the state given) with a helper that it began beside it (pane
+/// `first + 1`, at work), and a second helper that it began has a tab of its own (pane `first + 2`, at work).
+fn window_of_a_family(cx: &mut TestAppContext, first: PaneId, manager: AgentState) -> Opened {
+    window_built(cx, (1440.0, 900.0), move |ws, window, cx| {
+        attach_seen_tab(ws, &agent(first, manager), Some("manager"), window, cx);
+        split_beside(ws, 0, &agent(first + 1, AgentState::Working), window, cx);
+        attach_seen_tab(ws, &agent(first + 2, AgentState::Working), Some("helper"), window, cx);
+        ws.session.set_parent_pane(first + 1, first);
+        ws.session.set_parent_pane(first + 2, first);
+    })
 }
 
 /// What the card of tab `ix` says and offers, as the window works it out: its sentence, whether that is a warning, its buttons, and the one
@@ -319,4 +333,31 @@ fn an_agent_that_stopped_because_of_stop_is_not_news_to_the_person_who_pressed_i
     open(cx, &other, ViewMode::Board);
     says_done(cx, &other, 680);
     assert!(wants_a_look(cx, &other, 680), "a turn that ended by itself still wants a look");
+}
+
+#[gpui_kit::test]
+fn a_managers_card_stops_the_manager_and_the_card_of_a_helper_stops_the_helper(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let opened = window_of_a_family(cx, 700, AgentState::Working);
+    open(cx, &opened, ViewMode::Board);
+    assert_eq!(card_of(cx, &opened, 0).2, ["Open", "Stop"], "the Manager's card at work");
+    assert_eq!(card_of(cx, &opened, 1).2, ["Open", "Stop"], "and the card of the helper that has a tab of its own");
+    let esc = b"\x1b".to_vec();
+    point_at(cx, &opened, 0);
+    let _ = take_interrupted_bytes();
+    popover_kit::click(cx, opened.1, "board-", "board-stop-0");
+    assert_eq!(take_interrupted_bytes(), vec![(700, esc.clone())], "the Manager's card stops the Manager, and not the helper beside it nor the one in its own tab");
+    assert_eq!(card_of(cx, &opened, 1).3, None, "the helper's own card does not wait");
+    point_at(cx, &opened, 1);
+    popover_kit::click(cx, opened.1, "board-", "board-stop-1");
+    assert_eq!(take_interrupted_bytes(), vec![(702, esc)], "the helper's card stops that helper and nothing else");
+}
+
+#[gpui_kit::test]
+fn a_manager_that_is_not_at_work_has_nothing_of_its_own_to_stop_when_only_a_helper_beside_it_works(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let opened = window_of_a_family(cx, 710, AgentState::Done);
+    open(cx, &opened, ViewMode::Board);
+    assert_eq!(card_of(cx, &opened, 0).2, ["Open"], "the helper beside the Manager is stopped from the Manager's `agent_stop`, and not from this card");
+    assert_eq!(card_of(cx, &opened, 1).2, ["Open", "Stop"], "the helper that has a card of its own is stopped from it");
 }
