@@ -61,6 +61,8 @@ pub(super) enum Slot {
     Menu(usize),
     /// The gear that opens the agent's in-window settings sheet (`vendors::settings_door`): at the left after `Other`, before `Plugin`.
     AgentSettings,
+    /// MOCK (design7_thinking_slider, way B): the chip of how much it thinks, right after the model's.
+    Level,
 }
 
 impl Ord for Slot {
@@ -81,6 +83,7 @@ impl Slot {
         match self {
             Slot::Attach => (0, 0),
             Slot::Model => (1, 0),
+            Slot::Level => (1, 1),
             Slot::Left => (2, 0),
             Slot::Mode => (3, 0),
             Slot::Other(place) => (4, place),
@@ -108,6 +111,7 @@ impl Slot {
         match self {
             Slot::Send | Slot::More => 0,
             Slot::Model => 1,
+            Slot::Level => 2,
             // Never kept by this order: it has what is over, and no more (see `plan`).
             Slot::Left => usize::MAX / 4,
             Slot::Attach => 2,

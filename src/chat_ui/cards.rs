@@ -645,6 +645,17 @@ pub(super) fn model_items(
     let lines = model_search::plan(control, query);
     let levels_id = control.levels_id.as_deref().unwrap_or("effort");
     for line in &lines {
+        // MOCK (design7_thinking_slider, way A): one slider row where the section `Thinking` and its rows were.
+        if level_mock::way() == level_mock::Way::Slider {
+            match line {
+                Line::Level(_) => continue,
+                Line::Thinking => {
+                    menu = menu.item(level_mock::slider_item(view, control, live.clone()));
+                    continue;
+                }
+                _ => {}
+            }
+        }
         menu = menu.item(match line {
             Line::Group(name) => quiet_label(name, format!("chat-model-group-{}", crate::probe::slug(name, || "group".to_string())), live.clone()),
             Line::Model(row) => choice_item(view, &control.id, &row.value, &row.title, row.tip.as_deref(), row.current, row.thinks, live.clone()),
