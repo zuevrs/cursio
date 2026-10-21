@@ -84,7 +84,7 @@ impl AgentSheet {
         let file = match &facts.file {
             None => "none".to_string(),
             Some(file) => match &file.state {
-                FileState::Found { bytes, lines } => format!("{} found {bytes} bytes {lines} lines", file.label),
+                FileState::Found { bytes, lines } => format!("{} found {} {}", file.label, counted(*bytes, "byte", "bytes"), counted(*lines as u64, "line", "lines")),
                 FileState::Missing => format!("{} missing", file.label),
                 FileState::Unreadable(why) => format!("{} unreadable: {why}", file.label),
             },
@@ -95,8 +95,8 @@ impl AgentSheet {
             .rules
             .iter()
             .map(|rule| match &rule.state {
-                RuleState::Read => format!("{} ({} lines)", rule.label, rule.lines),
-                RuleState::Skipped(why) => format!("{} ({} lines, {why})", rule.label, rule.lines),
+                RuleState::Read => format!("{} ({})", rule.label, counted(rule.lines as u64, "line", "lines")),
+                RuleState::Skipped(why) => format!("{} ({}, {why})", rule.label, counted(rule.lines as u64, "line", "lines")),
             })
             .collect();
         format!(
@@ -110,10 +110,19 @@ impl AgentSheet {
     }
 }
 
+/// A count with its word: `1 line`, `2 lines`. A rule file of one line or a settings file of one is the small file that shows the slip.
+fn counted(count: u64, one: &str, many: &str) -> String {
+    if count == 1 {
+        format!("1 {one}")
+    } else {
+        format!("{count} {many}")
+    }
+}
+
 /// What the card of the file says of what is there, and in which ink: the quiet one, and the red of a mistake for a file that cannot be read.
 pub(in crate::chat_ui) fn state_words(state: &FileState, title: &str, theme: &Theme) -> (String, Hsla) {
     match state {
-        FileState::Found { bytes, lines } => (format!("{bytes} bytes \u{b7} {lines} lines"), theme.text_dim),
+        FileState::Found { bytes, lines } => (format!("{} \u{b7} {}", counted(*bytes, "byte", "bytes"), counted(*lines as u64, "line", "lines")), theme.text_dim),
         FileState::Missing => (format!("No file yet. {title} is on its own defaults."), theme.text_dim),
         FileState::Unreadable(why) => (why.clone(), theme.danger),
     }
@@ -500,7 +509,7 @@ impl AgentSheet {
     fn rule_row(&self, at: usize, rule: &RuleFact) -> AnyElement {
         let theme = self.theme;
         let right = match &rule.state {
-            RuleState::Read => format!("{} lines", rule.lines),
+            RuleState::Read => counted(rule.lines as u64, "line", "lines"),
             RuleState::Skipped(why) => why.to_string(),
         };
         let skipped = matches!(rule.state, RuleState::Skipped(_));

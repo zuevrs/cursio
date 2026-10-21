@@ -203,8 +203,8 @@ fn the_line_over_an_agents_screen_opens_a_sheet_that_says_the_next_start_and_the
     assert_eq!(screen_sheet(cx, handle, &workspace, SHELL), None, "no other pane has a sheet");
     let drawn = super::popover_kit::drawn(cx, handle, "agent-");
     assert!(drawn.contains(&"agent-sheet".to_string()) && drawn.contains(&"agent-foot".to_string()), "the sheet is drawn over the pane: {drawn:?}");
-    let described = cx.update_window(handle, |_, _, cx| workspace.read(cx).chat_report(cx)).unwrap();
-    assert!(described.contains("agent sheet Codex:"), "a script sees the sheet in `describe`:\n{described}");
+    let said = cx.update_window(handle, |_, _, cx| workspace.read(cx).chat_report(cx)).unwrap();
+    assert!(said.contains("agent sheet Codex:"), "a script sees the sheet in `chat`, over the screen of the agent too:\n{said}");
 
     // The keyboard is in the sheet and not on the screen under it, and what is typed is not for that screen.
     cx.update_window(handle, |_, window, cx| {
