@@ -23,6 +23,9 @@ impl Workspace {
             // What those panes did, for the strip over its field when its agent is a manager.
             let feed = workspace.clone();
             let holder = workspace.clone();
+            // Whether the head of the pane has a hand-off door for this chat's agent: the row over the field of the empty Thread shows the agent
+            // as that door, or as plain words where there is none.
+            let door = workspace.clone();
             chat.update(cx, |chat, cx| {
                 chat.set_terminal_source(std::rc::Rc::new(move |cx: &gpui_kit::App, lines| workspace.upgrade()?.read(cx).nearest_terminal(id, lines, cx)));
                 chat.set_family_source(std::rc::Rc::new(move |cx: &gpui_kit::App| {
@@ -37,6 +40,7 @@ impl Workspace {
                     }),
                     cx,
                 );
+                chat.set_door_source(std::rc::Rc::new(move |cx: &gpui_kit::App| door.upgrade().is_some_and(|workspace| workspace.read(cx).has_door(id, cx))));
                 chat.set_machine(self.machine.clone(), cx);
                 chat.set_plugin_actions(super::plugins::composer_actions_of(&self.plugins), cx);
             });
@@ -48,6 +52,8 @@ impl Workspace {
                 // A conversation whose program ended is started again in this pane's place, going back to its session (see `chat_states::ended`).
                 ChatEvent::ResumeThread(session) => this.resume_thread_here(id, session.clone(), window, cx),
                 ChatEvent::ForkThread(session) => this.fork_thread_here(id, session.clone(), window, cx),
+                // The agent's name in the row over the field of the empty Thread opens the door that the name in the head opens, under itself.
+                ChatEvent::HandOff(at) => this.open_hand_off_door(id, *at, window, cx),
                 ChatEvent::ForkFrom(ix) => {
                     this.note_focus(id, cx);
                     this.fork_pane_from(id, *ix, window, cx);

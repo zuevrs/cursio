@@ -581,6 +581,12 @@ fn an_omp_thread_has_the_settings_gear_in_its_footer_and_no_other_agent_does(cx:
                 &[
                     crate::chat::Event::Reset,
                     crate::chat::Event::Hello { who: "omp".into(), cwd: "/w/91".into(), ready: true, session: Some("sess-omp".into()) },
+                    // Mended with the new room (build10_new_thread): the Thread has had a message, so its field is at the foot, out from
+                    // under the card of the sheet. A Thread with nothing in it has the field in the middle, and the gear under the card:
+                    // a press there is a press on the card, and the sheet is put away by its scrim, its Close and Escape, as it always was.
+                    crate::chat::Event::User { text: "hello".into(), queued: false, files: Vec::new() },
+                    crate::chat::Event::Said { text: "Done.".into(), fresh: true },
+                    crate::chat::Event::Done { how: crate::chat::How::Fine, words: "done".into(), secs: 1 },
                     crate::chat::Event::Settings {
                         items: vec![
                             crate::chat::Setting {

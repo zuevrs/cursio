@@ -206,12 +206,14 @@ fn overlap(a: [f32; 4], b: [f32; 4]) -> bool {
 const CHIPS: [&str; 3] = ["chat-state-starter-explain", "chat-state-starter-review", "chat-state-starter-tests"];
 
 #[gpui_kit::test]
-fn an_empty_conversation_draws_the_room_and_three_starters_and_no_pills_and_covers_the_greeting(cx: &mut TestAppContext) {
+fn an_empty_conversation_draws_three_starters_for_under_its_field_and_no_pills_and_covers_the_greeting(cx: &mut TestAppContext) {
     let dir = repository("feature/room");
     let room = room(cx, true, dir.to_str().unwrap(), vec![model("Sonnet 5.5")]);
     let seen = spots(cx, room.handle);
     let names: Vec<_> = seen.keys().map(String::as_str).collect();
-    assert!(names.contains(&"chat-state-room"), "the room in {names:?}");
+    // Mended with the new room (build10_new_thread): the room is the field in the middle of the pane and the block that holds it is named
+    // by the Thread (`chat_ui::newroom`, `window_tests/new_room.rs`); what is drawn here is only what hangs under that field, the starters.
+    assert!(!names.contains(&"chat-state-room"), "the starters are no room of their own in {names:?}");
     for name in CHIPS {
         assert!(names.contains(&name), "{name} in {names:?}");
     }
@@ -229,7 +231,7 @@ fn an_empty_conversation_draws_the_room_and_three_starters_and_no_pills_and_cove
 }
 
 #[gpui_kit::test]
-fn the_starters_are_inside_the_room_and_do_not_touch_at_any_width(cx: &mut TestAppContext) {
+fn the_starters_are_inside_the_window_and_do_not_touch_at_any_width(cx: &mut TestAppContext) {
     let room = room(cx, true, "/w", Vec::new());
     for (width, height) in [(900.0, 700.0), (360.0, 640.0), (280.0, 560.0)] {
         room.resize(cx, width, height);
@@ -242,13 +244,13 @@ fn the_starters_are_inside_the_room_and_do_not_touch_at_any_width(cx: &mut TestA
         for (n, a) in chips.iter().enumerate() {
             assert!(chips.iter().skip(n + 1).all(|b| !overlap(*a, *b)), "two of {chips:?} touch at {width}");
         }
-        // They are quiet: a line of words tall, not the 26 points of the chips that were there.
+        // Mended with the new room (build10_new_thread): they are chips under the field, one hit tall (24 pt) and no taller.
         assert!(chips.iter().all(|[_, _, _, h]| *h <= 28.0), "{chips:?}");
     }
 }
 
 #[gpui_kit::test]
-fn an_agent_that_told_its_commands_has_no_starters_for_the_slash_says_the_same_and_a_room_is_left(cx: &mut TestAppContext) {
+fn an_agent_that_told_its_commands_has_no_starters_for_the_slash_says_the_same_and_the_room_is_the_threads_own(cx: &mut TestAppContext) {
     let told = vec![Event::Commands {
         items: vec![
             Command { name: "compact".into(), about: "Free up room".into(), hint: None },
@@ -257,9 +259,10 @@ fn an_agent_that_told_its_commands_has_no_starters_for_the_slash_says_the_same_a
     }];
     let room = room(cx, true, "/w", told);
     let seen = spots(cx, room.handle);
-    assert!(seen.contains_key("chat-state-room"), "{seen:?}");
-    assert!(seen.keys().all(|name| !name.starts_with("chat-state-starter-")), "{seen:?}");
-    cx.update(|cx| assert!(room.states.read(cx).covers(cx), "it is still the room, with the mark, the name and the folder"));
+    // Mended with the new room (build10_new_thread): nothing hangs under the field of such a Thread, and the row and the field are the
+    // Thread's own (`window_tests/new_room.rs` holds that the block is there); this window has only what the states draw, which is nothing.
+    assert!(seen.keys().all(|name| !name.starts_with("chat-state-")), "{seen:?}");
+    cx.update(|cx| assert!(room.states.read(cx).covers(cx), "it is still the empty room, which covers the greeting"));
 }
 
 #[gpui_kit::test]

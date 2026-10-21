@@ -153,7 +153,12 @@ impl ChatView {
             .key_context(crate::controls::stop_context(format!("chat-setting-{id}")))
             .children(parts);
         let id = id.to_string();
-        let chip = button.dropdown_menu_with_anchor(Anchor::BottomLeft, menu);
+        // The field of an empty Thread stands in the middle of the pane, and an open menu is told to it (`newroom`): a tall menu over a chip
+        // in the middle of a short pane would reach over the head.
+        let view = cx.entity().downgrade();
+        let chip = button.dropdown_menu_with_anchor(Anchor::BottomLeft, menu).on_open_change(move |open, _, cx| {
+            view.update(cx, |this, cx| this.menu_changed(*open, cx)).ok();
+        });
         named(div().flex_none().max_w_full().child(chip), move || format!("chat-setting-{id}"))
     }
 

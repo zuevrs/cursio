@@ -11,7 +11,7 @@ use gpui_kit::TestAppContext;
 
 /// The boxes of a Thread that are named for the scripts and are not a control to press, or are pressed by the box round them: each
 /// with the reason. A name that ends in `*` stands for all that begin so.
-const NOT_PRESSED: &[(&str, &str)] = &[
+pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("chat-footer-*", "the mark of a row's foot: it has no height, only a place"),
     ("chat-input", "the line of text inside the field: the field (chat-field, 75 high) takes the press and gives the keyboard to it"),
     ("chat-model-name", "the words inside the chip of the model (chat-model-picker, 28 high), which takes the press"),

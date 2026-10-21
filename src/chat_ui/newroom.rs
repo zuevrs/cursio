@@ -1,0 +1,355 @@
+//! The empty Thread's room. While a Thread has nothing in it the field stands in the middle of the pane, as in Cursor's new chat: one quiet
+//! row over it says where the Thread works (the folder and the branch), where it runs (this Mac or a Computer) and who it is with (the
+//! agent, which is the one door in it, the hand-off door of the pane's head), and the starters hang under it as chips. With the first
+//! message the field is at the foot, where it is in every Thread, in that one frame (nothing glides). While the agent is starting the
+//! field is already in the middle, so that it does not jump when the agent is up, and one quiet line stands under it.
+//!
+//! The field comes down to the foot in one case more: a list of offers (`/`, `@`) is open and, with the field where it is, would reach up
+//! over the head of the pane. The list is not made smaller or cut; the field is under it, as in every Thread, and goes back to the middle
+//! when the list is gone (`stand`: the one condition, in one place). A tall window never needs it.
+//!
+//! This file is where the field stands and the pieces of the room that are the Thread's own. What hangs under the field is the starters
+//! of `chat_states`, and the screen they all sit in is `render.rs`.
+
+use super::*;
+use std::cell::Cell;
+use std::rc::Rc;
+
+/// Whether the pane's head has a hand-off door for this Thread's agent, asked of the window at each frame (it knows the panes and which
+/// agents there are to hand a session to; the Thread does not).
+pub(crate) type DoorSource = Rc<dyn Fn(&App) -> bool>;
+
+/// Where the field stands in the pane.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Stand {
+    /// At the foot, under the conversation: a Thread that has something in it, and one whose list of offers would reach over the head.
+    Foot,
+    /// In the middle, with the row over it and the starters (or the line of the start) under it: a Thread that has nothing in it yet.
+    Middle,
+}
+
+/// How tall one line of the small words of the list of offers is (`META`): a line is set at 1.618 of its size and GPUI rounds it to whole
+/// points. A window test holds `list_height` to the list that is drawn.
+const SMALL_LINE: f32 = 18.0;
+
+/// How tall the list of offers (`ChatView::offers_list`) is, in design points, for the rows it shows and the heads over parts of them:
+/// the panel's padding round it, a row each, a head each and the line at the foot, with one point between all of them. Said here, from the
+/// rows, because the field has to know before the frame is drawn whether the list will reach over the head: a list that is measured
+/// is a frame late, and the head would show it covered for that frame.
+pub(super) fn list_height(rows: usize, heads: usize) -> f32 {
+    let line = S1 + 1.0 + SMALL_LINE;
+    2.0 * S1 + rows as f32 * OFFER_ROW + (heads + 1) as f32 * line + (rows + heads) as f32
+}
+
+/// The most that a menu of the footer is tall: the `max_h` that the menus of the model, the mode and the other settings are all given
+/// (`cards::model_menu`, `mode_menu`, `other_menu`). The menu is not measured, so a menu is taken to be as tall as it can be.
+const MENU_HIGH: f32 = 360.0;
+
+/// How far under the top of the field's card the chips of its foot stand: the model and the mode (a window test holds it to the drawn card).
+pub(super) const CHIP_UNDER_CARD: f32 = 40.0;
+
+/// How far over its chip a menu of the footer ends.
+pub(super) const MENU_OVER_CHIP: f32 = 4.0;
+
+/// A menu of the footer, as the list of offers that reaches as far up from the card's top (`covers_head` asks about both the same way):
+/// it ends `MENU_OVER_CHIP` over a chip that is `CHIP_UNDER_CARD` under the card's top, and a list begins `S2` over it.
+pub(super) fn menu_list() -> f32 {
+    MENU_HIGH + MENU_OVER_CHIP - CHIP_UNDER_CARD - S2
+}
+
+/// Whether a list `list` tall reaches up over the head of the pane: it stands 8 points (and the `lift` of the working line that is over
+/// the card's edge) over `anchor`, the top of what the field stands on, which is `anchor` points under the top of the pane (the head is
+/// over that top, so a list that begins above it is over the head).
+pub(super) fn covers_head(anchor: f32, lift: f32, list: f32) -> bool {
+    anchor - (S2 + lift) - list < 0.0
+}
+
+/// Whether the middle of the pane needs one point of its own under the block, so that the block stands on a whole point. The room over the
+/// block and the room under it are equal, and when what is left of the pane is an odd number of points each is a half more than a whole
+/// one: the card, its border and every control in it then stand on a half point, and a screen with one pixel to the point draws their
+/// edges soft. `content` is how high the room over the block was in the last frame in which the field stood in the middle, and `padded`
+/// whether that frame had the point; what was left of the pane then is twice that, and the point.
+pub(super) fn pad_for(content: Option<f32>, padded: bool) -> bool {
+    let Some(content) = content else { return false };
+    ((2.0 * content).round() as i64 + i64::from(padded)).rem_euclid(2) == 1
+}
+
+/// Where the field stands in this frame. `wants_middle`: the Thread has nothing in it, or its agent is starting. `list`: how tall the list
+/// of offers is, when one is open (or the list that a menu of the footer stands for: `menu_list`). `anchor`: how far under the top of the pane the field's list would stand from, as the last frame in
+/// which the field stood in the middle measured it (none before there was one: nothing is dropped for a measure that is not there).
+/// `dropped` is what the view remembers between frames: once a list has brought the field down it stays down until the list is shut, so
+/// that the field does not go up and down while the list gets longer or shorter with what is typed.
+pub(super) fn stand(dropped: &mut bool, wants_middle: bool, list: Option<f32>, anchor: Option<f32>, lift: f32) -> Stand {
+    let Some(list) = list.filter(|_| wants_middle) else {
+        *dropped = false;
+        return if wants_middle { Stand::Middle } else { Stand::Foot };
+    };
+    if !*dropped && anchor.is_some_and(|anchor| covers_head(anchor, lift, list)) {
+        *dropped = true;
+    }
+    if *dropped { Stand::Foot } else { Stand::Middle }
+}
+
+/// The folder as the head says it: `~` for the home folder, and `~/` and the rest under it. A folder that is reached through a link of the
+/// system's (`/tmp`, `/var` are under `/private`) is named by the place the link goes to, first.
+pub(super) fn shown_path(full: &str, home: Option<&str>) -> String {
+    let Some(home) = home.map(|home| home.trim_end_matches('/')).filter(|home| !home.is_empty()) else { return full.to_string() };
+    let under = |rest: &str| rest.starts_with('/').then(|| format!("~{rest}"));
+    if full == home {
+        "~".to_string()
+    } else if let Some(shown) = full.strip_prefix(home).and_then(under) {
+        shown
+    } else if let Some(shown) = full.strip_prefix("/private").and_then(|rest| rest.strip_prefix(home)).and_then(under) {
+        shown
+    } else {
+        full.to_string()
+    }
+}
+
+/// The name of the folder: the last word of its path (`~` for the home folder, which has none).
+pub(super) fn folder_of(path: &str) -> String {
+    let path = if path.len() > 1 { path.trim_end_matches('/') } else { path };
+    if path == "~" || path == "/" { path.to_string() } else { path.rsplit('/').next().unwrap_or(path).to_string() }
+}
+
+/// What the quiet row says of this Thread.
+pub(super) struct Facts {
+    pub(super) who: String,
+    /// The name of the folder the Thread works in.
+    pub(super) folder: String,
+    pub(super) branch: Option<String>,
+    /// The name of the Computer the Thread runs on, or none for this Mac.
+    pub(super) computer: Option<String>,
+}
+
+/// What the view keeps of the room between frames.
+#[derive(Default)]
+pub(super) struct Placing {
+    /// Whether the pane's head has a door for the agent (see `DoorSource`); none until the window has said how to ask.
+    door: Option<DoorSource>,
+    marks: Rc<Marks>,
+    /// A list of offers or a menu of the footer has brought the field down to the foot, and is still open (see `stand`).
+    dropped: bool,
+    /// A menu of the footer (the model, the mode, another setting) is open: it stands over its chip, and is as tall as `MENU_HIGH` for all
+    /// that is known of it.
+    pub(super) menu: bool,
+}
+
+/// What the last frame in which the field stood in the middle said of where things were, in real points from the top of the window; none
+/// before such a frame.
+#[derive(Default)]
+struct Marks {
+    /// The top of the pane.
+    top: Cell<Option<f32>>,
+    /// How high the room over the block is (see `pad_for`).
+    height: Cell<Option<f32>>,
+    /// Whether that frame had the point of `pad_for` under the block.
+    padded: Cell<bool>,
+    /// The top of what the list of offers stands on: the card of the field and what is docked over it.
+    anchor: Cell<Option<f32>>,
+    /// The bottom left of the agent's door: where the hand-off door opens from, for the mouse and for the keyboard alike.
+    door: Cell<Option<gpui_kit::Point<gpui_kit::Pixels>>>,
+}
+
+/// A mark with nothing to see, at the corner of what it is in and as big as it, that says where that is (see `rest::pane_mark`).
+fn corner_mark(said: impl FnOnce(gpui_kit::Bounds<gpui_kit::Pixels>) + 'static) -> AnyElement {
+    gpui_kit::canvas(move |bounds, _, _| said(bounds), |_, _, _, _| {}).absolute().top_0().left_0().size_full().into_any_element()
+}
+
+/// The words of the row that are no door: a glyph, words, with nothing to press, no tip and no stop of the Tab key.
+fn plain_words(name: &'static str, parts: Vec<AnyElement>, ink: gpui_kit::Hsla) -> AnyElement {
+    named(
+        div()
+            .h(px(crate::controls::HIT))
+            .flex_none()
+            .max_w(px(240.0))
+            .px(px(S2))
+            .flex()
+            .items_center()
+            .gap(px(S1 + 2.0))
+            .text_size(px(ROW))
+            .text_color(ink)
+            .children(parts),
+        move || name.to_string(),
+    )
+    .into_any_element()
+}
+
+impl ChatView {
+    /// The window tells how to ask whether the head of this pane has a door for the agent. Without it the agent in the row is plain words.
+    pub fn set_door_source(&mut self, source: DoorSource) {
+        self.placing.door = Some(source);
+    }
+
+    /// The list of offers is `list_height` tall for the rows it shows (the same ones `offers_list` draws), when one is open.
+    pub(super) fn open_list_height(&self) -> Option<f32> {
+        let offering = self.offering.as_ref()?;
+        let top = if offering.at < OFFERS_SHOWN { 0 } else { offering.at + 1 - OFFERS_SHOWN };
+        // A head stands over each part of the list where it has more than one (see `Offer::section`), as `offers_list` draws them.
+        let parted = offering.rows.iter().filter_map(Offer::section).collect::<Vec<_>>().windows(2).any(|pair| pair[0] != pair[1]);
+        let mut under = None;
+        let mut heads = 0;
+        for offer in offering.rows.iter().skip(top).take(OFFERS_SHOWN) {
+            if parted && offer.section().is_some_and(|section| under != Some(section)) {
+                heads += 1;
+            }
+            under = offer.section();
+        }
+        Some(list_height(offering.rows.len().saturating_sub(top).min(OFFERS_SHOWN), heads))
+    }
+
+    /// Where the field stands in this frame (see `stand`): the last frame's measures say how far under the top of the pane the list of
+    /// offers would stand from.
+    pub(super) fn field_stands(&mut self, wants_middle: bool, lift: f32) -> Stand {
+        let marks = self.placing.marks.clone();
+        let anchor = marks.top.get().zip(marks.anchor.get()).map(|(top, anchor)| crate::scale::design(anchor - top));
+        let list = self.open_list_height().or(self.placing.menu.then(menu_list));
+        stand(&mut self.placing.dropped, wants_middle, list, anchor, lift)
+    }
+
+    /// A menu of the footer was opened or shut: while it is open it is as much in the way of the head as a list of offers is, and the field
+    /// stands by the same rule (`field_stands`).
+    pub(super) fn menu_changed(&mut self, open: bool, cx: &mut Context<Self>) {
+        if self.placing.menu != open {
+            self.placing.menu = open;
+            cx.notify();
+        }
+    }
+
+    /// A mark in the top of the pane, for a frame in which the field stands in the middle to say where the pane begins and how high the room
+    /// over the block is.
+    pub(super) fn top_mark(&self) -> AnyElement {
+        let marks = self.placing.marks.clone();
+        corner_mark(move |bounds| {
+            marks.top.set(Some(f32::from(bounds.top())));
+            marks.height.set(Some(f32::from(bounds.size.height)));
+        })
+    }
+
+    /// A mark in what the list of offers stands on, for a frame in which the field stands in the middle to say where that begins.
+    pub(super) fn anchor_mark(&self) -> AnyElement {
+        let marks = self.placing.marks.clone();
+        corner_mark(move |bounds| marks.anchor.set(Some(f32::from(bounds.top()))))
+    }
+
+    /// What the row says of this Thread.
+    pub(super) fn room_facts(&self, cx: &App) -> Facts {
+        let terminal = self.terminal.read(cx);
+        let (said, said_cwd) = terminal.chat().map(|log| (log.who.trim().to_string(), log.cwd.clone())).unwrap_or_default();
+        let who = if said.is_empty() { terminal.chat_command().and_then(chat_states::who_of_command).unwrap_or_default() } else { said };
+        let home = std::env::var("HOME").ok();
+        let full = if said_cwd.is_empty() { self.agent_root(cx).map(|root| root.to_string_lossy().into_owned()).unwrap_or_default() } else { said_cwd };
+        let path = shown_path(&full, home.as_deref());
+        // The branch is read once for each folder by `surroundings`, which the footer of this frame has asked already.
+        let branch = self.cached_branch.as_ref().and_then(|(cwd, branch)| (self.local && *cwd == full).then(|| branch.clone()).flatten());
+        Facts { who: if who.is_empty() { "The agent".to_string() } else { who }, folder: folder_of(&path), branch, computer: self.machine.clone() }
+    }
+
+    /// The agent in the row: its mark and its name, and where the pane's head has a door for it, the door itself (a caret, a tip, a stop of
+    /// the Tab key with its ring, and a press that asks the window for the same door at this place: `ChatEvent::HandOff`).
+    fn agent_door(&self, who: &str, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let ink = dim(theme);
+        let mark = widgets::disc(16.0, crate::mark::auto_rgb(who), agent_face(who), None, theme).into_any_element();
+        let name = div().min_w_0().truncate().child(SharedString::from(who.to_string())).into_any_element();
+        let door = self.placing.door.as_ref().is_some_and(|door| door(cx));
+        if !door {
+            return plain_words("chat-new-agent", vec![mark, name], ink);
+        }
+        let caret = glyph(assets::CHEVRON_DOWN, crate::controls::ICON_SMALL, theme.text_faint).into_any_element();
+        let (hover, pressed) = (design::hover(&theme, Tone::Raised), design::pressed(&theme, Tone::Raised));
+        let (marks, me) = (self.placing.marks.clone(), cx.entity().downgrade());
+        let handle = self.stop_handle("chat-new-agent", cx);
+        let element = div()
+            .id("chat-new-agent")
+            .relative()
+            .h(px(crate::controls::HIT))
+            .flex_none()
+            .max_w(px(240.0))
+            .px(px(S2))
+            .flex()
+            .items_center()
+            .gap(px(S1 + 2.0))
+            .rounded(px(design::R_CONTROL))
+            .cursor_pointer()
+            .text_size(px(ROW))
+            .text_color(ink)
+            .hover(move |style| style.bg(hover))
+            .active(move |style| style.bg(pressed))
+            .child(mark)
+            .child(name)
+            .child(caret)
+            .child(mark_of_door(marks.clone()))
+            .on_click(move |event, _, cx| {
+                // The door opens under the control, whether it was pressed with the mouse or with Enter.
+                let at = marks.door.get().unwrap_or_else(|| event.position());
+                me.update(cx, |_, cx| cx.emit(ChatEvent::HandOff(at))).ok();
+            });
+        let element = crate::controls::key_stop(element, &handle, "chat-new-agent", &theme)
+            .tooltip(widgets::tip_with("Hand off to\u{2026}".to_string(), who.to_string(), theme));
+        named(element, || "chat-new-agent".to_string()).into_any_element()
+    }
+
+    /// The row over the field: the folder and the branch, where it runs, and the agent. It is a row that wraps (in a pane as narrow as the
+    /// phone's the agent is on a second line), left under the edge of the field, and 8 points over it.
+    fn room_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let facts = self.room_facts(cx);
+        let theme = self.theme;
+        let (ink, faint) = (dim(theme), theme.text_faint);
+        let word = |text: String| div().min_w_0().truncate().child(SharedString::from(text)).into_any_element();
+        let mut folder = vec![glyph(assets::FOLDER, crate::controls::ICON_SMALL, ink).into_any_element(), word(facts.folder.clone())];
+        if let Some(branch) = facts.branch.clone() {
+            folder.push(div().min_w_0().max_w(px(90.0)).truncate().text_color(faint).child(SharedString::from(branch)).into_any_element());
+        }
+        let (place_glyph, place) = match &facts.computer {
+            Some(name) => (assets::SERVER, name.clone()),
+            None => (assets::LAPTOP, "This Mac".to_string()),
+        };
+        let place = vec![glyph(place_glyph, crate::controls::ICON_SMALL, ink).into_any_element(), word(place)];
+        in_column(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(S1))
+                .pb(px(S2))
+                .child(plain_words("chat-new-folder", folder, ink))
+                .child(plain_words("chat-new-where", place, ink))
+                .child(self.agent_door(&facts.who, cx)),
+        )
+        .flex_none()
+        .px(px(S4))
+        .into_any_element()
+    }
+
+    /// The root's children for a field that stands in the middle: the row, the card of the field and, hanging from its foot, what is under it
+    /// (`hang`: the starters, or the line of the start), all one block in the middle of the pane, and as much room under it as over it (to a
+    /// point, which is the one that `pad_for` says). What hangs takes no room of its own, so that the field does not move when the starters
+    /// come or go (a list is open, or one was sent).
+    pub(super) fn in_the_middle(&self, composer: Div, hang: Option<AnyElement>, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let marks = &self.placing.marks;
+        let pad = pad_for(marks.height.get(), marks.padded.get());
+        marks.padded.set(pad);
+        let block = named(
+            div()
+                .flex_none()
+                .relative()
+                .flex()
+                .flex_col()
+                .child(self.room_row(cx))
+                .child(composer)
+                .children(hang.map(|hang| div().absolute().top(relative(1.0)).left_0().right_0().px(px(S4)).pt(px(S1)).child(in_column(div().child(hang))))),
+            || "chat-state-room".to_string(),
+        );
+        let mut placed = vec![block.into_any_element(), div().flex_1().min_h_0().into_any_element()];
+        if pad {
+            placed.push(div().flex_none().h(px(1.0)).into_any_element());
+        }
+        placed
+    }
+}
+
+/// The mark in the agent's door that says where its bottom left is.
+fn mark_of_door(marks: Rc<Marks>) -> AnyElement {
+    corner_mark(move |bounds| marks.door.set(Some(bounds.bottom_left() + gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(2.0)))))
+}

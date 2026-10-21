@@ -662,6 +662,13 @@ impl States {
         self.terminal.read(cx).chat().is_some_and(|log| is_fresh(log, &self.state(cx)))
     }
 
+    /// Whether the empty room is the plain one: nothing is in the conversation and nothing else is told of it, and it did not begin anew (that
+    /// one has a line of its own, and keeps the room it always had: `anew`). It is the room that the field stands in the middle of
+    /// (`chat_ui::newroom`), and what is drawn here for it is only what hangs under the field: the starters.
+    pub fn plain_fresh(&self, cx: &App) -> bool {
+        self.fresh(cx) && matches!(self.state(cx), State::Plain)
+    }
+
     /// Whether what is drawn here is all that is shown, the list of messages not being: while the session is asked for (what the
     /// agent tells of it as it goes is not shown before it is all there), when it could not be had, and when its program is not installed.
     pub fn hides_the_list(&self, cx: &App) -> bool {
@@ -1113,6 +1120,53 @@ impl States {
         named(line, move || format!("chat-state-starter-{name}")).into_any_element()
     }
 
+    /// A starter as a chip under the field of the new room (`chat_ui::newroom`): a pill in the tone of the chips of the strip, with no line
+    /// round it, so that it is a thing to press and no louder than the field over it. The words, the name for a script and the click are
+    /// those of `starter`.
+    fn starter_chip(&self, ix: usize, starter: &Starter, cx: &mut Context<Self>) -> AnyElement {
+        let Look { theme, dim, .. } = self.look;
+        let name = starter.name;
+        let look = ButtonCustomVariant::new(cx).color(theme.chip).foreground(dim).hover(theme.pill_hover).active(design::press(&theme));
+        let chip = Button::new(("chat-state-starter", ix))
+            .label(starter.label)
+            .custom(look)
+            .compact()
+            .with_size(Size::XSmall)
+            .h(px(crate::controls::HIT))
+            .px(px(S3))
+            .rounded_full()
+            .text_size(px(META))
+            .tab_stop(true)
+            .key_context(crate::controls::stop_context(format!("chat-state-starter-{name}")))
+            .disabled(self.sent)
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.begin_with(ix, cx)));
+        named(chip, move || format!("chat-state-starter-{name}")).into_any_element()
+    }
+
+    /// What hangs under the field of the new room: the starters as chips in a row that wraps (stacked in a pane as narrow as the
+    /// phone's), and under them what could not be sent. None where the agent has told its commands: the slash lists what can be asked.
+    fn starters_row(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let Look { red, .. } = self.look;
+        let told = self.terminal.read(cx).chat().is_some_and(|log| !log.commands.is_empty());
+        let chips: Vec<AnyElement> = starters_for(told).iter().enumerate().map(|(ix, starter)| self.starter_chip(ix, starter, cx)).collect();
+        if chips.is_empty() {
+            return None;
+        }
+        Some(
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(S2))
+                .child(div().w_full().flex().flex_wrap().gap(px(S2)).children(chips))
+                .children(
+                    self.trouble
+                        .map(|trouble| named(div().w_full().text_size(px(META)).text_color(red).child(trouble), || "chat-state-trouble".to_string())),
+                )
+                .into_any_element(),
+        )
+    }
+
     /// The conversation before anything is said, in the place of the greeting that `chat_ui` draws when nothing covers the room: the mark,
     /// the name of the agent and the folder it works in as one calm group, and under it, only where they help, the starters. What the
     /// field takes is the field's own to say (its placeholder tells `/` and `@` once), and the model, the branch and the tools are said
@@ -1499,7 +1553,9 @@ impl Render for States {
         };
         let fresh = self.fresh(cx);
         match state {
-            State::Plain if fresh => self.room(&who, &cwd, commands, cx),
+            // The room of a Thread that has nothing in it is the field in the middle of the pane (`chat_ui::newroom`); what is drawn here is
+            // what hangs under it, and nothing for an agent that told its commands.
+            State::Plain if fresh => self.starters_row(cx).unwrap_or_else(|| div().into_any_element()),
             State::Plain => div().into_any_element(),
             // The line that says why it is empty goes under the room, where it stood under the greeting.
             State::Anew if fresh => div().absolute().inset_0().child(self.room(&who, &cwd, commands, cx)).child(self.anew(&who)).into_any_element(),
