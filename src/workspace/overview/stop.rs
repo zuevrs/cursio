@@ -96,9 +96,10 @@ pub(super) struct Member {
     pub(super) look: rail::Look,
 }
 
-/// The panes of a card that Stop goes to: the first one that works.
+/// The panes of a card that Stop goes to: every one that works. A card that said `Stopping...` while one of its panes went on would be
+/// telling the person that the agent had stopped when part of it had not.
 pub(super) fn targets(members: &[Member]) -> Vec<PaneId> {
-    members.iter().filter(|member| member.look == rail::Look::Working).map(|member| member.pane).take(1).collect()
+    members.iter().filter(|member| member.look == rail::Look::Working).map(|member| member.pane).collect()
 }
 
 /// What a look at the panes that a card sent Stop to finds: where the Stop stands now.

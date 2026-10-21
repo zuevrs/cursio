@@ -81,6 +81,9 @@ fn stop_goes_to_a_pane_that_works_and_to_none_that_does_not() {
     let member = |pane, look| Member { pane, look };
     assert_eq!(targets(&[member(1, rail::Look::Working)]), vec![1]);
     assert_eq!(targets(&[member(1, rail::Look::Done), member(2, rail::Look::Working)]), vec![2]);
+    // Every pane of the card that works, in the card's order, and none that does not.
+    let pair = [member(4, rail::Look::Working), member(5, rail::Look::Done), member(6, rail::Look::Working), member(7, rail::Look::Waiting)];
+    assert_eq!(targets(&pair), vec![4, 6]);
     assert!(targets(&[member(1, rail::Look::Waiting), member(2, rail::Look::Error), member(3, rail::Look::Idle)]).is_empty());
     assert!(targets(&[]).is_empty());
 }
