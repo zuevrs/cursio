@@ -418,6 +418,13 @@ impl Workspace {
         let mut items = Self::files_menu_items(dir, far, mark.is_some(), &agent, door.as_ref());
         if !prompt {
             items.retain(|(_, key, _)| !key.starts_with("mention"));
+            // The head's old button for the editor that the config or the environment names and that has no door is a line of the
+            // three dots now, by the editor's name, before the lines that copy the path.
+            let named = if dir { None } else { self.preview_named_editor(&items.iter().map(|(label, _, _)| label.as_str()).collect::<Vec<_>>()) };
+            if let Some(title) = named {
+                let at = items.iter().position(|(_, key, _)| key == "copy").unwrap_or(items.len());
+                items.insert(at, (title, "edit-named".to_string(), FilesDo::PreviewEdit));
+            }
         }
         // What running plugins offer to open the file with: a line each, `Open with NAME`, before the ones that copy its path.
         let openers = if dir { Vec::new() } else { plugins::openers_for(&self.plugins, &path.to_string_lossy()) };
@@ -540,8 +547,12 @@ impl Workspace {
             FilesDo::Show => files::open(&path, files::Open::Show),
             FilesDo::Open => files::open(&path, files::Open::Default),
             FilesDo::Edit(app) => files::open(&path, files::Open::With(app)),
-            // A file is opened at its first line.
-            FilesDo::OpenInEditor(dir) => self.open_in_editor(crate::editor::Which::Chosen, path.clone(), (!dir).then_some(1), cx),
+            // A file is opened at its first line, or at the line that was picked in it when it is the file that is read.
+            FilesDo::OpenInEditor(dir) => {
+                let line = (!dir).then(|| line_to_open(self.preview_subject(), &path));
+                self.open_in_editor(crate::editor::Which::Chosen, path.clone(), line, cx)
+            }
+            FilesDo::PreviewEdit => self.preview_edit(window, cx),
             FilesDo::CopyPath | FilesDo::CopyRelative => {
                 let text = match (what, self.files.tree.as_ref()) {
                     (FilesDo::CopyRelative, Some(tree)) => {
@@ -762,6 +773,12 @@ impl Workspace {
     }
 }
 
+/// The line an editor is opened at for `path`: the line that was picked when `path` is the file that is read (`subject`, the file and
+/// the picked line, the first when none), else the first.
+fn line_to_open(subject: Option<(PathBuf, u32)>, path: &Path) -> u32 {
+    subject.filter(|(shown, _)| shown == path).map_or(1, |(_, line)| line)
+}
+
 /// The name a script knows an entry of the menu of a file by: `files-menu-` and its key, except that the entry that opens the
 /// file or the folder in an editor is `files-open-editor`.
 pub(super) fn files_menu_probe(key: &str) -> String {
@@ -948,6 +965,16 @@ mod tests {
             assert_eq!(changes_line(name, false), None, "{name:?}");
             assert_eq!(changes_line(name, true), None, "{name:?}");
         }
+    }
+
+    #[test]
+    fn an_editor_is_opened_at_the_line_that_was_picked_in_the_file_that_is_read_and_at_the_first_for_any_other() {
+        let read = Some((PathBuf::from("/p/src/a.rs"), 14));
+        // The three dots of the head of the file that is read: the line that was picked.
+        assert_eq!(line_to_open(read.clone(), Path::new("/p/src/a.rs")), 14);
+        // A row of the tree for another file, or nothing read: the first line.
+        assert_eq!(line_to_open(read, Path::new("/p/src/b.rs")), 1);
+        assert_eq!(line_to_open(None, Path::new("/p/src/a.rs")), 1);
     }
 
     #[test]

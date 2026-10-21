@@ -214,6 +214,19 @@ pub(super) fn editing(config: Option<&str>, visual: Option<&str>, editor: Option
     }
 }
 
+/// What the line for a named editor says in the three dots of a head: `Open in nvim` for a program of a terminal, `Open in Nova` for an
+/// app. Nothing when no editor is named (the menu's `Open` is the Mac's own choice), or when the menu has a line of that name already
+/// (`taken`: the editors that are installed have theirs).
+fn named_editor_title(editing: &Editing, taken: &[&str]) -> Option<String> {
+    let name = match editing {
+        Editing::Default => return None,
+        Editing::App(app) => app.as_str(),
+        Editing::Terminal(command) => command.split_whitespace().next().and_then(|program| program.rsplit('/').next()).filter(|name| !name.is_empty())?,
+    };
+    let title = format!("Open in {name}");
+    (!taken.contains(&title.as_str())).then_some(title)
+}
+
 /// What is typed into the shell of a tab to work on a file in an editor of a terminal, with the line break that sends it. None
 /// when the name of the file holds a control character (see `view::shell_quote`): nothing is typed for it.
 fn editor_line(command: &str, path: &Path) -> Option<String> {
@@ -349,10 +362,28 @@ impl Workspace {
         far || crate::editor::wants_door(self.config.editor.as_deref(), named("VISUAL") || named("EDITOR"), &crate::editor::found())
     }
 
+    /// Which editor is meant for a file of this Mac, from the config and the environment as they are now (`editing`).
+    fn editing_now(&self) -> Editing {
+        let visual = std::env::var("VISUAL").ok();
+        let editor = std::env::var("EDITOR").ok();
+        editing(self.config.editor.as_deref(), visual.as_deref(), editor.as_deref())
+    }
+
+    /// The line of the three dots in the head of a file for the editor that the config or `$VISUAL` or `$EDITOR` names when it is not one
+    /// of the three that have a door: it is what the head's own button opened before the head had one button (see `named_editor_title`).
+    /// None where that button went through the doors (a file of another computer, or an editor that is one of the three): the menu's
+    /// door line is its line.
+    pub(in crate::workspace) fn preview_named_editor(&self, taken: &[&str]) -> Option<String> {
+        if self.files.card.preview.is_none() || self.preview_uses_door() {
+            return None;
+        }
+        named_editor_title(&self.editing_now(), taken)
+    }
+
     /// The file is opened to be worked on: in the editor that the config chooses (Cursor, Zed or VS Code), at the line that was
     /// picked, on this Mac or over ssh; else by the app or the program that the config or the environment names, or as the Mac
     /// would open it. An editor of a terminal is run in a tab of its own.
-    fn preview_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn preview_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((path, root)) = self.files.card.preview.as_ref().map(|preview| (preview.path.clone(), preview.root.clone())) else {
             return;
         };
@@ -361,9 +392,7 @@ impl Workspace {
             self.open_in_editor(crate::editor::Which::Chosen, path, Some(line), cx);
             return;
         }
-        let visual = std::env::var("VISUAL").ok();
-        let editor = std::env::var("EDITOR").ok();
-        match editing(self.config.editor.as_deref(), visual.as_deref(), editor.as_deref()) {
+        match self.editing_now() {
             Editing::App(app) => files::open(&path, files::Open::With(app_name(&app))),
             Editing::Default => files::open(&path, files::Open::Default),
             Editing::Terminal(command) => {
@@ -1167,6 +1196,21 @@ mod tests {
         assert_eq!(editing(None, None, Some("emacs -nw")), term("emacs -nw"));
         // A program named in the config, in lower case, is run as one.
         assert_eq!(editing(Some("hx"), None, None), term("hx"));
+    }
+
+    #[test]
+    fn the_three_dots_have_a_line_for_a_named_editor_that_has_no_door_and_none_for_what_the_menu_has_already() {
+        let title = |editing: &Editing, taken: &[&str]| named_editor_title(editing, taken);
+        // No editor is named: the menu's `Open` is the Mac's own choice, and it has a line.
+        assert_eq!(title(&Editing::Default, &[]), None);
+        // A program of a terminal is named by the program, not by its flags or the folders it is in.
+        assert_eq!(title(&Editing::Terminal("nvim".into()), &[]).as_deref(), Some("Open in nvim"));
+        assert_eq!(title(&Editing::Terminal("emacs -nw".into()), &[]).as_deref(), Some("Open in emacs"));
+        assert_eq!(title(&Editing::Terminal("/usr/local/bin/hx --config x".into()), &[]).as_deref(), Some("Open in hx"));
+        assert_eq!(title(&Editing::Terminal("  ".into()), &[]), None, "a name of nothing names nothing");
+        // An app of the Mac that the menu does not list yet; one that it lists (an installed editor has `Open in NAME`) is not given twice.
+        assert_eq!(title(&Editing::App("Nova".into()), &["Open in Zed"]).as_deref(), Some("Open in Nova"));
+        assert_eq!(title(&Editing::App("Sublime Text".into()), &["Open in Zed", "Open in Sublime Text"]), None);
     }
 
     #[test]

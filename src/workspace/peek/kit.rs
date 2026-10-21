@@ -553,9 +553,9 @@ impl Workspace {
     pub(super) fn selection_bar(&self, count: usize, target: Target, words: &str, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;
         let help = match target {
-            Target::Agent => ("Hand these lines to the agent in front", "They go on that pane’s line, to add to and send"),
-            Target::Line => ("Put these lines on the line in front", "They are not run: they wait there for you"),
-            Target::Nowhere => ("The pane in front does not take them", "Bring an agent in front: it would run there as lines that are typed"),
+            Target::Agent => (self.add_to_agent("these lines", cx), "They go on that pane’s line, to add to and send"),
+            Target::Line => ("Add these lines to the line in front".to_string(), "They are not run: they wait there for you"),
+            Target::Nowhere => ("The pane in front does not take them".to_string(), "Bring an agent in front: it would run there as lines that are typed"),
         };
         div()
             .flex_none()

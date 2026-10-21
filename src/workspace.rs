@@ -820,6 +820,9 @@ enum FilesDo {
     Download,
     /// In the editor that is chosen (`editor`), on this Mac or over ssh; true for a folder.
     OpenInEditor(bool),
+    /// The file that is read, in the editor that the config or the environment names when that has no door (an app, a program of a
+    /// terminal): what the head's own button did before it had one button. Only the three dots of that head have it.
+    PreviewEdit,
 }
 
 pub struct Workspace {
