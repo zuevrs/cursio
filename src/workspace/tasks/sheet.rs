@@ -1,10 +1,13 @@
-//! What the card of a new task and the question of an archive look like: one panel that floats, no stroke. The card has a head (its
+//! What the card of a new task and the question of an archive look like: one panel that floats (the frame of a card of the calm way,
+//! `design::card`: its corner, its tone and its one ring, no stroke of its own; the padding of a sheet). The card has a head (its
 //! title, the project it is for, and a cross), the prompt first (a large well that has the keyboard), one row of what else is chosen
-//! (the agent, a copy or this folder, Start task), one sentence of what Start will do, and "Details" closed under it, which holds
-//! everything git. While the copy is made the row keeps its place and Start is the button that says so, with Cancel beside it; what
-//! went wrong is one line over the row.
+//! (the agent, a copy or this folder) with the card's foot at its right end (Start task), one sentence of what Start will do, and
+//! "Details" closed under it, which holds everything git. While the copy is made the foot keeps its place and holds what says so, with
+//! Cancel beside it; what went wrong is one line over the row.
 
 use super::*;
+// The anatomy of a card (its numbers, its frame, its head and its foot). `card` is already a module of `workspace`, the two panels.
+use crate::design::card as anatomy;
 use crate::design::{self, Surface, Tone};
 use gpui_kit::component::input::Textarea;
 use gpui_kit::{Div, Stateful};
@@ -13,6 +16,13 @@ mod merge;
 
 /// How high the well of the prompt is at the least: three lines of it.
 const PROMPT_ROOM: f32 = 92.0;
+
+/// The panel that the sheet and the question are in: the frame of a card that floats (`design::card::frame`: the corner of a card, the tone
+/// with what it casts, and the one ring that is its edge) with the padding of a sheet all round and `MD` between its parts. It does not
+/// clip: what opens under a button in the sheet is in the flow of the body that scrolls, and is reached by scrolling and not cut by an edge.
+pub(super) fn panel(theme: &Theme) -> Div {
+    anatomy::frame(theme, Tone::Floating).gap(px(controls::MD)).p(px(anatomy::SHEET_PAD))
+}
 
 /// The one sentence that Details opens with: where the task goes.
 pub(super) fn details_line(name: &str, base: &str, path: &str) -> String {
@@ -193,12 +203,6 @@ impl Workspace {
         if form.making.is_some() { MAKING } else { start_words(form.problem.is_some()) }
     }
 
-    /// The panel the sheet and the question are in: it floats, and has no stroke. It does not clip: what opens under a button in the
-    /// sheet is in the flow of the body that scrolls, and is reached by scrolling and not cut by an edge.
-    fn task_panel(&self) -> Div {
-        div().flex().flex_col().gap(px(controls::MD)).p(px(controls::LG)).rounded(px(design::R_PANEL)).tone(&self.theme, Tone::Floating)
-    }
-
     /// The mark of an agent and its name, as a row of a list and the button of the list have them.
     fn task_agent_face(&self, agent: &Agent) -> gpui_kit::AnyElement {
         let theme = self.theme;
@@ -355,15 +359,18 @@ impl Workspace {
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.cancel_task(window, cx))),
             || "task-close".to_string(),
         );
+        // The name of the card is the one head of every card (`design::card::head`: the first size, medium); it stands one padding of a
+        // sheet in from the top and the left.
+        let title = probe::named(anatomy::head(&theme, "New task", std::iter::empty()).flex_none(), || "task-title".to_string());
         let head = div()
             .flex()
             .flex_none()
             .items_center()
             .gap(px(controls::MD))
-            .px(px(controls::LG))
-            .pt(px(controls::LG))
+            .px(px(anatomy::SHEET_PAD))
+            .pt(px(anatomy::SHEET_PAD))
             .pb(px(controls::MD))
-            .child(div().flex_none().text_size(px(15.0)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text).child("New task"))
+            .child(title)
             .child(project_label)
             .child(div().flex_1())
             .child(close);
@@ -438,7 +445,7 @@ impl Workspace {
                     .child(MAKING),
                 || "task-making".to_string(),
             );
-            div().flex().flex_none().items_center().gap(px(controls::SM)).child(making).child(probe::named(cancel, || "task-cancel".to_string())).into_any_element()
+            anatomy::foot([making.into_any_element(), probe::named(cancel, || "task-cancel".to_string()).into_any_element()])
         } else {
             // The key that does the same is in the button, in the colour of the words a step towards the fill.
             let key = crate::theme::mix(primary.ink, primary.fill, 0.35);
@@ -446,8 +453,11 @@ impl Workspace {
                 .tab_index(1)
                 .child(div().ml(px(design::XS)).text_size(px(11.5)).text_color(key).child("\u{2318}\u{21b5}"))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.create_task(window, cx)));
-            probe::named(start, || "task-create".to_string()).into_any_element()
+            anatomy::foot([probe::named(start, || "task-create".to_string()).into_any_element()])
         };
+        // The card's own actions are its one foot, at the right end of this row, the main one last: Start, or what says it is being done
+        // and Cancel beside it. The choices stay at the left of the row, as they were.
+        let foot = probe::named(go.flex_none(), || "task-foot".to_string());
         let row = div()
             .flex()
             .flex_wrap()
@@ -456,7 +466,7 @@ impl Workspace {
             .child(agent_button)
             .children(choice)
             .child(div().flex_1())
-            .child(go);
+            .child(foot);
         let (story_parts, story_how) = self.task_card_story(form, &prompt);
         let sentence = self.task_story(&story_parts, story_how);
         let reason = no_worktree.map(|words| self.task_line(words, Line::Plain));
@@ -601,8 +611,8 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap(px(controls::MD))
-            .px(px(controls::LG))
-            .pb(px(controls::LG))
+            .px(px(anatomy::SHEET_PAD))
+            .pb(px(anatomy::SHEET_PAD))
             .overflow_y_scroll()
             .child(top)
             .child(block)
@@ -610,7 +620,7 @@ impl Workspace {
             .children(details);
         // What is known by its name is the place the body is shown in, which does not move when the body does.
         let shown = probe::named(widgets::scrolling(body, &form.scroll), || "task-body".to_string());
-        self.task_panel().p_0().max_h(px(room)).child(head).child(shown).into_any_element()
+        probe::named(panel(&theme).p_0().max_h(px(room)).child(head).child(shown), || "task-sheet".to_string()).into_any_element()
     }
 
     /// What the question says of the task: one sentence of what is lost, and whether something would be.
@@ -651,12 +661,14 @@ impl Workspace {
             )
         };
         let status = ask.problem.as_ref().map(|problem| self.task_line(problem.clone(), Line::Bad));
-        self.task_panel()
-            .child(div().text_size(px(15.0)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text).child(SharedString::from(format!("Archive {}?", ask.here.name))))
-            .children(lines.into_iter().map(|(words, how)| self.task_line(words, how)))
-            .children(status)
-            .child(div().flex().items_center().justify_end().gap(px(controls::SM)).child(cancel).child(go))
-            .into_any_element()
+        // The same card as the sheet: its name is the one head of a card, and its two actions are the one foot, the main one last.
+        let title = probe::named(anatomy::head(&theme, format!("Archive {}?", ask.here.name), std::iter::empty()), || "task-archive-title".to_string());
+        let foot = probe::named(anatomy::foot([cancel.into_any_element(), go.into_any_element()]), || "task-archive-foot".to_string());
+        probe::named(
+            panel(&theme).child(title).children(lines.into_iter().map(|(words, how)| self.task_line(words, how))).children(status).child(foot),
+            || "task-archive-card".to_string(),
+        )
+        .into_any_element()
     }
 }
 
