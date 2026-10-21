@@ -46,7 +46,7 @@ fn agents_stand(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<
     .expect("the window is open");
 }
 
-fn tools_window(cx: &mut TestAppContext, config: &Config) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
+pub(super) fn tools_window(cx: &mut TestAppContext, config: &Config) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
     let (guard, handle, view) = settings_window(cx, Page::Tools, config);
     agents_stand(cx, handle, &view);
     (guard, handle, view)
@@ -92,7 +92,7 @@ fn kind_of(name: &str) -> String {
 }
 
 /// What the page names, wherever it is drawn.
-fn page_names(boxes: &Drawn) -> Vec<String> {
+pub(super) fn page_names(boxes: &Drawn) -> Vec<String> {
     boxes.0.keys().filter(|name| OURS.iter().any(|start| name.starts_with(start))).cloned().collect()
 }
 
