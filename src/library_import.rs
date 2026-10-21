@@ -225,6 +225,9 @@ fn scan_prompts(offer: &mut Offer, folders: &Folders) {
 }
 
 fn scan_servers(offer: &mut Offer, folders: &Folders) {
+    if offer.agent.spec().mcp_config_rel.is_none() {
+        return;
+    }
     let file = folders.mcp_file(offer.agent);
     match std::fs::metadata(&file) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
