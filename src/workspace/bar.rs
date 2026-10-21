@@ -6,6 +6,11 @@ use crate::design::{self, Surface, Tone};
 /// A name for each tab of the strip, and what follows it when something does (the folder of the tab, or where it is).
 type Names = Vec<(String, Option<String>)>;
 
+/// The room before the mark in a tab's chip: the chip is `tabs::HEIGHT` and the mark `tabs::DISC`, so the chip has `(HEIGHT - DISC) / 2`,
+/// 6, above and under the mark, and the room at its left is the same: the gap round the mark is even. The picture of a tab that is
+/// closing (`chip_leaving`) has the same room, or the chip would jump when it is swapped for it.
+const MARK_ROOM: f32 = (tabs::HEIGHT - tabs::DISC) / 2.0;
+
 #[cfg(test)]
 std::thread_local! {
     static STRIP_CHIPS_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -42,8 +47,8 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(controls::SM))
-            .pl(px(10.0))
-            .rounded(px(design::R_FULL))
+            .pl(px(MARK_ROOM))
+            .rounded(px(design::R_CONTROL))
             .when(row.front, |this| this.picked_pill(&theme))
             .child(self.side_face_small(row))
             .when(!row.pinned, |this| {
@@ -110,7 +115,7 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(controls::SM))
-            .rounded(px(design::R_FULL))
+            .rounded(px(design::R_CONTROL))
             .cursor_pointer()
             .hover_tone(&theme, Tone::Ground)
             .pressed_tone(&theme, Tone::Ground)
@@ -302,7 +307,7 @@ impl Workspace {
                     .group(group.clone())
                     .relative()
                     .h(px(tabs::HEIGHT))
-                    .pl(px(if discs { 10.0 } else { controls::MD }))
+                    .pl(px(if discs { MARK_ROOM } else { controls::MD }))
                     // The room the close comes into when the tab is pointed at: the tab does not grow for it.
                     .pr(px(20.0))
                     // When there are more tabs than fit, they all give way a little, down
@@ -320,11 +325,11 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap(px(controls::SM))
-                    .rounded(px(design::R_FULL))
+                    .rounded(px(design::R_CONTROL))
                     .cursor_pointer()
                     .when(active, |this| this.picked_pill(&theme));
                 // What is pointed at is lit, and fades where motion is wanted: the one fill of the frame.
-                let chip = controls::lit_on(chip, ElementId::from(("tab", tab.id)), active, design::R_FULL, Tone::Ground, &theme, window, cx);
+                let chip = controls::lit_on(chip, ElementId::from(("tab", tab.id)), active, design::R_CONTROL, Tone::Ground, &theme, window, cx);
                 let menu_open = self.sidebar.menu.is_some() || self.mark_menu.is_some();
                 // What the tab says of itself is on a card that comes when the chip is rested on, and stays for a link to be clicked (never
                 // while a menu of the tabs is open: the menu and the card are never up together).

@@ -1388,7 +1388,15 @@ pub fn brand_ink(brand: gpui_kit::Hsla, tile: gpui_kit::Hsla, text: gpui_kit::Hs
     (0..=10).map(|step| mix(brand, text, step as f32 * 0.1)).find(|ink| contrast(*ink, tile) >= 3.0).unwrap_or(text)
 }
 
-/// The disc an agent is told by. With the agent icons `colour`, or for a mark that a person chose, it is the colour, filled,
+/// The corner of the mark of an agent that is `size` points across: `R_SMALL` up to 24 and `R_CONTROL` above. It is the one rule for
+/// every place that draws the mark (the rail, the tab, the pane's head, the Thread, Settings, the palette), so that the same size is
+/// never one corner here and another there.
+pub fn tile_corner(size: f32) -> f32 {
+    if size <= 24.0 { design::R_SMALL } else { design::R_CONTROL }
+}
+
+/// The mark an agent is told by: a rounded square with the corner of `tile_corner`, as every mark of an agent is (the name is from the
+/// time it was a circle). With the agent icons `colour`, or for a mark that a person chose, it is the colour, filled,
 /// with its letters or its picture drawn on it in white or dark, whichever reads. With `plain` it is a quiet tile with the same
 /// in the colour of the text, and with `brand` the same with them in the agent's own colour: nothing in the window shouts but
 /// what was asked to. How it stands (at work, wants something, failed) is one dot at its corner, in the colour of the state. It
@@ -1462,7 +1470,7 @@ fn disc_as(look: AgentIcons, size: f32, rgb: u32, face: Face, ring: Option<gpui_
         .flex()
         .items_center()
         .justify_center()
-        .rounded_full()
+        .rounded(px(tile_corner(size)))
         .bg(fill)
         .child(match face {
             Face::Initials(letters) => div()

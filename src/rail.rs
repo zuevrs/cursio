@@ -1551,13 +1551,14 @@ pub const PAD: f64 = 10.0;
 
 /// The width of the pill.
 pub const PILL_WIDTH: f64 = 48.0;
-/// A circle for an agent.
+/// A slot for an agent: a square this wide and high, with the agent's tile in its middle (the name `DOT` is from when it was a circle).
 pub const DOT: f64 = 36.0;
-/// From the bottom of one circle to the top of the next: clear glass, with nothing under a circle (what it is, is told
+/// From the bottom of one slot to the top of the next: clear glass, with nothing under a slot (what it is, is told
 /// by the bubble that comes when the pointer rests on it).
 pub const DOT_GAP: f64 = 6.0;
-/// Round the circles, inside the pill.
-pub const PILL_PAD: f64 = 8.0;
+/// Above the first slot and under the last, inside the pill: the glass at each side of a slot is `(PILL_WIDTH - DOT) / 2`, 6, so the
+/// ends are 6 too and the gap round a slot is the same on every side.
+pub const PILL_PAD: f64 = 6.0;
 /// The part of the pill under the agents (none: the pill is only its circles).
 pub const TOOLS: f64 = 0.0;
 /// The most circles in the pill.
@@ -3031,17 +3032,25 @@ The folder is /tmp \u{b7} not a banner
     fn the_pill_is_as_tall_as_its_circles_and_its_tools_say() {
         // The padding alone; one circle; five; and more than there are seats for. A circle has nothing under it: the pill is
         // its circles, a gap apart.
-        assert_eq!(pill_height(0), 16.0);
+        assert_eq!(pill_height(0), 12.0);
         assert_eq!(pill_height(0), PILL_PAD * 2.0 + TOOLS);
-        assert_eq!(pill_height(1), 52.0);
+        assert_eq!(pill_height(1), 48.0);
         assert_eq!(pill_height(1), PILL_PAD * 2.0 + DOT);
-        assert_eq!(pill_height(5), 220.0);
-        assert_eq!(pill_height(SEATS), 304.0);
+        assert_eq!(pill_height(5), 216.0);
+        assert_eq!(pill_height(SEATS), 300.0);
         // A chip that says how many more takes the place of the last circle and a gap.
-        assert_eq!(pill_height(SEATS + 1), 304.0);
-        assert_eq!(pill_height(100), 304.0);
-        // Four circles, as the rail's scripts have them: 198 with the margins.
-        assert_eq!(rail_size(4), (PILL_WIDTH + 2.0 * PAD, 198.0));
+        assert_eq!(pill_height(SEATS + 1), 300.0);
+        assert_eq!(pill_height(100), 300.0);
+        // Four circles, as the rail's scripts have them: 194 with the margins.
+        assert_eq!(rail_size(4), (PILL_WIDTH + 2.0 * PAD, 194.0));
+    }
+
+    #[test]
+    fn the_gap_round_a_slot_is_the_same_on_every_side_of_it() {
+        // The glass at each side of a slot is what is left of the pill's width, and the pill's ends are the same: 6 on every side, so that
+        // the slot is as far from the pill's end as from its edge (the pill had 8 at its ends and 6 at its sides).
+        assert_eq!(PILL_PAD, (PILL_WIDTH - DOT) / 2.0);
+        assert_eq!(PILL_PAD, DOT_GAP);
     }
 
     #[test]
@@ -3092,7 +3101,7 @@ The folder is /tmp \u{b7} not a banner
             rail.y + rail.h - dot_level(rail, at)
         };
         // The margin, the padding of the pill and half a circle; then a circle and a gap for each one on.
-        assert_eq!((from_top(3, 0), from_top(3, 1), from_top(3, 2)), (36.0, 78.0, 120.0));
+        assert_eq!((from_top(3, 0), from_top(3, 1), from_top(3, 2)), (34.0, 76.0, 118.0));
         assert_eq!(from_top(1, 0), from_top(SEATS, 0));
     }
 

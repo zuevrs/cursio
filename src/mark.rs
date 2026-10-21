@@ -276,7 +276,7 @@ pub fn tile_with(
     working: impl FnOnce() -> gpui_kit::AnyElement,
 ) -> gpui_kit::Div {
     use gpui_kit::{ParentElement, Styled, div};
-    let radius = if size <= 24.0 { crate::design::R_SMALL } else { crate::design::R_CONTROL };
+    let radius = crate::widgets::tile_corner(size);
     let dot = status.filter(|status| *status != Status::Working).map(|status| status.colour(theme));
     let tile = crate::widgets::brand_tile(size, radius, tint, face, dot, theme);
     match status {

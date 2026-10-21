@@ -110,7 +110,7 @@ pub(crate) fn agent_tile(theme: Theme, title: &str, size: f32, stand: Option<Sta
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(design::R_SMALL))
+            .rounded(px(widgets::tile_corner(size)))
             .tone(&theme, Tone::Sunken)
             .child(face)
             .child(widgets::dot(theme.text_faint, 6.0).absolute().top(px(-2.0)).right(px(-2.0)));
@@ -125,7 +125,7 @@ pub(crate) fn agent_tile(theme: Theme, title: &str, size: f32, stand: Option<Sta
         Some(path) => widgets::Face::Logo(path),
         None => widgets::Face::Initials(crate::rail::monogram(title)),
     };
-    widgets::brand_tile(size, design::R_SMALL, crate::mark::auto_rgb(title), face, ring, theme)
+    widgets::brand_tile(size, widgets::tile_corner(size), crate::mark::auto_rgb(title), face, ring, theme)
 }
 
 /// How big the library's switch is drawn, in points.
