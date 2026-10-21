@@ -87,6 +87,7 @@ impl Engine {
         self.thought_of = false;
         self.doing = None;
         self.steered.clear();
+        self.agent_turn_id = None;
         self.compacting = dialect::is_compact_prompt(&prompt.text);
         self.transcript.began_turn();
         let attached = if prompt.files.is_empty() {
@@ -247,6 +248,7 @@ impl Engine {
         self.doing = None;
         self.cancelling = None;
         self.hurry = Hurry::default();
+        self.agent_turn_id = None;
         if self.opts.once {
             self.leave(if good { 0 } else { 1 }, out);
             return;
@@ -389,15 +391,27 @@ impl Engine {
     }
 
     /// The one place where an agent's own way to take a message while it is at work plugs in: omp's steer (`omp --mode rpc` takes the
-    /// message into the turn that is at work: `promote_queued_message`), and the prompt during a turn that the adapters of Claude Code and
-    /// Codex advertise (`_meta.steering`, not used yet). It returns true when the agent was given the message that way: the turn then
-    /// goes on, and the message leaves the queue and is told to the window as begun.
+    /// message into the turn that is at work: `promote_queued_message`), and Codex's `turn/steer` request. It returns true when the
+    /// agent was given the message that way: the turn then goes on, and the message leaves the queue and is told to the window as begun.
     /// False, which it is for every other agent, is the way that every ACP agent has: the turn is cancelled (`session/cancel`)
     /// and the message goes first when it ends.
     fn steer_in_agent(&mut self, place: usize, out: &mut Vec<Out>) -> bool {
-        let Some(vendor) = self.vendor().filter(|_| self.opts.omp_rpc && place < self.queue.len()) else {
+        let Phase::Turn(turn_id) = self.phase else { return false };
+        let Some(vendor) = self.vendor().filter(|_| place < self.queue.len()) else {
             return false;
         };
+        let Some(saying) = self.queue.get(place).cloned() else { return false };
+        let expected_turn = self.agent_turn_id.clone().unwrap_or_else(|| turn_id.to_string());
+        let session = self.session.clone().unwrap_or_default();
+        let notice_msg = vendor.acp_quirks.promote_queued_notice(self.opts.omp_rpc, &saying.text);
+        let request_msg = if self.opts.omp_rpc {
+            None
+        } else {
+            vendor.acp_quirks.steer_turn_request(&session, &expected_turn, &saying.text)
+        };
+        if notice_msg.is_none() && request_msg.is_none() {
+            return false;
+        }
         // It goes first, as the window has the queue, and then it leaves it, as the agent has it.
         for i in (1..=place).rev() {
             self.queue.swap(i, i - 1);
@@ -405,9 +419,20 @@ impl Engine {
         }
         let Some(saying) = self.queue.pop_front() else { return false };
         self.save_queue();
-        if let Some((method, params)) = vendor.acp_quirks.promote_queued_notice(self.opts.omp_rpc, &saying.text) {
+        if let Some((method, params)) = notice_msg {
             self.steered.push(saying.text.clone());
             out.push(Out::Agent(notice(method, params)));
+        } else if let Some((method, params)) = request_msg {
+            let id = self.next_id();
+            self.steered.push(saying.text.clone());
+            let attached = if saying.files.is_empty() {
+                String::new()
+            } else {
+                self.look.dim(&format!("  [{}]", file_names(&saying.files)))
+            };
+            let shown = format!("{}{}{attached}", self.look.bold("\u{203a} "), saying.text.replace('\n', " "));
+            self.line(out, Block::Prompt, &shown);
+            out.push(Out::Agent(request(id, method, params)));
         }
         self.window(out, chat::Event::Started);
         self.window_works(out, self.doing.clone());

@@ -1,6 +1,6 @@
 //! Vendor specification for Codex.
 
-use super::{McpCliSetup, McpConfigShape, SessionFold, VendorHooks, VendorId, VendorSessionStore, VendorSpec};
+use super::{McpCliSetup, McpConfigShape, SessionFold, VendorAcpQuirks, VendorHooks, VendorId, VendorSessionStore, VendorSpec};
 use crate::codex_hooks;
 use crate::hooks::{Told, Verdict, run_for, text};
 use crate::install::{
@@ -17,6 +17,9 @@ pub static HOOKS: CodexHooks = CodexHooks;
 
 pub struct CodexSessions;
 pub static SESSIONS: CodexSessions = CodexSessions;
+
+pub struct CodexQuirks;
+pub static ACP_QUIRKS: CodexQuirks = CodexQuirks;
 
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Codex,
@@ -58,9 +61,29 @@ pub const SPEC: VendorSpec = VendorSpec {
     prompt_folders: &[("prompts", false)],
     hooks: Some(&HOOKS),
     sessions: Some(&SESSIONS),
-    acp_quirks: &super::NO_QUIRKS,
+    acp_quirks: &ACP_QUIRKS,
     asked_sessions: None,
 };
+
+impl VendorAcpQuirks for CodexQuirks {
+    fn steer_turn_request(&self, session_id: &str, expected_turn_id: &str, text: &str) -> Option<(&'static str, Value)> {
+        if session_id.trim().is_empty() || expected_turn_id.trim().is_empty() || text.trim().is_empty() {
+            return None;
+        }
+        Some((
+            "turn/steer",
+            json!({
+                "threadId": session_id,
+                "expectedTurnId": expected_turn_id,
+                "input": [{
+                    "type": "text",
+                    "text": text,
+                    "text_elements": [],
+                }],
+            }),
+        ))
+    }
+}
 
 impl VendorHooks for CodexHooks {
     fn parse_hook_stdin(&self, report: &Value) -> Verdict {

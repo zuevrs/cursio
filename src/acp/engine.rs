@@ -651,8 +651,10 @@ pub struct Engine {
     fork_fallback_note: Option<String>,
     /// Quiet notes about MCP servers that could not start and were left out, emitted once `Hello { ready: true }` has been sent.
     skipped_mcp_notes: Vec<String>,
-    /// Messages that were promoted (`steer` / `promote_queued_message`) during the current turn in `omp_rpc` mode.
+    /// Messages that were promoted (`steer` / `promote_queued_message`) during the current turn in `omp_rpc` or `turn/steer` mode.
     pub(super) steered: Vec<String>,
+    /// The agent's own identifier for the active turn when it reports one (`turnId` in session updates or `turn/steer` replies).
+    pub(super) agent_turn_id: Option<String>,
     /// Whether `self.queue` was restored from disk on `session/load` and is waiting for the person to press send before starting a turn.
     queue_paused: bool,
     /// Child `[cursio]` reports held while an Ask is open (`!self.asks.is_empty()`), flushed when the last Ask is answered.
@@ -739,6 +741,7 @@ impl Engine {
             fork_fallback_note: None,
             skipped_mcp_notes: tools::take_skipped_mcp_notes(),
             steered: Vec::new(),
+            agent_turn_id: None,
             queue_paused: false,
             held_wakes: VecDeque::new(),
             compacting: false,

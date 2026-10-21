@@ -291,6 +291,12 @@ pub trait VendorAcpQuirks: Send + Sync {
         None
     }
 
+    /// Returns a JSON-RPC `(method, params)` request to steer a queued message into the running turn `(session_id, turn_id)`
+    /// without cancelling it (`turn/steer` for Codex).
+    fn steer_turn_request(&self, _session_id: &str, _expected_turn_id: &str, _text: &str) -> Option<(&'static str, serde_json::Value)> {
+        None
+    }
+
     /// Returns a JSON-RPC `(method, params)` notice when a user message is queued behind an active turn (`omp/follow_up`).
     fn follow_up_notice(&self, _omp_rpc: bool, _text: &str) -> Option<(&'static str, serde_json::Value)> {
         None
@@ -682,6 +688,12 @@ pub const fn settings_door(vendor: VendorId) -> Option<&'static str> {
 /// The label of the in-window settings door for the agent named `who` in a Thread's `ChatLog`.
 pub fn settings_door_of_who(who: &str) -> Option<&'static str> {
     by_key(who).and_then(settings_door)
+}
+
+/// Whether `Send now` on a queued message steers the running turn in place for the agent named `who` in a Thread's `ChatLog`,
+/// rather than stopping the turn and starting the message as a new turn.
+pub fn steers_in_turn(who: &str) -> bool {
+    by_key(who).is_some_and(|vendor| matches!(vendor, VendorId::Codex | VendorId::Omp))
 }
 
 /// Looks up a vendor by its key, TUI binary, display name, chip label, or known alias (case-insensitive, ignoring a trailing `" (ACP)"`).
