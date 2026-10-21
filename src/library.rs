@@ -48,6 +48,7 @@ pub enum Agent {
     OpenCode,
     Omp,
     Pi,
+    Dsh,
 }
 
 impl From<Agent> for crate::vendors::VendorId {
@@ -60,6 +61,7 @@ impl From<Agent> for crate::vendors::VendorId {
             Agent::OpenCode => crate::vendors::VendorId::OpenCode,
             Agent::Omp => crate::vendors::VendorId::Omp,
             Agent::Pi => crate::vendors::VendorId::Pi,
+            Agent::Dsh => crate::vendors::VendorId::Dsh,
         }
     }
 }
@@ -76,14 +78,23 @@ impl TryFrom<crate::vendors::VendorId> for Agent {
             crate::vendors::VendorId::OpenCode => Ok(Agent::OpenCode),
             crate::vendors::VendorId::Omp => Ok(Agent::Omp),
             crate::vendors::VendorId::Pi => Ok(Agent::Pi),
-            crate::vendors::VendorId::Grok | crate::vendors::VendorId::Dsh => Err(()),
+            crate::vendors::VendorId::Dsh => Ok(Agent::Dsh),
+            crate::vendors::VendorId::Grok => Err(()),
         }
     }
 }
 
 impl Agent {
-    pub const ALL: [Agent; 7] =
-        [Agent::Claude, Agent::Codex, Agent::Cursor, Agent::Gemini, Agent::OpenCode, Agent::Omp, Agent::Pi];
+    pub const ALL: [Agent; 8] = [
+        Agent::Claude,
+        Agent::Codex,
+        Agent::Cursor,
+        Agent::Gemini,
+        Agent::OpenCode,
+        Agent::Omp,
+        Agent::Pi,
+        Agent::Dsh,
+    ];
 
     /// The vendor specification for this agent.
     pub const fn spec(self) -> &'static crate::vendors::VendorSpec {
@@ -95,6 +106,7 @@ impl Agent {
             Agent::OpenCode => &crate::vendors::opencode::SPEC,
             Agent::Omp => &crate::vendors::omp::SPEC,
             Agent::Pi => &crate::vendors::pi::SPEC,
+            Agent::Dsh => &crate::vendors::dsh::SPEC,
         }
     }
 
@@ -147,6 +159,7 @@ pub struct Folders {
     pub opencode: PathBuf,
     pub omp: PathBuf,
     pub pi: PathBuf,
+    pub dsh: PathBuf,
 }
 
 impl Folders {
@@ -161,6 +174,7 @@ impl Folders {
             opencode: Agent::OpenCode.spec().default_home_in(home),
             omp: Agent::Omp.spec().default_home_in(home),
             pi: Agent::Pi.spec().default_home_in(home),
+            dsh: Agent::Dsh.spec().default_home_in(home),
         }
     }
 
@@ -174,6 +188,7 @@ impl Folders {
             opencode: Agent::OpenCode.spec().current_home(),
             omp: Agent::Omp.spec().current_home(),
             pi: Agent::Pi.spec().current_home(),
+            dsh: Agent::Dsh.spec().current_home(),
         }
     }
 
@@ -187,6 +202,7 @@ impl Folders {
             Agent::OpenCode => &self.opencode,
             Agent::Omp => &self.omp,
             Agent::Pi => &self.pi,
+            Agent::Dsh => &self.dsh,
         }
     }
 
@@ -2085,9 +2101,11 @@ mod tests {
         assert_eq!(folders.skills_dir(Agent::OpenCode), Some(PathBuf::from("/h/.config/opencode/skills")));
         assert_eq!(folders.skills_dir(Agent::Omp), Some(PathBuf::from("/h/.omp/agent/skills")));
         assert_eq!(folders.skills_dir(Agent::Pi), Some(PathBuf::from("/h/.pi/agent/skills")));
-        // The one that is not offered says why.
+        // The ones that are not offered say why.
         assert_eq!(folders.skills_dir(Agent::Gemini), None);
         assert!(Agent::Gemini.no_skills_because().is_some());
+        assert_eq!(folders.skills_dir(Agent::Dsh), None);
+        assert!(Agent::Dsh.no_skills_because().is_some());
         assert_eq!(Agent::OpenCode.no_skills_because(), None);
         assert_eq!(folders.mcp_file(Agent::Claude), PathBuf::from("/h/.claude.json"));
         assert_eq!(folders.mcp_file(Agent::Codex), PathBuf::from("/h/.codex/config.toml"));

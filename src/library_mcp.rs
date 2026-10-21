@@ -540,6 +540,10 @@ pub fn servers_plan(library: &Library, folders: &Folders, agent: Agent, names: &
         backup: backup_path(&resolved(&file)),
         ledger: library.ledger_file(),
     };
+    if agent.spec().mcp_config_rel.is_none() {
+        plan.note = Some("has no MCP server list that Cursio knows".to_string());
+        return Ok(plan);
+    }
     if !folders.here(agent) {
         plan.note = Some(format!("not here: it has no folder at {}", shown(folders.folder(agent))));
         return Ok(plan);
@@ -744,6 +748,9 @@ pub fn change(library: &Library, folders: &Folders, agent: Agent, names: &[Strin
 
 /// How each server of the library stands with the agent.
 pub fn states(library: &Library, folders: &Folders, agent: Agent) -> Result<Vec<(String, State)>, String> {
+    if agent.spec().mcp_config_rel.is_none() {
+        return Ok(Vec::new());
+    }
     let all = library.servers()?;
     if !folders.here(agent) {
         return Ok(all.into_iter().map(|server| (server.name, State::Not)).collect());

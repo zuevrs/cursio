@@ -162,6 +162,9 @@ impl Snapshot {
             .collect();
         let mut standing: Vec<(Who, Vec<(String, Has)>)> = Vec::new();
         for agent in &here {
+            if agent.spec().mcp_config_rel.is_none() {
+                continue;
+            }
             match library_mcp::states(library, folders, *agent) {
                 Ok(found) => standing.push((*agent, found)),
                 Err(why) => problems.push(format!("{}: {why}", agent.title())),

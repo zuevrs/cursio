@@ -294,6 +294,9 @@ fn list(library: &Library, folders: &Folders, opts: &Opts, said: &mut Said) -> D
                 let servers = library.servers().map_err(bad)?;
                 let mut states: BTreeMap<Agent, Vec<(String, State)>> = BTreeMap::new();
                 for agent in &agents {
+                    if agent.spec().mcp_config_rel.is_none() {
+                        continue;
+                    }
                     states.insert(*agent, library_mcp::states(library, folders, *agent).map_err(bad)?);
                 }
                 let chips_of = |name: &str| -> Vec<(Agent, State)> {

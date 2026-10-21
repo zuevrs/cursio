@@ -47,7 +47,7 @@ const KNOWN: &[(&str, &str)] = &[
     ("omp", "omp"),
     ("pi", "pi"),
     ("OpenCode", "opencode"),
-    ("dsh", acp!("dsh", "dsh --profile acp")),
+    ("dsh", "dsh"),
     ("Gemini CLI", "gemini"),
     ("Cursor Agent", "cursor-agent"),
     ("GitHub Copilot", "copilot"),
@@ -97,6 +97,7 @@ const KNOWN: &[(&str, &str)] = &[
     ("omp (ACP)", acp!("omp", "omp --mode rpc")),
     ("pi (ACP)", acp!("pi", "npx -y pi-acp")),
     ("OpenCode (ACP)", acp!("OpenCode", "opencode acp")),
+    ("dsh (ACP)", acp!("dsh", "dsh --profile acp")),
     ("Gemini CLI (ACP)", acp!("Gemini CLI", "gemini --acp")),
     ("Cursor Agent (ACP)", acp!("Cursor Agent", "cursor-agent acp")),
     ("GitHub Copilot (ACP)", acp!("GitHub Copilot", "copilot --acp")),
@@ -333,9 +334,9 @@ pub fn needs_over_acp(name: &str) -> Option<&'static str> {
     own(&format!("{name} (ACP)"))
 }
 
-/// The agents that are started as a chat unless the config says otherwise: omp speaks ACP itself, and is worked
-/// with as a conversation; its own screen is one switch away.
-const CHAT_FIRST: &[&str] = &["omp"];
+/// The agents that are started as a chat unless the config says otherwise: omp and dsh speak ACP themselves, and are
+/// worked with as a conversation; their own screen is one switch away.
+const CHAT_FIRST: &[&str] = &["omp", "dsh"];
 
 /// Whether an agent is a chat unless it is told otherwise, which the settings say with `own_screen_agents`.
 pub fn starts_as_chat_unless_told(name: &str) -> bool {
@@ -1175,9 +1176,8 @@ mod tests {
             let twin = format!("{name} (ACP)");
             assert!(KNOWN.iter().any(|(known, command)| *known == twin && acp_command_of(command).is_some()), "{name}");
         }
-        // dsh has no screen of its own to be run in; omp, Claude Code, Codex and pi are as the others are.
-        assert!(!both.contains(&"dsh"));
-        for yes in ["omp", "Claude Code", "Codex", "pi"] {
+        // dsh, omp, Claude Code, Codex and pi can be run either way; dsh and omp start as a chat unless told otherwise.
+        for yes in ["dsh", "omp", "Claude Code", "Codex", "pi"] {
             assert!(both.contains(&yes), "{yes}");
         }
         // What has to be installed is what the ACP form runs.
@@ -1189,11 +1189,13 @@ mod tests {
         assert!(both_ways().iter().all(|name| needs_over_acp(name).is_some()));
         assert!(starts_as_chat(&Config::parse("acp_agents = [\"Gemini CLI\"]").unwrap(), "gemini cli"));
         assert!(!starts_as_chat(&Config::default(), "Gemini CLI"));
-        // omp is a chat unless it is told otherwise; what is asked for as a chat is one all the same.
+        // omp and dsh are chats unless told otherwise; what is asked for as a chat is one all the same.
         assert!(starts_as_chat(&Config::default(), "omp"));
+        assert!(starts_as_chat(&Config::default(), "dsh"));
         assert!(!starts_as_chat(&Config::parse("own_screen_agents = [\"Omp\"]").unwrap(), "omp"));
+        assert!(!starts_as_chat(&Config::parse("own_screen_agents = [\"Dsh\"]").unwrap(), "dsh"));
         assert!(starts_as_chat(&Config::parse("acp_agents = [\"omp\"]\nown_screen_agents = [\"omp\"]").unwrap(), "omp"));
-        assert!(starts_as_chat_unless_told("OMP") && !starts_as_chat_unless_told("Codex"));
+        assert!(starts_as_chat_unless_told("OMP") && starts_as_chat_unless_told("dsh") && !starts_as_chat_unless_told("Codex"));
     }
 
     #[test]
