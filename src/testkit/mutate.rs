@@ -9,10 +9,30 @@ use std::time::{Duration, Instant};
 /// How many inputs each target is given (the cuts of the corpus count among them).
 pub const INPUTS: usize = 20_000;
 
-/// The longest that one input may take a parser. Five seconds is a hang or a quadratic, which is what this is for: 200 ms was one
-/// input of the 20,000 of a target on a Mac that had other builds going, and a load of 100 stretched one input to 1.1 s on
-/// 2026-10-21.
+/// The longest thread CPU time that one input may take a parser. Five seconds is a hang or a quadratic, which is what this
+/// is for: measured on the thread's own CPU clock (`CLOCK_THREAD_CPUTIME_ID`) rather than the wall clock alone because a load
+/// of 100 gave 20.33 s of wall time on 2026-10-21 while the thread waited for the scheduler.
 pub const LIMIT: Duration = Duration::from_secs(5);
+
+/// A very large wall-clock second bound (a minute) so that an input that sleeps or blocks for ever is caught too.
+pub const WALL_LIMIT: Duration = Duration::from_secs(60);
+
+/// The current thread's cumulative CPU time (`CLOCK_THREAD_CPUTIME_ID`), so waiting for the OS scheduler under load is not
+/// counted against a parser's per-input bound.
+#[cfg(unix)]
+fn thread_cpu_time() -> Duration {
+    // SAFETY: `ts` is zero-initialized and `clock_gettime(CLOCK_THREAD_CPUTIME_ID)` writes it in place.
+    unsafe {
+        let mut ts: libc::timespec = std::mem::zeroed();
+        assert_eq!(libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts), 0);
+        Duration::new(ts.tv_sec.max(0) as u64, ts.tv_nsec.clamp(0, 999_999_999) as u32)
+    }
+}
+
+#[cfg(not(unix))]
+fn thread_cpu_time() -> Duration {
+    Duration::ZERO
+}
 
 /// xorshift64*: enough to pick among a few dozen mutations.
 pub struct Rng(u64);
@@ -146,13 +166,22 @@ pub fn pieces<'a>(rng: &mut Rng, bytes: &'a [u8]) -> Vec<&'a [u8]> {
     parts
 }
 
-/// Runs `work` and fails when it took longer than `LIMIT` times `times` (the big inputs, which are one input of a size that
-/// is many of the others), saying what it was.
+/// Runs `work` and fails when it took longer than `LIMIT` times `times` of thread CPU time (the big inputs, which are one
+/// input of a size that is many of the others) or `WALL_LIMIT` of wall time, saying what it was. Measured by the thread's
+/// CPU clock rather than the wall clock alone because a load of 100 gave 20.33 s of wall time on 2026-10-21 while the thread
+/// waited for the scheduler.
 pub fn within<T>(what: &str, times: u32, work: impl FnOnce() -> T) -> T {
-    let begun = Instant::now();
+    within_limits(what, LIMIT * times, WALL_LIMIT, work)
+}
+
+fn within_limits<T>(what: &str, cpu_limit: Duration, wall_limit: Duration, work: impl FnOnce() -> T) -> T {
+    let cpu_begun = thread_cpu_time();
+    let wall_begun = Instant::now();
     let out = work();
-    let took = begun.elapsed();
-    assert!(took < LIMIT * times, "{what} took {took:?}");
+    let cpu_took = thread_cpu_time().saturating_sub(cpu_begun);
+    let wall_took = wall_begun.elapsed();
+    assert!(cpu_took < cpu_limit, "{what} took {cpu_took:?} of CPU time (wall {wall_took:?})");
+    assert!(wall_took < wall_limit, "{what} took {wall_took:?} of wall time (CPU {cpu_took:?})");
     out
 }
 
@@ -167,21 +196,33 @@ pub fn show(bytes: &[u8]) -> String {
 }
 
 /// Gives `each` the corpus as it is, each entry cut at every byte (a frame that stops where a connection did), and then mutations
-/// of its entries, until `count` inputs were given. A panic in `each`, or an input that takes it longer than `LIMIT`, fails the
-/// test with the input in the message. What `each` asserts of the parser's answer is its own business. Says how many it gave.
+/// of its entries, until `count` inputs were given. A panic in `each`, or an input that takes it longer than `LIMIT` of thread CPU
+/// time (or `WALL_LIMIT` of wall time), fails the test with the input in the message. Measured by the thread's CPU clock so waiting
+/// for the scheduler under load (a load of 100 gave 20.33 s of wall time on 2026-10-21) is not counted. What `each` asserts of the
+/// parser's answer is its own business. Says how many it gave.
 pub fn run(target: &str, corpus: &[Vec<u8>], count: usize, seed: u64, each: impl FnMut(&[u8])) -> usize {
-    run_within(target, corpus, count, seed, LIMIT, each)
+    run_within(target, corpus, count, seed, LIMIT, WALL_LIMIT, each)
 }
 
-fn run_within(target: &str, corpus: &[Vec<u8>], count: usize, seed: u64, limit: Duration, mut each: impl FnMut(&[u8])) -> usize {
+fn run_within(
+    target: &str,
+    corpus: &[Vec<u8>],
+    count: usize,
+    seed: u64,
+    cpu_limit: Duration,
+    wall_limit: Duration,
+    mut each: impl FnMut(&[u8]),
+) -> usize {
     let mut rng = Rng::new(seed);
     let (mut inputs, mut slowest) = (0, Duration::ZERO);
     let mut give = |input: &[u8], how: &str, inputs: &mut usize| {
-        let begun = Instant::now();
+        let cpu_begun = thread_cpu_time();
+        let wall_begun = Instant::now();
         let outcome = catch_unwind(AssertUnwindSafe(|| each(input)));
-        let took = begun.elapsed();
+        let cpu_took = thread_cpu_time().saturating_sub(cpu_begun);
+        let wall_took = wall_begun.elapsed();
         *inputs += 1;
-        slowest = slowest.max(took);
+        slowest = slowest.max(cpu_took);
         if let Err(panic) = outcome {
             let said = panic
                 .downcast_ref::<String>()
@@ -190,7 +231,16 @@ fn run_within(target: &str, corpus: &[Vec<u8>], count: usize, seed: u64, limit: 
                 .unwrap_or_default();
             panic!("{target}: input #{inputs} ({how}, seed {seed:#x}) made it panic: {said}\n  input: {}", show(input));
         }
-        assert!(took < limit, "{target}: input #{inputs} ({how}, seed {seed:#x}) took {took:?}\n  input: {}", show(input));
+        assert!(
+            cpu_took < cpu_limit,
+            "{target}: input #{inputs} ({how}, seed {seed:#x}) took {cpu_took:?} of CPU time (wall {wall_took:?})\n  input: {}",
+            show(input)
+        );
+        assert!(
+            wall_took < wall_limit,
+            "{target}: input #{inputs} ({how}, seed {seed:#x}) took {wall_took:?} of wall time (CPU {cpu_took:?})\n  input: {}",
+            show(input)
+        );
     };
     for entry in corpus {
         give(entry, "as it is", &mut inputs);
@@ -210,6 +260,18 @@ fn run_within(target: &str, corpus: &[Vec<u8>], count: usize, seed: u64, limit: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn spin_cpu(target: Duration) {
+        let begun = thread_cpu_time();
+        let wall_deadline = Instant::now() + Duration::from_secs(30);
+        let mut sum = 0u64;
+        while thread_cpu_time().saturating_sub(begun) < target && Instant::now() < wall_deadline {
+            for step in 0..1_000u64 {
+                sum = sum.wrapping_add(std::hint::black_box(step));
+            }
+        }
+        std::hint::black_box(sum);
+    }
 
     #[test]
     fn a_stream_is_cut_into_pieces_that_add_up_to_it() {
@@ -264,22 +326,55 @@ mod tests {
     }
 
     #[test]
-    fn a_sleeping_input_at_or_over_the_bound_fails_the_run_and_names_the_input() {
-        let bound = Duration::from_millis(50);
-        let given = run_within("selftest", &[b"ok".to_vec()], 3, 1, Duration::from_secs(1), |_| {
-            std::thread::sleep(Duration::from_millis(5));
+    fn a_busy_loop_over_the_cpu_bound_is_refused_with_its_input_while_one_under_it_and_a_sleep_are_not() {
+        // A busy loop a little under the CPU bound passes.
+        let given = run_within("selftest", &[b"".to_vec()], 1, 1, Duration::from_millis(60), WALL_LIMIT, |_| {
+            spin_cpu(Duration::from_millis(10));
         });
-        assert_eq!(given, 3);
+        assert_eq!(given, 1);
+        assert_eq!(
+            within_limits("under-cpu-within", Duration::from_millis(60), WALL_LIMIT, || {
+                spin_cpu(Duration::from_millis(10));
+                42
+            }),
+            42
+        );
 
+        // A busy loop over the CPU bound is refused and names the input.
+        let cpu_bound = Duration::from_millis(30);
         let err = catch_unwind(|| {
-            run_within("selftest", &[b"over-bound".to_vec()], 1, 1, bound, |_| {
-                std::thread::sleep(bound);
+            run_within("selftest", &[b"over-cpu-bound".to_vec()], 1, 1, cpu_bound, WALL_LIMIT, |_| {
+                spin_cpu(Duration::from_millis(45));
             });
         })
-        .expect_err("an input sleeping for the bound must be refused");
+        .expect_err("a busy loop over the CPU bound must be refused");
         let said = err.downcast_ref::<String>().map(String::as_str).unwrap_or_default();
         assert!(
-            said.contains("selftest: input #1 (as it is, seed 0x1) took ") && said.contains("input: over-bound"),
+            said.contains("selftest: input #1 (as it is, seed 0x1) took ")
+                && said.contains("of CPU time")
+                && said.contains("input: over-cpu-bound"),
+            "unexpected panic message: {said}"
+        );
+
+        // A sleeping input is NOT refused by the CPU bound even when its wall sleep exceeds the CPU bound.
+        let given = run_within("selftest", &[b"".to_vec()], 1, 1, Duration::from_millis(20), WALL_LIMIT, |_| {
+            std::thread::sleep(Duration::from_millis(45));
+        });
+        assert_eq!(given, 1);
+
+        // The second (wall-clock) bound catches an input that sleeps at or over the wall limit.
+        let wall_bound = Duration::from_millis(40);
+        let err = catch_unwind(|| {
+            run_within("selftest", &[b"over-wall-bound".to_vec()], 1, 1, LIMIT, wall_bound, |_| {
+                std::thread::sleep(wall_bound);
+            });
+        })
+        .expect_err("an input sleeping for the wall bound must be refused");
+        let said = err.downcast_ref::<String>().map(String::as_str).unwrap_or_default();
+        assert!(
+            said.contains("selftest: input #1 (as it is, seed 0x1) took ")
+                && said.contains("of wall time")
+                && said.contains("input: over-wall-bound"),
             "unexpected panic message: {said}"
         );
     }
