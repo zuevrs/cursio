@@ -121,9 +121,33 @@ pub(in crate::chat_ui) fn state_words(state: &FileState, title: &str, theme: &Th
 
 // ---- drawing ------------------------------------------------------------------------------------------------------------------------
 
+/// The beginnings of the names that the sheet gives its controls (`agent-row-approval`, `agent-server-files` ...): what it forgets of the
+/// last frame before it draws the next.
+pub(in crate::chat_ui) const OWN_NAMES: [&str; 16] = [
+    "agent-sheet",
+    "agent-title",
+    "agent-close",
+    "agent-head-",
+    "agent-file",
+    "agent-foot",
+    "agent-no-",
+    "agent-note",
+    "agent-open-",
+    "agent-page",
+    "agent-row-",
+    "agent-rule-",
+    "agent-server",
+    "agent-unreadable",
+    "agent-unset",
+    "agent-value-",
+];
+
 impl Render for AgentSheet {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        forget_named("agent-");
+        // The names of this sheet only: the Agents page of Settings has controls that begin with `agent-` too (`agent-name`, `agent-list`).
+        for prefix in OWN_NAMES {
+            forget_named(prefix);
+        }
         let theme = self.theme;
         let (room_width, room_height) = match self.room.get() {
             (width, height) if width > 0.0 && height > 0.0 => (width, height),
