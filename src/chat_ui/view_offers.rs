@@ -739,13 +739,16 @@ impl ChatView {
             let (accept_view, dismiss_view) = (view.clone(), view.clone());
             let (tip_path, click_path, key) = (path.clone(), path.clone(), path);
             let name = format!("chat-suggest-file-{ix}");
+            // The element is the file's and not its place in the row: when a chip is taken the one after it moves up into its place, and an
+            // element that kept its id would carry the taken chip's tip (one that was waiting to show) over to it.
+            let id = SharedString::from(format!("chat-suggest-file:{tip_path}"));
             let parts = vec![
                 glyph(assets::PLUS, 12.0, theme.text_faint).flex_none().into_any_element(),
                 div().min_w_0().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(suggestion_name(&label))).into_any_element(),
             ];
             let (title, tip) = file_chip_tip(&tip_path);
             ghost_chip(
-                ("chat-suggest-file", ix),
+                id,
                 name,
                 parts,
                 title,
