@@ -88,6 +88,7 @@ impl Engine {
         self.opts.omp_rpc = false;
         self.phase = Phase::Idle;
         self.session = None;
+        self.last_usage = None;
         self.replaying = false;
         self.replayed = 0;
         self.first_printed.clear();
@@ -712,6 +713,28 @@ impl Engine {
         let Some(usage) = Transcript::usage_of(update) else {
             return;
         };
+        if self.is_replaying() {
+            self.last_usage = crate::thread_usage::parse_usage_update(update);
+        } else if let Some(vendor) = self.vendor()
+            && let Ok(product) = crate::sessions::Product::try_from(vendor.id)
+            && let Some(session) = self.session.clone()
+        {
+            let model = self
+                .settings
+                .iter()
+                .find(|s| s.id == "model" || s.category == "model")
+                .map(|s| s.current.as_str())
+                .filter(|m| !m.is_empty());
+            crate::thread_usage::record_update(
+                product,
+                &session,
+                &self.opts.cwd,
+                model,
+                update,
+                &mut self.last_usage,
+                crate::sessions::wall_now(),
+            );
+        }
         if self.chat.usage.as_ref() != Some(&usage) {
             self.window(out, usage);
         }

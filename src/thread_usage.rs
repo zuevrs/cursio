@@ -1,0 +1,487 @@
+//! What Threads used (`usage_update`), kept on disk under Cursio's data folder so the Usage foot and card can read
+//! agents whose session files are not on disk (Cursor Agent, OpenCode, Gemini CLI) or do not record token usage.
+
+use crate::sessions::{ByModel, Product, Usage, Used, UsedTold};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::HashSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+const FILE_NAME: &str = "thread-usage.json";
+const MAX_RECORDS: usize = 512;
+const MAX_BASELINES: usize = 512;
+const KEEP_WINDOW_SECS: u64 = 35 * 86_400;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct Store {
+    #[serde(default)]
+    records: Vec<Record>,
+    #[serde(default)]
+    baselines: Vec<Baseline>,
+}
+
+/// One session's accumulated Thread usage on one local calendar day.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Record {
+    pub product: Product,
+    pub session: String,
+    pub cwd: PathBuf,
+    pub day: i64,
+    pub at: u64,
+    pub usage: Usage,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub models: Vec<ByModel>,
+    #[serde(default)]
+    pub cost_nanos: u64,
+}
+
+/// The last cumulative `(usage, cost_nanos)` reported by `usage_update` for a `(product, session)` pair, so a further
+/// update in the same or a resumed session records only the positive delta.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Baseline {
+    product: Product,
+    session: String,
+    at: u64,
+    usage: Usage,
+    #[serde(default)]
+    cost_nanos: u64,
+}
+
+std::thread_local! {
+    static TEST_USAGE_DIR: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Where Thread usage is stored: `config::data_dir()` in the app, and in `#[cfg(test)]` only the thread-local folder
+/// that a test explicitly set (`None` by default so concurrent unit tests never touch a shared file).
+pub fn state_dir() -> Option<PathBuf> {
+    #[cfg(not(test))]
+    {
+        Some(crate::config::data_dir())
+    }
+    #[cfg(test)]
+    {
+        TEST_USAGE_DIR.with(|slot| slot.borrow().clone())
+    }
+}
+
+#[cfg(test)]
+pub struct TestUsageDirGuard {
+    prev: Option<PathBuf>,
+    dir: PathBuf,
+}
+
+#[cfg(test)]
+impl Drop for TestUsageDirGuard {
+    fn drop(&mut self) {
+        let prev = self.prev.take();
+        TEST_USAGE_DIR.with(|slot| *slot.borrow_mut() = prev);
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[cfg(test)]
+pub fn use_test_dir(label: &str) -> TestUsageDirGuard {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let n = SEQ.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("cursio-test-thread-usage-{}-{label}-{n}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("create isolated test thread usage dir");
+    let prev = TEST_USAGE_DIR.with(|slot| slot.replace(Some(dir.clone())));
+    TestUsageDirGuard { prev, dir }
+}
+
+fn store_path(dir: &Path) -> PathBuf {
+    dir.join(FILE_NAME)
+}
+
+fn load_in(dir: &Path) -> Store {
+    fs::read_to_string(store_path(dir))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+fn save_in(dir: &Path, store: &Store) {
+    let Ok(bytes) = serde_json::to_vec(store) else {
+        return;
+    };
+    let _ = fs::create_dir_all(dir);
+    let path = store_path(dir);
+    let tmp = path.with_extension(format!("json.tmp.{}", std::process::id()));
+    if fs::write(&tmp, bytes).is_ok() && fs::rename(&tmp, &path).is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+}
+
+/// Extracts cumulative token `Usage` and cost in nanodollars from a raw ACP `usage_update` (or TSP usage) value.
+pub fn parse_usage_update(update: &Value) -> Option<(Usage, u64)> {
+    let tsp = crate::tsp::UsageReport::of_value(update);
+    let usage = if let Some(report) = &tsp
+        && report.used_tokens() > 0
+    {
+        let input = report.input_tokens;
+        let write = report.cache_write_tokens;
+        let out = report.output_tokens;
+        let cached = report.cache_read_tokens;
+        if input + write + out + cached > 0 {
+            Usage { fresh: input + write, out, cached }
+        } else {
+            Usage { fresh: report.used_tokens(), out: 0, cached: 0 }
+        }
+    } else {
+        let used = update.get("used").and_then(Value::as_u64)?;
+        Usage { fresh: used, out: 0, cached: 0 }
+    };
+    let cost_usd = update
+        .get("cost")
+        .and_then(|cost| cost.get("amount").and_then(Value::as_f64).or_else(|| cost.as_f64()))
+        .or_else(|| tsp.as_ref().and_then(|u| u.cost_usd))
+        .filter(|amount| amount.is_finite() && *amount > 0.0);
+    let cost_nanos = cost_usd.map(|amount| (amount * 1_000_000_000.0).round() as u64).unwrap_or(0);
+    Some((usage, cost_nanos))
+}
+
+/// Records the positive delta of a cumulative `usage_update` in `state_dir()` when one is configured.
+pub fn record_update(
+    product: Product,
+    session: &str,
+    cwd: &Path,
+    model: Option<&str>,
+    update: &Value,
+    prev: &mut Option<(Usage, u64)>,
+    now: SystemTime,
+) {
+    let Some((cur_usage, cur_cost)) = parse_usage_update(update) else {
+        return;
+    };
+    let Some(dir) = state_dir() else {
+        *prev = Some((cur_usage, cur_cost));
+        return;
+    };
+    record_in(&dir, product, session, cwd, model, cur_usage, cur_cost, prev, now);
+}
+
+/// Records the positive delta between `cur_usage`/`cur_cost` and the session's previous cumulative baseline in `dir`.
+#[allow(clippy::too_many_arguments)]
+pub fn record_in(
+    dir: &Path,
+    product: Product,
+    session: &str,
+    cwd: &Path,
+    model: Option<&str>,
+    cur_usage: Usage,
+    cur_cost: u64,
+    prev: &mut Option<(Usage, u64)>,
+    now: SystemTime,
+) {
+    if session.trim().is_empty() {
+        return;
+    }
+    let mut store = load_in(dir);
+    let (prev_usage, prev_cost) = prev.unwrap_or_else(|| {
+        store
+            .baselines
+            .iter()
+            .find(|b| b.product == product && b.session == session)
+            .map(|b| (b.usage, b.cost_nanos))
+            .unwrap_or_default()
+    });
+    *prev = Some((cur_usage, cur_cost));
+
+    let delta_usage = if cur_usage.total() >= prev_usage.total() {
+        Usage {
+            fresh: cur_usage.fresh.saturating_sub(prev_usage.fresh),
+            out: cur_usage.out.saturating_sub(prev_usage.out),
+            cached: cur_usage.cached.saturating_sub(prev_usage.cached),
+        }
+    } else {
+        Usage::default()
+    };
+    let delta_cost = cur_cost.saturating_sub(prev_cost);
+
+    let at = now.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+    let baseline_changed = match store.baselines.iter_mut().find(|b| b.product == product && b.session == session) {
+        Some(base) => {
+            let changed = base.usage != cur_usage || base.cost_nanos != cur_cost;
+            base.usage = cur_usage;
+            base.cost_nanos = cur_cost;
+            base.at = at;
+            changed
+        }
+        None => {
+            store.baselines.push(Baseline {
+                product,
+                session: session.to_string(),
+                at,
+                usage: cur_usage,
+                cost_nanos: cur_cost,
+            });
+            true
+        }
+    };
+
+    let has_delta = delta_usage.total() > 0 || delta_usage.cached > 0 || delta_cost > 0;
+    if !has_delta && !baseline_changed {
+        return;
+    }
+
+    if has_delta {
+        let offset = crate::sessions::utc_offset(now);
+        let day = (at as i64 + offset).div_euclid(86_400);
+        let model_clean = model.map(str::trim).filter(|m| !m.is_empty()).map(str::to_string);
+        match store.records.iter_mut().find(|r| r.product == product && r.session == session && r.day == day) {
+            Some(rec) => {
+                rec.at = rec.at.max(at);
+                rec.cwd = cwd.to_path_buf();
+                rec.usage.add(delta_usage);
+                rec.cost_nanos = rec.cost_nanos.saturating_add(delta_cost);
+                if let Some(m) = model_clean {
+                    add_model(&mut rec.models, Some(m), delta_usage);
+                }
+            }
+            None => {
+                let mut models = Vec::new();
+                if let Some(m) = model_clean {
+                    add_model(&mut models, Some(m), delta_usage);
+                }
+                store.records.push(Record {
+                    product,
+                    session: session.to_string(),
+                    cwd: cwd.to_path_buf(),
+                    day,
+                    at,
+                    usage: delta_usage,
+                    models,
+                    cost_nanos: delta_cost,
+                });
+            }
+        }
+    }
+
+    prune(&mut store, at);
+    save_in(dir, &store);
+}
+
+fn add_model(parts: &mut Vec<ByModel>, model: Option<String>, usage: Usage) {
+    if usage.total() == 0 && usage.cached == 0 {
+        return;
+    }
+    match parts.iter_mut().find(|p| p.model == model) {
+        Some(existing) => existing.usage.add(usage),
+        None => parts.push(ByModel { model, usage }),
+    }
+}
+
+fn prune(store: &mut Store, now_secs: u64) {
+    let cutoff = now_secs.saturating_sub(KEEP_WINDOW_SECS);
+    store.records.retain(|r| r.at >= cutoff);
+    store.baselines.retain(|b| b.at >= cutoff);
+    if store.records.len() > MAX_RECORDS {
+        store.records.sort_by_key(|r| r.at);
+        let drop_count = store.records.len() - MAX_RECORDS;
+        store.records.drain(0..drop_count);
+    }
+    if store.baselines.len() > MAX_BASELINES {
+        store.baselines.sort_by_key(|b| b.at);
+        let drop_count = store.baselines.len() - MAX_BASELINES;
+        store.baselines.drain(0..drop_count);
+    }
+}
+
+/// Reads recorded Thread usage from `state_dir()` for `roots`, skipping any `(product, session)` already digested from disk.
+pub fn used_for(roots: &[PathBuf], disk_ids: &HashSet<(Product, String)>, now: SystemTime) -> Vec<Used> {
+    let Some(dir) = state_dir() else {
+        return Vec::new();
+    };
+    used_in_dir(&dir, roots, disk_ids, now)
+}
+
+/// Reads recorded Thread usage from `dir` for `roots`, skipping any `(product, session)` in `disk_ids`.
+pub fn used_in_dir(dir: &Path, roots: &[PathBuf], disk_ids: &HashSet<(Product, String)>, now: SystemTime) -> Vec<Used> {
+    if roots.is_empty() {
+        return Vec::new();
+    }
+    let store = load_in(dir);
+    let now_secs = now.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+    let cutoff = now_secs.saturating_sub(KEEP_WINDOW_SECS);
+    let mut out = Vec::new();
+    for rec in store.records {
+        if rec.at < cutoff {
+            continue;
+        }
+        if disk_ids.contains(&(rec.product, rec.session)) {
+            continue;
+        }
+        if rec.usage.total() == 0 && rec.usage.cached == 0 && rec.cost_nanos == 0 {
+            continue;
+        }
+        let Some(matched_root) = roots.iter().find(|root| same_root(root, &rec.cwd)) else {
+            continue;
+        };
+        out.push(Used {
+            product: rec.product,
+            root: matched_root.clone(),
+            at: UNIX_EPOCH + Duration::from_secs(rec.at),
+            usage: rec.usage,
+            models: rec.models,
+            cost_nanos: rec.cost_nanos,
+        });
+    }
+    out
+}
+
+/// Reads recorded Thread usage from `state_dir()` as `UsedTold` rows for a remote computer's `used_in` answer.
+pub fn used_told_for(
+    roots: &[PathBuf],
+    disk_ids: &HashSet<(Product, String)>,
+    within: Option<Duration>,
+    now: SystemTime,
+) -> Vec<UsedTold> {
+    let Some(dir) = state_dir() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for row in used_in_dir(&dir, roots, disk_ids, now) {
+        let ago = now.duration_since(row.at).unwrap_or_default();
+        if within.is_some_and(|limit| ago > limit) {
+            continue;
+        }
+        out.push(UsedTold {
+            root: row.root.to_string_lossy().into_owned(),
+            product: row.product,
+            id: String::new(),
+            secs_ago: ago.as_secs(),
+            usage: Some(row.usage),
+            models: row.models,
+            recap: None,
+            cost_nanos: row.cost_nanos,
+        });
+    }
+    out
+}
+
+fn same_root(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(ca), Ok(cb)) => ca == cb,
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::acp::{Approve, Engine, Ev, Options, parse};
+    use serde_json::json;
+
+    fn drive_thread_usage(command: &[&str], name: &str, session_id: &str, cwd: &Path, updates: &[Value]) {
+        let mut engine = Engine::new(Options {
+            command: command.iter().map(|s| (*s).to_string()).collect(),
+            cwd: cwd.to_path_buf(),
+            approve: Approve::Ask,
+            prompt: Some("hello".to_string()),
+            once: false,
+            auth: None,
+            name: Some(name.to_string()),
+            thoughts: false,
+            interactive: false,
+            color: false,
+            width: 80,
+            chat: true,
+            resume: None,
+            fork: None,
+            list: false,
+            tools: crate::config::ChatTools::None,
+            mcp_servers: Vec::new(),
+            checkpoints: None,
+            omp_rpc: false,
+        });
+        let mut now = Duration::from_millis(50);
+        let _ = engine.on(Ev::Start, now);
+        now += Duration::from_millis(50);
+        let init_reply = parse(&json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 1}}).to_string()).unwrap();
+        let _ = engine.on(Ev::Agent(init_reply), now);
+        now += Duration::from_millis(50);
+        let sess_reply = parse(&json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": session_id}}).to_string()).unwrap();
+        let _ = engine.on(Ev::Agent(sess_reply), now);
+        for update in updates {
+            now += Duration::from_millis(50);
+            let msg = parse(
+                &json!({
+                    "jsonrpc": "2.0",
+                    "method": "session/update",
+                    "params": {"sessionId": session_id, "update": update}
+                })
+                .to_string(),
+            )
+            .unwrap();
+            let _ = engine.on(Ev::Agent(msg), now);
+        }
+    }
+
+    #[test]
+    fn usage_update_on_cursor_opencode_gemini_and_dsh_threads_is_recorded_as_deltas_and_read_by_spend() {
+        let _guard = use_test_dir("four-agents");
+        let root = PathBuf::from("/work/project");
+
+        // Cursor Agent emits two cumulative usage_update events (4,000 then 11,000); delta sum is 11,000.
+        drive_thread_usage(
+            &["cursor-agent", "acp"],
+            "Cursor Agent",
+            "sess-cursor-1",
+            &root,
+            &[
+                json!({"sessionUpdate": "usage_update", "used": 4_000, "size": 200_000}),
+                json!({"sessionUpdate": "usage_update", "used": 11_000, "size": 200_000}),
+            ],
+        );
+
+        // OpenCode emits usage_update with tokens and a dollar cost.
+        drive_thread_usage(
+            &["opencode", "acp"],
+            "OpenCode",
+            "sess-opencode-1",
+            &root,
+            &[json!({"sessionUpdate": "usage_update", "used": 7_500, "size": 128_000, "cost": {"amount": 0.15, "currency": "USD"}})],
+        );
+
+        // Gemini CLI emits usage_update with tokens.
+        drive_thread_usage(
+            &["gemini", "--experimental-acp"],
+            "Gemini CLI",
+            "sess-gemini-1",
+            &root,
+            &[json!({"sessionUpdate": "usage_update", "used": 6_200, "size": 1_000_000})],
+        );
+
+        // dsh emits usage_update with tokens and a dollar cost across two turns.
+        drive_thread_usage(
+            &["dsh", "acp"],
+            "dsh",
+            "sess-dsh-1",
+            &root,
+            &[
+                json!({"sessionUpdate": "usage_update", "used": 3_000, "size": 64_000, "cost": {"amount": 0.04, "currency": "USD"}}),
+                json!({"sessionUpdate": "usage_update", "used": 9_000, "size": 64_000, "cost": {"amount": 0.12, "currency": "USD"}}),
+            ],
+        );
+
+        let now = crate::sessions::wall_now();
+        let rows = used_for(std::slice::from_ref(&root), &HashSet::new(), now);
+        assert_eq!(rows.len(), 4);
+        let spend = crate::sessions::spend(&rows, now, crate::sessions::utc_offset(now), 7);
+        let all = spend.all();
+        assert_eq!(all.cursor.total(), 11_000);
+        assert_eq!(all.opencode.total(), 7_500);
+        assert_eq!(all.opencode_cost_nanos, 150_000_000);
+        assert_eq!(all.gemini.total(), 6_200);
+        assert_eq!(all.dsh.total(), 9_000);
+        assert_eq!(all.dsh_cost_nanos, 120_000_000);
+        assert_eq!(all.total(), 11_000 + 7_500 + 6_200 + 9_000);
+    }
+}

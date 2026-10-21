@@ -659,6 +659,8 @@ pub struct Engine {
     pub(super) compacting: bool,
     /// Last `Done`/`Error` message seen per child pane since that child last worked, used to coalesce duplicate end wakes.
     pub(super) ended_children: HashMap<u32, Option<String>>,
+    /// Last cumulative `(usage, cost_nanos)` reported by `usage_update` in this session, for computing the delta.
+    pub(super) last_usage: Option<(crate::sessions::Usage, u64)>,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -738,6 +740,7 @@ impl Engine {
             held_wakes: VecDeque::new(),
             compacting: false,
             ended_children: HashMap::new(),
+            last_usage: None,
         }
     }
 

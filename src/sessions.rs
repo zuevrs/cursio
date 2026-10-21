@@ -119,7 +119,7 @@ fn shell_word(word: &str) -> String {
 }
 
 /// The agents that keep sessions that can be gone back to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Product {
     Claude,
@@ -815,6 +815,7 @@ impl UsedTold {
 /// were at work within `within` (any, when it is none). For a computer to tell another what its agents did.
 pub fn used_in(homes: &Homes, roots: &[PathBuf], most: usize, within: Option<Duration>, now: SystemTime) -> Vec<UsedTold> {
     let mut told = Vec::new();
+    let mut disk_ids = std::collections::HashSet::new();
     for root in roots {
         for past in earlier(root, homes, most, now) {
             let ago = now.duration_since(past.at).unwrap_or_default();
@@ -824,6 +825,9 @@ pub fn used_in(homes: &Homes, roots: &[PathBuf], most: usize, within: Option<Dur
             let Some(digest) = digest(&past) else { continue };
             if digest.usage.is_none() && digest.recap.is_none() {
                 continue;
+            }
+            if digest.usage.is_some() {
+                disk_ids.insert((past.product, past.id.clone()));
             }
             told.push(UsedTold {
                 root: root.to_string_lossy().into_owned(),
@@ -837,6 +841,7 @@ pub fn used_in(homes: &Homes, roots: &[PathBuf], most: usize, within: Option<Dur
             });
         }
     }
+    told.extend(crate::thread_usage::used_told_for(roots, &disk_ids, within, now));
     told
 }
 
@@ -1347,10 +1352,22 @@ pub struct Kinds {
     pub codex: Usage,
     pub omp: Usage,
     pub pi: Usage,
+    pub cursor: Usage,
+    pub opencode: Usage,
+    pub gemini: Usage,
+    pub dsh: Usage,
     /// Recorded dollar cost of omp sessions in nanodollars when present in the session files (`message.usage.cost.total`).
     pub omp_cost_nanos: u64,
     /// Recorded dollar cost of pi sessions in nanodollars when present in the session files (`message.usage.cost.total`).
     pub pi_cost_nanos: u64,
+    /// Recorded dollar cost of Cursor Agent sessions in nanodollars when reported (`usage_update`).
+    pub cursor_cost_nanos: u64,
+    /// Recorded dollar cost of OpenCode sessions in nanodollars when reported (`usage_update`).
+    pub opencode_cost_nanos: u64,
+    /// Recorded dollar cost of Gemini CLI sessions in nanodollars when reported (`usage_update`).
+    pub gemini_cost_nanos: u64,
+    /// Recorded dollar cost of dsh sessions in nanodollars when reported (`usage_update` or `.dsh/sessions`).
+    pub dsh_cost_nanos: u64,
 }
 
 impl Kinds {
@@ -1371,15 +1388,39 @@ impl Kinds {
                 self.pi.add(usage);
                 self.pi_cost_nanos = self.pi_cost_nanos.saturating_add(cost_nanos);
             }
-            // What was used is read from files, and these keep none that Cursio reads (see `keeps_files`): there is
-            // no row of them to add.
-            Product::Cursor | Product::OpenCode | Product::Gemini | Product::Dsh => {}
+            Product::Cursor => {
+                self.cursor.add(usage);
+                self.cursor_cost_nanos = self.cursor_cost_nanos.saturating_add(cost_nanos);
+            }
+            Product::OpenCode => {
+                self.opencode.add(usage);
+                self.opencode_cost_nanos = self.opencode_cost_nanos.saturating_add(cost_nanos);
+            }
+            Product::Gemini => {
+                self.gemini.add(usage);
+                self.gemini_cost_nanos = self.gemini_cost_nanos.saturating_add(cost_nanos);
+            }
+            Product::Dsh => {
+                self.dsh.add(usage);
+                self.dsh_cost_nanos = self.dsh_cost_nanos.saturating_add(cost_nanos);
+            }
         }
     }
 
     /// The tokens that were used, of all of them (what a session is said to cost).
     pub fn total(&self) -> u64 {
-        [self.claude, self.codex, self.omp, self.pi].iter().fold(0, |sum, usage| sum.saturating_add(usage.total()))
+        [
+            self.claude,
+            self.codex,
+            self.omp,
+            self.pi,
+            self.cursor,
+            self.opencode,
+            self.gemini,
+            self.dsh,
+        ]
+        .iter()
+        .fold(0, |sum, usage| sum.saturating_add(usage.total()))
     }
 
     /// What it came to in money, with the prices that were given: for Claude Code, Codex and omp/pi, in that
@@ -1458,8 +1499,16 @@ impl Spend {
             all.codex.add(day.codex);
             all.omp.add(day.omp);
             all.pi.add(day.pi);
+            all.cursor.add(day.cursor);
+            all.opencode.add(day.opencode);
+            all.gemini.add(day.gemini);
+            all.dsh.add(day.dsh);
             all.omp_cost_nanos = all.omp_cost_nanos.saturating_add(day.omp_cost_nanos);
             all.pi_cost_nanos = all.pi_cost_nanos.saturating_add(day.pi_cost_nanos);
+            all.cursor_cost_nanos = all.cursor_cost_nanos.saturating_add(day.cursor_cost_nanos);
+            all.opencode_cost_nanos = all.opencode_cost_nanos.saturating_add(day.opencode_cost_nanos);
+            all.gemini_cost_nanos = all.gemini_cost_nanos.saturating_add(day.gemini_cost_nanos);
+            all.dsh_cost_nanos = all.dsh_cost_nanos.saturating_add(day.dsh_cost_nanos);
         }
         all
     }
@@ -1915,7 +1964,7 @@ mod tests {
             assert_eq!(digest_file(product, &file), None, "{product:?}");
             let mut kinds = Kinds::default();
             kinds.add(product, Usage { fresh: 5, out: 5, cached: 5 });
-            assert_eq!(kinds, Kinds::default(), "{product:?} has no row of what was used");
+            assert_eq!(kinds.total(), 10, "{product:?} adds its Thread usage to Kinds");
         }
         let _ = std::fs::remove_file(&file);
         for product in [Product::Claude, Product::Codex, Product::Omp, Product::Pi] {

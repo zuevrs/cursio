@@ -608,6 +608,7 @@ fn spend_read(roots: &[PathBuf]) -> (sessions::Spend, sessions::Spend) {
     // A day more than are told of: where the day ends depends on the clock. The month is read, and the week is the first days of it.
     let window = Duration::from_secs((SPEND_MONTH as u64 + 1) * 86_400);
     let mut rows = Vec::new();
+    let mut disk_ids = std::collections::HashSet::new();
     for root in roots {
         for past in sessions::earlier(root, &homes, SPEND_SESSIONS, now) {
             if now.duration_since(past.at).is_ok_and(|age| age > window) {
@@ -615,10 +616,12 @@ fn spend_read(roots: &[PathBuf]) -> (sessions::Spend, sessions::Spend) {
             }
             let Some(digest) = sessions::digest(&past) else { continue };
             let Some(usage) = digest.usage else { continue };
+            disk_ids.insert((past.product, past.id));
             let models = digest.models;
             rows.push(sessions::Used { product: past.product, root: root.clone(), at: past.at, usage, models, cost_nanos: digest.cost_nanos });
         }
     }
+    rows.extend(crate::thread_usage::used_for(roots, &disk_ids, now));
     spends(&rows, now)
 }
 
