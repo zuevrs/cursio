@@ -273,9 +273,50 @@ fn stop_on_a_card_of_two_agents_at_work_tells_both_and_the_card_waits_until_neit
     says_done(cx, &opened, 650);
     go_on(cx, 250);
     assert_eq!(card_of(cx, &opened, 0).0, "Stopping\u{2026}", "one pane still works, so the card still waits");
+    assert_eq!(lanes_now(cx, &opened)[1], [0, 1], "and it is still in Running, and not in Needs you for the pane that stopped");
     says_done(cx, &opened, 651);
     go_on(cx, 250);
     let (said, noted, _, reading) = card_of(cx, &opened, 0);
     assert!(said != "Stopping\u{2026}" && !noted && reading.is_none(), "neither works now: {said:?}");
     assert!(!lanes_now(cx, &opened)[1].contains(&0), "the pair has left Running");
+}
+
+/// The line `overview hint: ...` of the dump: what the bar says of how many tabs call for the person.
+fn hint_of(cx: &mut TestAppContext, (_, _, workspace): &Opened) -> String {
+    workspace.update(cx, |ws, cx| {
+        let mut out = String::new();
+        ws.overview_describe(&mut out, cx);
+        out.lines().find(|line| line.starts_with("overview hint:")).unwrap_or("no hint").to_string()
+    })
+}
+
+/// Whether the pane `pane` is marked as wanting a look.
+fn wants_a_look(cx: &mut TestAppContext, (_, _, workspace): &Opened, pane: PaneId) -> bool {
+    workspace.read_with(cx, |ws, _| ws.panes[&pane].attention)
+}
+
+#[gpui_kit::test]
+fn an_agent_that_stopped_because_of_stop_is_not_news_to_the_person_who_pressed_it(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    // The first agent asks and the second works. The second is sent Stop, behind the person's back as far as the window is concerned (it is
+    // in a tab that is not in front), and says that it is done.
+    let opened = window_of_agents(cx, (1440.0, 900.0), 670, &[AgentState::Waiting, AgentState::Working]);
+    open(cx, &opened, ViewMode::Board);
+    assert!(hint_of(cx, &opened).contains("1 tab needs you"), "{}", hint_of(cx, &opened));
+    point_at(cx, &opened, 1);
+    popover_kit::click(cx, opened.1, "board-", "board-stop-1");
+    go_on(cx, 500);
+    says_done(cx, &opened, 671);
+    go_on(cx, 250);
+    assert!(!wants_a_look(cx, &opened, 671), "the agent that obeyed is not marked as wanting a look");
+    assert!(hint_of(cx, &opened).contains("1 tab needs you"), "the head still counts the one that asks and not the one that was stopped: {}", hint_of(cx, &opened));
+    let lanes = lanes_now(cx, &opened);
+    assert!(lanes[0] == [0] && lanes[2] == [1], "it is in Done with what it said, and not in Needs you: {lanes:?}");
+    // An agent that finishes on its own is news, as it was: only a Stop that was pressed makes it seen. One window at a time: the lock of
+    // the test platform is let go before the next is opened.
+    drop(opened);
+    let other = window_of_agents(cx, (1440.0, 900.0), 680, &[AgentState::Working, AgentState::Working]);
+    open(cx, &other, ViewMode::Board);
+    says_done(cx, &other, 680);
+    assert!(wants_a_look(cx, &other, 680), "a turn that ended by itself still wants a look");
 }
