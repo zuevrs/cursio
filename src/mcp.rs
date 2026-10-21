@@ -942,7 +942,7 @@ pub fn pane_tools() -> Vec<Tool> {
                     .word("--")
                     .words(targets)
                     .done(waits + 15)
-                    .answering(&[0, 1, 3]))
+                    .answering(&[0, 1, 2, 3, 4, 124]))
             },
         ),
         Tool::new(
@@ -1042,7 +1042,7 @@ pub fn pane_tools() -> Vec<Tool> {
                     .word("--")
                     .word(command)
                     .done(limit)
-                    .answering(&[0, 1, 3]))
+                    .answering(&[0, 1, 2, 3, 4, 124]))
             },
         ),
         Tool::new(
@@ -1074,7 +1074,7 @@ pub fn pane_tools() -> Vec<Tool> {
                     .word("-")
                     .done(30 + if wait { waits + 15 } else { 0 })
                     .saying(prompt)
-                    .answering(&[0, 1, 3]))
+                    .answering(&[0, 1, 2, 3, 4, 124]))
             },
         ),
         Tool::new(
@@ -2416,7 +2416,11 @@ fn answer_of(call: &Call, outcome: Outcome) -> Option<Value> {
         )),
         End::Unstarted(why) => Some(said(&format!("cursio could not be run: {why}"), true)),
         End::Done => {
-            let fine = outcome.code == 0 || call.fine.contains(&outcome.code);
+            // Exit status `2` is both `EXIT_BLOCKED` (printed to `stdout` with nothing on `stderr`) and `control::run`'s
+            // code for a plain error (printed to `stderr` as `cursio: ...`).
+            let fine = outcome.code == 0
+                || (call.fine.contains(&outcome.code)
+                    && (outcome.code != 2 || (plain(&outcome.err).is_empty() && !plain(&outcome.out).is_empty())));
             if !fine {
                 let words = [plain(&outcome.err), plain(&outcome.out)];
                 let words = words.into_iter().find(|words| !words.is_empty());
@@ -2438,8 +2442,11 @@ fn answer_of(call: &Call, outcome: Outcome) -> Option<Value> {
             } else if call.verbatim {
                 Some(said_up_to(&outcome.out, false, call.most))
             } else {
-                let words = [plain(&outcome.out), plain(&outcome.err)];
-                let words = words.into_iter().find(|words| !words.is_empty());
+                let words: Vec<String> = [plain(&outcome.out), plain(&outcome.err)]
+                    .into_iter()
+                    .filter(|words| !words.is_empty())
+                    .collect();
+                let words = (!words.is_empty()).then(|| words.join("\n"));
                 Some(said_up_to(&words.unwrap_or_else(|| "done".to_string()), false, call.most))
             }
         }
@@ -3126,6 +3133,7 @@ mod tests {
     use std::io::Cursor;
 
     mod more;
+    mod orch_answers;
 
     fn words(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()
@@ -3521,7 +3529,7 @@ mod tests {
         // Waits are given the time they were asked for, and a little more.
         let waits = comes_to("pane_wait", json!({ "pane": 1, "timeout": 5 }), &Options::default()).unwrap();
         assert_eq!(waits.limit, Duration::from_secs(20));
-        assert_eq!(waits.fine, [0, 1, 3], "not being in time, and the end of the program, are answers");
+        assert_eq!(waits.fine, [0, 1, 2, 3, 4, 124], "waiting, stalled, not being in time, and the end of the program are answers");
         let looks = comes_to("pane_read", json!({ "pane": 1 }), &Options::default()).unwrap();
         assert_eq!(looks.fine, [0]);
     }
