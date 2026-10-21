@@ -110,8 +110,15 @@ pub(super) enum HeaderMenuDo {
     CopySessionId(String),
     /// A button that a plugin put in the head and that had no room (`Piece::Plugins`): the plugin's command runs for this pane.
     Plugin { plugin: String, action: String },
-    /// Opens the sheet of omp's settings over the omp thread in the pane (`vendors::settings_door`).
+    /// Opens the sheet of the agent's settings over the Thread in the pane, or over the agent's screen (`vendors::settings_door`). (Its name
+    /// is omp's, which had the first.)
     OmpSettings,
+}
+
+/// The name of the head menu's line for an agent's settings: omp's keeps the name that its scripts click, and the sheets that read the
+/// files of the other agents are `agent-settings`.
+pub(super) fn settings_row_key(label: &str) -> &'static str {
+    if crate::vendors::settings_door(crate::vendors::VendorId::Omp) == Some(label) { "omp-settings" } else { "agent-settings" }
 }
 
 /// The lines of the pane's menu for the buttons of the head that had no room: zoom is in the pane's menu already (`move_lines`) and the
@@ -641,11 +648,11 @@ impl Workspace {
         if shows_chat
             && let Some(label) = pane.chat.as_ref().and_then(|chat| chat.read(cx).settings_door(cx))
         {
-            rows.push((label.to_string(), "omp-settings".to_string(), HeaderMenuDo::OmpSettings, true));
+            rows.push((label.to_string(), settings_row_key(label).to_string(), HeaderMenuDo::OmpSettings, true));
         }
-        // The same door in omp's own screen, which has no field to type `/settings` into (`omp_door`).
+        // The same door in the agent's own screen, which has no field to type `/settings` into (`omp_door`).
         if let Some(label) = self.omp_screen_door(id, cx) {
-            rows.push((label.to_string(), "omp-settings".to_string(), HeaderMenuDo::OmpSettings, true));
+            rows.push((label.to_string(), settings_row_key(label).to_string(), HeaderMenuDo::OmpSettings, true));
         }
         // The buttons that plugins put in the head and that had no room: a line for each, with the plugin's name beside it.
         if fit.plugins == ChipFit::Hidden {

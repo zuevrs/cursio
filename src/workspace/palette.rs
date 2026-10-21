@@ -439,8 +439,8 @@ impl Workspace {
         {
             entries.push(Entry::switch(&agent, to == Form::Chat));
         }
-        // The settings of omp, where the pane in front is a thread of omp.
-        if let Some(chat) = self.front_omp_thread(cx) {
+        // The settings of the agent, where the pane in front is a Thread of an agent that has a sheet (omp, or one that reads its own files).
+        if let Some(chat) = self.front_settings_thread(cx) {
             let who = chat.read(cx).settings_door(cx).map(|door| door.trim_end_matches(" settings"));
             entries.push(match who {
                 Some(who) if who != "omp" => Entry::thread_settings_of(who),
@@ -654,32 +654,34 @@ impl Workspace {
             Choice::Prompt(name) => self.use_prompt(&name, window, cx),
             Choice::PluginCommand { plugin, command } => self.run_plugin_command(&plugin, &command),
             Choice::PluginPanel { plugin, panel } => self.plugin_panel_open(&plugin, &panel, window, cx),
-            // What `/settings` does in the field of the thread: the sheet of omp's settings opens (or goes away) over it.
+            // What `/settings` does in the field of the Thread: the sheet of the agent's settings opens (or goes away) over it.
             Choice::ThreadSettings => {
                 if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
-                    self.open_omp_settings_in(id, window, cx);
+                    self.toggle_settings_in(id, window, cx);
                 }
             }
         }
     }
 
-    /// The thread of omp that the pane `id` shows, if it shows one: the settings of omp are offered over it.
-    pub(super) fn omp_thread_in(&self, id: PaneId, cx: &gpui_kit::App) -> Option<Entity<crate::chat_ui::ChatView>> {
+    /// The Thread that the pane `id` shows, if it shows one of an agent that has a settings sheet (`ChatView::settings_door`): the
+    /// settings of that agent are offered over it.
+    pub(super) fn settings_thread_in(&self, id: PaneId, cx: &gpui_kit::App) -> Option<Entity<crate::chat_ui::ChatView>> {
         let pane = self.panes.get(&id)?;
         let chat = pane.chat.clone().filter(|_| pane.shows_chat())?;
-        chat.read(cx).is_omp_thread(cx).then_some(chat)
+        chat.read(cx).settings_door(cx).is_some().then_some(chat)
     }
 
-    /// The thread of omp that the pane in front shows, if it shows one: the settings of omp are offered over it.
-    fn front_omp_thread(&self, cx: &gpui_kit::App) -> Option<Entity<crate::chat_ui::ChatView>> {
+    /// The Thread of such an agent that the pane in front shows, if it shows one.
+    fn front_settings_thread(&self, cx: &gpui_kit::App) -> Option<Entity<crate::chat_ui::ChatView>> {
         let id = self.tabs.get(self.active)?.focused;
-        self.omp_thread_in(id, cx)
+        self.settings_thread_in(id, cx)
     }
 
-    /// Opens (or puts away) the sheet of omp's settings over the omp thread in `id`, as the palette's `omp settings` row and `/settings` do.
-    pub(super) fn open_omp_settings_in(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(chat) = self.omp_thread_in(id, cx) {
-            chat.update(cx, |chat, cx| chat.toggle_omp_settings(window, cx));
+    /// Opens (or puts away) the sheet of the agent's settings over the Thread in `id`, as the palette's `Thread settings` row and
+    /// `/settings` do.
+    pub(super) fn toggle_settings_in(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(chat) = self.settings_thread_in(id, cx) {
+            chat.update(cx, |chat, cx| chat.toggle_settings(window, cx));
         }
     }
 

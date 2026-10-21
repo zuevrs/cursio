@@ -108,8 +108,10 @@ impl ChatView {
                 let skills = self.mentions.skills.clone().unwrap_or_default();
                 let rows = chat_offer::offers(&talk, &skills, &word.typed, OFFERS_MOST);
                 // In a thread of omp the window's own `/settings` is among them, in the place of omp's command of that name.
-                chat_offer::settings_of(self.settings_door(cx));
-                let rows = if self.is_omp_thread(cx) { chat_offer::with_omp_settings(rows, &word.typed, OFFERS_MOST) } else { rows };
+                let rows = match self.settings_agent(cx) {
+                    Some(vendor) => chat_offer::with_settings(rows, &word.typed, OFFERS_MOST, vendor.spec().display_name),
+                    None => rows,
+                };
                 // What is typed is all of the one command that goes with it: Enter is for sending it.
                 if text.get(word.range.clone()).is_some_and(|typed| chat_offer::is_all_typed(&rows, typed)) {
                     Vec::new()
@@ -349,7 +351,7 @@ impl ChatView {
         let units = |upto: usize| text.get(..upto).map_or(0, |head| head.encode_utf16().count());
         let range = units(word.range.start)..units(word.range.end);
         // omp's settings are not put in the field: the word that was begun is taken away and the sheet opens (see `omp_settings`).
-        let said = if matches!(offer, Offer::OmpSettings) { String::new() } else { offer.text() };
+        let said = if matches!(offer, Offer::Settings(_)) { String::new() } else { offer.text() };
         self.composer.update(cx, |composer, cx| composer.replace_text_in_range(Some(range), &said, window, cx));
         window.focus(&self.focus, cx);
         match &offer {
@@ -366,7 +368,7 @@ impl ChatView {
             Offer::Symbol(symbol) => self.read_context(context::Want::Symbol(symbol.clone()), cx),
             Offer::Skill(skill) if skill.foreign => self.attach(std::slice::from_ref(&skill.path), cx),
             Offer::Skill(_) | Offer::Command(_) | Offer::Hint(_) | Offer::Builtin(_) | Offer::Pick(_) | Offer::TerminalOnly(_) => {}
-            Offer::OmpSettings => self.open_omp_settings(window, cx),
+            Offer::Settings(_) => self.open_settings(window, cx),
         }
         cx.notify();
     }
@@ -429,7 +431,7 @@ impl ChatView {
                             .text_size(px(ROW))
                             .font_weight(FontWeight::SEMIBOLD)
                             .when(
-                                matches!(offer, Offer::Command(_) | Offer::Skill(_) | Offer::Symbol(_) | Offer::OmpSettings | Offer::Builtin(_) | Offer::TerminalOnly(_)),
+                                matches!(offer, Offer::Command(_) | Offer::Skill(_) | Offer::Symbol(_) | Offer::Settings(_) | Offer::Builtin(_) | Offer::TerminalOnly(_)),
                                 |this| this.font_family(self.mono.clone()),
                             )
                             .text_color(theme.text)

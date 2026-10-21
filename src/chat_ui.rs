@@ -76,7 +76,7 @@ mod motion;
 mod newroom;
 mod notes;
 mod agent_sheet;
-// mock (design10): the sheet of the other agents' settings over a pane that shows their screen, held by the pane.
+// The sheet of the settings of the other agents (Claude Code, Codex ...) over the screen that a pane shows (`workspace::omp_door`), held by the pane.
 pub(crate) use agent_sheet::Door as AgentDoor;
 mod omp_settings;
 // The sheet of omp's settings over the screen of omp that a pane shows (`workspace::omp_door`), held by the pane.
@@ -407,7 +407,7 @@ fn offer_icon(offer: &Offer) -> &'static str {
     match offer {
         Offer::Command(_) => assets::COMMAND,
         Offer::Skill(_) => assets::ZAP,
-        Offer::OmpSettings => assets::SETTINGS,
+        Offer::Settings(_) => assets::SETTINGS,
         Offer::File(_) => assets::FILE,
         Offer::Folder(_) => assets::FOLDER,
         Offer::Context(chat_offer::Context::Terminal) => assets::PROMPT,
@@ -746,7 +746,7 @@ pub struct ChatView {
     offering: Option<Offering>,
     /// The sheet of omp's settings over this thread, while it is open (see `omp_settings`).
     omp_sheet: Option<omp_settings::Open>,
-    /// mock (design10): the settings sheet of another agent over this thread, while it is open (see `agent_sheet`).
+    /// The settings sheet of another agent (not omp) over this Thread, while it is open (see `agent_sheet`).
     agent_sheet: Option<agent_sheet::Open>,
     /// Pictures that were not attached because the agent takes none (see `Event::Takes`): each is offered as a path instead, as a pill
     /// over the field, until it is taken, or the message is sent.

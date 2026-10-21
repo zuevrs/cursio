@@ -80,8 +80,8 @@ impl Workspace {
             door.type_text(text, window, cx);
             return;
         }
-        if let Some(door) = pane.agent_sheet.as_ref().filter(|_| !pane.shows_chat()) {
-            door.type_text(text, window, cx);
+        // The sheet of another agent's settings over its screen has no field: what is typed is not for the screen behind it.
+        if pane.agent_sheet.is_some() && !pane.shows_chat() {
             return;
         }
         // The conversation, when that is what is shown, has the field to write to the agent in.

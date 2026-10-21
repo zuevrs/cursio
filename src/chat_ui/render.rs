@@ -595,7 +595,8 @@ impl Render for ChatView {
                     // With the sheet of omp's settings open it is the sheet's search that Command-F goes to.
                     if let Some(open) = &this.omp_sheet {
                         open.sheet.update(cx, |sheet, cx| sheet.look(window, cx));
-                    } else {
+                    } else if this.agent_sheet.is_none() {
+                        // The sheet of another agent has no search, and the find of the Thread behind it is not for the person.
                         this.open_find(window, cx);
                     }
                     cx.stop_propagation();
