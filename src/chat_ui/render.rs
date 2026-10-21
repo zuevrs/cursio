@@ -514,6 +514,11 @@ impl Render for ChatView {
         // row under it) stays, so that the list above it does not move.
         let rest = field::height(field::REST_ROWS, 1, field::LINE);
         let band = self.states.update(cx, |states, cx| states.band(has_cap, rest, cx));
+        // What the field offers to add stands over its frame, on a row of its own (a Thread that ended has no field, and offers nothing). The
+        // working line that stands half over the card's top edge is cleared as the list of offers clears it.
+        let suggest = self
+            .suggestions_row(band.is_none(), window, cx)
+            .map(|row| div().pb(px(S2 + if edge.is_some() { CHIP / 2.0 } else { 0.0 })).child(row));
         // The field is what had the keyboard, and it is not drawn while the band stands in its place: a window with nothing focused hears no
         // Tab (the root hears it from a focus that is inside), so the keyboard goes to the band, and back to the field when it returns.
         let band_focus = self.states.read(cx).band_focus();
@@ -534,6 +539,7 @@ impl Render for ChatView {
                 .children(above)
                 .children(subagents)
                 .children(family)
+                .children(suggest)
                 // What stands on the card, with the working line when it is over the strips: the list of offers is as wide as it is, and ends
                 // 8 points over the top of it.
                 .child(
