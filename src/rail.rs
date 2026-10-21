@@ -1,4 +1,4 @@
-//! The rail: a slim glass pill at the edge of the screen, with a circle for
+//! The rail: a slim glass pill at the edge of the screen, with a tile for
 //! every agent, and a card for the one that was picked. This is what it
 //! shows and where it goes, without a window in sight; the windows are in
 //! `rail_ui` and `panel`.
@@ -224,7 +224,7 @@ impl Agent {
         self.gone.is_some()
     }
 
-    /// What the circle's state says in words: an entry for a computer that is away is not "Idle".
+    /// What the tile's state says in words: an entry for a computer that is away is not "Idle".
     pub fn word(&self) -> &'static str {
         if self.gone.is_some() { "Unreachable" } else { self.look.word() }
     }
@@ -241,7 +241,7 @@ impl Agent {
     }
 
     /// The colour it is told by: the one that was chosen, else its kind's own; and whether anything was chosen for its pane, which
-    /// is a filled disc however the agent icons are set.
+    /// is a filled tile however the agent icons are set.
     pub fn tint(&self) -> crate::widgets::Tint {
         crate::widgets::Tint {
             rgb: self.mark.tint_rgb().unwrap_or_else(|| crate::mark::auto_rgb(&self.name)),
@@ -356,7 +356,7 @@ struct SlotControls {
     parents: std::collections::HashMap<Key, Key>,
     /// The slots whose card lists the panes that stand under them.
     open: std::collections::HashSet<Key>,
-    /// The panes that stand under each slot, as the last `set_family` found them: the card lists them, and the circle
+    /// The panes that stand under each slot, as the last `set_family` found them: the card lists them, and the tile
     /// shows a dot for each.
     kids: std::collections::HashMap<Key, Vec<Agent>>,
 }
@@ -590,8 +590,8 @@ mod slot_prune_tests {
     }
 }
 
-/// Two letters to tell an agent by in a small circle: the initials of two
-/// words, else the first two letters. Always capitals (a small lower-case letter is a smudge in the disc of a
+/// Two letters to tell an agent by in a small tile: the initials of two
+/// words, else the first two letters. Always capitals (a small lower-case letter is a smudge in the tile of a
 /// tab) and never more than two (a letter that capitals make several of, as ß is SS, still counts as one).
 pub fn monogram(name: &str) -> String {
     let capital = |ch: char| ch.to_uppercase().next();
@@ -603,7 +603,7 @@ pub fn monogram(name: &str) -> String {
     }
 }
 
-/// The short words that tell computers apart on the circles of the rail, one for each of `machines` in the order given:
+/// The short words that tell computers apart on the tiles of the rail, one for each of `machines` in the order given:
 /// two letters where they are enough (the initials of two words, else the first two letters), more of the name when two
 /// computers would be called the same, and a number after the first three letters when even that is not enough. Always
 /// capitals, as a monogram is, and never more than four letters.
@@ -639,7 +639,7 @@ pub fn host_labels(machines: &[&str]) -> Vec<String> {
 }
 
 /// For each agent, the chip that says which computer it is on: none for one on this Mac, and none for the entry of a
-/// computer that cannot be reached (it is the computer itself, and its circle says the name).
+/// computer that cannot be reached (it is the computer itself, and its tile says the name).
 pub fn host_chips(agents: &[Agent]) -> Vec<Option<String>> {
     let mut machines: Vec<&str> = Vec::new();
     for agent in agents.iter().filter(|agent| !agent.is_gone()) {
@@ -683,11 +683,11 @@ impl Level {
 /// What a line of the bubble is written in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TipTone {
-    /// What the circle is.
+    /// What the tile is.
     Plain,
     /// Where it is.
     Quiet,
-    /// How the agent stands, in the colour its circle has for that.
+    /// How the agent stands, in the colour its tile has for that.
     State(Look),
     /// How full its limit is, in the colour of the limit's bar.
     Limit(Level),
@@ -700,7 +700,7 @@ pub struct TipLine {
     pub tone: TipTone,
 }
 
-/// What the bubble says, and whose circle it is beside.
+/// What the bubble says, and whose tile it is beside.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Tip {
     pub key: Key,
@@ -712,9 +712,9 @@ fn told_first(said: &crate::limits::Said) -> Option<(&'static str, &crate::limit
     said.five.as_ref().map(|part| ("5 h", part)).or_else(|| said.week.as_ref().map(|part| ("Week", part)))
 }
 
-/// What the bubble beside a circle says of it, a line each: what it is (what it was asked to do, else its seat and what it
+/// What the bubble beside a tile says of it, a line each: what it is (what it was asked to do, else its seat and what it
 /// is), where it is (`Home folder` for the home folder), how it stands and for how long once that is a minute, and how much
-/// of its limit is used when it has told. A circle has no caption of its own: this is what resting the pointer on it is for.
+/// of its limit is used when it has told. A tile has no caption of its own: this is what resting the pointer on it is for.
 pub fn tip_lines(agent: &Agent, said: Option<&crate::limits::Said>) -> Vec<TipLine> {
     let line = |words: String, tone| TipLine { words, tone };
     let who = match crate::tabs::non_empty(agent.task.as_deref()) {
@@ -739,30 +739,30 @@ pub fn tip_lines(agent: &Agent, said: Option<&crate::limits::Said>) -> Vec<TipLi
     lines
 }
 
-/// How long the pointer rests on a circle before its bubble comes, in milliseconds: a hand that crosses the circles on its
+/// How long the pointer rests on a tile before its bubble comes, in milliseconds: a hand that crosses the tiles on its
 /// way somewhere shows nothing.
 pub const REST: u64 = 400;
-/// How long the pointer may be on no circle before the bubble goes: the glass between two circles, and a hand that slips,
+/// How long the pointer may be on no tile before the bubble goes: the glass between two tiles, and a hand that slips,
 /// are not leaving.
 pub const LEAVE: u64 = 180;
 
-/// Where the pointer is among the circles, from one look to the next, and the circle whose bubble is up. The caller keeps the
+/// Where the pointer is among the tiles, from one look to the next, and the tile whose bubble is up. The caller keeps the
 /// clock (milliseconds from any start) and tells it with every look, so nothing here waits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Rest {
-    /// The circle the pointer is on, and since when.
+    /// The tile the pointer is on, and since when.
     on: Option<(usize, u64)>,
-    /// The circle whose bubble is up.
+    /// The tile whose bubble is up.
     shown: Option<usize>,
-    /// Since when the pointer has been on no circle, while a bubble is up.
+    /// Since when the pointer has been on no tile, while a bubble is up.
     off: Option<u64>,
 }
 
 impl Rest {
-    /// The pointer is on the circle `slot` (counted from the top), or on none, at `now`; and the circle whose bubble is up
-    /// from now. A bubble that is up goes along to the next circle at once, so that moving from one to the next shows one
-    /// bubble and no gap; one that is not up comes when the pointer has rested on the circle for `REST`; and one that is up
-    /// goes when the pointer has been on no circle for `LEAVE`.
+    /// The pointer is on the tile `slot` (counted from the top), or on none, at `now`; and the tile whose bubble is up
+    /// from now. A bubble that is up goes along to the next tile at once, so that moving from one to the next shows one
+    /// bubble and no gap; one that is not up comes when the pointer has rested on the tile for `REST`; and one that is up
+    /// goes when the pointer has been on no tile for `LEAVE`.
     pub fn over(&mut self, slot: Option<usize>, now: u64) -> Option<usize> {
         match slot {
             Some(slot) => {
@@ -789,8 +789,8 @@ impl Rest {
         self.shown
     }
 
-    /// A circle's own hover said the pointer came onto it (`on`) or went off it. A circle that is left says nothing of the
-    /// circle the pointer went on to, and the toolkit may tell the new one first: only the circle the pointer is on is left.
+    /// A tile's own hover said the pointer came onto it (`on`) or went off it. A tile that is left says nothing of the
+    /// tile the pointer went on to, and the toolkit may tell the new one first: only the tile the pointer is on is left.
     pub fn hover(&mut self, slot: usize, on: bool, now: u64) -> Option<usize> {
         if on {
             self.over(Some(slot), now)
@@ -806,12 +806,12 @@ impl Rest {
         self.over(self.on.map(|(at, _)| at), now)
     }
 
-    /// The circle whose bubble is up.
+    /// The tile whose bubble is up.
     pub fn shown(&self) -> Option<usize> {
         self.shown
     }
 
-    /// How long until `tick` changes anything, when nothing is said before: what is left of a rest on a circle that has no
+    /// How long until `tick` changes anything, when nothing is said before: what is left of a rest on a tile that has no
     /// bubble yet, or of the pointer's being on none while one is up. Nothing when nothing is under way.
     pub fn wait(&self, now: u64) -> Option<u64> {
         match (self.on, self.shown, self.off) {
@@ -1045,7 +1045,7 @@ pub fn slot_of(agents: &[Agent], key: &Key) -> Option<usize> {
 }
 
 /// Notes which panes stand under which slot, from the agents as they are now (under the head of each, in the order of
-/// `agents`): the card lists them, and the circle has a dot for each. The rail's window calls it whenever it is given the
+/// `agents`): the card lists them, and the tile has a dot for each. The rail's window calls it whenever it is given the
 /// agents.
 pub fn set_family(agents: &[Agent]) {
     let mut kids: std::collections::HashMap<Key, Vec<Agent>> = std::collections::HashMap::new();
@@ -1559,17 +1559,17 @@ pub const DOT_GAP: f64 = 6.0;
 /// Above the first slot and under the last, inside the pill: the glass at each side of a slot is `(PILL_WIDTH - DOT) / 2`, 6, so the
 /// ends are 6 too and the gap round a slot is the same on every side.
 pub const PILL_PAD: f64 = 6.0;
-/// The part of the pill under the agents (none: the pill is only its circles).
+/// The part of the pill under the agents (none: the pill is only its tiles).
 pub const TOOLS: f64 = 0.0;
-/// The most circles in the pill.
+/// The most tiles in the pill.
 pub const SEATS: usize = 7;
 
-/// How many circles show, and whether a chip says there are more.
+/// How many tiles show, and whether a chip says there are more.
 pub fn seats(agents: usize) -> (usize, usize) {
     if agents <= SEATS {
         (agents, 0)
     } else {
-        // The chip takes the room of a circle's worth.
+        // The chip takes the room of a tile's worth.
         (SEATS - 1, agents - (SEATS - 1))
     }
 }
@@ -1577,7 +1577,7 @@ pub fn seats(agents: usize) -> (usize, usize) {
 /// How tall the pill is: the agents, and the padding around them.
 pub fn pill_height(agents: usize) -> f64 {
     let (shown, more) = seats(agents);
-    // The chip that says how many more is a slot of its own, the size of a circle.
+    // The chip that says how many more is a slot of its own, the size of a tile.
     let slots = shown + usize::from(more > 0);
     let mut height = PILL_PAD * 2.0 + TOOLS;
     if slots > 0 {
@@ -1974,7 +1974,7 @@ pub fn rail_frame(area: Frame, size: (f64, f64), side: Side, at: f64) -> Frame {
 }
 
 /// The card opens on the inner side of the rail, level with the agent that
-/// was picked (`level` is the height of its circle, in the system's
+/// was picked (`level` is the height of its tile, in the system's
 /// coordinates), and is kept inside `area`.
 pub fn card_frame(area: Frame, rail: Frame, size: (f64, f64), side: Side, level: f64) -> Frame {
     let (w, h) = fit(size, area);
@@ -1992,7 +1992,7 @@ pub fn card_frame(area: Frame, rail: Frame, size: (f64, f64), side: Side, level:
 
 /// How wide the notch is that the rail shrinks to when nothing wants the
 /// user: a tab of glass against the edge of the screen, with a mark in it for
-/// each agent, as the pill has a circle for each.
+/// each agent, as the pill has a tile for each.
 pub const NOTCH: f64 = 22.0;
 /// A mark in the notch, and the space between marks.
 pub const MARK: f64 = 12.0;
@@ -2154,17 +2154,17 @@ impl Pointer {
     }
 }
 
-/// Where the circle of the agent at `at` (counting from the top) is, in the
+/// Where the tile of the agent at `at` (counting from the top) is, in the
 /// system's coordinates, given the rail's frame and the number of agents.
 pub fn dot_level(rail: Frame, at: usize) -> f64 {
     // From the top of the window: the margin, the padding of the pill, and
-    // the circles above.
+    // the tiles above.
     let from_top = PAD + PILL_PAD + at as f64 * (DOT + DOT_GAP) + DOT / 2.0;
     rail.y + rail.h - from_top
 }
 
-/// The circle the pointer, at `at` (in the system's coordinates), is on, counting from the top: given the rail's window and
-/// how many slots the pill has. None on the glass between two circles, off the pill, and on the chip that says how many more
+/// The tile the pointer, at `at` (in the system's coordinates), is on, counting from the top: given the rail's window and
+/// how many slots the pill has. None on the glass between two tiles, off the pill, and on the chip that says how many more
 /// there are, which has no bubble.
 pub fn slot_at(rail: Frame, slots: usize, at: (f64, f64)) -> Option<usize> {
     if at.0 < rail.x + PAD || at.0 > rail.x + rail.w - PAD {
@@ -2178,7 +2178,7 @@ pub fn slot_at(rail: Frame, slots: usize, at: (f64, f64)) -> Option<usize> {
 /// is counted.
 pub const TIP_INSET_X: f64 = 12.0;
 pub const TIP_INSET_Y: f64 = 9.0;
-/// The first line (what the circle is) and each of the others.
+/// The first line (what the tile is) and each of the others.
 pub const TIP_TITLE_LINE: f64 = 18.0;
 pub const TIP_LINE: f64 = 16.0;
 pub const TIP_TITLE_SIZE: f64 = 13.0;
@@ -2824,7 +2824,7 @@ mod tests {
     fn an_agent_has_a_monogram() {
         assert_eq!(monogram("Claude Code"), "CC");
         assert_eq!(monogram("Gemini CLI"), "GC");
-        // The letters of a disc are capitals: a small lower-case letter cannot be read at the size of a tab's.
+        // The letters of a tile are capitals: a small lower-case letter cannot be read at the size of a tab's.
         assert_eq!(monogram("Codex"), "CO");
         assert_eq!(monogram("aider"), "AI");
         assert_eq!(monogram("x"), "X");
@@ -2948,7 +2948,7 @@ The folder is /tmp \u{b7} not a banner
     #[test]
     fn the_pill_grows_with_its_agents_up_to_a_few() {
         let heights: Vec<f64> = (0..=SEATS + 3).map(pill_height).collect();
-        // Every agent adds a circle, until the chip takes the place of the last.
+        // Every agent adds a tile, until the chip takes the place of the last.
         for pair in heights[..=SEATS].windows(2) {
             assert!(pair[1] > pair[0], "{heights:?}");
         }
@@ -3030,18 +3030,18 @@ The folder is /tmp \u{b7} not a banner
 
     #[test]
     fn the_pill_is_as_tall_as_its_circles_and_its_tools_say() {
-        // The padding alone; one circle; five; and more than there are seats for. A circle has nothing under it: the pill is
-        // its circles, a gap apart.
+        // The padding alone; one tile; five; and more than there are seats for. A tile has nothing under it: the pill is
+        // its tiles, a gap apart.
         assert_eq!(pill_height(0), 12.0);
         assert_eq!(pill_height(0), PILL_PAD * 2.0 + TOOLS);
         assert_eq!(pill_height(1), 48.0);
         assert_eq!(pill_height(1), PILL_PAD * 2.0 + DOT);
         assert_eq!(pill_height(5), 216.0);
         assert_eq!(pill_height(SEATS), 300.0);
-        // A chip that says how many more takes the place of the last circle and a gap.
+        // A chip that says how many more takes the place of the last tile and a gap.
         assert_eq!(pill_height(SEATS + 1), 300.0);
         assert_eq!(pill_height(100), 300.0);
-        // Four circles, as the rail's scripts have them: 194 with the margins.
+        // Four tiles, as the rail's scripts have them: 194 with the margins.
         assert_eq!(rail_size(4), (PILL_WIDTH + 2.0 * PAD, 194.0));
     }
 
@@ -3063,7 +3063,7 @@ The folder is /tmp \u{b7} not a banner
             let next_ring_top = dot_level(rail, at + 1) + DOT / 2.0;
             assert_eq!(ring_bottom - next_ring_top, DOT_GAP, "{at}");
         }
-        // Under the last circle there is the padding of the pill, and nothing before it.
+        // Under the last tile there is the padding of the pill, and nothing before it.
         let last_bottom = dot_level(rail, 2) - DOT / 2.0;
         assert_eq!(last_bottom - (rail.y + PAD), PILL_PAD);
     }
@@ -3078,13 +3078,13 @@ The folder is /tmp \u{b7} not a banner
             let top = rail.y + rail.h - PAD;
             let bottom = rail.y + PAD;
             assert_eq!(top - bottom, pill_height(agents), "{agents}");
-            // The circles sit symmetrically between the pill's top and bottom padding.
+            // The tiles sit symmetrically between the pill's top and bottom padding.
             let (shown, _) = seats(agents);
             if shown > 0 {
                 let highest = dot_level(rail, 0) + DOT / 2.0;
                 let lowest = dot_level(rail, shown - 1) - DOT / 2.0;
                 assert_eq!(top - highest, PILL_PAD, "{agents}");
-                // What is under the last circle: the padding (and the "+N" chip when there are more than SEATS).
+                // What is under the last tile: the padding (and the "+N" chip when there are more than SEATS).
                 assert_eq!(
                     lowest - bottom,
                     TOOLS + PILL_PAD + if agents > SEATS { DOT + DOT_GAP } else { 0.0 },
@@ -3100,7 +3100,7 @@ The folder is /tmp \u{b7} not a banner
             let rail = Frame { x: 0.0, y: 0.0, w: PILL_WIDTH + 2.0 * PAD, h: rail_size(agents).1 };
             rail.y + rail.h - dot_level(rail, at)
         };
-        // The margin, the padding of the pill and half a circle; then a circle and a gap for each one on.
+        // The margin, the padding of the pill and half a tile; then a tile and a gap for each one on.
         assert_eq!((from_top(3, 0), from_top(3, 1), from_top(3, 2)), (34.0, 76.0, 118.0));
         assert_eq!(from_top(1, 0), from_top(SEATS, 0));
     }
@@ -3358,7 +3358,7 @@ The folder is /tmp \u{b7} not a banner
         assert_eq!(rest.over(Some(1), 1000 + REST), Some(1));
         // Once it is up nothing is pending.
         assert_eq!(rest.wait(1000 + REST), None);
-        // A hand that crosses the circles shows nothing: each has to be rested on.
+        // A hand that crosses the tiles shows nothing: each has to be rested on.
         let mut across = Rest::default();
         for (ms, slot) in [(0, 0), (100, 1), (200, 2), (300, 3), (500, 3)] {
             assert_eq!(across.over(Some(slot), ms), None, "{ms}");
@@ -3390,17 +3390,17 @@ The folder is /tmp \u{b7} not a banner
         let mut rest = Rest::default();
         rest.over(Some(0), 0);
         assert_eq!(rest.over(Some(0), REST), Some(0));
-        // Across the glass between two circles, then onto the next: the bubble is the next circle's at once, and was never gone.
+        // Across the glass between two tiles, then onto the next: the bubble is the next tile's at once, and was never gone.
         assert_eq!(rest.over(None, 700), Some(0));
         assert_eq!(rest.over(Some(1), 740), Some(1));
         assert_eq!(rest.wait(740), None);
         assert_eq!(rest.over(Some(1), 5000), Some(1));
-        // The toolkit's own hovers say it in either order: the circle that is left says nothing of the one that is on.
+        // The toolkit's own hovers say it in either order: the tile that is left says nothing of the one that is on.
         let mut hovers = Rest::default();
         hovers.hover(0, true, 0);
         assert_eq!(hovers.tick(REST), Some(0));
         assert_eq!(hovers.hover(1, true, 1000), Some(1));
-        assert_eq!(hovers.hover(0, false, 1001), Some(1), "leaving a circle the pointer is no longer on changes nothing");
+        assert_eq!(hovers.hover(0, false, 1001), Some(1), "leaving a tile the pointer is no longer on changes nothing");
         assert_eq!(hovers.over(Some(1), 1001 + LEAVE * 4), Some(1));
         assert_eq!(hovers.hover(1, false, 2000), Some(1));
         assert_eq!(hovers.tick(2000 + LEAVE), None);
@@ -3428,7 +3428,7 @@ The folder is /tmp \u{b7} not a banner
             assert_eq!(slot_at(rail, 4, (x, level + DOT / 2.0 - 0.5)), Some(slot));
             assert_eq!(slot_at(rail, 4, (x, level - DOT / 2.0 + 0.5)), Some(slot));
         }
-        // On the glass between two circles, above the first and under the last, nothing is under the pointer.
+        // On the glass between two tiles, above the first and under the last, nothing is under the pointer.
         assert_eq!(slot_at(rail, 4, (x, dot_level(rail, 0) - DOT / 2.0 - DOT_GAP / 2.0)), None);
         assert_eq!(slot_at(rail, 4, (x, dot_level(rail, 0) + DOT / 2.0 + 1.0)), None);
         assert_eq!(slot_at(rail, 4, (x, dot_level(rail, 3) - DOT / 2.0 - 1.0)), None);
@@ -3593,7 +3593,7 @@ The folder is /tmp \u{b7} not a banner
     fn only_an_agent_of_another_computer_has_a_chip_and_the_same_name_is_told_apart() {
         let on = |machine: Option<&str>, pane| Agent { key: (machine.map(str::to_string), pane), ..agent(pane, Look::Working) };
         let agents = vec![on(None, 1), on(Some("devbox"), 1), on(Some("devmini"), 1), on(Some("devbox"), 2)];
-        // Pane 1 of two computers is the same name, and the same circle: the chips tell them apart.
+        // Pane 1 of two computers is the same name, and the same tile: the chips tell them apart.
         assert_eq!(
             host_chips(&agents),
             [None, Some("DEVB".to_string()), Some("DEVM".to_string()), Some("DEVB".to_string())]
@@ -4229,7 +4229,7 @@ The folder is /tmp \u{b7} not a banner
         assert_eq!(line(&done), "Done \u{b7} +18 -3 in 2 files");
         assert_eq!(done.say(|view| view.chip()), "Done");
         assert_eq!(crate::sidebar::second_line(Look::Done, &line(&done), None), line(&done));
-        // The sentence the disc of a tab and a notification say, and the card the rail opens.
+        // The sentence the tile of a tab and a notification say, and the card the rail opens.
         assert_eq!(done.say(|view| view.sentence()), format!("Done \u{b7} {words}"));
         assert_eq!(done.say(|view| view.card().text()), format!("Done \u{b7} {words}\nFixed."));
         let card = Card { agent: done.clone(), menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Default::default() };

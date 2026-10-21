@@ -1,4 +1,4 @@
-//! The rail on the screen: a pill of glass at the edge with a circle for each
+//! The rail on the screen: a pill of glass at the edge with a tile for each
 //! agent, and a card that opens beside it for the one that was picked.
 //!
 //! What the windows show is `RailState`; what the user does in them comes
@@ -46,7 +46,7 @@ const BELL: &str = "icons/bell.svg";
 /// What the user did in the rail.
 #[derive(Clone, Debug, PartialEq)]
 pub enum RailEvent {
-    /// A circle: its card is shown, or put away when it is the one shown.
+    /// A tile: its card is shown, or put away when it is the one shown.
     Pick(Key),
     /// The card's own close button.
     Close,
@@ -89,11 +89,11 @@ pub enum RailEvent {
     ReadRun(Key, u64),
     /// The same entry: every run that can be read is ("Mark all read").
     ReadAllRuns(Key),
-    /// The pointer moved onto a circle while a card is already open: switch the
+    /// The pointer moved onto a tile while a card is already open: switch the
     /// open card to this agent without requiring another click.
     Peek(Key),
-    /// The pointer came onto the circle at this place (counted from the top), or went off it: when it rests on a circle a
-    /// bubble says what the circle is. It is heard where the shell does not look for the pointer itself (a test).
+    /// The pointer came onto the tile at this place (counted from the top), or went off it: when it rests on a tile a
+    /// bubble says what the tile is. It is heard where the shell does not look for the pointer itself (a test).
     Over(usize, bool),
 }
 
@@ -433,11 +433,11 @@ fn item(
     item
 }
 
-/// How many dots a circle shows for the panes that stand under it: the rest are in its card.
+/// How many dots a tile shows for the panes that stand under it: the rest are in its card.
 const SATELLITES: usize = 3;
 
 /// A dot on the lower left of an item for each pane that stands under it (up to `SATELLITES`), in the colour of how it
-/// stands. They lie along the rim, from the bottom round to the left; the corners of the circle that other things use
+/// stands. They lie along the rim, from the bottom round to the left; the corners of the tile that other things use
 /// (the computer's chip above, the helpers below on the right) stay free. Each is named after its slot, `rail-slot-0-dot-1`.
 fn satellites(kids: &[Look], size: f32, group: &SharedString, theme: &Theme) -> Vec<gpui_kit::Div> {
     // The dot's own radius; named apart from the module's `RADIUS` (the pill's corner) so that the corner is read where it is defined.
@@ -464,7 +464,7 @@ fn satellites(kids: &[Look], size: f32, group: &SharedString, theme: &Theme) -> 
         .collect()
 }
 
-/// A slot of the pill: the item of an agent, which is all of it: what the circle is, is told by the bubble that comes when the
+/// A slot of the pill: the item of an agent, which is all of it: what the tile is, is told by the bubble that comes when the
 /// pointer rests on it (`TipView`), and not by words under it. The whole slot is what the pointer picks.
 fn slot(
     ix: usize,
@@ -593,8 +593,8 @@ impl Render for Pill {
         }
         let state = self.state.read(cx);
         let theme = state.theme;
-        // A pane that another one began has no circle: it is a dot on its parent's, and a line in its parent's card. The
-        // circle of the one whose card is open is the one it stands under.
+        // A pane that another one began has no tile: it is a dot on its parent's, and a line in its parent's card. The
+        // tile of the one whose card is open is the one it stands under.
         let agents = rail::heads(&state.agents);
         let open = state.card.as_ref().map(|card| rail::head_of(&state.agents, &card.agent.key));
         let (tucked, side) = (state.tucked, state.side);
@@ -1157,7 +1157,7 @@ fn limits_block(
         .children(cost_badge)
 }
 
-/// The small pointer tab on the side of the card that faces the rail, level with the circle the card opened from.
+/// The small pointer tab on the side of the card that faces the rail, level with the tile the card opened from.
 fn card_beak(side: Side, theme: Theme) -> gpui_kit::Div {
     let beak = div()
         .absolute()
@@ -1468,7 +1468,7 @@ fn block_view(
     }
 }
 
-/// The panes that the agent's pane began, which stand under its circle: one line that says how many and how they stand,
+/// The panes that the agent's pane began, which stand under its tile: one line that says how many and how they stand,
 /// and is the toggle that opens the list; and, when it is open, a line for each pane that is indented under it, with a
 /// click that opens that pane's card.
 fn kids_view(head: &Key, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Div {
@@ -2152,12 +2152,12 @@ impl Render for CardView {
 
 // ---- the bubble ----------------------------------------------------------
 
-/// The bubble beside a circle that the pointer has rested on: what the circle is, in a few lines, on the card's own surface and
-/// with its pointer tab, so that it reads as a small card. It is a window of its own, which the circles' windows do not give
-/// way to, and it lies beside the pill and not over a circle: a click on a circle is the pill's.
+/// The bubble beside a tile that the pointer has rested on: what the tile is, in a few lines, on the card's own surface and
+/// with its pointer tab, so that it reads as a small card. It is a window of its own, which the tiles' windows do not give
+/// way to, and it lies beside the pill and not over a tile: a click on a tile is the pill's.
 pub struct TipView {
     state: Entity<RailState>,
-    /// What it says: the shell tells it when the pointer rests on another circle, and it keeps what it said while it goes away.
+    /// What it says: the shell tells it when the pointer rests on another tile, and it keeps what it said while it goes away.
     tip: rail::Tip,
 }
 
@@ -2166,7 +2166,7 @@ impl TipView {
         TipView { state, tip }
     }
 
-    /// The pointer went on to another circle: the bubble stays and says that circle's lines.
+    /// The pointer went on to another tile: the bubble stays and says that tile's lines.
     pub fn say(&mut self, tip: rail::Tip, cx: &mut Context<Self>) {
         if self.tip != tip {
             self.tip = tip;
@@ -2270,10 +2270,10 @@ pub struct Host {
     pub state: Entity<RailState>,
     pill: Option<Panel>,
     card: Option<Panel>,
-    /// The bubble beside the circle the pointer rests on, and what it says.
+    /// The bubble beside the tile the pointer rests on, and what it says.
     tip: Option<Panel>,
     said: Option<rail::Tip>,
-    /// Where the pointer is among the circles, by the clock of `began`, and the call that comes when a rest or a leaving is over.
+    /// Where the pointer is among the tiles, by the clock of `began`, and the call that comes when a rest or a leaving is over.
     rest: rail::Rest,
     began: Instant,
     rest_wake: Option<Task<()>>,
@@ -2371,7 +2371,7 @@ pub fn looks(
     let frame = rail::rail_frame(area, size, side, at);
     let pill = PanelLook { frame, shapes: pill_shapes(slots) };
     let card = card.map(|card| {
-        // The card of a pane that stands under another opens level with the circle of the one it stands under.
+        // The card of a pane that stands under another opens level with the tile of the one it stands under.
         let at = rail::slot_of(agents, &card.agent.key).map_or(0, |at| at.min(rail::seats(slots).0.saturating_sub(1)));
         let size = (CARD_WIDTH, rail::card_height(card));
         let frame = rail::card_frame(area, frame, size, side, rail::dot_level(frame, at));
@@ -2380,8 +2380,8 @@ pub fn looks(
     (pill, card)
 }
 
-/// Where the bubble of the circle at `slot` is, of a window as big as `size`: on the inner side of the rail and level with the
-/// circle, where its card would be, and kept inside `area`.
+/// Where the bubble of the tile at `slot` is, of a window as big as `size`: on the inner side of the rail and level with the
+/// tile, where its card would be, and kept inside `area`.
 pub fn tip_look(area: Frame, side: Side, at: f64, agents: &[Agent], slot: usize, size: (f64, f64)) -> PanelLook {
     let (pill, _) = looks(area, side, at, agents, None, false);
     let frame = rail::card_frame(area, pill.frame, size, side, rail::dot_level(pill.frame, slot));
@@ -2471,7 +2471,7 @@ impl Host {
         rail::on_the_rail(panel.target.frame, self.tucked, self.side, at)
     }
 
-    /// The circle of the pill (counted from the top) that the pointer, at `at`, is on, as the pill is where it is going.
+    /// The tile of the pill (counted from the top) that the pointer, at `at`, is on, as the pill is where it is going.
     pub fn slot_under(&self, at: (f64, f64), cx: &App) -> Option<usize> {
         let panel = self.pill.as_ref().filter(|_| !self.tucked)?;
         rail::slot_at(panel.target.frame, rail::slot_count(&self.state.read(cx).agents), at)
@@ -2619,18 +2619,18 @@ impl Host {
             Some(look) => self.place_card(look, ceiling, cx),
             None => self.close_card(true, cx),
         }
-        // The bubble follows its circle when the circles move or change, and goes when a card opens.
+        // The bubble follows its tile when the tiles move or change, and goes when a card opens.
         self.tell(self.rest.shown(), cx);
     }
 
-    /// The pointer is on the circle at `slot` (counted from the top) or on none, as the shell found it by looking for the pointer:
+    /// The pointer is on the tile at `slot` (counted from the top) or on none, as the shell found it by looking for the pointer:
     /// what the bubble does follows.
     pub fn pointer_over(&mut self, slot: Option<usize>, cx: &mut Context<Shell>) {
         let shown = self.rest.over(slot, self.clock());
         self.tell(shown, cx);
     }
 
-    /// A circle's own hover says that the pointer came onto it, or went off it. It is heard only where the shell does not look for
+    /// A tile's own hover says that the pointer came onto it, or went off it. It is heard only where the shell does not look for
     /// the pointer (a test): where it does, the looks say it, and a window that is not in front is not told in a way that can be
     /// relied on.
     pub fn circle_hovered(&mut self, slot: usize, on: bool, cx: &mut Context<Shell>) {
@@ -2646,9 +2646,9 @@ impl Host {
         u64::try_from(self.began.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
 
-    /// Makes the bubble that of the circle `shown`, or puts it away.
+    /// Makes the bubble that of the tile `shown`, or puts it away.
     fn tell(&mut self, shown: Option<usize>, cx: &mut Context<Shell>) {
-        // The card says all of it, and would lie under the bubble; the notch has no circles to rest on.
+        // The card says all of it, and would lie under the bubble; the notch has no tiles to rest on.
         let blocked = self.pill.is_none() || self.tucked || self.state.read(cx).card.is_some();
         let tip = shown.filter(|_| !blocked).and_then(|slot| {
             let agents = self.state.read(cx).agents.clone();
@@ -2657,7 +2657,7 @@ impl Host {
             let lines = rail::tip_lines(head, crate::limits::said_for(&head.name).as_ref());
             Some((slot, rail::Tip { key: head.key.clone(), lines }, agents))
         });
-        // Where the pointer cannot rest (a card is open, the circle is gone), it has to start again.
+        // Where the pointer cannot rest (a card is open, the tile is gone), it has to start again.
         if shown.is_some() && tip.is_none() {
             self.rest.forget();
         }
@@ -2672,7 +2672,7 @@ impl Host {
         self.wake_when_rested(cx);
     }
 
-    /// Calls `tell` again when a rest on a circle, or a leaving, is over, if nothing is said before: the pointer that does not
+    /// Calls `tell` again when a rest on a tile, or a leaving, is over, if nothing is said before: the pointer that does not
     /// move says nothing.
     fn wake_when_rested(&mut self, cx: &mut Context<Shell>) {
         self.rest_wake = self.rest.wait(self.clock()).map(|ms| {
@@ -2683,7 +2683,7 @@ impl Host {
         });
     }
 
-    /// A rest on a circle, or a leaving, may be over: the pointer has not moved since.
+    /// A rest on a tile, or a leaving, may be over: the pointer has not moved since.
     pub fn rested(&mut self, cx: &mut Context<Shell>) {
         let shown = self.rest.tick(self.clock());
         self.tell(shown, cx);
@@ -2838,7 +2838,7 @@ impl Host {
         self.watch_card(cx);
     }
 
-    /// Puts the bubble where it is to be, saying `tip`. The pointer going on from one circle to the next moves the bubble that is up
+    /// Puts the bubble where it is to be, saying `tip`. The pointer going on from one tile to the next moves the bubble that is up
     /// along and changes what it says: it is not closed for another to be opened, so that there is no gap between the two.
     fn place_tip(&mut self, look: PanelLook, tip: rail::Tip, ceiling: f64, cx: &mut Context<Shell>) {
         if Self::outgrown(&self.tip, &look) {
@@ -3037,7 +3037,7 @@ impl Host {
         self.tip.as_ref().map(|panel| panel.handle)
     }
 
-    /// What the bubble that is up says, and whose circle it is beside.
+    /// What the bubble that is up says, and whose tile it is beside.
     pub fn tip_said(&self) -> Option<&rail::Tip> {
         self.said.as_ref()
     }
@@ -3291,7 +3291,7 @@ mod tests {
         let card = card.expect("the card of an agent that is in the pill");
         let centre = pill.frame.y + pill.frame.h - (PAD + PILL_PAD + DOT + rail::DOT_GAP + DOT / 2.0);
         assert_eq!(rail::dot_level(pill.frame, 1), centre);
-        // In the middle of a tall screen nothing holds the card back: its middle is on the circle's.
+        // In the middle of a tall screen nothing holds the card back: its middle is on the tile's.
         assert!((card.frame.y + card.frame.h / 2.0 - centre).abs() < 1.0, "{:?} {centre}", card.frame);
     }
 
@@ -3554,7 +3554,7 @@ mod tests {
         use gpui_kit::test::TestWindowExt as _;
         let _turn = one_at_a_time();
         rail::clear_slot_controls();
-        // Three of one program, at work in three places: what tells them apart is in the bubble, and not under the circles.
+        // Three of one program, at work in three places: what tells them apart is in the bubble, and not under the tiles.
         let at = |pane: u32, place: &str| Agent { place: Some(place.into()), for_secs: 600, ..agent(pane, Look::Working) };
         let agents = vec![at(1, "/Users/me/api"), at(2, "/Users/me/web"), at(3, "/Users/me/tmp")];
         let state = cx.new(|_| RailState {
@@ -3587,7 +3587,7 @@ mod tests {
         let seen = in_pill(3, cx);
         for ix in 0..3usize {
             let slot = seen.of(&format!("rail-slot-{}", ix + 1));
-            // The slots are one pitch apart, the first of them under the padding of the pill, and each is its circle and no more.
+            // The slots are one pitch apart, the first of them under the padding of the pill, and each is its tile and no more.
             assert!(is(slot[1], PAD + PILL_PAD + ix as f64 * (DOT + rail::DOT_GAP)), "{ix}: {slot:?}");
             assert!(is(slot[3], DOT), "{ix}: {slot:?}");
             if ix < 2 {
@@ -3598,16 +3598,16 @@ mod tests {
                 assert!(is(bottom(slot) + PILL_PAD as f32 - PAD as f32, rail::pill_height(3)), "{ix}: {slot:?}");
             }
         }
-        // The pill draws its three circles and nothing else that has a name: no words stand under them.
+        // The pill draws its three tiles and nothing else that has a name: no words stand under them.
         assert_eq!(seen.0.keys().collect::<Vec<_>>(), ["rail-slot-1", "rail-slot-2", "rail-slot-3"]);
-        // One that is alone is the same, a circle and the padding.
+        // One that is alone is the same, a tile and the padding.
         state.update(cx, |state, cx| {
             state.agents = vec![agents[0].clone()];
             cx.notify();
         });
         let seen = in_pill(1, cx);
         assert!(is(seen.of("rail-slot-1")[3], DOT), "{:?}", seen.0.keys().collect::<Vec<_>>());
-        // With more than there are seats for, the chip that says how many more is the last slot: a circle's size, with no word under it.
+        // With more than there are seats for, the chip that says how many more is the last slot: a tile's size, with no word under it.
         state.update(cx, |state, cx| {
             state.agents = (1..=9).map(|pane| at(pane, "/Users/me/api")).collect();
             cx.notify();
@@ -3636,7 +3636,7 @@ mod tests {
         window.render_frame(cx);
     }
 
-    /// What was said of where the pointer is among the circles, in order: the place of the circle and whether it came onto it.
+    /// What was said of where the pointer is among the tiles, in order: the place of the tile and whether it came onto it.
     #[cfg(feature = "offscreen")]
     fn overs(events: &Rc<RefCell<Vec<RailEvent>>>) -> Vec<(usize, bool)> {
         events
@@ -3693,21 +3693,21 @@ mod tests {
         let point = |cx: &mut gpui_kit::TestAppContext, at: (f32, f32)| {
             cx.update_window(handle, |_, window, cx| move_to(window, cx, at)).unwrap();
         };
-        // Onto a circle: it is said once, and a move within it says nothing more.
+        // Onto a tile: it is said once, and a move within it says nothing more.
         point(cx, middle("rail-slot-1"));
         assert_eq!(overs(&events), [(0, true)]);
         point(cx, (middle("rail-slot-1").0, middle("rail-slot-1").1 + 3.0));
         assert_eq!(overs(&events), [(0, true)]);
-        // Off the circles, onto the margin of the window: it is said that it went off.
+        // Off the tiles, onto the margin of the window: it is said that it went off.
         point(cx, (2.0, 2.0));
         assert_eq!(overs(&events), [(0, true), (0, false)]);
-        // From one circle to the next: the first is left, the second is come onto, and nothing else is said.
+        // From one tile to the next: the first is left, the second is come onto, and nothing else is said.
         events.borrow_mut().clear();
         point(cx, middle("rail-slot-1"));
         point(cx, middle("rail-slot-2"));
         let said = overs(&events);
         assert!(said.len() == 3 && said.contains(&(0, false)) && said.contains(&(1, true)), "{said:?}");
-        // A click on a circle is the circle's: it picks it, whether or not what it says is up.
+        // A click on a tile is the tile's: it picks it, whether or not what it says is up.
         events.borrow_mut().clear();
         cx.update_window(handle, |_, window, cx| click(window, cx, "rail-slot-3")).unwrap();
         assert!(
@@ -3773,7 +3773,7 @@ mod tests {
             assert!(is(bottom(lines[3]) + rail::TIP_INSET_Y as f32, f64::from(bottom(glass))), "{:?} in {glass:?}", lines[3]);
         })
         .unwrap();
-        // The pointer goes on to another circle: the bubble stays and says that circle's lines, which are fewer.
+        // The pointer goes on to another tile: the bubble stays and says that tile's lines, which are fewer.
         view.update(cx, |view, cx| view.say(three.clone(), cx));
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
@@ -3795,7 +3795,7 @@ mod tests {
                 let look = tip_look(screen(), side, rail::MIDDLE, &agents, slot, size);
                 let (frame, glass) = (look.frame, look.shapes[0]);
                 assert_eq!((frame.w, frame.h), size, "{side:?} {slot}");
-                // Level with its circle, as the card of that circle would be.
+                // Level with its tile, as the card of that tile would be.
                 assert!((frame.y + frame.h / 2.0 - rail::dot_level(pill.frame, slot)).abs() < 0.01, "{side:?} {slot}");
                 // On the side that faces the screen, a gap from the capsule.
                 match side {
@@ -3806,14 +3806,14 @@ mod tests {
                 assert_eq!((glass.x, glass.y), (PAD, PAD));
                 assert_eq!((glass.w, glass.h), (size.0 - 2.0 * PAD, size.1 - 2.0 * PAD));
                 assert_eq!(glass.radius, f64::from(design::R_CONTROL));
-                // The window, margins and all, covers no circle of the pill: a click on a circle is the pill's, bubble or none.
+                // The window, margins and all, covers no tile of the pill: a click on a tile is the pill's, bubble or none.
                 for other in 0..4 {
                     let (mid, level) = (pill.frame.x + pill.frame.w / 2.0, rail::dot_level(pill.frame, other));
                     let covers = frame.x < mid + rail::DOT / 2.0
                         && frame.x + frame.w > mid - rail::DOT / 2.0
                         && frame.y < level + rail::DOT / 2.0
                         && frame.y + frame.h > level - rail::DOT / 2.0;
-                    assert!(!covers, "{side:?} {slot}: the bubble's window covers circle {other}");
+                    assert!(!covers, "{side:?} {slot}: the bubble's window covers tile {other}");
                 }
             }
         }
@@ -3823,7 +3823,7 @@ mod tests {
     fn the_bubble_of_a_circle_at_the_end_of_the_screen_is_kept_inside_it() {
         let agents: Vec<Agent> = (1..=4).map(|pane| agent(pane, Look::Working)).collect();
         let size = (200.0, 90.0);
-        // The rail pushed to the top and to the bottom of the edge: the circles are by the ends of the screen, and the bubble
+        // The rail pushed to the top and to the bottom of the edge: the tiles are by the ends of the screen, and the bubble
         // is kept from going out of it.
         for at in [0.0, 1.0] {
             for slot in 0..4 {
@@ -4053,7 +4053,7 @@ mod tests {
         assert!(nested.frame.h < flat.frame.h, "{nested:?} against {flat:?}");
         assert_eq!(nested.shapes.len(), 1);
         assert_eq!(nested.shapes[0].h, rail::pill_height(2));
-        // The card of a pane under another opens level with the circle of the one above, where the card of that one does
+        // The card of a pane under another opens level with the tile of the one above, where the card of that one does
         // (the cards are as tall as each other here, and the one of the pane on its own is by the second slot).
         let card_at = |pane: u32| {
             let card = Card { agent: agents.iter().find(|agent| agent.key.1 == pane).unwrap().clone(), menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Default::default() };
@@ -4097,7 +4097,7 @@ mod tests {
             (pill, card)
         });
 
-        // The pill: a circle for each of the two heads, and a dot on the first for each of the two panes under it.
+        // The pill: a tile for each of the two heads, and a dot on the first for each of the two panes under it.
         cx.update_window(pill_handle, |_, window, cx| {
             let (w, h) = rail::rail_size(heads.len());
             window.resize(gpui_kit::size(px(w as f32), px(h as f32)));
@@ -4105,11 +4105,11 @@ mod tests {
             crate::probe::forget_named("rail-");
             window.render_frame(cx);
             let seen = drawn(window, cx, &["rail-slot-1", "rail-slot-2", "rail-slot-0-dot-2"]);
-            assert!(!seen.has("rail-slot-3"), "a pane that another began has no circle: {:?}", seen.0.keys().collect::<Vec<_>>());
+            assert!(!seen.has("rail-slot-3"), "a pane that another began has no tile: {:?}", seen.0.keys().collect::<Vec<_>>());
             let (first, second) = (seen.of("rail-slot-1"), seen.of("rail-slot-2"));
             assert!(is(second[1] - first[1], DOT + rail::DOT_GAP), "{first:?} {second:?}");
             assert!(seen.has("rail-slot-0-dot-1") && !seen.has("rail-slot-0-dot-3") && !seen.has("rail-slot-1-dot-1"));
-            // The dots lie on the first circle, at its lower left, and not outside the slot.
+            // The dots lie on the first tile, at its lower left, and not outside the slot.
             for name in ["rail-slot-0-dot-1", "rail-slot-0-dot-2"] {
                 let dot = seen.of(name);
                 assert!(dot[0] >= first[0] - 6.0 && right(dot) <= right(first) + 1.0, "{name}: {dot:?} in {first:?}");
@@ -4185,7 +4185,7 @@ mod tests {
 
         assert!(should_close_card_on_press(outside, pill, card, false, false), "press outside both panels closes the card");
         assert!(!should_close_card_on_press(on_card, pill, card, false, false), "press on the card does not close it");
-        assert!(!should_close_card_on_press(on_pill, pill, card, false, false), "press on a pill circle does not close it");
+        assert!(!should_close_card_on_press(on_pill, pill, card, false, false), "press on a pill tile does not close it");
         assert!(!should_close_card_on_press(on_pill_gap, pill, card, false, false), "press on the pill gap does not close it");
         assert!(!should_close_card_on_press(outside, pill, card, true, false), "press outside while a reply is typed or an answer is held does not close it");
         assert!(!should_close_card_on_press(outside, pill, card, false, true), "a drag that began inside and moved outside does not close it");
