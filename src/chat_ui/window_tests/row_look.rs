@@ -135,3 +135,35 @@ fn only_a_path_is_set_as_a_path_and_what_is_a_sentence_is_one_run_with_no_link_a
     })
     .unwrap();
 }
+
+/// The head of the card of a plan is `Plan` and how far it has gone (`3/5`): two pieces of one line, so of one size. The count was a
+/// point smaller than the word beside it and stood a third of a point off its baseline.
+#[gpui_kit::test]
+fn the_head_of_a_plan_and_its_count_are_of_one_size_and_stand_in_one_line(cx: &mut TestAppContext) {
+    let steps = ["Look at the code", "Change it", "Run the tests"]
+        .into_iter()
+        .zip([StepStatus::Done, StepStatus::Doing, StepStatus::Pending])
+        .map(|(what, status)| Step { what: what.into(), status })
+        .collect();
+    let events = vec![
+        Event::User { text: "plan it".into(), queued: false, files: Vec::new() },
+        Event::Plan { steps },
+        Event::Said { text: "Planned.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 3 },
+    ];
+    let (_guard, handle, terminal, view) = chat_window(cx, true, events);
+    cx.update_window(handle, |_, window, cx| {
+        drawn_at(window, cx, 900.0);
+        let log = terminal.read(cx).chat().expect("a conversation");
+        let ix = log.items.iter().position(|item| matches!(item, Item::Plan(_))).expect("the plan is an item of the Thread");
+        let _ = &view;
+        let (title, count) = (
+            exact(&format!("chat-line-plan-title-{ix}")).unwrap_or_else(|| panic!("the plan's head is drawn: {:?}", names_with(&boxes_drawn(), "chat-"))),
+            exact(&format!("chat-line-plan-count-{ix}")).expect("the plan's count is drawn"),
+        );
+        assert!((title.1 - count.1).abs() < 0.05, "`Plan` is at y {} and its count at y {}: two baselines", title.1, count.1);
+        assert!((title.3 - count.3).abs() < 0.05, "`Plan` is {} high and its count {} high: two sizes", title.3, count.3);
+        assert!(count.0 >= title.0 + title.2 - 0.05, "the count follows the word along the line");
+    })
+    .unwrap();
+}
