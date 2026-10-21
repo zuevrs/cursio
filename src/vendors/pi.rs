@@ -1,6 +1,8 @@
 //! Vendor specification for pi.
 
 use super::{McpCliSetup, McpConfigShape, SessionFold, VendorAcpQuirks, VendorHooks, VendorId, VendorSessionStore, VendorSpec};
+use super::settings_sheet::{FileFormat, KeyKind, Rule, RuleBase, SettingKey, SettingsFile, Skip, folder_file, project_file, word};
+use super::SettingsSheet;
 use crate::hooks::{Verdict, warp};
 use crate::install::Hooked;
 use crate::plugins::{self, Which};
@@ -64,6 +66,53 @@ pub const SPEC: VendorSpec = VendorSpec {
         ink: super::MarkInk::Mono,
         source: "no icon of pi's is on this Mac; its press-kit badge is black and white (assets/logos/NOTICE)",
     },
+    settings_sheet: Some(&SHEET),
+};
+
+/// What the settings sheet says of pi (`agent_sheet`). NOT SEEN on a real file (pi is not on the Mac this was built on): `defaultThinkingLevel`
+/// is also a key of omp, its fork (`.par/ref/omp_config/`), and `theme` and `defaultModel` are from pi's documentation, from memory; that pi
+/// reads `AGENTS.md` or else `CLAUDE.md` in one folder, and `.pi/SYSTEM.md`, is from memory too.
+const SHEET: SettingsSheet = SettingsSheet {
+    door: "pi settings",
+    file: Some(SettingsFile { names: &["settings.json"], format: FileFormat::Json }),
+    keys: &[
+        SettingKey {
+            id: "level",
+            label: "Thinking",
+            about: "How much a new Thread reasons",
+            paths: &[&["defaultThinkingLevel"]],
+            kind: KeyKind::Choice(&[
+                word("off", "Off"),
+                word("minimal", "Minimal"),
+                word("low", "Low"),
+                word("medium", "Medium"),
+                word("high", "High"),
+                word("xhigh", "Extra high"),
+            ]),
+        },
+        SettingKey {
+            id: "theme",
+            label: "Theme",
+            about: "The colours of pi's own screen",
+            paths: &[&["theme"]],
+            kind: KeyKind::Choice(&[word("dark", "Dark"), word("light", "Light")]),
+        },
+        SettingKey { id: "model", label: "Model", about: "What a new Thread starts with", paths: &[&["defaultModel"]], kind: KeyKind::Text },
+    ],
+    counted: &[],
+    rules: &[
+        project_file("AGENTS.md"),
+        Rule::File {
+            base: RuleBase::Project,
+            name: "CLAUDE.md",
+            skip: Some(Skip { unless: &["AGENTS.md"], why: "Not read: AGENTS.md comes first", above: None }),
+        },
+        project_file(".pi/SYSTEM.md"),
+        folder_file("AGENTS.md"),
+    ],
+    rules_hint: "No AGENTS.md here. pi reads AGENTS.md or CLAUDE.md from the project and from its folder.",
+    project_servers: &[],
+    note: Some("pi has no approval step: it runs a tool call without asking, so there is no setting for it here."),
 };
 
 impl VendorSessionStore for PiSessions {

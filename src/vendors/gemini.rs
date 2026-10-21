@@ -1,6 +1,8 @@
 //! Vendor specification for Gemini CLI.
 
 use super::{McpConfigShape, VendorHooks, VendorId, VendorSpec};
+use super::settings_sheet::{FileFormat, KeyKind, SettingKey, SettingsFile, folder_file, project_file};
+use super::SettingsSheet;
 use crate::hooks::{Told, Verdict, other_step, pretty_json, run_for, text};
 use crate::install::{
     Hooked, hooks_add_matching, hooks_has, hooks_remove, json_command, read_for_status, shown, status_json,
@@ -55,6 +57,26 @@ pub const SPEC: VendorSpec = VendorSpec {
         ink: super::MarkInk::Mono,
         source: "no Gemini icon is on this Mac (no app or CLI of it is installed): its gradient was not sampled and none is invented",
     },
+    settings_sheet: Some(&SHEET),
+};
+
+/// What the settings sheet says of Gemini CLI (`agent_sheet`). NOT SEEN on a real file (Gemini CLI is not on the Mac this was built on):
+/// `theme` is from its documentation, from memory, and newer builds keep it under `ui`, so both places are read.
+const SHEET: SettingsSheet = SettingsSheet {
+    door: "Gemini CLI settings",
+    file: Some(SettingsFile { names: &["settings.json"], format: FileFormat::Json }),
+    keys: &[SettingKey {
+        id: "theme",
+        label: "Theme",
+        about: "The colours of Gemini CLI's own screen",
+        paths: &[&["ui", "theme"], &["theme"]],
+        kind: KeyKind::Text,
+    }],
+    counted: &[],
+    rules: &[project_file("GEMINI.md"), folder_file("GEMINI.md")],
+    rules_hint: "No GEMINI.md here. Gemini CLI reads GEMINI.md from the project and from its folder.",
+    project_servers: &[".gemini/settings.json"],
+    note: None,
 };
 
 pub struct GeminiAsked;

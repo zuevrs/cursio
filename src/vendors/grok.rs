@@ -55,6 +55,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         ink: super::MarkInk::Mono,
         source: "no xAI icon is on this Mac (Grok Bot.app is another product): not sampled, and no colour is invented",
     },
+    settings_sheet: None,
 };
 
 impl VendorHooks for GrokHooks {

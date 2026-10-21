@@ -11,7 +11,9 @@ pub mod grok;
 pub mod omp;
 pub mod opencode;
 pub mod pi;
+pub mod settings_sheet;
 
+pub use settings_sheet::SettingsSheet;
 use std::path::{Path, PathBuf};
 
 /// Every first-class coding-agent vendor Cursio knows, in the order shown on the Settings Agents page.
@@ -162,6 +164,9 @@ pub struct VendorSpec {
     pub asked_sessions: Option<&'static dyn VendorAskedStore>,
     /// The colours of the agent's own mark, as its provider draws it (`mark::auto_rgb`, `widgets::brand_tile`).
     pub mark: VendorMark,
+    /// What the in-window settings sheet of this agent reads from the agent's own files and says (`agent_sheet`), names of keys and files
+    /// only (`None` for omp, whose sheet is its own, `chat_ui::omp_settings`, and for Grok).
+    pub settings_sheet: Option<&'static SettingsSheet>,
 }
 
 /// What the ACP engine must do for a vendor-specific incoming JSON-RPC request or notification.
@@ -692,18 +697,14 @@ pub const fn all() -> &'static [VendorId] {
     &VendorId::ALL
 }
 
-/// The label of the in-window settings door for a Thread of `vendor`, when the vendor has an in-window settings sheet.
-/// Only omp has one today (`src/chat_ui/omp_settings/`); when another agent's settings sheet is built (`research3_native_threads`),
-/// add its label to its arm here so both the pane head's menu (`header_menu_rows`) and the Thread footer gear (`ChatView::bar`)
-/// show it from this one table.
+/// The label of the in-window settings door for a Thread of `vendor`, when the vendor has an in-window settings sheet: omp's own
+/// (`src/chat_ui/omp_settings/`), and for each agent whose card has a `settings_sheet` slice the sheet that reads the agent's own files
+/// (`src/agent_sheet.rs`). The pane head's menu (`header_menu_rows`), the `/settings` row and the palette take it from this one table;
+/// the Thread's footer gear is omp's alone.
 pub fn settings_door(vendor: VendorId) -> Option<&'static str> {
     match vendor {
         VendorId::Omp => Some("omp settings"),
-        // mock (design10_agent_settings_sheet): the other agents have a door only while `CURSIO_MOCK_SHEET` is set.
-        #[cfg(feature = "gui")]
-        other => crate::agent_sheet::door_label(other),
-        #[cfg(not(feature = "gui"))]
-        _ => None,
+        other => other.spec().settings_sheet.map(|sheet| sheet.door),
     }
 }
 

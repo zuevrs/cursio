@@ -1,6 +1,8 @@
 //! Vendor specification for Cursor Agent.
 
 use super::{McpConfigShape, VendorAcpQuirks, VendorAskedStore, VendorHooks, VendorId, VendorSpec};
+use super::settings_sheet::{FileFormat, KeyKind, Rule, SettingKey, SettingsFile, project_file, word};
+use super::SettingsSheet;
 use crate::hooks::{Told, Verdict, first_text, other_step, pretty_json, run_for, step, text};
 use crate::install::{Hooked, is_ours, json_command, parse_json, pretty, read_for_status, shown, status_json};
 use crate::procinfo;
@@ -59,6 +61,37 @@ pub const SPEC: VendorSpec = VendorSpec {
         ink: super::MarkInk::Mono,
         source: "Cursor.app's Cursor.icns: a #14110A tile with a cube of white and greys and no hue, so the mark is drawn in the text's colour",
     },
+    settings_sheet: Some(&SHEET),
+};
+
+/// What the settings sheet says of Cursor Agent (`agent_sheet`). `approvalMode`, `editor.vimMode` and `permissions` are the keys of its own
+/// `cli-config.json` as its CLI's documentation names them (`study_native_threads`); the file also holds account details (`authInfo`) and
+/// caches, which the sheet never reads.
+const SHEET: SettingsSheet = SettingsSheet {
+    door: "Cursor Agent settings",
+    file: Some(SettingsFile { names: &["cli-config.json"], format: FileFormat::Json }),
+    keys: &[
+        SettingKey {
+            id: "approval",
+            label: "Approval",
+            about: "Which commands run without asking",
+            paths: &[&["approvalMode"]],
+            kind: KeyKind::Choice(&[word("allowlist", "Allow list"), word("unrestricted", "Run everything")]),
+        },
+        SettingKey { id: "vim", label: "Vim keys", about: "In Cursor Agent's own screen", paths: &[&["editor", "vimMode"]], kind: KeyKind::Switch },
+        SettingKey {
+            id: "rules",
+            label: "Permission rules",
+            about: "The commands and files Cursor Agent may or may not use",
+            paths: &[&["permissions"]],
+            kind: KeyKind::PermissionRules,
+        },
+    ],
+    counted: &[],
+    rules: &[Rule::Folder { dir: ".cursor/rules" }, project_file("AGENTS.md")],
+    rules_hint: "No rules here. Cursor Agent reads .cursor/rules and AGENTS.md.",
+    project_servers: &[".cursor/mcp.json"],
+    note: None,
 };
 
 impl VendorAskedStore for CursorSessions {
