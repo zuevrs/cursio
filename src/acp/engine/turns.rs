@@ -88,6 +88,7 @@ impl Engine {
         self.doing = None;
         self.steered.clear();
         self.agent_turn_id = None;
+        self.pending_steers.clear();
         self.compacting = dialect::is_compact_prompt(&prompt.text);
         self.transcript.began_turn();
         let attached = if prompt.files.is_empty() {
@@ -126,6 +127,9 @@ impl Engine {
                 out.push(Out::Agent(reply(&pending.id, pending.given_up())));
             }
             self.window(out, chat::Event::Answered { id: pending.chat_id, label: None, ok: false });
+        }
+        for steer in std::mem::take(&mut self.pending_steers).into_iter().rev() {
+            self.fail_pending_steer(steer, "the turn ended before the agent took it", out);
         }
         let compacting = std::mem::replace(&mut self.compacting, false);
         let compact_note = if compacting {
@@ -432,11 +436,35 @@ impl Engine {
             };
             let shown = format!("{}{}{attached}", self.look.bold("\u{203a} "), saying.text.replace('\n', " "));
             self.line(out, Block::Prompt, &shown);
+            self.pending_steers.push(PendingSteer { id, saying: saying.clone(), asked_at: self.now });
             out.push(Out::Agent(request(id, method, params)));
         }
         self.window(out, chat::Event::Started);
         self.window_works(out, self.doing.clone());
         true
+    }
+
+    /// When a `turn/steer` request is refused by the agent or goes unanswered, the message is not lost: it goes back to
+    /// the front of the queue and its row returns to the queued strip with a note saying why.
+    pub(super) fn fail_pending_steer(&mut self, steer: PendingSteer, why: &str, out: &mut Vec<Out>) {
+        if let Some(pos) = self.steered.iter().position(|t| *t == steer.saying.text) {
+            self.steered.remove(pos);
+        }
+        self.queue.push_front(steer.saying.clone());
+        self.save_queue();
+        self.window(
+            out,
+            chat::Event::User {
+                text: steer.saying.text,
+                queued: true,
+                files: steer.saying.files,
+            },
+        );
+        let who = if self.who.trim().is_empty() { "The agent" } else { self.who.trim() };
+        let words = format!("{who} could not steer the turn ({why}). Your message is back in the queue.");
+        let shown = self.look.red(&format!("  {words}"));
+        self.note(out, &shown);
+        self.window(out, chat::Event::Note { text: words, bad: true });
     }
 
     /// Handles a wake event from a child subagent pane (`Waiting` / `Done` / `Error`), surfacing any
@@ -761,6 +789,21 @@ impl Engine {
                     let words = format!("{who} has not stopped. Your message stays in the queue and goes when the turn ends.");
                     self.window(out, chat::Event::Note { text: words, bad: true });
                 }
+                if !self.pending_steers.is_empty() {
+                    let now = self.now;
+                    let mut late = Vec::new();
+                    self.pending_steers.retain(|s| {
+                        if now.saturating_sub(s.asked_at) > SEND_NOW_WITHIN {
+                            late.push(s.clone());
+                            false
+                        } else {
+                            true
+                        }
+                    });
+                    for steer in late {
+                        self.fail_pending_steer(steer, "no answer in time", out);
+                    }
+                }
                 if self.opts.interactive && self.asks.is_empty() && self.page.fresh {
                     let frame = SPIN[(self.now.as_millis() / 120) as usize % SPIN.len()];
                     let doing = self
@@ -851,6 +894,14 @@ fn pasted_ask_choice(pending: &Pending, raw: &str) -> Option<usize> {
 /// How long the agent has to stop for a message that was sent now, before the person is told that it has not and that the message
 /// waits for the turn to end.
 const SEND_NOW_WITHIN: Duration = Duration::from_secs(10);
+
+/// A `turn/steer` request sent to the agent whose answer has not arrived yet.
+#[derive(Clone, Debug)]
+pub(crate) struct PendingSteer {
+    pub(super) id: u64,
+    pub(super) saying: Saying,
+    pub(super) asked_at: Duration,
+}
 
 /// What is known of the messages that were asked to go first ("Send now"): how many of those that wait are such, at the front of the
 /// queue and in the order they were asked, and since when the turn is being stopped for them. The place in the queue is what says

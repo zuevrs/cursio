@@ -286,11 +286,10 @@ fn codex_send_now_in_window_moves_queued_message_into_live_turn_and_keeps_runnin
         window.render_frame(cx);
         assert!(crate::probe::all().contains("queue-send-now-0:"), "queued strip renders Send now before steering");
 
-        // Codex steers the turn in place: the queued message becomes part of the turn without cancelling it.
+        // Codex steers the turn in place: `Event::Started` moves the queued message into the turn without cancelling it.
         terminal.update(cx, |terminal, cx| {
             terminal.hears(
                 &[
-                    Event::User { text: "also check Cargo.toml".into(), queued: false, files: Vec::new() },
                     Event::Started,
                     Event::ToolEnded {
                         id: "t1".into(),
@@ -326,6 +325,40 @@ fn codex_send_now_in_window_moves_queued_message_into_live_turn_and_keeps_runnin
             })
             .collect();
         assert_eq!(tools, [("t1", &chat::ToolState::Done)]);
+
+        // If the agent refuses or does not answer the steer, the message returns to the queued strip with a note saying why.
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(
+                &[
+                    waiting("also check Cargo.toml", &[]),
+                    Event::Note {
+                        text: "Codex could not steer the turn (no active turn to steer). Your message is back in the queue.".into(),
+                        bad: true,
+                    },
+                ],
+                cx,
+            )
+        });
+        view.update(cx, |view, cx| view.sync(cx));
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let all = crate::probe::all();
+        assert!(all.contains("queue-send-now-0:"), "message is back in the queued strip:\n{all}");
+        let chat = view.read(cx).terminal.read(cx).chat().expect("chat log");
+        let users: Vec<(&str, bool)> = chat
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                chat::Item::User { text, queued, .. } => Some((text.as_str(), *queued)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            users,
+            [("inspect src/main.rs", false), ("also check Cargo.toml", true)],
+            "steered message was returned to the queue without duplicating"
+        );
     })
     .unwrap();
 }

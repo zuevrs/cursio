@@ -1100,7 +1100,7 @@ fn other_agents_keep_cancel_and_send_with_new_turn_tip_while_omp_stays_in_turn_s
         );
     }
 
-    // `omp` keeps its in-turn steering (`omp/steer`) and shows no cancel tooltip.
+    // `omp` keeps its in-turn steering (`omp/promote_queued_message`) and shows no cancel tooltip.
     let mut omp = Talk::new(Options {
         command: vec!["omp".into(), "--mode".into(), "rpc".into()],
         omp_rpc: true,
@@ -1112,9 +1112,91 @@ fn other_agents_keep_cancel_and_send_with_new_turn_tip_while_omp_stays_in_turn_s
     omp.heard();
     omp.says(chat::Input::SendNow { at: 0, text: "steer omp".into() });
     assert_eq!(cancels(&omp), 0, "omp steers in place without session/cancel");
-    assert!(omp.sent.iter().any(|m| m["method"] == "omp/steer"), "omp sends omp/steer");
+    assert!(omp.sent.iter().any(|m| m["method"] == "omp/promote_queued_message"), "omp sends omp/promote_queued_message");
     assert_eq!(crate::vendors::send_now_tip("omp 1.2"), None);
     assert_eq!(crate::vendors::send_now_tip("Codex 0.157.0"), None);
+}
+
+#[test]
+fn codex_send_now_when_steering_is_refused_or_unanswered_returns_the_message_to_the_queue_with_a_note() {
+    // 1. Agent refuses `turn/steer` with an error response.
+    let mut talk = Talk::new(Options {
+        command: vec!["npx".into(), "-y".into(), "@agentclientprotocol/codex-acp".into()],
+        prompt: Some("inspect src/main.rs".into()),
+        ..chatty()
+    });
+    talk.up();
+    let mut log = chat::ChatLog::default();
+    for event in talk.heard() {
+        log.apply(event);
+    }
+
+    talk.says(chat::Input::Say { text: "later".into(), files: vec![] });
+    talk.says(chat::Input::Say { text: "also check Cargo.toml".into(), files: vec![] });
+    talk.says(chat::Input::SendNow { at: 1, text: "also check Cargo.toml".into() });
+    for event in talk.heard() {
+        log.apply(event);
+    }
+
+    let steer_id = talk.sent.iter().find(|m| m["method"] == "turn/steer").expect("turn/steer sent")["id"].clone();
+    talk.hears(json!({
+        "jsonrpc": "2.0",
+        "id": steer_id,
+        "error": {"code": -32600, "message": "no active turn to steer"},
+    }));
+    let told = talk.heard();
+    for event in &told {
+        log.apply(event.clone());
+    }
+
+    // The message is back at the front of the queue, in the strip as queued (not duplicated in the turn), and a red note says why.
+    assert_eq!(waiting(&talk), ["also check Cargo.toml", "later"]);
+    let queued_rows: Vec<&str> = log
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            chat::Item::User { text, queued: true, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(queued_rows, ["also check Cargo.toml", "later"]);
+    let in_turn_users: Vec<&str> = log
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            chat::Item::User { text, queued: false, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(in_turn_users, ["inspect src/main.rs"]);
+    assert!(
+        told.iter().any(|ev| matches!(ev, chat::Event::Note { text, bad: true } if text.contains("could not steer the turn") && text.contains("no active turn to steer") && text.contains("back in the queue"))),
+        "expected refusal note in {told:?}"
+    );
+
+    // When the turn finishes, the returned message goes first as the next turn.
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
+    assert_eq!(prompts_sent(&talk), ["inspect src/main.rs", "also check Cargo.toml"]);
+
+    // 2. Agent does not answer `turn/steer` within `SEND_NOW_WITHIN`.
+    let mut silent = Talk::new(Options {
+        command: vec!["npx".into(), "-y".into(), "@agentclientprotocol/codex-acp".into()],
+        prompt: Some("first".into()),
+        ..chatty()
+    });
+    silent.up();
+    silent.says(chat::Input::Say { text: "steered".into(), files: vec![] });
+    silent.says(chat::Input::SendNow { at: 0, text: "steered".into() });
+    silent.heard();
+
+    silent.later(Duration::from_secs(11));
+    silent.ev(Ev::Tick);
+    let told = silent.heard();
+    assert_eq!(waiting(&silent), ["steered"]);
+    assert!(
+        told.iter().any(|ev| matches!(ev, chat::Event::Note { text, bad: true } if text.contains("no answer in time") && text.contains("back in the queue"))),
+        "expected timeout note in {told:?}"
+    );
 }
 
 #[test]

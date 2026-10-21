@@ -41,6 +41,18 @@ impl Engine {
             self.changed(&setting, &before, &value, result, out);
             return;
         }
+        if let Some(pos) = self.pending_steers.iter().position(|s| s.id == id) {
+            let steer = self.pending_steers.remove(pos);
+            match result {
+                Ok(result) => {
+                    if let Some(turn_id) = text(&result, "turnId").map(str::trim).filter(|s| !s.is_empty()) {
+                        self.agent_turn_id = Some(turn_id.to_string());
+                    }
+                }
+                Err(failure) => self.fail_pending_steer(steer, &failure.said(), out),
+            }
+            return;
+        }
         match (self.phase, result) {
             (Phase::Init(mine), Ok(result)) if mine == id => self.initialized(result, out),
             (Phase::Init(mine), Err(failure)) if mine == id => {

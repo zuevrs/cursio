@@ -1154,9 +1154,31 @@ impl ChatLog {
             Event::Settings { items } => self.settings = items,
             Event::Commands { items } => self.commands = items,
             Event::User { text, queued: true, files } => {
-                // It waits at the end, behind what the agent is still saying.
+                // It waits at the end, behind what the agent is still saying; if a mid-turn steer failed, the message
+                // that had been moved into the turn goes back to the front of the queue instead of duplicating.
                 let text = crate::chat_restart::displayed_user_text(&text).to_string();
-                self.items.push(Item::User { text, queued: true, files });
+                let after_footer = self.items.iter().rposition(|item| matches!(item, Item::Footer { .. })).map_or(0, |at| at + 1);
+                let first_user = self.items[after_footer..]
+                    .iter()
+                    .position(|item| matches!(item, Item::User { queued: false, .. }))
+                    .map(|pos| after_footer + pos);
+                let steered_pos = first_user.and_then(|first| {
+                    self.items[first + 1..]
+                        .iter()
+                        .rposition(|item| matches!(item, Item::User { text: held, queued: false, files: held_files } if held == &text && held_files == &files))
+                        .map(|pos| first + 1 + pos)
+                });
+                if let Some(at) = steered_pos {
+                    self.items.remove(at);
+                    let first_queued = self
+                        .items
+                        .iter()
+                        .position(|item| matches!(item, Item::User { queued: true, .. }))
+                        .unwrap_or(self.items.len());
+                    self.items.insert(first_queued, Item::User { text, queued: true, files });
+                } else {
+                    self.items.push(Item::User { text, queued: true, files });
+                }
             }
             Event::User { text, queued: false, files } => {
                 self.dropped_queue = None;
