@@ -440,7 +440,8 @@ const SATELLITES: usize = 3;
 /// stands. They lie along the rim, from the bottom round to the left; the corners of the circle that other things use
 /// (the computer's chip above, the helpers below on the right) stay free. Each is named after its slot, `rail-slot-0-dot-1`.
 fn satellites(kids: &[Look], size: f32, group: &SharedString, theme: &Theme) -> Vec<gpui_kit::Div> {
-    const RADIUS: f32 = 4.0;
+    // The dot's own radius; named apart from the module's `RADIUS` (the pill's corner) so that the corner is read where it is defined.
+    const SATELLITE_RADIUS: f32 = 4.0;
     let middle = size / 2.0;
     kids.iter()
         .take(SATELLITES)
@@ -452,9 +453,9 @@ fn satellites(kids: &[Look], size: f32, group: &SharedString, theme: &Theme) -> 
             crate::probe::named(
                 div()
                     .absolute()
-                    .left(px(x - RADIUS))
-                    .top(px(y - RADIUS))
-                    .size(px(RADIUS * 2.0))
+                    .left(px(x - SATELLITE_RADIUS))
+                    .top(px(y - SATELLITE_RADIUS))
+                    .size(px(SATELLITE_RADIUS * 2.0))
                     .rounded_full()
                     .bg(tone(*look, theme)),
                 move || name.clone(),
