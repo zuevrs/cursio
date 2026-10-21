@@ -496,8 +496,8 @@ pub(super) fn agent_face(who: &str) -> widgets::Face {
 /// the one head note); then its values, the one that is in use checked, each with a note of its own only where the agent gave it one that
 /// is not the option's and not another row's (`chat_options::notes_of`), on one line and cut short where it is long. A plain on/off is one
 /// row, a switch with the option's own words and what it is for under them. A value is named `chat-setting-{id}-{value}` for a script to
-/// choose it by, and the row of a switch `chat-setting-{id}-switch`. (The model has a menu of its own with how much it thinks in it,
-/// `model_menu`, and the mode has the one of its kind, `mode_menu`.)
+/// choose it by, and the row of a switch `chat-setting-{id}-switch`. (The model has a menu of its own with how much it thinks in it and
+/// Fast mode, `model_menu`, and the mode has the one of its kind, `mode_menu`.)
 pub(super) fn other_menu(
     control: &chat_options::OtherControl,
     live: LiveTheme,
@@ -508,9 +508,10 @@ pub(super) fn other_menu(
     move |mut menu, _, _| {
         menu = menu.min_w(px(260.0)).max_w(px(OTHER_MENU_MAX)).max_h(px(360.0)).scrollable(true);
         match &control.kind {
-            chat_options::OtherKind::Switch { on, on_value, off_value } => {
-                let next = if *on { off_value } else { on_value };
-                menu = menu.item(switch_item(&view, &control, *on, next, live.clone()));
+            chat_options::OtherKind::Switch { .. } => {
+                if let Some(row) = switch_row(&view, &control, live.clone()) {
+                    menu = menu.item(row);
+                }
             }
             chat_options::OtherKind::Values if !control.rows.is_empty() => {
                 menu = menu.item(PopupMenuItem::label(SharedString::from(control.name.clone())));
@@ -548,6 +549,13 @@ pub(super) fn head_note(id: &str, note: &str, live: LiveTheme) -> PopupMenuItem 
         })
     })
     .disabled(true)
+}
+
+/// The row of an option that is a plain on/off, for whichever menu has it (the list of the option's own chip and behind the three dots, and
+/// the menu of the model for Fast mode): how it is now, and for a click the other of its two values. An option of another kind has none.
+pub(super) fn switch_row(view: &WeakEntity<ChatView>, control: &chat_options::OtherControl, live: LiveTheme) -> Option<PopupMenuItem> {
+    let chat_options::OtherKind::Switch { on, on_value, off_value } = &control.kind else { return None };
+    Some(switch_item(view, control, *on, if *on { off_value } else { on_value }, live))
 }
 
 /// The row of an option that is a plain on/off: its name on one line and, under it, what it is for in the agent's words (said here once,
@@ -611,8 +619,9 @@ pub(super) fn switch_look(on: bool, theme: Theme) -> Div {
 /// The menu of the chip of the model, which is the menu of how much it thinks as well. It has no title: the chip says what it is. A
 /// model is ONE line (its name, and a brain after the name where the agent says that it thinks), in groups where the agent has them,
 /// each told by a quiet label; what the agent says of a model is the tooltip of its row and never a line under it. Then, set apart,
-/// the levels of how much it thinks (and the agent's note where it has none to choose). A part that the agent has nothing for is not there.
-/// A list of more than eight models has a field at its head to search it with (`model_search`). A value is named
+/// the levels of how much it thinks (and the agent's note where it has none to choose), and under them Fast mode where the agent has one: a
+/// plain on/off row (`ModelControl::fast`) that the list behind the three dots does not have. A part that the agent has nothing for is not
+/// there. A list of more than eight models has a field at its head to search it with (`model_search`). A value is named
 /// `chat-setting-{id}-{value}`, as it is in every menu of a setting. (Going on with another agent is the door of the head's name.)
 pub(super) fn model_menu(
     control: &chat_options::ModelControl,
@@ -645,7 +654,7 @@ pub(super) fn model_items(
     let lines = model_search::plan(control, query);
     let levels_id = control.levels_id.as_deref().unwrap_or("effort");
     for line in &lines {
-        menu = menu.item(match line {
+        let item = match line {
             Line::Group(name) => quiet_label(name, format!("chat-model-group-{}", crate::probe::slug(name, || "group".to_string())), live.clone()),
             Line::Model(row) => choice_item(view, &control.id, &row.value, &row.title, row.tip.as_deref(), row.current, row.thinks, live.clone()),
             Line::Rule => PopupMenuItem::separator(),
@@ -654,8 +663,14 @@ pub(super) fn model_items(
             Line::Slider => level_slider::slider_item(view, control, live.clone()),
             Line::Switch => level_slider::switch_item(view, control, live.clone()),
             Line::Note(note) => note_item(note, live.clone()),
+            // Fast mode is a plain on/off by the way `footer` picks it, so a row that is not one is only a guard: it is left out.
+            Line::Fast(fast) => match switch_row(view, fast, live.clone()) {
+                Some(row) => row,
+                None => continue,
+            },
             Line::Nothing => quiet_label("No model has these words", "chat-model-nothing".to_string(), live.clone()),
-        });
+        };
+        menu = menu.item(item);
     }
     menu
 }

@@ -33,6 +33,8 @@ pub(super) enum Line<'a> {
     Switch,
     /// What the agent cannot say with a level, in small print: it cannot be chosen.
     Note(&'a str),
+    /// Fast mode as one row with a switch, the last part of the menu, under how much the model thinks (`ModelControl::fast`).
+    Fast(&'a chat_options::OtherControl),
     /// What a query that no model has says.
     Nothing,
 }
@@ -56,8 +58,9 @@ fn matches(row: &chat_options::ModelRow, words: &[String]) -> bool {
 
 /// What the menu lists for `query`: the models that stay, in the order the agent has them (a group is told once, before the first of
 /// its rows that stay, and told again when the agent lists its rows apart: the label is for the rows under it), then, set apart, the
-/// levels of how much the model thinks and the note under them. While a query is typed the levels are not listed: they are not what is
-/// searched for, and a menu that is narrowed has the rows that match and nothing else. A part that the agent has nothing for is not there.
+/// levels of how much the model thinks and the note under them, and under those Fast mode where the agent has one. While a query is typed
+/// the levels and Fast mode are not listed: they are not what is searched for, and a menu that is narrowed has the rows that match and
+/// nothing else. A part that the agent has nothing for is not there.
 pub(super) fn plan<'a>(control: &'a chat_options::ModelControl, query: &str) -> Vec<Line<'a>> {
     let words = words_of(query);
     let mut out = Vec::with_capacity(control.rows.len() + control.levels.len() + 6);
@@ -75,10 +78,11 @@ pub(super) fn plan<'a>(control: &'a chat_options::ModelControl, query: &str) -> 
         }
         return out;
     }
-    if control.levels_id.is_some() && (!control.levels.is_empty() || control.levels_note.is_some()) {
-        if !out.is_empty() {
-            out.push(Line::Rule);
-        }
+    let thinks = control.levels_id.is_some() && (!control.levels.is_empty() || control.levels_note.is_some());
+    if (thinks || control.fast.is_some()) && !out.is_empty() {
+        out.push(Line::Rule);
+    }
+    if thinks {
         match level_slider::form_of(control) {
             level_slider::Form::Slider => out.push(Line::Slider),
             level_slider::Form::Switch { .. } => out.push(Line::Switch),
@@ -90,6 +94,9 @@ pub(super) fn plan<'a>(control: &'a chat_options::ModelControl, query: &str) -> 
         if let Some(note) = &control.levels_note {
             out.push(Line::Note(note));
         }
+    }
+    if let Some(fast) = &control.fast {
+        out.push(Line::Fast(fast));
     }
     out
 }
@@ -202,7 +209,22 @@ mod tests {
             levels_title: "Thinking".into(),
             levels,
             levels_note: note.map(str::to_string),
+            fast: None,
         }
+    }
+
+    /// The same, for an agent that has a Fast mode that is off.
+    fn with_fast(control: ModelControl) -> ModelControl {
+        let fast = chat_options::OtherControl {
+            id: "fast-mode".into(),
+            name: "Fast mode".into(),
+            kind: chat_options::OtherKind::Switch { on: false, on_value: "true".into(), off_value: "false".into() },
+            note: Some("1.5x speed".into()),
+            rows: Vec::new(),
+            chip: None,
+            marked: false,
+        };
+        ModelControl { fast: Some(fast), ..control }
     }
 
     fn models() -> Vec<ModelRow> {
@@ -217,7 +239,7 @@ mod tests {
 
     /// The plan in words: `[Group]` for a label, the title of a model, `-` for the rule, `(Thinking)` for the label of the levels, `>level`
     /// for a level, `(slider)` and `(switch)` for the two forms that take the place of that label and its levels, `"note"` for the note,
-    /// `<none>` for what is said when nothing matches.
+    /// `(fast)` for the row of Fast mode, `<none>` for what is said when nothing matches.
     fn told(lines: &[Line]) -> Vec<String> {
         lines
             .iter()
@@ -230,6 +252,7 @@ mod tests {
                 Line::Slider => "(slider)".to_string(),
                 Line::Switch => "(switch)".to_string(),
                 Line::Note(note) => format!("\"{note}\""),
+                Line::Fast(_) => "(fast)".to_string(),
                 Line::Nothing => "<none>".to_string(),
             })
             .collect()
@@ -324,6 +347,35 @@ mod tests {
         assert!(told(&plan(&both, "")).contains(&"(Thinking)".to_string()));
         assert!(!told(&plan(&both, "gpt")).iter().any(|line| line == "(Thinking)" || line.starts_with('>') || line == "-"), "a narrowed menu has the rows that match");
         assert_eq!(told(&plan(&control(Vec::new(), vec![level("low")], None), "low")), ["<none>"], "levels are not searched");
+    }
+
+    #[test]
+    fn fast_mode_is_the_last_part_of_the_menu_under_how_much_it_thinks_and_no_rule_stands_above_what_is_first() {
+        let two = levels(&["off", "auto"], 0);
+        let models = || vec![row("a", "A", ""), row("b", "B", "")];
+        // Under the track, the switch and the rows of the levels, and under the note that ends them: it is the last of the menu.
+        let track = with_fast(control(models(), levels(&["low", "medium", "high"], 1), None));
+        assert_eq!(told(&plan(&track, "")), ["A", "B", "-", "(slider)", "(fast)"]);
+        let switch = with_fast(control(models(), two.clone(), Some("not a reasoning model")));
+        assert_eq!(told(&plan(&switch, "")), ["A", "B", "-", "(switch)", "\"not a reasoning model\"", "(fast)"], "under the note too");
+        let rows = with_fast(control(models(), levels(&["low", "high"], 0), None));
+        assert_eq!(told(&plan(&rows, "")), ["A", "B", "-", "(Thinking)", ">low", ">high", "(fast)"]);
+        // An agent that says nothing of how much it thinks has the rule between the models and Fast mode: the one rule of the menu.
+        let none = with_fast(control(models(), Vec::new(), None));
+        assert_eq!(told(&plan(&none, "")), ["A", "B", "-", "(fast)"]);
+        // With no model to list it is the first and the only row, and nothing is above it.
+        assert_eq!(told(&plan(&with_fast(control(Vec::new(), Vec::new(), None)), "")), ["(fast)"]);
+        assert_eq!(told(&plan(&with_fast(control(Vec::new(), levels(&["low", "high"], 0), None)), "")), ["(Thinking)", ">low", ">high", "(fast)"]);
+        // The agent that has none has no such row, whatever else the menu has.
+        assert!(!told(&plan(&control(models(), two, None), "")).contains(&"(fast)".to_string()));
+    }
+
+    #[test]
+    fn fast_mode_is_not_listed_while_a_query_is_typed_it_is_not_what_is_searched_for() {
+        let fast = with_fast(control(models(), levels(&["low", "medium", "high"], 1), None));
+        assert_eq!(told(&plan(&fast, "sonnet")), ["[Anthropic]", "Claude Sonnet 4.5"]);
+        assert_eq!(told(&plan(&fast, "fast")), ["<none>"], "no model has these words: Fast mode is not found by searching the models");
+        assert_eq!(told(&plan(&with_fast(control(Vec::new(), Vec::new(), None)), "fast")), ["<none>"]);
     }
 
     #[test]

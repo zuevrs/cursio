@@ -867,7 +867,7 @@ fn a_drag_along_a_note_selects_its_words_and_brings_no_bar(cx: &mut TestAppConte
 // ---- the footer of Codex 2.2.2, one family of chips (chat_footer_codex)
 
 #[gpui_kit::test]
-fn codex_2_2_2_has_its_model_and_its_mode_in_the_bar_and_what_is_as_it_is_by_default_only_behind_the_three_dots(cx: &mut TestAppContext) {
+fn codex_2_2_2_has_its_model_and_its_mode_in_the_bar_what_is_as_it_is_by_default_behind_the_three_dots_and_fast_mode_in_the_menu_of_the_model(cx: &mut TestAppContext) {
     use crate::chat_options::fixtures;
     let items = fixtures::learned(&fixtures::codex_new());
     let said = vec![Event::Settings { items }, Event::User { text: "split the parser".into(), queued: false, files: Vec::new() }];
@@ -886,22 +886,18 @@ fn codex_2_2_2_has_its_model_and_its_mode_in_the_bar_and_what_is_as_it_is_by_def
         assert!((mark.2 - 6.0).abs() < 0.5 && (mark.3 - 6.0).abs() < 0.5, "the marker is a small dot: {mark:?}");
         assert!(mark.0 >= mode.0 && mark.0 + mark.2 <= mode.0 + mode.2, "and it is in the chip of the mode: {mark:?} {mode:?}");
 
-        // The three dots list what is not in the bar, each as its own menu in the order of the agent: a choice with its words once at its head,
-        // and Fast mode as one row that is a switch, with what it is for said under its name once.
+        // The three dots list what is not in the bar and is not the model's, each as its own menu in the order of the agent: the collaboration
+        // mode, a choice with its words once at its head. Fast mode is not here: it is one row of the menu of the model (`fast_mode_home`).
         click_on(window, cx, "chat-more");
         let open = drawn_again(window, cx);
-        for row in ["chat-setting-collaboration_mode-default", "chat-setting-collaboration_mode-plan", "chat-setting-fast-mode-switch"] {
+        for row in ["chat-setting-collaboration_mode-default", "chat-setting-collaboration_mode-plan", "chat-menu-collaboration_mode-note"] {
             assert!(open.contains_key(row), "{row} is in the list: {:?}", names_with(&open, "chat-"));
         }
         assert!(
-            !open.contains_key("chat-setting-fast-mode-true") && !open.contains_key("chat-setting-fast-mode-false"),
-            "a switch is one row: there is no On and no Off: {:?}",
+            names_with(&open, "chat-setting-fast").is_empty() && names_with(&open, "chat-menu-fast").is_empty(),
+            "Fast mode is a row of the menu of the model and not of the list: {:?}",
             names_with(&open, "chat-")
         );
-        assert_eq!(names_with(&open, "chat-menu-fast-mode-switch-note"), ["chat-menu-fast-mode-switch-note"], "what Fast mode is for is said once");
-        assert!(open.contains_key("chat-menu-collaboration_mode-note"), "and what the collaboration mode is for, once, under its name");
-        let (collaboration, fast) = (open["chat-setting-collaboration_mode-default"], open["chat-setting-fast-mode-switch"]);
-        assert!(collaboration.1 < fast.1, "in the order of the agent, the collaboration mode first: {collaboration:?} {fast:?}");
         window.press("escape", cx);
 
         // Fast mode turned on: it is in the bar, a short word with the marker, and the other is still not.
