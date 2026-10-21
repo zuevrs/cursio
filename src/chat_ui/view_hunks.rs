@@ -54,9 +54,9 @@ impl ChatView {
                 let level = div().flex_none().text_color(theme.text_faint).child(SharedString::from(format!("\u{b7} {level}")));
                 parts.push(named(level, || "chat-model-level".to_string()).into_any_element());
             }
-            let chip = if control.rows.is_empty() && control.levels.is_empty() {
-                // Nothing to choose from: the name of the agent is a label, with no caret and no menu (to go on with another agent is the
-                // door at its name in the head).
+            let chip = if control.rows.is_empty() && control.levels.is_empty() && control.fast.is_none() {
+                // Nothing to choose from (Fast mode is a row of this menu too): the name of the agent is a label, with no caret and no menu (to
+                // go on with another agent is the door at its name in the head).
                 self.badge_chip(cx, at_of(&control.id), id, parts)
             } else {
                 let menu = model_menu(control, live.clone(), &view);
@@ -98,6 +98,10 @@ impl ChatView {
         }
         for (place, control) in footer.others.iter().enumerate() {
             let Some(words) = &control.chip else {
+                // Fast mode, off, is a row of the menu of the model: the bar says nothing of it and the three dots have none of it.
+                if footer.in_model_menu(control) {
+                    continue;
+                }
                 // The option is as it is by default: the bar says nothing of it, and the list behind the three dots has it all the same, in
                 // the agent's order among the others that are shown.
                 entries.push(slots::Entry::new(slots::Slot::Menu(place), div().into_any_element()).listed(other_menu(control, live.clone(), &view)));

@@ -116,7 +116,11 @@ fn codex_has_fast_mode_in_the_menu_of_the_model_under_how_much_it_thinks_and_not
     assert_eq!((fast_chip.3, fast_chip.1), (mode.3, mode.1), "it is a chip like the mode: as high, on the same row");
     assert!(fast_chip.0 > mode.0 + mode.2 && fast_chip.2 < 100.0, "after the mode, a short word and not `Fast mode: On`: {fast_chip:?} {mode:?}");
     let dots = the_dots(cx, handle);
-    assert!(names_with(&dots, "chat-setting-fast").is_empty(), "the three dots have nothing of Fast mode when it is on either: {:?}", names_with(&dots, "chat-"));
+    assert!(
+        !dots.contains_key("chat-setting-fast-mode-switch") && names_with(&dots, "chat-menu-fast").is_empty(),
+        "the three dots have no row of Fast mode when it is on either (its chip is in the bar behind them): {:?}",
+        names_with(&dots, "chat-")
+    );
     menu_boxes(cx, handle, &terminal, &view, who, &on, chip_of(&on, "model"));
     assert_eq!(press_fast(cx, handle, "chat-setting-fast-mode-switch"), [set("fast-mode", "false")], "on, the row sends the other value: off");
     cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
@@ -159,4 +163,32 @@ fn an_agent_with_no_fast_mode_has_nothing_of_it_in_the_menu_of_the_model_or_behi
         names_with(&open, "chat-")
     );
     cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
+}
+
+/// The two places that know what Fast mode is (`chat_options::is_fast_mode`, which the menu of the model is made by, and `chat_offer::fast_switch`,
+/// which the command `/fast` takes its option from) say the same of every option: the first is in a module that is built without a window and the
+/// second is not, so they cannot be one function, and this keeps them together.
+#[test]
+fn the_option_that_the_menu_of_the_model_holds_is_the_one_that_the_command_fast_takes_and_no_other() {
+    let base = fixtures::learned(&fixtures::codex_new()).into_iter().find(|setting| setting.id == "fast-mode").expect("Codex has Fast mode");
+    let said = [
+        ("fast-mode", "Fast mode"),
+        ("fast_mode", "Fast Mode"),
+        ("fast", "Fast mode"),
+        ("speed", "Fast"),
+        ("tier", "FAST MODE"),
+        ("FAST", "Speed"),
+        ("service_tier", "Service tier"),
+        ("fast_forward", "Fast forward"),
+        ("fastmode", "Fastmode"),
+        ("sandbox", "Sandbox"),
+    ];
+    for (id, name) in said {
+        let setting = chat::Setting { id: id.into(), name: name.into(), ..base.clone() };
+        let footer = crate::chat_options::footer("Codex", std::slice::from_ref(&setting));
+        let held = footer.model.as_ref().and_then(|model| model.fast.as_ref()).map(|fast| fast.id.clone());
+        let taken = crate::chat_offer::fast_switch(&footer).map(|switch| switch.id);
+        assert_eq!(held, taken, "{id} / {name}: the menu of the model holds the option that /fast takes, and no other");
+        assert_eq!(held.is_some(), crate::chat_options::is_fast_mode(id) || crate::chat_options::is_fast_mode(name), "{id} / {name}");
+    }
 }

@@ -769,7 +769,8 @@ mod tests {
 
     #[test]
     fn an_option_that_is_as_it_is_by_default_is_never_in_the_bar_and_always_a_menu_behind_the_overflow() {
-        // Codex with its Collaboration mode on Default and its Fast mode off: nothing of them in the bar, and no width has them there.
+        // Two options that are on their defaults, as Codex's Collaboration mode is on Default (Fast mode is not one of them any more: it is a
+        // row of the menu of the model): nothing of them in the bar, and no width has them there.
         let mut items: Vec<Item> = five_settings().into_iter().filter(|item| !matches!(item.slot, Slot::Other(_))).collect();
         items.extend([Item { slot: Slot::Menu(0), width: 0.0 }, Item { slot: Slot::Menu(1), width: 0.0 }]);
         let of = |slot: Slot| items.iter().find(|item| item.slot == slot).unwrap().width;

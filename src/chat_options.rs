@@ -65,6 +65,10 @@ pub struct ModelControl {
     pub levels_title: String,
     pub levels: Vec<LevelRow>,
     pub levels_note: Option<String>,
+    /// Fast mode, for an agent that has one (`is_fast_mode`): the switch that the menu of this chip has under how much the model thinks, and
+    /// that is no longer a row of the list behind the three dots (`Footer::in_model_menu`). It is among `Footer::others` as well: the
+    /// command `/fast` and the chip that the bar keeps while it is on read it there.
+    pub fast: Option<OtherControl>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -234,6 +238,21 @@ fn switch_of(setting: &chat::Setting) -> Option<(&str, &str)> {
     }
 }
 
+/// Whether an id or a name says Fast mode: `fast` or `fast mode` in any case, with a dash, an underscore or a space between the words.
+/// `chat_offer::fast_switch` asks the same of the options for the command `/fast` (that module is not built without a window, so a test
+/// of the window keeps the two together).
+pub fn is_fast_mode(words: &str) -> bool {
+    matches!(words.trim().to_lowercase().replace(['-', ' '], "_").as_str(), "fast" | "fast_mode")
+}
+
+impl Footer {
+    /// Whether the menu of the model has this option as a row of its own, so that the list behind the three dots does not: Fast mode, where
+    /// the agent has a chip of the model to hold it (an agent that has no model and no name has no such chip, and the list keeps the row).
+    pub fn in_model_menu(&self, other: &OtherControl) -> bool {
+        self.model.as_ref().and_then(|model| model.fast.as_ref()).is_some_and(|fast| fast.id == other.id)
+    }
+}
+
 /// What a switch that is on says in the bar: the option's name without a closing "mode" (`Fast mode` is `Fast`), which its marker says.
 fn switch_words(name: &str) -> String {
     let name = name.trim();
@@ -348,6 +367,25 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
         None => (None, None, "Thinking".to_string(), Vec::new(), None),
     };
 
+    let others: Vec<OtherControl> = settings
+        .iter()
+        .enumerate()
+        .filter(|(at, s)| {
+            Some(*at) != mode_at
+                && Some(*at) != model_at
+                && Some(*at) != effort_at
+                && !matches!(s.category.as_str(), "mode" | "model" | "thought_level")
+                && !matches!(s.id.as_str(), "mode" | "model" | "thought_level")
+        })
+        .map(|(_, s)| other_of(s))
+        .collect();
+    // Fast mode is chosen in the menu of the model, under how much the model thinks: the first plain on/off that says it is Fast mode, the
+    // one that the command `/fast` takes (`chat_offer::fast_switch`).
+    let fast = others
+        .iter()
+        .find(|other| matches!(other.kind, OtherKind::Switch { .. }) && (is_fast_mode(&other.id) || is_fast_mode(&other.name)))
+        .cloned();
+
     let model = if let Some(at) = model_at {
         let setting = &settings[at];
         let mark = [setting.current_name(), setting.current.as_str()]
@@ -384,6 +422,7 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
             levels_title,
             levels,
             levels_note,
+            fast,
         })
     } else if !who.is_empty() {
         Some(ModelControl {
@@ -397,6 +436,7 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
             levels_title,
             levels,
             levels_note,
+            fast,
         })
     } else {
         None
@@ -433,19 +473,6 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
             rows,
         }
     });
-
-    let others = settings
-        .iter()
-        .enumerate()
-        .filter(|(at, s)| {
-            Some(*at) != mode_at
-                && Some(*at) != model_at
-                && Some(*at) != effort_at
-                && !matches!(s.category.as_str(), "mode" | "model" | "thought_level")
-                && !matches!(s.id.as_str(), "mode" | "model" | "thought_level")
-        })
-        .map(|(_, s)| other_of(s))
-        .collect();
 
     Footer { model, mode, others }
 }
@@ -1148,6 +1175,7 @@ mod tests {
                         LevelRow { value: "auto".into(), label: "Auto".into(), tip: Some("Auto-detect per prompt".into()), current: false },
                     ],
                     levels_note: Some("This model has no thinking levels".into()),
+                    fast: None,
                 }),
                 mode: Some(ModeControl {
                     id: "mode".into(),
@@ -1294,6 +1322,7 @@ mod tests {
                     levels_title: "Thinking".into(),
                     levels: vec![],
                     levels_note: None,
+                    fast: None,
                 }),
                 mode: None,
                 others: vec![],
@@ -1388,6 +1417,64 @@ mod tests {
             collaboration.rows.iter().map(|row| (row.title.as_str(), row.note.as_deref(), row.current)).collect::<Vec<_>>(),
             vec![("Default", None, true), ("Plan", Some("Plan before making changes"), false)]
         );
+    }
+
+    #[test]
+    fn fast_mode_is_held_by_the_chip_of_the_model_and_stays_among_the_others_for_the_commands() {
+        use super::*;
+        // Codex says what it is for, Cursor says nothing, and the rest have no Fast mode at all.
+        let codex = footer("Codex", &fixtures::learned(&fixtures::codex_new()));
+        let held = codex.model.as_ref().and_then(|model| model.fast.as_ref()).expect("the menu of the model holds Fast mode");
+        assert_eq!((held.id.as_str(), held.name.as_str(), held.note.as_deref()), ("fast-mode", "Fast mode", Some("1.5x speed, increased usage")));
+        assert_eq!(held.kind, OtherKind::Switch { on: false, on_value: "true".into(), off_value: "false".into() });
+        assert_eq!(codex.others.iter().map(|other| other.id.as_str()).collect::<Vec<_>>(), ["collaboration_mode", "fast-mode"], "it is among the others still, as `/fast` reads it");
+        assert_eq!(codex.others.iter().map(|other| codex.in_model_menu(other)).collect::<Vec<_>>(), [false, true], "and only it is left out of the list behind the three dots");
+        let cursor = footer("Cursor Agent", &fixtures::learned(&fixtures::cursor_boolean()));
+        let held = cursor.model.as_ref().and_then(|model| model.fast.as_ref()).expect("Cursor's menu of the model holds Fast Mode");
+        assert_eq!((held.id.as_str(), held.note.as_deref()), ("fast_mode", None), "Cursor says nothing of what it is for, and none is made up");
+        assert!(cursor.others.iter().all(|other| cursor.in_model_menu(other)), "it is all that Cursor had behind the three dots: {:?}", cursor.others);
+        // An agent that is on, holds it on: the row shows how it is now.
+        let on = footer("Codex", &with(&fixtures::codex_new(), "fast-mode", "true"));
+        assert_eq!(on.model.as_ref().and_then(|model| model.fast.as_ref()).map(|fast| fast.kind.clone()), Some(OtherKind::Switch { on: true, on_value: "true".into(), off_value: "false".into() }));
+        for (who, payload) in [
+            ("omp", fixtures::omp_reasoning()),
+            ("Claude", fixtures::claude_code()),
+            ("Codex", fixtures::codex()),
+            ("Cursor Agent", fixtures::cursor_select()),
+            ("OpenCode", fixtures::opencode()),
+            ("Pi", fixtures::pi()),
+            ("dsh", fixtures::dsh()),
+            ("Gemini", fixtures::gemini()),
+        ] {
+            let said = footer(who, &fixtures::learned(&payload));
+            assert!(said.model.as_ref().is_some_and(|model| model.fast.is_none()), "{who} has no Fast mode: the menu of the model holds nothing of it");
+            assert!(said.others.iter().all(|other| !said.in_model_menu(other)), "{who}: no option is left out of the three dots");
+        }
+    }
+
+    #[test]
+    fn fast_mode_stays_behind_the_three_dots_where_no_chip_of_a_model_is_there_to_hold_it() {
+        use super::*;
+        let only: Vec<crate::chat::Setting> = fixtures::learned(&fixtures::codex_new()).into_iter().filter(|setting| setting.id == "fast-mode").collect();
+        // A named agent with no model option has a chip that is its name, and the menu of that chip holds the row.
+        let named = footer("Codex", &only);
+        assert!(named.model.as_ref().is_some_and(|model| model.rows.is_empty() && model.fast.is_some()), "{named:?}");
+        assert!(named.others.iter().all(|other| named.in_model_menu(other)));
+        // With no name and no model option there is no chip, and the row is where it was: nothing is left out of the list.
+        let nameless = footer("", &only);
+        assert_eq!(nameless.model, None);
+        assert!(nameless.others.iter().all(|other| !nameless.in_model_menu(other)), "{nameless:?}");
+    }
+
+    #[test]
+    fn fast_mode_is_known_by_its_id_or_its_name_in_any_case_and_with_any_break_between_the_words() {
+        use super::*;
+        for said in ["fast", "Fast", "fast_mode", "fast-mode", "Fast mode", "Fast Mode", "  FAST MODE "] {
+            assert!(is_fast_mode(said), "{said:?} is Fast mode");
+        }
+        for said in ["", "faster", "fastmode", "fast mode on", "fast_forward", "Thinking", "service_tier"] {
+            assert!(!is_fast_mode(said), "{said:?} is not");
+        }
     }
 
     #[test]
