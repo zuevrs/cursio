@@ -36,6 +36,7 @@ mod sidebar;
 mod tab_ops;
 mod tasks;
 mod move_pane;
+mod name_and_rest;
 mod zoom;
 mod confirm;
 mod turn_undo;
