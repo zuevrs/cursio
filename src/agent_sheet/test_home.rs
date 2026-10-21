@@ -58,6 +58,69 @@ impl TestHome {
     }
 }
 
+/// A long time ago: a file that is written again has the time of the writing, and no other, so a rewrite of the same bytes shows.
+fn long_ago() -> std::time::SystemTime {
+    std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000)
+}
+
+fn collect(dir: &Path, into: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        let path = entry.path();
+        into.push(path.clone());
+        if path.is_dir() {
+            collect(&path, into);
+        }
+    }
+}
+
+impl TestHome {
+    /// Every file of every agent that the sheets read, as a person who uses all seven has them, each with the time of long ago. The
+    /// secrets that a real file of each holds are fakes (no sheet shows one of them).
+    pub(crate) fn of_all_seven(name: &str) -> TestHome {
+        let home = TestHome::new(name);
+        home.write(".claude/settings.json", "{\n  // the mode a new Thread starts in\n  \"permissions\": { \"defaultMode\": \"plan\", \"allow\": [\"Bash(ls:*)\"] },\n  \"env\": { \"TOKEN\": \"FAKE-SECRET-VALUE-0001\" },\n  \"model\": \"opus\"\n}\n");
+        home.write(".claude.json", "{\"mcpServers\": {\"files\": {\"command\": \"npx\", \"args\": [\"-y\", \"@modelcontextprotocol/server-filesystem\"]}}}");
+        home.write("project/CLAUDE.md", "Use tabs.\n");
+        home.write(".codex/config.toml", "model = \"gpt-5\"\napproval_policy = \"on-request\"\nsandbox_mode = \"workspace-write\"\n\n[mcp_servers.cursio]\ncommand = \"/opt/cursio\"\nargs = [\"mcp\"]\n");
+        home.write("project/AGENTS.md", "Run the tests.\n");
+        home.write(".cursor/cli-config.json", "{\"approvalMode\": \"allowlist\", \"editor\": {\"vimMode\": true}, \"authInfo\": {\"email\": \"a@example.com\", \"token\": \"FAKE-SECRET-VALUE-0002\"}}");
+        home.write(".cursor/mcp.json", "{\"mcpServers\": {\"docs\": {\"url\": \"https://docs.example.com/mcp\"}}}");
+        home.write("project/.cursor/rules/style.mdc", "---\nalwaysApply: true\n---\nShort lines.\n");
+        home.write(".config/opencode/opencode.json", "{\"model\": \"anthropic/claude-sonnet\", \"small_model\": \"anthropic/claude-haiku\", \"share\": \"manual\"}");
+        home.write(".pi/agent/settings.json", "{\"defaultThinkingLevel\": \"high\", \"theme\": \"dark\", \"defaultModel\": \"gpt-5\"}");
+        home.write(".gemini/settings.json", "{\"ui\": {\"theme\": \"Default\"}}");
+        home.write("project/GEMINI.md", "Be brief.\n");
+        home.write(".dsh/sessions/one.json", "{}");
+        let mut paths = Vec::new();
+        collect(&home.dir, &mut paths);
+        for path in paths {
+            std::fs::File::open(&path).unwrap().set_modified(long_ago()).unwrap();
+        }
+        home
+    }
+
+    /// Everything under the home: each file and folder by its path under it, with what it is, how long it is, a hash of its bytes and the
+    /// time it was last changed. A byte written, a file made or taken away, a folder made, and a file written again show.
+    pub(crate) fn snapshot(&self) -> std::collections::BTreeMap<String, String> {
+        use std::hash::{Hash, Hasher};
+        let mut paths = Vec::new();
+        collect(&self.dir, &mut paths);
+        let mut seen = std::collections::BTreeMap::new();
+        for path in paths {
+            let meta = std::fs::symlink_metadata(&path).unwrap();
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            if meta.is_file() {
+                std::fs::read(&path).unwrap().hash(&mut hasher);
+            }
+            let kind = if meta.is_dir() { "folder" } else { "file" };
+            let changed = meta.modified().unwrap().duration_since(std::time::SystemTime::UNIX_EPOCH).unwrap().as_nanos();
+            let key = path.strip_prefix(&self.dir).unwrap().to_string_lossy().into_owned();
+            seen.insert(key, format!("{kind} {} bytes, hash {:x}, changed {changed}", meta.len(), hasher.finish()));
+        }
+        seen
+    }
+}
+
 impl Drop for TestHome {
     fn drop(&mut self) {
         HOME.with(|home| *home.borrow_mut() = None);

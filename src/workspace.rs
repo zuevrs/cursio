@@ -91,6 +91,8 @@ mod omp_door_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_door_tests;
 #[cfg(all(test, feature = "offscreen"))]
+mod agent_door_never_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod tab_menu_card_tests;
 
 use crate::actions::*;
