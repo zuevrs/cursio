@@ -777,24 +777,36 @@ fn products(theme: &Theme) -> Div {
 /// The sizes an agent's mark is drawn at in the window: a chip's and a row's, the tab strip's, a card's and the rail's.
 const MARK_SIZES: [f32; 5] = [12.0, 14.0, 16.0, 20.0, 24.0];
 
-/// Every agent that has a card, a row each, with its mark at each of those sizes as the config's `agent_icons` draws it: one picture
-/// says what every agent's mark looks like in this theme, and the next change of a colour is seen here before it is seen in the tabs.
+/// Every agent that has a card, a row each, with its mark at each of those sizes twice: as the config's `agent_icons` draws it, and
+/// the original on the theme's quiet tile whether or not it is seen on a tinted one (`widgets::painted_quiet`, the other way to plate
+/// a mark). One picture says what every agent's mark looks like in this theme and what the other plate would be, and the next change
+/// of a colour is seen here before it is seen in the tabs.
 fn marks(theme: &Theme) -> Div {
-    let cell = |spec: &crate::vendors::VendorSpec, size: f32| {
-        let radius = if size <= 24.0 { R_SMALL } else { R_CONTROL };
-        widgets::brand_tile(size, radius, Tint::from(crate::mark::auto_rgb(spec.key)), Face::Logo(spec.logo), None, *theme)
+    let cell = |spec: &crate::vendors::VendorSpec, size: f32, quiet: bool| {
+        let radius = widgets::tile_corner(size);
+        let tint = Tint::from(crate::mark::auto_rgb(spec.key));
+        if quiet {
+            let paint = widgets::painted_quiet(crate::mark::ink_of(&Face::Logo(spec.logo), tint), *theme);
+            widgets::tile_painted(size, radius, paint, Face::Logo(spec.logo), None)
+        } else {
+            widgets::brand_tile(size, radius, tint, Face::Logo(spec.logo), None, *theme)
+        }
+    };
+    let sizes = |spec: &crate::vendors::VendorSpec, quiet: bool| {
+        div().flex().items_center().gap(px(LG)).children(MARK_SIZES.map(|size| cell(spec, size, quiet)))
     };
     let row = |spec: &crate::vendors::VendorSpec| {
         div()
             .flex()
             .items_center()
-            .gap(px(LG))
+            .gap(px(XL))
             .child(small(theme, spec.chip_label).w(px(70.0)))
-            .children(MARK_SIZES.map(|size| cell(spec, size)))
+            .child(sizes(spec, false))
+            .child(sizes(spec, true))
     };
     section(
         theme,
-        "Marks of the agents at 12, 14, 16, 20 and 24",
+        "Marks of the agents at 12, 14, 16, 20 and 24: as drawn, then on the quiet tile",
         div().flex().flex_col().gap(px(SM)).children(crate::vendors::all().iter().map(|vendor| row(vendor.spec()))),
     )
 }

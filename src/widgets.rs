@@ -1380,13 +1380,15 @@ pub fn quiet_tile(theme: Theme) -> gpui_kit::Hsla {
     mix(solid(theme.card), solid(theme.text), if theme.appearance == Appearance::Dark { 0.16 } else { 0.10 })
 }
 
-/// An agent's own colour as it is drawn on the quiet tile: itself where it stands out against the tile, else moved towards the
-/// text's colour, in small steps, until it does (3 to 1 is what a picture needs to be seen). Amber and lime are what that is for,
-/// on the light theme.
+/// How far apart a picture and what it stands on must be to be seen: 3 to 1, as the web counts it for graphics.
+pub const READS: f32 = 3.0;
+
+/// An agent's own colour as it is drawn on a tile: itself where it stands out against the tile (`READS`), else moved towards the
+/// text's colour, in small steps, until it does. Amber and lime are what that is for, on the light theme.
 pub fn brand_ink(brand: gpui_kit::Hsla, tile: gpui_kit::Hsla, text: gpui_kit::Hsla) -> gpui_kit::Hsla {
     use crate::theme::{contrast, mix};
     let text = gpui_kit::Hsla { a: 1.0, ..text };
-    (0..=10).map(|step| mix(brand, text, step as f32 * 0.1)).find(|ink| contrast(*ink, tile) >= 3.0).unwrap_or(text)
+    (0..=10).map(|step| mix(brand, text, step as f32 * 0.1)).find(|ink| contrast(*ink, tile) >= READS).unwrap_or(text)
 }
 
 /// The corner of the mark of an agent that is `size` points across: `R_SMALL` up to 24 and `R_CONTROL` above. It is the one rule for
@@ -1396,13 +1398,18 @@ pub fn tile_corner(size: f32) -> f32 {
     if size <= 24.0 { design::R_SMALL } else { design::R_CONTROL }
 }
 
+/// How many bands the picture of a mark whose original is a gradient is painted in, from its top to its bottom (`banded_glyph`).
+pub const GLYPH_BANDS: usize = 8;
+
 /// What a tile is made of, once its look, the ink of its mark and the theme are known: the colour of its plate, whether the plate is a
-/// filled disc (a gradient of that colour, `tile`) and not a flat one, and the colour its picture or its letters are drawn in.
+/// filled disc (a gradient of that colour, `tile`) and not a flat one, the colour its picture or its letters are drawn in, and, where
+/// the original is a gradient and the look draws the original, the colour of each band of the picture from its top to its bottom.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Painted {
     pub plate: gpui_kit::Hsla,
     pub shaded: bool,
     pub on: gpui_kit::Hsla,
+    pub bands: Option<[gpui_kit::Hsla; GLYPH_BANDS]>,
 }
 
 impl Painted {
@@ -1422,30 +1429,72 @@ fn flat_colour(ink: MarkInk) -> Option<gpui_kit::Hsla> {
     }
 }
 
-/// What a mark's picture is drawn in on `plate`: its own colour (`brand_ink`: itself where it stands out against the plate, else moved
-/// towards the text a little), and the colour of the text where the mark has no colour of its own, which is white on the dark theme
-/// and black on the light one, and so reads on both without a colour being invented for it.
+/// What a colour of the original is drawn in on `plate`: itself where it stands out against the plate, else moved towards the text a
+/// little (`brand_ink`). This is the one place that moves an original colour, and it does it only so that the picture can be seen.
+fn read_on(colour: gpui_kit::Hsla, plate: gpui_kit::Hsla, theme: Theme) -> gpui_kit::Hsla {
+    brand_ink(colour, plate, theme.text)
+}
+
+/// What a mark's picture is drawn in on `plate`: its own colour (`read_on`), and the colour of the text where the mark has no colour
+/// of its own, which is white on the dark theme and black on the light one, and so reads on both without a colour being invented for it.
 pub fn ink_on(ink: MarkInk, plate: gpui_kit::Hsla, theme: Theme) -> gpui_kit::Hsla {
-    match flat_colour(ink) {
-        Some(colour) => brand_ink(colour, plate, theme.text),
-        None => theme.text,
+    flat_colour(ink).map_or(theme.text, |colour| read_on(colour, plate, theme))
+}
+
+/// The colour the original has at each band of the picture, from its top to its bottom: one colour all the way for a solid one, the
+/// stops of a gradient spread evenly (each band is the colour at its middle). None where the original has no colour.
+pub(crate) fn original_bands(ink: MarkInk) -> Option<[gpui_kit::Hsla; GLYPH_BANDS]> {
+    use crate::theme::mix;
+    let stop = |rgb: u32| -> gpui_kit::Hsla { gpui_kit::rgb(rgb).into() };
+    match ink {
+        MarkInk::Mono => None,
+        MarkInk::Solid(rgb) => Some([stop(rgb); GLYPH_BANDS]),
+        MarkInk::Gradient(stops) => match stops {
+            [] => None,
+            [only] => Some([stop(*only); GLYPH_BANDS]),
+            _ => Some(std::array::from_fn(|band| {
+                let along = (band as f32 + 0.5) / GLYPH_BANDS as f32 * (stops.len() - 1) as f32;
+                let from = (along.floor() as usize).min(stops.len() - 2);
+                mix(stop(stops[from]), stop(stops[from + 1]), along - from as f32)
+            })),
+        },
     }
+}
+
+/// The brand look on one flat `plate`: the picture in the colours of the original, each moved towards the text only as far as it takes
+/// to be seen on the quiet tile (`read_on`; the quiet tile is what every look measures a picture against, whatever plate it is then
+/// drawn on). Where the original is a gradient its bands are kept, one colour each.
+fn inked_on(ink: MarkInk, plate: gpui_kit::Hsla, theme: Theme) -> Painted {
+    let quiet = quiet_tile(theme);
+    let bands = original_bands(ink).map(|original| original.map(|colour| read_on(colour, quiet, theme)));
+    Painted { plate, shaded: false, on: ink_on(ink, quiet, theme), bands: bands.filter(|_| matches!(ink, MarkInk::Gradient(_))) }
 }
 
 /// The one rule that paints a mark of an agent, for one of the three looks, what the mark is inked in (`mark::ink_of`: what its card
 /// says, or the one colour a person or a palette gave it) and the theme. `plain` is a quiet tile with the picture in the colour of the
-/// text; `brand` is the quiet tile with a touch of the colour in it and the picture in the colour; `colour` is the colour, filled,
-/// with the picture in white or dark, whichever reads. A mark that has no colour of its own is the `plain` one in every look.
+/// text; `colour` is the colour, filled, with the picture in white or dark, whichever reads; `brand` is the picture in the colours of
+/// the original, on the quiet tile with a touch of the colour in it where every colour of the original is seen on the quiet tile as it
+/// is (`READS`), and on the quiet tile itself where one has to be moved towards the text to be seen: a colour that has been moved is
+/// never put on a plate tinted with it, and a plate is never tinted with a colour that the provider does not use. A mark that has no
+/// colour of its own is the `plain` one in every look.
 pub fn painted(look: AgentIcons, ink: MarkInk, theme: Theme) -> Painted {
-    use crate::theme::mix;
+    use crate::theme::{contrast, mix};
     let quiet = quiet_tile(theme);
-    let plain = Painted { plate: quiet, shaded: false, on: theme.text };
-    let Some(colour) = flat_colour(ink) else { return plain };
+    let Some(colour) = flat_colour(ink) else { return inked_on(ink, quiet, theme) };
     match look {
-        AgentIcons::Plain => plain,
-        AgentIcons::Colour => Painted { plate: colour, shaded: true, on: on_tint(colour) },
-        AgentIcons::Brand => Painted { plate: mix(quiet, colour, 0.22), shaded: false, on: ink_on(ink, quiet, theme) },
+        AgentIcons::Plain => Painted { plate: quiet, shaded: false, on: theme.text, bands: None },
+        AgentIcons::Colour => Painted { plate: colour, shaded: true, on: on_tint(colour), bands: None },
+        AgentIcons::Brand => {
+            let as_it_is = original_bands(ink).is_some_and(|original| original.iter().all(|band| contrast(*band, quiet) >= READS));
+            inked_on(ink, if as_it_is { mix(quiet, colour, 0.22) } else { quiet }, theme)
+        }
     }
+}
+
+/// The brand look on the theme's quiet tile, whether or not the original is seen on a tinted one: the other way to plate a mark, which
+/// the design gallery draws beside the way `painted` chooses so that the two can be looked at together.
+pub fn painted_quiet(ink: MarkInk, theme: Theme) -> Painted {
+    inked_on(ink, quiet_tile(theme), theme)
 }
 
 /// The mark an agent is told by: a rounded square with the corner of `tile_corner`, as every mark of an agent is (the name is from the
@@ -1465,10 +1514,16 @@ pub fn brand_tile(size: f32, radius: f32, tint: impl Into<Tint>, face: Face, rin
     let is_shell = matches!(face, Face::Glyph(path) if path == crate::assets::PROMPT);
     let paint = if is_shell && look == AgentIcons::Brand {
         // The prompt of a shell is nobody's colour, however the grey it is handed is told.
-        Painted { plate: quiet_tile(theme), shaded: false, on: theme.text_dim }
+        Painted { plate: quiet_tile(theme), shaded: false, on: theme.text_dim, bands: None }
     } else {
         painted(look, crate::mark::ink_of(&face, tint), theme)
     };
+    tile_painted(size, radius, paint, face, ring)
+}
+
+/// A tile that is drawn in the paint it is given, and not in the one its look would make (`brand_tile` is this with the paint of
+/// `painted`): the design gallery uses it to show a mark on the plate that `painted` did not choose.
+pub fn tile_painted(size: f32, radius: f32, paint: Painted, face: Face, ring: Option<gpui_kit::Hsla>) -> Div {
     div()
         .relative()
         .size(px(size))
@@ -1485,9 +1540,31 @@ pub fn brand_tile(size: f32, radius: f32, tint: impl Into<Tint>, face: Face, rin
                 .text_color(paint.on)
                 .child(SharedString::from(letters))
                 .into_any_element(),
-            Face::Glyph(path) | Face::Logo(path) => crate::workspace::glyph(path, crate::controls::in_tile(size), paint.on).into_any_element(),
+            Face::Glyph(path) | Face::Logo(path) => match paint.bands {
+                Some(bands) => banded_glyph(path, size, bands).into_any_element(),
+                None => crate::workspace::glyph(path, crate::controls::in_tile(size), paint.on).into_any_element(),
+            },
         })
         .children(ring.map(|colour| status_dot(size, colour)))
+}
+
+/// A picture painted in several colours from its top to its bottom, as an original that is a gradient is (a picture can only be one
+/// colour in itself): it is drawn once for each band of its height, each time in that band's colour and shown through the band only.
+/// A band runs a hair into the next, so that a pixel on the line between two is drawn by one of them and never by neither.
+fn banded_glyph(path: &'static str, tile: f32, bands: [gpui_kit::Hsla; GLYPH_BANDS]) -> Div {
+    let size = crate::controls::in_tile(tile);
+    let height = size / GLYPH_BANDS as f32;
+    div().relative().size(px(size)).flex_none().children(bands.into_iter().enumerate().map(|(ix, colour)| {
+        let top = height * ix as f32;
+        div()
+            .absolute()
+            .top(px(top))
+            .left_0()
+            .w(px(size))
+            .h(px(height + 0.001))
+            .overflow_hidden()
+            .child(crate::workspace::glyph(path, crate::controls::in_tile(tile), colour).absolute().top(px(-top)).left_0())
+    }))
 }
 
 /// How a tile or a disc says how its agent stands: one dot at its corner, in the colour of the state. No ring goes round it.
