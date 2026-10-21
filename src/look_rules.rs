@@ -793,13 +793,13 @@ fn the_grep_for_corners_works_out_a_radius_through_names_sums_ifs_and_lets_and_l
 const CARD_FILES: &[(&str, usize, usize, &str)] = &[
     ("src/design/card.rs", 0, 0, "the frame says the edge once, through `Surface::edge`, and the parts that follow it draw nothing round themselves"),
     ("src/workspace/tab_facts.rs", 1, 0, "the miniature of the tab's screen is a picture and keeps the one border that frames it, which is not the card's edge"),
+    ("src/workspace/card/usage_card.rs", 0, 0, "the card's edge is the frame's alone, and its sections, its chart and its rows draw no line or shadow round themselves"),
 ];
 
 /// The files of the cards that are still to be turned to the calm way, and the slice of the order that does each. When it has, the file's
 /// row moves into `CARD_FILES` with what the file draws by hand then. They are looked for here, so that a file that moves takes its row
 /// with it.
 const CARDS_OWED: &[(&str, &str)] = &[
-    ("src/workspace/card/usage_card.rs", "build12_cards_usage_sheet: the Usage card"),
     ("src/workspace/tasks/sheet.rs", "build12_cards_usage_sheet: the New Task sheet"),
     ("src/chat_ui/ask_card.rs", "build12_cards_threads: the ask card"),
     ("src/chat_ui/view_strips.rs", "build12_cards_threads: the plan strip"),
