@@ -199,14 +199,14 @@ fn what_is_deep_or_long_or_no_text_is_let_go_of_or_read_and_does_not_end_the_pro
         ("a string of 10 MB", format!("{{\"jsonrpc\":\"2.0\",\"method\":\"m\",\"params\":{{\"a\":\"{}\"}}}}", "x".repeat(10 << 20))),
         ("10 MB of escapes in a string", format!("{{\"id\":1,\"result\":\"{}\"}}", "\\u001b[31m".repeat(1 << 20))),
     ] {
-        within(what, 10, || {
+        within(what, 2, || {
             let _ = wire::parse(&text);
         });
     }
     // A line of 10 MB, with no newline, and the same one cut by the bound.
     let line = vec![b'x'; 10 << 20];
-    assert_eq!(within("a line of 10 MB", 10, || heard(Cursor::new(&line), MOST_MESSAGE)).len(), 1);
-    let cut = within("a line of 10 MB, cut", 10, || heard(Cursor::new(&line), 1 << 20));
+    assert_eq!(within("a line of 10 MB", 2, || heard(Cursor::new(&line), MOST_MESSAGE)).len(), 1);
+    let cut = within("a line of 10 MB, cut", 2, || heard(Cursor::new(&line), 1 << 20));
     assert_eq!((cut.len(), cut[0].0.len(), cut[0].1), (1, 1 << 20, true));
     // Valid at the depth that is allowed, and refused a level deeper: a line is not a stack.
     let nested = |depth: usize| format!("{{\"id\":1,\"result\":{}0{}}}", "[".repeat(depth), "]".repeat(depth));

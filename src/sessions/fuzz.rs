@@ -113,17 +113,17 @@ fn a_session_file_that_is_deep_long_or_huge_in_its_numbers_is_read_and_does_not_
         (Product::Claude, format!("{}\n", "[".repeat(2_000_000))),
         (Product::Omp, format!("{}\n", "{\"usage\":".repeat(500_000))),
     ] {
-        within("a file of what is too big", 10, || {
+        within("a file of what is too big", 2, || {
             let (digest, _) = digest_lines(product, Cursor::new(text.as_bytes()), MOST_LINE).unwrap();
             let _ = digest.usage.map(|usage| usage.total());
         });
     }
     // Lines of 10 MB with no end, and 100,000 lines of nothing at all.
     let endless = vec![b'x'; 10 << 20];
-    let (_, let_go) = within("10 MB of one line", 10, || digest_lines(Product::Claude, Cursor::new(&endless), MOST_LINE).unwrap());
+    let (_, let_go) = within("10 MB of one line", 2, || digest_lines(Product::Claude, Cursor::new(&endless), MOST_LINE).unwrap());
     assert_eq!(let_go, 1, "the line is longer than the bound, and is read to its end and let go of");
     let nothing = vec![b'\n'; 1 << 20];
-    within("a million empty lines", 10, || digest_lines(Product::Omp, Cursor::new(&nothing), MOST_LINE).unwrap());
+    within("a million empty lines", 2, || digest_lines(Product::Omp, Cursor::new(&nothing), MOST_LINE).unwrap());
 }
 
 #[test]
@@ -133,6 +133,6 @@ fn an_agent_that_says_it_used_something_in_every_line_of_a_big_file_costs_what_t
     for n in 0..400_000 {
         text.push_str(&format!("{{\"type\":\"assistant\",\"message\":{{\"id\":\"m{n}\",\"usage\":{{\"input_tokens\":1,\"output_tokens\":1}}}}}}\n"));
     }
-    let (digest, _) = within("400,000 messages", 25, || digest_lines(Product::Claude, Cursor::new(text.as_bytes()), MOST_LINE).unwrap());
+    let (digest, _) = within("400,000 messages", 2, || digest_lines(Product::Claude, Cursor::new(text.as_bytes()), MOST_LINE).unwrap());
     assert_eq!(digest.usage.map(|usage| (usage.fresh, usage.out)), Some((400_000, 400_000)));
 }
