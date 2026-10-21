@@ -164,3 +164,68 @@ fn the_advanced_of_agents_opens_for_a_program_followed_or_one_for_the_palette_an
         "forget-palette-0",
     );
 }
+
+#[gpui_kit::test]
+fn the_more_of_agents_is_shut_for_a_file_that_says_nothing_or_what_is_so_already_and_for_the_note_a_set_up_switch_writes(
+    cx: &mut TestAppContext,
+) {
+    // The note at a session's start is written by the Set up switch of an agent's row, above the fold: it is not a reason to open More.
+    let said = Config::parse("show_thoughts = true\nnew_page = true\ncheckpoints = true\nresume_agents = true\nagents_may_focus = false").unwrap();
+    let note = Config { tell_agents: true, ..Config::default() };
+    for (what, config) in [("nothing", Config::default()), ("the defaults in as many words", said), ("the note at a session's start", note)] {
+        let (_guard, handle, view) = settings_window(cx, Page::Agents, &config);
+        let boxes = drawn(cx, handle);
+        assert!(boxes.has("settings-advanced-agents"), "{what}: the line of More is there");
+        for row in ["settings-show-thoughts", "settings-new-page", "resume-agents", "keep-checkpoints", "agents-may-start", "add-program"] {
+            assert!(!boxes.has(row), "{what}: {row} is drawn while More is shut");
+        }
+        assert!(!is_open(cx, &view, ADVANCED_AGENTS), "{what}: More is shut");
+    }
+}
+
+#[gpui_kit::test]
+fn the_more_of_agents_opens_for_thoughts_that_are_off_and_for_a_page_that_is_off_and_draws_what_is_in_it(cx: &mut TestAppContext) {
+    for (what, config) in [
+        ("show_thoughts = false", Config { show_thoughts: Some(false), ..Config::default() }),
+        ("new_page = false", Config { new_page: Some(false), ..Config::default() }),
+    ] {
+        let (_guard, handle, view) = settings_window(cx, Page::Agents, &config);
+        let boxes = drawn(cx, handle);
+        assert!(is_open(cx, &view, ADVANCED_AGENTS), "{what}: More is open from the first frame");
+        for row in ["settings-show-thoughts", "settings-new-page", "resume-agents", "keep-checkpoints"] {
+            assert!(boxes.has(row), "{what}: {row} is in More, which is open: {:?}", boxes.0.keys().collect::<Vec<_>>());
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn the_more_of_agents_opens_when_the_file_comes_to_say_the_page_is_off_and_not_for_a_save_that_changes_nothing_in_it(
+    cx: &mut TestAppContext,
+) {
+    let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
+    assert!(!is_open(cx, &view, ADVANCED_AGENTS));
+    // Another setting saves while More is shut: the window is told the file again and More has nothing new to show.
+    let mut other = Config::default();
+    other.terminal.visual_bell = !other.terminal.visual_bell;
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.show(&other, ThemeChoice::Auto, cx))).expect("the window is open");
+    assert!(!is_open(cx, &view, ADVANCED_AGENTS) && !drawn(cx, handle).has("settings-new-page"), "a save of another setting opened More");
+    // The file comes to say that a message gets no page (an edit by hand, or the switch pressed in another window): More has it in view.
+    let off = Config { new_page: Some(false), ..other };
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.show(&off, ThemeChoice::Auto, cx))).expect("the window is open");
+    assert!(is_open(cx, &view, ADVANCED_AGENTS) && drawn(cx, handle).has("settings-new-page"), "More did not open for what was set just now");
+}
+
+#[gpui_kit::test]
+fn what_a_person_shuts_of_the_more_of_agents_stays_shut_through_a_redraw_and_a_save_until_the_page_is_opened_again(cx: &mut TestAppContext) {
+    // The reason that opens it is the switch of the page, and the row that goes with the fold is its own.
+    let config = Config { new_page: Some(false), ..Config::default() };
+    let (_guard, handle, view) = settings_window(cx, Page::Agents, &config);
+    a_press_shuts_it_and_it_stays_shut_until_the_page_is_opened_again(
+        cx,
+        handle,
+        &view,
+        (Page::Agents, &config),
+        (ADVANCED_AGENTS, "settings-advanced-agents"),
+        "settings-new-page",
+    );
+}
