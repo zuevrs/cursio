@@ -67,6 +67,18 @@ pub struct Options {
     pub omp_rpc: bool,
 }
 
+thread_local! {
+    static PARSED_MODEL: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+pub fn remember_parsed_model(model: Option<String>) {
+    PARSED_MODEL.with(|cell| *cell.borrow_mut() = model);
+}
+
+pub fn take_parsed_model() -> Option<String> {
+    PARSED_MODEL.with(|cell| cell.borrow_mut().take())
+}
+
 #[cfg(test)]
 impl Options {
     /// Returns the granular `ToolScope` for this session (`none`, `read`, `panes`, `browser`, `git`, `all`, or
@@ -133,6 +145,7 @@ usage: cursio acp [options] -- AGENT [ARGS…]
 /// What the command line comes to.
 pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize) -> Result<Options, String> {
     super::tools::remember_parsed_scope(None);
+    remember_parsed_model(None);
     let mut options = Options {
         command: Vec::new(),
         cwd: std::env::current_dir().map_err(|error| format!("no folder to work in: {error}"))?,
@@ -184,6 +197,14 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
                     return Err("--name wants a name".to_string());
                 }
                 options.name = Some(name.trim().to_string());
+            }
+            "--model" => {
+                let model = value("--model")?;
+                let trimmed = model.trim();
+                if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
+                    return Err("--model wants a model".to_string());
+                }
+                remember_parsed_model(Some(trimmed.to_string()));
             }
             "--resume" => {
                 let id = value("--resume")?;

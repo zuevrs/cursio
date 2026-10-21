@@ -1024,20 +1024,23 @@ pub fn pane_tools() -> Vec<Tool> {
                 yes("wait", "With a prompt: wait until the agent is done with it, or needs the user."),
                 number("timeout", "Seconds to wait at most, with wait (30 when left out)."),
                 machine(),
+                text("model", "The model to run on: selected via session/set_config_option after session/new for a Thread helper (refused with the agent's offered list if not offered), or passed via the agent's CLI flag for a Terminal helper where its vendor card has one."),
             ],
             |params| {
                 let command = params.some("command").ok_or("command is needed: what starts the agent")?;
                 let prompt = params.some("prompt");
+                let model = params.some("model");
                 let wait = params.yes("wait") && prompt.is_some();
                 let waits = seconds(params, WAITS, 3600.0);
                 let limit =
-                    if prompt.is_some() { COMING_UP + 15 } else { 30 } + if wait { waits + 15 } else { 0 };
+                    if prompt.is_some() || model.is_some() { COMING_UP + 15 } else { 30 } + if wait { waits + 15 } else { 0 };
                 Ok(Argv::of(&["agent", "start"])
                     .machine(params)
                     .flag("--wait", wait)
                     .option("--name", params.some("name"))
                     .option("--cwd", params.some("cwd"))
                     .option("--idem", params.some("idem"))
+                    .option("--model", model)
                     .option("--prompt", prompt)
                     .option("--timeout", wait.then(|| waits.to_string()))
                     .word("--")

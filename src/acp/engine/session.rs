@@ -459,6 +459,9 @@ impl Engine {
         let loaded = std::mem::replace(&mut self.replaying, false);
         self.session = Some(session);
         self.learn_settings(&result, out);
+        if !self.apply_initial_model(out) {
+            return;
+        }
         let folder = tidy_home(&self.opts.cwd);
         let known = self.session.clone();
         self.window(out, chat::Event::Hello { who: self.who.clone(), cwd: folder.clone(), ready: true, session: known });
@@ -722,6 +725,66 @@ pub(crate) fn learned_settings(said: &Value) -> Vec<chat::Setting> {
 }
 
 impl Engine {
+    pub(super) fn apply_initial_model(&mut self, out: &mut Vec<Out>) -> bool {
+        let Some(requested) = super::options::take_parsed_model() else {
+            return true;
+        };
+        let requested = requested.trim();
+        let Some(setting) = self
+            .settings
+            .iter()
+            .find(|s| s.id == "model" || s.category == "model")
+        else {
+            self.fatal(
+                format!("model `{requested}` is not offered by {} (no models offered)", self.who),
+                out,
+            );
+            return false;
+        };
+        if let Some(choice) = setting
+            .choices
+            .iter()
+            .find(|c| c.value == requested || c.name == requested)
+            .or_else(|| {
+                setting
+                    .choices
+                    .iter()
+                    .find(|c| c.value.eq_ignore_ascii_case(requested) || c.name.eq_ignore_ascii_case(requested))
+            })
+        {
+            let setting_id = setting.id.clone();
+            let before = setting.current.clone();
+            let chosen = choice.value.clone();
+            if let Some(session) = self.session.clone() {
+                let call = self.next_id();
+                let (method, params) = match self.older.iter().find(|(own, _)| own == &setting_id) {
+                    Some((_, "session/set_model")) => {
+                        ("session/set_model", json!({"sessionId": session, "modelId": chosen}))
+                    }
+                    _ => (
+                        "session/set_config_option",
+                        json!({"sessionId": session, "configId": setting_id, "value": chosen}),
+                    ),
+                };
+                out.push(Out::Agent(request(call, method, params)));
+                self.changes.insert(call, (setting_id.clone(), before, chosen.clone()));
+                self.set_current(&setting_id, &chosen, out);
+            }
+            true
+        } else {
+            let offered: Vec<&str> = setting.choices.iter().map(|c| c.value.as_str()).collect();
+            self.fatal(
+                format!(
+                    "model `{requested}` is not offered by {} (offered: {})",
+                    self.who,
+                    offered.join(", ")
+                ),
+                out,
+            );
+            false
+        }
+    }
+
     pub(super) fn vendor(&self) -> Option<&'static crate::vendors::VendorSpec> {
         crate::vendors::acp_vendor(&self.opts.command, &self.who, self.opts.omp_rpc)
     }

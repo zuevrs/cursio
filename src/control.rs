@@ -2655,6 +2655,20 @@ pub(crate) fn shell_start_error(text: &str) -> Option<String> {
     None
 }
 
+/// Recognizes a fatal `cursio acp` startup line (`✗ ...`) printed before a Thread session came up.
+pub(crate) fn acp_start_error(text: &str) -> Option<String> {
+    for raw in text.lines() {
+        let line = raw.trim();
+        if let Some(rest) = line.strip_prefix("\u{2717} ") {
+            let trimmed = rest.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
 /// Waits for what was typed into a new pane to have started a program, and
 /// for that program to have drawn itself: what is said to it before is said
 /// to the shell, which would run it.
@@ -2683,10 +2697,25 @@ pub(crate) fn wait_until_up_from(
             let _ = line.call(&Request::Close { pane });
             return Err(format!("the program ended before it came up ({code})"));
         }
+        if let Some(status) = info.status.as_ref()
+            && status.state == AgentState::Error
+        {
+            let msg = status
+                .message
+                .clone()
+                .filter(|m| !m.trim().is_empty())
+                .unwrap_or_else(|| "the agent failed to start".to_string());
+            let _ = line.call(&Request::Close { pane });
+            return Err(msg);
+        }
         let screen = match line.call(&Request::Read { pane, lines: 0, marked: false }).map_err(io)? {
             Reply::Text { text, .. } => Some(text),
             _ => None,
         };
+        if let Some(err) = screen.as_deref().and_then(acp_start_error) {
+            let _ = line.call(&Request::Close { pane });
+            return Err(err);
+        }
         if procinfo::is_shell(&info.process) {
             if let Some(err) = screen.as_deref().and_then(shell_start_error) {
                 let _ = line.call(&Request::Close { pane });
@@ -2810,11 +2839,47 @@ fn agent_list(rest: &[String]) -> Done {
     Ok(0)
 }
 
+fn with_agent_model(line: crate::agents::StartLine, model: Option<&str>) -> Result<(String, bool), String> {
+    let is_thread = match &line {
+        crate::agents::StartLine::Thread(_) => true,
+        crate::agents::StartLine::AsGiven(cmd) => crate::agents::acp_command_of(cmd).is_some(),
+    };
+    let cmd = match line {
+        crate::agents::StartLine::Thread(cmd) | crate::agents::StartLine::AsGiven(cmd) => cmd,
+    };
+    let Some(raw_model) = model else {
+        return Ok((cmd, is_thread));
+    };
+    let trimmed = raw_model.trim();
+    if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
+        return Err("model cannot be empty".into());
+    }
+    if is_thread {
+        let flag = command_line(&["--model".to_string(), trimmed.to_string()]);
+        let updated = match cmd.find(" -- ") {
+            Some(at) => format!("{} {} -- {}", &cmd[..at], flag, &cmd[at + 4..]),
+            None => format!("{cmd} {flag}"),
+        };
+        return Ok((updated, true));
+    }
+    let raw_bin = crate::agents::binary_of(&cmd).unwrap_or_default().trim_matches(['"', '\'']);
+    let base = raw_bin.rsplit('/').next().unwrap_or(raw_bin);
+    let vendor = crate::vendors::by_binary(base).or_else(|| crate::vendors::by_key(base));
+    let Some(flag) = vendor.and_then(crate::catalogue::terminal_model_flag) else {
+        let shown = if base.is_empty() { cmd.as_str() } else { base };
+        return Err(format!(
+            "`{shown}` has no model flag on its vendor card for Terminal mode; omit `model` or start a Thread helper"
+        ));
+    };
+    let flag_words = command_line(&[flag.to_string(), trimmed.to_string()]);
+    Ok((format!("{cmd} {flag_words}"), false))
+}
+
 fn agent_start(rest: &[String]) -> Done {
     let args = Args::read(
         rest,
         &["--wait", "--terminal"],
-        &["--name", "--cwd", "--prompt", "--timeout", "--idem"],
+        &["--name", "--cwd", "--prompt", "--timeout", "--idem", "--model"],
     )?;
     if args.words.is_empty() {
         return Err("which agent? (cursio agent start claude)".into());
@@ -2825,13 +2890,15 @@ fn agent_start(rest: &[String]) -> Done {
     programs.sort_unstable();
     programs.dedup();
     let found = crate::agents::installed(&programs, &crate::agents::search_dirs());
-    let command = if args.flag(&["--terminal"]) {
-        crate::agents::command_line(&args.words)
+    let model = args.option(&["--model"]);
+    // `--terminal` runs the words as given, in the pane's own screen, never as a Thread; a `--model` is then judged by
+    // the agent's Terminal flag, as for any command that is not a Thread.
+    let start = if args.flag(&["--terminal"]) {
+        crate::agents::StartLine::AsGiven(crate::agents::command_line(&args.words))
     } else {
-        match crate::agents::start_line(&args.words, &config, &found) {
-            crate::agents::StartLine::Thread(cmd) | crate::agents::StartLine::AsGiven(cmd) => cmd,
-        }
+        crate::agents::start_line(&args.words, &config, &found)
     };
+    let (command, is_thread) = with_agent_model(start, model)?;
     let timeout = args.number(&["--timeout"])?.map(Duration::from_secs_f64);
     let parent_pane = env_pane();
     check_machine_parent_caps(parent_pane)?;
@@ -2857,6 +2924,9 @@ fn agent_start(rest: &[String]) -> Done {
         return Ok(0);
     }
     let Some(prompt) = args.option(&["--prompt"]) else {
+        if is_thread && model.is_some() {
+            wait_until_up_from(&mut line, None, pane)?;
+        }
         println!("{pane}");
         return Ok(0);
     };
