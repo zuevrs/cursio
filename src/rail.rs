@@ -418,6 +418,13 @@ pub fn cost_usd(key: &Key) -> Option<f64> {
     SLOTS.with(|slots| slots.borrow().cost_usd.get(key).copied())
 }
 
+/// What a session's `chat::Cost` is in US dollars: its amount when it is a positive number and its currency is `USD` (in any
+/// case) or not given, and `None` for any other currency.
+pub fn dollars_of(cost: &crate::chat::Cost) -> Option<f64> {
+    let currency = cost.currency.trim();
+    (cost.amount.is_finite() && cost.amount > 0.0 && (currency.is_empty() || currency.eq_ignore_ascii_case("USD"))).then_some(cost.amount)
+}
+
 /// Sets the session cost in USD for `key`.
 pub fn set_cost_usd(key: &Key, amount: Option<f64>) {
     SLOTS.with(|slots| {
@@ -4308,3 +4315,7 @@ The folder is /tmp \u{b7} not a banner
         clear_slot_controls();
     }
 }
+
+#[cfg(test)]
+#[path = "rail/currency_tests.rs"]
+mod currency_tests;

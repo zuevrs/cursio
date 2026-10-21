@@ -202,8 +202,8 @@ const NANO: f64 = 1e9;
 /// added to dollars is a wrong number, so that agent is `not told`) and more than nothing (an agent that does not know its prices says
 /// `0`, and `$0.00` would be a claim).
 fn dollars_told(said: &crate::chat::Cost) -> Option<u64> {
-    let nanos = (said.amount * NANO).round();
-    (said.amount.is_finite() && said.currency.trim().eq_ignore_ascii_case("USD") && nanos >= 1.0).then_some(nanos as u64)
+    let nanos = (crate::rail::dollars_of(said)? * NANO).round();
+    (nanos >= 1.0).then_some(nanos as u64)
 }
 
 /// Nanodollars as the rail's badge writes dollars (`$0.31`, `<$0.01`), so that one agent's cost reads the same here as on its own card.

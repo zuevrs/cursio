@@ -84,7 +84,7 @@ impl Workspace {
                     .chat()
                     .and_then(|chat| chat.usage.as_ref())
                     .and_then(|usage| usage.cost.as_ref())
-                    .map(|cost| cost.amount);
+                    .and_then(rail::dollars_of);
                 rail::set_cost_usd(&key, cost_usd);
                 let last_reply = terminal
                     .chat()
@@ -1093,6 +1093,10 @@ mod tests {
         });
     }
 }
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "rail_currency_tests.rs"]
+mod rail_currency_tests;
 
 
 

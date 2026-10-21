@@ -64,6 +64,8 @@ pub use self::list::{Listed, list_within, seconds_of, usable_id};
 pub(crate) use self::options::{Approve, Options, parse_args};
 #[cfg(test)]
 pub(crate) use self::wire::parse;
+#[cfg(all(test, feature = "gui"))]
+pub(crate) use self::wire::usage_of;
 pub use self::transcript::{Detail, Step, StepStatus};
 
 use self::ask::*;
