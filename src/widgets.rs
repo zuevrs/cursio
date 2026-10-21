@@ -1478,7 +1478,7 @@ fn inked_on(ink: MarkInk, plate: gpui_kit::Hsla, theme: Theme) -> Painted {
 /// never put on a plate tinted with it, and a plate is never tinted with a colour that the provider does not use. A mark that has no
 /// colour of its own is the `plain` one in every look.
 pub fn painted(look: AgentIcons, ink: MarkInk, theme: Theme) -> Painted {
-    use crate::theme::{contrast, mix};
+    use crate::theme::contrast;
     let quiet = quiet_tile(theme);
     let Some(colour) = flat_colour(ink) else { return inked_on(ink, quiet, theme) };
     match look {
@@ -1486,9 +1486,22 @@ pub fn painted(look: AgentIcons, ink: MarkInk, theme: Theme) -> Painted {
         AgentIcons::Colour => Painted { plate: colour, shaded: true, on: on_tint(colour), bands: None },
         AgentIcons::Brand => {
             let as_it_is = original_bands(ink).is_some_and(|original| original.iter().all(|band| contrast(*band, quiet) >= READS));
-            inked_on(ink, if as_it_is { mix(quiet, colour, 0.22) } else { quiet }, theme)
+            inked_on(ink, if as_it_is { tinted_plate(quiet, colour) } else { quiet }, theme)
         }
     }
+}
+
+/// The plate with a touch of a mark's colour in it: the quiet tile of the theme, a fifth of the way towards the colour.
+fn tinted_plate(quiet: gpui_kit::Hsla, colour: gpui_kit::Hsla) -> gpui_kit::Hsla {
+    crate::theme::mix(quiet, colour, 0.22)
+}
+
+/// The brand look on a plate with the colour of the original in it, whether or not the original is seen on that plate as it is: the
+/// third way to plate a mark, the old tinted tile with the original on it, which the design gallery draws beside the other two. A mark
+/// that has no colour of its own has none to put in a plate, and is on the quiet tile.
+pub fn painted_tinted(ink: MarkInk, theme: Theme) -> Painted {
+    let quiet = quiet_tile(theme);
+    inked_on(ink, flat_colour(ink).map_or(quiet, |colour| tinted_plate(quiet, colour)), theme)
 }
 
 /// The brand look on the theme's quiet tile, whether or not the original is seen on a tinted one: the other way to plate a mark, which
