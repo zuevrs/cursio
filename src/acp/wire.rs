@@ -256,7 +256,7 @@ pub(super) fn commands_of(update: &Value) -> Vec<chat::Command> {
 /// What a `usage_update` or `omp` usage report says: how many tokens the context holds and can hold, and what the session
 /// cost so far. A standard `usage_update` requires both `used` and `size`, while an `omp` / TSP `UsageReport` (`totalTokens`,
 /// `inputTokens`, `cost.total`, `costUsd`, `task_done`) also populates the session's token/cost counter.
-pub(super) fn usage_of(update: &Value) -> Option<chat::Event> {
+pub(crate) fn usage_of(update: &Value) -> Option<chat::Event> {
     let count = |key: &str| {
         let said = update.get(key)?;
         said.as_u64().or_else(|| said.as_f64().filter(|count| count.is_finite() && *count >= 0.0).map(|count| count as u64))
@@ -301,6 +301,7 @@ pub(super) fn usage_of(update: &Value) -> Option<chat::Event> {
     }
     if report.cost_usd.is_none()
         && let Some(cost) = cost_of(update)
+        && (cost.currency.trim().is_empty() || cost.currency.trim().eq_ignore_ascii_case("USD"))
     {
         report.cost_usd = Some(cost.amount);
     }
