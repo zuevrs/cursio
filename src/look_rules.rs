@@ -800,6 +800,14 @@ const CARD_FILES: &[(&str, usize, usize, &str)] = &[
         1,
         "the one border is the prompt well's `bordered(false)`, counted by its name and meaning none, and the one shadow is the keyboard's focus ring on a button, not the card's edge",
     ),
+    (
+        "src/rail_ui.rs",
+        0,
+        4,
+        "the pill, the card and the tip cast `cast`, which keeps the shadow inside the window's margin of 10 points, and `cast` builds it once",
+    ),
+    ("src/workspace/panes.rs", 0, 0, "the Processes and Services cards are made by `hud_card` from the frame and the head of the anatomy, and nothing here draws an edge"),
+    ("src/workspace/proc_card.rs", 0, 0, "the rows, the words and the question of the Processes card sit in the frame that `hud_card` makes, and draw no edge of their own"),
 ];
 
 /// The files of the cards that are still to be turned to the calm way, and the slice of the order that does each. When it has, the file's
@@ -808,8 +816,6 @@ const CARD_FILES: &[(&str, usize, usize, &str)] = &[
 const CARDS_OWED: &[(&str, &str)] = &[
     ("src/chat_ui/ask_card.rs", "build12_cards_threads: the ask card"),
     ("src/chat_ui/view_strips.rs", "build12_cards_threads: the plan strip"),
-    ("src/rail_ui.rs", "build12_cards_threads: the rail's card"),
-    ("src/workspace/proc_card.rs", "build12_cards_threads: the Processes card"),
     ("src/chat_ui/family_bar.rs", "build12_cards_flow: the family card"),
     ("src/workspace/overview/trays.rs", "build12_cards_flow: the cards of the Board"),
 ];

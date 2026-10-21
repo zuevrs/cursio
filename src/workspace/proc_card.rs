@@ -150,9 +150,11 @@ pub(super) fn row_element(row: &ProcRow, theme: Theme, id: impl Into<ElementId>,
         .when(row.helper, |el| el.tooltip(widgets::tip("Includes Cursio's helper", None, None, theme)))
 }
 
-/// A word on a quiet button: a tone with no line, so that it is found at rest, `HIT` tall, and not a picture that has to be guessed.
+/// A word that is a button, in the calm way's recipe for one (`widgets::Kind::Quiet`): nothing round it at rest, the wash of the design when
+/// it is pointed at and the deeper one when it is pressed. It is `HIT` tall, so that it is found and pressed without aim, and it is a word and
+/// not a picture that has to be guessed.
 fn word_button(id: impl Into<ElementId>, label: &'static str, ink: Hsla, theme: Theme) -> Stateful<gpui_kit::Div> {
-    let fills = design::quiet(&theme);
+    let (wash, press) = (design::wash(&theme), design::press(&theme));
     div()
         .id(id)
         .h(px(controls::HIT))
@@ -161,9 +163,8 @@ fn word_button(id: impl Into<ElementId>, label: &'static str, ink: Hsla, theme: 
         .flex_none()
         .items_center()
         .rounded(px(design::R_CONTROL))
-        .bg(fills.fill)
-        .hover(move |style| style.bg(fills.hover))
-        .active(move |style| style.bg(fills.pressed))
+        .hover(move |style| style.bg(wash))
+        .active(move |style| style.bg(press))
         .cursor_pointer()
         .text_size(px(12.0))
         .font_weight(gpui_kit::FontWeight::MEDIUM)
@@ -428,3 +429,6 @@ impl Workspace {
         (waited >= STOP_WATCHED, said)
     }
 }
+
+#[cfg(test)]
+mod calm_tests;
