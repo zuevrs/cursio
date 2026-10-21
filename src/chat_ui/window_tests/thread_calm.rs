@@ -224,7 +224,7 @@ fn each_kind_of_note_is_a_word_of_the_footer_or_one_short_line_with_the_rest_beh
 /// 360 it is cut at a word with `Details` at the end of the line; in both the line is one line high, and Details has all of the words.
 #[gpui_kit::test]
 fn a_note_stands_whole_in_a_wide_pane_and_is_cut_behind_details_in_a_narrow_one(cx: &mut TestAppContext) {
-    let said = "reviewer needs input: which of the three folders do you want the tests to run in first?";
+    let said = "reviewer needs you: which of the three folders do you want the tests to run in first?";
     let events = vec![
         Event::User { text: "go".into(), queued: false, files: Vec::new() },
         note(said, false),

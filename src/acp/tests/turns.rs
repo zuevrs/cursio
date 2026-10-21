@@ -1101,9 +1101,9 @@ fn three_queued_wakes_coalesce_into_one_turn_and_stop_at_a_user_message() {
             _ => None,
         })
         .collect();
-    assert!(notes.iter().any(|n| n.contains("alpha finished")));
-    assert!(notes.iter().any(|n| n.contains("beta finished")));
-    assert!(notes.iter().any(|n| n.contains("gamma finished")));
+    assert!(notes.iter().any(|n| n.contains("alpha is done")));
+    assert!(notes.iter().any(|n| n.contains("beta is done")));
+    assert!(notes.iter().any(|n| n.contains("gamma is done")));
 
     // First turn ends -> one coalesced wake turn is sent with all three reports joined by "\n\n".
     talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
@@ -1213,7 +1213,8 @@ fn duplicate_child_done_wakes_produce_one_note_upgrade_queued_report_and_allow_s
             _ => None,
         })
         .collect();
-    assert_eq!(notes1, [format!("opencode finished: \u{201c}{full_weather}\u{201d}")]);
+    // fix14_manager_words: the note of a child that finished says `is done`, the word of the lists of agents (it said `finished`).
+    assert_eq!(notes1, [format!("opencode is done: \u{201c}{full_weather}\u{201d}")]);
 
     talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
     assert_eq!(
@@ -1240,7 +1241,7 @@ fn duplicate_child_done_wakes_produce_one_note_upgrade_queued_report_and_allow_s
             _ => None,
         })
         .collect();
-    assert_eq!(notes2, ["opencode finished"], "only one Note is emitted for the second end");
+    assert_eq!(notes2, ["opencode is done"], "only one Note is emitted for the second end");
 
     // End the previous wake turn: the queued second wake turn must be sent ONCE, with the upgraded answer.
     talk.hears(json!({"jsonrpc": "2.0", "id": 4, "result": {"stopReason": "end_turn"}}));

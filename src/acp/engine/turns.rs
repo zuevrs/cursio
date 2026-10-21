@@ -452,26 +452,17 @@ impl Engine {
         }
         crate::asked::record_subagent_wake(&wake);
         let who = wake.child_name.as_deref().unwrap_or("subagent");
-        let (note, bad) = match wake.state {
-            AgentState::Waiting => {
-                let ask = wake.ask.as_deref().or(wake.message.as_deref()).unwrap_or("Needs input");
-                (format!("{who} needs input: {ask}"), false)
-            }
-            AgentState::Done => {
-                let msg = wake.message.as_deref().unwrap_or("").trim();
-                let line = if crate::server::is_generic_end_message(msg) {
-                    format!("{who} finished")
-                } else {
-                    format!("{who} finished: \u{201c}{msg}\u{201d}")
-                };
-                (line, false)
-            }
-            AgentState::Error => {
-                let msg = wake.message.as_deref().unwrap_or("Failed");
-                (format!("{who} failed: {msg}"), true)
-            }
+        // What it said, when it said anything: the server puts `Needs input`, `Done` and `Failed` where nothing was said, and those are no words
+        // to repeat after what the note already says (`reviewer needs you`, `builder is done`).
+        let said = match wake.state {
+            AgentState::Waiting => wake.ask.as_deref().or(wake.message.as_deref()).filter(|ask| *ask != "Needs input"),
+            AgentState::Done | AgentState::Error => wake.message.as_deref().filter(|msg| !crate::server::is_generic_end_message(msg)),
             _ => return,
         };
+        let Some(note) = crate::manager::wake_note(who, wake.state, said) else {
+            return;
+        };
+        let bad = wake.state == AgentState::Error;
         let note = cut(note.trim(), 300);
         self.window(out, chat::Event::Note { text: note.clone(), bad });
         let shown = if bad {
@@ -1075,7 +1066,7 @@ mod tests {
         assert!(out.iter().any(|o| matches!(
             o,
             Out::Chat(chat::Event::Note { text, bad: false })
-                if text == "worker-a needs input: Allow bash tool?"
+                if text == "worker-a needs you: Allow bash tool?"
         )));
         assert!(out.iter().any(|o| matches!(
             o,
@@ -1169,7 +1160,7 @@ mod tests {
         assert!(matches!(engine.phase, Phase::Turn(_)), "should start a turn when idle");
         assert!(out.iter().any(|o| matches!(
             o,
-            Out::Chat(chat::Event::Note { text, bad: false }) if text == "codex finished: \u{201c}Done 1\u{201d}"
+            Out::Chat(chat::Event::Note { text, bad: false }) if text == "codex is done: \u{201c}Done 1\u{201d}"
         )));
         assert!(
             !out.iter().any(|o| matches!(o, Out::Chat(chat::Event::User { .. }))),
@@ -1202,7 +1193,7 @@ mod tests {
         assert!(engine.queue[0].wake);
         assert!(out.iter().any(|o| matches!(
             o,
-            Out::Chat(chat::Event::Note { text, bad: false }) if text == "claude finished"
+            Out::Chat(chat::Event::Note { text, bad: false }) if text == "claude is done"
         )));
         assert!(
             !out.iter().any(|o| matches!(o, Out::Chat(chat::Event::User { .. }))),
