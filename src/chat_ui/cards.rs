@@ -1682,27 +1682,34 @@ pub(super) fn more_button(id: (&'static str, usize), theme: Theme, cx: &App) -> 
 
 /// The one thing that a message that waits offers: to be said now. The agent is asked to stop what it is doing, and this goes first;
 /// the other messages stay where they are. A quiet word that is drawn when the pointer is on the message, not a button with an outline.
-pub(super) fn send_now_button(id: (&'static str, usize), place: usize, text: String, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+pub(super) fn send_now_button(
+    id: (&'static str, usize),
+    place: usize,
+    text: String,
+    tip: Option<&'static str>,
+    theme: Theme,
+    view: &WeakEntity<ChatView>,
+) -> AnyElement {
     let (view, n) = (view.clone(), id.1);
-    named(
-        Button::new(id)
-            .label("Send now")
-            .ghost()
-            .compact()
-            .with_size(Size::XSmall)
-            .h(px(PILL))
-            .px(px(S2))
-            .rounded_full()
-            .text_size(px(META))
-            .text_color(theme.text)
-            .tab_stop(true)
-            .key_context(crate::controls::stop_context(format!("{}-{n}", id.0)))
-            .on_click(move |_: &ClickEvent, _, cx| {
-                view.update(cx, |this, cx| this.queue_send_now(place, text.clone(), cx)).ok();
-            }),
-        move || format!("{}-{n}", id.0),
-    )
-    .into_any_element()
+    let mut btn = Button::new(id)
+        .label("Send now")
+        .ghost()
+        .compact()
+        .with_size(Size::XSmall)
+        .h(px(PILL))
+        .px(px(S2))
+        .rounded_full()
+        .text_size(px(META))
+        .text_color(theme.text)
+        .tab_stop(true)
+        .key_context(crate::controls::stop_context(format!("{}-{n}", id.0)))
+        .on_click(move |_: &ClickEvent, _, cx| {
+            view.update(cx, |this, cx| this.queue_send_now(place, text.clone(), cx)).ok();
+        });
+    if let Some(tip) = tip {
+        btn.interactivity().tooltip(widgets::tip(tip, None, None, theme));
+    }
+    named(btn, move || format!("{}-{n}", id.0)).into_any_element()
 }
 
 /// What the menu on a row of the queue offers besides "Send now": to change the words (they go back to the field), to go before the

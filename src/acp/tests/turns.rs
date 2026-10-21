@@ -1055,6 +1055,31 @@ fn codex_send_now_steers_the_live_turn_without_cancelling_running_tools() {
 }
 
 #[test]
+fn claude_code_send_now_cancels_the_turn_and_starts_the_message_as_a_new_turn() {
+    let mut talk = Talk::new(Options {
+        command: vec!["npx".into(), "-y".into(), "@agentclientprotocol/claude-agent-acp".into()],
+        prompt: Some("first".into()),
+        ..chatty()
+    });
+    talk.up();
+    talk.says(chat::Input::Say { text: "second".into(), files: vec![] });
+    talk.says(chat::Input::Say { text: "also check Cargo.toml".into(), files: vec![] });
+    talk.heard();
+
+    talk.says(chat::Input::SendNow { at: 1, text: "also check Cargo.toml".into() });
+    assert_eq!(cancels(&talk), 1, "Claude Code ACP adapter cancels the turn to send the message first");
+    assert!(talk.sent.iter().all(|m| m["method"] != "turn/steer"));
+    assert_eq!(waiting(&talk), ["also check Cargo.toml", "second"]);
+
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "cancelled"}}));
+    assert_eq!(prompts_sent(&talk), ["first", "also check Cargo.toml"]);
+    assert_eq!(
+        crate::vendors::send_now_tip("Claude Code"),
+        Some("This agent starts the message as a new turn")
+    );
+}
+
+#[test]
 fn manager_wait_start_wait_prompt_wait_and_gap_before_pane_wait_start_one_turn() {
     use crate::control::{Goal, Wait, WaitState, agent_start_prompt_from, prompt_agent_from, wait_for_from, wait_rich_from};
     use crate::server::{Line, Server};
