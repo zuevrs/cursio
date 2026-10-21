@@ -70,7 +70,7 @@ pub(super) fn line_of(pr: &gitops::Pr) -> Option<String> {
 /// What a card says under its facts of its pull request: what the pull request itself says is the matter (`PrView::trouble`: checks
 /// that fail, changes that were asked for), and on the card of a task that is done what Merge waits for, or that it was merged. Only on
 /// that card: the words of every other card are what they were.
-pub(super) fn trouble_of<'a>(column: Column, task: bool, pr: Option<&'a PrView>) -> Option<&'a str> {
+pub(super) fn trouble_of(column: Column, task: bool, pr: Option<&PrView>) -> Option<&str> {
     let pr = pr?;
     let own = pr.trouble.as_deref();
     if column == Column::IdleDone && task { own.or(pr.merge_line.as_deref()) } else { own }
