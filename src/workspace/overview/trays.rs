@@ -505,6 +505,8 @@ struct Face {
     reading: Option<Act>,
     /// How the panes under the card stand, when it is the head of a family: the picture at its foot says it (`foot_glyph`).
     family: Count,
+    /// What the family cost, when the card is the head of one: the sum at the right end of its foot (`card_cost`).
+    cost: crate::family::Cost,
     /// The pane whose agent the card tells of, when it is one: what its offers are pressed in.
     pane: Option<PaneId>,
     /// What the agent asks, when it does: the command or the file, and the offers.
@@ -528,6 +530,15 @@ impl Workspace {
             return Kin::Alone;
         }
         Kin::Head(self.family_count(&panes, agents))
+    }
+
+    /// What the family under the card of the tab at `ix` cost so far, for the card that heads one (`Kin::Head`): the sum at the right end of its
+    /// foot. A card that is alone or under another says none.
+    fn card_cost(&self, ix: usize, kin: &Kin, agents: &[rail::Agent], cx: &gpui_kit::App) -> crate::family::Cost {
+        match kin {
+            Kin::Head(_) => self.family_cost(&self.tabs[ix].root.leaves(), agents, cx),
+            Kin::Alone | Kin::Kid => crate::family::Cost::default(),
+        }
     }
 
     /// How the card of the tab at `ix` stands in its family, in words for a script (`describe`): `alone`, `head, 2 working, 1 needs you`,
@@ -604,6 +615,7 @@ impl Workspace {
             ix,
             id: tab.id,
             column,
+            cost: self.card_cost(ix, &kin, agents, cx),
             kin,
             manager,
             title,
@@ -687,8 +699,8 @@ impl Workspace {
     }
 
     /// The foot of the card of the tab at `ix`, in words for a script (`describe`): the picture it has (`alert`, `check`, `play`, `eye`)
-    /// and what it says beside it.
-    pub(in crate::workspace) fn foot_words(&self, ix: usize, laid: &Laid, agents: &[rail::Agent]) -> String {
+    /// and what it says beside it, and the sum of what its family cost after them when it has one (`| cost $1.20`).
+    pub(in crate::workspace) fn foot_words(&self, ix: usize, laid: &Laid, agents: &[rail::Agent], cx: &gpui_kit::App) -> String {
         let (column, kin) = (laid.own[ix], self.card_kin(ix, laid, agents));
         let stand = self.card_stand(ix, agents);
         let family = match &kin {
@@ -697,7 +709,8 @@ impl Workspace {
         };
         let state = stand.look.or(self.card_rest(ix, &stand, agents));
         let glyph = foot_picture(column, stand.asks, stand.look == Some(rail::Look::Error), state, family);
-        format!("{} | {}", foot_glyph_name(glyph), self.card_foot(ix, column, &kin, &stand, agents))
+        let cost = self.card_cost(ix, &kin, agents, cx).words().map(|words| format!(" | cost {words}")).unwrap_or_default();
+        format!("{} | {}{cost}", foot_glyph_name(glyph), self.card_foot(ix, column, &kin, &stand, agents))
     }
 
     /// What the foot of the card of the tab at `ix` is set in, in words for a script (`describe`): `asks` and the colour that is drawn for
@@ -847,7 +860,8 @@ impl Workspace {
             .child(div().min_w_0().truncate().text_color(ink).child(SharedString::from(face.foot.clone())))
             .child(div().flex_1())
             .children(face.project.clone().map(|name| div().max_w(px(96.0)).flex_shrink(2.0).truncate().child(SharedString::from(name))))
-            .children(counts.map(|counts| div().flex_none().child(SharedString::from(counts))));
+            .children(counts.map(|counts| div().flex_none().child(SharedString::from(counts))))
+            .children(self.cost_chip(&face.cost, ix));
 
         let more = opened.then(|| {
             let ask = face.asked.as_ref().filter(|asked| asked.decides()).map(|asked| self.ask_block(ix, face.pane, asked, inner_w, cx));

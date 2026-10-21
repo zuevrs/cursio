@@ -1843,7 +1843,7 @@ impl Workspace {
                     {
                         out.push_str(&format!("      under: {}\n", titles.as_ref().map_or_else(|| self.tab_label(head, cx).0, |titles| titles[head].clone())));
                     }
-                    out.push_str(&format!("      foot: {}\n", self.foot_words(ix, laid, &agents)));
+                    out.push_str(&format!("      foot: {}\n", self.foot_words(ix, laid, &agents, cx)));
                     // What the foot is set in: the colour of what asks for the person, or the quiet one (`FootInk`).
                     out.push_str(&format!("      ink: {}\n", self.foot_ink_words(ix, &agents, overview.mode == ViewMode::Board)));
                 }
