@@ -797,7 +797,7 @@ impl Workspace {
 
     /// The change over the panes, with a button for each piece of it that
     /// hands the piece to the agent in front.
-    pub(super) fn render_peek(&self, area: Rect, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    pub(super) fn render_peek(&self, area: Rect, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let Some(peek) = self.files.card.peek.as_ref() else {
             return div().into_any_element();
@@ -823,7 +823,7 @@ impl Workspace {
         let kit = peek.kit.as_ref().filter(|_| matches!(peek.state, Looked::Shown(_)));
         let hint = kit.is_none() && matches!(peek.state, Looked::Shown(_)) && review_total == 0 && room.hint;
         let parts = Parts::of(area.w, matches!(peek.state, Looked::Shown(_)), updated, hint);
-        let header = self.peek_head(peek, area.w, counts, parts, &mono, cx);
+        let header = self.peek_head(peek, (area.w, counts, parts), &mono, window, cx);
         let bar = (review_total > 0).then(|| self.review_bar(review_total, target, &words, cx));
         let picked = if kit.is_some() { self.kit_selection() } else { Vec::new() };
         let picking = (!picked.is_empty()).then(|| self.selection_bar(picked.len(), target, &words, cx));
@@ -847,7 +847,7 @@ impl Workspace {
                         column = column.child(said("The rest of the change is not drawn.", theme));
                         break;
                     }
-                    column = column.child(self.hunk_head(hunk_ix, hunk, &mono, (target, &words), cx));
+                    column = column.child(self.hunk_head(hunk_ix, hunk, &mono, (target, &words), window, cx));
                     if split {
                         let pairs = split_pairs(&hunk.lines);
                         for (left_side, right_side) in pairs.into_iter().take(left) {
@@ -945,14 +945,14 @@ impl Workspace {
 
     /// The head of the change: its mark, its path, what it put in and took out, and the way to put it away. One size for the
     /// title (the name of the file) and one for all the rest; mono for the path and the numbers only. What there is not room for
-    /// goes in the order the width asks (see `head_room`), and the path gives way before the close does.
+    /// goes in the order the width asks (see `head_room`), and the path gives way before the close does. The buttons of it are stops of the
+    /// Tab key, each with the ring of a key (`card_stop`).
     fn peek_head(
         &self,
         peek: &Peek,
-        width: f32,
-        counts: Option<(usize, usize)>,
-        parts: Parts,
+        (width, counts, parts): (f32, Option<(usize, usize)>, Parts),
         mono: &SharedString,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui_kit::Div {
         let theme = self.theme;
@@ -1026,17 +1026,27 @@ impl Workspace {
             .when(parts.hint, |head| {
                 head.child(div().flex_none().text_size(px(SECOND)).text_color(theme.text_faint).child("Click a line to comment"))
             })
-            .when(parts.toggle, |head| head.child(self.view_toggle(cx)))
+            .when(parts.toggle, |head| head.child(self.view_toggle(window, cx)))
             .when(parts.steps, |head| {
-                head.child(self.step_button("peek-prev-file", assets::CHEVRON_UP, "Previous file", "[", before, false, cx))
-                    .child(self.step_button("peek-next-file", assets::CHEVRON_DOWN, "Next file", "]", after, true, cx))
+                head.child(self.step_button("peek-prev-file", assets::CHEVRON_UP, "Previous file", "[", before, false, window, cx))
+                    .child(self.step_button("peek-next-file", assets::CHEVRON_DOWN, "Next file", "]", after, true, window, cx))
             })
-            .child(probe::named(
-                round_button("peek-close", assets::CLOSE, theme, 22.0)
-                    .tooltip(widgets::tip("Close", None, Some("Esc".to_string()), theme))
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_peek(window, cx))),
-                || "peek-close".to_string(),
-            ))
+            .child(
+                self.card_stop(
+                    "peek-close",
+                    probe::named(
+                        round_button("peek-close", assets::CLOSE, theme, 22.0)
+                            .tooltip(widgets::tip("Close", None, Some("Esc".to_string()), theme))
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_peek(window, cx))),
+                        || "peek-close".to_string(),
+                    ),
+                    999.0,
+                    window,
+                    cx,
+                    |this, window, cx| this.close_peek(window, cx),
+                )
+                .flex_none(),
+            )
     }
 
     /// Whether there is a changed file before this one and after it, as `[` and `]` count them.
@@ -1047,7 +1057,7 @@ impl Workspace {
     }
 
     /// A round button of the head that goes to the file before or after this one among the changed files. At the end of the list
-    /// it is dim and does nothing.
+    /// it is dim and does nothing, and the Tab key passes it by; otherwise it is a stop of that key.
     #[allow(clippy::too_many_arguments)]
     fn step_button(
         &self,
@@ -1057,17 +1067,21 @@ impl Workspace {
         key: &'static str,
         on: bool,
         forward: bool,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        probe::named(
+        let button = probe::named(
             round_button(id, icon, theme, 22.0)
                 .tooltip(widgets::tip(label, None, Some(key.to_string()), theme))
                 .when(!on, |button| button.opacity(controls::DISABLED).cursor_default())
                 .when(on, |button| button.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.peek_file(forward, window, cx)))),
             move || id.to_string(),
-        )
-        .into_any_element()
+        );
+        if !on {
+            return button.into_any_element();
+        }
+        self.card_stop(id, button, 999.0, window, cx, move |this, window, cx| this.peek_file(forward, window, cx)).flex_none().into_any_element()
     }
 
     /// The button that hands something to the agent in front: one look wherever it is. It is lit when the pane takes what it
@@ -1105,6 +1119,7 @@ impl Workspace {
         hunk: &diff::Hunk,
         mono: &SharedString,
         (target, words): (Target, &str),
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
         let theme = self.theme;
@@ -1139,8 +1154,19 @@ impl Workspace {
                     .child(SharedString::from(hunk.head.clone())),
             )
             .children(counts_text(Some(&diff::Count { added, removed, binary: false }), theme).map(|counts| counts.font_family(mono.clone()).text_size(px(SECOND))))
-            .children(self.ship_hunk_buttons(ix, cx))
-            .child(probe::named(button, move || format!("peek-send-{ix}")))
+            .children(self.ship_hunk_buttons(ix, window, cx))
+            // The pill has a fill, so the ring of the key is laid over it (`card_stop_over`).
+            .child(
+                self.card_stop_over(
+                    &format!("peek-send-{ix}"),
+                    probe::named(button, move || format!("peek-send-{ix}")),
+                    999.0,
+                    window,
+                    cx,
+                    move |this, window, cx| this.send_hunk(ix, window, cx),
+                )
+                .flex_none(),
+            )
             .into_any_element()
     }
 

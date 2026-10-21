@@ -1482,7 +1482,7 @@ impl Render for Workspace {
         }
         // A change that is looked at is over the panes.
         if self.card_peeking() {
-            root = root.child(self.render_peek(area, cx));
+            root = root.child(self.render_peek(area, window, cx));
         }
         if self.previewing() {
             root = root.child(self.render_preview(area, window, cx));
