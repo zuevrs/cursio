@@ -156,7 +156,7 @@ fn used_sections(ws: &Workspace, spend: &sessions::Spend, place: Option<&str>, c
     let usage = &ws.files.card.usage;
     let month = ws.files.card.usage_month;
     let said = |kinds: &sessions::Kinds| ws.spent_said(kinds);
-    let rows = model_rows(&spend.models);
+    let rows = model_rows_for_spend(spend);
     let mut out: Vec<gpui_kit::AnyElement> = vec![caption("Used", Some(period(month, cx, theme)), theme).into_any_element()];
     out.push(
         div()

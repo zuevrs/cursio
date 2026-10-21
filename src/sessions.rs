@@ -1486,7 +1486,7 @@ impl Kinds {
             (self.omp, prices[2], self.omp_cost_nanos),
             (self.pi, prices[2], self.pi_cost_nanos),
         ] {
-            if usage.total() == 0 && usage.cached == 0 {
+            if usage.total() == 0 && usage.cached == 0 && recorded_nanos == 0 {
                 continue;
             }
             if recorded_nanos > 0 {
@@ -1497,6 +1497,17 @@ impl Kinds {
                     / 1_000_000.0;
             }
             any = true;
+        }
+        for recorded_nanos in [
+            self.cursor_cost_nanos,
+            self.opencode_cost_nanos,
+            self.gemini_cost_nanos,
+            self.dsh_cost_nanos,
+        ] {
+            if recorded_nanos > 0 {
+                sum += recorded_nanos as f64 / 1_000_000_000.0;
+                any = true;
+            }
         }
         any.then_some(sum)
     }
