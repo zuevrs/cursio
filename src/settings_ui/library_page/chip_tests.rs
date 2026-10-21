@@ -29,8 +29,9 @@ fn the_chips_of_a_skill_are_one_for_each_agent_that_is_here_and_the_ones_that_ar
     cx.background_executor.run_until_parked();
     cx.update_window(handle, |_, _, cx| {
         view.update(cx, |view, cx| {
-            // omp and pi have no folder here: they are the programs that are missing.
-            view.library.here = vec![Who::Claude, Who::Codex, Who::Cursor, Who::Gemini, Who::OpenCode];
+            // omp and pi have no folder here: they are the programs that are missing. dsh is one of the library's agents since
+            // `fix16_agent_dsh_gemini`, so it is here too (three that are missing are said as a number, not as names).
+            view.library.here = vec![Who::Claude, Who::Codex, Who::Cursor, Who::Gemini, Who::OpenCode, Who::Dsh];
             view.library.skills = vec![SkillRow {
                 name: "review".to_string(),
                 about: "Reads a change before it is merged".to_string(),

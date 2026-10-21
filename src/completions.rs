@@ -145,7 +145,7 @@ pub const VERBS: &[Verb] = &[
         "worktree",
         "a git worktree of its own for a task",
         &["new", "list", "archive"],
-        &["--agent", "--base", "--branch", "--setup", "--no-setup", "--repo", "--pane", "--json", "--force"],
+        &["--agent", "--prompt", "--wait", "--timeout", "--terminal", "--base", "--branch", "--setup", "--no-setup", "--repo", "--pane", "--json", "--force"],
         More::Nothing,
     ),
     verb(
@@ -189,8 +189,8 @@ pub const VERBS: &[Verb] = &[
     verb(
         "agent",
         "start an agent in a new pane, or give the one in a pane work",
-        &["start", "prompt", "explain"],
-        &["--name", "--cwd", "--prompt", "--idem", "--wait", "--timeout", "--json"],
+        &["list", "start", "prompt", "stop", "explain"],
+        &["--name", "--cwd", "--model", "--prompt", "--idem", "--wait", "--timeout", "--json"],
         More::Paths,
     ),
     verb(
