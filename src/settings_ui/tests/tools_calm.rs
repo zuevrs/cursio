@@ -188,4 +188,6 @@ fn the_words_that_find_the_card_of_the_list_have_every_word_of_the_threads_row_a
     }
     assert!(words.split_whitespace().any(|known| known == "cockpit"), "the Welcome's own word for the tools finds it");
     assert_eq!(mcp_setup::TOOLS_FOR_THREADS, "Threads in Cursio");
+    assert!(page_words::TOOLS_FOUND_AT_START.contains("next Thread") && page_words::TOOLS_FOUND_AT_START.contains("MCP servers"));
+    assert!(page_words::TOOLS_FOR_THREADS_ABOUT.contains("next Thread") && page_words::TOOLS_FOR_THREADS_ABOUT.contains("MCP servers"));
 }

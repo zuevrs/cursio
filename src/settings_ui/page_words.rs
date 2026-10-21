@@ -6,9 +6,10 @@
 /// Return after the words, which sends them" (`VoiceConfig::send`); the title already says after what, so the line says why.
 pub(super) const SENDS_AT_ONCE: &str = "Sends them at once";
 
-/// What the row of the Threads (`mcp_setup::TOOLS_FOR_THREADS`) says when it is rested on: what the switch is for a new Thread and for one
-/// that is running.
-pub(super) const TOOLS_FOR_THREADS_ABOUT: &str = "New Threads get them; one that is running keeps what it began with";
+/// What the row of the Threads (`mcp_setup::TOOLS_FOR_THREADS`) says when it is rested on: what the switch is for the next Thread and for
+/// one that is running, and for the MCP servers that are on.
+pub(super) const TOOLS_FOR_THREADS_ABOUT: &str =
+    "Applies to the next Thread, with the MCP servers that are on; a running Thread keeps what it began with";
 
 /// What a search lists the card that lists the agents and what each has of Cursio's tools as (it has no heading over it). It has the
 /// name of the Threads' row in it (`mcp_setup::TOOLS_FOR_THREADS`) so that a search for that name finds the card before the words of other
@@ -19,8 +20,9 @@ pub(super) const AGENTS_WITH_THE_TOOLS: &str = "Threads in Cursio and each agent
 /// Welcome still calls the tools, "Cockpit tools", so a person who read it there finds the switch by the word) and the note under it.
 pub(super) const AGENTS_WITH_THE_TOOLS_WORDS: &str = "mcp tools claude codex cursor omp pi opencode threads in cursio thread chat chats acp cockpit give agents panes browser screen update take away restart start running finds knows learns";
 
-/// The note under that card: when an agent finds the tools, which is what a person who gave them and sees nothing is looking for.
-pub(super) const TOOLS_FOUND_AT_START: &str = "An agent finds the tools when it starts: restart one that is running.";
+/// The note under that card: when the tools and MCP servers apply, which is what a person who gave them and sees nothing is looking for.
+pub(super) const TOOLS_FOUND_AT_START: &str =
+    "Tools and MCP servers apply to the next Thread, and to an agent when it starts: restart one that is running.";
 
 /// What the one box of a new computer says while it is empty. It is read whole in the box at the width of a small window (640 points),
 /// where the one it had before ("me@mini.local, or a name from your ssh config", with a box for the name beside it) was cut in the middle
