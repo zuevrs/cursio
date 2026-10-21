@@ -489,8 +489,10 @@ impl Workspace {
             if self.files.open {
                 self.card_describe(self.files.card.view, &mut out, cx);
             }
-        } else {
-            // A file that stays beside its Thread when the Files panel is shut is told here, as the panel would tell it.
+        }
+        // A file that stays beside its Thread when the Files panel is shut is told here (with or without the Sessions panel), as the
+        // Files panel would tell it.
+        if !self.files.open {
             self.preview_describe(&mut out);
         }
         if self.browser.window_open {
