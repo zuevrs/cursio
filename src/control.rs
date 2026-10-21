@@ -2486,6 +2486,7 @@ pub fn interrupt_kind(tsp_active: bool, is_thread: bool) -> InterruptKind {
 
 fn agent(rest: &[String]) -> Done {
     match rest.first().map(String::as_str) {
+        Some("list" | "ls") => agent_list(&rest[1..]),
         Some("start") => agent_start(&rest[1..]),
         Some("prompt") => agent_prompt(&rest[1..]),
         Some("stop") => agent_stop(&rest[1..]),
@@ -2742,6 +2743,73 @@ fn command_line(words: &[String]) -> String {
     crate::agents::command_line(words)
 }
 
+fn format_agent_roster_json(roster: &[crate::catalogue::RosterEntry]) -> Value {
+    Value::Array(
+        roster
+            .iter()
+            .map(|entry| {
+                let models = match &entry.models {
+                    Some(list) if !list.is_empty() => json!(list),
+                    _ => json!("unknown"),
+                };
+                let version = match (&entry.installed, &entry.version) {
+                    (false, _) => Value::Null,
+                    (true, Some(v)) => json!(v),
+                    (true, None) => json!("unknown"),
+                };
+                json!({
+                    "id": entry.id,
+                    "name": entry.name,
+                    "command": entry.command,
+                    "installed": entry.installed,
+                    "version": version,
+                    "opens": entry.opens,
+                    "signed_in": entry.signed_in,
+                    "models": models,
+                })
+            })
+            .collect(),
+    )
+}
+
+fn format_agent_roster_words(roster: &[crate::catalogue::RosterEntry]) -> String {
+    let mut lines: Vec<String> = Vec::with_capacity(roster.len());
+    for entry in roster {
+        let state = if entry.installed {
+            match entry.version.as_deref() {
+                Some(v) => format!("installed ({v})"),
+                None => "installed (version unknown)".to_string(),
+            }
+        } else {
+            "not installed".to_string()
+        };
+        let models = match &entry.models {
+            Some(list) if !list.is_empty() => list.join(", "),
+            _ => "unknown".to_string(),
+        };
+        lines.push(format!(
+            "{} ({}): {} | opens: {} | signed in: {} | models: {}",
+            entry.command, entry.name, state, entry.opens, entry.signed_in, models
+        ));
+    }
+    lines.join("\n")
+}
+
+fn agent_list(rest: &[String]) -> Done {
+    let args = Args::read(rest, &["--json"], &[])?;
+    if !args.words.is_empty() {
+        return Err("usage: cursio agent list [--json]".into());
+    }
+    let config = Config::load().0;
+    let roster = crate::catalogue::agent_roster(&config);
+    if args.flag(&["--json"]) {
+        println!("{}", serde_json::to_string_pretty(&format_agent_roster_json(&roster)).unwrap_or_default());
+    } else {
+        println!("{}", format_agent_roster_words(&roster));
+    }
+    Ok(0)
+}
+
 fn agent_start(rest: &[String]) -> Done {
     let args = Args::read(
         rest,
@@ -2910,6 +2978,10 @@ pub(crate) fn prompt_agent_with(
     let wait = Wait { goal: Goal::Settled, after: before, timeout, fall_back: true, baseline };
     report_from(line, caller, pane, &wait)
 }
+
+#[cfg(test)]
+#[path = "control_roster_tests.rs"]
+mod roster_tests;
 
 #[cfg(test)]
 mod tests {

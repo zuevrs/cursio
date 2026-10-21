@@ -1222,6 +1222,15 @@ pub fn pane_tools() -> Vec<Tool> {
                     .answering(&[0, 1, 2, 3, 4, 124]))
             },
         ),
+        Tool::new(
+            "agent_list",
+            "List known coding agents",
+            "The nine coding agents Cursio knows (`claude`, `codex`, `omp`, `pi`, `cursor-agent`, `opencode`, `gemini`, `grok`, `dsh`), which are installed on PATH, each installed one's version, whether `agent_start` opens it as a Thread or in a Terminal, whether it is signed in (`yes`, `no`, or `unknown`), and its models where Cursio knows them (`unknown` where it does not).",
+            Group::Panes,
+            Effect::Reads,
+            vec![],
+            |_params| Ok(Argv::of(&["agent", "list", "--json"]).done(30)),
+        ),
     ]
 }
 
@@ -3232,6 +3241,9 @@ mod tests {
     fn text_of(answer: &Value) -> String {
         answer["result"]["content"][0]["text"].as_str().unwrap_or_default().to_string()
     }
+
+    #[path = "../../mcp_roster_tests.rs"]
+    mod roster_tests;
 
     // ---- options ----
 

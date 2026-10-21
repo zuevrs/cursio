@@ -277,6 +277,16 @@ pub(crate) fn spawn_until(command: &mut Command, deadline: Instant) -> std::io::
 /// Runs `program` with `args` in its own process group (`setsid`), bounded by `within` and 4 KiB of output,
 /// killing `-pid` with `SIGKILL` on timeout or before reaping.
 pub fn version_of_binary_within(program: &Path, args: &[&str], within: Duration) -> Option<String> {
+    let (ok, stdout_text, stderr_text) = output_of_binary_within(program, args, within)?;
+    if !ok {
+        return None;
+    }
+    let line = first_line_of(&stdout_text);
+    let chosen = if line.is_empty() { first_line_of(&stderr_text) } else { line };
+    (!chosen.is_empty()).then_some(chosen)
+}
+
+fn output_of_binary_within(program: &Path, args: &[&str], within: Duration) -> Option<(bool, String, String)> {
     let deadline = Instant::now() + within;
     let mut command = Command::new(program);
     command
@@ -285,7 +295,8 @@ pub fn version_of_binary_within(program: &Path, args: &[&str], within: Duration)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .env("TERM", "dumb")
-        .env("NO_COLOR", "1");
+        .env("NO_COLOR", "1")
+        .env_remove("CURSIO_PANE");
     // SAFETY: only `setsid` and async-signal-safe signal mask restoration run between fork and exec.
     unsafe {
         command.pre_exec(|| {
@@ -335,15 +346,10 @@ pub fn version_of_binary_within(program: &Path, args: &[&str], within: Duration)
         return None;
     }
     let status = child.wait().ok()?;
-    if !status.success() {
-        return None;
-    }
     let drain_wait = deadline.saturating_duration_since(Instant::now()).max(Duration::from_secs(2));
     let stdout_text = out_rx.recv_timeout(drain_wait).unwrap_or_default();
     let stderr_text = err_rx.recv_timeout(drain_wait).unwrap_or_default();
-    let line = first_line_of(&stdout_text);
-    let chosen = if line.is_empty() { first_line_of(&stderr_text) } else { line };
-    (!chosen.is_empty()).then_some(chosen)
+    Some((status.success(), stdout_text, stderr_text))
 }
 
 // ---- what is known of the agents ----------------------------------------------------------------------------------------
@@ -1351,6 +1357,196 @@ pub fn picking_order<'a>(entries: &'a [Entry], config: &Config, state_of: &dyn F
     rows.sort_by_key(|(_, state, default)| (!*default, state.rank()));
     rows
 }
+
+/// One of the nine known coding agents as `cursio agent list` reports it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RosterEntry {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub command: &'static str,
+    pub installed: bool,
+    pub version: Option<String>,
+    pub opens: &'static str,
+    pub signed_in: &'static str,
+    pub models: Option<Vec<String>>,
+}
+
+/// The command-line flag a Terminal helper takes for `--model`, where the agent's CLI has one.
+pub fn terminal_model_flag(vendor: crate::vendors::VendorId) -> Option<&'static str> {
+    use crate::vendors::VendorId::*;
+    match vendor {
+        Claude | Codex | Omp | Pi | Cursor | OpenCode | Gemini | Grok => Some("--model"),
+        Dsh => None,
+    }
+}
+
+fn first_run_agent_for(vendor: crate::vendors::VendorId) -> welcome::Agent {
+    use crate::vendors::VendorId::*;
+    match vendor {
+        Claude => welcome::Agent::Claude,
+        Codex => welcome::Agent::Codex,
+        Omp => welcome::Agent::Omp,
+        Pi => welcome::Agent::Pi,
+        Cursor => welcome::Agent::Cursor,
+        OpenCode => welcome::Agent::OpenCode,
+        Gemini => welcome::Agent::Gemini,
+        Grok => welcome::Agent::Grok,
+        Dsh => welcome::Agent::Dsh,
+    }
+}
+
+fn known_models_for(vendor: crate::vendors::VendorId, home: Option<&Path>) -> Option<Vec<String>> {
+    if vendor != crate::vendors::VendorId::Omp {
+        return None;
+    }
+    let cfg = match home {
+        Some(home) => crate::acp::omp_rpc::OmpModelConfig::load_from_dir(&home.join(".omp").join("agent")),
+        None => crate::acp::omp_rpc::OmpModelConfig::load(),
+    };
+    let mut models: Vec<String> = Vec::new();
+    for model in cfg
+        .roles
+        .values()
+        .chain(cfg.presets.iter().flat_map(|preset| preset.roles.values()))
+    {
+        let trimmed = model.trim();
+        if !trimmed.is_empty() && !models.iter().any(|existing| existing == trimmed) {
+            models.push(trimmed.to_string());
+        }
+    }
+    (!models.is_empty()).then_some(models)
+}
+
+fn signed_in_for_roster(
+    vendor: crate::vendors::VendorId,
+    binary_path: Option<&Path>,
+    version_responded: bool,
+    home: Option<&Path>,
+    within: Duration,
+) -> &'static str {
+    let agent = first_run_agent_for(vendor);
+    let check = firstrun::check_of(agent);
+    let var_set = |name: &str| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+    let file_there = |file: &str| home.is_some_and(|home| home.join(file).exists());
+    if firstrun::signed_in_from(&check, &var_set, &file_there, None) == Some(true) {
+        return "yes";
+    }
+    if version_responded
+        && let Some(cmd) = check.command
+        && !cmd.is_empty()
+        && let Some(path) = binary_path
+        && let Some((ok, stdout_text, stderr_text)) = output_of_binary_within(path, cmd, within)
+    {
+        let combined = if stderr_text.is_empty() {
+            stdout_text
+        } else {
+            format!("{stdout_text}\n{stderr_text}")
+        };
+        let lower = combined.to_ascii_lowercase();
+        if combined.contains("\"loggedIn\": false")
+            || combined.contains("\"loggedIn\":false")
+            || lower.contains("not logged in")
+            || lower.contains("not signed in")
+            || lower.contains("logged out")
+            || lower.contains("unauthenticated")
+            || lower.contains("login required")
+        {
+            return "no";
+        }
+        if combined.contains("\"loggedIn\": true")
+            || combined.contains("\"loggedIn\":true")
+            || lower.contains("logged in")
+        {
+            return "yes";
+        }
+        let ran = firstrun::Ran::Ended {
+            code: Some(if ok { 0 } else { 1 }),
+            first_line: first_line_of(&combined),
+        };
+        return match firstrun::signed_in_from(&check, &var_set, &file_there, Some(&ran)) {
+            Some(true) => "yes",
+            Some(false) => "no",
+            None => "unknown",
+        };
+    }
+    "unknown"
+}
+
+/// The nine known coding agents, probed on `PATH` and in `HOME`.
+pub fn agent_roster(config: &Config) -> Vec<RosterEntry> {
+    let dirs = crate::agents::search_dirs();
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    agent_roster_in(config, &dirs, home.as_deref())
+}
+
+/// The nine known coding agents, probed in `dirs` and `home`.
+pub fn agent_roster_in(config: &Config, dirs: &[PathBuf], home: Option<&Path>) -> Vec<RosterEntry> {
+    const PROBE_WITHIN: Duration = Duration::from_millis(800);
+    let candidates = crate::agents::candidates(config);
+    let mut programs: Vec<&str> = candidates.iter().flat_map(crate::agents::Agent::programs).collect();
+    for vendor in crate::vendors::VendorId::ALL {
+        programs.push(vendor.spec().tui_binary);
+    }
+    programs.push("npx");
+    programs.sort_unstable();
+    programs.dedup();
+    let found = crate::agents::installed(&programs, dirs);
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = crate::vendors::VendorId::ALL
+            .iter()
+            .copied()
+            .map(|vendor| {
+                let found = &found;
+                scope.spawn(move || {
+                    let spec = vendor.spec();
+                    let binary_path = crate::agents::find(spec.tui_binary, dirs);
+                    let installed = binary_path.is_some();
+                    let version = binary_path
+                        .as_deref()
+                        .and_then(|path| version_of_binary_within(path, &["--version"], PROBE_WITHIN));
+                    let words = [spec.tui_binary.to_string()];
+                    let opens = if installed {
+                        match crate::agents::start_line(&words, config, found) {
+                            crate::agents::StartLine::Thread(_) => "Thread",
+                            crate::agents::StartLine::AsGiven(_) => "Terminal",
+                        }
+                    } else {
+                        let mut hypothetical = found.clone();
+                        hypothetical.insert(spec.tui_binary.to_string());
+                        hypothetical.insert("npx".to_string());
+                        match crate::agents::start_line(&words, config, &hypothetical) {
+                            crate::agents::StartLine::Thread(_) => "Thread",
+                            crate::agents::StartLine::AsGiven(_) => "Terminal",
+                        }
+                    };
+                    let signed_in = signed_in_for_roster(
+                        vendor,
+                        binary_path.as_deref(),
+                        version.is_some(),
+                        home,
+                        PROBE_WITHIN,
+                    );
+                    let models = known_models_for(vendor, home);
+                    RosterEntry {
+                        id: spec.key,
+                        name: spec.display_name,
+                        command: spec.tui_binary,
+                        installed,
+                        version,
+                        opens,
+                        signed_in,
+                        models,
+                    }
+                })
+            })
+            .collect();
+        handles.into_iter().filter_map(|handle| handle.join().ok()).collect()
+    })
+}
+
+#[cfg(test)]
+#[path = "catalogue_roster_tests.rs"]
+mod roster_tests;
 
 #[cfg(test)]
 mod tests {
