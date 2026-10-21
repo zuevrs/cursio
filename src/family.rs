@@ -188,12 +188,104 @@ pub fn latest_events(lines: &[crate::manager::Line]) -> std::collections::HashMa
     latest
 }
 
+// ---- what a family cost ----------------------------------------------------------------------------------------------------
+
+/// The first line of the tip of a family's sum. A Thread keeps what it cost in its own view and takes it away when its pane closes, so the
+/// sum is of the agents that are open: it never claims to be what the family cost in all.
+const OPEN_NOW: &str = "Of the agents open now";
+
+/// Nanodollars in a dollar. Money is kept as whole nanodollars in a `u64`: an amount that an agent says as a float is rounded once, when it
+/// is taken in, a sum of agents is a sum of whole numbers, and a `Bar` that holds it keeps its `Eq`.
+const NANO: f64 = 1e9;
+
+/// What an agent said its session cost, as money that a family can add: dollars (the window writes `$`, and an amount in another currency
+/// added to dollars is a wrong number, so that agent is `not told`) and more than nothing (an agent that does not know its prices says
+/// `0`, and `$0.00` would be a claim).
+fn dollars_told(said: &crate::chat::Cost) -> Option<u64> {
+    let nanos = (said.amount * NANO).round();
+    (said.amount.is_finite() && said.currency.trim().eq_ignore_ascii_case("USD") && nanos >= 1.0).then_some(nanos as u64)
+}
+
+/// Nanodollars as the rail's badge writes dollars (`$0.31`, `<$0.01`), so that one agent's cost reads the same here as on its own card.
+fn dollars_words(nanos: u64) -> String {
+    crate::rail::format_cost_usd(nanos as f64 / NANO).unwrap_or_default()
+}
+
+/// An agent of a family and what it said its session cost.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Member {
+    name: String,
+    /// What it said, in nanodollars, when that is money to add (`dollars_told`). An agent that says nothing, or says it in another currency,
+    /// is not counted, and is never priced by a guess (no tokens times a table of prices).
+    told: Option<u64>,
+}
+
+/// What a family cost so far, as far as the agents that are open say: the line at the right end of the head of the roster over a chat's field
+/// and of a manager's card on the Board. Only a Thread tells a cost, so a family with a Terminal agent in it is a floor (`at least`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Cost {
+    /// The agents of the family in the order they were started (a pane's number only goes up, so a pane is after the one that began it).
+    members: Vec<Member>,
+    /// Whether one of them began another: panes that no one here began are no family, and a family that began nothing has no sum.
+    began: bool,
+}
+
+/// What the family under the panes `heads` cost: every pane under them (`relations` are each pane with the pane that began it), each counted
+/// once, that `agent_of` knows as an agent, with its name and what it said its session cost.
+pub fn cost_under(heads: &[u32], relations: &[(u32, Option<u32>)], agent_of: impl Fn(u32) -> Option<(String, Option<crate::chat::Cost>)>) -> Cost {
+    let mut panes: Vec<u32> = heads.iter().flat_map(|head| crate::wire::subtree_panes(*head, relations)).collect();
+    panes.sort_unstable();
+    panes.dedup();
+    let began = relations.iter().any(|(pane, parent)| panes.contains(pane) && parent.is_some_and(|parent| parent != *pane && panes.contains(&parent)));
+    let members = panes
+        .into_iter()
+        .filter_map(agent_of)
+        .map(|(name, said)| Member { name, told: said.as_ref().and_then(dollars_told) })
+        .collect();
+    Cost { members, began }
+}
+
+impl Cost {
+    /// What the agents that tell add up to, when there is a sum to say: a family of more than one agent, one of which began another, and at
+    /// least one that tells. A manager with no helpers has none (its own cost stays on its card in the rail), and a family where no one
+    /// tells has none: never `$0.00`.
+    fn sum(&self) -> Option<u64> {
+        if !self.began || self.members.len() < 2 {
+            return None;
+        }
+        self.members.iter().filter_map(|member| member.told).reduce(u64::saturating_add)
+    }
+
+    /// The one quiet line: `$1.20`, or `at least $0.54` when an agent of the family does not tell. None when there is no sum to say.
+    pub fn words(&self) -> Option<String> {
+        let sum = dollars_words(self.sum()?);
+        Some(if self.members.iter().all(|member| member.told.is_some()) { sum } else { format!("at least {sum}") })
+    }
+
+    /// The tip of the line: that it counts the agents that are open now, then every agent of the family in the order it was started with
+    /// what it said, or `not told` (a tip keeps no line breaks, so one line runs on).
+    pub fn tip(&self) -> Option<(String, String)> {
+        self.sum()?;
+        let said: Vec<String> = self
+            .members
+            .iter()
+            .map(|member| match member.told {
+                Some(nanos) => format!("{} {}", member.name, dollars_words(nanos)),
+                None => format!("{} not told", member.name),
+            })
+            .collect();
+        Some((OPEN_NOW.to_string(), said.join(" \u{b7} ")))
+    }
+}
+
 /// What the window tells a chat of the panes it started: who they are, most pressing first, and the line of a start that the caps
 /// refused (`refusal_note`), which stands over the list until the next start is taken.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Bar {
     pub kids: Vec<Kin>,
     pub refused: Option<String>,
+    /// What the family cost so far, as far as it says (nothing to draw when it says none).
+    pub cost: Cost,
 }
 
 impl Bar {
@@ -201,7 +293,13 @@ impl Bar {
     /// order they were given in.
     pub fn new(mut kids: Vec<Kin>, refused: Option<String>) -> Bar {
         kids.sort_by_key(|kin| kin.look.urgency());
-        Bar { kids, refused }
+        Bar { kids, refused, cost: Cost::default() }
+    }
+
+    /// The same bar with what the family cost.
+    pub fn with_cost(mut self, cost: Cost) -> Bar {
+        self.cost = cost;
+        self
     }
 
     /// Whether there is nothing to show over the field.
@@ -438,6 +536,9 @@ pub fn refusal_hint(note: &str) -> Option<String> {
         },
     })
 }
+
+#[cfg(test)]
+mod cost_tests;
 
 #[cfg(test)]
 mod tests {
