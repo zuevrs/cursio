@@ -58,7 +58,7 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
        cursio agent start [--name N] [--cwd DIR] [--prompt TEXT] [--idem KEY] [--wait] [--] COMMAND...
                               start an agent in a new pane, and give it work (a plain known agent opens a Thread; any other command line runs in its own screen; exit 5 when refused)
        cursio agent prompt PANE [--wait] [--timeout SECONDS] [--] TEXT...
-                              give the agent in a pane work
+                              give the agent in a pane work (`cursio agent stop PANE` stops a running turn without closing the pane)
        cursio agent explain [PANE] [--json]
                               the signals behind the agent's current state
        cursio plugin list|enable|disable|reload|logs|doctor [ID] [--json] [-n N] [--machine NAME] (cursio plugin --help)
@@ -106,7 +106,8 @@ Cursio is a terminal cockpit and session server for coding agents. Any outer cod
 
 ## 4. Agent & Subagent Lifecycle (`agent`, `spawn`, `close`, `kill`)
 - `cursio agent start [--name <name>] [--cwd <dir>] [--idem <key>] [--prompt <text>] [--wait] [--terminal] [--] <command...>`: Spawn a new agent pane in `--cwd` (the project, or a Worktree's folder: helpers that write files at the same time each get a Worktree of their own via `cursio worktree new --agent`, while helpers that only read do not need one). A plain known agent opens a Thread (`--terminal` or a command with flags runs in its own screen); repeating the same `--idem <key>` and command within 10 minutes returns the existing pane; a different command under the same key exits `5`. When run inside an existing pane (`$CURSIO_PANE`), the new pane records `parent_pane` automatically; when the child transitions to `waiting` (needs input) or finishes (`done`/`error`), Cursio wakes the parent pane (`[cursio] pane N (name) finished ...`) and surfaces the child's ask.
-- `cursio agent prompt <pane> [--wait] [--timeout <secs>] [--] <text...>`: Send a prompt to an agent pane and optionally wait.
+- `cursio agent prompt <pane> [--wait] [--interrupt] [--timeout <secs>] [--] <text...>`: Send a prompt to an agent pane and optionally wait. A prompt sent without `--interrupt` to a helper at work waits in its queue until the turn ends (and stopping the helper drops it); `--interrupt` stops the current turn first and runs `<text...>` as the next turn.
+- `cursio agent stop <pane> [--json] [--timeout <secs>]`: Stop the running turn in `<pane>` without closing the pane or killing the agent (cancels a Thread's turn and drops any queued prompt, or sends Escape (`esc`) to a Terminal agent; if a subprocess in a Terminal pane ignores Escape, send `ctrl-c` with `cursio keys`).
 - `cursio agent explain [<pane>] [--json]`: Inspect the exact signals contributing to `<pane>`'s current agent state (last hook event & age, screen prompt/spinner match, active ACP turn/ask, child process tree PIDs, output silence duration).
 - `cursio close --subtree <pane>` (or `cursio kill --subtree <pane>`): Cleanly terminate `<pane>` and all descendant subagent panes in its subtree.
 

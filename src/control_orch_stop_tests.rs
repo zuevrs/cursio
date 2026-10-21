@@ -150,4 +150,11 @@ fn agent_prompt_with_interrupt_stops_first_then_prompts_and_waits_for_the_new_tu
         after.status.as_ref().and_then(|s| s.message.as_deref()),
         Some("Turn 3 finished")
     );
+
+    // 4. `USAGE` and `SKILL_MARKDOWN` explain `cursio agent stop` and `--interrupt` on `cursio agent prompt`.
+    assert!(USAGE.contains("cursio agent stop"), "{USAGE}");
+    assert!(
+        SKILL_MARKDOWN.contains("cursio agent stop") && SKILL_MARKDOWN.contains("--interrupt"),
+        "missing stop / --interrupt in SKILL_MARKDOWN: {SKILL_MARKDOWN}"
+    );
 }

@@ -48,4 +48,20 @@ fn agent_stop_plans_argv_with_answering_codes_and_refuses_own_pane() {
         prompt_interrupt_wait.argv,
         vec!["agent", "prompt", "--wait", "--interrupt", "--timeout", "15", "--", "worker", "-"]
     );
+
+    let prompt = tools.iter().find(|t| t.name == "agent_prompt").expect("agent_prompt");
+    assert!(
+        prompt.about.contains("waits until its turn ends")
+            && prompt.about.contains("stopping the helper drops it")
+            && prompt.about.contains("interrupt: true"),
+        "{}",
+        prompt.about
+    );
+    assert!(
+        stop.about.contains("Escape")
+            && stop.about.contains("ctrl-c")
+            && stop.about.contains("interrupt: true"),
+        "{}",
+        stop.about
+    );
 }
