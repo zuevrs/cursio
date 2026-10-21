@@ -1592,6 +1592,9 @@ pub fn project_tools() -> Vec<Tool> {
                 text("name", "What the task is called: a few words; the branch and the folder are made from it.").must(),
                 text("base", "The branch to begin at; where the project is now when left out."),
                 text("agent", "An agent to start in it, by name (claude, codex, ...); only the worktree when left out."),
+                text("prompt", "The first work for the agent, when an agent is started."),
+                yes("wait", "With an agent and a prompt: wait until the agent is done with it, or needs the user."),
+                number("timeout", "Seconds to wait at most, with wait (30 when left out)."),
                 yes("setup", "Run the project's setup command in it, when the project has one (not run when left out)."),
                 project(),
                 machine(),
@@ -1606,18 +1609,30 @@ pub fn project_tools() -> Vec<Tool> {
                 if let Some(agent) = agent {
                     name_of(agent, "agent", 64)?;
                 }
+                if let Some(prompt) = params.some("prompt") {
+                    free_text(prompt, "prompt", 20_000)?;
+                }
+                let prompt = params.some("prompt").filter(|_| agent.is_some());
+                let wait = params.yes("wait") && prompt.is_some();
+                let waits = seconds(params, WAITS, 3600.0);
                 let setup = params.yes("setup");
+                let limit = (if setup { 660 } else { 150 })
+                    + if prompt.is_some() { COMING_UP + 15 } else { 0 }
+                    + if wait { waits + 15 } else { 0 };
                 Ok(in_project(Argv::of(&["worktree", "new", "--json"]), params)
                     .option("--base", base)
                     .option("--agent", agent)
+                    .flag("--wait", wait)
+                    .option("--prompt", prompt)
+                    .option("--timeout", wait.then(|| waits.to_string()))
                     // The command line runs the repository's setup only with `--setup`; `--no-setup` says the other thing out loud.
                     .flag("--setup", setup)
                     .flag("--no-setup", !setup)
                     .word("--")
                     .word(name)
-                    .done(if setup { 660 } else { 150 })
+                    .done(limit)
                     // A task that was made and whose setup failed says so (and exits 1): that is an answer.
-                    .answering(&[0, 1]))
+                    .answering(if wait { &[0, 1, 3] } else { &[0, 1] }))
             },
         )
         .strictly(),

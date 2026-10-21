@@ -1521,18 +1521,95 @@ fn setup_not_run_words() -> &'static str {
     "setup not run: .cursio/worktree.toml has a setup command; pass --setup to run it"
 }
 
+/// What programs among the known agents' are installed on this computer.
+fn installed_programs(config: &Config) -> std::collections::HashSet<String> {
+    let candidates = crate::agents::candidates(config);
+    let mut programs: Vec<&str> = candidates.iter().flat_map(crate::agents::Agent::programs).collect();
+    programs.sort_unstable();
+    programs.dedup();
+    crate::agents::installed(&programs, &crate::agents::search_dirs())
+}
+
 /// The agent that was asked for by a word: its name, its first word, or the program that it is.
+#[cfg(test)]
 fn find_agent(config: &Config, wanted: &str) -> Result<crate::agents::Agent, String> {
     let all = crate::agents::candidates(config);
-    let wanted = wanted.trim().to_lowercase();
+    let found: std::collections::HashSet<String> = all
+        .iter()
+        .flat_map(crate::agents::Agent::programs)
+        .map(str::to_string)
+        .collect();
+    find_agent_in(config, &found, wanted, false)
+}
+
+fn find_agent_in(
+    config: &Config,
+    found: &std::collections::HashSet<String>,
+    wanted: &str,
+    terminal: bool,
+) -> Result<crate::agents::Agent, String> {
+    let all = crate::agents::candidates(config);
+    let raw = wanted.trim();
+    let (raw, suffix_terminal) = if let Some(base) = raw
+        .strip_suffix("(terminal)")
+        .or_else(|| raw.strip_suffix("--terminal"))
+        .map(str::trim)
+        .filter(|base| !base.is_empty())
+    {
+        (base, true)
+    } else {
+        (raw, false)
+    };
+    let terminal = terminal || suffix_terminal;
+    let lower = raw.to_lowercase();
     let by = |same: &dyn Fn(&crate::agents::Agent) -> bool| all.iter().find(|agent| same(agent)).cloned();
-    by(&|agent| agent.name.to_lowercase() == wanted)
-        .or_else(|| by(&|agent| agent.name.split_whitespace().next().is_some_and(|word| word.to_lowercase() == wanted)))
-        .or_else(|| by(&|agent| agent.programs().iter().any(|program| program.to_lowercase() == wanted)))
-        .ok_or_else(|| {
-            let names: Vec<String> = all.iter().take(8).map(|agent| agent.name.to_lowercase()).collect();
-            format!("no agent is called {wanted} ({}, ...)", names.join(", "))
-        })
+    let plain_match = by(&|agent| agent.name.to_lowercase() == lower).or_else(|| {
+        if lower.contains(char::is_whitespace) {
+            None
+        } else {
+            by(&|agent| agent.name.split_whitespace().next().is_some_and(|word| word.to_lowercase() == lower))
+                .or_else(|| by(&|agent| agent.binaries().iter().any(|bin| bin.to_lowercase() == lower)))
+                .or_else(|| by(&|agent| agent.programs().iter().any(|program| program.to_lowercase() == lower)))
+        }
+    });
+    if let Some(mut agent) = plain_match {
+        let terminal_cmd = if crate::agents::acp_command_of(&agent.command).is_none() {
+            Some(agent.command.clone())
+        } else {
+            agent
+                .twin
+                .clone()
+                .filter(|twin| crate::agents::acp_command_of(twin).is_none())
+        };
+        if terminal {
+            if let Some(cmd) = terminal_cmd {
+                agent.command = cmd;
+            }
+        } else if let Some(cmd) = terminal_cmd {
+            match crate::agents::start_line(&[cmd], config, found) {
+                crate::agents::StartLine::Thread(line) | crate::agents::StartLine::AsGiven(line) => {
+                    agent.command = line;
+                }
+            }
+        }
+        return Ok(agent);
+    }
+    let first = raw.split_whitespace().next().unwrap_or("");
+    if !first.is_empty() && first != raw {
+        let first_lower = first.to_lowercase();
+        if let Some(mut agent) = by(&|agent| agent.name.to_lowercase() == first_lower)
+            .or_else(|| by(&|agent| agent.name.split_whitespace().next().is_some_and(|word| word.to_lowercase() == first_lower)))
+            .or_else(|| by(&|agent| agent.binaries().iter().any(|bin| bin.to_lowercase() == first_lower)))
+        {
+            let words = vec![raw.to_string()];
+            agent.command = match crate::agents::start_line(&words, config, found) {
+                crate::agents::StartLine::Thread(line) | crate::agents::StartLine::AsGiven(line) => line,
+            };
+            return Ok(agent);
+        }
+    }
+    let names: Vec<String> = all.iter().take(8).map(|agent| agent.name.to_lowercase()).collect();
+    Err(format!("no agent is called {lower} ({}, ...)", names.join(", ")))
 }
 
 /// What `cursio worktree` is run with, as the command line says it.
@@ -1577,17 +1654,39 @@ fn new_task(rest: &[String]) -> Result<i32, String> {
 fn new_task_in(config: &Config, rest: &[String]) -> Result<i32, String> {
     let args = crate::control::Args::read(
         rest,
-        &["--setup", "--no-setup", "--cow", "--no-cow", "--json"],
-        &["--agent", "--base", "--branch", "--repo", "--pane"],
+        &["--setup", "--no-setup", "--cow", "--no-cow", "--json", "--wait", "--terminal"],
+        &["--agent", "--prompt", "--timeout", "--base", "--branch", "--repo", "--pane"],
     )?;
     let json = args.flag(&["--json"]);
     let [name] = args.words.as_slice() else {
-        return Err("cursio worktree new NAME [--agent AGENT] [--base BRANCH]".to_string());
+        return Err("cursio worktree new NAME [--agent AGENT] [--prompt TEXT] [--wait] [--timeout SECS] [--terminal] [--base BRANCH]".to_string());
     };
+    let timeout = args.number(&["--timeout"])?.map(Duration::from_secs_f64);
+    let wait = args.flag(&["--wait"]);
+    let has_prompt = args.option(&["--prompt"]).is_some_and(|p| !p.trim().is_empty());
+    let has_agent = args.option(&["--agent"]).is_some_and(|a| !a.trim().is_empty());
+    if wait && !has_prompt {
+        return Err("--wait requires --prompt".to_string());
+    }
+    if has_prompt && !has_agent {
+        return Err("--prompt requires --agent".to_string());
+    }
+    if timeout.is_some() && !wait {
+        return Err("--timeout requires --wait".to_string());
+    }
     let home = crate::procinfo::home();
     let dir = config.worktree_dir.as_deref().map(|setting| resolve_dir(setting, home.as_deref())).transpose()?;
     // The agent is found before anything is made: a name that is wrong makes nothing.
-    let agent = args.option(&["--agent"]).map(|wanted| find_agent(config, wanted)).transpose()?;
+    let terminal = args.flag(&["--terminal"]);
+    let agent = args
+        .option(&["--agent"])
+        .map(|wanted| find_agent_in(config, &installed_programs(config), wanted, terminal))
+        .transpose()?;
+    let parent_pane = crate::control::current_pane()
+        .or_else(|| args.option(&["--pane"]).and_then(|p| p.trim().parse::<u32>().ok()));
+    if agent.is_some() {
+        crate::control::check_local_parent_caps(config, parent_pane)?;
+    }
     let project = look(&repo_of(&args)?)?;
     let cow = if args.flag(&["--no-cow"]) {
         Some(false)
@@ -1664,12 +1763,12 @@ fn new_task_in(config: &Config, rest: &[String]) -> Result<i32, String> {
                 cwd: Some(made.path.to_string_lossy().into_owned()),
                 name: crate::wire::tidy_name(&plan.name),
                 input: Some(format!("{}\r", agent.command)),
-                parent_pane: crate::control::current_pane(),
+                parent_pane,
                 idem: None,
             },
         )?;
         said.push(format!("agent   {} in pane {pane}", agent.name));
-        started = Some((agent.name, pane));
+        started = Some((agent.name, pane, line));
     }
     if json {
         let object = serde_json::json!({
@@ -1679,12 +1778,27 @@ fn new_task_in(config: &Config, rest: &[String]) -> Result<i32, String> {
             "branch": made.branch,
             "base": plan.base,
             "setup_failed": failed,
-            "agent": started.map(|(name, pane)| serde_json::json!({"name": name, "pane": pane})),
+            "agent": started.as_ref().map(|(name, pane, _)| serde_json::json!({"name": name, "pane": pane})),
             "notes": said,
         });
         println!("{object}");
     } else {
         said.iter().for_each(|line| println!("{line}"));
+    }
+    if let (Some((_, pane, mut line)), Some(prompt)) =
+        (started, args.option(&["--prompt"]).filter(|p| !p.trim().is_empty()))
+    {
+        let code = crate::control::agent_start_prompt_from(
+            &mut line,
+            parent_pane,
+            pane,
+            prompt,
+            args.flag(&["--wait"]),
+            timeout,
+        )?;
+        if code != 0 {
+            return Ok(code);
+        }
     }
     Ok(i32::from(failed))
 }
@@ -2612,6 +2726,42 @@ mod tests {
         assert_eq!(claude("omp").unwrap(), "omp");
         let error = claude("nobody").unwrap_err();
         assert!(error.contains("no agent is called nobody") && error.contains("claude code"), "{error}");
+
+        // A plain agent name starts a Thread helper (`cursio acp --name ... -- ...`) by default,
+        // and a Terminal child when `--terminal` or a command with flags is given.
+        for (wanted, expected_name, expected_acp) in [
+            ("claude", "Claude Code", "npx -y @agentclientprotocol/claude-agent-acp"),
+            ("Claude Code", "Claude Code", "npx -y @agentclientprotocol/claude-agent-acp"),
+            ("codex", "Codex", "npx -y @agentclientprotocol/codex-acp"),
+            ("omp", "omp", "omp --mode rpc"),
+            ("pi", "pi", "npx -y pi-acp"),
+            ("opencode", "OpenCode", "opencode acp"),
+            ("cursor-agent", "Cursor Agent", "cursor-agent acp"),
+            ("gemini", "Gemini CLI", "gemini --acp"),
+        ] {
+            let agent = find_agent(&config, wanted).unwrap_or_else(|e| panic!("{wanted}: {e}"));
+            assert_eq!(agent.name, expected_name, "{wanted}");
+            assert_eq!(
+                crate::agents::acp_command_of(&agent.command),
+                Some(expected_acp),
+                "{wanted} should start a Thread by default, got {:?}",
+                agent.command
+            );
+        }
+
+        let all_programs: std::collections::HashSet<String> = crate::agents::candidates(&config)
+            .iter()
+            .flat_map(crate::agents::Agent::programs)
+            .map(str::to_string)
+            .collect();
+        let term_claude = find_agent_in(&config, &all_programs, "claude", true).unwrap();
+        assert_eq!((term_claude.name.as_str(), term_claude.command.as_str()), ("Claude Code", "claude"));
+        let term_omp = find_agent_in(&config, &all_programs, "omp", true).unwrap();
+        assert_eq!((term_omp.name.as_str(), term_omp.command.as_str()), ("omp", "omp"));
+        let suffix_term = find_agent_in(&config, &all_programs, "claude (terminal)", false).unwrap();
+        assert_eq!((suffix_term.name.as_str(), suffix_term.command.as_str()), ("Claude Code", "claude"));
+        let flagged = find_agent_in(&config, &all_programs, "claude --resume", false).unwrap();
+        assert_eq!((flagged.name.as_str(), flagged.command.as_str()), ("Claude Code", "claude --resume"));
     }
 
     #[test]
@@ -2620,6 +2770,16 @@ mod tests {
         assert_eq!(command(&["nonsense".to_string()]), 2);
         assert_eq!(new_task(&["--nonsense".to_string(), "x".to_string()]).unwrap_err(), "--nonsense is not an option of this command");
         assert!(new_task(&[]).unwrap_err().contains("NAME"));
+        assert!(
+            new_task(&["--wait".to_string(), "x".to_string()])
+                .unwrap_err()
+                .contains("--wait requires --prompt"),
+        );
+        assert!(
+            new_task(&["--prompt".to_string(), "hi".to_string(), "x".to_string()])
+                .unwrap_err()
+                .contains("--prompt requires --agent"),
+        );
         assert!(archive_task(&[]).unwrap_err().contains("NAME"));
         let outside = folder("outside");
         let there = vec!["--repo".to_string(), outside.to_string_lossy().into_owned()];
@@ -2628,6 +2788,35 @@ mod tests {
         assert!(archive_task(&listing).is_err(), "a folder that is no repository has no tasks");
         assert!(list_tasks(&there).unwrap_err().contains("git"), "it says why");
         let _ = fs::remove_dir_all(&outside);
+
+        if let Some((dir, top)) = repository("refused-before-make") {
+            let mut config = Config::default();
+            config.orchestration.enabled = false;
+            config.agents.push(crate::config::AgentConfig {
+                name: "sh-helper".into(),
+                command: "sh".into(),
+            });
+            let err = new_task_in(
+                &config,
+                &[
+                    "--repo".to_string(),
+                    top.to_string_lossy().into_owned(),
+                    "--pane".to_string(),
+                    "1".to_string(),
+                    "--agent".to_string(),
+                    "sh-helper".to_string(),
+                    "blocked-task".to_string(),
+                ],
+            )
+            .unwrap_err();
+            assert!(err.starts_with("refused:"), "{err}");
+            assert_eq!(
+                list(&top).unwrap().len(),
+                1,
+                "a refused parent cap check must not leave a worktree on disk"
+            );
+            let _ = fs::remove_dir_all(&dir);
+        }
     }
 
     #[test]
