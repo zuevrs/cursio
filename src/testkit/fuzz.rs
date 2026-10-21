@@ -93,13 +93,13 @@ fn what_never_ends_is_a_scan_and_costs_no_more() {
         ("10 MB of NUL", vec![0; TEN_MB]),
     ] {
         for (_, scanner) in scanners() {
-            let heard = within(what, 5, || scanner().hear(&input));
+            let heard = within(what, 1, || scanner().hear(&input));
             assert!(heard.is_empty(), "{what}: {} things heard", heard.len());
         }
     }
     // A flood of short ones is heard one by one, and as many as there are.
     let flood = b"\x1b]9;x\x07".repeat(150_000);
-    assert_eq!(within("a flood of notices", 5, || Scanner::default().hear(&flood)).len(), 150_000);
+    assert_eq!(within("a flood of notices", 1, || Scanner::default().hear(&flood)).len(), 150_000);
 }
 
 // ---- the messages of omp's windows (tsp) ---------------------------------------------------------------------------------
@@ -223,7 +223,7 @@ fn a_message_in_pieces_that_never_ends_is_dropped_at_a_size_and_not_kept() {
     let mut tsp = Tsp::new(SIZE, true);
     let mut told = String::new();
     // 30 MiB, which is more than may be joined (24 MiB): somewhere it is dropped, and the program is told.
-    within("30 MiB in pieces", 20, || {
+    within("30 MiB in pieces", 2, || {
         for _ in 0..(30 << 20) / STRING_LIMIT {
             told.push_str(&String::from_utf8_lossy(&tsp.feed(piece.as_bytes()).reply));
         }
@@ -242,7 +242,7 @@ fn what_is_appended_to_a_text_for_ever_is_refused_at_a_size() {
     let text = "x".repeat(200_000);
     let append = |s: u32| apc('f', &format!(r#"{{"sf":"s:1","s":{s},"ops":[["text","t","append","{text}"]]}}"#));
     let mut refused = None;
-    within("100 appends of 200 KB", 25, || {
+    within("100 appends of 200 KB", 2, || {
         for s in 2..102 {
             let reply = String::from_utf8_lossy(&tsp.feed(append(s).as_bytes()).reply).into_owned();
             if reply.contains("\"error\"") && refused.is_none() {
@@ -402,7 +402,7 @@ fn a_config_that_is_deep_or_long_is_refused_or_read_and_does_not_end_the_program
             begun.elapsed()
         });
         let took = handle.unwrap().join().unwrap_or_else(|_| panic!("{what}: it panicked"));
-        assert!(took < mutate::LIMIT * 10, "{what}: {took:?}");
+        assert!(took < mutate::LIMIT * 2, "{what}: {took:?}");
     }
 }
 

@@ -81,7 +81,7 @@ fn a_line_that_is_not_text_is_answered_and_the_conversation_goes_on() {
 fn a_line_of_more_than_the_bound_is_refused_and_not_held_and_the_next_one_is_answered() {
     let mut input = vec![b'x'; MOST_LINE + (4 << 20)];
     input.extend(b"\n{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"ping\"}\n");
-    let answers = within("a line of 20 MiB", 10, || served(&server(), &input));
+    let answers = within("a line of 20 MiB", 2, || served(&server(), &input));
     assert_eq!(answers.len(), 2, "{answers:?}");
     assert_eq!(answers[0]["error"]["code"], -32600);
     assert!(answers[0]["error"]["message"].as_str().unwrap().contains("16 MiB"), "{}", answers[0]);
@@ -93,7 +93,7 @@ fn what_is_deep_is_refused_and_does_not_end_the_server() {
     for (what, text) in [("arrays", "[".repeat(1_000_000)), ("objects", "{\"a\":".repeat(1_000_000))] {
         let mut input = text.into_bytes();
         input.extend(b"\n{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"ping\"}\n");
-        let answers = within(what, 10, || served(&server(), &input));
+        let answers = within(what, 2, || served(&server(), &input));
         assert_eq!(answers.len(), 2, "{what}: {answers:?}");
         assert_eq!(answers[0]["error"]["code"], -32700, "{what}");
         assert_eq!(answers[1]["id"], 9, "{what}");

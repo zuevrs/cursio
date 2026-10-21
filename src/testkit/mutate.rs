@@ -9,9 +9,10 @@ use std::time::{Duration, Instant};
 /// How many inputs each target is given (the cuts of the corpus count among them).
 pub const INPUTS: usize = 20_000;
 
-/// The longest that one input may take a parser. A second is a hang or a quadratic, which is what this is for: 200 ms was one input
-/// of the 20,000 of a target on a Mac that had other builds going, on every run, and CI's machines are slower than a Mac.
-pub const LIMIT: Duration = Duration::from_secs(1);
+/// The longest that one input may take a parser. Five seconds is a hang or a quadratic, which is what this is for: 200 ms was one
+/// input of the 20,000 of a target on a Mac that had other builds going, and a load of 100 stretched one input to 1.1 s on
+/// 2026-10-21.
+pub const LIMIT: Duration = Duration::from_secs(5);
 
 /// xorshift64*: enough to pick among a few dozen mutations.
 pub struct Rng(u64);
@@ -168,7 +169,11 @@ pub fn show(bytes: &[u8]) -> String {
 /// Gives `each` the corpus as it is, each entry cut at every byte (a frame that stops where a connection did), and then mutations
 /// of its entries, until `count` inputs were given. A panic in `each`, or an input that takes it longer than `LIMIT`, fails the
 /// test with the input in the message. What `each` asserts of the parser's answer is its own business. Says how many it gave.
-pub fn run(target: &str, corpus: &[Vec<u8>], count: usize, seed: u64, mut each: impl FnMut(&[u8])) -> usize {
+pub fn run(target: &str, corpus: &[Vec<u8>], count: usize, seed: u64, each: impl FnMut(&[u8])) -> usize {
+    run_within(target, corpus, count, seed, LIMIT, each)
+}
+
+fn run_within(target: &str, corpus: &[Vec<u8>], count: usize, seed: u64, limit: Duration, mut each: impl FnMut(&[u8])) -> usize {
     let mut rng = Rng::new(seed);
     let (mut inputs, mut slowest) = (0, Duration::ZERO);
     let mut give = |input: &[u8], how: &str, inputs: &mut usize| {
@@ -185,7 +190,7 @@ pub fn run(target: &str, corpus: &[Vec<u8>], count: usize, seed: u64, mut each: 
                 .unwrap_or_default();
             panic!("{target}: input #{inputs} ({how}, seed {seed:#x}) made it panic: {said}\n  input: {}", show(input));
         }
-        assert!(took < LIMIT, "{target}: input #{inputs} ({how}, seed {seed:#x}) took {took:?}\n  input: {}", show(input));
+        assert!(took < limit, "{target}: input #{inputs} ({how}, seed {seed:#x}) took {took:?}\n  input: {}", show(input));
     };
     for entry in corpus {
         give(entry, "as it is", &mut inputs);
@@ -256,5 +261,26 @@ mod tests {
     #[should_panic(expected = "made it panic: boom")]
     fn a_panic_of_the_target_fails_the_run_and_names_the_input() {
         run("selftest", &[b"x".to_vec()], 3, 1, |_| panic!("boom"));
+    }
+
+    #[test]
+    fn a_sleeping_input_at_or_over_the_bound_fails_the_run_and_names_the_input() {
+        let bound = Duration::from_millis(50);
+        let given = run_within("selftest", &[b"ok".to_vec()], 3, 1, Duration::from_secs(1), |_| {
+            std::thread::sleep(Duration::from_millis(5));
+        });
+        assert_eq!(given, 3);
+
+        let err = catch_unwind(|| {
+            run_within("selftest", &[b"over-bound".to_vec()], 1, 1, bound, |_| {
+                std::thread::sleep(bound);
+            });
+        })
+        .expect_err("an input sleeping for the bound must be refused");
+        let said = err.downcast_ref::<String>().map(String::as_str).unwrap_or_default();
+        assert!(
+            said.contains("selftest: input #1 (as it is, seed 0x1) took ") && said.contains("input: over-bound"),
+            "unexpected panic message: {said}"
+        );
     }
 }
