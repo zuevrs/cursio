@@ -556,11 +556,11 @@ pub(super) const SIGN_IN_WITHIN: Duration = Duration::from_secs(15 * 60);
 const PASTE_THEN_RETURN: Duration = Duration::from_millis(1500);
 /// How long a cancelled turn may take to end before it is said.
 const CANCEL_TAKES: Duration = Duration::from_secs(10);
-/// A session that another program still holds is asked for again after this long, and so many times: for as long as
-/// it takes (a minute, for what Codex's shared server holds on to after its own screen was closed, whatever way it was
-/// closed), and a little longer.
+/// A session that another program still holds is asked for again after this long, and so many times: long enough for a
+/// closing holder (`cli::end_group`, < 2 s) to let go on a form switch or restart, while a live holder reaches the
+/// failed card in about ten seconds instead of eighty.
 pub(super) const HELD_RETRY_AFTER: Duration = Duration::from_secs(2);
-pub(super) const HELD_RETRIES: u32 = 40;
+pub(super) const HELD_RETRIES: u32 = 5;
 
 pub struct Engine {
     opts: Options,
@@ -1325,10 +1325,29 @@ impl Engine {
     }
 }
 
+/// Substrings in a lower-cased session error that mean another program has the session open for writing.
+/// Shared by `acp::engine::held_by_another` and `chat_states::is_in_use` so the engine and the window agree on what a held session is.
+#[macro_export]
+macro_rules! held_session_phrases {
+    () => {
+        [
+            "session is in use",
+            "already in use",
+            "in use by another",
+            "active writer",
+            "is locked by",
+            "locked by another",
+            "another process is using",
+        ]
+    };
+}
+
+pub(super) const HELD_SESSION_PHRASES: &[&str] = &crate::held_session_phrases!();
+
 /// Whether an agent says that the session it was asked for is held by another program that has it open for writing.
-fn held_by_another(failure: &Failure) -> bool {
+pub(super) fn held_by_another(failure: &Failure) -> bool {
     let said = failure.said().to_lowercase();
-    ["in use by another", "active writer", "already in use", "is locked by"].iter().any(|words| said.contains(words))
+    HELD_SESSION_PHRASES.iter().any(|words| said.contains(words))
 }
 
 fn base_name(program: &str) -> String {

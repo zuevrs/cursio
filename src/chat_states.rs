@@ -1395,17 +1395,7 @@ fn is_signed_out(lower: &str) -> bool {
 
 /// Whether another program has the session: the agent refuses a session that one other is working in.
 fn is_in_use(lower: &str) -> bool {
-    [
-        "session is in use",
-        "already in use",
-        "in use by another",
-        "active writer",
-        "is locked by",
-        "locked by another",
-        "another process is using",
-    ]
-    .iter()
-    .any(|phrase| lower.contains(phrase))
+    crate::held_session_phrases!().iter().any(|phrase| lower.contains(phrase))
 }
 
 /// Whether the agent no longer has the session that was asked for, or could not read it.
@@ -2026,12 +2016,8 @@ mod tests {
         assert!(waiting_for_holder(&waiting));
         assert!(!waiting_for_holder(&log(vec![hello(false, Some("sess-9"))])));
 
-        for raw in [
-            "no session: Internal error (Session is in use by another process)",
-            "no session: Internal error (Conversation already has an active writer)",
-            "no session: Internal error (session is locked by PID 42)",
-        ] {
-            assert!(is_held_failure(raw), "{raw}");
+        for phrase in crate::held_session_phrases!() {
+            assert!(is_held_failure(&format!("no session: Internal error ({phrase})")), "{phrase}");
         }
         assert!(!is_held_failure("no session: Internal error (the session file is locked)"));
         assert!(!is_held_failure("no session: Internal error (session not found)"));
