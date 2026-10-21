@@ -69,8 +69,7 @@ mod find;
 mod glide;
 mod govern;
 mod handoff_bar;
-// MOCK of design7_thinking_slider (never merged): the level of thinking drawn two ways, chosen by CURSIO_MOCK_LEVEL.
-mod level_mock;
+mod level_slider;
 mod mermaid;
 mod model_search;
 mod motion;

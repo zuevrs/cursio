@@ -1266,7 +1266,7 @@ fn a_chip_of_the_model_that_is_wider_than_the_row_gives_up_its_name_and_never_ho
 }
 
 #[gpui_kit::test]
-fn the_menu_of_the_chip_of_the_model_has_the_models_then_how_much_it_thinks_and_no_agents(cx: &mut TestAppContext) {
+fn the_menu_of_the_chip_of_the_model_has_the_models_then_the_track_of_how_much_it_thinks_and_no_agents(cx: &mut TestAppContext) {
     use crate::chat_options::fixtures;
     // The menu of every other chip is the menu of its setting; the model's is the one that has the level in it.
     let items = fixtures::learned(&fixtures::claude_code());
@@ -1282,12 +1282,16 @@ fn the_menu_of_the_chip_of_the_model_has_the_models_then_how_much_it_thinks_and_
         window.render_frame(cx);
         let boxes = boxes_drawn();
         let top = |name: &str| boxes.get(name).unwrap_or_else(|| panic!("no {name} in the open menu: {boxes:?}")).1;
-        // Every model, the one in use checked; every level, named by the id of its setting; and nothing after them (going on with another
-        // agent is the door of the head's name).
+        // Every model, the one in use checked; how much it thinks as ONE track (its stops are named by the value of each level and stand
+        // from left to right in the agent's order, and there is no row for a level); and nothing after them (going on with another agent
+        // is the door of the head's name).
         let (first_model, last_model) = (top("chat-setting-model-default"), top("chat-setting-model-haiku"));
-        let (first_level, last_level) = (top("chat-setting-effort-default"), top("chat-setting-effort-max"));
-        assert!(first_model < last_model && last_model < first_level, "the models, then the levels: {first_model} {last_model} {first_level}");
-        assert!(first_level < last_level, "the levels are in their order: {first_level} {last_level}");
+        let track = top("chat-level-slider");
+        assert!(first_model < last_model && last_model < track, "the models, then the track: {first_model} {last_model} {track}");
+        let stops = ["default", "low", "medium", "high", "max"].map(|level| format!("chat-level-stop-{level}"));
+        let left = |name: &String| boxes.get(name).unwrap_or_else(|| panic!("no {name} in the open menu: {boxes:?}")).0;
+        assert!(stops.windows(2).all(|pair| left(&pair[0]) < left(&pair[1])), "the stops are in the agent's order, from left to right: {stops:?}");
+        assert!(!boxes.keys().any(|name| name.starts_with("chat-setting-effort-")), "no row for a level, the track has them: {boxes:?}");
         assert!(!boxes.keys().any(|name| name.starts_with("chat-setting-agent-")), "the model's menu has no rows to switch agent: {boxes:?}");
         assert!(!boxes.contains_key("chat-model-levels-note"), "an agent that has levels to choose says nothing of them: {boxes:?}");
     })
