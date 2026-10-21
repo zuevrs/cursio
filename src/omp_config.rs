@@ -1194,11 +1194,28 @@ esac
 
     #[test]
     fn list_runs_json_and_text_calls_in_parallel_and_joins_both_outputs() {
-        struct SlowRunner;
+        #[derive(Default)]
+        struct ParallelRunner {
+            arrived: std::sync::Mutex<usize>,
+            both_here: std::sync::Condvar,
+        }
 
-        impl Runner for SlowRunner {
+        impl Runner for ParallelRunner {
             fn run(&self, args: &[String]) -> Result<Out, Error> {
-                std::thread::sleep(Duration::from_millis(300));
+                let mut arrived = self.arrived.lock().expect("lock");
+                *arrived += 1;
+                if *arrived >= 2 {
+                    self.both_here.notify_all();
+                } else {
+                    let (guard, timeout) = self
+                        .both_here
+                        .wait_timeout_while(arrived, Duration::from_secs(10), |count| *count < 2)
+                        .expect("wait for parallel call");
+                    assert!(
+                        !timeout.timed_out() && *guard >= 2,
+                        "second omp config list call did not arrive while the first was in flight"
+                    );
+                }
                 let stdout = if args.iter().any(|arg| arg == "--json") {
                     SAMPLE_JSON.to_string()
                 } else {
@@ -1208,13 +1225,9 @@ esac
             }
         }
 
-        let started = Instant::now();
-        let parsed = list(&SlowRunner).expect("parallel list");
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < Duration::from_millis(500),
-            "two 300 ms calls ran sequentially in {elapsed:?} (expected < 500 ms)"
-        );
+        let runner = ParallelRunner::default();
+        let parsed = list(&runner).expect("parallel list");
+        assert_eq!(*runner.arrived.lock().expect("lock"), 2);
         assert_eq!(parsed, parse(SAMPLE_JSON, SAMPLE_TEXT).expect("parse sample"));
     }
 }
