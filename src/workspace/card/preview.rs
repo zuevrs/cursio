@@ -719,7 +719,7 @@ impl Workspace {
         let act = cx.listener(|this, _: &ClickEvent, window, cx| this.preview_send(window, cx));
         let button = if compact {
             probe::named(
-                controls::icon_button(id, assets::SEND, theme).selected(picked.is_some()).tooltip(widgets::tip_with(title, hint, theme)).on_click(act),
+                controls::icon_button(id, ADD_ICON, theme).selected(picked.is_some()).tooltip(widgets::tip_with(title, hint, theme)).on_click(act),
                 move || id.to_string(),
             )
             .into_any_element()
@@ -727,7 +727,7 @@ impl Workspace {
             match picked {
                 Some(_) => probe::named(lit_pill(id, said, theme).tooltip(widgets::tip_with(title, hint, theme)).on_click(act), move || id.to_string())
                     .into_any_element(),
-                None => probe::named(pill(id, assets::SEND, said, theme).tooltip(widgets::tip_with(title, hint, theme)).on_click(act), move || id.to_string())
+                None => probe::named(pill(id, ADD_ICON, said, theme).tooltip(widgets::tip_with(title, hint, theme)).on_click(act), move || id.to_string())
                     .into_any_element(),
             }
         };

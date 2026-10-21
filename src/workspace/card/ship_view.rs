@@ -99,6 +99,16 @@ fn check_colour(state: CheckState, theme: Theme) -> gpui_kit::Hsla {
     }
 }
 
+/// What the button of a failed check says, and the title and the line of its tip: the one name of the act while the log is not yet
+/// being read, and then the word for the reading. Nothing is sent: the end of the log and the link land on the prompt of an agent.
+fn check_door_words(reading: bool) -> (&'static str, &'static str, &'static str) {
+    (
+        if reading { "Reading\u{2026}" } else { ADD_TO_PROMPT },
+        "Add the failure to an agent\u{2019}s prompt",
+        "The end of its log, and the link",
+    )
+}
+
 /// The slice of rows (`first..last`) in a group of `count` rows (each `row_h` high) that intersects `[rel_top, rel_bottom]`.
 pub(super) fn visible_group_rows(rel_top: f32, rel_bottom: f32, row_h: f32, count: usize) -> (usize, usize) {
     if count == 0 || row_h <= 0.0 || rel_bottom <= 0.0 {
@@ -1263,11 +1273,12 @@ impl Workspace {
                     .child(widgets::dot(check_colour(check.state, theme), 7.0))
                     .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text).child(SharedString::from(ship::check_name(check))))
                     .child(if check.state == CheckState::Failed {
-                        // A failed check has a button in place of its word (the dot says it): what it said goes to an agent.
+                        // A failed check has a button in place of its word (the dot says it): what it said is added to the prompt of an agent.
                         let reading = ship.sending.as_ref().is_some_and(|(name, _)| *name == ship::check_name(check));
+                        let (label, tip, tip_line) = check_door_words(reading);
                         probe::named(
-                            small_action(("ship-check-send", ix), assets::SEND, if reading { "Reading\u{2026}" } else { "Send to agent" }, theme)
-                                .tooltip(widgets::tip("Send the failure to an agent", Some("The end of its log, and the link"), None, theme))
+                            small_action(("ship-check-send", ix), ADD_ICON, label, theme)
+                                .tooltip(widgets::tip(tip, Some(tip_line), None, theme))
                                 .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
                                 .when(reading, |button| button.opacity(controls::DISABLED).cursor_default())
                                 .when(!reading, |button| {
@@ -1857,8 +1868,25 @@ mod tests {
         }
     }
 
-    use super::{PullRequest, ShipDo, forget_the_failure, no_git_words, ship_lines};
+    use super::{PullRequest, ShipDo, check_door_words, forget_the_failure, no_git_words, ship_lines};
     use crate::workspace::ship::{PushRow, Ship};
+
+    #[test]
+    fn the_button_of_a_failed_check_adds_to_the_prompt_and_does_not_say_it_sends() {
+        // It said `Send to agent` and `Send the failure to an agent`, and it only puts the end of the log on an agent's prompt.
+        assert_eq!(
+            check_door_words(false),
+            ("Add to prompt", "Add the failure to an agent\u{2019}s prompt", "The end of its log, and the link")
+        );
+        // While the log is read the button says so, and the tip is the same.
+        assert_eq!(check_door_words(true).0, "Reading\u{2026}");
+        assert_eq!(check_door_words(true).1, check_door_words(false).1);
+        for words in [check_door_words(false), check_door_words(true)] {
+            for said in [words.0, words.1, words.2] {
+                assert!(!said.to_lowercase().contains("send"), "{said}");
+            }
+        }
+    }
 
     #[test]
     fn git_that_is_missing_is_said_with_a_capital_names_the_computer_and_says_what_to_install() {
