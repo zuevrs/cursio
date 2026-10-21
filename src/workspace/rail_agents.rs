@@ -630,18 +630,26 @@ impl Workspace {
         let Some(terminal) = self.panes.get(&id).map(|pane| pane.terminal.clone()) else {
             return;
         };
-        if terminal.read(cx).is_tsp_active() {
-            terminal.update(cx, |terminal, cx| {
-                terminal.stop(cx);
-                terminal.acknowledge(cx);
-            });
-        } else if terminal.read(cx).chat().is_some() {
-            let input = crate::chat::Input::Cancel;
-            #[cfg(all(test, feature = "offscreen"))]
-            INTERRUPTED_BYTES.with(|cell| cell.borrow_mut().push((id, crate::chat::input_command(&input).into_bytes())));
-            terminal.read(cx).send_chat(&input);
-        } else {
-            self.press_in(id, vec![Press::Escape], cx);
+        let (tsp_active, is_thread) = {
+            let term = terminal.read(cx);
+            (term.is_tsp_active(), term.chat().is_some())
+        };
+        match crate::control::interrupt_kind(tsp_active, is_thread) {
+            crate::control::InterruptKind::Tsp => {
+                terminal.update(cx, |terminal, cx| {
+                    terminal.stop(cx);
+                    terminal.acknowledge(cx);
+                });
+            }
+            crate::control::InterruptKind::Thread => {
+                let input = crate::chat::Input::Cancel;
+                #[cfg(all(test, feature = "offscreen"))]
+                INTERRUPTED_BYTES.with(|cell| cell.borrow_mut().push((id, crate::chat::input_command(&input).into_bytes())));
+                terminal.read(cx).send_chat(&input);
+            }
+            crate::control::InterruptKind::Terminal => {
+                self.press_in(id, vec![Press::Escape], cx);
+            }
         }
     }
 
