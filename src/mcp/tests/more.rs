@@ -149,6 +149,20 @@ fn a_tool_of_the_project_is_the_command_that_it_stands_for() {
             json!({ "name": "fix login", "base": "main", "agent": "claude", "setup": true }),
             vec!["worktree", "new", "--json", "--base", "main", "--agent", "claude", "--setup", "--", "fix login"],
         ),
+        (
+            "worktree_new",
+            json!({ "name": "fix login", "agent": "claude", "prompt": "fix the bug", "wait": true, "timeout": 45 }),
+            vec![
+                "worktree", "new", "--json", "--agent", "claude", "--wait", "--prompt", "fix the bug", "--timeout", "45",
+                "--no-setup", "--", "fix login",
+            ],
+        ),
+        // Without an agent there is nothing to give a prompt to or wait for.
+        (
+            "worktree_new",
+            json!({ "name": "fix login", "prompt": "fix the bug", "wait": true }),
+            vec!["worktree", "new", "--json", "--no-setup", "--", "fix login"],
+        ),
         ("worktree_new", json!({ "name": "-x", "setup": "no" }), vec!["worktree", "new", "--json", "--no-setup", "--", "-x"]),
         ("worktree_archive", json!({ "name": "fix-login" }), vec!["worktree", "archive", "--json", "--", "fix-login"]),
         ("git_status", json!({}), vec!["git", "status"]),
@@ -451,7 +465,21 @@ fn good() -> Map<String, Value> {
 /// What was run must keep to the rules whatever it was given: no word that could skip a hook, force, or throw work away is
 /// an option; nothing has a NUL; a path is after the `--` that ends the options.
 fn kept_to_the_rules(tool: &str, given: &Value, calls: &[Call]) {
-    const VALUED: [&str; 11] = ["--machine", "--pane", "--base", "--agent", "--find", "--limit", "--from", "--to", "--max", "--title", "--body-file"];
+    const VALUED: [&str; 13] = [
+        "--machine",
+        "--pane",
+        "--base",
+        "--agent",
+        "--prompt",
+        "--timeout",
+        "--find",
+        "--limit",
+        "--from",
+        "--to",
+        "--max",
+        "--title",
+        "--body-file",
+    ];
     const NEVER: [&str; 12] = ["--no-verify", "-n", "--force", "--force-with-lease", "-f", "--amend", "--yes", "--hard", "-D", "--delete", "--mirror", "--tools"];
     assert!(calls.len() <= 2, "{tool} {given}: {} commands", calls.len());
     for call in calls {

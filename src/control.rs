@@ -497,7 +497,7 @@ impl Args {
             .collect()
     }
 
-    fn number(&self, names: &[&str]) -> Result<Option<f64>, String> {
+    pub fn number(&self, names: &[&str]) -> Result<Option<f64>, String> {
         match self.option(names) {
             None => Ok(None),
             Some(text) => text
@@ -1106,8 +1106,16 @@ fn check_machine_parent_caps(parent: Option<u32>) -> Result<(), String> {
         return Ok(());
     }
     let config = Config::load().0;
+    check_local_parent_caps(&config, Some(parent))
+}
+
+/// Checks local `[orchestration]` caps when `parent` is about to start a child pane.
+pub(crate) fn check_local_parent_caps(config: &Config, parent: Option<u32>) -> Result<(), String> {
+    let Some(parent) = parent else {
+        return Ok(());
+    };
     let relations = match connect_to(None, false).and_then(|mut line| panes_of(&mut line)) {
-        Ok(panes) => relations_of(&panes, &config),
+        Ok(panes) => relations_of(&panes, config),
         Err(_) => Vec::new(),
     };
     crate::server::check_orchestration_caps(&config.orchestration, &relations, Some(parent))
@@ -2464,7 +2472,11 @@ fn command_line(words: &[String]) -> String {
 }
 
 fn agent_start(rest: &[String]) -> Done {
-    let args = Args::read(rest, &["--wait"], &["--name", "--cwd", "--prompt", "--timeout", "--idem"])?;
+    let args = Args::read(
+        rest,
+        &["--wait", "--terminal"],
+        &["--name", "--cwd", "--prompt", "--timeout", "--idem"],
+    )?;
     if args.words.is_empty() {
         return Err("which agent? (cursio agent start claude)".into());
     }
@@ -2474,8 +2486,12 @@ fn agent_start(rest: &[String]) -> Done {
     programs.sort_unstable();
     programs.dedup();
     let found = crate::agents::installed(&programs, &crate::agents::search_dirs());
-    let command = match crate::agents::start_line(&args.words, &config, &found) {
-        crate::agents::StartLine::Thread(cmd) | crate::agents::StartLine::AsGiven(cmd) => cmd,
+    let command = if args.flag(&["--terminal"]) {
+        crate::agents::command_line(&args.words)
+    } else {
+        match crate::agents::start_line(&args.words, &config, &found) {
+            crate::agents::StartLine::Thread(cmd) | crate::agents::StartLine::AsGiven(cmd) => cmd,
+        }
     };
     let timeout = args.number(&["--timeout"])?.map(Duration::from_secs_f64);
     let parent_pane = env_pane();
