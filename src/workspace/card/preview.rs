@@ -292,11 +292,64 @@ impl Workspace {
         self.panes.get(&asker).is_some_and(|pane| pane.shows_chat()).then_some(asker)
     }
 
+    /// The root folder of the project whose file is being read, if one is.
+    pub(in crate::workspace) fn preview_project_root(&self) -> Option<&Path> {
+        self.files.card.preview.as_ref().map(|preview| preview.root.as_path())
+    }
+
+    /// The project root for a file that is asked to be read: the root of the tree when it is open (or already holds the file), or the
+    /// project of the pane in front (or of the file's own folder) when both panels are shut and no tree was built for it yet.
+    fn preview_root(&self, path: &Path, cx: &gpui_kit::App) -> Option<(PathBuf, String)> {
+        let strip_under = |file: &Path, root: &Path| -> Option<String> {
+            if let Ok(rel) = file.strip_prefix(root) {
+                return Some(rel.to_string_lossy().into_owned());
+            }
+            if self.machine.is_none()
+                && let (Ok(canon_file), Ok(canon_root)) = (std::fs::canonicalize(file), std::fs::canonicalize(root))
+                && let Ok(rel) = canon_file.strip_prefix(&canon_root)
+            {
+                return Some(rel.to_string_lossy().into_owned());
+            }
+            None
+        };
+        if let Some(tree) = self.files.tree.as_ref() {
+            if let Some(rel) = strip_under(path, tree.root()) {
+                return Some((tree.root().to_path_buf(), rel));
+            }
+            if self.card_shown() {
+                return None;
+            }
+        }
+        let cwd = self
+            .focused_pane()
+            .and_then(|pane| {
+                let term = pane.terminal.read(cx);
+                term.chat()
+                    .and_then(|chat| (!chat.cwd.is_empty()).then(|| PathBuf::from(&chat.cwd)))
+                    .or_else(|| term.cwd.clone())
+            })
+            .or_else(|| self.current_directory(cx))
+            .or_else(|| path.parent().map(Path::to_path_buf))?;
+        let root = if self.machine.is_some() {
+            files::root_of(&cwd)
+        } else {
+            projects::files_root_of(&cwd, self.projects.recents.list(), crate::procinfo::home().as_deref())
+        };
+        if let Some(rel) = strip_under(path, &root) {
+            return Some((root, rel));
+        }
+        let parent = path.parent()?.to_path_buf();
+        let file_root = if self.machine.is_some() {
+            files::root_of(&parent)
+        } else {
+            projects::files_root_of(&parent, self.projects.recents.list(), crate::procinfo::home().as_deref())
+        };
+        strip_under(path, &file_root).map(|rel| (file_root, rel))
+    }
+
     /// Opens a file of the project to be read. What is read is read out of the way of the window; until it has come the place says so.
     pub(in crate::workspace) fn preview_open(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) else { return };
-        let Ok(rel) = path.strip_prefix(&root) else { return };
-        let rel = rel.to_string_lossy().into_owned();
+        let Some((root, rel)) = self.preview_root(path, cx) else { return };
         if self.machine.is_some() && self.far.is_none() {
             return;
         }

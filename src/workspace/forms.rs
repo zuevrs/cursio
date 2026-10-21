@@ -65,11 +65,11 @@ impl Workspace {
                     this.note_focus(id, cx);
                     this.browser_open_from_chat(url.clone(), window, cx);
                 }
-                // A path on a row of a tool: the file is shown as a line of the Files is when it is pressed there.
+                // A path on a row of a tool: the file is shown (beside the Thread when the pane has room, over it when it has not) and
+                // the panel at the right stays as it was, open or shut.
                 ChatEvent::OpenFile(path) => {
                     this.note_focus(id, cx);
-                    this.card_open(card::View::Files, window, cx);
-                    this.file_clicked(path, false, window, cx);
+                    this.preview_open(path, window, cx);
                 }
                 // The roster over the field, of the panes this chat started: go to one, stop one, answer one that asks.
                 ChatEvent::FamilyOpen(pane) => {
