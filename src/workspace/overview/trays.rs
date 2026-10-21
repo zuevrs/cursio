@@ -721,15 +721,19 @@ impl Workspace {
             .or_else(|| self.tab_label(ix, cx).1)
     }
 
-    /// A button of a grown card or of a row: the one that is the thing to do is the primary.
+    /// A button of a grown card or of a row: the one that is the thing to do is the primary, except Stop, which ends the work and is not the
+    /// next step of it: it is a quiet button with its word in the colour of what cannot be undone. A button that waits says so in its
+    /// `reading` words and is dimmed.
     fn inbox_button(&self, ix: usize, act: Act, primary: bool, busy: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
+        let stop = act == Act::Stop;
         let button = widgets::button(
             (act.slug(), ix),
             if busy { act.reading() } else { act.label() },
-            if primary { widgets::Kind::Primary } else { widgets::Kind::Secondary },
+            if primary && !stop { widgets::Kind::Primary } else { widgets::Kind::Secondary },
             theme,
         )
+        .when(stop, |button| button.text_color(theme.danger))
         .when(busy, |button| button.opacity(0.5))
         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
             cx.stop_propagation();
@@ -1790,6 +1794,11 @@ mod lanes_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "trays_height_tests.rs"]
 mod height_tests;
+
+/// Stop on the card of an agent at work and in the row of the List: its button, its wait, its line and where the card goes.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "trays_stop_tests.rs"]
+mod stop_tests;
 
 /// The decision of a Thread pressed in its card: the Thread's own answer, and the card that moves on.
 #[cfg(all(test, feature = "offscreen"))]
