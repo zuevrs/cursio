@@ -3025,6 +3025,10 @@ impl OmpRpcBridge {
         }
         if serde_json::from_str::<ExtensionUiResponse>(line.trim())
             .is_ok_and(|ext| ext.kind == "extension_ui_response")
+            || serde_json::from_str::<HostToolResult>(line.trim())
+                .is_ok_and(|res| res.kind == "host_tool_result")
+            || serde_json::from_str::<HostUriResult>(line.trim())
+                .is_ok_and(|res| res.kind == "host_uri_result")
         {
             to_rpc.push(line.to_string());
             return (to_rpc, to_engine);

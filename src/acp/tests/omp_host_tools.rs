@@ -1,0 +1,202 @@
+use super::*;
+
+#[test]
+fn three_omp_rpc_agent_start_host_tool_calls_in_one_turn_complete_without_hanging() {
+    let dir = std::env::temp_dir().join(format!(
+        "cursio-omp-three-starts-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let started_log = dir.join("started.log");
+    let fake_cursio = dir.join("fake-cursio.sh");
+    {
+        use std::io::Write;
+        let mut f = std::fs::File::create(&fake_cursio).unwrap();
+        writeln!(
+            f,
+            "#!/bin/sh\n\
+             if [ \"$1\" = \"agent\" ] && [ \"$2\" = \"start\" ]; then\n\
+               name=\"\"\n\
+               while [ $# -gt 0 ]; do\n\
+                 if [ \"$1\" = \"--name\" ]; then\n\
+                   shift\n\
+                   name=\"$1\"\n\
+                 fi\n\
+                 shift\n\
+               done\n\
+               printf '%s\\n' \"$name\" >> \"{}\"\n\
+               count=$(wc -l < \"{}\" | tr -d ' ')\n\
+               printf '%s\\n' \"$((100 + count))\"\n\
+               exit 0\n\
+             fi\n\
+             printf '{{\"ok\":true}}\\n'\n",
+            started_log.display(),
+            started_log.display(),
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&fake_cursio, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+
+    // Stand-in `omp --mode rpc` that executes three sequential `write` calls to `xd://agent_start`
+    // in one assistant turn, waiting for each `host_tool_result` on stdin before starting the next.
+    let fake_omp_py = dir.join("fake_omp_rpc.py");
+    std::fs::write(
+        &fake_omp_py,
+        r#"import json, sys
+
+def send(obj):
+    sys.stdout.write(json.dumps(obj) + "\n")
+    sys.stdout.flush()
+
+def read_until_host_tool_result(expected_id):
+    while True:
+        line = sys.stdin.readline()
+        if not line:
+            sys.exit(1)
+        msg = json.loads(line)
+        if msg.get("type") == "host_tool_result" and msg.get("id") == expected_id:
+            return msg
+
+while True:
+    line = sys.stdin.readline()
+    if not line:
+        break
+    msg = json.loads(line)
+    t = msg.get("type")
+    req_id = msg.get("id")
+    if t in ("set_subagent_subscription", "get_available_models", "get_available_thinking_levels", "get_available_commands", "set_host_tools", "set_ask_dialog"):
+        send({"id": req_id, "type": "response", "command": t, "success": True, "data": {}})
+    elif t == "get_state":
+        send({"id": req_id, "type": "response", "command": "get_state", "success": True, "data": {"sessionId": "s-omp-mgr", "isStreaming": False}})
+    elif t == "get_session_stats":
+        send({"id": req_id, "type": "response", "command": "get_session_stats", "success": True, "data": {"tokens": {"input": 10, "output": 10, "total": 20}, "cost": 0.01}})
+    elif t == "prompt":
+        send({"id": req_id, "type": "response", "command": "prompt", "success": True})
+        send({"type": "agent_start"})
+        send({"type": "turn_start"})
+        for idx, name in enumerate(["omp-1", "omp-2", "omp-3"], start=1):
+            call_id = f"call_{idx}"
+            ht_id = f"ht_{idx}"
+            path = "xd://agent_start"
+            content = json.dumps({"command": "omp", "name": name, "cwd": "/tmp"})
+            send({
+                "type": "tool_execution_start",
+                "toolCallId": call_id,
+                "toolName": "write",
+                "args": {"path": path, "content": content},
+            })
+            send({
+                "type": "host_tool_call",
+                "id": ht_id,
+                "toolCallId": call_id,
+                "toolName": "agent_start",
+                "arguments": {"command": "omp", "name": name, "cwd": "/tmp"},
+            })
+            res = read_until_host_tool_result(ht_id)
+            send({
+                "type": "tool_execution_end",
+                "toolCallId": call_id,
+                "toolName": "write",
+                "result": res.get("result", {}),
+                "isError": bool(res.get("isError", False)),
+            })
+        send({
+            "type": "message_end",
+            "message": {
+                "role": "assistant",
+                "stopReason": "stop",
+                "content": [{"type": "text", "text": "Started omp-1, omp-2, omp-3."}],
+            },
+        })
+        send({"type": "agent_end", "messages": [{"role": "assistant", "stopReason": "stop"}]})
+"#,
+    )
+    .unwrap();
+
+    let (tx, rx) = mpsc::channel();
+    let backlog = std::sync::Arc::new(cli::Backlog::new(cli::MOST_QUEUED));
+    let cmd = vec![
+        "python3".to_string(),
+        "-u".to_string(),
+        fake_omp_py.to_string_lossy().into_owned(),
+    ];
+    let agent = cli::start_agent_mode(&cmd, &dir, &tx, &backlog, true).expect("start stand-in omp --mode rpc");
+
+    let mut opts = options(false);
+    opts.omp_rpc = true;
+    opts.chat = true;
+    opts.mcp_servers = vec![McpServerSpec {
+        name: "cursio".to_string(),
+        command: fake_cursio.to_string_lossy().into_owned(),
+        args: vec!["mcp".to_string(), "--tools".to_string(), "all".to_string()],
+        env: vec![("CURSIO_PANE".to_string(), "1".to_string())],
+    }];
+    let started = Instant::now();
+    let mut engine = Engine::new(opts);
+    for out in engine.on(Ev::Start, started.elapsed()) {
+        if let Out::Agent(line) = out {
+            let _ = agent.to.send(line);
+        }
+    }
+
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut sent_prompt = false;
+    let mut turn_finished = false;
+    while Instant::now() < deadline && !turn_finished {
+        let wait = deadline.saturating_duration_since(Instant::now()).min(Duration::from_millis(50));
+        match rx.recv_timeout(wait) {
+            Ok(ev) => {
+                for out in engine.on(ev, started.elapsed()) {
+                    match out {
+                        Out::Agent(line) => {
+                            let _ = agent.to.send(line);
+                        }
+                        Out::Chat(chat::Event::Hello { ready: true, .. }) if !sent_prompt => {
+                            sent_prompt = true;
+                            for pout in engine.on(
+                                Ev::Said("запусти три агента на омп".to_string()),
+                                started.elapsed(),
+                            ) {
+                                if let Out::Agent(line) = pout {
+                                    let _ = agent.to.send(line);
+                                }
+                            }
+                        }
+                        Out::Chat(chat::Event::Done { .. }) => {
+                            turn_finished = true;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+
+    let cli::Agent { pid, to, .. } = agent;
+    drop(to);
+    cli::end_group(pid, &rx);
+
+    let launched: Vec<String> = std::fs::read_to_string(&started_log)
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_string)
+        .collect();
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert_eq!(
+        launched,
+        vec!["omp-1".to_string(), "omp-2".to_string(), "omp-3".to_string()],
+        "all three xd://agent_start calls in one turn must receive their host_tool_result and launch in order"
+    );
+    assert!(turn_finished, "the Manager turn must finish instead of hanging on the first host_tool_call");
+}

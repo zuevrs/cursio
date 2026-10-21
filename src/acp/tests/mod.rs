@@ -8,6 +8,7 @@ mod dead_ends;
 mod device_rows;
 mod dialects;
 mod options;
+mod omp_host_tools;
 mod plans;
 pub(crate) mod sessions;
 mod steering;
