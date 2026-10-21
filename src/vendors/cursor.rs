@@ -55,6 +55,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     sessions: None,
     acp_quirks: &QUIRKS,
     asked_sessions: Some(&SESSIONS),
+    mark: super::VendorMark {
+        ink: super::MarkInk::Mono,
+        source: "Cursor.app's Cursor.icns: a #14110A tile with a cube of white and greys and no hue, so the mark is drawn in the text's colour",
+    },
 };
 
 impl VendorAskedStore for CursorSessions {

@@ -60,6 +60,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     sessions: Some(&SESSIONS),
     acp_quirks: &QUIRKS,
     asked_sessions: None,
+    mark: super::VendorMark {
+        ink: super::MarkInk::Mono,
+        source: "no icon of pi's is on this Mac; its press-kit badge is black and white (assets/logos/NOTICE)",
+    },
 };
 
 impl VendorSessionStore for PiSessions {

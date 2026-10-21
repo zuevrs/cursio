@@ -61,6 +61,29 @@ pub struct McpCliSetup {
     pub deferred_description: bool,
 }
 
+/// What the provider's own mark is drawn in: the colours of its original icon, sampled from an icon that is on the developer's Mac and
+/// never from memory (the card's `VendorMark::source` says which). The colour of an agent's mark is read from here and from nowhere
+/// else (`mark::auto_rgb`, `widgets::brand_tile`); Cursio's own palette is only for programs that have no card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MarkInk {
+    /// One colour, `0xRRGGBB`.
+    Solid(u32),
+    /// A gradient down the mark: these colours from its top to its bottom, evenly spaced.
+    Gradient(&'static [u32]),
+    /// No colour of its own: the original is black and white (it reads on both themes only in the text's colour, which is white on
+    /// the dark theme and black on the light one), or no original could be sampled here. Nothing is invented for it.
+    Mono,
+}
+
+/// How an agent's mark is coloured, and where the colours came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VendorMark {
+    pub ink: MarkInk,
+    /// The icon the colours were sampled from (an app, a package or a file of this Mac) and the pixels or fills that were read, or why
+    /// there are none: a card that says `Mono` for lack of an icon says so here, and is mended by one line when the icon is at hand.
+    pub source: &'static str,
+}
+
 /// Static facts about a coding-agent vendor: its identity, binaries, launch defaults, and home folder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VendorSpec {
@@ -137,6 +160,8 @@ pub struct VendorSpec {
     pub acp_quirks: &'static dyn VendorAcpQuirks,
     /// Session listing and content lookup for vendors whose sessions are kept by the agent itself and discovered via ACP `session/list` (`crate::asked`).
     pub asked_sessions: Option<&'static dyn VendorAskedStore>,
+    /// The colours of the agent's own mark, as its provider draws it (`mark::auto_rgb`, `widgets::brand_tile`).
+    pub mark: VendorMark,
 }
 
 /// What the ACP engine must do for a vendor-specific incoming JSON-RPC request or notification.
@@ -759,6 +784,12 @@ pub fn by_binary(bin: &str) -> Option<VendorId> {
         }
     }
     None
+}
+
+/// The vendor whose mark is the picture at `path` (`VendorSpec::logo`): a tile that is handed a logo asks the card of the agent it is the
+/// logo of how that agent's mark is coloured.
+pub fn by_logo(path: &str) -> Option<VendorId> {
+    all().iter().copied().find(|vendor| vendor.spec().logo == path)
 }
 
 #[cfg(test)]

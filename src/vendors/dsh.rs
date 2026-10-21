@@ -52,6 +52,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     sessions: None,
     acp_quirks: &QUIRKS,
     asked_sessions: Some(&ASKED),
+    mark: super::VendorMark {
+        ink: super::MarkInk::Mono,
+        source: "DSH Desktop.app's icon.icns and the favicon.svg of @deepseek-ai/dsh-web-frontend: a black whale (#090909) on a #F7F7F8 tile, white in a dark scheme; DeepSeek's blue, #4D6BFE, is only the label of dsh-skill-badge and not the icon's",
+    },
 };
 
 pub struct DshAsked;

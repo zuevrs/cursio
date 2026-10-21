@@ -51,6 +51,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     sessions: None,
     acp_quirks: &super::NO_QUIRKS,
     asked_sessions: None,
+    mark: super::VendorMark {
+        ink: super::MarkInk::Mono,
+        source: "no xAI icon is on this Mac (Grok Bot.app is another product): not sampled, and no colour is invented",
+    },
 };
 
 impl VendorHooks for GrokHooks {
