@@ -291,15 +291,24 @@ fn rail_tile(agent: &Agent, size: f32, status: Option<crate::mark::Status>, them
         return crate::mark::tile_with(size, agent.tint(), face_of(agent), status, theme, || turning(theme.working(), clock));
     }
     let well = widgets::quiet_tile(theme);
-    let brand: Hsla = gpui_kit::rgb(agent.tint().rgb).into();
+    let logo = agent.logo().filter(|_| agent.gone.is_none());
+    // What the glyph is drawn in on the well is the one painter's (`widgets::ink_on`), so an agent that has a card is in what its card says.
+    let own = || {
+        let tint = agent.tint();
+        let ink = match logo {
+            Some(path) => crate::mark::ink_of(&widgets::Face::Logo(path), tint),
+            None => crate::vendors::MarkInk::Solid(tint.rgb),
+        };
+        widgets::ink_on(ink, well, theme)
+    };
     let ink = if agent.gone.is_some() {
         mix(theme.text_dim, well, 0.5)
     } else if agent.outside.as_ref().is_some_and(|outside| outside.quiet_secs.is_some()) {
-        mix(widgets::brand_ink(brand, well, theme.text), well, 0.45)
+        mix(own(), well, 0.45)
     } else {
-        widgets::brand_ink(brand, well, theme.text)
+        own()
     };
-    let face = match agent.logo().filter(|_| agent.gone.is_none()) {
+    let face = match logo {
         Some(path) => glyph(path, crate::controls::in_tile(size), ink).into_any_element(),
         None => SharedString::from(agent.monogram()).into_any_element(),
     };

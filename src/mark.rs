@@ -738,3 +738,5 @@ mod tests {
 
 #[cfg(test)]
 mod colours_tests;
+#[cfg(test)]
+mod painter_tests;
