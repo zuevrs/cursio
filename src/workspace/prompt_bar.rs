@@ -3,7 +3,7 @@
 //! Provides a toggleable native multiline GPUI editor (`TextareaState`) at the bottom of a terminal
 //! pane (`probe::named`: `term-prompt-bar`) with:
 //! - 1-click mode switch (`probe::named`: `term-prompt-mode`) between running in the shell (`$`)
-//!   and sending to the coding agent (`@`),
+//!   and adding to the coding agent's prompt (`@`),
 //! - `@file` mention completion against the pane's working directory,
 //! - shell history search and recall (`↑` / `↓`).
 
@@ -27,7 +27,7 @@ use gpui_kit::{
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// Whether the prompt bar executes the input in the terminal's shell (`$`) or sends it to an agent (`@`).
+/// Whether the prompt bar executes the input in the terminal's shell (`$`) or adds it to an agent's prompt (`@`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PromptMode {
     #[default]
