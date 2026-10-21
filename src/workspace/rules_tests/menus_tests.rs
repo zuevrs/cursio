@@ -82,17 +82,15 @@ fn no_in_window_menu_mixes_title_case_with_sentences(cx: &mut TestAppContext) {
             said.push(("the menu of a tab".to_string(), label.to_string()));
         }
     }
-    for remote in [false, true] {
-        for computers in [false, true] {
-            let facts = MoreFacts { remote, schedules: "2 automations".to_string(), region_key: None, computers };
-            for line in more_lines(&facts) {
-                said.push(("the bar's menu".to_string(), line.label.to_string()));
-            }
+    for computers in [false, true] {
+        let facts = MoreFacts { schedules: "2 automations".to_string(), computers };
+        for line in more_lines(&facts) {
+            said.push(("the bar's menu".to_string(), line.label.to_string()));
         }
     }
     // Lines that are really there: zoom, break out, the move, the ask, a tab's own words (the split of the head is made in `pane_view.rs`,
     // and the test over the literals of that file reads it).
-    for wanted in ["Zoom pane", "Break pane out to a tab", "Ask agent", "Ask agent\u{2026}", "Close other tabs", "Make this agent a Manager", "Show the agent the screen"] {
+    for wanted in ["Zoom pane", "Break pane out to a tab", "Ask agent", "Ask agent\u{2026}", "Close other tabs", "Make this agent a Manager"] {
         assert!(said.iter().any(|(_, label)| label == wanted), "{wanted:?} is in no menu; the menus say: {said:?}");
     }
     for (place, label) in &said {

@@ -1,9 +1,9 @@
-//! The bar's one menu: what the bar has no button of its own for. The browser, the schedules, the frame for pointing
-//! at the screen, the computers and the settings are here and in the palette; the bar keeps what a person does all day (the tabs, the
-//! search, a new task, the board, the two panels).
+//! The bar's one menu: what the bar has no button of its own for. The browser, the schedules, the computers and the
+//! settings are here and in the palette; the bar keeps what a person does all day (the tabs, the search, a new task, the
+//! board, the two panels).
 //!
-//! The lines keep the names their buttons had (`bar-browser`, `bar-schedules`, `point-screen`, `settings`), so a
-//! script that clicked one opens the menu first (`ctl bar-more`) and then clicks it as before.
+//! The lines keep the names their buttons had (`bar-browser`, `bar-schedules`, `settings`), so a script that clicked
+//! one opens the menu first (`ctl bar-more`) and then clicks it as before.
 
 use super::*;
 
@@ -12,19 +12,14 @@ use super::*;
 pub(super) enum MoreDo {
     Browser,
     Schedules,
-    PointScreen,
     Computers,
     Settings,
 }
 
 /// What the lines are made from: how things stand in the window.
 pub(super) struct MoreFacts {
-    /// The tab in front is on another computer: what reads the screen of this Mac cannot be done there.
-    pub remote: bool,
     /// What the schedules have to say, in a line.
     pub schedules: String,
-    /// The keys of the frame for pointing at the screen, when that is on.
-    pub region_key: Option<String>,
     /// There are computers that are known and not open: a line to go to them.
     pub computers: bool,
 }
@@ -53,11 +48,9 @@ pub(super) fn more_lines(facts: &MoreFacts) -> Vec<MoreLine> {
         detail,
         keys,
     };
-    let mac_only = || facts.remote.then(|| "this Mac only".to_string());
     let mut lines = vec![
         line("Browser", "bar-browser", MoreDo::Browser, assets::GLOBE, true, None, None),
         line("Automations", "bar-schedules", MoreDo::Schedules, assets::CALENDAR_CLOCK, true, Some(facts.schedules.clone()), None),
-        line("Show the agent the screen", "point-screen", MoreDo::PointScreen, assets::SCAN, !facts.remote, mac_only(), facts.region_key.clone()),
     ];
     if facts.computers {
         lines.push(line("Computers\u{2026}", "bar-computers", MoreDo::Computers, assets::SERVER, true, None, None));
@@ -70,9 +63,7 @@ impl Workspace {
     /// Opens the menu under the bar's button for it.
     pub(super) fn open_more_menu(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let facts = MoreFacts {
-            remote: self.machine.is_some(),
             schedules: schedules_view::bar_words(self.config.schedules.list.len(), self.run_news()),
-            region_key: self.config.region.enabled.then(|| crate::settings_ui::describe_key(true, &self.config.region.key)),
             computers: self.machines.read(cx).unopened().next().is_some(),
         };
         let lines = more_lines(&facts);
@@ -110,7 +101,6 @@ impl Workspace {
         match what {
             MoreDo::Browser => self.toggle_browser_window(window, cx),
             MoreDo::Schedules => self.toggle_schedules(window, cx),
-            MoreDo::PointScreen => cx.emit(WorkspaceEvent::PointAtScreen),
             MoreDo::Computers => {
                 let machines = self.machines.clone();
                 machines.update(cx, |machines, cx| machines.browse(cx));
@@ -126,7 +116,7 @@ mod tests {
     use super::*;
 
     fn facts() -> MoreFacts {
-        MoreFacts { remote: false, schedules: "2 automations".to_string(), region_key: None, computers: false }
+        MoreFacts { schedules: "2 automations".to_string(), computers: false }
     }
 
     fn keys(lines: &[MoreLine]) -> Vec<&'static str> {
@@ -135,11 +125,13 @@ mod tests {
 
     #[test]
     fn the_menu_has_what_the_bar_has_no_button_for_in_the_names_the_buttons_had() {
-        // The browser, the schedules, the frame for the screen and the settings: one menu, in that order.
-        assert_eq!(keys(&more_lines(&facts())), ["bar-browser", "bar-schedules", "point-screen", "settings"]);
+        // The browser, the schedules and the settings: one menu, in that order, with no screen pointer.
+        let plain = more_lines(&facts());
+        assert_eq!(keys(&plain), ["bar-browser", "bar-schedules", "settings"]);
+        assert!(plain.iter().all(|line| line.key != "point-screen" && !line.label.to_ascii_lowercase().contains("screen")));
         // The line to the computers is there only when there are computers to go to.
         let with = more_lines(&MoreFacts { computers: true, ..facts() });
-        assert_eq!(keys(&with), ["bar-browser", "bar-schedules", "point-screen", "bar-computers", "settings"]);
+        assert_eq!(keys(&with), ["bar-browser", "bar-schedules", "bar-computers", "settings"]);
         // Each has its own picture, and no name is given twice.
         let mut names = keys(&with);
         names.sort_unstable();
@@ -153,15 +145,11 @@ mod tests {
 
     #[test]
     fn what_reads_this_macs_screen_cannot_be_done_from_another_computer_and_the_line_says_so() {
-        let lines = more_lines(&MoreFacts { remote: true, ..facts() });
-        let of = |key: &str| lines.iter().find(|line| line.key == key).unwrap().clone();
-        assert!(!of("point-screen").enabled, "point-screen");
-        assert_eq!(of("point-screen").detail.as_deref(), Some("this Mac only"), "point-screen");
+        let here = more_lines(&facts());
+        let of = |key: &str| here.iter().find(|line| line.key == key).unwrap().clone();
         for key in ["bar-browser", "bar-schedules", "settings"] {
             assert!(of(key).enabled, "{key}");
         }
-        // Here they can be done.
-        let here = more_lines(&facts());
         assert!(here.iter().all(|line| line.enabled));
     }
 
@@ -169,9 +157,5 @@ mod tests {
     fn the_screen_and_settings_lines_have_their_keys() {
         let on = more_lines(&facts());
         assert_eq!(on.last().unwrap().keys.as_deref(), Some("\u{2318},"));
-        // The frame's keys are shown when the frame is on, and nothing is said when it is off.
-        let framed = more_lines(&MoreFacts { region_key: Some("\u{2325}\u{2318}P".to_string()), ..facts() });
-        assert_eq!(framed.iter().find(|line| line.key == "point-screen").unwrap().keys.as_deref(), Some("\u{2325}\u{2318}P"));
-        assert_eq!(on.iter().find(|line| line.key == "point-screen").unwrap().keys, None);
     }
 }
