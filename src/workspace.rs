@@ -60,6 +60,8 @@ mod proc_rows;
 mod proc_card;
 mod kids_beside;
 mod file_beside;
+#[cfg(all(test, feature = "offscreen"))]
+mod kids_beside_omp_tests;
 #[cfg(test)]
 mod proc_rows_tests;
 #[cfg(all(test, feature = "offscreen"))]

@@ -325,7 +325,8 @@ impl Workspace {
             self.apply_carry_on_after_restore(cx);
         }
 
-        // Panes the server runs that no tab shows: each gets one.
+        // Panes the server runs that no tab shows: a child that a pane here began joins its parent's tab when there is room
+        // (`kids_beside`), and the rest each get a tab of their own.
         let mut strays: Vec<&PaneInfo> = live
             .values()
             .filter(|info| !shown.contains(&info.id) && info.tab.is_none())
@@ -336,7 +337,12 @@ impl Workspace {
                 self.session.request(&Request::Close { pane: info.id });
                 continue;
             }
+            let beside = self.beside_its_parent(info, window);
             let pane = self.attach_pane(info, window, cx);
+            if let Some((ix, target, axis)) = beside {
+                self.tabs[ix].root.split(target, pane, axis);
+                continue;
+            }
             let id = self.next_tab;
             self.next_tab += 1;
             self.tabs.push(Tab {
@@ -404,7 +410,8 @@ impl Workspace {
             pane.own_name = tabs::non_empty(info.name.as_deref()).map(str::to_string);
         }
         note_pane_shell_pid(id, info.pid);
-        if let Some(parent) = self.session.parent_pane(id) {
+        if let Some(parent) = info.parent.or_else(|| self.session.parent_pane(id)).filter(|&parent| parent != id) {
+            self.session.note_parent_pane(id, parent);
             rail::set_parent(&(self.machine.clone(), id), Some((self.machine.clone(), parent)));
         }
         // What an agent said while there was no window to hear it is still

@@ -300,19 +300,22 @@ impl Workspace {
 
     /// Something happened to the panes that this window did not do: the
     /// command line started one, named one, or closed one.
-    fn on_news(&mut self, news: News, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn on_news(&mut self, news: News, window: &mut Window, cx: &mut Context<Self>) {
         match news {
             News::Appeared(info) => self.adopt(&info, window, cx),
             News::Named { pane, name } => {
+                if let Some(entry) = self.panes.get_mut(&pane) {
+                    entry.own_name = tabs::non_empty(name.as_deref()).map(str::to_string);
+                }
                 if let Some(tab) = self
                     .tabs
                     .iter_mut()
                     .find(|tab| matches!(tab.root, Node::Leaf(only) if only == pane))
                 {
                     tab.name = name;
-                    self.touch(cx);
-                    cx.notify();
                 }
+                self.touch(cx);
+                cx.notify();
             }
             News::Gone(pane) => self.close_pane_by_id(pane, window, cx),
             News::Elsewhere(rows) => self.on_elsewhere(rows, window, cx),
