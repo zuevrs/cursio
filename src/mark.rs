@@ -7,6 +7,7 @@
 //! while the agent in it is started again, and it is kept with the layout.
 
 use crate::config::AgentIcons;
+use crate::vendors::{MarkInk, VendorId};
 
 /// The colours to choose from: the name that is saved, and the colour. Mid
 /// tones, which read on glass and on paper.
@@ -116,91 +117,128 @@ pub fn drawn(icons: AgentIcons, chosen: bool) -> AgentIcons {
     if chosen { AgentIcons::Colour } else { icons }
 }
 
-/// The colour a kind of agent has when the user chose none, as a number: the
-/// well known ones each have their own, and the rest are spread by name.
+/// The colour a kind of agent has when the user chose none, as a number. An agent that has a card (`vendors`) has what its card says
+/// its provider's mark is drawn in: the colour of the original icon, one number for it even where it is a gradient (the middle of
+/// it) and the grey of a shell where the original has no colour. Only a program that has no card is spread by name over Cursio's
+/// own palette, which is also what a person chooses from (`TINTS`).
 pub fn auto_rgb(kind: &str) -> u32 {
-    TINTS[auto_tint(kind)].1
+    match agent_of(kind) {
+        Some(vendor) => number_of(vendor.spec().mark.ink),
+        None => TINTS[spread(kind)].1,
+    }
 }
 
-/// The index of that colour.
-pub fn auto_tint(kind: &str) -> usize {
-    let name = kind.trim().to_lowercase();
-    known(&name).unwrap_or_else(|| {
-        // FNV-1a, so that the same name is the same colour on every run.
-        let mut hash: u32 = 0x811c_9dc5;
-        for byte in name.bytes() {
-            hash ^= u32::from(byte);
-            hash = hash.wrapping_mul(0x0100_0193);
+/// One number for what a mark is inked in, for what only carries a number (`widgets::Tint`): a colour is itself, a gradient is its
+/// middle stop, and a mark with no colour is the grey of a shell, which is nobody's colour. The tile that draws the mark does not
+/// read this number for an agent that has a card but the card (`ink_of`).
+fn number_of(ink: MarkInk) -> u32 {
+    match ink {
+        MarkInk::Solid(rgb) => rgb,
+        MarkInk::Gradient(stops) => stops.get(stops.len() / 2).copied().unwrap_or(crate::workspace::SHELL_GREY),
+        MarkInk::Mono => crate::workspace::SHELL_GREY,
+    }
+}
+
+/// What the logo of an agent is inked in: what its card says, when it is the logo of an agent that has one and nobody chose a colour
+/// for the pane; anything else (a colour or a picture a person chose, a program with no card, letters, the prompt of a shell) is the
+/// one colour it was handed. The painter (`widgets::painted`) reads this and the theme, and nothing else, to colour a mark.
+pub fn ink_of(face: &crate::widgets::Face, tint: crate::widgets::Tint) -> MarkInk {
+    match face {
+        crate::widgets::Face::Logo(path) if !tint.chosen => {
+            crate::vendors::by_logo(path).map_or(MarkInk::Solid(tint.rgb), |vendor| vendor.spec().mark.ink)
         }
-        hash as usize % TINTS.len()
-    })
+        _ => MarkInk::Solid(tint.rgb),
+    }
 }
 
-/// The logo a program is told by when no picture was chosen for it: of the
-/// agents that are known by it. A long name is found in what is written round
-/// it (`claude-code`, `ClaudeCode`), a short one only as a word of its own, as
-/// with the colours. pi and omp have the marks of their own projects, and oh-my-pi
-/// is omp, spelled out.
-pub fn auto_logo(kind: &str) -> Option<&'static str> {
-    const INSIDE: [(&str, &str); 9] = [
-        (crate::vendors::claude::SPEC.key, crate::vendors::claude::SPEC.logo),
-        (crate::vendors::codex::SPEC.key, crate::vendors::codex::SPEC.logo),
-        (crate::vendors::gemini::SPEC.key, crate::vendors::gemini::SPEC.logo),
-        (crate::vendors::opencode::SPEC.key, crate::vendors::opencode::SPEC.logo),
-        ("openhands", "cursio/logo-openhands.svg"),
-        ("deepseek", crate::vendors::dsh::SPEC.logo),
-        ("copilot", "cursio/logo-copilot.svg"),
-        (crate::vendors::cursor::SPEC.key, crate::vendors::cursor::SPEC.logo),
-        ("mistral", "cursio/logo-mistral.svg"),
+/// The colour of a program that has no card, as an index into `TINTS`: spread by its name, so that the same name is the same colour on
+/// every run. Aider keeps the lime it was given before the cards had colours.
+fn spread(kind: &str) -> usize {
+    let name = kind.trim().to_lowercase();
+    if name.contains("aider") {
+        return 2;
+    }
+    // FNV-1a.
+    let mut hash: u32 = 0x811c_9dc5;
+    for byte in name.bytes() {
+        hash ^= u32::from(byte);
+        hash = hash.wrapping_mul(0x0100_0193);
+    }
+    hash as usize % TINTS.len()
+}
+
+/// What a name is known as: an agent that has a card (its logo and its colours are the card's), or a program that has only a logo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Known {
+    Agent(VendorId),
+    Logo(&'static str),
+}
+
+/// What the name of a program says it is. A name is read by the card first (key, binary, display name, spelling), then oh-my-pi
+/// spelled out, then a long name found in what is written round it (`claude-code`, `ClaudeCode`), then a short one only as a word of
+/// its own (`omp` is in `composer`). It is the one reading of a name: the logo and the colours of a program are told by it both.
+fn known(kind: &str) -> Option<Known> {
+    use crate::vendors::{claude, codex, cursor, dsh, gemini, grok, omp, opencode, pi};
+    const INSIDE: [(&str, Known); 9] = [
+        (claude::SPEC.key, Known::Agent(VendorId::Claude)),
+        (codex::SPEC.key, Known::Agent(VendorId::Codex)),
+        (gemini::SPEC.key, Known::Agent(VendorId::Gemini)),
+        (opencode::SPEC.key, Known::Agent(VendorId::OpenCode)),
+        ("openhands", Known::Logo("cursio/logo-openhands.svg")),
+        ("deepseek", Known::Agent(VendorId::Dsh)),
+        ("copilot", Known::Logo("cursio/logo-copilot.svg")),
+        (cursor::SPEC.key, Known::Agent(VendorId::Cursor)),
+        ("mistral", Known::Logo("cursio/logo-mistral.svg")),
     ];
-    const WORD: [(&str, &str); 13] = [
-        (crate::vendors::grok::SPEC.key, crate::vendors::grok::SPEC.logo),
-        ("qwen", "cursio/logo-qwen.svg"),
-        ("kimi", "cursio/logo-kimi.svg"),
-        ("goose", "cursio/logo-goose.svg"),
-        ("cline", "cursio/logo-cline.svg"),
-        ("devin", "cursio/logo-devin.svg"),
-        ("junie", "cursio/logo-junie.svg"),
-        ("trae", "cursio/logo-trae.svg"),
-        ("amp", "cursio/logo-amp.svg"),
-        ("vibe", "cursio/logo-mistral.svg"),
-        (crate::vendors::dsh::SPEC.key, crate::vendors::dsh::SPEC.logo),
-        (crate::vendors::pi::SPEC.key, crate::vendors::pi::SPEC.logo),
-        (crate::vendors::omp::SPEC.key, crate::vendors::omp::SPEC.logo),
+    const WORD: [(&str, Known); 13] = [
+        (grok::SPEC.key, Known::Agent(VendorId::Grok)),
+        ("qwen", Known::Logo("cursio/logo-qwen.svg")),
+        ("kimi", Known::Logo("cursio/logo-kimi.svg")),
+        ("goose", Known::Logo("cursio/logo-goose.svg")),
+        ("cline", Known::Logo("cursio/logo-cline.svg")),
+        ("devin", Known::Logo("cursio/logo-devin.svg")),
+        ("junie", Known::Logo("cursio/logo-junie.svg")),
+        ("trae", Known::Logo("cursio/logo-trae.svg")),
+        ("amp", Known::Logo("cursio/logo-amp.svg")),
+        ("vibe", Known::Logo("cursio/logo-mistral.svg")),
+        (dsh::SPEC.key, Known::Agent(VendorId::Dsh)),
+        (pi::SPEC.key, Known::Agent(VendorId::Pi)),
+        (omp::SPEC.key, Known::Agent(VendorId::Omp)),
     ];
     if let Some(vendor) = crate::vendors::by_key(kind).or_else(|| crate::vendors::by_binary(kind)) {
-        return Some(vendor.spec().logo);
+        return Some(Known::Agent(vendor));
     }
     let name = kind.trim().to_lowercase();
     if spelled_out_omp(&name) {
-        return Some(crate::vendors::omp::SPEC.logo);
+        return Some(Known::Agent(VendorId::Omp));
     }
     INSIDE
         .iter()
         .find(|(word, _)| name.contains(word))
         .or_else(|| WORD.iter().find(|(short, _)| name.split(|ch: char| !ch.is_alphanumeric()).any(|word| word == *short)))
-        .map(|(_, path)| *path)
+        .map(|(_, known)| *known)
+}
+
+/// The agent that has a card, which a name says it is.
+pub fn agent_of(kind: &str) -> Option<VendorId> {
+    match known(kind)? {
+        Known::Agent(vendor) => Some(vendor),
+        Known::Logo(_) => None,
+    }
+}
+
+/// The logo a program is told by when no picture was chosen for it: of the
+/// agents that are known by it (`known`). pi and omp have the marks of their own projects.
+pub fn auto_logo(kind: &str) -> Option<&'static str> {
+    match known(kind)? {
+        Known::Agent(vendor) => Some(vendor.spec().logo),
+        Known::Logo(path) => Some(path),
+    }
 }
 
 /// Whether a name is oh-my-pi spelled out (`oh my pi`, `oh-my-pi`, `OhMyPi`): that is omp, and not pi, whose name it ends in.
 fn spelled_out_omp(name: &str) -> bool {
     name.chars().filter(|ch| ch.is_alphanumeric()).collect::<String>().contains("ohmypi")
-}
-
-/// The colour of an agent that people run a lot: its own, so that the ones
-/// that run side by side are told apart. Long names are found in what is
-/// written around them (`claude code`), the short ones only as words of
-/// their own: `omp` is in `composer`.
-fn known(name: &str) -> Option<usize> {
-    if spelled_out_omp(name) {
-        return Some(6);
-    }
-    const LONG: [(&str, usize); 6] = [("claude", 0), ("opencode", 1), ("aider", 2), ("codex", 3), ("deepseek", 4), ("gemini", 5)];
-    const SHORT: [(&str, usize); 3] = [("omp", 6), ("pi", 7), ("dsh", 4)];
-    LONG.iter()
-        .find(|(word, _)| name.contains(word))
-        .or_else(|| SHORT.iter().find(|(short, _)| name.split(|ch: char| !ch.is_alphanumeric()).any(|word| word == *short)))
-        .map(|(_, tint)| *tint)
 }
 
 /// How an agent stands, as the one mark its tile carries. What has nothing to say has no mark (an agent that is idle, or that
@@ -533,39 +571,42 @@ mod tests {
     }
 
     #[test]
-    fn every_agent_that_keeps_sessions_has_its_logo_and_a_colour_of_its_own_by_the_name_a_chat_says() {
+    fn every_agent_that_keeps_sessions_has_its_logo_and_its_card_by_the_name_a_chat_says() {
         use crate::sessions::Product;
         let all = [Product::Claude, Product::Codex, Product::Omp, Product::Pi];
-        let mut seen: Vec<usize> = all.iter().map(|product| auto_tint(product.name())).collect();
-        seen.sort_unstable();
-        seen.dedup();
-        assert_eq!(seen.len(), all.len(), "told apart in the rail");
         // A chat calls itself by the name it is started with (`cursio acp --name "pi"`), which is the name that the
         // list of earlier sessions says.
         for product in all {
             assert!(auto_logo(product.name()).is_some(), "{}", product.name());
+            assert!(agent_of(product.name()).is_some(), "{} has a card, which says its colours", product.name());
         }
-        assert_eq!((auto_tint("pi"), auto_tint("omp")), (7, 6));
+        // pi and omp are black and white, with no colour to be told apart by: they are told apart in the rail by the shape of their marks.
+        let mut logos: Vec<_> = all.iter().map(|product| auto_logo(product.name())).collect();
+        logos.sort_unstable();
+        logos.dedup();
+        assert_eq!(logos.len(), all.len(), "told apart in the rail");
     }
 
     #[test]
-    fn a_kind_of_agent_has_the_same_colour_every_time_and_the_well_known_differ() {
-        assert_eq!(auto_tint("Claude Code"), auto_tint("claude code"));
-        assert_eq!(auto_tint("Some Unknown Agent"), auto_tint("Some Unknown Agent"));
-        let kinds = ["Claude Code", "Codex", "Gemini CLI", "OpenCode", "omp", "DeepSeek", "pi"];
-        let mut seen: Vec<usize> = kinds.iter().map(|kind| auto_tint(kind)).collect();
-        seen.sort_unstable();
-        seen.dedup();
-        assert_eq!(seen.len(), kinds.len(), "the agents people run side by side are told apart");
-        assert_eq!(known("omp"), Some(6));
-        assert_eq!(known("pi"), Some(7));
-        assert_eq!(known("pi coding agent"), Some(7), "a short name is found as a word");
-        assert_eq!(known("oh my pi"), Some(6), "oh-my-pi is omp, spelled out, and not pi");
-        assert_eq!(known("composer"), None, "and not in the middle of one");
-        assert_eq!(known("pipeline"), None);
-        assert_eq!(known("claude code"), Some(0));
-        assert!(auto_tint("whatever") < TINTS.len());
-        assert!(auto_tint("") < TINTS.len());
+    fn a_kind_of_agent_has_the_same_colour_every_time_and_a_program_with_no_card_is_spread_by_its_name() {
+        assert_eq!(auto_rgb("Claude Code"), auto_rgb("claude code"));
+        assert_eq!(auto_rgb("Some Unknown Agent"), auto_rgb("Some Unknown Agent"));
+        // What has no card is one of the palette's colours (Cursio's own), and Aider keeps the lime it had.
+        for name in ["whatever", "", "Some Unknown Agent", "GitHub Copilot", "Mistral Vibe"] {
+            assert!(TINTS.iter().any(|(_, rgb)| *rgb == auto_rgb(name)), "{name:?}");
+        }
+        assert_eq!(auto_rgb("Aider"), TINTS[2].1);
+        // A name is read by its card first; a short one is found as a word, and oh-my-pi is omp spelled out and not pi.
+        assert_eq!(agent_of("omp"), Some(VendorId::Omp));
+        assert_eq!(agent_of("pi"), Some(VendorId::Pi));
+        assert_eq!(agent_of("pi coding agent"), Some(VendorId::Pi), "a short name is found as a word");
+        assert_eq!(agent_of("oh my pi"), Some(VendorId::Omp), "oh-my-pi is omp, spelled out, and not pi");
+        assert_eq!(agent_of("composer"), None, "and not in the middle of one");
+        assert_eq!(agent_of("pipeline"), None);
+        assert_eq!(agent_of("claude code"), Some(VendorId::Claude));
+        assert_eq!(agent_of("Cursor Agent"), Some(VendorId::Cursor));
+        assert_eq!(agent_of("Grok"), Some(VendorId::Grok));
+        assert_eq!(agent_of("GitHub Copilot"), None, "a logo that is not an agent's card has no card");
     }
 
     #[test]
@@ -694,3 +735,6 @@ mod tests {
         assert_eq!(head_tile(Some(&shell), Some("zsh")).status, Some(Status::Needs));
     }
 }
+
+#[cfg(test)]
+mod colours_tests;

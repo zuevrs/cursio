@@ -63,6 +63,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     sessions: None,
     acp_quirks: &QUIRKS,
     asked_sessions: Some(&SESSIONS),
+    mark: super::VendorMark {
+        ink: super::MarkInk::Mono,
+        source: "the favicon inside the opencode binary of the opencode-ai package: #131010, greys and white, no hue",
+    },
 };
 
 impl VendorAcpQuirks for OpenCodeQuirks {

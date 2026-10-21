@@ -65,6 +65,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     sessions: Some(&SESSIONS),
     acp_quirks: &super::NO_QUIRKS,
     asked_sessions: None,
+    mark: super::VendorMark {
+        ink: super::MarkInk::Solid(0xD77757),
+        source: "Claude Code's own theme key `claude`, rgb(215,119,87), read in the installed `claude` 2.1.295; the tile of the icon in Claude.app is the near #D86F4C (median of its orange pixels)",
+    },
 };
 
 impl VendorHooks for ClaudeHooks {

@@ -63,6 +63,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     sessions: Some(&SESSIONS),
     acp_quirks: &ACP_QUIRKS,
     asked_sessions: None,
+    mark: super::VendorMark {
+        ink: super::MarkInk::Gradient(&[0xB6B1FA, 0x7089F7, 0x3731F5]),
+        source: "the cloud of ChatGPT.app's icon-codex-dark-color.png and icon-codex-light.png (the same in both): the mean colour of its pixels at 10 %, 50 % and 90 % of its height",
+    },
 };
 
 impl VendorAcpQuirks for CodexQuirks {

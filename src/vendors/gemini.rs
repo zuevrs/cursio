@@ -51,6 +51,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     sessions: None,
     acp_quirks: &super::NO_QUIRKS,
     asked_sessions: Some(&ASKED),
+    mark: super::VendorMark {
+        ink: super::MarkInk::Mono,
+        source: "no Gemini icon is on this Mac (no app or CLI of it is installed): its gradient was not sampled and none is invented",
+    },
 };
 
 pub struct GeminiAsked;

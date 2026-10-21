@@ -63,6 +63,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     sessions: Some(&SESSIONS),
     acp_quirks: &QUIRKS,
     asked_sessions: None,
+    mark: super::VendorMark {
+        ink: super::MarkInk::Mono,
+        source: "no icon of omp's is on this Mac: the site's icon is a gradient on a dark tile (assets/logos/NOTICE) and none could be sampled",
+    },
 };
 
 impl VendorSessionStore for OmpSessions {
