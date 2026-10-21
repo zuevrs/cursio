@@ -303,3 +303,45 @@ fn the_divider_is_as_big_as_a_thing_that_is_pressed(cx: &mut TestAppContext) {
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn a_path_pressed_in_a_tool_row_opens_the_file_beside_the_thread_without_opening_the_files_panel_and_covers_it_when_the_panel_is_open(
+    cx: &mut TestAppContext,
+) {
+    // 990 wide with both docks shut (and even before any panel has built a tree): a path pressed in a tool row (`ChatEvent::OpenFile`)
+    // opens the file beside the Thread and leaves the Files panel shut.
+    let opened = open(cx, (990.0, 900.0), &[1, 2], &[2]);
+    step(cx, &opened, |ws, _, _| ws.files.tree = None);
+    assert!(!opened.2.read_with(cx, |ws, _| ws.files.open), "the Files panel starts shut");
+
+    let file = PathBuf::from(ROOT).join("2/src/lib.rs");
+    let chat = opened.2.read_with(cx, |ws, _| ws.panes[&2].chat.as_ref().expect("a Thread").clone());
+    cx.update(|cx| {
+        chat.update(cx, |_, cx| cx.emit(crate::chat_ui::ChatEvent::OpenFile(file.clone())));
+    });
+    let beside = step(cx, &opened, nothing);
+    assert!(!opened.2.read_with(cx, |ws, _| ws.files.open), "a path pressed in a tool row does not open the Files panel");
+    assert!(beside.previewing, "the file viewer is open");
+    let seen = beside.seen.expect("at 990 wide with the docks shut, the file is read beside the Thread");
+    assert_eq!(seen.asker, 2);
+
+    // `Add to prompt` puts the file's path on the Thread's line, closes the file viewer, and the Files panel stays shut.
+    let added = step(cx, &opened, |ws, window, cx| ws.preview_send(window, cx));
+    assert!(!added.previewing && added.seen.is_none(), "Add to prompt closes the file");
+    assert!(!opened.2.read_with(cx, |ws, _| ws.files.open), "the Files panel stays shut");
+    let draft = opened.2.read_with(cx, |ws, cx| ws.panes[&2].chat.as_ref().expect("a Thread").read(cx).draft(cx));
+    assert!(draft.contains("lib.rs"), "the path is on the Thread's line: {draft:?}");
+
+    // When the right dock is already open at 990 wide, pressing a path in a tool row keeps the dock open and the file covers the Thread.
+    step(cx, &opened, |ws, window, cx| {
+        ws.files.tree = Some(crate::files::Tree::far(PathBuf::from(ROOT)));
+        ws.toggle_files(window, cx);
+    });
+    assert!(opened.2.read_with(cx, |ws, _| ws.files.open), "the right dock is open");
+    cx.update(|cx| {
+        chat.update(cx, |_, cx| cx.emit(crate::chat_ui::ChatEvent::OpenFile(PathBuf::from(ROOT).join("2/src/main.rs"))));
+    });
+    let over = step(cx, &opened, nothing);
+    assert!(opened.2.read_with(cx, |ws, _| ws.files.open), "the right dock stays open");
+    assert!(over.previewing && over.seen.is_none(), "with the right dock open at 990 wide, the file covers the Thread");
+}

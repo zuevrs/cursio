@@ -554,10 +554,9 @@ impl Workspace {
             }
             FilesDo::PreviewEdit => self.preview_edit(window, cx),
             FilesDo::CopyPath | FilesDo::CopyRelative => {
-                let text = match (what, self.files.tree.as_ref()) {
-                    (FilesDo::CopyRelative, Some(tree)) => {
-                        path.strip_prefix(tree.root()).unwrap_or(&path).to_string_lossy().into_owned()
-                    }
+                let root = self.files.tree.as_ref().map(|tree| tree.root()).or_else(|| self.preview_project_root());
+                let text = match (what, root) {
+                    (FilesDo::CopyRelative, Some(root)) => path.strip_prefix(root).unwrap_or(&path).to_string_lossy().into_owned(),
                     _ => path.to_string_lossy().into_owned(),
                 };
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
