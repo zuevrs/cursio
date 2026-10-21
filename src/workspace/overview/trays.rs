@@ -735,7 +735,8 @@ impl Workspace {
         )
         .when(stop, |button| button.text_color(theme.danger))
         .when(busy, |button| button.opacity(0.5))
-        // A stop of the Tab key like any button of the library, known by its name to a script (`controls::stop_here`, the step `keyboard`).
+        // The library's button is a stop of the Tab key; this gives it a name, for the step `keyboard` and `controls::stop_here`, the day a walk
+        // reaches the cards of the Board (it reaches none today, Open as little as Stop: `board_stop_gui.sh` writes the walk down).
         .key_context(crate::controls::stop_context(format!("{}-{ix}", act.slug())))
         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
             cx.stop_propagation();
