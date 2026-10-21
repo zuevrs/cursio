@@ -4,6 +4,7 @@
 use crate::config::AgentIcons;
 use crate::design::{self, Surface as _, Tone};
 use crate::theme::Theme;
+use crate::vendors::MarkInk;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu};
 use gpui_kit::component::scroll::{ScrollableElement as _, ScrollbarAxis};
@@ -1395,32 +1396,78 @@ pub fn tile_corner(size: f32) -> f32 {
     if size <= 24.0 { design::R_SMALL } else { design::R_CONTROL }
 }
 
-/// The mark an agent is told by: a rounded square with the corner of `tile_corner`, as every mark of an agent is (the name is from the
-/// time it was a circle). With the agent icons `colour`, or for a mark that a person chose, it is the colour, filled,
-/// with its letters or its picture drawn on it in white or dark, whichever reads. With `plain` it is a quiet tile with the same
-/// in the colour of the text, and with `brand` the same with them in the agent's own colour: nothing in the window shouts but
-/// what was asked to. How it stands (at work, wants something, failed) is one dot at its corner, in the colour of the state. It
-/// is not see-through, so that discs can lie over one another.
-pub fn disc(size: f32, tint: impl Into<Tint>, face: Face, ring: Option<gpui_kit::Hsla>, theme: Theme) -> Div {
-    let tint = tint.into();
-    disc_as(crate::mark::drawn(agent_icons(), tint.chosen), size, tint.rgb, face, ring, theme)
+/// What a tile is made of, once its look, the ink of its mark and the theme are known: the colour of its plate, whether the plate is a
+/// filled disc (a gradient of that colour, `tile`) and not a flat one, and the colour its picture or its letters are drawn in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Painted {
+    pub plate: gpui_kit::Hsla,
+    pub shaded: bool,
+    pub on: gpui_kit::Hsla,
 }
 
-/// A rounded-square tile for an agent or a shell: its colour as the tile (or a quiet tile with its colour on it, as the agent
-/// icons are set) and a plain glyph on it. No line goes round it; how the agent stands (`ring`, in the colour of the state) is
-/// one dot at its corner.
-pub fn brand_tile(size: f32, radius: f32, tint: impl Into<Tint>, face: Face, ring: Option<gpui_kit::Hsla>, theme: Theme) -> Div {
+impl Painted {
+    /// What the tile is filled with.
+    pub fn fill(self) -> gpui_kit::Background {
+        if self.shaded { tile(self.plate) } else { self.plate.into() }
+    }
+}
+
+/// The one colour a mark is told by where it can have only one: its colour, the middle of a gradient, and none where the original
+/// has no colour.
+fn flat_colour(ink: MarkInk) -> Option<gpui_kit::Hsla> {
+    match ink {
+        MarkInk::Solid(rgb) => Some(gpui_kit::rgb(rgb).into()),
+        MarkInk::Gradient(stops) => stops.get(stops.len() / 2).map(|rgb| gpui_kit::rgb(*rgb).into()),
+        MarkInk::Mono => None,
+    }
+}
+
+/// What a mark's picture is drawn in on `plate`: its own colour (`brand_ink`: itself where it stands out against the plate, else moved
+/// towards the text a little), and the colour of the text where the mark has no colour of its own, which is white on the dark theme
+/// and black on the light one, and so reads on both without a colour being invented for it.
+pub fn ink_on(ink: MarkInk, plate: gpui_kit::Hsla, theme: Theme) -> gpui_kit::Hsla {
+    match flat_colour(ink) {
+        Some(colour) => brand_ink(colour, plate, theme.text),
+        None => theme.text,
+    }
+}
+
+/// The one rule that paints a mark of an agent, for one of the three looks, what the mark is inked in (`mark::ink_of`: what its card
+/// says, or the one colour a person or a palette gave it) and the theme. `plain` is a quiet tile with the picture in the colour of the
+/// text; `brand` is the quiet tile with a touch of the colour in it and the picture in the colour; `colour` is the colour, filled,
+/// with the picture in white or dark, whichever reads. A mark that has no colour of its own is the `plain` one in every look.
+pub fn painted(look: AgentIcons, ink: MarkInk, theme: Theme) -> Painted {
     use crate::theme::mix;
+    let quiet = quiet_tile(theme);
+    let plain = Painted { plate: quiet, shaded: false, on: theme.text };
+    let Some(colour) = flat_colour(ink) else { return plain };
+    match look {
+        AgentIcons::Plain => plain,
+        AgentIcons::Colour => Painted { plate: colour, shaded: true, on: on_tint(colour) },
+        AgentIcons::Brand => Painted { plate: mix(quiet, colour, 0.22), shaded: false, on: ink_on(ink, quiet, theme) },
+    }
+}
+
+/// The mark an agent is told by: a rounded square with the corner of `tile_corner`, as every mark of an agent is (the name is from the
+/// time it was a circle), painted by `painted`. Nothing in the window shouts but what was asked to. How it stands (at work, wants
+/// something, failed) is one dot at its corner, in the colour of the state. It is not see-through, so that discs can lie over one
+/// another.
+pub fn disc(size: f32, tint: impl Into<Tint>, face: Face, ring: Option<gpui_kit::Hsla>, theme: Theme) -> Div {
+    brand_tile(size, tile_corner(size), tint, face, ring, theme)
+}
+
+/// A rounded-square tile for an agent or a shell, the one thing that every place which draws a mark of an agent draws it with
+/// (`disc` is this with the corner of its size): painted by `painted` as the agent icons are set, with a plain glyph or letters on
+/// it. No line goes round it; how the agent stands (`ring`, in the colour of the state) is one dot at its corner.
+pub fn brand_tile(size: f32, radius: f32, tint: impl Into<Tint>, face: Face, ring: Option<gpui_kit::Hsla>, theme: Theme) -> Div {
     let tint = tint.into();
     let look = crate::mark::drawn(agent_icons(), tint.chosen);
-    let brand: gpui_kit::Hsla = gpui_kit::rgb(tint.rgb).into();
-    let quiet = quiet_tile(theme);
     let is_shell = matches!(face, Face::Glyph(path) if path == crate::assets::PROMPT);
-    let (fill, on): (gpui_kit::Background, gpui_kit::Hsla) = match look {
-        AgentIcons::Colour => (tile(brand), on_tint(brand)),
-        AgentIcons::Plain => (quiet.into(), theme.text),
-        AgentIcons::Brand if is_shell => (quiet.into(), theme.text_dim),
-        AgentIcons::Brand => (mix(quiet, brand, 0.22).into(), brand_ink(brand, quiet, theme.text)),
+    let paint = if is_shell && look == AgentIcons::Brand {
+        // The prompt of a shell is nobody's colour, however the grey it is handed is told.
+        Painted { plate: quiet_tile(theme), shaded: false, on: theme.text_dim }
+    } else {
+        painted(look, crate::mark::ink_of(&face, tint), theme)
     };
     div()
         .relative()
@@ -1430,15 +1477,15 @@ pub fn brand_tile(size: f32, radius: f32, tint: impl Into<Tint>, face: Face, rin
         .items_center()
         .justify_center()
         .rounded(px(radius))
-        .bg(fill)
+        .bg(paint.fill())
         .child(match face {
             Face::Initials(letters) => div()
                 .text_size(px(initials_size(size, letters.chars().count())))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(on)
+                .text_color(paint.on)
                 .child(SharedString::from(letters))
                 .into_any_element(),
-            Face::Glyph(path) | Face::Logo(path) => crate::workspace::glyph(path, crate::controls::in_tile(size), on).into_any_element(),
+            Face::Glyph(path) | Face::Logo(path) => crate::workspace::glyph(path, crate::controls::in_tile(size), paint.on).into_any_element(),
         })
         .children(ring.map(|colour| status_dot(size, colour)))
 }
@@ -1447,41 +1494,6 @@ pub fn brand_tile(size: f32, radius: f32, tint: impl Into<Tint>, face: Face, rin
 fn status_dot(size: f32, colour: gpui_kit::Hsla) -> Div {
     let across = (size * 0.34).clamp(6.0, 9.0).round();
     dot(colour, across).absolute().top(px(-across / 4.0)).right(px(-across / 4.0))
-}
-
-/// What a disc is filled with and what is drawn on it, for one of the three looks and an agent's colour.
-fn paint(look: AgentIcons, rgb: u32, theme: Theme) -> (gpui_kit::Background, gpui_kit::Hsla) {
-    let tint: gpui_kit::Hsla = gpui_kit::rgb(rgb).into();
-    let quiet = quiet_tile(theme);
-    match look {
-        AgentIcons::Colour => (tile(tint), on_tint(tint)),
-        AgentIcons::Plain => (quiet.into(), theme.text),
-        AgentIcons::Brand => (quiet.into(), brand_ink(tint, quiet, theme.text)),
-    }
-}
-
-/// A disc as one of the three looks draws it, with how its agent stands as one dot at its corner (`status_dot`).
-fn disc_as(look: AgentIcons, size: f32, rgb: u32, face: Face, ring: Option<gpui_kit::Hsla>, theme: Theme) -> Div {
-    let (fill, on) = paint(look, rgb, theme);
-    div()
-        .relative()
-        .size(px(size))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(tile_corner(size)))
-        .bg(fill)
-        .child(match face {
-            Face::Initials(letters) => div()
-                .text_size(px(initials_size(size, letters.chars().count())))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(on)
-                .child(SharedString::from(letters))
-                .into_any_element(),
-            Face::Glyph(path) | Face::Logo(path) => crate::workspace::glyph(path, crate::controls::in_tile(size), on).into_any_element(),
-        })
-        .children(ring.map(|colour| status_dot(size, colour)))
 }
 
 /// A third of a ring that turns while something is at work (a tool that runs, an agent that thinks). Where motion is not
@@ -2182,13 +2194,13 @@ mod tests {
     fn the_three_looks_draw_in_the_text_colour_in_the_agents_own_and_on_a_filled_disc() {
         let theme = Theme::from_scheme(crate::theme::schemes::default_for(crate::theme::Appearance::Dark));
         let coral = 0xE8765A;
-        let (_, plain) = paint(AgentIcons::Plain, coral, theme);
+        let plain = painted(AgentIcons::Plain, MarkInk::Solid(coral), theme).on;
         assert_eq!(plain, theme.text, "plain is one colour, the text's");
         // Where the agent's own colour is seen against the tile it is drawn as it is.
-        let (_, brand) = paint(AgentIcons::Brand, coral, theme);
+        let brand = painted(AgentIcons::Brand, MarkInk::Solid(coral), theme).on;
         let own: gpui_kit::Hsla = gpui_kit::rgb(coral).into();
         assert_eq!(brand.to_rgb(), own.to_rgb(), "brand keeps the colour where it reads");
-        let (_, on) = paint(AgentIcons::Colour, coral, theme);
+        let on = painted(AgentIcons::Colour, MarkInk::Solid(coral), theme).on;
         assert_eq!(on, on_tint(own), "colour is white or dark on a filled disc");
         // A colour that is chosen for a pane is a disc whatever is set; one that was not follows the setting.
         assert_eq!(Tint::from(coral), Tint { rgb: coral, chosen: false });
@@ -2215,14 +2227,14 @@ mod tests {
             // Solarized sets its own text at about 5 to 1 on its ground: as readable as that scheme's words are.
             assert!(contrast(theme.text, tile) >= 4.5, "{name}: plain letters on the tile ({})", contrast(theme.text, tile));
             for (colour, rgb) in TINTS {
-                let (_, ink) = paint(AgentIcons::Brand, rgb, theme);
+                let ink = painted(AgentIcons::Brand, MarkInk::Solid(rgb), theme).on;
                 assert!(contrast(ink, tile) >= 3.0, "{name}: {colour} on the tile ({})", contrast(ink, tile));
             }
         }
         // The light theme is what amber and lime are moved for: darker than they are, and still theirs in kind (not grey).
         let light = Theme::from_scheme(schemes::default_for(crate::theme::Appearance::Light));
         let amber: gpui_kit::Hsla = gpui_kit::rgb(0xE0A030).into();
-        let (_, ink) = paint(AgentIcons::Brand, 0xE0A030, light);
+        let ink = painted(AgentIcons::Brand, MarkInk::Solid(0xE0A030), light).on;
         assert!(crate::theme::luminance(ink) < crate::theme::luminance(amber));
         assert!(ink.to_rgb().r > ink.to_rgb().b, "still warm");
     }
