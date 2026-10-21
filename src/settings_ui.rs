@@ -396,11 +396,15 @@ const ADVANCED_TERMINAL: &str = "terminal";
 const ADVANCED_AGENTS: &str = "agents";
 
 /// The groups of a page that hold something that was set, as the config says it: they are open whenever the page is opened, so
-/// that what a person chose is never behind a line they have to find.
-fn advanced_set(page: Page, config: &Config) -> Vec<&'static str> {
+/// that what a person chose is never behind a line they have to find. This is the one rule of every fold of the pages (`Advanced` and
+/// `More` alike): a page names its fold here, and says in a function beside its rows whether any row in it is not as it starts. The person's
+/// own press wins after that (`toggle_advanced`): what they shut stays shut until the page is opened again. `limits_on` is what the page
+/// read of Claude Code's limits, which are not in the config (`Tools`).
+fn advanced_set(page: Page, config: &Config, limits_on: bool) -> Vec<&'static str> {
     match page {
         Page::Terminal if !config.terminal.history_file.trim().is_empty() => vec![ADVANCED_TERMINAL],
         Page::Agents if !config.agent_programs.is_empty() || !config.agents.is_empty() => vec![ADVANCED_AGENTS],
+        Page::Tools if tools_page::more_is_set(config, limits_on) => vec![tools_page::ADVANCED_TOOLS],
         _ => Vec::new(),
     }
 }
@@ -787,7 +791,7 @@ impl SettingsView {
             tools_busy: None,
             tools_said: Vec::new(),
             tools_open: None,
-            claude_limits: initial_page == Page::Tools && crate::install::usage_on(),
+            claude_limits: initial_page == Page::Tools && tools_page::limits_now(),
             limits_busy: false,
             limits_said: None,
             login_item: login_item::current_status(),
@@ -843,9 +847,9 @@ impl SettingsView {
     /// The file says this now.
     pub fn show(&mut self, config: &Config, chosen: ThemeChoice, cx: &mut Context<Self>) {
         let roots_changed = self.config.project_roots != config.project_roots;
-        let before = advanced_set(self.page, &self.config);
+        let before = advanced_set(self.page, &self.config, self.claude_limits);
         self.config = config.clone();
-        for group in advanced_set(self.page, &self.config) {
+        for group in advanced_set(self.page, &self.config, self.claude_limits) {
             if !before.contains(&group) {
                 self.expanded_advanced.insert(group);
             }
@@ -921,7 +925,7 @@ impl SettingsView {
             self.tools_open = None;
         }
         if page == Page::Tools && !self.limits_busy {
-            self.claude_limits = crate::install::usage_on();
+            self.claude_limits = tools_page::limits_now();
             self.limits_said = None;
         }
         self.read_screen_access(cx);
@@ -938,7 +942,7 @@ impl SettingsView {
     /// What a person set is not left behind a line they have to find: the groups of advanced settings of this page that hold
     /// something are open when the page is.
     fn open_what_is_set(&mut self, page: Page) {
-        self.expanded_advanced.extend(advanced_set(page, &self.config));
+        self.expanded_advanced.extend(advanced_set(page, &self.config, self.claude_limits));
     }
 
     /// The line of a group of advanced settings was clicked. What was typed in a group that is shut is not on the screen any

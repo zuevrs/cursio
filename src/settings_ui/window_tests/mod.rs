@@ -85,6 +85,9 @@ pub(super) fn same(a: f32, b: f32) -> bool {
 pub(super) fn settings_window(cx: &mut TestAppContext, page: Page, config: &Config) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
     let guard = lock_window();
     set_last_page_idx(0);
+    // Whether Claude Code's limits are on is read from Claude Code's own file on the Mac, and the `More` of Tools opens by it: a test says
+    // its own, off, and a test of the fold says another before it opens the page again (`folds_open`).
+    tools_page::set_test_limits(Some(false));
     let theme = Theme::new(Appearance::Dark);
     let (handle, view) = cx.update(|cx| {
         gpui_kit::init(cx);
