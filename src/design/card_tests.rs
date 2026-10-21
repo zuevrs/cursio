@@ -42,12 +42,12 @@ fn the_numbers_of_a_card_are_the_rungs_of_the_scale_that_the_calm_way_chose() {
     assert_eq!((ROW, HEAD, HEAD_LINE, SUB, SUB_LINE), (28.0, 14.0, 20.0, 12.0, 16.0));
     assert_eq!(ROW, controls::CONTROL, "a row of a list in a card is the height of a control, which this module may not name");
     // The sizes go down from the name to the label, and each has a line that holds it.
-    assert!(LABEL < SUB && SUB < HEAD, "the name, then the words, then the label");
-    assert!(HEAD_LINE > HEAD && SUB_LINE > SUB && LABEL_LINE > LABEL, "a line is taller than the text in it");
+    const { assert!(LABEL < SUB && SUB < HEAD, "the name, then the words, then the label") };
+    const { assert!(HEAD_LINE > HEAD && SUB_LINE > SUB && LABEL_LINE > LABEL, "a line is taller than the text in it") };
     // What is a pair is closer than what is apart, so that a label reads with its words and a name with the line under it.
-    assert!(LABEL_GAP < GAP && LINE_GAP < GAP && GAP <= PAD);
+    const { assert!(LABEL_GAP < GAP && LINE_GAP < GAP && GAP <= PAD, "a pair is closer than two parts, and the parts are no further apart than the padding") };
     // The corner of what stands in a tray is the tray's less the room between, taken down to the ladder: 14 less 4 is 10.
-    assert!(CORNER_IN < CORNER && CORNER - CORNER_IN <= ROW_GAP);
+    const { assert!(CORNER_IN < CORNER && CORNER - CORNER_IN <= ROW_GAP, "a card in a tray is one rung under the tray") };
 }
 
 #[test]
