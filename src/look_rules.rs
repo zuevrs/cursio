@@ -794,13 +794,18 @@ const CARD_FILES: &[(&str, usize, usize, &str)] = &[
     ("src/design/card.rs", 0, 0, "the frame says the edge once, through `Surface::edge`, and the parts that follow it draw nothing round themselves"),
     ("src/workspace/tab_facts.rs", 1, 0, "the miniature of the tab's screen is a picture and keeps the one border that frames it, which is not the card's edge"),
     ("src/workspace/card/usage_card.rs", 0, 0, "the card's edge is the frame's alone, and its sections, its chart and its rows draw no line or shadow round themselves"),
+    (
+        "src/workspace/tasks/sheet.rs",
+        1,
+        1,
+        "the one border is the prompt well's `bordered(false)`, counted by its name and meaning none, and the one shadow is the keyboard's focus ring on a button, not the card's edge",
+    ),
 ];
 
 /// The files of the cards that are still to be turned to the calm way, and the slice of the order that does each. When it has, the file's
 /// row moves into `CARD_FILES` with what the file draws by hand then. They are looked for here, so that a file that moves takes its row
 /// with it.
 const CARDS_OWED: &[(&str, &str)] = &[
-    ("src/workspace/tasks/sheet.rs", "build12_cards_usage_sheet: the New Task sheet"),
     ("src/chat_ui/ask_card.rs", "build12_cards_threads: the ask card"),
     ("src/chat_ui/view_strips.rs", "build12_cards_threads: the plan strip"),
     ("src/rail_ui.rs", "build12_cards_threads: the rail's card"),

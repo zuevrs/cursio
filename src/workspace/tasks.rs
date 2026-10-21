@@ -19,6 +19,8 @@ mod stay_tests;
 mod archive_button_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod merge_sheet_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod sheet_look_tests;
 
 /// The branches that the sheet offers to make a task from: the rest are a word away on the command line.
 const MOST_BASES: usize = 12;
