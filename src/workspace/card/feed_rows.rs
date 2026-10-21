@@ -45,10 +45,16 @@ pub(super) fn line_needs(widths: Widths, with_age: bool) -> f32 {
     parts.iter().sum::<f32>() + GAP * (parts.len() - 1) as f32
 }
 
-/// Whether ` age ` of a line is drawn, in a line `room` points wide: when it stands whole beside the rest. What happened (`waiting for you`)
+/// Whether ` age ` of a line is drawn, in a line `room` points wide: when it stands whole beside the rest. What happened (`Needs you`)
 /// is what the line is for and is never cut; the age gives way, and it goes whole or not at all (`just now` cut to `just n` is no age).
 pub(super) fn age_has_room(room: f32, widths: Widths) -> bool {
     line_needs(widths, true) <= room
+}
+
+/// Whether the name of a line is cut short, in a line `room` points wide: it is longer than the most a name takes, or the line has no
+/// room for it whole beside what happened and the button (the name is what gives way first). A cut name is said whole when the line is rested on.
+pub(super) fn name_is_cut(room: f32, widths: Widths) -> bool {
+    widths.name > NAME_MOST || line_needs(widths, false) > room
 }
 
 /// Whether `line` in the Sessions feed only repeats what a live child row shown below the manager already says:
@@ -103,7 +109,7 @@ impl Workspace {
         // Where the manager's row has panes under it, the head of the feed is what folds them and what says how they stand: one line, which
         // is a control. Where it has none in this list, the head only says how they stand.
         let head = match &line.role {
-            family_rows::Role::Head { folded, .. } => self.fold_toggle(ix, agent, *folded, feed.count.words(), ink, cx),
+            family_rows::Role::Head { folded, kids } => self.fold_toggle(ix, agent, *folded, feed.count.words(), Some(kids.len()), ink, cx),
             _ => probe::named(
                 div()
                     .w_full()
@@ -152,6 +158,7 @@ impl Workspace {
             age: calm::text_width(window, &line.ago, 10.5, small),
         };
         let with_age = age_has_room(room, widths);
+        let hover = line.hover(name_is_cut(room, widths), !with_age);
         let pane = line.pane;
         let tone = crate::rail_ui::tone(family::feed_look(line.kind), &theme);
         // What a pane that is gone once asked or failed is history: nothing in the colour of what wants the person.
@@ -195,7 +202,12 @@ impl Workspace {
                     }
                 }))
             })
-            .when_some(line.said.clone(), |row, said| row.tooltip(widgets::tip_with(line.words.clone(), said, theme)))
+            // What a line leaves out is said when it is rested on: a name that was cut, an age that did not fit, `×30` as `30 times`, and what
+            // the pane asked or why it failed under what happened.
+            .when_some(hover, |row, (title, said)| match said {
+                Some(said) => row.tooltip(widgets::tip_with(title, said, theme)),
+                None => row.tooltip(widgets::tip_of(title, None, theme)),
+            })
             .child(widgets::dot(tone, 5.0))
             .child(
                 div()

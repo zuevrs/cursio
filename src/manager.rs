@@ -7,7 +7,7 @@
 //!   strip over its chat, with what a pane did again and again folded into one line that counts it (`fold`).
 //! - What "Brief This Manager" says to a manager (`brief_words`) points at `cursio --skill`.
 
-use crate::wire::{FeedEvent, FeedKind};
+use crate::wire::{AgentState, FeedEvent, FeedKind};
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
@@ -114,7 +114,7 @@ impl Ring {
 
     /// A pane that is not one of the panes this ring is about any more (the person put it under another manager): its lines go, and what
     /// stood for it, so that what it says if it ever comes back is news. What the feed said of it was true then, but it would stand here
-    /// as the last word on a pane that is somebody else's now (a "waiting for you" that nobody in this feed can answer).
+    /// as the last word on a pane that is somebody else's now (a "Needs you" that nobody in this feed can answer).
     pub fn forget(&mut self, pane: u32) {
         self.kept.retain(|entry| entry.pane != pane);
         self.standing.remove(&pane);
@@ -138,15 +138,18 @@ fn one_line_of(said: &str) -> String {
     cut
 }
 
-/// What a line says happened, in the words of the feed: `started`, `finished in 4m`, `waiting for you`, `failed`, `ended`.
+/// What a line says happened, in the words every list of agents says how one stands (`activity::state_word`: `Needs you`, `Failed`,
+/// `Done`): `Started`, `Done in 4m`, `Needs you`, `Failed`, `Ended`. A person reads the same word in the feed, in the rows under it, in the
+/// bar over the Thread's field and on the Board, and the model's own report of the same events is elsewhere (`server::format_child_clause`).
 pub fn line_words(kind: FeedKind, took: Option<u64>) -> String {
+    let state = |state: AgentState| crate::activity::state_word(Some(state));
     match (kind, took) {
-        (FeedKind::Started, _) => "started".to_string(),
-        (FeedKind::Finished, Some(secs)) if secs > 0 => format!("finished in {}", crate::elapsed::span(secs)),
-        (FeedKind::Finished, _) => "finished".to_string(),
-        (FeedKind::Waiting, _) => "waiting for you".to_string(),
-        (FeedKind::Failed, _) => "failed".to_string(),
-        (FeedKind::Ended, _) => "ended".to_string(),
+        (FeedKind::Started, _) => "Started".to_string(),
+        (FeedKind::Finished, Some(secs)) if secs > 0 => format!("{} in {}", state(AgentState::Done), crate::elapsed::span(secs)),
+        (FeedKind::Finished, _) => state(AgentState::Done).to_string(),
+        (FeedKind::Waiting, _) => state(AgentState::Waiting).to_string(),
+        (FeedKind::Failed, _) => state(AgentState::Error).to_string(),
+        (FeedKind::Ended, _) => "Ended".to_string(),
     }
 }
 
@@ -181,6 +184,11 @@ pub struct Count {
     pub done: usize,
 }
 
+/// How many panes want the person, in the one way every count says it (`Count::words`, `family::with_standing`): `1 needs you`, `2 need you`.
+pub fn needs_you_words(count: usize) -> String {
+    if count == 1 { "1 needs you".to_string() } else { format!("{count} need you") }
+}
+
 impl Count {
     /// How many panes are counted.
     pub fn panes(self) -> usize {
@@ -193,10 +201,8 @@ impl Count {
         if self.working > 0 {
             parts.push(format!("{} working", self.working));
         }
-        match self.asking {
-            0 => {}
-            1 => parts.push("1 needs you".to_string()),
-            many => parts.push(format!("{many} need you")),
+        if self.asking > 0 {
+            parts.push(needs_you_words(self.asking));
         }
         if self.failed > 0 {
             parts.push(format!("{} failed", self.failed));
@@ -216,7 +222,7 @@ pub struct Line {
     /// What the pane is called now when the window has it, else what it was called then, else its number.
     pub name: String,
     pub kind: FeedKind,
-    /// What happened: `finished in 4m`.
+    /// What happened: `Done in 4m`.
     pub words: String,
     /// How long ago: `just now`, `4m ago`.
     pub ago: String,
@@ -236,6 +242,29 @@ impl Line {
         let said = self.said.as_ref().map(|said| format!(" | said: {said}")).unwrap_or_default();
         let times = times_words(self.times).map(|times| format!(" | {times}")).unwrap_or_default();
         format!("{} | {}{times} | {}{}{said}", self.name, self.words, self.ago, if self.there { "" } else { " | gone" })
+    }
+
+    /// The whole of the line in one sentence, for a line that has to leave a part of itself out: `reviewer: Needs you, 3 times, 4m ago`.
+    pub fn whole(&self) -> String {
+        let times = if self.times > 1 { format!(", {} times", self.times) } else { String::new() };
+        format!("{}: {}{times}, {}", self.name, self.words, self.ago)
+    }
+
+    /// What the tooltip of the line says, as a title and what the pane said under it, when there is more to say than the line shows: its
+    /// name was cut (`name_cut`), its age did not fit (`age_left_out`), it counts a run with a sign (`×30` is `30 times` here), or the
+    /// pane said what it asked or why it failed. A line that is all there says nothing more. The title is the whole line when a part of
+    /// it is left out, and what happened (`Needs you, 30 times`) otherwise.
+    pub fn hover(&self, name_cut: bool, age_left_out: bool) -> Option<(String, Option<String>)> {
+        let title = if name_cut || age_left_out {
+            self.whole()
+        } else if self.times > 1 {
+            format!("{}, {} times", self.words, self.times)
+        } else if self.said.is_some() {
+            self.words.clone()
+        } else {
+            return None;
+        };
+        Some((title, self.said.clone()))
     }
 }
 
@@ -298,10 +327,28 @@ pub fn fold(lines: Vec<Line>) -> Vec<Line> {
 
 /// What the lines of a feed say in a run that takes pictures to keep (`widgets::deterministic_clock`): each is `just now`, the word of the
 /// newest bucket, and a pane that finished took no time, so that two pictures of one scene read the same. What the clock of the
-/// machine would change from one picture to the next is how long ago each line was and how long a quick pane took (`finished in 1s`).
+/// machine would change from one picture to the next is how long ago each line was and how long a quick pane took (`Done in 1s`).
 #[cfg(feature = "offscreen")]
 pub fn steady(lines: Vec<Line>) -> Vec<Line> {
     lines.into_iter().map(|line| Line { ago: crate::elapsed::ago(0), words: line_words(line.kind, None), ..line }).collect()
+}
+
+/// The one plain line the Thread of a pane keeps when an agent that the pane started stops for the person, is done or fails: `reviewer
+/// needs you: Run the tests?`, `builder is done: “Wrote the schema”`, `fixer failed: exit 1`. A state is said in the word every list of
+/// agents has for it (`Needs you`, `Done`, `Failed`), in a sentence; what the agent said follows after a colon, and nothing follows when it
+/// said nothing, so that a pane that only stopped is `reviewer needs you` and not `reviewer needs you: Needs you`. None for an agent at
+/// work: there is nothing to tell. The report that the pane's own model reads of the same event is another line (`server::format_child_clause`).
+pub fn wake_note(who: &str, state: AgentState, said: Option<&str>) -> Option<String> {
+    let said = said.map(str::trim).filter(|said| !said.is_empty());
+    Some(match (state, said) {
+        (AgentState::Waiting, Some(ask)) => format!("{who} needs you: {ask}"),
+        (AgentState::Waiting, None) => format!("{who} needs you"),
+        (AgentState::Done, Some(msg)) => format!("{who} is done: \u{201c}{msg}\u{201d}"),
+        (AgentState::Done, None) => format!("{who} is done"),
+        (AgentState::Error, Some(msg)) => format!("{who} failed: {msg}"),
+        (AgentState::Error, None) => format!("{who} failed"),
+        (AgentState::Working, _) => return None,
+    })
 }
 
 /// What the window tells a manager's two views of its feed (the Sessions row, the strip over its chat): how its panes stand, and what
@@ -456,15 +503,31 @@ mod tests {
 
     #[test]
     fn a_line_says_what_happened_in_the_words_of_the_feed_and_how_long_ago() {
-        assert_eq!(line_words(FeedKind::Started, None), "started");
-        assert_eq!(line_words(FeedKind::Finished, Some(252)), "finished in 4m");
-        assert_eq!(line_words(FeedKind::Finished, Some(45)), "finished in 45s");
-        assert_eq!(line_words(FeedKind::Finished, Some(7200)), "finished in 2h");
-        assert_eq!(line_words(FeedKind::Finished, Some(0)), "finished");
-        assert_eq!(line_words(FeedKind::Finished, None), "finished");
-        assert_eq!(line_words(FeedKind::Waiting, None), "waiting for you");
-        assert_eq!(line_words(FeedKind::Failed, Some(30)), "failed");
-        assert_eq!(line_words(FeedKind::Ended, None), "ended");
+        assert_eq!(line_words(FeedKind::Started, None), "Started");
+        assert_eq!(line_words(FeedKind::Finished, Some(252)), "Done in 4m");
+        assert_eq!(line_words(FeedKind::Finished, Some(45)), "Done in 45s");
+        assert_eq!(line_words(FeedKind::Finished, Some(7200)), "Done in 2h");
+        assert_eq!(line_words(FeedKind::Finished, Some(0)), "Done");
+        assert_eq!(line_words(FeedKind::Finished, None), "Done");
+        assert_eq!(line_words(FeedKind::Waiting, None), "Needs you");
+        assert_eq!(line_words(FeedKind::Failed, Some(30)), "Failed");
+        assert_eq!(line_words(FeedKind::Ended, None), "Ended");
+    }
+
+    #[test]
+    fn a_line_of_the_feed_says_a_state_in_the_word_that_every_list_of_agents_says_it_in() {
+        // The feed read `waiting for you`, `finished in 4m` and `failed` while the rows under it, the Board and the bar over the Thread said
+        // `Needs you`, `Done` and `Failed`: one word for one state, taken from the one table (`activity::state_word`).
+        let said = |state| crate::activity::state_word(Some(state));
+        assert_eq!(line_words(FeedKind::Waiting, None), said(AgentState::Waiting));
+        assert_eq!(line_words(FeedKind::Failed, None), said(AgentState::Error));
+        assert_eq!(line_words(FeedKind::Finished, None), said(AgentState::Done));
+        assert!(line_words(FeedKind::Finished, Some(252)).starts_with(said(AgentState::Done)));
+        // Every line begins with a capital: a state or an event is a word of its own, and nothing is left in the lower case of a sentence.
+        for kind in [FeedKind::Started, FeedKind::Finished, FeedKind::Waiting, FeedKind::Failed, FeedKind::Ended] {
+            let words = line_words(kind, Some(252));
+            assert!(words.chars().next().is_some_and(char::is_uppercase), "{words}");
+        }
     }
 
     #[test]
@@ -505,12 +568,12 @@ mod tests {
         let shown = lines(&told, at(base, 1060), |pane| (pane == 9).then(|| "reviewer".to_string()), |pane| pane == 9);
         assert_eq!(shown.len(), 3);
         // The first was told as news at 1000; the second telling of it did not move it.
-        assert_eq!((shown[0].name.as_str(), shown[0].words.as_str(), shown[0].ago.as_str()), ("reviewer", "waiting for you", "1m ago"));
+        assert_eq!((shown[0].name.as_str(), shown[0].words.as_str(), shown[0].ago.as_str()), ("reviewer", "Needs you", "1m ago"));
         assert_eq!(shown[0].said.as_deref(), Some("Run the tests?"));
         assert!(shown[0].there);
-        assert_eq!((shown[1].name.as_str(), shown[1].words.as_str(), shown[1].ago.as_str()), ("reviewer", "finished in 4m", "6m ago"));
+        assert_eq!((shown[1].name.as_str(), shown[1].words.as_str(), shown[1].ago.as_str()), ("reviewer", "Done in 4m", "6m ago"));
         // A pane that the window has not (it was closed) is called what the line says, or by its number, and cannot be opened.
-        assert_eq!((shown[2].name.as_str(), shown[2].words.as_str(), shown[2].there), ("agent 4", "ended", false));
+        assert_eq!((shown[2].name.as_str(), shown[2].words.as_str(), shown[2].there), ("agent 4", "Ended", false));
         let remembered = lines(&told[1..2], at(base, 1060), |_| None, |_| false);
         assert_eq!(remembered[0].name, "builder");
         // The ring that was told was cut at what a ring keeps: so is what a window keeps.
@@ -536,25 +599,69 @@ mod tests {
         let mut feed = Feed {
             count: Count { working: 1, asking: 1, ..Count::default() },
             lines: vec![
-                line(3, "reviewer", "waiting for you", "just now", Some("Run the tests?"), true),
-                line(2, "builder", "finished in 4m", "6m ago", None, true),
-                line(1, "agent 4", "ended", "15m ago", None, false),
+                line(3, "reviewer", "Needs you", "just now", Some("Run the tests?"), true),
+                line(2, "builder", "Done in 4m", "6m ago", None, true),
+                line(1, "agent 4", "Ended", "15m ago", None, false),
             ],
         };
         assert_eq!(
             feed.describe("chat feed", 2),
             [
                 "chat feed: 1 working, 1 needs you",
-                "chat feed line: reviewer | waiting for you | just now | said: Run the tests?",
-                "chat feed line: builder | finished in 4m | 6m ago",
+                "chat feed line: reviewer | Needs you | just now | said: Run the tests?",
+                "chat feed line: builder | Done in 4m | 6m ago",
                 "chat feed more: 1",
             ]
         );
-        assert_eq!(feed.describe("sessions feed pane 1", 9)[3], "sessions feed pane 1 line: agent 4 | ended | 15m ago | gone");
+        assert_eq!(feed.describe("sessions feed pane 1", 9)[3], "sessions feed pane 1 line: agent 4 | Ended | 15m ago | gone");
         // A line that stands for a run says how many it counts, between what happened and how long ago.
         feed.lines[0].times = 25;
-        assert_eq!(feed.describe("chat feed", 1)[1], "chat feed line: reviewer | waiting for you | \u{d7}25 | just now | said: Run the tests?");
+        assert_eq!(feed.describe("chat feed", 1)[1], "chat feed line: reviewer | Needs you | \u{d7}25 | just now | said: Run the tests?");
         assert!(Feed::default().describe("chat feed", 5).is_empty(), "a strip that is not drawn says nothing");
+    }
+
+    #[test]
+    fn the_note_of_a_thread_says_what_became_of_an_agent_it_started_in_the_words_of_the_lists_of_agents() {
+        // These said `needs input`, `finished` and, with nothing said, `failed: Failed` and `needs input: Needs input`.
+        assert_eq!(wake_note("reviewer", AgentState::Waiting, Some("Run the tests?")).as_deref(), Some("reviewer needs you: Run the tests?"));
+        assert_eq!(wake_note("reviewer", AgentState::Waiting, None).as_deref(), Some("reviewer needs you"));
+        assert_eq!(wake_note("builder", AgentState::Done, Some("Wrote the schema")).as_deref(), Some("builder is done: \u{201c}Wrote the schema\u{201d}"));
+        assert_eq!(wake_note("builder", AgentState::Done, None).as_deref(), Some("builder is done"));
+        assert_eq!(wake_note("fixer", AgentState::Error, Some("exit 1")).as_deref(), Some("fixer failed: exit 1"));
+        assert_eq!(wake_note("fixer", AgentState::Error, Some("  ")).as_deref(), Some("fixer failed"));
+        assert_eq!(wake_note("fixer", AgentState::Working, Some("x")), None, "an agent at work is nothing to tell");
+        // The state is the word of the lists of agents, in a sentence: the one table says it.
+        let word = |state| crate::activity::state_word(Some(state)).to_lowercase();
+        assert!(wake_note("a", AgentState::Waiting, None).unwrap().ends_with(&word(AgentState::Waiting)));
+        assert!(wake_note("a", AgentState::Done, None).unwrap().ends_with(&word(AgentState::Done)));
+        assert!(wake_note("a", AgentState::Error, None).unwrap().ends_with(&word(AgentState::Error)));
+    }
+
+    #[test]
+    fn a_line_that_leaves_something_out_says_all_of_it_when_it_is_rested_on() {
+        let line = Line {
+            n: 3,
+            pane: 9,
+            name: "reviewer".to_string(),
+            kind: FeedKind::Waiting,
+            words: "Needs you".to_string(),
+            ago: "4m ago".to_string(),
+            said: None,
+            there: true,
+            times: 1,
+        };
+        // A line that is all there has nothing to add.
+        assert_eq!(line.hover(false, false), None);
+        // A run is `×30` on the line and `30 times` in words, and the pane's own words come under it.
+        let run = Line { times: 30, said: Some("Run the tests?".to_string()), ..line.clone() };
+        assert_eq!(run.hover(false, false), Some(("Needs you, 30 times".to_string(), Some("Run the tests?".to_string()))));
+        assert_eq!(Line { times: 30, ..line.clone() }.hover(false, false), Some(("Needs you, 30 times".to_string(), None)));
+        // What the pane said is the second line, and what happened stays the title.
+        assert_eq!(Line { said: Some("Run the tests?".to_string()), ..line.clone() }.hover(false, false).map(|hover| hover.0), Some("Needs you".to_string()));
+        // A name that was cut or an age that did not fit: the title is the whole line, with the name and the age the row could not say.
+        assert_eq!(line.hover(true, false), Some(("reviewer: Needs you, 4m ago".to_string(), None)));
+        assert_eq!(line.hover(false, true), Some(("reviewer: Needs you, 4m ago".to_string(), None)));
+        assert_eq!(run.hover(true, true), Some(("reviewer: Needs you, 30 times, 4m ago".to_string(), Some("Run the tests?".to_string()))));
     }
 
     /// A line of a feed as the tests of `fold` want it: of `pane`, of one kind, the `n`th that happened.
@@ -583,12 +690,12 @@ mod tests {
         let folded = fold(vec![ask(25, "Run the tests?"), ask(24, "Run the linter?"), ask(23, "Push?")]);
         assert_eq!(folded.len(), 1);
         let line = &folded[0];
-        assert_eq!((line.times, line.n, line.words.as_str(), line.ago.as_str()), (3, 25, "waiting for you", "just now"), "the newest said it");
+        assert_eq!((line.times, line.n, line.words.as_str(), line.ago.as_str()), (3, 25, "Needs you", "just now"), "the newest said it");
         assert_eq!(line.said.as_deref(), Some("Run the tests?"));
         assert_eq!(times_words(line.times).as_deref(), Some("\u{d7}3"));
         assert_eq!(times_words(1), None, "a line of one has no count");
         assert_eq!(times_words(0), None);
-        assert_eq!(line.describe(), "pane 7 | waiting for you | \u{d7}3 | just now | said: Run the tests?");
+        assert_eq!(line.describe(), "pane 7 | Needs you | \u{d7}3 | just now | said: Run the tests?");
     }
 
     #[test]
@@ -638,11 +745,11 @@ mod tests {
     fn a_steady_feed_says_just_now_for_every_line_and_finished_for_a_pane_that_took_a_while_and_keeps_all_else() {
         let slow = Line { words: line_words(FeedKind::Finished, Some(75)), ..happened(5, 1, FeedKind::Finished) };
         let ask = Line { said: Some("Run the tests?".to_string()), times: 12, ..happened(4, 2, FeedKind::Waiting) };
-        assert_eq!((slow.words.as_str(), slow.ago.as_str()), ("finished in 1m", "just now"), "the clock moves the words of a line that took a while");
+        assert_eq!((slow.words.as_str(), slow.ago.as_str()), ("Done in 1m", "just now"), "the clock moves the words of a line that took a while");
         let shown = steady(vec![slow.clone(), ask.clone()]);
-        assert_eq!((shown[0].words.as_str(), shown[0].ago.as_str()), ("finished", "just now"));
-        assert_eq!((shown[1].words.as_str(), shown[1].ago.as_str()), ("waiting for you", "just now"));
-        assert_eq!(shown[1].describe(), "pane 2 | waiting for you | \u{d7}12 | just now | said: Run the tests?");
+        assert_eq!((shown[0].words.as_str(), shown[0].ago.as_str()), ("Done", "just now"));
+        assert_eq!((shown[1].words.as_str(), shown[1].ago.as_str()), ("Needs you", "just now"));
+        assert_eq!(shown[1].describe(), "pane 2 | Needs you | \u{d7}12 | just now | said: Run the tests?");
         assert_eq!((shown[0].n, shown[0].pane, shown[0].kind, shown[0].times), (slow.n, slow.pane, slow.kind, slow.times));
         assert_eq!((shown[1].said.clone(), shown[1].times), (ask.said.clone(), 12), "what the pane said and how many it did stay");
     }

@@ -70,12 +70,12 @@ pub fn folded(kids: &[Look], opened: Option<bool>) -> bool {
 pub fn with_standing(count: String, kids: &[Look]) -> String {
     let asking = kids.iter().filter(|look| **look == Look::Waiting).count();
     let failed = kids.iter().filter(|look| **look == Look::Error).count();
+    // What asks is `needs you` whether or not something failed beside it: one way to say it, as the count of the feed does (`manager::Count`).
     match (asking, failed) {
         (0, 0) => count,
-        (1, 0) => format!("{count} \u{b7} 1 needs you"),
-        (many, 0) => format!("{count} \u{b7} {many} need you"),
+        (asking, 0) => format!("{count} \u{b7} {}", crate::manager::needs_you_words(asking)),
         (0, failed) => format!("{count} \u{b7} {failed} failed"),
-        (asking, failed) => format!("{count} \u{b7} {asking} asking, {failed} failed"),
+        (asking, failed) => format!("{count} \u{b7} {}, {failed} failed", crate::manager::needs_you_words(asking)),
     }
 }
 
@@ -156,6 +156,16 @@ pub fn chat_words(count: usize) -> String {
         1 => "1 agent started".to_string(),
         count => format!("{count} agents started"),
     }
+}
+
+/// What the tooltip of the line that folds the panes of a head says: the words of the line, with how many it started before them when the
+/// line only says how they stand (`started`: the head of a feed, `1 needs you, 2 done`), and what a press does.
+pub fn fold_tip(words: &str, started: Option<usize>, folded: bool) -> (String, &'static str) {
+    let title = match started {
+        Some(count) => format!("{} \u{b7} {words}", chat_words(count)),
+        None => words.to_string(),
+    };
+    (title, if folded { "Show the agents it started." } else { "Hide the agents it started." })
 }
 
 /// A pane that a chat started, as the roster over its field lists it.
@@ -264,8 +274,9 @@ pub enum Event {
 }
 
 impl Event {
-    /// What the row says: `Needs you`, `Failed: Build failed: missing semicolon`, `Finished`, what it is at (`Writing the settings page`)
-    /// or `Working`, `Started`, `Stopped`, `Idle`, and the refusal as it was put.
+    /// What the row says: `Needs you`, `Failed: Build failed: missing semicolon`, `Done`, what it is at (`Writing the settings page`)
+    /// or `Working`, `Started`, `Ended`, `Idle`, and the refusal as it was put. A state is the word that every list of agents says it in
+    /// (`Look::word`); `Started` and `Ended` are what happened to a pane that stands as nothing, and the feed says them the same way.
     pub fn words(&self) -> String {
         match self {
             Event::Asking => Look::Waiting.word().to_string(),
@@ -273,11 +284,11 @@ impl Event {
             Event::Failed(Some(why)) if why.to_ascii_lowercase().starts_with("failed") => why.clone(),
             Event::Failed(Some(why)) => format!("{}: {why}", Look::Error.word()),
             Event::Failed(None) => Look::Error.word().to_string(),
-            Event::Finished => "Finished".to_string(),
+            Event::Finished => Look::Done.word().to_string(),
             Event::Working(Some(doing)) => doing.clone(),
             Event::Working(None) => Look::Working.word().to_string(),
             Event::Started => "Started".to_string(),
-            Event::Stopped => "Stopped".to_string(),
+            Event::Stopped => "Ended".to_string(),
             Event::Idle => Look::Idle.word().to_string(),
             Event::Refused(note) => note.clone(),
         }
@@ -313,6 +324,17 @@ impl Kin {
     }
 }
 
+/// What the tooltip of a row of the roster says when there is more to say than the row does, as a title and a line under it: what the pane
+/// said when it finished or why it failed under what the row says, and, for a pane at work, what it is at as the whole of the title, since the
+/// row cuts it short (`Writing the settings page and the…`). A pane that asks has none (its question stands under its row), and a row
+/// that has nothing more to say has none.
+pub fn row_tip(event: &Event, said: Option<&str>) -> Option<(String, Option<String>)> {
+    let said = said.map(str::trim).filter(|said| !said.is_empty() && *event != Event::Asking)?;
+    let words = event.words();
+    let more = (said != words).then(|| said.to_string());
+    Some((words, more))
+}
+
 /// What a row says when it is a pane that stands under another one that is not its head: `via` the name of the one that began it.
 pub fn via_words(name: &str) -> String {
     format!("via {name}")
@@ -329,11 +351,13 @@ pub fn kid_line(via: Option<&str>, doing: Option<&str>) -> Option<String> {
     }
 }
 
-/// What a row says for the panes under it when the person is asked to end all of them with it: `End this and 2 it started`.
+/// What a row says for the panes under it when the person is asked to end all of them with it: `End this and the 2 agents it started`
+/// (`2 it started` left the person to supply what the 2 are).
 pub fn end_words(kids: usize) -> String {
     match kids {
         0 => "End this".to_string(),
-        kids => format!("End this and {kids} it started"),
+        1 => "End this and the agent it started".to_string(),
+        kids => format!("End this and the {kids} agents it started"),
     }
 }
 
@@ -395,6 +419,24 @@ pub fn refusal_note(message: &str) -> String {
         cut.push('\u{2026}');
     }
     format!("refused: {cut}")
+}
+
+/// What the note of a refusal of the caps (`refused: one level only; Settings, Agents`) means, as a sentence for its tooltip: the note is short
+/// enough for a line and says the cap by its number, which a person who never set it cannot read. None for a note that is not one of the caps.
+pub fn refusal_hint(note: &str) -> Option<String> {
+    let cap = note.strip_prefix("refused: ")?.strip_suffix("; Settings, Agents")?;
+    Some(match cap {
+        "agents may not start agents" => "Starting agents from an agent is turned off.".to_string(),
+        "one level only" => "An agent that another agent started may not start agents of its own.".to_string(),
+        "too deep" => "This agent is too far down a chain of agents to start another.".to_string(),
+        "too many agents" => "This agent has started as many agents as it may.".to_string(),
+        "1 agent already" => "This agent has started 1 agent, as many as it may.".to_string(),
+        cap => match (cap.strip_suffix(" levels only"), cap.strip_suffix(" agents already")) {
+            (Some(levels), _) => format!("Agents may start agents {levels} levels down, no further."),
+            (_, Some(count)) => format!("This agent has started {count} agents, as many as it may."),
+            _ => return None,
+        },
+    })
 }
 
 #[cfg(test)]
@@ -585,7 +627,18 @@ mod tests {
         assert_eq!(started_words(&[Working, Waiting]), "2 started \u{b7} 1 needs you");
         assert_eq!(started_words(&[Waiting, Waiting, Done]), "3 started \u{b7} 2 need you");
         assert_eq!(started_words(&[Error, Done]), "2 started \u{b7} 1 failed");
-        assert_eq!(started_words(&[Error, Waiting]), "2 started \u{b7} 1 asking, 1 failed");
+        // What asks is `needs you` whether or not a pane failed beside it: this said `1 asking` only when both were there.
+        assert_eq!(started_words(&[Error, Waiting]), "2 started \u{b7} 1 needs you, 1 failed");
+        assert_eq!(started_words(&[Waiting, Waiting, Error]), "3 started \u{b7} 2 need you, 1 failed");
+    }
+
+    #[test]
+    fn the_line_that_folds_the_panes_of_a_head_says_how_many_it_started_and_what_a_press_does_in_the_words_of_the_bar() {
+        // The head of a feed says how they stand and not how many there are: the tip says it first, in the words of the bar over the Thread.
+        assert_eq!(fold_tip("1 needs you, 2 done", Some(3), false), ("3 agents started \u{b7} 1 needs you, 2 done".to_string(), "Hide the agents it started."));
+        assert_eq!(fold_tip("3 done", Some(1), true), ("1 agent started \u{b7} 3 done".to_string(), "Show the agents it started."));
+        // The line of a row that has no feed says how many already: its words are the tip's title as they stand. These said `panes` and `away`.
+        assert_eq!(fold_tip("3 started \u{b7} 1 needs you", None, true), ("3 started \u{b7} 1 needs you".to_string(), "Show the agents it started."));
     }
 
     #[test]
@@ -597,8 +650,8 @@ mod tests {
     #[test]
     fn the_words_of_the_row_menu_count_the_panes_that_end_with_it() {
         assert_eq!(end_words(0), "End this");
-        assert_eq!(end_words(1), "End this and 1 it started");
-        assert_eq!(end_words(3), "End this and 3 it started");
+        assert_eq!(end_words(1), "End this and the agent it started");
+        assert_eq!(end_words(3), "End this and the 3 agents it started");
         assert_eq!(via_words("builder"), "via builder");
     }
 
@@ -655,6 +708,24 @@ mod tests {
             refusal_note("refused: subagent orchestration is disabled; set `orchestration.enabled = true` in config.toml or Settings"),
             "refused: agents may not start agents; Settings, Agents"
         );
+    }
+
+    #[test]
+    fn a_refusal_of_the_caps_has_a_sentence_for_its_tooltip_and_any_other_has_none() {
+        for (message, hint) in [
+            ("refused: subagent orchestration is disabled; set `orchestration.enabled = true`", "Starting agents from an agent is turned off."),
+            ("refused: pane 5 is at subagent depth 1 (max_depth = 1)", "An agent that another agent started may not start agents of its own."),
+            ("refused: pane 5 is at subagent depth 3 (max_depth = 3)", "Agents may start agents 3 levels down, no further."),
+            ("refused: pane 3 already started 1 agents (max_children = 1)", "This agent has started 1 agent, as many as it may."),
+            ("refused: pane 3 already started 6 agents (max_children = 6)", "This agent has started 6 agents, as many as it may."),
+            ("refused: max_depth", "This agent is too far down a chain of agents to start another."),
+            ("refused: max_children", "This agent has started as many agents as it may."),
+        ] {
+            assert_eq!(refusal_hint(&refusal_note(message)).as_deref(), Some(hint), "{message}");
+        }
+        // A note that says what the server said is already words, and a text that is not a note is none.
+        assert_eq!(refusal_hint(&refusal_note("refused: the agent is waiting for you")), None);
+        assert_eq!(refusal_hint("one level only"), None);
     }
 
     #[test]
@@ -716,13 +787,14 @@ mod tests {
             ("failed", Look::Error, Some("Build failed: missing semicolon in settings.rs"), None, "Failed: Build failed: missing semicolon in settings.rs"),
             ("failed, no reason", Look::Error, None, None, "Failed"),
             ("failed, the reason has the word", Look::Error, Some("Failed to build the crate"), None, "Failed to build the crate"),
-            ("finished", Look::Done, Some("Settings page written"), None, "Finished"),
-            ("finished, nothing said", Look::Done, None, None, "Finished"),
+            // done: the word every list of agents has for it (the row said `Finished` while the feed under the manager said `finished in 4m`)
+            ("done", Look::Done, Some("Settings page written"), None, "Done"),
+            ("done, nothing said", Look::Done, None, None, "Done"),
             ("working, says what at", Look::Working, Some("Writing the settings page"), began, "Writing the settings page"),
             ("working, says nothing", Look::Working, None, began, "Working"),
             ("working, a blank is nothing", Look::Working, Some("   "), None, "Working"),
-            // stopped: its program ended and the pane is still there
-            ("stopped", Look::Idle, None, ended, "Stopped"),
+            // ended: its program ended and the pane is still there (the feed says `Ended` of the same fact; this row said `Stopped`)
+            ("ended", Look::Idle, None, ended, "Ended"),
             ("began, said nothing yet", Look::Idle, None, began, "Started"),
             ("said nothing, nothing known", Look::Idle, None, None, "Idle"),
             // what the feed said once is not what stands now: asked, answered, at work again
@@ -748,6 +820,40 @@ mod tests {
         let refused = Event::Refused("refused: 6 agents already; Settings, Agents".to_string());
         assert_eq!(refused.words(), "refused: 6 agents already; Settings, Agents");
         assert_eq!(refused.look(), Look::Error);
+    }
+
+    #[test]
+    fn a_row_that_cuts_what_a_pane_is_at_says_all_of_it_when_it_is_rested_on() {
+        let tip = |event: Event, said: Option<&str>| row_tip(&event, said);
+        // What a pane at work is at is the whole of the row's words: the tip is that and nothing under it (it was none at all).
+        let doing = "Writing the settings page and the tests of the page";
+        assert_eq!(tip(Event::Working(Some(doing.to_string())), Some(doing)), Some((doing.to_string(), None)));
+        // What it said when it finished, or why it failed, stands under what the row says.
+        assert_eq!(tip(Event::Finished, Some("Settings page written")), Some(("Done".to_string(), Some("Settings page written".to_string()))));
+        assert_eq!(
+            tip(Event::Failed(Some("Build failed".to_string())), Some("Build failed")),
+            Some(("Failed: Build failed".to_string(), Some("Build failed".to_string())))
+        );
+        // A pane that asks has its question under its row, and a row with nothing said has nothing to add.
+        assert_eq!(tip(Event::Asking, Some("Run the tests first?")), None);
+        assert_eq!(tip(Event::Working(None), Some("   ")), None);
+        assert_eq!(tip(Event::Idle, None), None);
+    }
+
+    #[test]
+    fn a_row_of_the_roster_and_a_line_of_the_feed_say_one_fact_in_one_word() {
+        // The bar over the Thread and the feed in the Sessions panel are two views of one list of agents: a state has the one word that
+        // `activity::state_word` gives it, and what happened to a pane that stands as nothing is said the same in both.
+        let pairs = [
+            (Event::Asking, FeedKind::Waiting),
+            (Event::Failed(None), FeedKind::Failed),
+            (Event::Finished, FeedKind::Finished),
+            (Event::Started, FeedKind::Started),
+            (Event::Stopped, FeedKind::Ended),
+        ];
+        for (event, kind) in pairs {
+            assert_eq!(event.words(), crate::manager::line_words(kind, None), "{event:?} and {kind:?}");
+        }
     }
 
     #[test]
