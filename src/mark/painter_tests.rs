@@ -4,7 +4,7 @@
 use super::*;
 use crate::theme::{Appearance, Theme, contrast, luminance, mix, schemes};
 use crate::vendors::{self, MarkInk};
-use crate::widgets::{Face, GLYPH_BANDS, READS, Tint, on_tint, original_bands, painted, painted_quiet, quiet_tile};
+use crate::widgets::{Face, GLYPH_BANDS, READS, Tint, on_tint, original_bands, painted, painted_quiet, painted_tinted, quiet_tile};
 use gpui_kit::Hsla;
 
 const LOOKS: [AgentIcons; 3] = [AgentIcons::Plain, AgentIcons::Brand, AgentIcons::Colour];
@@ -177,6 +177,25 @@ fn the_other_way_to_plate_a_mark_is_the_quiet_tile_with_the_original_on_it() {
             assert_eq!((paint.plate, paint.shaded), (quiet, false), "{name}: {}", spec.key);
             for colour in paint.bands.map_or_else(|| vec![paint.on], |bands| bands.to_vec()) {
                 assert!(contrast(colour, quiet) >= READS, "{name}: {}: {colour:?} on the quiet tile", spec.key);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_third_way_to_plate_a_mark_has_the_colour_of_the_original_in_the_plate_whether_or_not_it_is_seen_there() {
+    for (name, theme) in themes() {
+        let quiet = quiet_tile(theme);
+        for &id in vendors::all() {
+            let spec = id.spec();
+            let (tinted, on_quiet) = (painted_tinted(spec.mark.ink, theme), painted_quiet(spec.mark.ink, theme));
+            // The picture is the one the quiet tile has: moved only as far as the quiet tile needs, never for the plate.
+            assert_eq!((tinted.on, tinted.bands), (on_quiet.on, on_quiet.bands), "{name}: {}", spec.key);
+            // The plate has the colour the original is told by (the middle one of a gradient), and a mark with none has none to give.
+            let stops = stops_of(spec.mark.ink);
+            match stops.get(stops.len() / 2) {
+                Some(colour) => assert!(near(tinted.plate, mix(quiet, *colour, 0.22)), "{name}: {} has its colour in the plate", spec.key),
+                None => assert_eq!(tinted.plate, quiet, "{name}: {} has no colour to put in a plate", spec.key),
             }
         }
     }

@@ -777,23 +777,33 @@ fn products(theme: &Theme) -> Div {
 /// The sizes an agent's mark is drawn at in the window: a chip's and a row's, the tab strip's, a card's and the rail's.
 const MARK_SIZES: [f32; 5] = [12.0, 14.0, 16.0, 20.0, 24.0];
 
-/// Every agent that has a card, a row each, with its mark at each of those sizes twice: as the config's `agent_icons` draws it, and
-/// the original on the theme's quiet tile whether or not it is seen on a tinted one (`widgets::painted_quiet`, the other way to plate
-/// a mark). One picture says what every agent's mark looks like in this theme and what the other plate would be, and the next change
-/// of a colour is seen here before it is seen in the tabs.
+/// The three ways a mark's plate can be chosen, which the sheet of marks draws side by side.
+#[derive(Clone, Copy)]
+enum Plate {
+    /// As `widgets::painted` chooses it, for the config's `agent_icons`.
+    AsDrawn,
+    /// The original on the theme's quiet tile whether or not it is seen on a tinted one (`widgets::painted_quiet`).
+    Quiet,
+    /// The original on a plate with its own colour in it whether or not it is seen there (`widgets::painted_tinted`).
+    Tinted,
+}
+
+/// Every agent that has a card, a row each, with its mark at each of those sizes three times, once for each way to plate it. One
+/// picture says what every agent's mark looks like in this theme and what the other plates would be, and the next change of a colour
+/// is seen here before it is seen in the tabs.
 fn marks(theme: &Theme) -> Div {
-    let cell = |spec: &crate::vendors::VendorSpec, size: f32, quiet: bool| {
+    let cell = |spec: &crate::vendors::VendorSpec, size: f32, plate: Plate| {
         let radius = widgets::tile_corner(size);
         let tint = Tint::from(crate::mark::auto_rgb(spec.key));
-        if quiet {
-            let paint = widgets::painted_quiet(crate::mark::ink_of(&Face::Logo(spec.logo), tint), *theme);
-            widgets::tile_painted(size, radius, paint, Face::Logo(spec.logo), None)
-        } else {
-            widgets::brand_tile(size, radius, tint, Face::Logo(spec.logo), None, *theme)
+        let ink = crate::mark::ink_of(&Face::Logo(spec.logo), tint);
+        match plate {
+            Plate::AsDrawn => widgets::brand_tile(size, radius, tint, Face::Logo(spec.logo), None, *theme),
+            Plate::Quiet => widgets::tile_painted(size, radius, widgets::painted_quiet(ink, *theme), Face::Logo(spec.logo), None),
+            Plate::Tinted => widgets::tile_painted(size, radius, widgets::painted_tinted(ink, *theme), Face::Logo(spec.logo), None),
         }
     };
-    let sizes = |spec: &crate::vendors::VendorSpec, quiet: bool| {
-        div().flex().items_center().gap(px(LG)).children(MARK_SIZES.map(|size| cell(spec, size, quiet)))
+    let sizes = |spec: &crate::vendors::VendorSpec, plate: Plate| {
+        div().flex().items_center().gap(px(LG)).children(MARK_SIZES.map(|size| cell(spec, size, plate)))
     };
     let row = |spec: &crate::vendors::VendorSpec| {
         div()
@@ -801,12 +811,13 @@ fn marks(theme: &Theme) -> Div {
             .items_center()
             .gap(px(XL))
             .child(small(theme, spec.chip_label).w(px(70.0)))
-            .child(sizes(spec, false))
-            .child(sizes(spec, true))
+            .child(sizes(spec, Plate::AsDrawn))
+            .child(sizes(spec, Plate::Quiet))
+            .child(sizes(spec, Plate::Tinted))
     };
     section(
         theme,
-        "Marks of the agents at 12, 14, 16, 20 and 24: as drawn, then on the quiet tile",
+        "Marks of the agents at 12, 14, 16, 20 and 24: as drawn, on the quiet tile, on a tile with the original's colour in it",
         div().flex().flex_col().gap(px(SM)).children(crate::vendors::all().iter().map(|vendor| row(vendor.spec()))),
     )
 }
