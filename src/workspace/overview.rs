@@ -17,6 +17,9 @@ mod board;
 pub(super) use board::Act;
 /// Stop on the card of an agent at work: how a press stands (`Stop`), what the card says while it waits, and what it does to the agents.
 mod stop;
+/// Merge on the card of a task that is done: when its pull request is ready, what its card says before and after, and what the Board keeps
+/// of a merge that was made.
+mod merge;
 /// How the trays move: a card growing under the pointer, flying to another tray, and how a tray stacks its cards.
 mod motion;
 /// The last steps of an agent, and the words of time on a card.
