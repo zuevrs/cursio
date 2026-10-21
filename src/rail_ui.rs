@@ -310,7 +310,7 @@ fn rail_tile(agent: &Agent, size: f32, status: Option<crate::mark::Status>, them
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(if size <= 24.0 { design::R_SMALL } else { design::R_CONTROL }))
+        .rounded(px(widgets::tile_corner(size)))
         .bg(well)
         .text_size(px(size * 0.36))
         .font_weight(FontWeight::SEMIBOLD)
@@ -507,8 +507,8 @@ fn mark(agent: &Agent, theme: Theme, clock: Duration) -> gpui_kit::Div {
 }
 
 /// The notch the rail shrinks to when nothing wants the user: a tab against the edge with a mark for each agent, so that how many
-/// there are and how each is can be seen without the rail opening. The pointer on it opens it into the pill. The tab is a capsule of
-/// which the half at the edge is not in the window: what is seen is flat against the screen, and round inward.
+/// there are and how each is can be seen without the rail opening. The pointer on it opens it into the pill. The tab has the pill's
+/// corner, and half of it, at the edge, is not in the window: what is seen is flat against the screen, and round inward.
 fn notch(agents: &[Agent], side: Side, theme: Theme, clock: Duration) -> gpui_kit::Div {
     let (shown, more) = rail::marks(agents.len());
     let r = rail::NOTCH as f32 / 2.0;
@@ -522,8 +522,7 @@ fn notch(agents: &[Agent], side: Side, theme: Theme, clock: Duration) -> gpui_ki
         .items_center()
         .justify_center()
         .gap(px(rail::MARK_GAP as f32))
-        // look-allow: the notch of the rail is a capsule of which half is out of the window, so its corner is half of its width
-        .rounded(px(r))
+        .rounded(px(RADIUS as f32))
         .bg(design::fill(&theme, Tone::Floating));
     // The room for the marks is what is seen: the half at the edge is not.
     let tab = match side {
@@ -667,7 +666,7 @@ impl Render for Pill {
             .flex_col()
             .items_center()
             .py(px(PILL_PAD as f32))
-            .rounded_full()
+            .rounded(px(RADIUS as f32))
             .bg(design::fill(&theme, Tone::Floating))
             .shadow(cast(&theme))
             .when(shown > 0, |this| {
@@ -2301,9 +2300,11 @@ pub struct Host {
     dark: bool,
 }
 
-/// The shapes of the pill's glass, for `n` agents: one capsule, as the circles are in.
+/// The shapes of the pill's glass, for `n` agents: one rounded rectangle with the card's corner, as the slots are in. It is the corner
+/// the pill is drawn with (`Pill::render`): the blur behind a window on a real screen is cut to this, and a glass that is rounder or
+/// squarer than the drawn corner shows past it.
 pub fn pill_shapes(n: usize) -> Vec<Shape> {
-    vec![Shape { x: PAD, y: PAD, w: PILL_WIDTH, h: rail::pill_height(n), radius: PILL_WIDTH / 2.0 }]
+    vec![Shape { x: PAD, y: PAD, w: PILL_WIDTH, h: rail::pill_height(n), radius: RADIUS }]
 }
 
 /// The shapes of the glass of the notch the pill shrinks to, for `n` agents.
@@ -2311,10 +2312,9 @@ pub fn pill_shapes(n: usize) -> Vec<Shape> {
 /// shrinks the glass runs from the one to the other.
 pub fn notch_shapes(side: Side, n: usize) -> Vec<Shape> {
     let (x, y) = rail::notch_glass(side);
-    // A capsule of which the half at the edge is outside the window, which is
-    // the end of the screen: it is flat there, and round where it faces in.
-    let r = rail::NOTCH / 2.0;
-    vec![Shape { x, y, w: rail::NOTCH + r, h: rail::notch_height(n), radius: r }]
+    // The pill's corner on a box of which the half at the edge is outside the window, which is the end of the screen: it is flat there,
+    // and round where it faces in. It is the corner `notch` draws, as the pill's glass has the pill's.
+    vec![Shape { x, y, w: rail::NOTCH + rail::NOTCH / 2.0, h: rail::notch_height(n), radius: RADIUS }]
 }
 
 /// The shape of the card's glass, in a window of this size.
@@ -3242,7 +3242,7 @@ mod tests {
     }
 
     #[test]
-    fn the_pills_glass_is_one_capsule_that_fills_its_window_but_for_the_margins() {
+    fn the_pills_glass_is_one_panel_with_the_cards_corner_that_fills_its_window_but_for_the_margins() {
         for n in [0, 1, 3, 5, 8, 30] {
             let agents: Vec<Agent> = (0..n).map(|ix| agent(ix as u32, Look::Working)).collect();
             let (pill, card) = looks(screen(), Side::Right, rail::MIDDLE, &agents, None, false);
@@ -3252,7 +3252,21 @@ mod tests {
             assert_eq!((glass.x, glass.y), (PAD, PAD), "{n}");
             assert_eq!((glass.w, glass.h), (PILL_WIDTH, rail::pill_height(n)), "{n}");
             assert_eq!((pill.frame.w, pill.frame.h), (glass.w + 2.0 * PAD, glass.h + 2.0 * PAD), "{n}");
-            assert_eq!(glass.radius, PILL_WIDTH / 2.0, "{n}");
+            // The card's corner, 14: the corner the pill is drawn with (`Pill::render`), and on a real screen the blur is cut to this one.
+            assert_eq!(glass.radius, 14.0, "{n}");
+        }
+    }
+
+    #[test]
+    fn the_notchs_glass_has_the_pills_corner_and_half_of_it_is_past_the_edge_of_its_window() {
+        let agents = [agent(1, Look::Working), agent(2, Look::Idle)];
+        for side in [Side::Left, Side::Right] {
+            let (notch, _) = looks(screen(), side, rail::MIDDLE, &agents, None, true);
+            let [glass] = notch.shapes[..] else { panic!("{side:?}: {:?}", notch.shapes) };
+            assert_eq!(glass.radius, 14.0, "{side:?}");
+            assert_eq!((glass.w, glass.h), (rail::NOTCH * 1.5, rail::notch_height(2)), "{side:?}");
+            // The corner is smaller than the least of the box's sides, or the glass would be a capsule of another size than the drawn tab.
+            assert!(glass.radius * 2.0 <= glass.h.min(glass.w), "{side:?}");
         }
     }
 

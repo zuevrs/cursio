@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 
 const ICON_ALLOW_CAP: usize = 5;
 const STOP_ALLOW_CAP: usize = 5;
-const CORNER_ALLOW_CAP: usize = 1;
+const CORNER_ALLOW_CAP: usize = 0;
 const LOOK_ALLOW_MARKER: &str = "// look-allow:";
 
 /// The three sizes of a picture as they may be written: the names, and the numbers they stand for.
@@ -553,6 +553,12 @@ fn worth(expr: &str, file: &str, at: usize, all: &[(String, String)], depth: usi
             return worth(&e[open.len()..e.len() - 1], file, at, all, depth + 1);
         }
     }
+    // `tile_corner(size)` (`widgets.rs`) is the one rule for the corner of an agent's mark: a small rung or a control's, by its size.
+    // These are the two numbers of that function; they are written here and not read from `design` because this file is also built
+    // without the window.
+    if e.ends_with(')') && e.strip_prefix("widgets::").unwrap_or(e).starts_with("tile_corner(") {
+        return Some(vec![6.0, 10.0]);
+    }
     if let Some(rest) = e.strip_prefix("if ") {
         let open = rest.find('{')?;
         let close = closing(rest, open)?;
@@ -678,7 +684,7 @@ fn a_corner_is_6_10_14_or_a_pill_and_the_table_of_exceptions_only_gets_shorter()
 #[test]
 fn every_exception_of_the_corner_table_has_a_reason_in_words_and_is_there_once() {
     let lines = [
-        "// look-allow: the notch of the rail is a capsule of which half is out of the window",
+        "// look-allow: this corner has a reason that is told here in words",
         ".rounded(px(r))",
         ".rounded(px(4.0))",
     ];
@@ -763,6 +769,9 @@ fn the_grep_for_corners_works_out_a_radius_through_names_sums_ifs_and_lets_and_l
     let handed = part.find(".rounded(px(radius))").unwrap();
     assert_eq!(in_part("px(radius)", handed), None, "a parameter is handed in, and the `let radius` of another function is not its value");
     assert_eq!(in_part("px(SOMETHING_UNKNOWN)", 0), None);
+    assert_eq!(in_part("px(widgets::tile_corner(size))", 0), Some(vec![6.0, 10.0]), "the mark's rule is worth its two rungs");
+    assert_eq!(in_part("px(tile_corner(size))", 0), Some(vec![6.0, 10.0]), "named from inside widgets.rs");
+    assert_eq!(in_part("px(not_tile_corner(size))", 0), None, "and only that one function");
     let text = "a.rounded(px(4.0)).rounded_full().rounded_t(px(R))\n// .rounded(px(3.0))\n.rounded_lg()\n.rounded(\n    px(6.0),\n)";
     let read: Vec<String> = corners_of(text).into_iter().map(|(_, radius)| radius).collect();
     assert_eq!(read, ["px(4.0)", "px(R)", "px(6.0)"], "the pill, a comment and a name that goes on are not corners");

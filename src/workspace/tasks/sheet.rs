@@ -170,7 +170,8 @@ impl Workspace {
         let face = mark::auto_logo(&agent.name)
             .or_else(|| mark::auto_logo(&agent.command))
             .map_or(widgets::Face::Glyph(assets::BOT), widgets::Face::Logo);
-        widgets::brand_tile(18.0, 5.0, crate::mark::auto_rgb(&agent.name), face, None, theme).into_any_element()
+        let size = 18.0;
+        widgets::brand_tile(size, widgets::tile_corner(size), crate::mark::auto_rgb(&agent.name), face, None, theme).into_any_element()
     }
 
     /// A button that opens a list under it: a quiet fill, the words, a chevron.

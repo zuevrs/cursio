@@ -2,7 +2,7 @@
 //! the tabs in a new order, naming them, and the picture of one being carried.
 
 use crate::config::ClosedTab;
-use crate::design::{R_FULL, Surface, Tone};
+use crate::design::{R_CONTROL, Surface, Tone};
 use crate::theme::Theme;
 use crate::scale::px;
 use gpui_kit::{
@@ -621,7 +621,8 @@ impl TabGhost {
 impl Render for TabGhost {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
-        // Lifted: a tone above the bar, 2 points of rise and a shadow under it, and no line round it.
+        // Lifted: a tone above the bar, 2 points of rise and a shadow under it, and no line round it. It is the chip, so it has the
+        // chip's corner.
         div()
             .relative()
             .top(px(-2.0))
@@ -630,7 +631,7 @@ impl Render for TabGhost {
             .max_w(px(200.0))
             .flex()
             .items_center()
-            .rounded(px(R_FULL))
+            .rounded(px(R_CONTROL))
             .tone(&theme, Tone::Floating)
             .text_size(px(13.0))
             .text_color(theme.text)

@@ -737,7 +737,7 @@ fn quiet_tile(path: &'static str, size: f32, theme: Theme) -> AnyElement {
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(if size <= 24.0 { design::R_SMALL } else { design::R_CONTROL }))
+        .rounded(px(widgets::tile_corner(size)))
         .bg(widgets::quiet_tile(theme))
         .child(glyph(path, crate::controls::in_tile(size), theme.text_dim))
         .into_any_element()
