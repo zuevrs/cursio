@@ -277,7 +277,8 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
     let dim = dim(theme);
     let key = format!("tool-{ix}");
     // A call that was allowed leaves no word on its row or in its card (Cursor's way): the answer to the question is the call itself.
-    let usual = parts.usual;
+    // A row whose card holds a picture is open at rest: what the agent saw is what the row is for, and the person may shut it.
+    let usual = parts.usual.map(|open| open || pictures::carries(&look.tool.details));
     let (open, moving) = match usual {
         Some(usual) => look.view.read_with(cx, |this, _| this.disclosure(&key, usual, widgets::Tempo::OPEN)).unwrap_or((usual, None)),
         None => (false, None),
@@ -352,9 +353,14 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
     card.children(all_control(ix, root, open && can, all_open, words, theme, look.view)).into_any_element()
 }
 
-/// The lines of a card, as the code view sets them, bounded.
+/// The lines of a card, as the code view sets them, bounded. A line that is a picture the tool sent (`pictures::picture_line`) is not
+/// a line of text: the picture is drawn under the others, in the same well, and the address is not read out.
 fn lit(lines: &[Detail], most: usize, look: &Look, lang: Option<highlight::Lang>) -> AnyElement {
-    details_lit(lines, most.min(MOST_CARD), look.theme, look.mono, lang).into_any_element()
+    if !pictures::carries(lines) {
+        return details_lit(lines, most.min(MOST_CARD), look.theme, look.mono, lang).into_any_element();
+    }
+    let (addresses, words) = pictures::split_pictures(lines);
+    details_lit(&words, most.min(MOST_CARD), look.theme, look.mono, lang).child(pictures::tool_pictures(&addresses, look.ix, look.theme)).into_any_element()
 }
 
 /// What a tool printed without the escapes of the terminal.

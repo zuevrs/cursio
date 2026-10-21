@@ -21,5 +21,6 @@ mod thoughts_and_permissions;
 mod suggested_files;
 mod thread_look;
 mod strip_over;
+mod tool_pictures;
 use rows_and_slots::*;
 use code_and_blocks::*;
