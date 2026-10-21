@@ -44,6 +44,8 @@ pub(in crate::workspace) enum Act {
     Resume,
     /// Put what reviewers wrote on the line of the tab's agent.
     FixReview,
+    /// Tell the agents of the tab that work to stop (`stop.rs`).
+    Stop,
 }
 
 impl Act {
@@ -56,13 +58,16 @@ impl Act {
             Act::Archive => "Archive",
             Act::Resume => "Open",
             Act::FixReview => "Fix review",
+            Act::Stop => "Stop",
         }
     }
 
-    /// What the button says while what it needs is being read: only the two that read a pull request take a moment.
+    /// What the button says while what it needs is being read or waited for: the two that read a pull request take a moment, and Stop
+    /// waits for its agent.
     pub(super) fn reading(self) -> &'static str {
         match self {
             Act::FixCi | Act::FixReview => "Reading\u{2026}",
+            Act::Stop => stop::STOPPING,
             other => other.label(),
         }
     }
@@ -77,6 +82,7 @@ impl Act {
             Act::Archive => "board-archive",
             Act::Resume => "board-open",
             Act::FixReview => "board-fix-review",
+            Act::Stop => "board-stop",
         }
     }
 }
@@ -105,6 +111,9 @@ pub(super) struct Standing {
     pub(super) no_repo: bool,
     /// The card really asks a question (`input.look == Some(rail::Look::Waiting)`), as opposed to a failed or finished-unseen card.
     pub(super) asking: bool,
+    /// The tab has a pane of its own at work that Stop can reach (`stop::targets`): a card of a Manager whose only panes at work are the
+    /// helpers beside it has none, and offers no Stop.
+    pub(super) can_stop: bool,
 }
 
 /// What a card that is pointed at offers: one quiet button and one that is the thing to do, and nothing else. Only the next step is
@@ -135,7 +144,8 @@ pub(super) fn offer(column: Column, standing: Standing) -> Offer {
     match column {
         Column::NeedsInput if standing.asking => Offer { quiet: Some(Act::Resume), main: Some(Act::Answer) },
         Column::NeedsInput => Offer { quiet: Some(Act::Resume), main: None },
-        Column::Working => Offer { quiet: Some(Act::Resume), main: None },
+        // Stop is the one thing to do for an agent at work, and the only one a card offers while it works.
+        Column::Working => Offer { quiet: Some(Act::Resume), main: standing.can_stop.then_some(Act::Stop) },
         // Review opens the changes and Ship commits them: a folder with no repository has neither, and the buttons would lead nowhere.
         Column::ReviewReady if standing.no_repo => Offer { quiet: Some(Act::Resume), main: None },
         Column::ReviewReady => Offer { quiet: Some(Act::Diff), main: fix.or(Some(Act::Ship)) },
@@ -388,6 +398,10 @@ pub(super) struct Inputs<'a> {
     pub(super) last: Option<&'a str>,
     pub(super) look: Option<rail::Look>,
     pub(super) note: Option<&'a str>,
+    /// The tab has a pane of its own at work that Stop can reach (`Workspace::board_stop_panes`).
+    pub(super) can_stop: bool,
+    /// What a Stop that was pressed on the card says in the place of its sentence (`stop::Stops::line`).
+    pub(super) stop: Option<stop::Line>,
 }
 
 impl Glance {
@@ -404,6 +418,7 @@ impl Glance {
             task: input.cached.task,
             no_repo: !repo,
             asking: input.look == Some(rail::Look::Waiting),
+            can_stop: input.can_stop,
         };
         let words = Words {
             note: input.note,
@@ -418,9 +433,10 @@ impl Glance {
             branch: input.branch.map(|branch| facts::cut_middle(&branch.name, BRANCH_CHARS)),
             delta: delta_of(known, counted),
             pill: pr.map(|pr| pr.pill.clone()),
-            said: said_line(column, &words),
+            // A Stop that is waited for, or that did not take, is what the card has to say: it is in the place of the rest, as a note is.
+            said: input.stop.map_or_else(|| said_line(column, &words), |line| line.words.to_string()),
             told: told_line(column, &words),
-            noted: input.note.is_some(),
+            noted: input.note.is_some() || input.stop.is_some_and(|line| line.amber),
             offer: offer(column, standing),
             repo,
         }
@@ -630,6 +646,8 @@ pub(super) struct Board {
     ask: Option<Task<()>>,
     sending: Option<Sending>,
     notes: Vec<Note>,
+    /// The cards that were sent Stop and wait for their agents, or say that one did not stop.
+    pub(super) stops: stop::Stops,
 }
 
 impl Board {
@@ -652,9 +670,9 @@ impl Board {
         self.notes.retain(|note| note.tab != tab);
     }
 
-    /// The button of tab `tab` that is reading, if one is.
+    /// The button of tab `tab` that is reading, if one is (or Stop, which waits for its agent).
     pub(super) fn reading(&self, tab: u64) -> Option<Act> {
-        self.sending.as_ref().filter(|sending| sending.tab == tab).map(|sending| sending.act)
+        self.sending.as_ref().filter(|sending| sending.tab == tab).map(|sending| sending.act).or_else(|| self.stops.reading(tab))
     }
 }
 
@@ -747,6 +765,9 @@ impl Workspace {
             .and_then(|agent| agent.say(|view| view.telling()));
         let last = found.last.as_ref().map(|last| last.text.as_str());
         let note = self.tabs.get(ix).and_then(|tab| overview.board.note(tab.id, Instant::now()));
+        // Only a card at work has a Stop to offer, and a card that was sent one says how it went (`stop.rs`).
+        let can_stop = column == Column::Working && !self.board_stop_panes(ix, agents).is_empty();
+        let stop = self.tabs.get(ix).and_then(|tab| overview.board.stops.line(tab.id, widgets::now()));
         Glance::of(
             column,
             &Inputs {
@@ -759,6 +780,8 @@ impl Workspace {
                 last,
                 look: stand.look,
                 note,
+                can_stop,
+                stop,
             },
         )
     }
@@ -924,6 +947,7 @@ impl Workspace {
                 self.board_go(ix, window, cx);
                 self.open_archive_task(window, cx);
             }
+            Act::Stop => self.board_stop(ix, cx),
         }
     }
 
@@ -1129,6 +1153,13 @@ mod tests {
         assert_eq!(offered(Column::NeedsInput, asking), (Some(Act::Resume), Some(Act::Answer)));
         assert_eq!(offered(Column::NeedsInput, plain), (Some(Act::Resume), None));
         assert_eq!(offered(Column::Working, plain), (Some(Act::Resume), None), "an agent at work is not waited for");
+        // An agent at work that Stop can reach is offered Stop, and nowhere else is: a card that asks, or is done, has nothing to stop.
+        let at_work = Standing { can_stop: true, ..plain };
+        assert_eq!(offered(Column::Working, at_work), (Some(Act::Resume), Some(Act::Stop)));
+        assert_eq!(offered(Column::Working, Standing { ci_failed: true, ..at_work }), (Some(Act::Resume), Some(Act::Stop)));
+        assert_eq!(offered(Column::NeedsInput, at_work), (Some(Act::Resume), None));
+        assert_eq!(offered(Column::ReviewReady, at_work), (Some(Act::Diff), Some(Act::Ship)));
+        assert_eq!(offered(Column::IdleDone, at_work), (Some(Act::Resume), None));
         assert_eq!(offered(Column::ReviewReady, plain), (Some(Act::Diff), Some(Act::Ship)));
         assert_eq!(offered(Column::IdleDone, plain), (Some(Act::Resume), None), "a tab that is in no task has none to archive");
         let task = Standing { task: true, ..plain };
@@ -1146,25 +1177,27 @@ mod tests {
         assert_eq!(offered(Column::ReviewReady, Standing { ci_failed: true, sent_back: true, ..plain }), (Some(Act::Diff), Some(Act::FixCi)));
         // Never more than two, and a card that is not at work always has its tab one click away.
         for column in Column::ALL {
-            for bits in 0..32u8 {
+            for bits in 0..64u8 {
                 let standing = Standing {
                     ci_failed: bits & 1 != 0,
                     sent_back: bits & 2 != 0,
                     task: bits & 4 != 0,
                     no_repo: bits & 8 != 0,
                     asking: bits & 16 != 0,
+                    can_stop: bits & 32 != 0,
                 };
                 let given = offer(column, standing);
                 assert!(given.acts().count() <= 2, "{column:?} {standing:?}");
                 assert!(given.quiet.is_some(), "{column:?} {standing:?}");
                 assert!(given.main != Some(Act::Resume), "the quiet one is never offered twice: {column:?} {standing:?}");
+                assert_eq!(given.acts().any(|act| act == Act::Stop), column == Column::Working && standing.can_stop, "{column:?} {standing:?}");
             }
         }
     }
 
     #[test]
     fn the_buttons_are_named_for_a_script_by_what_they_do_and_the_card_they_are_on() {
-        let names: Vec<(&str, &str)> = [Act::Answer, Act::Diff, Act::Ship, Act::FixCi, Act::Archive, Act::Resume, Act::FixReview]
+        let names: Vec<(&str, &str)> = [Act::Answer, Act::Diff, Act::Ship, Act::FixCi, Act::Archive, Act::Resume, Act::FixReview, Act::Stop]
             .into_iter()
             .map(|act| (act.slug(), act.label()))
             .collect();
@@ -1178,10 +1211,12 @@ mod tests {
                 ("board-archive", "Archive"),
                 ("board-open", "Open"),
                 ("board-fix-review", "Fix review"),
+                ("board-stop", "Stop"),
             ]
         );
         assert_eq!(Act::FixCi.reading(), "Reading\u{2026}");
-        assert_eq!(Act::Answer.reading(), "Answer", "only the buttons that read a pull request take a moment");
+        assert_eq!(Act::Stop.reading(), "Stopping\u{2026}", "a Stop that waits for its agent says so");
+        assert_eq!(Act::Answer.reading(), "Answer", "only the buttons that wait for something say another word");
     }
 
     #[test]
@@ -1374,7 +1409,18 @@ mod tests {
             pr: Some(PrView::of(&pr)),
         };
         let on = branch("par/r10_kanban_worktree_ci_with_a_very_long_name", 2);
-        let input = Inputs { repo: true, branch: Some(&on), cached: &cached, asked: None, doing: None, last: Some("Added the board."), look: None, note: None };
+        let input = Inputs {
+            repo: true,
+            branch: Some(&on),
+            cached: &cached,
+            asked: None,
+            doing: None,
+            last: Some("Added the board."),
+            look: None,
+            note: None,
+            can_stop: false,
+            stop: None,
+        };
         let glance = Glance::of(Column::ReviewReady, &input);
         assert_eq!(glance.delta, Delta::Lines(diff::Count { added: 12, removed: 3, binary: false }));
         assert_eq!(glance.pill.as_ref().map(PrPill::text).as_deref(), Some("#12 Failing"));
@@ -1385,16 +1431,60 @@ mod tests {
         assert_eq!(glance.describe(Column::ReviewReady), "Review | par/r10_kanban\u{2026}ery_long_name | +12 -3 | #12 Failing | Review, Fix CI");
         // Before anything is read, a card says what the facts of the tab say, and has no pill.
         let none = Cached::default();
-        let input = Inputs { repo: true, branch: Some(&on), cached: &none, asked: None, doing: None, last: None, look: None, note: Some("Nothing yet") };
+        let input = Inputs {
+            repo: true,
+            branch: Some(&on),
+            cached: &none,
+            asked: None,
+            doing: None,
+            last: None,
+            look: None,
+            note: Some("Nothing yet"),
+            can_stop: false,
+            stop: None,
+        };
         let glance = Glance::of(Column::IdleDone, &input);
         assert_eq!((glance.delta, glance.pill.is_none(), glance.noted), (Delta::Files(2), true, true));
         // A tab in no task has nothing to archive: its done card offers Open and no more. A task's offers the Archive.
         assert_eq!((glance.offer.quiet, glance.offer.main), (Some(Act::Resume), None));
         let in_task = Cached { task: true, ..Cached::default() };
-        let input = Inputs { repo: true, branch: Some(&on), cached: &in_task, asked: None, doing: None, last: None, look: None, note: None };
+        let input = Inputs {
+            repo: true,
+            branch: Some(&on),
+            cached: &in_task,
+            asked: None,
+            doing: None,
+            last: None,
+            look: None,
+            note: None,
+            can_stop: false,
+            stop: None,
+        };
         assert_eq!(Glance::of(Column::IdleDone, &input).offer.main, Some(Act::Archive));
-        let input = Inputs { repo: true, branch: None, cached: &none, asked: None, doing: None, last: None, look: None, note: None };
+        let input = Inputs {
+            repo: true,
+            branch: None,
+            cached: &none,
+            asked: None,
+            doing: None,
+            last: None,
+            look: None,
+            note: None,
+            can_stop: false,
+            stop: None,
+        };
         assert_eq!(Glance::of(Column::Working, &input).describe(Column::Working), "Running | - | - | no PR | Open");
+        // An agent at work that Stop can reach says so in its buttons, and a Stop that was pressed is what the card says in the place of the
+        // rest, plain while it is waited for and in the colour of a warning when the agent did not stop.
+        let at_work = Inputs { can_stop: true, ..input };
+        assert_eq!(Glance::of(Column::Working, &at_work).describe(Column::Working), "Running | - | - | no PR | Open, Stop");
+        let waiting = Inputs { stop: Some(stop::Line { words: stop::STOPPING, amber: false }), ..at_work };
+        let glance = Glance::of(Column::Working, &waiting);
+        assert_eq!((glance.said.as_str(), glance.noted), ("Stopping\u{2026}", false));
+        let did_not = Inputs { stop: Some(stop::Line { words: stop::NOT_STOPPED, amber: true }), ..waiting };
+        let glance = Glance::of(Column::Working, &did_not);
+        assert_eq!((glance.said.as_str(), glance.noted), ("It did not stop. Open it to stop it yourself.", true));
+        assert_eq!(glance.describe(Column::Working), "Running | - | - | no PR | Open, Stop", "the buttons are live again");
     }
 
     #[test]
@@ -1419,7 +1509,18 @@ mod tests {
         // folder had a repository once) and the pull request of the branch it had are not believed where there is none.
         let pr = pr(PrState::Open, vec![check("ci / clippy", CheckState::Failed)]);
         let cached = Cached { counted: Some(Counted::default()), task: false, pr: Some(PrView::of(&pr)) };
-        let input = |repo| Inputs { repo, branch: None, cached: &cached, asked: None, doing: None, last: None, look: None, note: None };
+        let input = |repo| Inputs {
+            repo,
+            branch: None,
+            cached: &cached,
+            asked: None,
+            doing: None,
+            last: None,
+            look: None,
+            note: None,
+            can_stop: false,
+            stop: None,
+        };
         let git = Glance::of(Column::ReviewReady, &input(true));
         assert_eq!(git.describe(Column::ReviewReady), "Review | - | clean | #12 Failing | Review, Fix CI");
         let none = Glance::of(Column::ReviewReady, &input(false));
@@ -1428,7 +1529,18 @@ mod tests {
         assert_eq!((none.offer.quiet, none.offer.main), (Some(Act::Resume), None));
         // What a tab of a done agent offers there does not depend on the count either: nothing was counted, nothing is clean.
         let nothing = Cached::default();
-        let unread = Inputs { repo: false, branch: None, cached: &nothing, asked: None, doing: None, last: None, look: None, note: None };
+        let unread = Inputs {
+            repo: false,
+            branch: None,
+            cached: &nothing,
+            asked: None,
+            doing: None,
+            last: None,
+            look: None,
+            note: None,
+            can_stop: false,
+            stop: None,
+        };
         assert_eq!(Glance::of(Column::IdleDone, &unread).delta, Delta::Unknown);
     }
 
@@ -1633,6 +1745,8 @@ mod tests {
                 last: None,
                 look,
                 note: None,
+                can_stop: false,
+                stop: None,
             };
             Glance::of(Column::NeedsInput, &input)
         };
