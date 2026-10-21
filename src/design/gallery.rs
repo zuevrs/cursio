@@ -58,7 +58,8 @@ pub fn sheet(theme: &Theme) -> AnyElement {
                         .child(column(TRAY, [board_needs(&theme), rail(&theme)]))
                         .child(column(TRAY, [board_running(&theme), states(&theme), products(&theme)]))
                         .child(column(500.0, [buttons(&theme), menus(&theme), tooltips(&theme)])),
-                ),
+                )
+                .child(marks(&theme)),
         )
         .into_any_element()
 }
@@ -768,5 +769,32 @@ fn products(theme: &Theme) -> Div {
             .gap(px(MD))
             .child(div().flex().gap(px(2.0)).children(all.into_iter().zip(names).map(|(product, name)| cell(product, 36.0, Some(name)))))
             .child(div().flex().gap(px(2.0)).children(all.into_iter().map(|product| cell(product, 20.0, None)))),
+    )
+}
+
+// ---- the marks of the agents ------------------------------------------------------------------------------------------
+
+/// The sizes an agent's mark is drawn at in the window: a chip's and a row's, the tab strip's, a card's and the rail's.
+const MARK_SIZES: [f32; 5] = [12.0, 14.0, 16.0, 20.0, 24.0];
+
+/// Every agent that has a card, a row each, with its mark at each of those sizes as the config's `agent_icons` draws it: one picture
+/// says what every agent's mark looks like in this theme, and the next change of a colour is seen here before it is seen in the tabs.
+fn marks(theme: &Theme) -> Div {
+    let cell = |spec: &crate::vendors::VendorSpec, size: f32| {
+        let radius = if size <= 24.0 { R_SMALL } else { R_CONTROL };
+        widgets::brand_tile(size, radius, Tint::from(crate::mark::auto_rgb(spec.key)), Face::Logo(spec.logo), None, *theme)
+    };
+    let row = |spec: &crate::vendors::VendorSpec| {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(LG))
+            .child(small(theme, spec.chip_label).w(px(70.0)))
+            .children(MARK_SIZES.map(|size| cell(spec, size)))
+    };
+    section(
+        theme,
+        "Marks of the agents at 12, 14, 16, 20 and 24",
+        div().flex().flex_col().gap(px(SM)).children(crate::vendors::all().iter().map(|vendor| row(vendor.spec()))),
     )
 }
