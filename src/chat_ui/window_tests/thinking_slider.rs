@@ -450,6 +450,40 @@ fn a_drag_asks_nothing_while_the_hand_holds_the_knob_and_one_choice_where_it_let
 }
 
 #[gpui_kit::test]
+fn the_fill_has_the_pills_own_end_wherever_the_hand_leaves_the_knob_and_there_is_none_with_the_knob_on_the_first_stop(cx: &mut TestAppContext) {
+    // The fill runs from the pill's left end to the knob's middle and is never shorter than the pill is high (28), so that its end is the pill's
+    // own half-circle: a shorter box has smaller corners, which stood out round the knob at the first stop (a hairline of blue at its upper and
+    // lower left) and out of the pill a little way from it. With the knob on the first stop it covers all of that end and nothing is drawn.
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    let boxes = menu_over(cx, handle, &terminal, &view, &FIVE, "default");
+    assert!(!boxes.contains_key("chat-level-fill"), "the knob is on the first stop: no fill: {boxes:?}");
+    let track = boxes["chat-level-track"];
+    let (y, first, way) = (track.1 + track.3 / 2.0, knob_at(&boxes), track.2 - 32.0);
+    cx.update_window(handle, |_, _, _| forget_told()).unwrap();
+    cx.update_window(handle, |_, window, cx| mouse_down(window, cx, first, y)).unwrap();
+    // The first move that goes past two points starts the drag; the ones after it carry the knob, and the fill is read at each place.
+    cx.update_window(handle, |_, window, cx| mouse_drag_to(window, cx, first + 3.0, y)).unwrap();
+    for (travel, what) in [(4.0, "4 points"), (9.0, "5 percent of the way"), (12.0, "where the fill is as long as it is high"), (20.0, "past that"), (way, "the last stop")] {
+        cx.update_window(handle, |_, window, cx| mouse_drag_to(window, cx, first + travel, y)).unwrap();
+        let now = drawn(cx, handle);
+        let fill = *now.get("chat-level-fill").unwrap_or_else(|| panic!("the knob is {what} from the first stop and no fill is drawn: {now:?}"));
+        // From the pill's left end, as high as the pill, and as long as the knob's middle is from that end, but never shorter than it is high.
+        assert!((fill.0 - track.0).abs() <= 1.01 && (fill.3 - 28.0).abs() <= 1.01, "{what}: the fill begins at the pill's end and is as high as the pill: {fill:?} in {track:?}");
+        assert!(fill.2 >= 28.0 - 1.01, "{what}: the fill is {} long, and no shorter than the pill is high", fill.2);
+        let ends = track.0 + (knob_at(&now) - track.0).max(28.0);
+        assert!((fill.0 + fill.2 - ends).abs() <= 1.5, "{what}: it ends at the knob's middle, or 28 from the pill's end where that is nearer: {fill:?}, the knob at {}", knob_at(&now));
+    }
+    // The hand comes back to the first stop and the fill goes; it lets go there, which is the level in use and asks for nothing.
+    cx.update_window(handle, |_, window, cx| mouse_drag_to(window, cx, first, y)).unwrap();
+    let back = drawn(cx, handle);
+    assert!(!back.contains_key("chat-level-fill"), "the hand is back on the first stop: no fill: {back:?}");
+    cx.update_window(handle, |_, window, cx| mouse_up(window, cx, first, y)).unwrap();
+    drawn(cx, handle);
+    assert!(said_so().is_empty(), "nothing was asked of the agent by any of it: {:?}", said_so());
+    cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
+}
+
+#[gpui_kit::test]
 fn a_level_that_the_agent_refuses_takes_the_knob_back_and_the_agents_words_stand_under_the_track(cx: &mut TestAppContext) {
     // D3. The engine takes a level at once, and when the agent says no it puts the old level back and adds a red note to the end of the
     // Thread (`changed` in `acp/engine/session.rs`: `{id} did not change to {value}: {the agent's words}`). The track says the same under
