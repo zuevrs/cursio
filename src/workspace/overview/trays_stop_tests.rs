@@ -42,6 +42,40 @@ fn window_of_agents(cx: &mut TestAppContext, (width, height): (f32, f32), first:
     (guard, handle, view)
 }
 
+/// A window of one tab with two Terminal agents side by side, panes `first` and `first + 1`, in the `states` given, and a tab of one agent
+/// at work after it (pane `first + 2`) that is not to be touched. Every pane is seen, so that the cards are where their states put them.
+fn window_of_a_pair(cx: &mut TestAppContext, first: PaneId, states: [AgentState; 2]) -> Opened {
+    let guard = crate::probe::lock_window();
+    let options = gpui_kit::WindowOptions {
+        window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds::new(
+            gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)),
+            gpui_kit::size(gpui_kit::px(1440.0), gpui_kit::px(900.0)),
+        ))),
+        ..Default::default()
+    };
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        gpui_kit::open_window(options, cx, move |window, cx| {
+            cx.new(|cx| {
+                let mut ws = quiet_workspace(window, cx);
+                let working = |pane: PaneId, state| pane_info(pane, "claude", Some(status_of(state, "Working", "run the tests", pane as u64)));
+                let left = attach_seen_tab(&mut ws, &working(first, states[0]), Some("pair"), window, cx);
+                let right = ws.attach_pane(&working(first + 1, states[1]), window, cx);
+                ws.session.unregister(right);
+                if let Some(pane) = ws.panes.get_mut(&right) {
+                    pane.attention = false;
+                }
+                ws.tabs[0].root = Node::Split { axis: Axis::Columns, ratio: 0.5, first: Box::new(Node::Leaf(left)), second: Box::new(Node::Leaf(right)) };
+                attach_seen_tab(&mut ws, &working(first + 2, AgentState::Working), Some("alone"), window, cx);
+                ws.active = 0;
+                ws
+            })
+        })
+        .expect("a window")
+    });
+    (guard, handle, view)
+}
+
 /// What the card of tab `ix` says and offers, as the window works it out: its sentence, whether that is a warning, its buttons, and the one
 /// that waits for its agent.
 fn card_of(cx: &mut TestAppContext, (_, _, workspace): &Opened, ix: usize) -> (String, bool, Vec<&'static str>, Option<Act>) {
@@ -219,4 +253,29 @@ fn an_agent_that_stops_ends_the_wait_and_the_card_goes_where_its_state_puts_it(c
     // Nothing is left to look at: the look has ended with the last card that waited.
     let quiet = opened.2.read_with(cx, |ws, _| ws.overview.as_ref().map(|overview| overview.board.stops.is_quiet()));
     assert_eq!(quiet, Some(true));
+}
+
+#[gpui_kit::test]
+fn stop_on_a_card_of_two_agents_at_work_tells_both_and_the_card_waits_until_neither_works(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let opened = window_of_a_pair(cx, 650, [AgentState::Working, AgentState::Working]);
+    open(cx, &opened, ViewMode::Board);
+    point_at(cx, &opened, 0);
+    let _ = take_interrupted_bytes();
+    popover_kit::click(cx, opened.1, "board-", "board-stop-0");
+    assert_eq!(
+        take_interrupted_bytes(),
+        vec![(650, b"\x1b".to_vec()), (651, b"\x1b".to_vec())],
+        "both panes of the card are told, and the agent of the other tab is not"
+    );
+    assert_eq!(card_of(cx, &opened, 0).0, "Stopping\u{2026}");
+    // One of the two has stopped and the other works on: a card that said it had stopped would be telling half of the truth.
+    says_done(cx, &opened, 650);
+    go_on(cx, 250);
+    assert_eq!(card_of(cx, &opened, 0).0, "Stopping\u{2026}", "one pane still works, so the card still waits");
+    says_done(cx, &opened, 651);
+    go_on(cx, 250);
+    let (said, noted, _, reading) = card_of(cx, &opened, 0);
+    assert!(said != "Stopping\u{2026}" && !noted && reading.is_none(), "neither works now: {said:?}");
+    assert!(!lanes_now(cx, &opened)[1].contains(&0), "the pair has left Running");
 }
