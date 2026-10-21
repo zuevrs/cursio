@@ -1,7 +1,7 @@
 //! Picking several files in the Files panel to hand their names to an agent together, and making a new file or folder there.
 //!
-//! What the panel keeps for them is in `Card` (`chosen`, `anchor`, `new_entry`). This draws the bar that offers to send the files
-//! that are picked, the buttons that make something new and the line it is named in, and does what they ask where the window can be
+//! What the panel keeps for them is in `Card` (`chosen`, `anchor`, `new_entry`). This draws the bar that offers to add the files
+//! that are picked to a prompt, the buttons that make something new and the line it is named in, and does what they ask where the window can be
 //! asked: the agent that takes the names, the folder that the new file or folder is made in.
 
 use super::card::small_button;
@@ -204,7 +204,7 @@ impl Workspace {
         self.files.card.anchor = Some(path.to_path_buf());
     }
 
-    /// A file was clicked with the secondary key: it is picked to be sent with others, or let go. A range begins from it.
+    /// A file was clicked with the secondary key: it is picked to be added to a prompt with others, or let go. A range begins from it.
     pub(super) fn file_chosen(&mut self, path: &Path, cx: &mut Context<Self>) {
         let here = self.files_chosen();
         self.files.card.chosen = toggled(&here, path);
@@ -232,7 +232,7 @@ impl Workspace {
 
     /// The names of the files that are picked go on the line of the agent, as `@a @b `: the one the keyboard is in, the only
     /// one there is, or one that is picked from a list. With no agent they go on the line of the pane in front, as a shell is
-    /// told them. What was picked is let go of once it is sent.
+    /// told them. What was picked is let go of once it is added.
     pub(super) fn choice_send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let chosen = self.files_chosen();
         if chosen.is_empty() {
@@ -269,7 +269,7 @@ impl Workspace {
         taken
     }
 
-    /// The bar under the files while some are picked: one button that sends them all to the agent, and one that lets them go.
+    /// The bar under the files while some are picked: one button that adds them all to the prompt of an agent, and one that lets them go.
     pub(super) fn choice_bar(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let count = self.files_chosen().len();
         if count == 0 {
@@ -490,7 +490,7 @@ impl Workspace {
     }
 
     /// What is named is made, in the project of the files. It is shown in its place; a file is picked as well, so that the bar
-    /// offers to send it to the agent (to write in), and a folder is not (it is no file to send). A name that cannot be made says
+    /// offers to add it to a prompt (to write in), and a folder is not (it is no file to add). A name that cannot be made says
     /// why under the line.
     fn new_make(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) else { return };
