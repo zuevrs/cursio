@@ -655,6 +655,8 @@ pub struct Engine {
     pub(super) steered: Vec<String>,
     /// The agent's own identifier for the active turn when it reports one (`turnId` in session updates or `turn/steer` replies).
     pub(super) agent_turn_id: Option<String>,
+    /// In-flight `turn/steer` requests awaiting the agent's answer.
+    pub(super) pending_steers: Vec<turns::PendingSteer>,
     /// Whether `self.queue` was restored from disk on `session/load` and is waiting for the person to press send before starting a turn.
     queue_paused: bool,
     /// Child `[cursio]` reports held while an Ask is open (`!self.asks.is_empty()`), flushed when the last Ask is answered.
@@ -742,6 +744,7 @@ impl Engine {
             skipped_mcp_notes: tools::take_skipped_mcp_notes(),
             steered: Vec::new(),
             agent_turn_id: None,
+            pending_steers: Vec::new(),
             queue_paused: false,
             held_wakes: VecDeque::new(),
             compacting: false,
