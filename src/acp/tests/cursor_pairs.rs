@@ -94,3 +94,20 @@ fn a_thinking_that_the_agent_refuses_is_undone_and_said_and_the_thread_keeps_the
         "{told:?}"
     );
 }
+
+#[test]
+fn a_thread_that_is_gone_back_to_shows_the_pair_with_the_level_it_was_on() {
+    let mut talk = Talk::new(Options { resume: Some("sess-9".into()), ..chatty() });
+    up_with(&mut talk, json!({"loadSession": true}));
+    assert_eq!(talk.sent[1]["method"], "session/load");
+    // Cursor answers the load with the options of the session, and its model is the id that the session was left on.
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": cursor_session(TWIN)}));
+    let told = talk.heard();
+    assert_eq!(thinking_of(&settings_told(&told)), ("Claude 4.5 Sonnet".to_string(), Some("Thinking on".to_string()), lit(false)));
+    // Turning thinking off asks the session that was loaded for the model's own id.
+    talk.says(set_model(BASE));
+    let asked = talk.sent.last().unwrap();
+    assert_eq!(asked["method"], "session/set_config_option");
+    assert_eq!(asked["params"], json!({"sessionId": "sess-9", "configId": "model", "value": BASE}));
+    assert_eq!(thinking_of(&settings_told(&talk.heard())).1.as_deref(), Some("Thinking off"));
+}
