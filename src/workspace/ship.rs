@@ -2062,6 +2062,14 @@ impl Workspace {
                 out.push_str(&format!("ship {}: {}: {}\n", group.slug(), told.len(), told.join(", ")));
             }
         }
+        // The files of the last turn of a Thread, which the list draws as its first group after what is in conflict; no line when it has
+        // none, as the list has no heading then.
+        let rows = ship.rows();
+        let turn = self.files.tree.as_ref().map_or(&[][..], |tree| self.turn_paths(tree.root()));
+        if let Some((_, places)) = card::turn_group::sections(&rows, turn).into_iter().find(|(section, _)| *section == card::turn_group::Section::Turn) {
+            let told: Vec<String> = places.iter().map(|&place| format!("{} {}", rows[place].file.path, rows[place].letter())).collect();
+            out.push_str(&format!("ship turn: {}: {}\n", told.len(), told.join(", ")));
+        }
         let text = self.ship_text(cx);
         out.push_str(&format!(
             "ship commit: {}, message {} chars, amend {}, {}\n",

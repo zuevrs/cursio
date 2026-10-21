@@ -7,6 +7,7 @@
 use super::*;
 use crate::gitops::{CheckState, Kind};
 use crate::workspace::card::session_rows::SessionMenu;
+use crate::workspace::card::turn_group::{self, Section};
 use crate::workspace::peek::Looked;
 use crate::workspace::ship::{self, BranchMenu, BranchState, Go, Group, Light, Problem, Row, Sheet, SheetState, Where};
 use gpui_kit::component::input::{Escape, MoveUp, Textarea};
@@ -328,14 +329,20 @@ impl Workspace {
         let mut cursor_y = design::XS + controls::ICON_BUTTON + GROUP + if has_banner { 36.0 } else { 0.0 };
         let mut listed_total = 0usize;
         let mut built_rows = 0usize;
-        let has_changes_group = rows.iter().any(|row| row.group == Group::Changes);
+        // The files that the last turn of a Thread changed come out of the groups that are not staged and are the first section after
+        // what is in conflict. Against the branch and among the staged only, there is no such turn.
+        let turn = if review_scope == ReviewScope::Uncommitted { self.turn_paths(tree.root()) } else { &[] };
+        let sections = turn_group::sections(&rows, turn);
+        let turn_shown = sections.iter().any(|(section, _)| *section == Section::Turn);
+        // The one `Stage all` is on the first section that has files to stage: the turn's, else the changed ones, else the new ones.
+        let stage_all_on = sections
+            .iter()
+            .map(|(section, _)| *section)
+            .find(|section| matches!(section, Section::Turn | Section::Group(Group::Changes | Group::Untracked)));
         if !folded {
-            for group in Group::ALL {
-                let here: Vec<(usize, &Row)> = rows.iter().enumerate().filter(|(_, row)| row.group == group).collect();
-                if here.is_empty() {
-                    continue;
-                }
-                list = list.child(self.ship_group_head(group, here.len(), !has_changes_group, cx));
+            for (section, places) in &sections {
+                let here: Vec<(usize, &Row)> = places.iter().map(|&place| (place, &rows[place])).collect();
+                list = list.child(self.ship_group_head(*section, here.len(), (turn_shown, stage_all_on == Some(*section)), cx));
                 cursor_y += GROUP;
                 let remaining = MOST_LISTED.saturating_sub(listed_total);
                 let shown = &here[..here.len().min(remaining)];
@@ -387,19 +394,26 @@ impl Workspace {
         widgets::scrolling(list, &self.files.card.scroll_changes).into_any_element()
     }
 
-    /// The words over a group of files, how many there are, and the button that does something to all of them.
-    fn ship_group_head(&self, group: Group, count: usize, alone: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// The words over a section of files, how many there are, and the button that does something to all of them. `turn_shown` says that
+    /// the last turn of a Thread has a section, which makes what is left of the changed files `Other changes`; `stage_all` that the
+    /// section has the one `Stage all`, which puts everything that is not in conflict in the next commit, wherever it stands.
+    fn ship_group_head(&self, section: Section, count: usize, (turn_shown, stage_all): (bool, bool), cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let ship = &self.files.card.ship;
         let busy = ship.busy.is_some();
-        let head = heading(format!("{} \u{b7} {count}", group.label()), theme);
-        let button = match group {
-            Group::Staged => Some(("ship-unstage-all", "Unstage all", "Take everything out of the next commit")),
-            // What is new has the button when nothing is changed (it is the only group of files to stage).
-            Group::Changes | Group::Untracked if group == Group::Changes || alone => {
-                Some(("ship-stage-all", "Stage all", "Put everything that is not in conflict in the next commit"))
-            }
-            _ => None,
+        let label = match section {
+            Section::Turn => "Changed in the last turn",
+            Section::Group(Group::Changes) if turn_shown => "Other changes",
+            Section::Group(group) => group.label(),
+        };
+        let head = heading(format!("{label} \u{b7} {count}"), theme);
+        let staged = section == Section::Group(Group::Staged);
+        let button = if staged {
+            Some(("ship-unstage-all", "Unstage all", "Take everything out of the next commit"))
+        } else if stage_all {
+            Some(("ship-stage-all", "Stage all", "Put everything that is not in conflict in the next commit"))
+        } else {
+            None
         };
         // The pill is drawn 22 high and found in 24 (`controls::hit_tall`): the handlers and the name are of the box, the pill is its face.
         let head = match button {
@@ -408,7 +422,7 @@ impl Workspace {
                     .tooltip(widgets::tip(help, None, None, theme))
                     .when(!busy, |button| {
                         button.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                            if group == Group::Staged {
+                            if staged {
                                 this.ship_unstage_all(window, cx);
                             } else {
                                 this.ship_stage_all(window, cx);
@@ -420,7 +434,7 @@ impl Workspace {
             )),
             None => head,
         };
-        let head = if group == Group::Conflicts {
+        let head = if section == Section::Group(Group::Conflicts) {
             head.text_color(theme.danger)
         } else {
             head
@@ -1563,24 +1577,29 @@ impl Workspace {
         buttons
     }
 
-    /// The listed change rows in the visual order drawn by `ship_list` (grouped by `Group::ALL`, up to `MOST_LISTED`).
+    /// The listed change rows in the visual order drawn by `ship_list` (in the sections of `turn_group::sections`, up to `MOST_LISTED`).
     pub(in crate::workspace) fn ship_visual_rows(&self) -> Vec<Row> {
         if self.files.card.changes_folded {
             return Vec::new();
         }
         let ship = &self.files.card.ship;
-        let rows: Vec<Row> = match self.files.card.changes_scope {
+        let scope = self.files.card.changes_scope;
+        let rows: Vec<Row> = match scope {
             ReviewScope::Uncommitted => ship.rows(),
             ReviewScope::StagedOnly => ship.rows().into_iter().filter(|row| row.group == Group::Staged).collect(),
             ReviewScope::BranchVsBase => ship.branch_rows(),
         };
+        let turn = match self.files.tree.as_ref() {
+            Some(tree) if scope == ReviewScope::Uncommitted => self.turn_paths(tree.root()),
+            _ => &[],
+        };
         let mut out = Vec::new();
-        for group in Group::ALL {
-            for row in rows.iter().filter(|row| row.group == group) {
+        for (_, places) in turn_group::sections(&rows, turn) {
+            for place in places {
                 if out.len() >= MOST_LISTED {
                     break;
                 }
-                out.push(row.clone());
+                out.push(rows[place].clone());
             }
         }
         out
