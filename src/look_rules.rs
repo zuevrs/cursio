@@ -801,6 +801,18 @@ const CARD_FILES: &[(&str, usize, usize, &str)] = &[
         "the one border is the prompt well's `bordered(false)`, counted by its name and meaning none, and the one shadow is the keyboard's focus ring on a button, not the card's edge",
     ),
     (
+        "src/chat_ui/ask_card.rs",
+        0,
+        2,
+        "the two shadows are the ring of the keyboard, said last on purpose so that it takes the place of the edge while a key is on the card",
+    ),
+    (
+        "src/chat_ui/rich.rs",
+        3,
+        0,
+        "the plan strip draws no border or shadow of its own; the three borders are the dot of a pending step and the two quiet buttons of a helper's row",
+    ),
+    (
         "src/rail_ui.rs",
         0,
         4,
@@ -814,8 +826,6 @@ const CARD_FILES: &[(&str, usize, usize, &str)] = &[
 /// row moves into `CARD_FILES` with what the file draws by hand then. They are looked for here, so that a file that moves takes its row
 /// with it.
 const CARDS_OWED: &[(&str, &str)] = &[
-    ("src/chat_ui/ask_card.rs", "build12_cards_threads: the ask card"),
-    ("src/chat_ui/view_strips.rs", "build12_cards_threads: the plan strip"),
     ("src/chat_ui/family_bar.rs", "build12_cards_flow: the family card"),
     ("src/workspace/overview/trays.rs", "build12_cards_flow: the cards of the Board"),
 ];
@@ -891,6 +901,16 @@ fn a_card_of_the_calm_way_has_the_edge_of_its_frame_and_no_border_and_no_shadow_
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn the_files_of_the_ask_card_the_plan_strip_the_rails_card_and_the_processes_card_are_in_the_table_and_none_is_owed() {
+    // The slice `build12_cards_threads` turned these five (the plan strip is in `rich.rs`, which also holds the dot of a pending step and two
+    // quiet buttons that are not cards): a merge that drops a row would let a border or a shadow back in with nothing to say so.
+    for file in ["src/chat_ui/ask_card.rs", "src/chat_ui/rich.rs", "src/rail_ui.rs", "src/workspace/panes.rs", "src/workspace/proc_card.rs"] {
+        assert!(CARD_FILES.iter().any(|(path, ..)| *path == file), "{file} is turned and is not in `CARD_FILES`");
+        assert!(!CARDS_OWED.iter().any(|(path, _)| *path == file), "{file} is turned and is still in `CARDS_OWED`");
+    }
 }
 
 #[test]
