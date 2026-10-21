@@ -45,7 +45,7 @@ const WORDS_FROM: f32 = 480.0;
 struct Room {
     /// The quiet line that says a line of the change can be clicked to comment on it.
     hint: bool,
-    /// The names of the send buttons in full ("Send to Claude Code"), and not one word.
+    /// The names of the buttons that add a piece to the prompt in full ("Add to prompt"), and not one word ("Add").
     words: bool,
 }
 
@@ -53,14 +53,14 @@ fn head_room(width: f32) -> Room {
     Room { hint: width >= HINT_FROM, words: width >= WORDS_FROM }
 }
 
-/// What a send button says in the room it has. A pane that does not take the piece has a button that says what it would do
-/// (the reason is in its tooltip), not what the pane is.
+/// What the button that adds a piece to the prompt says in the room it has. A pane that does not take the piece has a button that says
+/// what it would do (the reason is in its tooltip), not what the pane is.
 fn send_words(target: Target, label: &str, room: Room) -> String {
     match target {
-        Target::Nowhere => "Send".to_string(),
+        Target::Nowhere => "Add".to_string(),
         Target::Line => label.to_string(),
         Target::Agent if room.words => label.to_string(),
-        Target::Agent => "Send".to_string(),
+        Target::Agent => "Add".to_string(),
     }
 }
 
@@ -267,8 +267,8 @@ enum Target {
 impl Target {
     fn label(self) -> &'static str {
         match self {
-            Target::Agent => "Send to agent",
-            Target::Line => "Put on the line",
+            // The one name of the act, wherever the piece lands: the tip says where (`card::ADD_TO_PROMPT`).
+            Target::Agent | Target::Line => super::card::ADD_TO_PROMPT,
             Target::Nowhere => "Not here",
         }
     }
@@ -809,7 +809,7 @@ impl Workspace {
             _ => None,
         };
         let target = self.hunk_target(cx);
-        let label = self.send_label(target, cx);
+        let label = target.label();
         let (here, review_total) = match self.files.card.review.as_ref().filter(|review| review.root == peek.root) {
             Some(review) => (
                 review.comments.iter().enumerate().filter(|(_, comment)| comment.path == peek.path).collect::<Vec<_>>(),
@@ -818,7 +818,7 @@ impl Workspace {
             None => (Vec::new(), 0),
         };
         let room = head_room(area.w);
-        let words = send_words(target, &label, room);
+        let words = send_words(target, label, room);
         let updated = peek.updated.is_some_and(|at| at.elapsed() < UPDATED_FOR);
         let kit = peek.kit.as_ref().filter(|_| matches!(peek.state, Looked::Shown(_)));
         let hint = kit.is_none() && matches!(peek.state, Looked::Shown(_)) && review_total == 0 && room.hint;
@@ -1294,20 +1294,6 @@ impl Workspace {
         probe::named(row, move || format!("peek-line-{hunk_ix}-{line_ix}")).into_any_element()
     }
 
-    /// What the button that hands something to the agent in front says: where it goes, when that is known.
-    fn send_label(&self, target: Target, cx: &gpui_kit::App) -> String {
-        let name = (target == Target::Agent)
-            .then(|| {
-                let pane = self.tabs.get(self.active)?.focused;
-                self.agents(cx).into_iter().find(|agent| agent.key.1 == pane).map(|agent| agent.title().to_string())
-            })
-            .flatten();
-        match name {
-            Some(name) => format!("Send to {name}"),
-            None => target.label().to_string(),
-        }
-    }
-
     /// The place for a comment, under the line it is about.
     fn comment_composer(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         composer_row(
@@ -1378,7 +1364,7 @@ impl Workspace {
         files.sort_unstable();
         files.dedup();
         let target = self.hunk_target(cx);
-        let label = send_words(target, &self.send_label(target, cx), Room { hint: false, words: true });
+        let label = send_words(target, target.label(), Room { hint: false, words: true });
         let said = format!(
             "{count} comment{} in {} file{}",
             if count == 1 { "" } else { "s" },
@@ -1437,7 +1423,7 @@ impl Workspace {
                     let (added, removed) = shown.counts();
                     let target = self.hunk_target(cx);
                     format!(
-                        "peek: {} {} +{added} -{removed}, {} hunk{}, scrolled {:.0}/{:.0}, button: {}, says {}{}\n",
+                        "peek: {} {} +{added} -{removed}, {} hunk{}, scrolled {:.0}/{:.0}, button: {}{}\n",
                         peek.path,
                         peek.mark.letter(),
                         shown.hunks.len(),
@@ -1445,7 +1431,6 @@ impl Workspace {
                         f32::from(peek.scroll.offset().y).abs(),
                         f32::from(peek.scroll.max_offset().y),
                         target.label(),
-                        self.send_label(target, cx),
                         if peek.updated.is_some_and(|at| at.elapsed() < UPDATED_FOR) { ", updated" } else { "" },
                     )
                 }
@@ -1803,8 +1788,9 @@ mod tests {
 
     #[test]
     fn a_piece_of_a_change_is_not_put_where_the_pane_does_not_keep_a_paste_in_one_piece() {
-        assert_eq!(Target::Agent.label(), "Send to agent");
-        assert_eq!(Target::Line.label(), "Put on the line");
+        // One name for the one act, whoever is in front: the agent or the line of a shell (the tip says which).
+        assert_eq!(Target::Agent.label(), "Add to prompt");
+        assert_eq!(Target::Line.label(), "Add to prompt");
         assert_eq!(Target::Nowhere.label(), "Not here");
     }
 
@@ -1896,11 +1882,11 @@ mod tests {
         assert_eq!(head_room(679.0), Room { hint: false, words: true });
         assert_eq!(head_room(680.0), Room { hint: true, words: true });
         let (wide, narrow) = (head_room(900.0), head_room(320.0));
-        assert_eq!(send_words(Target::Agent, "Send to Claude Code", wide), "Send to Claude Code");
-        assert_eq!(send_words(Target::Agent, "Send to Claude Code", narrow), "Send");
+        assert_eq!(send_words(Target::Agent, "Add to prompt", wide), "Add to prompt");
+        assert_eq!(send_words(Target::Agent, "Add to prompt", narrow), "Add");
         // A pane that takes a piece as a line says what that is; one that takes nothing still says what the button would do.
-        assert_eq!(send_words(Target::Line, "Put on the line", narrow), "Put on the line");
-        assert_eq!(send_words(Target::Nowhere, "Not here", wide), "Send");
+        assert_eq!(send_words(Target::Line, "Add to prompt", narrow), "Add to prompt");
+        assert_eq!(send_words(Target::Nowhere, "Not here", wide), "Add");
     }
 
     #[test]

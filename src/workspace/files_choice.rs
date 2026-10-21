@@ -93,9 +93,10 @@ fn files_in(rows: &[files::Row]) -> Vec<PathBuf> {
         .collect()
 }
 
-/// What the button of the bar says: how many files it sends.
+/// What the button of the bar says: how many files it adds to a prompt (nothing is sent: the person adds the question and sends it).
 fn send_words(count: usize) -> String {
-    format!("Send {count} file{} to Agent", if count == 1 { "" } else { "s" })
+    // The one name of the act (`card::ADD_TO_PROMPT`), with how many files it adds in the middle of it.
+    format!("Add {count} file{} to prompt", if count == 1 { "" } else { "s" })
 }
 
 /// Where a file or folder that is named in the panel is made, or why it cannot be. The name is from the folder of the project, with
@@ -637,10 +638,10 @@ mod tests {
     }
 
     #[test]
-    fn the_button_of_the_bar_says_how_many_files_it_sends() {
-        assert_eq!(send_words(1), "Send 1 file to Agent");
-        assert_eq!(send_words(2), "Send 2 files to Agent");
-        assert_eq!(send_words(12), "Send 12 files to Agent");
+    fn the_button_of_the_bar_says_how_many_files_it_adds_to_the_prompt() {
+        assert_eq!(send_words(1), "Add 1 file to prompt");
+        assert_eq!(send_words(2), "Add 2 files to prompt");
+        assert_eq!(send_words(12), "Add 12 files to prompt");
     }
 
     #[test]

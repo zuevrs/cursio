@@ -392,6 +392,20 @@ impl Workspace {
     /// Opens the menu of a file or a folder where it was asked for. The
     /// keyboard goes to it, to be given back when it is closed.
     pub(super) fn open_files_menu(&mut self, path: PathBuf, dir: bool, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_files_menu_with(path, dir, at, true, window, cx);
+    }
+
+    /// The same menu of a file, for the three dots in the head of the file that is read, where `prompt` is false: the lines that add the
+    /// name to a prompt are left out, for the head's one button is that act. A row of the tree has them.
+    pub(super) fn open_files_menu_with(
+        &mut self,
+        path: PathBuf,
+        dir: bool,
+        at: gpui_kit::Point<gpui_kit::Pixels>,
+        prompt: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let mark = self.files.tree.as_ref().and_then(|tree| tree.mark_of(&path));
         // The pane in front takes the name as it is. An agent that is not in front is another place it can go.
         let agent = match self.who(cx).0 {
@@ -401,7 +415,10 @@ impl Workspace {
         let far = self.far.is_some();
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let door = self.editor_door_words().map(|(editor, title, _)| (editor, title));
-        let items = Self::files_menu_items(dir, far, mark.is_some(), &agent, door.as_ref());
+        let mut items = Self::files_menu_items(dir, far, mark.is_some(), &agent, door.as_ref());
+        if !prompt {
+            items.retain(|(_, key, _)| !key.starts_with("mention"));
+        }
         // What running plugins offer to open the file with: a line each, `Open with NAME`, before the ones that copy its path.
         let openers = if dir { Vec::new() } else { plugins::openers_for(&self.plugins, &path.to_string_lossy()) };
         let popup = PopupMenu::build(window, cx, {
@@ -466,13 +483,14 @@ impl Workspace {
     ) -> Vec<(String, String, FilesDo)> {
         let item = |label: &str, key: &str, what: FilesDo| (label.to_string(), key.to_string(), what);
         let door_item = door.map(|(_, title)| item(title, "open-editor", FilesDo::OpenInEditor(dir)));
-        let mut items = vec![item("Put its name in the prompt", "mention", FilesDo::Mention)];
+        // The one act of putting the name on a prompt has the one name here as everywhere (`card::ADD_TO_PROMPT`).
+        let mut items = vec![item(super::card::ADD_TO_PROMPT, "mention", FilesDo::Mention)];
         match agent {
             Who::One(name) => {
-                items.push((format!("Put its name in {name}\u{2019}s prompt"), "mention-agent".to_string(), FilesDo::MentionAgent));
+                items.push((format!("Add to {name}\u{2019}s prompt"), "mention-agent".to_string(), FilesDo::MentionAgent));
             }
             Who::Many => {
-                items.push(item("Put its name in an agent\u{2019}s prompt\u{2026}", "mention-agent", FilesDo::MentionAgent));
+                items.push(item("Add to an agent\u{2019}s prompt\u{2026}", "mention-agent", FilesDo::MentionAgent));
             }
             Who::Here(_) | Who::Nobody => {}
         }

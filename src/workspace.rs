@@ -755,9 +755,9 @@ impl Send {
     /// What the list of agents asks.
     fn question(&self) -> &'static str {
         match self {
-            Send::Ask(_) => "Ask which agent?",
-            Send::Mention(_) => "Put the name in which agent's prompt?",
-            Send::Hunk(_) | Send::Review(_) => "Send to which agent?",
+            // The one act of putting a file, some lines, a piece of a change or the comments on an agent's prompt has the one name
+            // (`card::ADD_TO_PROMPT`) here and where it is said afterwards: nothing is sent, the text lands on the input line.
+            Send::Ask(_) | Send::Mention(_) | Send::Hunk(_) | Send::Review(_) => "Add to which agent\u{2019}s prompt?",
             Send::Picture(..) => "Show the picture to which agent?",
             Send::Adopt(_) => "Add to which manager?",
         }
@@ -766,10 +766,10 @@ impl Send {
     /// What is said where it was put.
     fn said(&self) -> &'static str {
         match self {
-            Send::Ask(_) => "Put on the line: add your question, and send it",
-            Send::Mention(_) => "Name put on the line",
-            Send::Hunk(_) => "Put on the line: add to it, and send it",
-            Send::Review(_) => "Comments put on the line: add to them, and send",
+            Send::Ask(_) => "Added to the prompt: add your question, then send it",
+            Send::Mention(_) => "Name added to the prompt",
+            Send::Hunk(_) => "Added to the prompt: add to it, then send it",
+            Send::Review(_) => "Comments added to the prompt: add to them, then send",
             Send::Picture(..) => "Picture put on the line: say what about it",
             Send::Adopt(_) => "Added to the manager",
         }
@@ -1485,7 +1485,7 @@ impl Render for Workspace {
             root = root.child(self.render_peek(area, cx));
         }
         if self.previewing() {
-            root = root.child(self.render_preview(area, cx));
+            root = root.child(self.render_preview(area, window, cx));
         }
         if self.browser.window_open {
             root = root.child(self.render_browser_window(area, window, cx));

@@ -229,8 +229,12 @@ impl Workspace {
             .pt(px(design::XS))
             .flex()
             .items_center()
+            // Three plain words, the one that is chosen lit, with no track under them.
             .child(probe::named(
-                controls::segmented(theme)
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(2.0))
                     .child(scope_choice("changes-scope-uncommitted", "Uncommitted", ReviewScope::Uncommitted, cx))
                     .child(scope_choice("changes-scope-branch", "Branch", ReviewScope::BranchVsBase, cx))
                     .child(scope_choice("changes-scope-staged", "Staged", ReviewScope::StagedOnly, cx)),
@@ -453,8 +457,17 @@ impl Workspace {
         };
         // A rename, a delete and a conflict are said in words where the folders would be.
         let told = matches!(entry.group, Group::Conflicts) || matches!(kind, Some(Kind::Renamed | Kind::Copied | Kind::Deleted | Kind::TypeChanged));
-        let spent = 150.0 + name.chars().count() as f32 * 6.6 + if notes > 0 { 22.0 } else { 0.0 } + if count.is_some() { 96.0 } else { 0.0 };
-        let aside = if told { middle(&entry.word(), ((width - spent) / 5.6).max(8.0) as usize) } else { middle(&folders, ((width - spent) / 5.6).max(8.0) as usize) };
+        // The counts are the numbers only (`counts_text`), which is 44 points where the numbers and five little cells were 96.
+        let spent = 150.0 + name.chars().count() as f32 * 6.6 + if notes > 0 { 22.0 } else { 0.0 } + if count.is_some() { 44.0 } else { 0.0 };
+        let room = ((width - spent) / 5.6).max(8.0) as usize;
+        // A word that does not fit is left out and not drawn cut in the middle (`both... it`): the red letter and the red heading say that a
+        // file is in conflict, and the tooltip of the letter says the word whole. Folders are cut from the middle as they always were.
+        let aside = if told {
+            let said = entry.word();
+            if said.chars().count() > room { String::new() } else { said }
+        } else {
+            middle(&folders, room)
+        };
         let mark = match (entry.group, change) {
             (Group::Staged, _) | (_, None) => entry.letter().to_string(),
             (_, Some(change)) => change.mark.letter().to_string(),
@@ -908,6 +921,8 @@ impl Workspace {
         let idle = busy.is_none();
         let picking = ship.branch_menu.is_some();
         let staged = ship.staged();
+        // While a file is in conflict the line says that (in red), and not "nothing staged": the commit waits for it.
+        let conflicts = ship.rows().iter().filter(|row| row.group == Group::Conflicts).count();
         // The branch is a button: the picker opens under it.
         let branch = probe::named(
             controls::chip("ship-branch", SharedString::from(push.branch.clone()), theme)
@@ -933,8 +948,12 @@ impl Workspace {
                     .truncate()
                     .pl(px(design::SM))
                     .text_size(px(11.5))
-                    .text_color(if staged == 0 { theme.text_faint } else { theme.text_dim })
-                    .child(SharedString::from(ship::staged_said(staged))),
+                    .text_color(if conflicts > 0 { theme.danger } else if staged == 0 { theme.text_faint } else { theme.text_dim })
+                    .child(SharedString::from(if conflicts > 0 {
+                        format!("{conflicts} conflict{} to settle first", if conflicts == 1 { "" } else { "s" })
+                    } else {
+                        ship::staged_said(staged)
+                    })),
             )
             .child(branch)
             .children(push.counts.clone().map(|counts| {

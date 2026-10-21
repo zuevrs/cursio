@@ -6,31 +6,6 @@ use crate::design::{self, Surface as _, Tone};
 /// How tall the head of the panel at the right is: it holds the switch between the files and the changes.
 const DOCK_HEAD: f32 = 36.0;
 
-/// The small chip that names the branch the project is on: a tone, no line.
-fn branch_chip(id: &'static str, branch: String, theme: Theme) -> Stateful<gpui_kit::Div> {
-    probe::named(
-        div()
-            .id(id)
-            // It is cut with an ellipsis before anything beside it is pushed out of a head that is narrow.
-            .flex_shrink(1.0)
-            .min_w(px(36.0))
-            .max_w(px(112.0))
-            .h(px(20.0))
-            .px(px(design::SM))
-            .flex()
-            .items_center()
-            .gap(px(design::XS))
-            .rounded(px(design::R_SMALL))
-            .bg(design::hover(&theme, Tone::Raised))
-            .text_size(px(11.0))
-            .text_color(theme.text_dim)
-            .tooltip(widgets::tip_of(branch.clone(), Some("The branch the project is on"), theme))
-            .child(glyph(assets::GIT_BRANCH, controls::ICON_SMALL, theme.text_dim))
-            .child(div().min_w_0().truncate().child(SharedString::from(branch))),
-        move || id.to_string(),
-    )
-}
-
 /// How wide and where a side panel's box is drawn when `done` of its `design::motion::SIDEBAR` opening has gone by: it grows
 /// from the edge of the window it sits on, while the panes under it are resized once to their final place.
 pub(super) fn eased_dock_box(side: files_panel::Side, rect: Rect, done: f32) -> (f32, f32) {
@@ -206,51 +181,23 @@ impl Workspace {
         )
     }
 
-    /// The files and the changes of the project, a panel at the right of the panes. Its head is the switch between the two,
-    /// the name of the project as a quiet label, and the way to put the panel away.
+    /// The files and the changes of the project, a panel at the right of the panes. Its head is the switch between the two (with how
+    /// many files have changed beside Changes), the chip of the pull request when the branch has one, and the way to put the panel
+    /// away: no name of the project (the bar, the pane's head and the panel at the left say it), no branch and no second count.
     pub(super) fn render_files(&self, rect: Rect, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let tree = self.files.tree.as_ref();
         let view = self.files.card.view;
-        let branch = tree.and_then(|tree| tree.branch()).map(str::to_string);
         let query = self.files_query(cx);
         let searching = !query.is_empty();
-        // What has changed in the project: a count that is clicked to see only those.
+        // The count of what has changed is the switch's (`Changes 3`). `changed_only` (the tree lists only those files) is set by nothing
+        // since the chip of the head went; its readers stay for the quiet text button that may come back for it.
         let changed = tree.map_or(0, |tree| tree.changed());
         let only = self.files.changed_only && changed > 0;
-        let changes_chip = (changed > 0 && view == card::View::Files).then(|| {
-            let chip = probe::named(
-                controls::chip("files-changes", SharedString::from(format!("{changed} changed")), theme)
-                    .selected(only)
-                    .tooltip(widgets::tip(
-                        "Changed since the last commit",
-                        Some(if only { "Show all the files again" } else { "Show only these files" }),
-                        None,
-                        theme,
-                    ))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.files.changed_only = !this.files.changed_only;
-                        cx.notify();
-                    })),
-                || "files-changes".to_string(),
-            );
-            self.card_stop(
-                "files-changes",
-                chip,
-                controls::RADIUS,
-                window,
-                cx,
-                |this, _, cx| {
-                    this.files.changed_only = !this.files.changed_only;
-                    cx.notify();
-                },
-            )
-        });
-        // What the head has room for at this width (`card::head_fit`): where it is crowded, the quiet name of the project goes first
-        // (it is only the room that is left), then the words of the chip of the pull request are cut with an ellipsis, then the count
-        // of the changes goes, and last the chip. The way to put the panel away is never clipped.
+        // What the head has room for at this width (`card::head_fit`): where it is crowded, the words of the chip of the pull request are
+        // cut with an ellipsis first, then the count of the changes goes, and last the chip. The way to put the panel away is never clipped.
         let digits = if changed > 0 { changed.to_string().len() } else { 0 };
-        // The tabs of plugins that stand in the switch keep their room: the name, the chip and the count give way for them.
+        // The tabs of plugins that stand in the switch keep their room: the chip and the count give way for them.
         let tabs = self.plugin_tabs();
         let shown = plugin_panels::tabs_in_switch(rect.w, &tabs);
         let fit = card::head_fit_with(rect.w, digits, self.files.card.ship.pr().is_some(), plugin_panels::switch_extra(&tabs, shown));
@@ -267,18 +214,7 @@ impl Workspace {
             .flex()
             .items_center()
             .child(self.card_switch(fit.count, shown, window, cx))
-            // The room that is left is the name's, with its gap inside, so that it takes no gap with it when it is gone.
-            .child(div().flex_1().min_w_0().overflow_hidden().flex().justify_end().child(probe::named(
-                div()
-                    .id("files-project")
-                    .min_w_0()
-                    .truncate()
-                    .pl(px(8.0))
-                    .text_size(px(11.5))
-                    .text_color(theme.text_faint)
-                    .child(SharedString::from(self.project_name("Files"))),
-                || "files-project".to_string(),
-            )))
+            .child(div().flex_1().min_w_0())
             // The pull request of the branch, when it has one: its number and how its checks stand.
             .children(self.ship_chip(cx).filter(|_| fit.chip))
             .child(div().flex_none().ml(px(design::SM)).child(self.card_stop(
@@ -289,20 +225,6 @@ impl Workspace {
                 cx,
                 |this, window, cx| this.toggle_files(window, cx),
             )));
-        // The branch, and how many files have changed, under the head.
-        let status = (view != card::View::Plugin && (branch.is_some() || changes_chip.is_some())).then(|| {
-            div()
-                .flex_none()
-                .h(px(controls::ICON_BUTTON))
-                .mx(px(design::SM))
-                .mb(px(design::XS))
-                .flex()
-                .items_center()
-                .gap(px(design::XS))
-                .children(branch.map(|branch| branch_chip("files-branch", branch, theme)))
-                .child(div().flex_1())
-                .children(changes_chip)
-        });
         // What the panel says when it has nothing to list is one thing wherever it is said (`controls::state_block`).
         let block = |phase: Phase, title: String| state_block(phase, Room::Panel, title, &theme);
         // Where a file is looked for by a few letters of its name.
@@ -443,7 +365,7 @@ impl Workspace {
                         .child(if reading {
                             block(Phase::Loading, "Reading the files\u{2026}".to_string()).into_any_element()
                         } else {
-                            block(Phase::Empty, format!("No file goes with \u{201c}{query}\u{201d}")).icon(assets::SEARCH).into_any_element()
+                            block(Phase::Empty, format!("No file matches \u{201c}{query}\u{201d}")).icon(assets::SEARCH).into_any_element()
                         })
                         .into_any_element()
                 } else {
@@ -489,7 +411,8 @@ impl Workspace {
                     .flex_col()
                     .child(list)
                     .children(self.choice_bar(cx))
-                    .child(footer("\u{2191}\u{2193} pick \u{b7} \u{21b5} names it \u{b7} esc back"))
+                    // The act has the one name here too (`card::ADD_TO_PROMPT`).
+                    .child(footer("\u{2191}\u{2193} pick \u{b7} \u{21b5} add to prompt \u{b7} esc back"))
                     .into_any_element()
             }
             Some(tree) => match self.files.list.clone() {
@@ -573,7 +496,6 @@ impl Workspace {
             .dock_card("files", rect)
             .child(header)
             .children(search)
-            .children(status)
             // Another view comes in with a short fade where motion is wanted; where it is not, this is the body as it is.
             .child(widgets::eased(
                 widgets::moves(),
