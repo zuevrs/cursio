@@ -164,6 +164,7 @@ mod ghost_chips;
 mod page_switch;
 mod row_look;
 mod family_cost;
+mod agent_sheet;
 use composer_and_bar::*;
 use mentions_and_drafts::*;
 use edit_and_revert::*;

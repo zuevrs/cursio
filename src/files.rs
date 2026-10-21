@@ -509,6 +509,9 @@ pub enum Open {
     Show,
     /// With the app the Mac has for it.
     Default,
+    /// With the editor the Mac has for text, whatever else claims the file's own kind (`open -t`): what the settings' own `Open config
+    /// file` does, and what the sheet of an agent's settings does for the agent's file.
+    Text,
     /// With an app that is named.
     With(&'static str),
 }
@@ -518,6 +521,7 @@ pub fn open_arguments(path: &Path, how: Open) -> Vec<std::ffi::OsString> {
     let mut arguments: Vec<std::ffi::OsString> = Vec::new();
     match how {
         Open::Show if !path.is_dir() => arguments.push("-R".into()),
+        Open::Text => arguments.push("-t".into()),
         Open::With(app) => {
             arguments.push("-a".into());
             arguments.push(app.into());
@@ -1020,6 +1024,8 @@ mod tests {
         assert_eq!(args(&dir.join("a.txt"), Open::Show), ["-R".to_string(), file.clone()]);
         assert_eq!(args(&dir, Open::Show), [folder]);
         assert_eq!(args(&dir.join("a.txt"), Open::Default), vec![file.clone()]);
+        // The editor for text is asked for by its own switch, so that a `.toml` or a `.json` claimed by another app still opens in it.
+        assert_eq!(args(&dir.join("a.txt"), Open::Text), ["-t".to_string(), file.clone()]);
         assert_eq!(args(&dir.join("a.txt"), Open::With("Zed")), ["-a".to_string(), "Zed".to_string(), file]);
         let _ = fs::remove_dir_all(&dir);
     }
