@@ -50,8 +50,27 @@ pub const SPEC: VendorSpec = VendorSpec {
     hooks: Some(&HOOKS),
     sessions: None,
     acp_quirks: &super::NO_QUIRKS,
-    asked_sessions: None,
+    asked_sessions: Some(&ASKED),
 };
+
+pub struct GeminiAsked;
+
+pub static ASKED: GeminiAsked = GeminiAsked;
+
+impl super::VendorAskedStore for GeminiAsked {
+    fn sessions(
+        &self,
+        roots: &[PathBuf],
+        dir: &Path,
+        reach: crate::sessions::Reach<'_>,
+    ) -> Vec<crate::sessions::Past> {
+        crate::asked::sessions_in(crate::sessions::Product::Gemini, dir, roots, reach)
+    }
+
+    fn has_content(&self, dir: &Path, who: &str, cwd: &Path, id: &str) -> bool {
+        crate::asked::has_content(dir, who, cwd, id)
+    }
+}
 
 impl VendorHooks for GeminiHooks {
     fn parse_hook_stdin(&self, report: &Value) -> Verdict {

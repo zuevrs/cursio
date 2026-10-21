@@ -736,25 +736,26 @@ mod tests {
             switchable_form(exited, lost, chat_who, process, said).map(|(_, from)| from.other())
         };
 
-        // 1. Chat with a terminal form (known Product): offers Terminal.
-        let claude_chat = to_switch(false, false, Some("Claude Code"), Some("cursio"), None);
-        assert_eq!(claude_chat, Some(Form::Terminal));
-        assert!(shows_form_switch(claude_chat));
+        // 1. Chat with a terminal form (known Product): offers Terminal (including dsh and Gemini CLI).
+        for chat_agent in ["Claude Code", "dsh", "Gemini CLI"] {
+            let chat = to_switch(false, false, Some(chat_agent), Some("cursio"), None);
+            assert_eq!(chat, Some(Form::Terminal), "{chat_agent}");
+            assert!(shows_form_switch(chat), "{chat_agent}");
+        }
 
-        // 2. Chat-only agent (dsh, Gemini CLI, custom ACP stand-in): no Terminal form to switch to.
-        for chat_only in ["dsh", "Gemini CLI", "GitHub Copilot", "Fake ACP", "Custom Agent"] {
+        // 2. Chat-only agent (GitHub Copilot, custom ACP stand-in): no Terminal form to switch to.
+        for chat_only in ["GitHub Copilot", "Fake ACP", "Custom Agent"] {
             let switch_to = to_switch(false, false, Some(chat_only), Some("cursio"), None);
             assert_eq!(switch_to, None, "{chat_only}");
             assert!(!shows_form_switch(switch_to), "{chat_only}");
         }
 
         // 3. Terminal with a chat form (known Product on its own screen): offers Chat.
-        let claude_term = to_switch(false, false, None, Some("claude"), None);
-        assert_eq!(claude_term, Some(Form::Chat));
-        assert!(shows_form_switch(claude_term));
-        let opencode_term = to_switch(false, false, None, Some("node"), Some("OpenCode"));
-        assert_eq!(opencode_term, Some(Form::Chat));
-        assert!(shows_form_switch(opencode_term));
+        for (proc_name, said_name) in [("claude", None), ("dsh", None), ("gemini", None), ("node", Some("OpenCode"))] {
+            let term = to_switch(false, false, None, Some(proc_name), said_name);
+            assert_eq!(term, Some(Form::Chat), "{proc_name}");
+            assert!(shows_form_switch(term), "{proc_name}");
+        }
 
         // 4. Plain terminal (shell or non-agent program): no form switch.
         let plain_shell = to_switch(false, false, None, Some("zsh"), None);
@@ -770,12 +771,14 @@ mod tests {
         assert!(!shows_form_switch(failed_dsh));
 
         // 6. A chat on another computer: offers Terminal only when the remote agent has both forms and the link is up.
-        let remote_codex = to_switch(false, false, Some("Codex"), None, None);
-        assert_eq!(remote_codex, Some(Form::Terminal));
-        assert!(shows_form_switch(remote_codex));
-        let remote_dsh = to_switch(false, false, Some("dsh"), None, None);
-        assert_eq!(remote_dsh, None);
-        assert!(!shows_form_switch(remote_dsh));
+        for remote_agent in ["Codex", "dsh", "Gemini CLI"] {
+            let remote = to_switch(false, false, Some(remote_agent), None, None);
+            assert_eq!(remote, Some(Form::Terminal), "{remote_agent}");
+            assert!(shows_form_switch(remote), "{remote_agent}");
+        }
+        let remote_copilot = to_switch(false, false, Some("GitHub Copilot"), None, None);
+        assert_eq!(remote_copilot, None);
+        assert!(!shows_form_switch(remote_copilot));
         let remote_lost = to_switch(false, true, Some("Codex"), None, None);
         assert_eq!(remote_lost, None);
         assert!(!shows_form_switch(remote_lost));

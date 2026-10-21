@@ -225,6 +225,8 @@ fn chip_word(product: sessions::Product) -> &'static str {
         sessions::Product::Omp => "omp",
         sessions::Product::Pi => "pi",
         sessions::Product::OpenCode => "OpenCode",
+        sessions::Product::Gemini => "Gemini",
+        sessions::Product::Dsh => "dsh",
     }
 }
 

@@ -914,8 +914,8 @@ pub(crate) fn pretty_json(value: &Value) -> String {
     text
 }
 
-/// Whether a report is a `SessionStart` (`sessionStart` for Cursor Agent) where the session just started,
-/// resumed, or had its context dropped (`clear`, `compact`, `fork`, or no `source` field).
+/// Whether a report is a `SessionStart` (`sessionStart` for Cursor Agent, `session-start` for dsh) where the session
+/// just started, resumed, or had its context dropped (`clear`, `compact`, `fork`, or no `source` field).
 pub(crate) fn is_session_start_for_hint(agent: &str, report: &Value) -> bool {
     if report.get("hookEventName").is_some() {
         return false;
@@ -924,6 +924,7 @@ pub(crate) fn is_session_start_for_hint(agent: &str, report: &Value) -> bool {
     let is_start = match agent {
         "cursor" => matches!(event, Some("sessionStart" | "SessionStart")),
         "claude" | "codex" | "gemini" => matches!(event, Some("SessionStart")),
+        "dsh" => matches!(event, Some("SessionStart")) || matches!(text(report, "event"), Some("session-start")),
         _ => false,
     };
     if !is_start {
@@ -1745,9 +1746,17 @@ mod tests {
                 assert_eq!(parsed["hookSpecificOutput"]["hookEventName"], "SessionStart");
                 assert_eq!(parsed["hookSpecificOutput"]["additionalContext"], crate::hint::TEXT);
             }
-            // Codex prints the plain lines.
+            // Codex and dsh print the plain lines.
             let codex_out = session_start_reply("codex", Some(&report), true, || true).expect("codex reply");
             assert_eq!(codex_out, crate::hint::TEXT);
+            let dsh_report = match source {
+                Some(s) => json!({"event": "session-start", "source": s}),
+                None => json!({"event": "session-start"}),
+            };
+            let dsh_out = session_start_reply("dsh", Some(&dsh_report), true, || true).expect("dsh reply");
+            assert_eq!(dsh_out, crate::hint::TEXT);
+            assert_eq!(session_start_reply("dsh", Some(&dsh_report), false, || true), None);
+            assert_eq!(session_start_reply("dsh", Some(&dsh_report), true, || false), None);
 
             // Cursor accepts SessionStart or sessionStart and prints additional_context.
             let cursor_report = match source {

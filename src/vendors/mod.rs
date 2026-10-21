@@ -860,6 +860,7 @@ mod tests {
                 "omp",
                 "pi",
                 "OpenCode",
+                "dsh",
                 "Gemini CLI",
                 "Cursor Agent",
                 "Grok",
@@ -935,7 +936,7 @@ mod tests {
             assert_eq!(spec.mcp_shape, None, "{vendor:?}");
             assert_eq!(spec.mcp_config_rel, None, "{vendor:?}");
             assert_eq!(spec.skills_subdir, None, "{vendor:?}");
-            assert!(!spec.can_take_session_start_hint, "{vendor:?}");
+            assert_eq!(spec.can_take_session_start_hint, vendor == VendorId::Dsh, "{vendor:?}");
             assert!(spec.prompt_folders.is_empty(), "{vendor:?}");
         }
 
@@ -1255,7 +1256,10 @@ mod tests {
             }
             assert_eq!(
                 spec.asked_sessions.is_some(),
-                matches!(vendor, VendorId::Cursor | VendorId::OpenCode),
+                matches!(
+                    vendor,
+                    VendorId::Cursor | VendorId::OpenCode | VendorId::Gemini | VendorId::Dsh
+                ),
                 "{vendor:?} asked_sessions presence"
             );
         }

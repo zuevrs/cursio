@@ -847,7 +847,7 @@ pub fn own_source(who: &str) -> Option<NativeSource> {
         Product::Cursor => Some(NativeSource::Cursor),
         Product::Codex => Some(NativeSource::Codex),
         Product::Omp => Some(NativeSource::Omp),
-        Product::Pi | Product::OpenCode => None,
+        Product::Pi | Product::OpenCode | Product::Gemini | Product::Dsh => None,
     }
 }
 

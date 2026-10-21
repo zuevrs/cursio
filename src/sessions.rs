@@ -136,6 +136,10 @@ pub enum Product {
     Cursor,
     /// OpenCode: the same as Cursor Agent, for its own screen goes back to a session by its id (`opencode --session`).
     OpenCode,
+    /// Gemini CLI: sessions listed via `session/list` (`asked`), resumed with `gemini --resume <id>`.
+    Gemini,
+    /// dsh: sessions listed via `session/list` (`asked`) and `.dsh/sessions`, resumed with `dsh --resume <id>`.
+    Dsh,
 }
 
 impl From<Product> for crate::vendors::VendorId {
@@ -147,6 +151,8 @@ impl From<Product> for crate::vendors::VendorId {
             Product::Pi => crate::vendors::VendorId::Pi,
             Product::Cursor => crate::vendors::VendorId::Cursor,
             Product::OpenCode => crate::vendors::VendorId::OpenCode,
+            Product::Gemini => crate::vendors::VendorId::Gemini,
+            Product::Dsh => crate::vendors::VendorId::Dsh,
         }
     }
 }
@@ -162,21 +168,23 @@ impl TryFrom<crate::vendors::VendorId> for Product {
             crate::vendors::VendorId::Pi => Ok(Product::Pi),
             crate::vendors::VendorId::Cursor => Ok(Product::Cursor),
             crate::vendors::VendorId::OpenCode => Ok(Product::OpenCode),
-            crate::vendors::VendorId::Gemini
-            | crate::vendors::VendorId::Grok
-            | crate::vendors::VendorId::Dsh => Err(()),
+            crate::vendors::VendorId::Gemini => Ok(Product::Gemini),
+            crate::vendors::VendorId::Dsh => Ok(Product::Dsh),
+            crate::vendors::VendorId::Grok => Err(()),
         }
     }
 }
 
 impl Product {
-    pub const ALL: [Product; 6] = [
+    pub const ALL: [Product; 8] = [
         Product::Claude,
         Product::Codex,
         Product::Omp,
         Product::Pi,
         Product::Cursor,
         Product::OpenCode,
+        Product::Gemini,
+        Product::Dsh,
     ];
 
     /// The vendor specification for this product.
@@ -188,6 +196,8 @@ impl Product {
             Product::Pi => &crate::vendors::pi::SPEC,
             Product::Cursor => &crate::vendors::cursor::SPEC,
             Product::OpenCode => &crate::vendors::opencode::SPEC,
+            Product::Gemini => &crate::vendors::gemini::SPEC,
+            Product::Dsh => &crate::vendors::dsh::SPEC,
         }
     }
 
@@ -230,6 +240,8 @@ impl Product {
             Product::Cursor => format!("cursor-agent --resume {id}"),
             // OpenCode's screen takes `--session` for the id of the session to go on with (it is in its help).
             Product::OpenCode => format!("opencode --session {id}"),
+            Product::Gemini => format!("gemini --resume {id}"),
+            Product::Dsh => format!("dsh --resume {id}"),
         })
     }
 
@@ -289,6 +301,14 @@ impl Product {
                 idx += 1;
                 continue;
             }
+            if self == Product::Dsh && token == "--profile" && slice.get(idx + 1) == Some(&"acp") {
+                idx += 2;
+                continue;
+            }
+            if self == Product::Dsh && token == "--profile=acp" {
+                idx += 1;
+                continue;
+            }
             if self == Product::Codex && token == "resume" {
                 idx += 1;
                 if slice.get(idx).is_some_and(|next| valid_session_id(next)) {
@@ -326,6 +346,8 @@ impl Product {
             Product::Pi => vec!["pi".into(), "--session".into(), id.into()],
             Product::Cursor => vec!["cursor-agent".into(), "--resume".into(), id.into()],
             Product::OpenCode => vec!["opencode".into(), "--session".into(), id.into()],
+            Product::Gemini => vec!["gemini".into(), "--resume".into(), id.into()],
+            Product::Dsh => vec!["dsh".into(), "--resume".into(), id.into()],
         };
         argv.extend(self.preserve_native_args(extra_args));
         Some(argv)
@@ -1134,7 +1156,7 @@ impl Fold {
             Product::Claude => Some(Fold::Claude(ClaudeFold::default())),
             Product::Codex => Some(Fold::Codex(CodexFold::default())),
             Product::Omp | Product::Pi => Some(Fold::Omp(crate::vendors::omp::OmpFold::default())),
-            Product::Cursor | Product::OpenCode => None,
+            Product::Cursor | Product::OpenCode | Product::Gemini | Product::Dsh => None,
         }
     }
 
@@ -1351,7 +1373,7 @@ impl Kinds {
             }
             // What was used is read from files, and these keep none that Cursio reads (see `keeps_files`): there is
             // no row of them to add.
-            Product::Cursor | Product::OpenCode => {}
+            Product::Cursor | Product::OpenCode | Product::Gemini | Product::Dsh => {}
         }
     }
 
@@ -1360,9 +1382,9 @@ impl Kinds {
         [self.claude, self.codex, self.omp, self.pi].iter().fold(0, |sum, usage| sum.saturating_add(usage.total()))
     }
 
-    /// What it came to in money, with the prices that were given: for Claude Code, Codex and omp, in that
+    /// What it came to in money, with the prices that were given: for Claude Code, Codex and omp/pi, in that
     /// order. When omp or pi session files recorded non-zero `cost.total` dollar amounts, that recorded dollar sum
-    /// is used; when they are zero or absent, omp falls back to `prices[2]` and pi has no fallback price.
+    /// is used; when they are zero or absent, omp and pi fall back to `prices[2]`.
     pub fn cost(&self, prices: [Option<crate::config::Price>; 3]) -> Option<f64> {
         let mut sum = 0.0;
         let mut any = false;
@@ -1370,7 +1392,7 @@ impl Kinds {
             (self.claude, prices[0], 0),
             (self.codex, prices[1], 0),
             (self.omp, prices[2], self.omp_cost_nanos),
-            (self.pi, None, self.pi_cost_nanos),
+            (self.pi, prices[2], self.pi_cost_nanos),
         ] {
             if usage.total() == 0 && usage.cached == 0 {
                 continue;
@@ -3058,12 +3080,17 @@ mod tests {
         assert_eq!(spend.all().pi, Usage { fresh: 107, out: 23, cached: 10 });
         let projects: Vec<(&str, u64)> = spend.projects.iter().map(|(root, kinds)| (root.to_str().unwrap(), kinds.pi.total())).collect();
         assert_eq!(projects, [("/w/app", 120), ("/w/site", 10)]);
-        // An amount is said only with every price it needs, and there is none for pi: omp alone can be priced.
+        // When pi has no recorded cost_nanos, it falls back to prices[2] just like omp.
         let price = Price { fresh: 1.0, out: 1.0, cached: 0.0 };
-        assert_eq!(spend.today().cost([Some(price), Some(price), Some(price)]), None);
+        assert_eq!(spend.today().cost([Some(price), Some(price), None]), None);
+        let cost = spend.today().cost([Some(price), Some(price), Some(price)]).unwrap();
+        assert!((cost - 0.000141).abs() < 1e-9, "expected 0.000141, got {cost}");
         let mut omp_only = Kinds::default();
         omp_only.add(Product::Omp, Usage { fresh: 1_000_000, out: 0, cached: 0 });
         assert_eq!(omp_only.cost([None, None, Some(price)]), Some(1.0));
+        let mut pi_only = Kinds::default();
+        pi_only.add(Product::Pi, Usage { fresh: 1_000_000, out: 0, cached: 0 });
+        assert_eq!(pi_only.cost([None, None, Some(price)]), Some(1.0));
     }
 
     /// A line of Claude Code for an assistant message of `model` that used `tokens`: new input, output, written to the cache, read from it.
