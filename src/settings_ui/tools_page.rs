@@ -22,8 +22,8 @@ pub(super) const ADVANCED_TOOLS: &str = "tools";
 const MORE: &str = "More";
 const MORE_ABOUT: &str = "Pointing at the screen, the browser, Claude Code\u{2019}s limits";
 
-/// The size of the mark that every row of the list starts with.
-const MARK: f32 = 28.0;
+/// The size of the mark that every row of the list starts with. Its corner is the one rule of every mark, `widgets::tile_corner`.
+pub(super) const MARK: f32 = 28.0;
 
 /// The size of the ring that a level is chosen by: what stands under the words of the level is set in by it.
 const LEVEL_RING: f32 = 18.0;
@@ -525,7 +525,7 @@ impl SettingsView {
         let flip = switch.flip.clone();
         let tile = widgets::brand_tile(
             MARK,
-            design::R_SMALL,
+            widgets::tile_corner(MARK),
             crate::mark::auto_rgb("Threads"),
             widgets::Face::Glyph(assets::BOT),
             on.then_some(theme.ok),
@@ -582,7 +582,7 @@ impl SettingsView {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(design::R_SMALL))
+                .rounded(px(widgets::tile_corner(MARK)))
                 .tone(&theme, Tone::Sunken)
                 .child(face)
                 .child(widgets::dot(theme.text_faint, 6.0).absolute().top(px(-2.0)).right(px(-2.0)));
@@ -595,7 +595,7 @@ impl SettingsView {
             Some(path) => widgets::Face::Logo(path),
             None => widgets::Face::Initials(crate::rail::monogram(name)),
         };
-        widgets::brand_tile(MARK, design::R_SMALL, crate::mark::auto_rgb(name), face, ring, theme)
+        widgets::brand_tile(MARK, widgets::tile_corner(MARK), crate::mark::auto_rgb(name), face, ring, theme)
     }
 
     /// The colour of a state's word, and of the dot at the corner of the mark.
