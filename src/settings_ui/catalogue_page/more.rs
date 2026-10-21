@@ -1,19 +1,23 @@
 //! The fold at the end of the Agents page, `More`: everything that is not the list of agents. What agents are told at the start of a
-//! session and how far they may go in starting agents of their own, Undo's checkpoints, whether a Thread shows its thinking, the restart,
-//! an agent of your own, the programs that are followed and the ones the palette starts. Nothing is gone from the page: it is behind one
-//! line that says what is in it, a search finds each row and opens the fold on the hit (the group is `ADVANCED_AGENTS`, whose line a
-//! script presses as `settings-advanced-agents`), and a fold that holds something the person set is open when the page is.
+//! session and how far they may go in starting agents of their own, Undo's checkpoints, whether a Thread shows its thinking, whether a
+//! message you send rises to the top of it, the restart, an agent of your own, the programs that are followed and the ones the palette
+//! starts. Nothing is gone from the page: it is behind one line that says what is in it, a search finds each row and opens the fold on the
+//! hit (the group is `ADVANCED_AGENTS`, whose line a script presses as `settings-advanced-agents`), and a fold that holds something the
+//! person set is open when the page is (`more_is_set` says when).
 
 use super::*;
 
 /// What the line of the fold says is in it, under its title.
 pub(in crate::settings_ui) const MORE_ABOUT: &str = "What agents are told, Undo, thinking, restarts, agents of your own";
 
-/// The two rows of the page that are about a Thread and not about an agent: what is shown of its thinking, and the restart. Each is spelled
-/// once, for the row and for the search.
+/// The rows of the page that are about a Thread and not about an agent: what is shown of its thinking, where a message you send goes, and the
+/// restart. Each is spelled once, for the row and for the search.
 pub(in crate::settings_ui) const SHOW_THINKING: &str = "Show thinking";
 pub(in crate::settings_ui) const SHOW_THINKING_ABOUT: &str = "The agent's thoughts, folded in a line. Off: they are not shown.";
 pub(in crate::settings_ui) const SHOW_THINKING_WORDS: &str = "thinking thoughts thought reasoning think fold folded hide hidden show shown";
+pub(in crate::settings_ui) const NEW_PAGE: &str = "New message at the top";
+pub(in crate::settings_ui) const NEW_PAGE_ABOUT: &str = "A message you send rises to the top of the Thread and the answer grows under it. Off: the Thread stays at its end.";
+pub(in crate::settings_ui) const NEW_PAGE_WORDS: &str = "page new message top rises send sent list end bottom follow scroll room thread chat answer";
 pub(in crate::settings_ui) const RESUME_AGENTS: &str = "Carry on agents after a restart";
 pub(in crate::settings_ui) const RESUME_AGENTS_ABOUT: &str = "Starts each agent back in its session when Cursio reopens";
 pub(in crate::settings_ui) const RESUME_AGENTS_WORDS: &str = "resume restore restart session carry on continue reboot crash last";
@@ -40,6 +44,8 @@ impl SettingsView {
         // is the agent's own: this is only whether the Thread has a row for what it thought.)
         let show_thoughts = self.switch("settings-show-thoughts", config.show_thoughts(), Pick::ShowThoughts, cx);
         inside.push(self.row(SHOW_THINKING, SHOW_THINKING_ABOUT, SHOW_THINKING_WORDS, show_thoughts));
+        let new_page = self.switch("settings-new-page", config.new_page(), Pick::NewPage, cx);
+        inside.push(self.row(NEW_PAGE, NEW_PAGE_ABOUT, NEW_PAGE_WORDS, new_page));
         let resume_agents = self.switch("resume-agents", config.resume_agents(), Pick::ResumeAgents, cx);
         inside.push(self.row(RESUME_AGENTS, RESUME_AGENTS_ABOUT, RESUME_AGENTS_WORDS, resume_agents));
         // The form of an agent of your own, which programs are followed, and which the palette starts.

@@ -1482,6 +1482,9 @@ pub struct Config {
     /// Whether a Thread shows what the agent thought, folded in a line, which it does unless this says `false` (`show_thoughts()` is the
     /// answer; the file's own word is kept so that a default is not written out).
     pub show_thoughts: Option<bool>,
+    /// Whether a message sent from the end of a Thread rises to the top of the list like a new page, with the answer growing under it, which
+    /// it does unless this says `false` (`new_page()` is the answer; the file's own word is kept so that a default is not written out).
+    pub new_page: Option<bool>,
     /// `unified` (the default) or `split`: how the change over the panes shows a file's two versions. The head of the change
     /// switches it and the file remembers it.
     pub diff_view: DiffView,
@@ -1585,6 +1588,7 @@ impl Default for Config {
             rail_everywhere: None,
             dock_badge: None,
             show_thoughts: None,
+            new_page: None,
             diff_view: DiffView::default(),
             diff_kit: false,
             browser_panel: BrowserPanel::default(),
@@ -1639,6 +1643,11 @@ impl Config {
     /// Whether a Thread has a row for what the agent thought. The thoughts are kept in the session either way.
     pub fn show_thoughts(&self) -> bool {
         self.show_thoughts.unwrap_or(true)
+    }
+
+    /// Whether a message that is sent from the end of a Thread may get a page: it does unless the file says it does not (see `chat_ui::page`).
+    pub fn new_page(&self) -> bool {
+        self.new_page.unwrap_or(true)
     }
 
     /// The machine called that, however it is written.
@@ -2120,6 +2129,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # while it is written). false shows none of it: the thoughts are kept in the session, and true
 # shows them again. (The settings, Agents, switch it on or off.)
 # show_thoughts = true
+# Whether a message that you send from the end of a thread rises to the top of the list like a
+# new page, with the answer growing under it (in a window that is tall enough). false keeps the
+# thread at its end, as a plain list does; a thread that is open takes it up at its next message.
+# (The settings, Agents, More, switch it on or off.)
+# new_page = true
 
 # How the change over the panes (a file in Changes) shows its two versions: "unified"
 # (the default: one under the other) or "split" (side by side, in the kit's viewer
@@ -3351,6 +3365,28 @@ mod tests {
             TEMPLATE.lines().filter(|line| line.starts_with("# show_thoughts")).map(|line| format!("{}\n", &line[2..])).collect();
         assert_eq!(line.lines().count(), 1);
         assert!(Config::parse(&line).unwrap().show_thoughts());
+    }
+
+    #[test]
+    fn a_message_may_get_a_page_unless_the_file_says_it_may_not() {
+        assert!(Config::default().new_page());
+        assert_eq!(Config::default().new_page, None, "a default is not written out");
+        assert!(Config::parse("").unwrap().new_page());
+        assert!(!Config::parse("new_page = false").unwrap().new_page());
+        assert!(Config::parse("new_page = true").unwrap().new_page());
+        assert!(Config::parse("new_page = \"no\"").is_err());
+        // The two switches that sit side by side on the Agents page are two keys: one does not carry the other.
+        let thoughts_off = Config::parse("show_thoughts = false").unwrap();
+        assert!(thoughts_off.new_page() && !thoughts_off.show_thoughts());
+        // The template says it, at its default, in a line that is read apart from the tables before it, and next to the switch that it sits
+        // beside on the Agents page.
+        let line: String =
+            TEMPLATE.lines().filter(|line| line.starts_with("# new_page")).map(|line| format!("{}\n", &line[2..])).collect();
+        assert_eq!(line.lines().count(), 1);
+        assert!(Config::parse(&line).unwrap().new_page());
+        assert_eq!(Config::parse(&line).unwrap().new_page, Some(true), "the template's line says it in as many words");
+        let at = |key: &str| TEMPLATE.lines().position(|line| line.starts_with(key)).unwrap();
+        assert!(at("# show_thoughts") < at("# new_page") && at("# new_page") < at("# diff_view"), "it stands after the thoughts' key and before the next group");
     }
 
     #[test]

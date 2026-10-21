@@ -22,5 +22,6 @@ mod suggested_files;
 mod thread_look;
 mod strip_over;
 mod tool_pictures;
+mod page_switch;
 use rows_and_slots::*;
 use code_and_blocks::*;

@@ -74,6 +74,9 @@ const GIVE_UP: Duration = Duration::from_secs(2);
 
 /// What the rule of the page is asked about a message that the reader is sending.
 pub(super) struct Sent {
+    /// The page is not turned off: the switch `New message at the top` of the settings is on (`Config::new_page`), as it is unless the file says
+    /// not. Off, no message gets a page, whatever else is true, and the Thread stays at its end as the list of a low window does.
+    pub(super) allowed: bool,
     /// The list followed the end when the message was sent, or the end of what was said last was in sight under a page that holds: the
     /// reader had not scrolled up (the pill `Latest` was not up).
     pub(super) from_bottom: bool,
@@ -91,11 +94,13 @@ pub(super) struct Sent {
 /// the pill) brings it to sight, and the pinned bar takes the question as it does for any answer that is read from the middle. Every other
 /// message does what it did before, with no room: one that the reader sends after he scrolled up (the pill `Latest` was up), one that waits
 /// for the turn that is at work (it has no row yet: `Page::sent` does not take it up), one into a Thread that is no taller than the box
-/// (the message is where it would be, and there is no room to give), and one in a pane that is less than `rest::TALL` points tall (`rest`
-/// gives its room only above that). The page is let go of when the turn ends and there is no room to keep, and when the reader scrolls,
-/// sends again, or switches the Thread (`Page::frame`, `Page::sent`, `Page::switched`).
+/// (the message is where it would be, and there is no room to give), one in a pane that is less than `rest::TALL` points tall (`rest`
+/// gives its room only above that), and every one while the reader has the switch `New message at the top` off: that is the plain list that
+/// the low pane has, with the end resting where `rest` puts it. The page is let go of when the turn ends and there is no room to keep, and
+/// when the reader scrolls, sends again, or switches the Thread (`Page::frame`, `Page::sent`, `Page::switched`); the switch is asked only
+/// here, when a message is sent, so a page that holds when it is turned off holds until its turn is over and nothing moves.
 pub(super) fn gives_a_page(sent: &Sent) -> bool {
-    sent.from_bottom && sent.pane >= rest::TALL && !sent.thread_fits
+    sent.allowed && sent.from_bottom && sent.pane >= rest::TALL && !sent.thread_fits
 }
 
 /// How much room to leave under the last row so that the content from the message on stays `RESERVE` points taller than the box:
@@ -458,7 +463,19 @@ impl ChatView {
         let end = last_drawn(&self.slots).and_then(|last| self.spans.borrow().end_of(last));
         let from_bottom = !self.list.read(cx).is_scrolled_up() || self.rest.page.reads_end(end);
         let pane = crate::scale::design(self.rest.marks.pane_height());
-        gives_a_page(&Sent { from_bottom, pane, thread_fits: self.thread_fits() })
+        gives_a_page(&Sent { allowed: self.new_page, from_bottom, pane, thread_fits: self.thread_fits() })
+    }
+
+    /// The switch `New message at the top` of the settings, as a Thread that is open takes it up: it is read when the next message is sent
+    /// (`page_sends`), and nothing else is moved, so a page that holds now holds until its turn is over.
+    pub fn set_new_page(&mut self, on: bool) {
+        self.new_page = on;
+    }
+
+    /// Whether a message sent from the end of the Thread may get a page now, as the switch says: what the tests of the window around it read.
+    #[cfg(test)]
+    pub fn gives_pages(&self) -> bool {
+        self.new_page
     }
 
     /// The list is put to stand on the message `at`, at the top, and the page holds.

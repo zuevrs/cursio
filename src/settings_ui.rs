@@ -3496,6 +3496,7 @@ impl SettingsView {
                         more,
                     ),
                     (catalogue_page::more::SHOW_THINKING, catalogue_page::more::SHOW_THINKING_ABOUT.to_string(), catalogue_page::more::SHOW_THINKING_WORDS, more),
+                    (catalogue_page::more::NEW_PAGE, catalogue_page::more::NEW_PAGE_ABOUT.to_string(), catalogue_page::more::NEW_PAGE_WORDS, more),
                     (catalogue_page::more::RESUME_AGENTS, catalogue_page::more::RESUME_AGENTS_ABOUT.to_string(), catalogue_page::more::RESUME_AGENTS_WORDS, more),
                     (catalogue_page::more::ADD_AGENT, String::new(), catalogue_page::more::ADD_AGENT_WORDS, more),
                     (catalogue_page::more::PROGRAMS, String::new(), catalogue_page::more::PROGRAMS_WORDS, more),

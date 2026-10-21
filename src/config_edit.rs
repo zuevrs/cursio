@@ -291,6 +291,8 @@ pub enum Pick {
     PasteConfirm(bool),
     /// Whether a Thread has a row for what the agent thought (`show_thoughts`: on unless the file says it is not).
     ShowThoughts(bool),
+    /// Whether a message sent from the end of a Thread rises to the top of the list like a new page (`new_page`: on unless the file says not).
+    NewPage(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -520,6 +522,7 @@ impl Pick {
             Pick::TerminalMinContrast(on) => one("terminal", "terminal_min_contrast", Setting::Bool(*on)),
             Pick::PasteConfirm(on) => one("terminal", "paste_confirm", Setting::Bool(*on)),
             Pick::ShowThoughts(on) => one("", "show_thoughts", Setting::Bool(*on)),
+            Pick::NewPage(on) => one("", "new_page", Setting::Bool(*on)),
         }
     }
 }
@@ -1541,6 +1544,24 @@ mod tests {
             let on = apply(&off, &Pick::ShowThoughts(true).changes()).unwrap();
             assert!(Config::parse(&on).unwrap().show_thoughts(), "{on}");
             assert_eq!(on.lines().filter(|line| line.starts_with("show_thoughts = ")).count(), 1, "{on}");
+        }
+    }
+
+    #[test]
+    fn the_switch_for_the_new_page_writes_its_key_once_and_it_is_read_back() {
+        // A file that does not say gives a page, and the template's line is a comment: nothing is written until the switch is pressed.
+        assert!(Config::parse(SAMPLE).unwrap().new_page());
+        assert!(Config::parse(config::TEMPLATE).unwrap().new_page());
+        assert!(!config::TEMPLATE.lines().any(|line| line.starts_with("new_page")));
+        for start in [config::TEMPLATE, SAMPLE, ""] {
+            let off = apply(start, &Pick::NewPage(false).changes()).unwrap();
+            assert!(!Config::parse(&off).unwrap().new_page(), "{off}");
+            assert_eq!(off.lines().filter(|line| line.starts_with("new_page = ")).count(), 1, "{off}");
+            // The other Thread switch beside it is not touched by it.
+            assert!(Config::parse(&off).unwrap().show_thoughts(), "{off}");
+            let on = apply(&off, &Pick::NewPage(true).changes()).unwrap();
+            assert!(Config::parse(&on).unwrap().new_page(), "{on}");
+            assert_eq!(on.lines().filter(|line| line.starts_with("new_page = ")).count(), 1, "{on}");
         }
     }
 
