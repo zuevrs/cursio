@@ -83,7 +83,7 @@ pub(super) fn merge_view(facts: Option<&Result<MergeFacts, String>>, branch: &st
     let facts = match facts {
         None => return held(format!("Merge {branch}?"), vec![("Looking at the pull request\u{2026}".to_string(), Line::Plain)], "Merge".to_string()),
         Some(Err(problem)) => {
-            let lines = vec![(format!("Could not look at the pull request: {problem}"), Line::Bad)];
+            let lines = vec![(format!("The pull request did not load: {problem}"), Line::Bad)];
             return held(format!("Merge {branch}?"), lines, "Merge".to_string());
         }
         Some(Ok(facts)) => facts,

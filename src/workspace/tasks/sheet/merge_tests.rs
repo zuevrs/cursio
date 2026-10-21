@@ -143,7 +143,7 @@ fn while_it_looks_and_when_it_could_not_the_sheet_says_so_and_holds_the_button()
     assert_eq!(said(&looking), ["Looking at the pull request\u{2026}"]);
     assert!(!looking.ready);
     let failed = merge_view(Some(&Err("gh said: not signed in".to_string())), "cursio/fix-parser", false);
-    assert_eq!(said(&failed), ["Could not look at the pull request: gh said: not signed in"]);
+    assert_eq!(said(&failed), ["The pull request did not load: gh said: not signed in"]);
     assert!(!failed.ready && matches!(failed.lines[0].1, Line::Bad));
 }
 
