@@ -317,6 +317,22 @@ pub(crate) fn cursor_command_at(path: &Path, verb: &str, dry: bool) -> (Vec<Stri
     )
 }
 
+// ---- the models that Cursor Agent lists twice
+
+/// What Cursor Agent puts at the end of a model's id for the same model with thinking on (`claude-4.5-sonnet` and
+/// `claude-4.5-sonnet-thinking`) when it lists its models as variants. Cursio asks it for the other way (`parameterizedModelPicker`, in
+/// `acp/engine/session.rs`): one model and an option of its own for how much it thinks. An agent that answers in the old way anyway, or an
+/// older one, is what this is for.
+const THINKING_WORD: &str = "-thinking";
+
+/// The id that a model has with thinking on, when `model` is the id of one with it off: the one place that knows how Cursor Agent names
+/// the two. None for an id that already has thinking on, and for an empty one. Whether the agent lists such a model is for its own list to
+/// say, so a caller looks for the id in it and gives no control to a model that has no twin there.
+pub fn thinking_twin(model: &str) -> Option<String> {
+    let model = model.trim();
+    (!model.is_empty() && !model.ends_with(THINKING_WORD)).then(|| format!("{model}{THINKING_WORD}"))
+}
+
 // ---- Cursor ACP quirks (`cursor/ask_question`, `cursor/create_plan`, `cursor/update_todos`, `cursor/task`, `cursor/generate_image`)
 
 use super::VendorRpcAction;
