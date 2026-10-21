@@ -710,9 +710,29 @@ pub fn earlier(root: &Path, homes: &Homes, most: usize, now: SystemTime) -> Vec<
             all.extend(store.sessions(&roots, store.home_in(homes), now, false, Reach::ALL));
         }
     }
+    for dir in dsh_session_dirs(homes) {
+        all.extend(crate::vendors::dsh::dsh_past_sessions(&roots, &dir, now));
+    }
     all.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
     all.truncate(most);
     all
+}
+
+fn dsh_session_dirs(homes: &Homes) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    let parent = homes.claude.parent().unwrap_or(&homes.claude);
+    if crate::procinfo::home().as_deref() == Some(parent) {
+        dirs.push(crate::vendors::dsh::dsh_sessions());
+    }
+    let dot_dsh = parent.join(".dsh").join("sessions");
+    if !dirs.contains(&dot_dsh) {
+        dirs.push(dot_dsh);
+    }
+    let plain_dsh = parent.join("dsh").join("sessions");
+    if !dirs.contains(&plain_dsh) {
+        dirs.push(plain_dsh);
+    }
+    dirs
 }
 
 /// What the user asked, in a message: a text, or a list of
@@ -1074,6 +1094,14 @@ fn fold_reader(
     Some((committed, let_go))
 }
 
+fn is_zstd_session(product: Product, path: &Path) -> bool {
+    product == Product::Dsh
+        || path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.ends_with(".zstd") || n.ends_with(".zst"))
+}
+
 /// Reads `path` incrementally from `previous.offset` when the file grew and its head hash still matches, or from byte 0 otherwise.
 fn digest_file_from(
     product: Product,
@@ -1085,6 +1113,20 @@ fn digest_file_from(
     let mut file = Counted(open_regular(path)?);
     #[cfg(test)]
     DIGEST_OPENS.with(|opens| opens.set(opens.get().saturating_add(1)));
+
+    if is_zstd_session(product, path) {
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).ok()?;
+        let decoded = crate::acp::dsh_history::decode_bytes(&bytes)?;
+        let mut fold = Fold::of(product)?;
+        let mut head_buf = Vec::with_capacity(HEAD_CHECK);
+        let reader = std::io::Cursor::new(decoded.into_bytes());
+        let (committed, _) = fold_reader(&mut fold, reader, MOST_LINE, Some(&mut head_buf))?;
+        let head_len = head_buf.len();
+        let head_hash = head_hash(&head_buf);
+        let digest = fold.digest();
+        return Some(KnownUsage { product, mtime, len, offset: committed, head_len, head_hash, fold, digest });
+    }
 
     let mut head_buf = Vec::with_capacity(HEAD_CHECK);
     let (mut fold, mut offset) = if let Some(prev) =
@@ -1137,9 +1179,15 @@ fn digest_lines(product: Product, reader: impl BufRead, most: usize) -> Option<(
 /// A file read from byte 0 a line at a time, each handed to what makes a digest of the lines of an agent.
 #[cfg(test)]
 fn digest_file(product: Product, path: &Path) -> Option<Digest> {
-    let file = Counted(open_regular(path)?);
+    let mut file = Counted(open_regular(path)?);
     #[cfg(test)]
     DIGEST_OPENS.with(|opens| opens.set(opens.get().saturating_add(1)));
+    if is_zstd_session(product, path) {
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).ok()?;
+        let decoded = crate::acp::dsh_history::decode_bytes(&bytes)?;
+        return digest_lines(product, std::io::Cursor::new(decoded.into_bytes()), MOST_LINE).map(|(digest, _)| digest);
+    }
     let reader = BufReader::with_capacity(256 * 1024, file);
     digest_lines(product, reader, MOST_LINE).map(|(digest, _)| digest)
 }
@@ -1150,18 +1198,19 @@ enum Fold {
     Claude(ClaudeFold),
     Codex(CodexFold),
     Omp(crate::vendors::omp::OmpFold),
+    Dsh(crate::vendors::dsh::DshFold),
 }
 
 impl Fold {
-    /// None for an agent that has no file to read (Cursor Agent, OpenCode). Claude, Codex, omp, and pi
-    /// (verified on a real Pi 0.73.1 session in `src/sessions/pi_0.73.1_real_session.jsonl`) fold through
-    /// their stateful line accumulators.
+    /// None for an agent that has no file to read (Cursor Agent, OpenCode, Gemini CLI). Claude, Codex, omp, pi, and dsh
+    /// fold through their stateful line accumulators.
     fn of(product: Product) -> Option<Fold> {
         match product {
             Product::Claude => Some(Fold::Claude(ClaudeFold::default())),
             Product::Codex => Some(Fold::Codex(CodexFold::default())),
             Product::Omp | Product::Pi => Some(Fold::Omp(crate::vendors::omp::OmpFold::default())),
-            Product::Cursor | Product::OpenCode | Product::Gemini | Product::Dsh => None,
+            Product::Dsh => Some(Fold::Dsh(crate::vendors::dsh::DshFold::default())),
+            Product::Cursor | Product::OpenCode | Product::Gemini => None,
         }
     }
 
@@ -1170,6 +1219,7 @@ impl Fold {
             Fold::Claude(fold) => fold.line(text),
             Fold::Codex(fold) => fold.line(text),
             Fold::Omp(fold) => fold.fold_line(text),
+            Fold::Dsh(fold) => fold.line(text),
         }
     }
 
@@ -1184,6 +1234,7 @@ impl Fold {
                 (usage, models, recap, 0)
             }
             Fold::Omp(fold) => fold.snapshot(),
+            Fold::Dsh(fold) => fold.snapshot(),
         };
         let usage = usage.filter(|usage| usage.total() > 0 || usage.cached > 0);
         let models = if usage.is_some() { models } else { Vec::new() };
