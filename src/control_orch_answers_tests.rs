@@ -53,3 +53,65 @@ fn wait_timeout_carries_the_pane_current_state_and_message_in_words_and_json() {
     assert_eq!(pair_json["states"][1]["state"], "blocked");
     assert_eq!(pair_json["states"][1]["ask"], "Allow bash?");
 }
+
+#[test]
+fn a_start_that_cannot_work_answers_at_once_closes_the_dead_pane_and_max_children_names_pane_close() {
+    use std::os::unix::net::UnixStream;
+
+    for sample in [
+        "zsh: command not found: nonexistent\n",
+        "zsh:1: command not found: nonexistent\n",
+        "bash: nonexistent: command not found\n",
+        "sh: 1: nonexistent: not found\n",
+        "fish: Unknown command: nonexistent\n",
+        "zsh: no such file or directory: /nope/agent\n",
+        "zsh: permission denied: ./agent\n",
+        "cursio: cannot run nonexistent: No such file or directory (os error 2)\n",
+    ] {
+        assert!(shell_start_error(sample).is_some(), "must detect: {sample:?}");
+    }
+    assert_eq!(shell_start_error("normal prompt %\n"), None);
+
+    let server = crate::server::Server::new_test_server();
+    let _parent_rx = server.add_test_pane(1, None, "cursio", Some("claude"));
+    let _child_rx = server.add_test_pane(2, Some(1), "zsh", None);
+    server.feed_test_pane(2, "zsh: command not found: nonexistent-agent\r\n");
+
+    let (client_stream, server_stream) = UnixStream::pair().unwrap();
+    let s = server.clone();
+    std::thread::spawn(move || s.serve(server_stream));
+    let mut line = Line::over(client_stream).unwrap();
+
+    let started = Instant::now();
+    let err = wait_until_up_from(&mut line, Some(1), 2).unwrap_err();
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "must not wait 40s for a shell that printed command not found: {:?}",
+        started.elapsed()
+    );
+    assert!(err.contains("command not found: nonexistent-agent"), "unexpected error: {err}");
+    let remaining = panes_of(&mut line).unwrap();
+    assert!(
+        remaining.iter().all(|p| p.id != 2),
+        "failed start must close the dead pane so it gives its place back: {remaining:?}"
+    );
+
+    let relations = [
+        crate::server::Relation { id: 1, parent: None, exited: None, is_agent: true },
+        crate::server::Relation { id: 2, parent: Some(1), exited: None, is_agent: true },
+    ];
+    let orch = crate::config::OrchestrationConfig {
+        enabled: true,
+        max_depth: 2,
+        max_children: 1,
+        max_tab_panes: 8,
+    };
+    let refused = crate::server::check_orchestration_caps(&orch, &relations, Some(1)).unwrap_err();
+    assert!(
+        refused.contains("pane 1 already started 1 agents")
+            && refused.contains("pane_close")
+            && refused.contains("`orchestration.max_children`"),
+        "max_children refusal must explain pane_close and max_children: {refused}"
+    );
+}
+
