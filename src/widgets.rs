@@ -26,8 +26,6 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-/// The corners of what is clicked or typed in.
-pub const RADIUS: f32 = design::R_CONTROL;
 /// The corners of a card that floats above the window.
 pub const CARD_RADIUS: f32 = design::R_PANEL;
 

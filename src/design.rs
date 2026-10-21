@@ -545,6 +545,11 @@ pub mod motion {
     }
 }
 
+// ---- the cards --------------------------------------------------------------------------------------------------------
+
+/// The anatomy of a card: its corner, padding, gaps, head, facts and foot as numbers, and the frame that draws its edge.
+pub mod card;
+
 #[cfg(test)]
 mod tests {
     use super::*;
