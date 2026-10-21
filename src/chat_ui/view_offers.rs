@@ -1,5 +1,14 @@
 use super::*;
 
+/// How many chips the row of suggestions has at the most: three files, or two files and the command that failed (`active_suggestions`).
+const CHIPS_MOST: usize = 3;
+
+/// The key of the stop of the Tab key that the chip at `place` of the row stands on. A stop belongs to a place and not to a chip: when the
+/// chip that has the keyboard is taken, the one after it moves up into its place and the ring goes on with it.
+fn chip_place(place: usize) -> String {
+    format!("chat-suggest-place-{place}")
+}
+
 impl ChatView {
     /// ⌘V with a picture on the clipboard (a screenshot) and no words: the picture goes along with the next message, as a
     /// file that is written for it, as a dropped picture does. Whether the key was the picture's; with words on the
@@ -704,21 +713,96 @@ impl ChatView {
         mode_tone_of(&setting.current, setting.current_name())
     }
 
-    /// The files that go along with what is being written, as cards above the field, each with a way to take it
-    /// back, followed by up to 3 small quiet suggestion chips, each with a cross (`chat-suggest-file-{ix}`, `chat-suggest-error`).
+    /// What the field offers to add, on a row of its own over its frame and not in it, so that nothing that is only offered can be taken for
+    /// a file that goes with the message: the files that the agent read or changed (up to three) and the command that failed last, each a
+    /// ghost chip (`cards::ghost_chip`) that puts a card or words in the field when it is pressed and says nothing to the agent. The chips
+    /// are known as `chat-suggest-file-{ix}` and `chat-suggest-error`. `field_is_there` is false where a band stands in the field's place
+    /// (the Thread's program ended): there is nothing to add to. While the list of `@` is open over the row it keeps its place and is not
+    /// drawn: a wide chip showed its end and its cross beside the list, and nothing moves when `@` is typed.
+    pub(super) fn suggestions_row(&mut self, field_is_there: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let asked_only = self.terminal.read(cx).chat().and_then(|log| log.asked()).is_some_and(|ask| ask.shape.free.is_none());
+        let (files, error) = if asked_only || !field_is_there { (Vec::new(), None) } else { self.active_suggestions(cx) };
+        let (places, count) = (files.len(), files.len() + usize::from(error.is_some()));
+        // A place that has no chip now (the one that stood there was taken or turned away, and those after it moved up) must not keep the
+        // keyboard: a window that has it on nothing hears no key, so it goes back to the field.
+        if (count..CHIPS_MOST).any(|place| self.stop_handle(&chip_place(place), cx).is_focused(window)) {
+            window.focus(&self.focus, cx);
+        }
+        if count == 0 {
+            return None;
+        }
+        let theme = self.theme;
+        let dim = dim(theme);
+        let view = cx.entity().downgrade();
+        let labels = chip_labels(&files);
+        let file_chips = files.into_iter().zip(labels).enumerate().map(|(ix, (path, label))| {
+            let (accept_view, dismiss_view) = (view.clone(), view.clone());
+            let (tip_path, click_path, key) = (path.clone(), path.clone(), path);
+            let name = format!("chat-suggest-file-{ix}");
+            let parts = vec![
+                glyph(assets::PLUS, 12.0, theme.text_faint).flex_none().into_any_element(),
+                div().min_w_0().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(suggestion_name(&label))).into_any_element(),
+            ];
+            let (title, tip) = file_chip_tip(&tip_path);
+            ghost_chip(
+                ("chat-suggest-file", ix),
+                name,
+                parts,
+                title,
+                tip,
+                self.stop_handle(&chip_place(ix), cx),
+                move |_: &ClickEvent, _, cx| {
+                    accept_view.update(cx, |this, cx| this.accept_suggested_file(click_path.clone(), cx)).ok();
+                },
+                move |_: &ClickEvent, _, cx| {
+                    dismiss_view.update(cx, |this, cx| this.dismiss_suggestion(key.clone(), cx)).ok();
+                },
+                theme,
+            )
+        });
+        // A command that failed: what it adds in short words, the command cut to the one line that it begins with (a heredoc is many) in
+        // mono, and the exit code as a faint suffix. The command is all of it in the tip and in what a press adds.
+        let error_chip = error.map(|(cmd, code)| {
+            let (accept_view, dismiss_view) = (view.clone(), view.clone());
+            let (accept_cmd, key) = (cmd.clone(), error_key(&cmd, code));
+            let line = suggestion_command(&cmd);
+            let command = div().min_w_0().truncate().font_family(self.mono.clone()).text_size(px(META)).text_color(dim).child(SharedString::from(line));
+            let mut parts = vec![
+                glyph(assets::PLUS, 12.0, theme.text_faint).flex_none().into_any_element(),
+                div().flex_none().text_size(px(META)).text_color(dim).child("Add the error of").into_any_element(),
+                named(command, || "chat-suggest-error-command".to_string()).into_any_element(),
+            ];
+            // The code is said where the tool gave one: a code that was made up would be a fact that nobody told.
+            parts.extend(code.map(|code| div().flex_none().text_size(px(META)).text_color(theme.text_faint).child(SharedString::from(format!("exit {code}"))).into_any_element()));
+            let (title, tip) = error_chip_tip(&cmd, code);
+            ghost_chip(
+                "chat-suggest-error",
+                "chat-suggest-error".to_string(),
+                parts,
+                title,
+                tip,
+                self.stop_handle(&chip_place(places), cx),
+                move |_: &ClickEvent, window, cx| {
+                    accept_view.update(cx, |this, cx| this.accept_suggested_error(accept_cmd.clone(), code, window, cx)).ok();
+                },
+                move |_: &ClickEvent, _, cx| {
+                    dismiss_view.update(cx, |this, cx| this.dismiss_suggestion(key.clone(), cx)).ok();
+                },
+                theme,
+            )
+        });
+        // Held back while the list is open: not drawn, and it keeps its room. A hidden box is measured all the same, so the probe is told that
+        // it is drawn at nothing, which is how a test and a script see that it is not there to be pressed.
+        let listed = self.offering.is_some();
+        let row = div().flex().flex_wrap().items_center().gap(px(S2)).when(listed, |row| row.invisible()).children(file_chips).children(error_chip);
+        Some(crate::probe::with_opacity(if listed { 0.0 } else { 1.0 }, (0.0, 0.0), row))
+    }
+
+    /// What goes along with what is being written, as cards in the field, each with a way to take it back: the files, and what a mention is
+    /// still reading. The path that is offered for a picture that was not attached stands among them, as a pill that puts its words in the
+    /// field when it is pressed. What is only offered (`suggestions_row`) is not here: it is over the frame, and not in it.
     pub(super) fn files_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let asked_only = self
-            .terminal
-            .read(cx)
-            .chat()
-            .and_then(|log| log.asked())
-            .is_some_and(|ask| ask.shape.free.is_none());
-        let (suggested_files, suggested_error) = if asked_only {
-            (Vec::new(), None)
-        } else {
-            self.active_suggestions(cx)
-        };
-        if self.files.is_empty() && self.mentions.reading.is_empty() && self.path_offers.is_empty() && suggested_files.is_empty() && suggested_error.is_none() {
+        if self.files.is_empty() && self.mentions.reading.is_empty() && self.path_offers.is_empty() {
             return None;
         }
         let theme = self.theme;
@@ -771,29 +855,6 @@ impl ChatView {
             )
             .into_any_element()
         });
-        let labels = chip_labels(&suggested_files);
-        let file_suggestions = suggested_files.into_iter().zip(labels).enumerate().map(|(ix, (path, label))| {
-            let (accept_view, dismiss_view) = (view.clone(), view.clone());
-            let (tip_path, click_path, key) = (path.clone(), path.clone(), path);
-            let parts = vec![
-                glyph(assets::FILE_TEXT, 12.0, dim).into_any_element(),
-                div().min_w_0().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(label)).into_any_element(),
-            ];
-            suggestion_chip(
-                ("chat-suggest-file", ix),
-                format!("chat-suggest-file-{ix}"),
-                parts,
-                "Attach suggested file",
-                tip_path,
-                move |_: &ClickEvent, _, cx| {
-                    accept_view.update(cx, |this, cx| this.accept_suggested_file(click_path.clone(), cx)).ok();
-                },
-                move |_: &ClickEvent, _, cx| {
-                    dismiss_view.update(cx, |this, cx| this.dismiss_suggestion(key.clone(), cx)).ok();
-                },
-                theme,
-            )
-        });
         // A picture that was not attached, offered as its path: a pill with no fill at rest and a tone under the pointer, which puts the path in the words.
         let path_offers = self.path_offers.iter().enumerate().map(|(ix, path)| {
             let view = view.clone();
@@ -821,35 +882,6 @@ impl ChatView {
             )
             .into_any_element()
         });
-        // A command that failed, as a chip of the quiet kind: what it adds in short words, the command cut to the one line that it begins with
-        // (a heredoc is many) in mono, and the exit code as a dim suffix. The command is all of it in the tip and in what a click adds.
-        let error_suggestion = suggested_error.map(|(cmd, code)| {
-            let (accept_view, dismiss_view) = (view.clone(), view.clone());
-            let (accept_cmd, key) = (cmd.clone(), error_key(&cmd, code));
-            let line = suggestion_command(&cmd);
-            let command = div().min_w_0().truncate().font_family(self.mono.clone()).text_size(px(META)).text_color(dim).child(SharedString::from(line));
-            let mut parts = vec![
-                glyph(assets::PROMPT, 12.0, dim).into_any_element(),
-                div().flex_none().text_size(px(META)).text_color(dim).child("Add the error of").into_any_element(),
-                named(command, || "chat-suggest-error-command".to_string()).into_any_element(),
-            ];
-            // The code is said where the tool gave one: a code that was made up would be a fact that nobody told.
-            parts.extend(code.map(|code| div().flex_none().text_size(px(META)).text_color(theme.text_faint).child(SharedString::from(format!("exit {code}"))).into_any_element()));
-            suggestion_chip(
-                "chat-suggest-error",
-                "chat-suggest-error".to_string(),
-                parts,
-                "Add failed command context",
-                code.map_or_else(|| format!("{cmd} failed"), |code| format!("{cmd} exited with {code}")),
-                move |_: &ClickEvent, window, cx| {
-                    accept_view.update(cx, |this, cx| this.accept_suggested_error(accept_cmd.clone(), code, window, cx)).ok();
-                },
-                move |_: &ClickEvent, _, cx| {
-                    dismiss_view.update(cx, |this, cx| this.dismiss_suggestion(key.clone(), cx)).ok();
-                },
-                theme,
-            )
-        });
         Some(
             div()
                 .flex()
@@ -862,8 +894,6 @@ impl ChatView {
                 .children(cards)
                 .children(reading)
                 .children(path_offers)
-                .children(file_suggestions)
-                .children(error_suggestion)
                 .into_any_element(),
         )
     }
