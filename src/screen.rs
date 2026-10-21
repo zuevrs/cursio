@@ -899,6 +899,251 @@ pub fn permissions() -> Option<(bool, bool)> {
     cfg!(target_os = "macos").then(|| (platform::can_record(), platform::can_control()))
 }
 
+// ---- what macOS has let Cursio do: the Tools page says it ---------------------------------------
+
+/// What macOS has let Cursio do of the two things the screen tools need: read the screen (Screen Recording) and work the mouse
+/// and the keyboard (Accessibility). The row `Also the screen` of the Tools page reads it when the page opens and when the window
+/// is brought back to the front, and says in one sentence what is missing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Access {
+    pub recording: bool,
+    pub accessibility: bool,
+}
+
+/// One of the two things, as a pane of System Settings: where the button goes first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Need {
+    Recording,
+    Accessibility,
+}
+
+impl Need {
+    /// The address that has System Settings open at the pane where this is switched on.
+    pub fn pane_address(self) -> &'static str {
+        match self {
+            Need::Recording => "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+            Need::Accessibility => "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+        }
+    }
+}
+
+impl Access {
+    /// Nothing is missing.
+    pub const ALL: Access = Access { recording: true, accessibility: true };
+
+    /// What a test run says of macOS's leave, by the name of what IS allowed: `none`, `recording` (only the screen can be read),
+    /// `accessibility` (only the mouse and the keyboard can be worked) or `both`. Any other word says nothing.
+    pub fn named(word: &str) -> Option<Access> {
+        Some(match word.trim().to_ascii_lowercase().as_str() {
+            "none" => Access::default(),
+            "recording" => Access { recording: true, accessibility: false },
+            "accessibility" => Access { recording: false, accessibility: true },
+            "both" => Access::ALL,
+            _ => return None,
+        })
+    }
+
+    /// Whether macOS has let Cursio do both.
+    pub fn is_whole(self) -> bool {
+        self.recording && self.accessibility
+    }
+
+    /// The first thing that is missing, which is where the button goes: the screen before the mouse and the keyboard, because the
+    /// agent's first need is to see.
+    pub fn first_missing(self) -> Option<Need> {
+        match (self.recording, self.accessibility) {
+            (false, _) => Some(Need::Recording),
+            (true, false) => Some(Need::Accessibility),
+            (true, true) => None,
+        }
+    }
+
+    /// What is missing, in one plain sentence that names it and says who cannot do it (the app is Cursio: the screen tools run
+    /// as Cursio's own program, which macOS knows by the app's name). None when nothing is missing.
+    pub fn sentence(self) -> Option<&'static str> {
+        match (self.recording, self.accessibility) {
+            (false, false) => Some("Cursio cannot see the screen or use the mouse and keyboard until macOS allows Screen Recording and Accessibility."),
+            (false, true) => Some("Cursio cannot see the screen until macOS allows Screen Recording."),
+            (true, false) => Some("Cursio cannot use the mouse and keyboard until macOS allows Accessibility."),
+            (true, true) => None,
+        }
+    }
+}
+
+#[cfg(test)]
+std::thread_local! {
+    /// What a test says macOS has let Cursio do (for the thread of that test); nothing while it does not say.
+    static SAID: std::cell::Cell<Option<Access>> = const { std::cell::Cell::new(None) };
+    /// The panes that the button asked for, in order: a test never asks the system.
+    static ASKED: std::cell::RefCell<Vec<Need>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// A test says what macOS has let Cursio do, or (None) that the system is asked again.
+#[cfg(test)]
+pub fn pretend_access(access: Option<Access>) {
+    SAID.with(|said| said.set(access));
+}
+
+/// The panes that the button of the Tools page has asked for since the test began.
+#[cfg(test)]
+pub fn asked() -> Vec<Need> {
+    ASKED.with(|asked| asked.borrow().clone())
+}
+
+/// What a scripted run says with `CURSIO_SCREEN_ACCESS` (see `Access::named`). Only the offscreen build looks: the app never reads it,
+/// so nothing in the environment of a person's Mac can change what the page tells.
+#[cfg(feature = "offscreen")]
+fn said_by_the_run() -> Option<Access> {
+    std::env::var("CURSIO_SCREEN_ACCESS").ok().and_then(|word| Access::named(&word))
+}
+
+#[cfg(not(feature = "offscreen"))]
+fn said_by_the_run() -> Option<Access> {
+    None
+}
+
+/// What macOS has let Cursio do now. The app asks the system the two questions that `cursio screen check` asks (nothing is shown
+/// to the person by asking); a test says it by hand, and an offscreen run says it with `CURSIO_SCREEN_ACCESS` and, when that says
+/// nothing, has everything allowed, so that a script that is not about this sees no row. Where there is no macOS to ask, nothing
+/// is missing: the tools say that themselves.
+pub fn access() -> Access {
+    #[cfg(test)]
+    if let Some(said) = SAID.with(std::cell::Cell::get) {
+        return said;
+    }
+    if let Some(said) = said_by_the_run() {
+        return said;
+    }
+    if cfg!(feature = "offscreen") || !cfg!(target_os = "macos") {
+        return Access::ALL;
+    }
+    Access { recording: platform::can_record(), accessibility: platform::can_control() }
+}
+
+/// What the button `Allow in System Settings` does about what is missing: has macOS ask for it (its own question, shown the first
+/// time, as `cursio screen check --ask` does) and says the pane of System Settings to open. Nothing is asked in a test or in an
+/// offscreen run: the pane is still said, so that a script finds the address that would have been opened.
+pub fn ask_access(missing: Access) -> Option<Need> {
+    let pane = missing.first_missing()?;
+    #[cfg(test)]
+    ASKED.with(|asked| asked.borrow_mut().push(pane));
+    if !cfg!(test) && !cfg!(feature = "offscreen") {
+        platform::ask();
+    }
+    Some(pane)
+}
+
+#[cfg(test)]
+mod access_tests {
+    use super::*;
+
+    const NONE: Access = Access { recording: false, accessibility: false };
+    const SCREEN_ONLY: Access = Access { recording: true, accessibility: false };
+    const MOUSE_ONLY: Access = Access { recording: false, accessibility: true };
+
+    /// A test begins with nothing said and nothing asked: a thread of the test run may have had another test before it.
+    fn fresh() {
+        pretend_access(None);
+        ASKED.with(|asked| asked.borrow_mut().clear());
+    }
+
+    /// One sentence: it ends at its one full stop and says nothing after it.
+    fn is_one_sentence(text: &str) -> bool {
+        text.ends_with('.') && text.matches('.').count() == 1 && text.starts_with(|c: char| c.is_uppercase())
+    }
+
+    #[test]
+    fn a_run_names_what_macos_allows_in_four_words_and_no_other_word_says_anything() {
+        assert_eq!(Access::named("none"), Some(NONE));
+        assert_eq!(Access::named("recording"), Some(SCREEN_ONLY));
+        assert_eq!(Access::named("accessibility"), Some(MOUSE_ONLY));
+        assert_eq!(Access::named("both"), Some(Access::ALL));
+        assert_eq!(Access::named(" Both\n"), Some(Access::ALL), "a word is read with no regard for its case and its spaces");
+        for word in ["", "all", "yes", "screen", "recording,accessibility"] {
+            assert_eq!(Access::named(word), None, "{word:?} says nothing");
+        }
+    }
+
+    #[test]
+    fn nothing_is_said_and_nothing_is_asked_when_macos_has_allowed_both() {
+        fresh();
+        assert!(Access::ALL.is_whole());
+        assert_eq!(Access::ALL.sentence(), None);
+        assert_eq!(Access::ALL.first_missing(), None);
+        assert_eq!(ask_access(Access::ALL), None, "the button has nothing to ask");
+        assert!(asked().is_empty());
+    }
+
+    #[test]
+    fn with_nothing_allowed_one_sentence_names_the_screen_and_the_mouse_and_the_keyboard() {
+        let said = NONE.sentence().expect("a sentence");
+        assert!(is_one_sentence(said), "{said}");
+        assert!(said.contains("Screen Recording") && said.contains("Accessibility"), "it names both: {said}");
+        assert!(said.contains("see the screen") && said.contains("mouse and keyboard"), "and what each is for: {said}");
+        assert!(said.starts_with("Cursio "), "and who cannot: {said}");
+        assert!(!NONE.is_whole());
+        assert_eq!(NONE.first_missing(), Some(Need::Recording), "the screen is the first need: the agent has to see");
+    }
+
+    #[test]
+    fn with_only_the_screen_allowed_the_sentence_names_accessibility_and_not_the_screen() {
+        let said = SCREEN_ONLY.sentence().expect("a sentence");
+        assert!(is_one_sentence(said), "{said}");
+        assert!(said.contains("Accessibility") && said.contains("mouse and keyboard"), "{said}");
+        assert!(!said.contains("Screen Recording") && !said.contains("see the screen"), "what is allowed is not said: {said}");
+        assert_eq!(SCREEN_ONLY.first_missing(), Some(Need::Accessibility));
+    }
+
+    #[test]
+    fn with_only_the_mouse_allowed_the_sentence_names_screen_recording_and_not_accessibility() {
+        let said = MOUSE_ONLY.sentence().expect("a sentence");
+        assert!(is_one_sentence(said), "{said}");
+        assert!(said.contains("Screen Recording") && said.contains("see the screen"), "{said}");
+        assert!(!said.contains("Accessibility") && !said.contains("mouse and keyboard"), "what is allowed is not said: {said}");
+        assert_eq!(MOUSE_ONLY.first_missing(), Some(Need::Recording));
+    }
+
+    #[test]
+    fn the_two_panes_are_the_two_of_privacy_and_security_that_the_system_opens_by_address() {
+        assert!(Need::Recording.pane_address().ends_with("Privacy_ScreenCapture"));
+        assert!(Need::Accessibility.pane_address().ends_with("Privacy_Accessibility"));
+        for need in [Need::Recording, Need::Accessibility] {
+            assert!(need.pane_address().starts_with("x-apple.systempreferences:com.apple.preference.security?"), "{need:?}");
+        }
+        assert_eq!(
+            Need::Recording.pane_address(),
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+            "the pointer's card opens the very same one (`region::ask_to_record`)"
+        );
+    }
+
+    #[test]
+    fn what_a_test_says_is_what_the_page_reads_until_it_says_nothing_again() {
+        fresh();
+        for said in [NONE, SCREEN_ONLY, MOUSE_ONLY, Access::ALL] {
+            pretend_access(Some(said));
+            assert_eq!(access(), said);
+        }
+        pretend_access(None);
+        // An offscreen run asks no system: what its environment says, or all.
+        #[cfg(feature = "offscreen")]
+        assert_eq!(access(), said_by_the_run().unwrap_or(Access::ALL));
+        // Off a Mac there is nothing to ask either.
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(access(), said_by_the_run().unwrap_or(Access::ALL));
+    }
+
+    #[test]
+    fn the_button_asks_for_the_first_thing_missing_and_a_test_never_asks_the_system() {
+        fresh();
+        assert_eq!(ask_access(NONE), Some(Need::Recording));
+        assert_eq!(ask_access(MOUSE_ONLY), Some(Need::Recording));
+        assert_eq!(ask_access(SCREEN_ONLY), Some(Need::Accessibility));
+        assert_eq!(ask_access(Access::ALL), None);
+        assert_eq!(asked(), vec![Need::Recording, Need::Recording, Need::Accessibility], "each press was counted and none reached macOS");
+    }
+}
+
 // ---- the platform ------------------------------------------------------------------------------
 
 #[cfg(target_os = "macos")]
