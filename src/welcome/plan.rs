@@ -161,26 +161,55 @@ impl Plan {
     }
 
     /// What the one sentence does not say of the agents of this plan, a line for each thing: the ones that are watched and not taught,
-    /// and the one that tells Cursio by itself. None for an agent that is given all of it, so that Claude Code alone has no line.
+    /// and the ones that tell Cursio by themselves, with what is written for them all the same (`tells_itself`, from what each is given
+    /// here, so that a card that changes changes the line). None for an agent that is given all of it, so that Claude Code alone has no
+    /// line.
     pub fn exceptions(&self) -> Vec<String> {
         let named = |keep: &dyn Fn(&Gets) -> bool| -> Vec<&'static str> {
             self.gets.iter().filter(|gets| keep(gets)).map(|gets| gets.agent.title()).collect()
         };
         let untaught = named(&|gets| gets.less().contains(&Less::NoSkillsFolder) && gets.watching == Watching::Writes);
-        let itself = named(&|gets| gets.less().contains(&Less::TellsItself));
         let mut lines = Vec::new();
         match untaught.as_slice() {
             [] => {}
             [one] => lines.push(format!("{one} is watched and not taught: there is no skills folder to teach in.")),
             many => lines.push(format!("{} are watched and not taught: there is no skills folder to teach in.", firstrun::and_list(many))),
         }
-        match itself.as_slice() {
-            [] => {}
-            [one] => lines.push(format!("{one} tells Cursio by itself, so nothing is written to watch it.")),
-            many => lines.push(format!("{} tell Cursio by themselves, so nothing is written to watch them.", firstrun::and_list(many))),
+        // A line for each thing that is written for the ones that tell Cursio by themselves: they are given the same, or they are said apart.
+        let mut written: Vec<(bool, bool)> = Vec::new();
+        for gets in self.gets.iter().filter(|gets| gets.less().contains(&Less::TellsItself)) {
+            if !written.contains(&(gets.skill, gets.note)) {
+                written.push((gets.skill, gets.note));
+            }
+        }
+        for (skill, note) in written {
+            let agents = named(&|gets| gets.less().contains(&Less::TellsItself) && (gets.skill, gets.note) == (skill, note));
+            lines.push(tells_itself(&agents, skill, note));
         }
         lines
     }
+}
+
+/// The line for agents that tell Cursio how they are by themselves: Cursio writes nothing to watch them, and says what it writes for them
+/// all the same (the skill, the note at the start of a session, or nothing). The drawing of this screen said "nothing is written for it" of
+/// omp, which is true only of an agent with no skill: omp is given its skill.
+fn tells_itself(agents: &[&str], skill: bool, note: bool) -> String {
+    let many = agents.len() > 1;
+    let mut things: Vec<&str> = Vec::new();
+    if skill {
+        things.push(if many { "their skills" } else { "its skill" });
+    }
+    if note {
+        things.push("the note at the start of a session");
+    }
+    let (tell, them) = if many { ("tell Cursio by themselves", "them") } else { ("tells Cursio by itself", "it") };
+    let written = if things.is_empty() {
+        format!("nothing is written for {them}")
+    } else {
+        let are = if many || things.len() > 1 { "are" } else { "is" };
+        format!("only {} {are} written for {them}", firstrun::and_list(&things))
+    };
+    format!("{} {tell}: {written}.", firstrun::and_list(agents))
 }
 
 /// Who is ready and who has to sign in, in the order of the marks. An agent that is not installed is neither.
@@ -355,13 +384,39 @@ mod tests {
     }
 
     #[test]
-    fn omp_says_it_tells_cursio_by_itself_and_that_nothing_is_written_to_watch_it_not_that_nothing_is_written() {
-        let lines = plan(&[row(Agent::Omp, true, None)], true).exceptions();
-        assert_eq!(lines, ["omp tells Cursio by itself, so nothing is written to watch it."]);
-        // The skill is written in its folder, so the line must not say that nothing is written for it.
-        assert!(Gets::of(Agent::Omp).skill);
-        let both = plan(&[row(Agent::Dsh, true, None), row(Agent::Omp, true, None)], true).exceptions();
-        assert_eq!(both.len(), 2, "{both:?}");
+    fn omps_line_says_what_its_plan_writes_for_it_and_follows_the_plan_when_the_plan_changes() {
+        // omp as its card has it: it tells Cursio by itself, it is given its skill, and it takes no note.
+        let omp = plan(&[row(Agent::Omp, true, None)], true);
+        let gets = omp.gets()[0].clone();
+        assert_eq!((gets.watching, gets.skill, gets.note), (Watching::Itself, true, false));
+        assert_eq!(omp.exceptions(), ["omp tells Cursio by itself: only its skill is written for it."]);
+
+        // The line is read from the plan and not kept beside it: it says each thing that the plan gives, and none that it does not. What
+        // an agent that tells Cursio by itself is never given is a way to watch it, whatever else it is given.
+        for (skill, note) in [(false, false), (true, false), (true, true)] {
+            let changed = Plan { gets: vec![Gets { skill, note, ..gets.clone() }] };
+            let [line] = <[String; 1]>::try_from(changed.exceptions()).expect("one line for one agent");
+            assert!(line.starts_with("omp tells Cursio by itself: "), "{line}");
+            assert_eq!(line.contains("skill"), skill, "{line}");
+            assert_eq!(line.contains("the note at the start of a session"), note, "{line}");
+            assert_eq!(line.contains("nothing is written for it"), !skill && !note, "{line}");
+            assert!(!line.contains("watch it") && !line.contains("hook"), "{line}");
+        }
+
+        // Agents that are given the same are one line, said of them all; agents that are given different things are a line each.
+        let like_omp = |agent: Agent, skill: bool| Gets { agent, skill, ..gets.clone() };
+        let both = Plan { gets: vec![like_omp(Agent::Omp, true), like_omp(Agent::Pi, true)] };
+        assert_eq!(both.exceptions(), ["omp and pi tell Cursio by themselves: only their skills are written for them."]);
+        let apart = Plan { gets: vec![like_omp(Agent::Omp, true), like_omp(Agent::Dsh, false)] };
+        assert_eq!(
+            apart.exceptions(),
+            ["omp tells Cursio by itself: only its skill is written for it.", "dsh tells Cursio by itself: nothing is written for it."]
+        );
+        // An agent that is watched by what is written for it is not said to tell Cursio by itself, and one that is watched and not taught
+        // is said apart from it.
+        let mixed = plan(&[row(Agent::Dsh, true, None), row(Agent::Omp, true, None)], true).exceptions();
+        assert_eq!(mixed.len(), 2, "{mixed:?}");
+        assert!(mixed[0].starts_with("dsh is watched and not taught") && mixed[1].starts_with("omp tells Cursio by itself"), "{mixed:?}");
     }
 
     #[test]

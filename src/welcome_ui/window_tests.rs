@@ -374,11 +374,38 @@ fn agents_that_are_watched_and_not_taught_are_named_in_one_honest_line_and_omp_i
     assert!(!describe(cx, &alone).contains("  also:"), "{}", describe(cx, &alone));
     drop(alone);
 
-    // omp tells Cursio by itself and is still taught: the line does not say that nothing is written for it.
+    // omp tells Cursio by itself and is still taught: the line says that its skill is written, and not that nothing is written for it.
     let (_handle, omp) = open_welcome_window(cx, vec![ready(Agent::Claude), ready(Agent::Omp)], None, WIDE);
     let said = describe(cx, &omp);
-    assert!(said.contains("  also: omp tells Cursio by itself, so nothing is written to watch it.\n"), "{said}");
+    assert!(said.contains("  also: omp tells Cursio by itself: only its skill is written for it.\n"), "{said}");
     assert!(!said.contains("omp is watched and not taught") && !said.contains("nothing is written for it"), "{said}");
+}
+
+#[gpui_kit::test]
+fn the_line_for_omp_is_the_plans_and_the_plan_is_what_continue_writes_its_skill_and_nothing_to_watch_it(cx: &mut TestAppContext) {
+    // Claude Code stands beside it: the agent that is watched by what is written for it, to show what is in its folder that is not in omp's.
+    let (home, places) = home_of("omp-line");
+    let rows = vec![ready(Agent::Claude), ready(Agent::Omp)];
+    for agent in [Agent::Claude, Agent::Omp] {
+        folder_of(&home, agent);
+    }
+    let (_guard, handle, view) = welcome_window(cx, rows.clone(), Some(places.clone()), WIDE);
+    // What the screen says of omp is built from what the plan gives it...
+    let plan = plan::plan(&rows, true);
+    let gets = plan.gets().iter().find(|gets| gets.agent == Agent::Omp).expect("omp is in the plan");
+    assert_eq!((gets.watching, gets.skill, gets.note), (plan::Watching::Itself, true, false));
+    let said = describe(cx, &view);
+    let line = said.lines().find(|line| line.starts_with("  also: omp")).unwrap_or_else(|| panic!("{said}"));
+    assert_eq!(line.contains("skill"), gets.skill, "{line}");
+    assert_eq!(line.contains("note"), gets.note, "{line}");
+    // ...and what Continue writes is what the plan gives it: its skill is in its folder, and nothing else is, for nothing is written to
+    // watch an agent that tells Cursio by itself. Claude Code, which is watched by what Cursio writes, has its hooks.
+    click(cx, handle, &view, "welcome-next");
+    let omp = files_under(&Agent::Omp.spec().default_home_in(&home), &places);
+    assert_eq!(omp.keys().map(String::as_str).collect::<Vec<_>>(), ["skills/cursio"], "{omp:?}");
+    let claude = std::fs::read_to_string(home.join(".claude/settings.json")).unwrap();
+    assert!(claude.contains("SessionStart"), "{claude}");
+    finish(&home);
 }
 
 #[gpui_kit::test]
@@ -506,6 +533,11 @@ fn what_exactly_says_of_each_agent_what_continue_wrote_for_it(cx: &mut TestAppCo
             let folder = agent.spec().default_home_in(&home);
             let (hooked, _) = crate::install::hooked_in_folder(agent.spec().key, &folder);
             assert!(matches!(hooked, crate::install::Hooked::Yes | crate::install::Hooked::Untrusted(_)), "{agent:?}: {hooked:?}");
+        }
+        // And an agent that tells Cursio by itself has nothing of Cursio's in its folder but the skill: nothing is written to watch it.
+        if gets.watching == Watching::Itself {
+            let kept = files_under(&agent.spec().default_home_in(&home), &places);
+            assert_eq!(kept.keys().map(String::as_str).collect::<Vec<_>>(), ["skills/cursio"], "{agent:?}: {kept:?}");
         }
     }
     finish(&home);
@@ -808,8 +840,11 @@ fn what_exactly_opens_a_table_of_what_each_agent_gets_and_is_scrolled_into_view_
 
 #[gpui_kit::test]
 fn in_a_low_window_the_body_scrolls_under_a_fixed_footer_and_says_so_with_a_fade_where_it_goes_on(cx: &mut TestAppContext) {
-    // The mix of the drawing: two agents that are watched and not taught and one that tells Cursio by itself add a line each to the box.
-    let rows = vec![ready(Agent::Claude), ready(Agent::Codex), ready(Agent::Gemini), ready(Agent::Dsh), ready(Agent::Omp)];
+    // The longest case: the mix of the drawing (two agents that are watched and not taught and one that tells Cursio by itself add a line each
+    // to the box) with three agents that have to sign in. The mix alone went on under the fold at 560 x 360 before fix14_welcome_small; the
+    // short card is lower now and holds it (the next test), so the case that still goes on is this one.
+    let mut rows = vec![ready(Agent::Claude), ready(Agent::Codex), ready(Agent::Gemini), ready(Agent::Dsh), ready(Agent::Omp)];
+    rows.extend([signed_out(Agent::Cursor), signed_out(Agent::Pi), signed_out(Agent::OpenCode)]);
     let (_guard, handle, view) = welcome_window(cx, rows, None, LOW);
     let at_rest = spots(cx, handle);
     assert!(describe(cx, &view).contains("  scroll: more below\n"), "{}", describe(cx, &view));
@@ -837,6 +872,22 @@ fn in_a_low_window_the_body_scrolls_under_a_fixed_footer_and_says_so_with_a_fade
 }
 
 #[gpui_kit::test]
+fn the_mix_of_the_drawing_with_omps_line_is_in_the_first_view_at_the_least_window_and_says_so_with_no_fade(cx: &mut TestAppContext) {
+    // fix14_welcome_small: the mix went on under a fade at 560 x 360 (the pin of this test was `scroll: more below`); the short card is
+    // lower now, so the two extra lines, omp's among them, and What exactly? are in the first view and nothing says there is more.
+    let rows = vec![ready(Agent::Claude), ready(Agent::Codex), ready(Agent::Gemini), ready(Agent::Dsh), ready(Agent::Omp)];
+    let (_guard, handle, view) = welcome_window(cx, rows, None, LOW);
+    let at_rest = spots(cx, handle);
+    let said = describe(cx, &view);
+    assert!(said.contains("  also: omp tells Cursio by itself: only its skill is written for it.\n"), "{said}");
+    assert!(!said.contains("  scroll:"), "{said}");
+    let (top, bottom) = seen_through(cx, &view);
+    let [_, y, _, h] = at_rest["welcome-exactly"];
+    assert!(y >= top - 1.0 && y + h <= bottom + 1.0, "What exactly? is at {y} high {h} and the body shows {top}..{bottom}");
+    assert!(bottom <= at_rest["welcome-next"][1] + 1.0, "the body ends above Continue");
+}
+
+#[gpui_kit::test]
 fn in_the_smallest_window_the_marks_the_switch_with_its_sentence_what_exactly_and_continue_are_all_in_the_first_view(cx: &mut TestAppContext) {
     // Three agents, one of them with nothing to say but that it is here: the screen of the owner's own Mac.
     let rows = vec![ready(Agent::Claude), ready(Agent::Codex), ready(Agent::Pi), away(Agent::Cursor)];
@@ -853,11 +904,89 @@ fn in_the_smallest_window_the_marks_the_switch_with_its_sentence_what_exactly_an
     assert!(exactly_y + exactly_h <= bottom + 1.0, "What exactly? is wholly in what the body shows: {exactly_y}+{exactly_h} in a body to {bottom}");
 }
 
+/// The small windows that the Welcome is looked at in, with the least of them first: four lower than `SHORT` (the smallest, two more
+/// that the report's pictures could be taken at, and one in the band that was roomy before `SHORT` went from 440 to 500) and the first that
+/// is not short, where the roomy card has to hold the same.
+const SMALL_SIZES: [(f32, f32); 5] = [LOW, (560.0, 400.0), (720.0, 420.0), (640.0, 480.0), (700.0, 500.0)];
+
+/// `count` of Claude Code, Cursor Agent and Gemini CLI that have to sign in, and Codex, which is ready: the screen of the report's `c-small`
+/// with one, and with more of them the one that has the most lines under the marks.
+fn signed_out_beside_one_that_is_ready(count: usize) -> Vec<Row> {
+    let mut rows: Vec<Row> = [Agent::Claude, Agent::Cursor, Agent::Gemini].into_iter().take(count).map(signed_out).collect();
+    rows.push(ready(Agent::Codex));
+    rows
+}
+
+/// The names of the controls of the Sign in lines of these rows.
+fn sign_in_names(rows: &[Row]) -> Vec<String> {
+    let needing = rows.iter().filter(|row| Dot::of(row.phase()) == Dot::NeedsSignIn);
+    needing.map(|row| format!("sign-in-{}", probe::slug(row.agent.title(), String::new))).collect()
+}
+
+#[gpui_kit::test]
+fn in_a_small_window_the_switch_what_exactly_and_continue_are_in_the_first_view_with_one_and_two_agents_that_need_sign_in(cx: &mut TestAppContext) {
+    for size in SMALL_SIZES {
+        for count in [1, 2] {
+            let rows = signed_out_beside_one_that_is_ready(count);
+            let (_guard, handle, view) = welcome_window(cx, rows.clone(), None, size);
+            let at_rest = spots(cx, handle);
+            let (top, bottom) = seen_through(cx, &view);
+            // Everything that is pressed in the body is wholly in what the body shows, before anything is scrolled.
+            let mut pressed = vec!["welcome-switch".to_string(), "welcome-switch-words".to_string(), "welcome-exactly".to_string()];
+            pressed.extend(sign_in_names(&rows));
+            for name in &pressed {
+                let [_, y, _, h] = *at_rest.get(name).unwrap_or_else(|| panic!("{name} is not drawn: {:?}", at_rest.keys()));
+                assert!(
+                    y >= top - 1.0 && y + h <= bottom + 1.0,
+                    "{count} agent(s) to sign in, {size:?}: {name} is at {y} high {h} and the body shows {top}..{bottom}"
+                );
+            }
+            // So nothing is under the fold, and no fade says that there is: and Continue is in the window, under the body.
+            let said = describe(cx, &view);
+            assert!(!said.contains("  scroll:"), "{count} agent(s) to sign in, {size:?}: {said}");
+            let [_, next_y, _, next_h] = at_rest["welcome-next"];
+            assert!(next_y + next_h <= size.1 && next_y >= bottom - 1.0, "{count}, {size:?}: Continue is {:?} under a body to {bottom}", at_rest["welcome-next"]);
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn with_three_agents_that_need_sign_in_in_a_short_window_the_body_goes_on_under_a_fade_and_continue_stays_where_it_is(cx: &mut TestAppContext) {
+    let rows = signed_out_beside_one_that_is_ready(3);
+    let (_guard, handle, view) = welcome_window(cx, rows.clone(), None, LOW);
+    let at_rest = spots(cx, handle);
+    // The longest case does not fit: the body says so with its fade at the foot, and the three Sign in lines and the switch are in sight.
+    assert!(describe(cx, &view).contains("  scroll: more below\n"), "{}", describe(cx, &view));
+    let (top, bottom) = seen_through(cx, &view);
+    for name in sign_in_names(&rows).iter().map(String::as_str).chain(["welcome-switch-words"]) {
+        let [_, y, _, h] = at_rest[name];
+        assert!(y >= top - 1.0 && y + h <= bottom + 1.0, "{name} is at {y} high {h} and the body shows {top}..{bottom}");
+    }
+    // Taken to its end, what exactly? is in sight and above the foot, which has not moved; the fade then says that there is more above.
+    let most = cx.update(|cx| f32::from(view.read(cx).scroll.max_offset().y));
+    assert!(most > 0.0, "the body goes on: {most}");
+    scroll_to(cx, handle, &view, most);
+    assert!(describe(cx, &view).contains("  scroll: more above\n"), "{}", describe(cx, &view));
+    let at_the_end = spots(cx, handle);
+    for fixed in ["welcome-next", "welcome-close"] {
+        assert_eq!(at_rest[fixed], at_the_end[fixed], "{fixed} stays where it is while the body scrolls");
+    }
+    let (top, bottom) = seen_through(cx, &view);
+    let [_, y, _, h] = at_the_end["welcome-exactly"];
+    assert!(y >= top - 1.0 && y + h <= bottom + 1.0, "what exactly? is at {y} high {h} and the body shows {top}..{bottom} at its end");
+    assert!(bottom <= at_the_end["welcome-next"][1] + 1.0, "the body ends above the footer");
+    // It is pressed there, and opens its table.
+    press_where_it_is(cx, handle, "welcome-exactly", 1);
+    assert!(describe(cx, &view).contains("  exactly: open [What exactly?]\n"), "{}", describe(cx, &view));
+}
+
 #[gpui_kit::test]
 fn no_control_is_over_another_or_beyond_the_side_of_the_card_at_either_size_in_any_state(cx: &mut TestAppContext) {
     let states: Vec<(&str, Vec<Row>, bool)> = vec![
         ("three agents", vec![ready(Agent::Claude), ready(Agent::Codex), away(Agent::Cursor)], false),
         ("three agents, table open", vec![ready(Agent::Claude), ready(Agent::Codex), away(Agent::Cursor)], true),
+        ("two to sign in, one ready", signed_out_beside_one_that_is_ready(2), false),
+        ("three to sign in, one ready, table open", signed_out_beside_one_that_is_ready(3), true),
         ("sign-in and ready", vec![signed_out(Agent::Claude), ready(Agent::Codex)], false),
         ("the mix, table open", vec![ready(Agent::Claude), ready(Agent::Gemini), ready(Agent::Dsh), ready(Agent::Omp), signed_out(Agent::Pi)], true),
         ("none", none_found(), false),
