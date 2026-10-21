@@ -228,7 +228,13 @@ impl Workspace {
             // Nothing is listened to where nothing is looked at.
             self.files.live = Live::default();
             self.files_menu = None;
-            self.files.card.put_away();
+            // A file read beside its Thread stays when it is still beside without the panel (the panel is what made the panes narrow);
+            // a file that would cover the panes goes with it, as it always did.
+            if self.file_fits_beside(window) {
+                self.put_away_but_the_file();
+            } else {
+                self.files.card.put_away();
+            }
             // The keyboard does not stay in a place that is not there.
             if self.files.search.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window)) {
                 self.focus_current(window, cx);

@@ -2573,6 +2573,10 @@ pub struct State {
     /// How wide it was made, once it was taken by its edge.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub files_width: Option<f32>,
+    /// How wide a file that is read beside its Thread was made, once the divider between them was taken: the file's width, in points.
+    /// Not said: the file has its share of the pane (`workspace::file_beside`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub viewer_width: Option<f32>,
     /// What that panel showed when it was not the files: "changes". An older layout may say "sessions" (see `files`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub files_view: Option<String>,
@@ -3922,6 +3926,7 @@ mod tests {
             rail_sort: Some("order".into()),
             files: true,
             files_width: Some(310.0),
+            viewer_width: Some(512.0),
             files_view: Some("changes".into()),
             projects: vec!["/Users/me/code/app".into(), "/Users/me/code/other".into()],
             session_names: [("claude:5f2c".to_string(), "the parser rewrite".to_string())].into(),
@@ -4026,6 +4031,7 @@ mod tests {
         assert!(!serde_json::to_string(&State { rail_sort: None, ..state.clone() }).unwrap().contains("rail_sort"));
         assert!(text.contains(r#""files":true"#));
         assert!(text.contains(r#""files_width":310.0"#));
+        assert!(text.contains(r#""viewer_width":512.0"#));
         assert!(text.contains(r#""files_view":"changes""#));
         assert!(text.contains(r#""projects":["/Users/me/code/app","/Users/me/code/other"]"#));
         // Not shown is not written, and a layout without the field is read as that.
@@ -4033,6 +4039,8 @@ mod tests {
         // A width that was never chosen is not written, and nor is a view that was not.
         assert!(!serde_json::to_string(&State { files_width: None, ..state.clone() }).unwrap().contains("files_width"));
         assert!(!serde_json::to_string(&State { files_view: None, ..state.clone() }).unwrap().contains("files_view"));
+        // The width of a file read beside its Thread is written when it was made, and not when it was not.
+        assert!(!serde_json::to_string(&State { viewer_width: None, ..state.clone() }).unwrap().contains("viewer_width"));
         // No projects, none written.
         assert!(!serde_json::to_string(&State { projects: Vec::new(), ..state.clone() }).unwrap().contains("projects"));
         // The names given to sessions are written as they are, and when there are none, not at all.
@@ -4202,6 +4210,8 @@ mod tests {
         assert_eq!(state.rail_sort, None);
         assert!(!state.files);
         assert_eq!(state.files_width, None);
+        // A layout from before a file could be read beside its Thread has no width for it: the file has its share.
+        assert_eq!(state.viewer_width, None);
         assert_eq!(state.files_view, None);
         assert!(!state.sessions);
         assert_eq!(state.sessions_width, None);
