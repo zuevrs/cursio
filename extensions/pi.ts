@@ -1,17 +1,283 @@
-// cursio-extension: 1
+// cursio-extension: 2
 //
-// Tells Cursio how pi is: at work, waiting for you, done. `cursio hooks install pi`
-// put this file here, and `cursio hooks uninstall pi` takes it out again.
+// Tells Cursio how pi is: at work, waiting for you, done, and registers Cursio's
+// own tools for the active chat_tools level. `cursio hooks install pi` put this
+// file here, and `cursio hooks uninstall pi` takes it out again.
 //
-// It says nothing anywhere but in a pane of Cursio, which says it can hear it
-// (WARP_CLI_AGENT_PROTOCOL_VERSION in the environment). What is said is what
-// Warp made up for agents to tell a terminal: one escape sequence to the
-// terminal, with a line of JSON in it.
-import { writeFileSync } from "node:fs";
-import { basename } from "node:path";
+// It says nothing anywhere but in a pane or Thread of Cursio. What is said for
+// status is what Warp made up for agents to tell a terminal: one escape sequence
+// to the terminal, with a line of JSON in it.
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, join } from "node:path";
+
+function parseConfigLevel(text: string): string | null {
+  let chatTools: string | null = null;
+  let toolsSet: string | null = null;
+  let inToolsSection = false;
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.replace(/#.*$/, "").trim();
+    if (!line) continue;
+    if (line.startsWith("[") && line.endsWith("]")) {
+      inToolsSection = line.slice(1, -1).trim() === "tools";
+      continue;
+    }
+    const match = line.match(/^([A-Za-z0-9_]+)\s*=\s*"([^"]*)"/);
+    if (!match) continue;
+    if (!inToolsSection && match[1] === "chat_tools") {
+      chatTools = match[2].trim().toLowerCase();
+    } else if (inToolsSection && match[1] === "set") {
+      toolsSet = match[2].trim().toLowerCase();
+    }
+  }
+  if (chatTools) return chatTools;
+  if (toolsSet === "look") return "read";
+  if (toolsSet === "screen") return "all";
+  if (toolsSet === "panes") return "panes";
+  return null;
+}
+
+function argsForLevel(level: string): string[] | null {
+  switch (level.trim().toLowerCase()) {
+    case "none":
+    case "off":
+    case "":
+      return null;
+    case "read":
+    case "look":
+      return ["mcp", "--read-only"];
+    case "all":
+    case "screen":
+      return ["mcp", "--all"];
+    case "panes":
+    default:
+      return ["mcp"];
+  }
+}
+
+function resolveCursioMcp(): { command: string; args: string[] } | null {
+  const command = process.env.CURSIO_BIN || "cursio";
+  if (process.env.CURSIO_TOOLS !== undefined) {
+    const baseArgs = argsForLevel(process.env.CURSIO_TOOLS);
+    if (!baseArgs) return null;
+    const rawArgs = (process.env.CURSIO_MCP_ARGS || "").trim();
+    const args = rawArgs ? rawArgs.split(/\s+/) : baseArgs;
+    return { command, args };
+  }
+  const configPath =
+    process.env.CURSIO_CONFIG ||
+    join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "cursio", "config.toml");
+  let level: string | null = null;
+  try {
+    if (existsSync(configPath)) {
+      level = parseConfigLevel(readFileSync(configPath, "utf8"));
+    }
+  } catch {
+    // Unreadable config falls back to the default level.
+  }
+  if (level === "none" || level === "off") return null;
+
+  const piDir = process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent");
+  const mcpPath = join(piDir, "mcp.json");
+  try {
+    if (existsSync(mcpPath)) {
+      const parsed = JSON.parse(readFileSync(mcpPath, "utf8"));
+      const entry = parsed?.mcpServers?.cursio;
+      if (entry && typeof entry === "object") {
+        if (entry.enabled === false) return null;
+        if (!level && Array.isArray(entry.args) && entry.args.length > 0) {
+          return {
+            command: typeof entry.command === "string" && entry.command ? entry.command : command,
+            args: entry.args.map((arg: unknown) => String(arg)),
+          };
+        }
+      }
+    }
+  } catch {
+    // Ignore malformed mcp.json and use the active chat_tools level.
+  }
+
+  const args = argsForLevel(level || "panes");
+  return args ? { command, args } : null;
+}
+
+function listCursioTools(command: string, args: string[]): any[] {
+  try {
+    const req = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) + "\n";
+    const res = spawnSync(command, args, {
+      input: req,
+      encoding: "utf8",
+      timeout: 5000,
+      stdio: ["pipe", "pipe", "ignore"],
+    });
+    if (!res.stdout) return [];
+    for (const line of res.stdout.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const msg = JSON.parse(trimmed);
+      if (msg?.id === 1 && Array.isArray(msg?.result?.tools)) {
+        return msg.result.tools;
+      }
+    }
+  } catch {
+    // If cursio mcp cannot be reached, register nothing rather than breaking pi startup.
+  }
+  return [];
+}
+
+function callCursioTool(
+  command: string,
+  args: string[],
+  name: string,
+  toolArgs: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<{ content: any[]; details?: any; isError?: boolean }> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (result: { content: any[]; details?: any; isError?: boolean }) => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(command, args, { stdio: ["pipe", "pipe", "ignore"] });
+    } catch (err: any) {
+      finish({
+        content: [{ type: "text", text: `cursio mcp failed to start: ${err?.message || err}` }],
+        details: { isError: true },
+        isError: true,
+      });
+      return;
+    }
+
+    const onAbort = () => {
+      try {
+        child.stdin?.write(
+          JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 1 } }) + "\n",
+        );
+        child.stdin?.end();
+        child.kill();
+      } catch {}
+      finish({
+        content: [{ type: "text", text: "Tool call cancelled." }],
+        details: { isError: true },
+        isError: true,
+      });
+    };
+
+    if (signal?.aborted) {
+      onAbort();
+      return;
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
+
+    let buf = "";
+    child.stdout?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk: string) => {
+      buf += chunk;
+      let nl = buf.indexOf("\n");
+      while (nl !== -1) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        nl = buf.indexOf("\n");
+        if (!line) continue;
+        try {
+          const msg = JSON.parse(line);
+          if (msg?.id === 1) {
+            signal?.removeEventListener("abort", onAbort);
+            try {
+              child.stdin?.end();
+            } catch {}
+            if (msg.error) {
+              const text = String(msg.error.message || "MCP error");
+              finish({ content: [{ type: "text", text }], details: { isError: true }, isError: true });
+            } else {
+              const res = msg.result ?? {};
+              const content =
+                Array.isArray(res.content) && res.content.length > 0
+                  ? res.content
+                  : [{ type: "text", text: "" }];
+              const isError = Boolean(res.isError);
+              finish({
+                content,
+                details: isError ? { isError: true } : undefined,
+                ...(isError ? { isError: true } : {}),
+              });
+            }
+            return;
+          }
+        } catch {
+          // Ignore non-JSON lines.
+        }
+      }
+    });
+
+    child.on("error", (err: any) => {
+      signal?.removeEventListener("abort", onAbort);
+      finish({
+        content: [{ type: "text", text: `cursio mcp error: ${err?.message || err}` }],
+        details: { isError: true },
+        isError: true,
+      });
+    });
+
+    child.on("close", () => {
+      signal?.removeEventListener("abort", onAbort);
+      finish({
+        content: [{ type: "text", text: "cursio mcp exited before answering." }],
+        details: { isError: true },
+        isError: true,
+      });
+    });
+
+    try {
+      const req =
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name, arguments: toolArgs ?? {} },
+        }) + "\n";
+      child.stdin?.write(req);
+    } catch (err: any) {
+      finish({
+        content: [{ type: "text", text: `Failed to write to cursio mcp: ${err?.message || err}` }],
+        details: { isError: true },
+        isError: true,
+      });
+    }
+  });
+}
 
 export default function (pi: any) {
-  if (!process.env.WARP_CLI_AGENT_PROTOCOL_VERSION) return;
+  const inPane = Boolean(process.env.WARP_CLI_AGENT_PROTOCOL_VERSION);
+  const inThread = process.env.CURSIO_TOOLS !== undefined || Boolean(process.env.CURSIO_CHAT);
+  if (!inPane && !inThread) return;
+
+  if (typeof pi?.registerTool === "function") {
+    const mcp = resolveCursioMcp();
+    if (mcp) {
+      for (const tool of listCursioTools(mcp.command, mcp.args)) {
+        if (!tool?.name) continue;
+        pi.registerTool({
+          name: String(tool.name),
+          label: String(tool.name),
+          description: String(tool.description ?? ""),
+          parameters: tool.inputSchema ?? { type: "object", properties: {} },
+          mcpServerName: "cursio",
+          mcpToolName: String(tool.name),
+          async execute(_toolCallId: string, params: Record<string, unknown>, signal?: AbortSignal) {
+            return await callCursioTool(mcp.command, mcp.args, String(tool.name), params ?? {}, signal);
+          },
+        });
+      }
+    }
+  }
+
+  if (!inPane) return;
 
   let session = "";
   let asked = "";

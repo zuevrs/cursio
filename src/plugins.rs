@@ -115,6 +115,14 @@ pub fn hooked(which: Which) -> (Hooked, String) {
     hooked_in(which, &which.folder())
 }
 
+/// Replaces an older Cursio extension in `which.folder()` with the current one, leaving any absent or foreign file alone.
+pub fn refresh_if_old(which: Which) {
+    let folder = which.folder();
+    if matches!(hooked_in(which, &folder).0, Hooked::Old) {
+        let _ = write(&which.file_in(&folder), which.source());
+    }
+}
+
 pub(crate) fn hooked_in(which: Which, folder: &Path) -> (Hooked, String) {
     let path = which.file_in(folder);
     let place = shown(&path);
