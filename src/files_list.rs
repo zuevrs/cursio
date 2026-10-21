@@ -370,7 +370,9 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown)
                 .when(listed, |this| this.flex_none().max_w(px(150.0)))
                 .when(!listed, |this| this.flex_1())
                 .text_color(match tint {
-                    Some(tint) => tint,
+                    // A changed file is told by its letter (and, in the Changes view, by its place in the list); its name is only
+                    // brighter than the others' and is no longer orange or green as well: three colours in a narrow list were noise.
+                    Some(_) => theme.text,
                     None if label.starts_with('.') => theme.text_faint,
                     None if dir => theme.text,
                     None => theme.text_dim,

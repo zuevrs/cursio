@@ -55,6 +55,10 @@ const MODELS_SHOWN: usize = 4;
 const COUNTED_FOR: Duration = Duration::from_secs(6);
 /// The most files of the changes that are listed.
 const MOST_LISTED: usize = 500;
+/// The one name of the act of putting a file, some of its lines, a piece of a change or the comments on an agent's prompt: the head of
+/// a file, the diff's hunk row, the search's foot, the menu of a row and the bar of several files all say it. Nothing is sent: the
+/// text lands on the input line and the person adds the question (the owner took this word over `Ask agent`, 2026-10-20).
+pub(in crate::workspace) const ADD_TO_PROMPT: &str = "Add to prompt";
 
 /// What a panel shows: the sessions, which have the panel at the left to themselves, or the files or the changes, which
 /// share the panel at the right (it has a switch for the two, and `Card::view` says which is shown there).
@@ -667,57 +671,7 @@ pub(super) fn counts_text(count: Option<&diff::Count>, theme: Theme) -> Option<g
     if count.removed > 0 {
         line = line.child(div().text_color(theme.danger).child(format!("\u{2212}{}", diff::thousands(count.removed))));
     }
-    if count.added + count.removed > 0 {
-        line = line.child(
-            div().flex().items_center().gap(px(1.0)).children(diff_cells(count.added, count.removed).into_iter().map(|cell| {
-                div().w(px(4.0)).h(px(9.0)).rounded_full().bg(match cell {
-                    Cell::Added => theme.ok,
-                    Cell::Removed => theme.danger,
-                    Cell::Plain => design::pressed(&theme, Tone::Raised),
-                })
-            })),
-        );
-    }
     Some(line)
-}
-
-/// A cell of the little bar that shows how a change divides into lines put in and lines taken out.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Cell {
-    Added,
-    Removed,
-    Plain,
-}
-
-/// The five cells of that bar, as the divisions of a pull request are drawn: each side has as many as its share of the lines
-/// comes to (rounded), a side that has any lines has at least one, and what no side has is plain.
-fn diff_cells(added: usize, removed: usize) -> [Cell; 5] {
-    let total = added + removed;
-    let mut cells = [Cell::Plain; 5];
-    if total == 0 {
-        return cells;
-    }
-    let share = |part: usize| (part as f64 / total as f64 * 5.0).round() as usize;
-    let mut green = if added > 0 { share(added).max(1) } else { 0 };
-    let mut red = if removed > 0 { share(removed).max(1) } else { 0 };
-    // The shares are rounded, so they can come to more than there are cells: the greater side gives way.
-    while green + red > 5 {
-        if green >= red {
-            green -= 1;
-        } else {
-            red -= 1;
-        }
-    }
-    for (ix, cell) in cells.iter_mut().enumerate() {
-        *cell = if ix < green {
-            Cell::Added
-        } else if ix < green + red {
-            Cell::Removed
-        } else {
-            Cell::Plain
-        };
-    }
-    cells
 }
 
 /// A path cut to at most `most` letters from its middle: where the folders of it are what tells which it is, its start (which part
@@ -743,9 +697,9 @@ fn middle(path: &str, most: usize) -> String {
     format!("{}\u{2026}{}", chars[..start].iter().collect::<String>(), chars[chars.len() - end..].iter().collect::<String>())
 }
 
-// The head of the panel at the right (`files_view`): the switch between Files and Changes, the quiet name of the project, the chip of
-// the pull request and the way to put the panel away. The lengths are design points, as the head is laid out in.
-/// The room kept at each edge of the head, and between the switch, the name and the way to put the panel away.
+// The head of the panel at the right (`files_view`): the switch between Files and Changes, the chip of the pull request when the
+// branch has one, and the way to put the panel away. The lengths are design points, as the head is laid out in.
+/// The room kept at each edge of the head, and between the switch, the chip and the way to put the panel away.
 const HEAD_EDGE: f32 = 8.0;
 /// The switch with no count beside Changes (its two words, set as they are), and the way to put the panel away.
 const HEAD_SWITCH: f32 = 133.0;
@@ -765,11 +719,10 @@ pub(super) struct HeadFit {
     pub chip: bool,
 }
 
-/// What the head of the panel keeps at a narrow `width`. It gives way in one order: the name of the project, which is only the room
-/// that is left, goes first; then the words of the chip are cut with an ellipsis, down to `HEAD_CHIP_LEAST` (the chip lays itself out
-/// by flex: that needs no deciding here); then the count beside Changes goes (`digits` is how many it has, none for no count); and
-/// the chip itself goes last, for the foot of the Changes view has the pull request too. The way to put the panel away is none of
-/// these: it is in the head at the narrowest the panel can be.
+/// What the head of the panel keeps at a narrow `width`. It gives way in one order: the words of the chip are cut with an ellipsis,
+/// down to `HEAD_CHIP_LEAST` (the chip lays itself out by flex: that needs no deciding here); then the count beside Changes goes
+/// (`digits` is how many it has, none for no count); and the chip itself goes last, for the foot of the Changes view has the pull
+/// request too. The way to put the panel away is none of these: it is in the head at the narrowest the panel can be.
 #[cfg(test)]
 pub(super) fn head_fit(width: f32, digits: usize, chip: bool) -> HeadFit {
     head_fit_with(width, digits, chip, 0.0)
@@ -2273,7 +2226,48 @@ impl Workspace {
             SharedString::from(name.to_string()),
             &theme,
         )
-        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+        .on_key_down(Self::stop_keys(cx, activate))
+        .child(element)
+    }
+
+    /// `card_stop` for a button that has a fill of its own. The ring of `card_stop` is an inset shadow of the stop's box, painted before
+    /// what is in it, so a fill covers it (a translucent one shows it dimmer than the rest of the rings); here the ring is the stop's last
+    /// child, laid over the button, and drawn only while the keyboard is on the stop (it has the focus and the last input was a key).
+    pub(super) fn card_stop_over<F>(
+        &self,
+        name: &str,
+        element: impl IntoElement,
+        radius: f32,
+        window: &Window,
+        cx: &mut Context<Self>,
+        activate: F,
+    ) -> Stateful<gpui_kit::Div>
+    where
+        F: Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    {
+        let focus = self.card_stop_handle(name, cx);
+        let ringed = focus.is_focused(window) && window.last_input_was_keyboard();
+        let theme = self.theme;
+        // What `controls::key_stop` does, but for the ring, which is the overlay below.
+        div()
+            .id(ElementId::Name(SharedString::from(format!("stop-{name}"))))
+            .relative()
+            .rounded(px(radius))
+            .track_focus(&focus)
+            .tab_stop(true)
+            .key_context(controls::stop_context(name.to_string()))
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+            .on_key_down(Self::stop_keys(cx, activate))
+            .child(element)
+            .when(ringed, |stop| stop.child(div().absolute().top_0().left_0().size_full().rounded(px(radius)).shadow(design::focus_ring(&theme))))
+    }
+
+    /// What a stop of the Tab key does with a key: Enter and Space press it, Esc gives the keyboard back to the pane.
+    fn stop_keys<F>(cx: &mut Context<Self>, activate: F) -> impl Fn(&KeyDownEvent, &mut Window, &mut gpui_kit::App) + 'static
+    where
+        F: Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    {
+        cx.listener(move |this, event: &KeyDownEvent, window, cx| {
             if event.keystroke.modifiers.platform || event.keystroke.modifiers.control || event.keystroke.modifiers.alt {
                 return;
             }
@@ -2290,8 +2284,7 @@ impl Workspace {
                 }
                 _ => {}
             }
-        }))
-        .child(element)
+        })
     }
 
     pub(super) fn card_switch(&self, counted: bool, shown: usize, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -2653,29 +2646,6 @@ mod tests {
         assert_eq!(middle("src/workspace/", 1), "\u{2026}");
         // Letters that are more than a byte are cut as letters.
         assert_eq!(middle("\u{43f}\u{440}\u{43e}\u{435}\u{43a}\u{442}/\u{43a}\u{43e}\u{434}/\u{43c}\u{43e}\u{434}\u{443}\u{43b}\u{44c}/", 9).chars().count(), 9);
-    }
-
-    #[test]
-    fn the_bar_of_a_change_has_a_cell_for_each_fifth_and_one_for_a_side_that_has_any_lines() {
-        use Cell::{Added as A, Plain as P, Removed as R};
-        assert_eq!(diff_cells(0, 0), [P; 5]);
-        assert_eq!(diff_cells(10, 0), [A; 5]);
-        assert_eq!(diff_cells(0, 3), [R; 5]);
-        assert_eq!(diff_cells(47, 45), [A, A, A, R, R]);
-        assert_eq!(diff_cells(50, 50), [A, A, R, R, R]);
-        // A side with a line or two is not lost to the rounding: it has its cell, and the other side gives way.
-        assert_eq!(diff_cells(1, 1000), [A, R, R, R, R]);
-        assert_eq!(diff_cells(1000, 1), [A, A, A, A, R]);
-        // Never more than five, never fewer than the sides there are.
-        for added in 0..60 {
-            for removed in 0..60 {
-                let cells = diff_cells(added, removed);
-                let (green, red) = (cells.iter().filter(|c| **c == A).count(), cells.iter().filter(|c| **c == R).count());
-                assert!(green + red <= 5);
-                assert_eq!(green > 0, added > 0, "{added} {removed}");
-                assert_eq!(red > 0, removed > 0, "{added} {removed}");
-            }
-        }
     }
 
     #[test]

@@ -956,7 +956,7 @@ impl Workspace {
     }
 
     /// Words that a plugin put on the composer line of the chat in `pane` (`ui.compose.insert`): they go on the end of what the person
-    /// wrote there, after a blank line, and are NEVER sent (`ChatView::add_text`, which the Files panel's "Put its name in the prompt"
+    /// wrote there, after a blank line, and are NEVER sent (`ChatView::add_text`, which the Files panel's "Add to prompt"
     /// uses too). A pane that has no chat, or is not in this window, takes none, and nothing is said: a plugin cannot know what a window
     /// shows. Words that would make the draft more than `DRAFT_MOST` long are not taken, so that a plugin cannot fill a person's draft.
     pub(super) fn plugin_compose(&mut self, _plugin: &str, pane: PaneId, text: &str, window: &mut Window, cx: &mut Context<Self>) {

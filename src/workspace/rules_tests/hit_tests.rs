@@ -30,7 +30,6 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     ("timeline-name-*", "the name of a lane of the Timeline: plain text with no hand and no fill (a lane has nothing to open; a pill of it goes to its tab)"),
     ("timeline-line-*", "the second line of a lane's label (what the lane is at): plain words as the name above it; its tooltip holds what the cut took off (`fix3_timeline_cuts`), and nothing is pressed"),
     ("overview-hint", "the line over the trays (what waits for you): words that are drawn whole in the room the New task button and the switch leave, in the first of two forms that fits, and never pressed (`fix3_timeline_cuts2`)"),
-    ("files-project", "the project's name at the end of the panel's head: words"),
     ("state-*", "the title of an empty or loading block of a panel: words"),
     ("session-title-*", "the title of a session in the list of Sessions: words, which the row takes the press for"),
     ("session-back-*", "the quiet mark that stands for the time on a session that came back (a dot and a word): shown, not pressed; the row takes the press"),

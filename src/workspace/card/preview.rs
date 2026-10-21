@@ -1,15 +1,15 @@
 //! A file of the project, read over the panes. A click on a file in the Files panel that has not changed opens it here, in the
 //! place where a change is looked at (`render_peek`): the name and the folder, how big it is, and the text with the numbers
-//! of its lines in the mono font. It is only read: the head has what can be done with the file (open it in an editor, put its
-//! name in the prompt, show it in Finder, copy its path), and Esc, or the cross, puts it away.
+//! of its lines in the mono font. It is only read: the head has the one button that adds the file to a prompt, the three dots for
+//! the rest (open it in an editor, show it in Finder, copy its path), and Esc, or the cross, puts it away.
 //!
 //! What is read is bounded (`disk::glance`): the first 2 MB, and of them the first 20,000 lines, with a line that says so. A
 //! picture is shown as one, on this computer. What is not text is a card with what is known of it. On another computer the
 //! file is read there, and the text comes over the connection.
 //!
 //! The text is coloured as the language of the file says (`crate::highlight`), and the numbers of its lines can be clicked: a click
-//! picks the line, a click with Shift the lines up to it, and "Send to agent" puts the name of the file with those lines, and the
-//! lines, on the line of an agent. A Markdown file can also be set as a page (`Page`). What is known of the lines, with no window,
+//! picks the line, a click with Shift the lines up to it, and "Add to prompt" puts the name of the file with those lines, and the
+//! lines, on the prompt of an agent. A Markdown file can also be set as a page (`Page`). What is known of the lines, with no window,
 //! is in `lines`.
 //!
 //! A plugin can draw a file too (`Open with NAME` in the menu of the Files panel, `[[openers]]` of its manifest): the peek is on the
@@ -333,13 +333,6 @@ impl Workspace {
         }
     }
 
-    /// The name of the file goes where the keyboard was, as a click on a file did before there was a place to read it.
-    fn preview_mention(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(path) = self.files.card.preview.as_ref().map(|preview| preview.path.clone()) else { return };
-        self.preview_close(window, cx);
-        self.mention_path(&path, window, cx);
-    }
-
     /// The file the card shows, and the line that was picked in it (the first when none): what the doors to the editor open.
     pub(in crate::workspace) fn preview_subject(&self) -> Option<(PathBuf, u32)> {
         let preview = self.files.card.preview.as_ref()?;
@@ -382,13 +375,6 @@ impl Workspace {
                 self.open_tab(Some(root), Some(line), window, cx);
             }
         }
-    }
-
-    /// The path of the file goes on the clipboard.
-    fn preview_copy(&mut self, cx: &mut Context<Self>) {
-        let Some(path) = self.files.card.preview.as_ref().map(|preview| preview.path.clone()) else { return };
-        cx.write_to_clipboard(ClipboardItem::new_string(path.to_string_lossy().into_owned()));
-        cx.emit(WorkspaceEvent::Tell("Copied the path".to_string()));
     }
 
     /// The keys of the place: Esc puts the file away, the arrows and the page keys scroll it, Home and End go to its ends.
@@ -630,103 +616,6 @@ impl Workspace {
         cx.notify();
     }
 
-    /// One button of the head: a picture and a word, or the picture alone where the place is narrow.
-    fn preview_button(
-        &self,
-        (id, icon, label, hint): (&'static str, &'static str, &'static str, &'static str),
-        compact: bool,
-        act: fn(&mut Workspace, &mut Window, &mut Context<Workspace>),
-        cx: &mut Context<Self>,
-    ) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        if compact {
-            probe::named(
-                controls::icon_button(id, icon, theme)
-                    .tooltip(widgets::tip(label, Some(hint), None, theme))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| act(this, window, cx))),
-                move || id.to_string(),
-            )
-            .into_any_element()
-        } else {
-            probe::named(
-                small_action(id, icon, label, theme)
-                    .tooltip(widgets::tip(label, Some(hint), None, theme))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| act(this, window, cx))),
-                move || id.to_string(),
-            )
-            .into_any_element()
-        }
-    }
-
-    /// "Open in editor" in the head. When it goes through the doors its tip says which editor and where ("Open in Zed", "Open in
-    /// Zed on devbox"); the word on the button stays short.
-    fn preview_editor_button(&self, compact: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        let id = "preview-open-editor";
-        let words = if self.preview_uses_door() { self.editor_door_words() } else { None };
-        let (title, hint) = match words {
-            Some((_, title, hint)) => (title, hint),
-            None => (
-                "Open in editor".to_string(),
-                "Opens the file in the editor from the config (editor), or $VISUAL or $EDITOR, or as the Mac opens it".to_string(),
-            ),
-        };
-        let act = cx.listener(|this, _: &ClickEvent, window, cx| this.preview_edit(window, cx));
-        if compact {
-            probe::named(
-                controls::icon_button(id, assets::OPEN, theme).tooltip(widgets::tip_with(title, hint, theme)).on_click(act),
-                move || id.to_string(),
-            )
-            .into_any_element()
-        } else {
-            probe::named(
-                small_action(id, assets::OPEN, "Open in editor", theme).tooltip(widgets::tip_with(title, hint, theme)).on_click(act),
-                move || id.to_string(),
-            )
-            .into_any_element()
-        }
-    }
-
-    /// "Send to agent" in the head. With lines picked it names them and is lit; with none it sends the file by its name.
-    fn preview_send_button(&self, picked: Option<LineRange>, name: &str, compact: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        let id = "file-preview-send";
-        let (said, title, hint) = match picked {
-            Some(lines) => (
-                format!("Send {lines}"),
-                format!("Send {lines} to the agent"),
-                format!("Puts {name} with {lines} on the agent’s line, to add to and send"),
-            ),
-            None => (
-                "Send to agent".to_string(),
-                "Send to the agent".to_string(),
-                format!("Puts {name} on the agent’s line. Click a line number for one line, Shift for a run"),
-            ),
-        };
-        let act = cx.listener(|this, _: &ClickEvent, window, cx| this.preview_send(window, cx));
-        if compact {
-            probe::named(
-                controls::icon_button(id, assets::SEND, theme).selected(picked.is_some()).tooltip(widgets::tip_with(title, hint, theme)).on_click(act),
-                move || id.to_string(),
-            )
-            .into_any_element()
-        } else {
-            // With lines picked the send is the one thing to do here: the primary word. Without, a quiet button with its picture.
-            match picked {
-                Some(_) => probe::named(
-                    small_button(id, said, true, theme).tooltip(widgets::tip_with(title, hint, theme)).on_click(act),
-                    move || id.to_string(),
-                )
-                .into_any_element(),
-                None => probe::named(
-                    small_action(id, assets::SEND, said, theme).tooltip(widgets::tip_with(title, hint, theme)).on_click(act),
-                    move || id.to_string(),
-                )
-                .into_any_element(),
-            }
-        }
-    }
-
     /// The choice between a Markdown file set as a page and the text it is written in, in the head: one control, which a click
     /// anywhere on it flips.
     fn preview_toggle(&self, page: Page, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
@@ -790,8 +679,78 @@ impl Workspace {
         .into_any_element()
     }
 
+    /// The one button that gives the file, or the lines that are picked, to an agent: it puts them on the prompt of the agent in front (or
+    /// of the only one, or of the one picked from a list) and sends nothing. It is the old `Send to agent` and `Add to the Thread` as
+    /// one; with nothing picked the two did the same. A picture alone where the head is narrow (the words are in its tip). It is a stop
+    /// of the Tab key, and its ring lies over its fill.
+    fn preview_add_button(&self, picked: Option<LineRange>, name: &str, compact: bool, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let id = "file-preview-send";
+        let (said, title, hint) = add_words(picked, name);
+        let act = cx.listener(|this, _: &ClickEvent, window, cx| this.preview_send(window, cx));
+        let button = if compact {
+            probe::named(
+                controls::icon_button(id, assets::SEND, theme).selected(picked.is_some()).tooltip(widgets::tip_with(title, hint, theme)).on_click(act),
+                move || id.to_string(),
+            )
+            .into_any_element()
+        } else {
+            match picked {
+                Some(_) => probe::named(lit_pill(id, said, theme).tooltip(widgets::tip_with(title, hint, theme)).on_click(act), move || id.to_string())
+                    .into_any_element(),
+                None => probe::named(pill(id, assets::SEND, said, theme).tooltip(widgets::tip_with(title, hint, theme)).on_click(act), move || id.to_string())
+                    .into_any_element(),
+            }
+        };
+        self.card_stop_over(id, button, design::R_SMALL, window, cx, |this, window, cx| this.preview_send(window, cx)).flex_none().into_any_element()
+    }
+
+    /// `Open in editor`, next to the words that say the file was cut: the head has no button of its own for it (the three dots have the
+    /// editors). When it goes through the doors its tip says which editor and where ("Open in Zed", "Open in Zed on devbox").
+    fn preview_editor_button(&self, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let id = "preview-open-editor";
+        let words = if self.preview_uses_door() { self.editor_door_words() } else { None };
+        let (title, hint) = match words {
+            Some((_, title, hint)) => (title, hint),
+            None => (
+                "Open in editor".to_string(),
+                "Opens the file in the editor from the config (editor), or $VISUAL or $EDITOR, or as the Mac opens it".to_string(),
+            ),
+        };
+        let act = cx.listener(|this, _: &ClickEvent, window, cx| this.preview_edit(window, cx));
+        let button = probe::named(pill(id, assets::OPEN, "Open in editor", theme).tooltip(widgets::tip_with(title, hint, theme)).on_click(act), move || id.to_string())
+            .into_any_element();
+        self.card_stop_over(id, button, design::R_SMALL, window, cx, |this, window, cx| this.preview_edit(window, cx)).flex_none().into_any_element()
+    }
+
+    /// The three dots of the head: the menu of the file, the one that a row of the tree has, without the lines that add its name to a
+    /// prompt (the first button of the head is that act).
+    fn preview_more_button(&self, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let button = probe::named(
+            controls::icon_button("preview-more", assets::MORE, theme)
+                .opens_list(false)
+                .tooltip(widgets::tip_for_icon("More", None, theme))
+                .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                    if let Some(path) = this.files.card.preview.as_ref().map(|preview| preview.path.clone()) {
+                        this.open_files_menu_with(path, false, event.position(), false, window, cx);
+                    }
+                })),
+            || "preview-more".to_string(),
+        );
+        self.card_stop("preview-more", button, design::R_SMALL, window, cx, |this, window, cx| {
+            if let Some(path) = this.files.card.preview.as_ref().map(|preview| preview.path.clone()) {
+                let spot = probe::context_menu_at("preview-more", (600.0, 80.0), window);
+                this.open_files_menu_with(path, false, spot, false, window, cx);
+            }
+        })
+        .flex_none()
+        .into_any_element()
+    }
+
     /// The place a file is read in, over the panes where a change is looked at.
-    pub(in crate::workspace) fn render_preview(&self, area: Rect, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    pub(in crate::workspace) fn render_preview(&self, area: Rect, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let Some(preview) = self.files.card.preview.as_ref() else {
             return div().into_any_element();
@@ -812,7 +771,8 @@ impl Workspace {
             Shown::Image | Shown::Binary => Some(size_said(preview.size)),
             Shown::Reading | Shown::Said(_) | Shown::Plugin(_) => None,
         };
-        let compact = area.w < 620.0;
+        // The head holds a name, a size, one button, the three dots and the cross: it goes to pictures only under 520 points.
+        let compact = area.w < 520.0;
         let local = !preview.far;
         // The lines that are picked count only where their numbers are shown.
         let picked = match preview.file() {
@@ -848,8 +808,7 @@ impl Workspace {
             }
             _ => None,
         });
-        let send = self.preview_send_button(picked, &name, compact, cx);
-        let header = div()
+        let base = div()
             .flex_none()
             .h(px(40.0))
             .overflow_hidden()
@@ -881,40 +840,15 @@ impl Workspace {
                 div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(details))
             }))
             .children(plugin_switch)
-            .children(flip)
-            .child(send)
-            .child(self.preview_editor_button(compact, cx))
-            .child(self.preview_button(
-                ("preview-mention", assets::SEND, "Add to the Thread", "Puts the name of the file in the prompt of the pane in front"),
-                compact,
-                Workspace::preview_mention,
-                cx,
-            ))
-            .when(local, |header| {
-                header.child(self.preview_button(
-                    ("preview-reveal", assets::FOLDER, "Reveal in Finder", "Shows the file in Finder"),
-                    true,
-                    |this, _, cx| {
-                        if let Some(preview) = this.files.card.preview.as_ref() {
-                            files::open(&preview.path, files::Open::Show);
-                        }
-                        cx.notify();
-                    },
-                    cx,
-                ))
-            })
-            .child(self.preview_button(
-                ("preview-copy", assets::FILE, "Copy path", "Puts the whole path of the file on the clipboard"),
-                true,
-                |this, _, cx| this.preview_copy(cx),
-                cx,
-            ))
-            .child(probe::named(
-                controls::icon_button("preview-close", assets::CLOSE, theme)
-                    .tooltip(widgets::tip("Close", None, Some("Esc".to_string()), theme))
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.preview_close(window, cx))),
-                || "preview-close".to_string(),
-            ));
+            .children(flip);
+        let close = probe::named(
+            controls::icon_button("preview-close", assets::CLOSE, theme)
+                .tooltip(widgets::tip("Close", None, Some("Esc".to_string()), theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.preview_close(window, cx))),
+            || "preview-close".to_string(),
+        );
+        let close = self.card_stop("preview-close", close, design::R_SMALL, window, cx, |this, window, cx| this.preview_close(window, cx)).flex_none();
+        let header = base.child(self.preview_add_button(picked, &name, compact, window, cx)).child(self.preview_more_button(window, cx)).child(close);
         let card = |icon: &'static str, title: String, line: String| {
             div()
                 .flex_1()
@@ -1048,10 +982,16 @@ impl Workspace {
                                     .text_size(px(11.5))
                                     .text_color(theme.text_faint)
                                     .child(probe::named(
-                                        div().child(SharedString::from(format!(
-                                            "Showing the first {} lines. The rest is not shown here: open the file in an editor.",
-                                            diff::thousands(*count)
-                                        ))),
+                                        // The way out is next to the words that name it (the head has no Open in editor of its own: it
+                                        // is a line of the menu of the three dots). Where the card is narrow the button wraps under them.
+                                        div()
+                                            .flex()
+                                            .flex_wrap()
+                                            .items_center()
+                                            .gap_x(px(10.0))
+                                            .gap_y(px(6.0))
+                                            .child(SharedString::from(format!("Showing the first {} lines. The rest is not shown here.", diff::thousands(*count))))
+                                            .child(self.preview_editor_button(window, cx)),
                                         || "preview-cut".to_string(),
                                     )),
                             )
@@ -1076,6 +1016,73 @@ impl Workspace {
             ))
             .into_any_element()
     }
+}
+
+/// What the button of the head says of what it adds, with the title and the line of its tip: the file by its name, or the lines that
+/// are picked in it (`Add lines 2\u{2013}4`). Nothing is sent, and the tip says so.
+fn add_words(picked: Option<LineRange>, name: &str) -> (String, String, String) {
+    match picked {
+        Some(lines) => {
+            let which = if lines.first == lines.last { format!("line {}", lines.first) } else { format!("lines {}\u{2013}{}", lines.first, lines.last) };
+            (
+                format!("Add {which}"),
+                format!("Add {which} to the prompt"),
+                format!("Puts {name} with {which} on the prompt of the agent in front. Nothing is sent: add your question, then send it"),
+            )
+        }
+        None => (
+            ADD_TO_PROMPT.to_string(),
+            "Add to the prompt".to_string(),
+            format!("Puts {name} on the prompt of the agent in front. Nothing is sent. Click a line number to add lines, Shift for a run"),
+        ),
+    }
+}
+
+/// A button of the head of a picture and a word that is found in 24 points, as `controls::HIT` asks: the quiet tone of `small_action`,
+/// a step higher and in 12-point words (`small_action` is 20 high and is found in 20). The ring of the stop that holds it is drawn over
+/// it (`Workspace::card_stop_over`).
+fn pill(id: &'static str, icon: &'static str, label: impl Into<SharedString>, theme: Theme) -> Stateful<gpui_kit::Div> {
+    let quiet = design::quiet(&theme);
+    div()
+        .id(id)
+        .h(px(controls::HIT))
+        .px(px(10.0))
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .rounded(px(design::R_SMALL))
+        .cursor_pointer()
+        .bg(quiet.fill)
+        .text_size(px(12.0))
+        .font_weight(gpui_kit::FontWeight::MEDIUM)
+        .text_color(quiet.ink)
+        .hover(move |style| style.bg(quiet.hover))
+        .active(move |style| style.bg(quiet.pressed))
+        .child(glyph(icon, controls::ICON_SMALL, quiet.ink))
+        .child(label.into())
+}
+
+/// The pill of a picked range (`Add line 2`): the one fill of the place, as `small_button`, but 24 points high (`controls::HIT`) where
+/// that is 22, and with the radius of its neighbours.
+fn lit_pill(id: &'static str, label: impl Into<SharedString>, theme: Theme) -> Stateful<gpui_kit::Div> {
+    let primary = design::primary(&theme);
+    div()
+        .id(id)
+        .h(px(controls::HIT))
+        .px(px(10.0))
+        .flex_none()
+        .flex()
+        .items_center()
+        .rounded(px(design::R_SMALL))
+        .cursor_pointer()
+        .bg(primary.fill)
+        .text_size(px(12.0))
+        .font_weight(gpui_kit::FontWeight::MEDIUM)
+        .text_color(primary.ink)
+        .hover(move |style| style.bg(primary.hover))
+        .active(move |style| style.bg(primary.pressed))
+        .child(label.into())
 }
 
 #[cfg(test)]
