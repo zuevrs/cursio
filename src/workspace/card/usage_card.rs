@@ -16,6 +16,8 @@
 use super::usage_foot::{self, Facts, agent_mark};
 use super::usage_words::{self as words, Told};
 use super::*;
+// The anatomy of a card (its numbers, its frame, its two sizes of words). `card` is already a module of `workspace`, the two panels.
+use crate::design::card as anatomy;
 use gpui_kit::{Anchor, anchored, deferred};
 
 /// How wide the card is, at most; a window narrower than this and its margins has a narrower card.
@@ -45,6 +47,12 @@ pub(super) fn day_ink(ago: usize, empty: bool, on: Tone, theme: &Theme) -> Hsla 
     }
 }
 
+/// The card itself: the frame of a card that floats (`design::card::frame`: its corner, its tone and what the tone casts, and the one ring
+/// that is its edge), which also clips what scrolls inside it. No border and no shadow is said beside it (`look_rules` keeps them out).
+pub(super) fn card_frame(theme: &Theme) -> gpui_kit::Div {
+    anatomy::frame(theme, Tone::Floating).overflow_hidden()
+}
+
 /// The card over the foot, with what takes the pointer and the keyboard under it. It is a child of the foot's block, and so of the
 /// panel the foot is in: the window draws what is deferred after the rest, over all of it.
 pub(super) fn layer(ws: &Workspace, facts: &Facts, window: &Window, cx: &mut Context<Workspace>) -> gpui_kit::AnyElement {
@@ -67,8 +75,10 @@ pub(super) fn layer(ws: &Workspace, facts: &Facts, window: &Window, cx: &mut Con
         .track_scroll(&usage.scroll)
         .flex()
         .flex_col()
-        .p(px(14.0))
-        .pt(px(8.0))
+        // The padding of a card. The first caption is a line of 26 and its words are 16 tall, so a gap over it puts the words one padding
+        // and a little from the top, where the last row of 24 and its 14 of words put them from the bottom.
+        .p(px(anatomy::PAD))
+        .pt(px(anatomy::GAP))
         .children(sections);
     let (away_left, away_right, escape) = (cx.entity(), cx.entity(), cx.entity());
     let real = window.viewport_size();
@@ -94,10 +104,8 @@ pub(super) fn layer(ws: &Workspace, facts: &Facts, window: &Window, cx: &mut Con
     let card = deferred(
         anchored().anchor(Anchor::BottomLeft).snap_to_window_with_margin(px(EDGE)).child(controls::mount(
             probe::named(
-                widgets::card(theme)
+                card_frame(&theme)
                     .w(px(width))
-                    .rounded(px(design::R_CONTROL))
-                    .edge(&theme, Tone::Floating)
                     // A press on the card is the card's: the scrim under it must not hear it and put the card away.
                     .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_mouse_down(gpui_kit::MouseButton::Right, |_, _, cx| cx.stop_propagation())
@@ -199,18 +207,24 @@ fn used_sections(ws: &Workspace, spend: &sessions::Spend, place: Option<&str>, c
     out
 }
 
-/// A quiet heading: a few words in the faintest ink, and at its right what is `aside` (the switch of the days is 24 points tall, and the
-/// heading that holds it is as tall as it needs).
+/// The words of a section's name: the card's second size, medium, in the dim ink (`design::card::sub`). They are read, and are no longer
+/// the faintest ink at the smallest size; the weight is what sets a name apart from the rows under it.
+pub(super) fn caption_words(theme: &Theme, word: &'static str) -> gpui_kit::Div {
+    anatomy::sub(theme.text_dim).font_weight(gpui_kit::FontWeight::MEDIUM).child(word)
+}
+
+/// The name of a section, and at its right what is `aside` (the switch of the days is 24 points tall, and the heading that holds it is as
+/// tall as it needs). The line is taller than its words, which is why the card's padding is less over the first one.
 fn caption(word: &'static str, aside: Option<gpui_kit::AnyElement>, theme: Theme) -> gpui_kit::Div {
-    div()
-        .flex_none()
-        .w_full()
-        .h(px(if aside.is_some() { 32.0 } else { 26.0 }))
-        .flex()
-        .items_center()
-        .justify_between()
-        .child(div().text_size(px(11.0)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text_faint).child(word))
-        .children(aside)
+    let key = probe::slug(word, || "section".to_string());
+    let words = {
+        let key = key.clone();
+        probe::named(caption_words(&theme, word), move || format!("card-usage-caption-{key}-words"))
+    };
+    probe::named(
+        div().flex_none().w_full().h(px(if aside.is_some() { 32.0 } else { 26.0 })).flex().items_center().justify_between().child(words).children(aside),
+        move || format!("card-usage-caption-{key}"),
+    )
 }
 
 /// A sentence in the faintest ink that is not a heading: why something is not told, or what is told only of another computer.

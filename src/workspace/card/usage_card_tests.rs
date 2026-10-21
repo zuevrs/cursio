@@ -220,6 +220,7 @@ fn every_control_of_the_card_and_the_foot_is_a_hit_of_24_points_at_100_and_at_14
         ("card-usage-note", "words: why limits are not told for another computer"),
         ("card-usage-trouble", "words: why another computer cannot tell what it used"),
         ("card-usage-edge", "the hairline over the foot"),
+        ("card-usage-caption-", "words: the name of a section, a line of 26 with its words of 16 in it, which no one presses"),
     ];
     let _scaled = Scaled;
     let _told = usage_foot::told_in_test(vec![told("Claude", 46, 96)]);
