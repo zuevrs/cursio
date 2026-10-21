@@ -140,6 +140,16 @@ pub(super) const MOST_TOOLS: usize = 2000;
 /// How many lines of a plan are shown; it is long, and what is shown of it is to judge by.
 pub(super) const MOST_PLAN: usize = 40;
 pub(super) const MOST_LINE: usize = 160;
+/// How long the line of a kept picture may be: the address of a file of the user's own `$TMPDIR` (at most a path, which percent-encoding can triple).
+const MOST_PICTURE_LINE: usize = 4096;
+
+/// Whether this line of what a tool gave back is only the address of a picture that was kept (`picture_text` wrote it). It is not cut at
+/// `MOST_LINE` like the words are: a `$TMPDIR` that is long, or a folder with spaces in its name, makes the address longer than a line of a
+/// card, and the card then has no picture and a line of words that begins with `![image](file:///`.
+fn is_kept_picture(line: &str) -> bool {
+    let line = line.trim_end();
+    line.len() <= MOST_PICTURE_LINE && line.starts_with("![image](file://") && line.ends_with(')') && !line.contains(char::is_whitespace)
+}
 
 /// A block of content as text.
 pub(super) fn block_text(content: Option<&Value>) -> String {
@@ -580,7 +590,7 @@ pub(super) fn details_of(content: &[Value], diff_shown: bool) -> Vec<Detail> {
             Some("content") => {
                 let said = block_text(entry.get("content"));
                 for line in said.lines().filter(|line| !line.trim().is_empty()) {
-                    details.push(Detail::Output(cut(line, MOST_LINE)));
+                    details.push(Detail::Output(cut(line, if is_kept_picture(line) { MOST_PICTURE_LINE } else { MOST_LINE })));
                 }
             }
             _ => {}
