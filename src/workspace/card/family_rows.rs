@@ -369,6 +369,7 @@ impl Workspace {
     /// The control that folds the panes of `agent` away and opens them: a chevron and `words`, `HIT` high and as wide as the room it has (a
     /// line of its own, under the row of the head or in the head of its feed). What the person chose stays, whatever the panes do after.
     /// `started` is how many it started when `words` do not say it (the head of a feed says only how they stand): the tooltip says it first.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn fold_toggle(&self, ix: usize, agent: &rail::Agent, folded: bool, words: String, started: Option<usize>, ink: Hsla, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let head = agent.key.clone();
