@@ -161,6 +161,7 @@ mod fast_mode_home;
 mod context_doors;
 mod ghost_chips;
 mod page_switch;
+mod row_look;
 use composer_and_bar::*;
 use mentions_and_drafts::*;
 use edit_and_revert::*;

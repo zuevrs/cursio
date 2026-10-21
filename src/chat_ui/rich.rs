@@ -76,8 +76,8 @@ pub(super) fn plain_row(tool: &Tool, (ix, root): (usize, usize), theme: Theme, m
     let lines = lines_of(&tool.details);
     let edits = lines.iter().any(|detail| matches!(detail, Detail::Added(_) | Detail::Removed(_)));
     let cut = if edits { CUT_DIFF } else { MOST_DETAIL };
-    let object = div().min_w_0().truncate().text_size(px(ROW)).text_color(theme.text).child(SharedString::from(said)).into_any_element();
-    let chips = change_counts(lines).map(|counts| counts_chip(counts, theme, mono).into_any_element()).into_iter().collect();
+    let object = object_el(&Object::Words(said), &look);
+    let chips = change_counts(lines).map(|counts| row_counts(counts, theme, mono).into_any_element()).into_iter().collect();
     let (kept, left) = counted(tool, lines);
     let all = Some((opens_to_more(lines, &tool.whole, cut), all_words(kept, left)));
     let parts = Parts { verb, object, chips, usual: turn::opens(&tool.details).then_some(false), line: None };
@@ -108,15 +108,22 @@ fn mark(look: &Look) -> AnyElement {
     }
 }
 
-/// A small word beside the title: the result of the row, in a line.
+/// A word beside the title: the result of the row, in a line. It is of the size of the title (`ROW`) and is told from it by its quiet
+/// ink: a smaller one would stand on a baseline of its own.
 fn chip(words: impl Into<String>, color: gpui_kit::Hsla, mono: Option<&SharedString>) -> AnyElement {
     div()
         .flex_none()
-        .text_size(px(META))
+        .text_size(px(ROW))
         .text_color(color)
         .when_some(mono.cloned(), |this, mono| this.font_family(mono))
         .child(SharedString::from(words.into()))
         .into_any_element()
+}
+
+/// `+3 −2` at the end of the row of a tool, of the size of the row. (`counts_chip` is the smaller one, for the heads of cards, where every
+/// word is of that size.)
+fn row_counts(counts: (usize, usize), theme: Theme, mono: &SharedString) -> Div {
+    counts_chip(counts, theme, mono).text_size(px(ROW))
 }
 
 /// What the verb of a row says in place of its own when the call failed, as Cursor says it: `Read attempted` of a read that did not come
@@ -132,16 +139,16 @@ pub(super) fn attempted_words(kind: &str, state: ToolState) -> Option<&'static s
 
 /// A name: the server and the tool of a call of a tool of a server, as words in the font of code (the first of them, `strong`, in the
 /// colour of the text and the other in the quiet one). It was a pill with a frame and a tint of the accent; the words say it as well.
-fn name_el(words: &str, strong: bool, theme: Theme, mono: &SharedString) -> AnyElement {
+/// It is as large as the verb before it (`CODE` and `ROW` are one size), so that the line has one baseline.
+fn name_el(words: &str, strong: bool, theme: Theme, mono: &SharedString) -> Div {
     div()
         .flex_none()
         .max_w(px(220.0))
         .truncate()
         .font_family(mono.clone())
-        .text_size(px(META))
+        .text_size(px(CODE))
         .text_color(if strong { theme.text } else { dim(theme) })
         .child(SharedString::from(words.to_string()))
-        .into_any_element()
 }
 
 /// A path: the folder it is in is said quietly, and the name of the file is not. The name is what stays when there is no room. The row has
@@ -170,7 +177,8 @@ fn path_el(path: &str, theme: Theme) -> AnyElement {
 fn path_link(path: &str, look: &Look) -> AnyElement {
     let (theme, view, said) = (look.theme, look.view.clone(), path.to_string());
     let lit = design::selected(&theme, Tone::Raised);
-    div()
+    let ix = look.ix;
+    let link = div()
         .id(("tool-path", look.ix))
         .min_w_0()
         .flex()
@@ -182,8 +190,79 @@ fn path_link(path: &str, look: &Look) -> AnyElement {
             let said = said.clone();
             view.update(cx, |this, cx| this.open_said_path(&said, cx)).ok();
         })
-        .child(path_el(path, theme))
-        .into_any_element()
+        .child(path_el(path, theme));
+    // Named, so that a test or a script reads whether a row has a link to a file: only an object that is a path has one.
+    named(link, move || format!("chat-line-path-{ix}")).into_any_element()
+}
+
+/// What the object of a row (what the verb was done to) is: a path, or words. What an agent writes as the title of a call is any of them:
+/// `src/main.rs` is a path, `Starting first omp agent` is a sentence and `agent_start docs` is a name and a word. Only a path is set as
+/// one (its folder quiet, its name in the medium weight, a press on it shows the file in the Files); words are ONE run in ONE ink, and are
+/// never cut at their first space into a bold word and a small rest, which is what put one phrase on two sizes and two baselines.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Object {
+    /// A path, and what the title says after it (`(lines 1-40)`), quietly.
+    Path { path: String, note: String },
+    Words(String),
+}
+
+/// Whether a word of a title is a path: it has no space in it and is no address with a scheme (`xd://agent_start` is a device, not a
+/// file), and it has a `/` in it, or is a name with an extension that has a letter in it (`Cargo.toml`, `main.rs`, `main.rs:42`) or a
+/// dotfile (`.gitignore`). A name such as `agent_start` or a word such as `Starting` is not one.
+fn is_path(word: &str) -> bool {
+    let word = word.trim_matches(|c: char| matches!(c, '`' | '\'' | '"' | ',' | ';' | '(' | ')'));
+    // `main.rs:42` and `main.rs:42:7` are places in a file: the file is what is looked at.
+    let word = word.trim_end_matches(|c: char| c.is_ascii_digit() || c == ':');
+    if word.is_empty() || word.contains(char::is_whitespace) || word.contains("://") {
+        return false;
+    }
+    word.contains('/')
+        || word.rsplit_once('.').is_some_and(|(stem, ext)| {
+            let a_word = ext.bytes().all(|b| b.is_ascii_alphanumeric()) && ext.bytes().any(|b| b.is_ascii_alphabetic());
+            a_word && (stem.is_empty() || ext.len() <= 8)
+        })
+}
+
+/// The object of a row from what the title says after its verb (`said`) and the file that the call is known to touch (`file`, from its
+/// details). A first word that is a path is the path (the call's own file, where there is one, when the title names the file without a
+/// folder: it is the more exact place), and the rest of the title is said quietly after it. A title of one word that is no address is
+/// the name of a file too (`Makefile`, `LICENSE`): it is one run either way. When it is not a path, the call's own file is the path where
+/// there is one, with the title after it where the title is a sentence; with none, the title is words.
+pub(super) fn object_of(said: &str, file: Option<&str>) -> Object {
+    let said = said.trim();
+    let (head, rest) = said.split_once(char::is_whitespace).map_or((said, ""), |(head, rest)| (head, rest.trim()));
+    let one_word = rest.is_empty() && !head.is_empty() && !head.contains("://");
+    if is_path(head) || one_word {
+        let path = file.filter(|_| !head.contains('/')).unwrap_or(head);
+        return Object::Path { path: path.to_string(), note: rest.to_string() };
+    }
+    match file {
+        // A sentence is what the agent said of the file.
+        Some(file) => Object::Path { path: file.to_string(), note: said.to_string() },
+        None => Object::Words(said.to_string()),
+    }
+}
+
+/// The object of a row as an element. A path is `path_link` with what is said after it in the same size and the quiet ink; words are one
+/// run. Every piece of the line of a row (the verb, the object, what follows it, the chips and the time) is of the one size `ROW`: the
+/// quiet ink, the medium weight of a name and the font of code tell them apart, and not a size, because pieces of two sizes in a flex row
+/// stand on two baselines (the smaller one higher when the row is not centred, a point off when it is).
+fn object_el(object: &Object, look: &Look) -> AnyElement {
+    let (theme, ix) = (look.theme, look.ix);
+    match object {
+        Object::Words(words) => div().min_w_0().truncate().text_size(px(ROW)).text_color(theme.text).child(SharedString::from(words.clone())).into_any_element(),
+        Object::Path { path, note } => div()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(S1))
+            .child(path_link(path, look))
+            .when(!note.is_empty(), |this| {
+                let words = div().min_w_0().truncate().text_size(px(ROW)).text_color(dim(theme)).child(SharedString::from(note.clone()));
+                this.child(named(words, move || format!("chat-line-note-{ix}")))
+            })
+            .into_any_element(),
+    }
 }
 
 /// Words that stand for something that was done to a thing: code in the font of code.
@@ -287,8 +366,17 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
     let time = time_words(look.state, took.map(|took| took.how_long()));
     // A tool that did not go well is a row like the rest (Cursor's way): no red word at the end of it and no red line under it. Why it did
     // not is what it printed, in the card that the row opens to; a read or an edit says `attempted` in its verb (`attempted_words`).
-    let mut said = parts.chips;
-    said.extend(time.map(|time| div().flex_none().text_size(px(META)).text_color(dim).child(SharedString::from(time)).into_any_element()));
+    // What stands after the object is of the size of the object (see `object_el`). Each piece of the line is named `chat-line-…` (not
+    // `chat-tool-…`: what counts the boxes of that prefix counts the rows), so that a test reads that they all stand in the one line.
+    let mut said: Vec<AnyElement> = parts
+        .chips
+        .into_iter()
+        .enumerate()
+        .map(|(at, chip)| named(div().flex_none().flex().child(chip), move || format!("chat-line-chip-{ix}-{at}")).into_any_element())
+        .collect();
+    said.extend(time.map(|time| {
+        named(div().flex_none().text_size(px(ROW)).text_color(dim).child(SharedString::from(time)), move || format!("chat-line-time-{ix}")).into_any_element()
+    }));
     let more = usual.is_some();
     let toggle = look.view.clone();
     // A row has no fill at rest and no frame: the tone of the pane a step towards the text when it is pointed at, and corners of 6.
@@ -326,7 +414,7 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
                 // Named by the row, so that a test or a script reads how wide the words of the verb are (`Read attempted` is wider than `Read`).
                 // Not `chat-tool-…`: what counts the boxes of that prefix counts the rows.
                 .child(named(div().flex().flex_none().child(verb_el(parts.verb, look.state, ix, theme)), move || format!("chat-verb-{ix}")))
-                .child(div().flex_1().min_w_0().flex().overflow_hidden().child(parts.object))
+                .child(named(div().flex_1().min_w_0().flex().overflow_hidden().child(parts.object), move || format!("chat-line-object-{ix}")))
                 .children(said)
                 .when(more, |this| this.child(chevron(open, moving, ("tool-chevron", ix), theme)))
                 // A row with nothing to open keeps the room of the chevron, so that the times of the rows are in one column.
@@ -430,14 +518,8 @@ fn read(look: &Look, cx: &App) -> AnyElement {
     if let Some((from, to)) = tools::range(&printed) {
         chips.push(chip(if from == to { format!("L{from}") } else { format!("L{from}\u{2013}{to}") }, dim(look.theme), Some(look.mono)));
     }
-    let (path, rest) = said.split_once(char::is_whitespace).map_or((said.as_str(), ""), |(path, rest)| (path, rest.trim()));
-    let object = div()
-        .min_w_0()
-        .flex()
-        .gap(px(S1))
-        .child(path_link(path, look))
-        .when(!rest.is_empty(), |this| this.child(div().flex_none().text_size(px(META)).text_color(dim(look.theme)).child(SharedString::from(rest.to_string()))))
-        .into_any_element();
+    // A file when the title says one; what is not one (`agent_start docs`) is words, in one run.
+    let object = object_el(&object_of(&said, None), look);
     let (kept, left) = counted(tool, lines);
     let all = Some((opens_to_more(lines, &tool.whole, HEAD), all_words(kept, left)));
     let lang = read_lang(tool);
@@ -468,18 +550,17 @@ fn change(look: &Look, cx: &App) -> AnyElement {
         Detail::File(path) => Some(path.clone()),
         _ => None,
     });
-    let (head, rest) = said.split_once(char::is_whitespace).map_or((said.as_str(), ""), |(head, rest)| (head, rest.trim()));
-    let shown_path = path.as_deref().filter(|_| head.is_empty() || !head.contains('/')).unwrap_or(head).to_string();
-    let object = div()
-        .min_w_0()
-        .flex()
-        .gap(px(S1))
-        .child(path_link(&shown_path, look))
-        .when(!rest.is_empty(), |this| this.child(div().flex_none().text_size(px(META)).text_color(dim(look.theme)).child(SharedString::from(rest.to_string()))))
-        .into_any_element();
+    // The file is the path where the title names one or the call is known to touch one; a title that says neither (`Starting first omp
+    // agent`) is words, in one run, and has no file to show and no hunk head to put one in.
+    let shown = object_of(&said, path.as_deref());
+    let shown_path = match &shown {
+        Object::Path { path, .. } => Some(path.clone()),
+        Object::Words(_) => None,
+    };
+    let object = object_el(&shown, look);
     let mut chips = Vec::new();
     if let Some(counts) = change_counts(lines) {
-        chips.push(counts_chip(counts, look.theme, look.mono).into_any_element());
+        chips.push(row_counts(counts, look.theme, look.mono).into_any_element());
     }
     let cut = if edits { CUT_DIFF } else { MOST_DETAIL };
     let (kept, left) = counted(tool, lines);
@@ -495,7 +576,7 @@ fn change(look: &Look, cx: &App) -> AnyElement {
         |all_open| {
             let source: &[Detail] = if all_open && !whole.is_empty() { &whole } else { lines };
             if edits {
-                let hunks = tools::hunks_from_details(Some(&shown_path), source);
+                let hunks = tools::hunks_from_details(shown_path.as_deref(), source);
                 if !hunks.is_empty() {
                     return Some(hunk_cards(&tool_id, look.root, &hunks, if all_open { usize::MAX } else { cut }, look, cx));
                 }
@@ -786,6 +867,9 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
     let tool = look.tool;
     let theme = look.theme;
     let lines = lines_of(&tool.details);
+    let ix = look.ix;
+    // What it was given, after its names, in the size of the line (the quiet ink tells it from them, not a smaller size).
+    let args = |args: String| named(div().min_w_0().truncate().text_size(px(ROW)).text_color(dim(theme)).child(SharedString::from(args)), move || format!("chat-line-args-{ix}"));
     let (verb, object) = match tools::server_of(&tool.title) {
         Some((server, name)) => (
             if look.state == ToolState::Running { "Calling" } else { "Called" }.to_string(),
@@ -794,9 +878,9 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
                 .flex()
                 .items_center()
                 .gap(px(S1))
-                .child(name_el(&server, true, theme, look.mono))
-                .child(name_el(&name, false, theme, look.mono))
-                .when_some(tool.args.clone(), |this, args| this.child(div().min_w_0().truncate().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(args))))
+                .child(named(name_el(&server, true, theme, look.mono), move || format!("chat-line-server-{ix}")))
+                .child(named(name_el(&name, false, theme, look.mono), move || format!("chat-line-name-{ix}")))
+                .when_some(tool.args.clone(), |this, words| this.child(args(words)))
                 .into_any_element(),
         ),
         None => (
@@ -807,7 +891,7 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
                 .items_center()
                 .gap(px(S1))
                 .child(div().flex_none().text_size(px(ROW)).text_color(theme.text).child(SharedString::from(tool.title.clone())))
-                .when_some(tool.args.clone(), |this, args| this.child(div().min_w_0().truncate().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(args))))
+                .when_some(tool.args.clone(), |this, words| this.child(args(words)))
                 .into_any_element(),
         ),
     };
@@ -885,7 +969,7 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
                     .py(px(1.0))
                     .rounded(px(crate::design::R_SMALL))
                     .cursor_pointer()
-                    .text_size(px(META))
+                    .text_size(px(ROW))
                     .text_color(dim)
                     .hover(|s| s.bg(theme.pill_hover).text_color(theme.text))
                     .on_click(move |_: &ClickEvent, _, cx| {
@@ -903,7 +987,7 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
     if look.state == ToolState::Running {
         let took = look.view.read_with(cx, |this, _| this.took.get(&ix).copied()).ok().flatten();
         if let Some(time) = child_time_words(ToolState::Running, took.map(|took| took.how_long())) {
-            let at = div().flex_none().text_size(px(META)).text_color(dim).child(SharedString::from(time));
+            let at = div().flex_none().text_size(px(ROW)).text_color(dim).child(SharedString::from(time));
             chips.push(named(at, move || format!("chat-subagent-time-{ix}")).into_any_element());
         }
     }
