@@ -44,15 +44,35 @@ pub const SPEC: VendorSpec = VendorSpec {
     mcp_home_discovery_rels: &[],
     mcp_has_embedded_projects_table: false,
     skills_subdir: None,
-    no_skills_reason: None,
+    no_skills_reason: Some("dsh has no skills folder that Cursio knows"),
     parent_dir_marks_presence: false,
-    can_take_session_start_hint: false,
+    can_take_session_start_hint: true,
     prompt_folders: &[],
     hooks: Some(&HOOKS),
     sessions: None,
     acp_quirks: &QUIRKS,
-    asked_sessions: None,
+    asked_sessions: Some(&ASKED),
 };
+
+pub struct DshAsked;
+
+pub static ASKED: DshAsked = DshAsked;
+
+impl super::VendorAskedStore for DshAsked {
+    fn sessions(
+        &self,
+        roots: &[PathBuf],
+        dir: &Path,
+        reach: crate::sessions::Reach<'_>,
+    ) -> Vec<crate::sessions::Past> {
+        crate::asked::sessions_in(crate::sessions::Product::Dsh, dir, roots, reach)
+    }
+
+    fn has_content(&self, dir: &Path, who: &str, cwd: &Path, id: &str) -> bool {
+        crate::asked::has_content(dir, who, cwd, id)
+            || crate::acp::dsh_history::load(id, cwd).is_some_and(|h| !h.updates.is_empty())
+    }
+}
 
 impl VendorAcpQuirks for DshQuirks {
     fn local_history(&self, session: &str, cwd: &Path) -> Option<Vec<Value>> {
@@ -75,6 +95,10 @@ impl VendorHooks for DshHooks {
 
     fn install_or_remove_in(&self, folder: &Path, verb: &str, dry: bool, _trust: bool) -> (Vec<String>, Option<String>) {
         dsh_command_in(folder, verb, dry)
+    }
+
+    fn session_start_reply(&self, _report: &Value, hint: &str) -> Option<String> {
+        Some(hint.to_string())
     }
 }
 

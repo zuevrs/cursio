@@ -69,7 +69,7 @@ fn read_head(candidate: &Candidate, live: &HashSet<String>, now: SystemTime) -> 
             Some(Past { product, id: head.id?, cwd: head.cwd?, title: head.title?, at, file: Some(path.clone()), archived: false, named: false })
         }
         // Their sessions are not in files.
-        Product::Cursor | Product::OpenCode => None,
+        Product::Cursor | Product::OpenCode | Product::Gemini | Product::Dsh => None,
     }
 }
 

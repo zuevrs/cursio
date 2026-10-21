@@ -904,7 +904,7 @@ pub fn fork_route(product: Product, chat: Option<Capabilities>, id: &str) -> Opt
             Product::Claude => Some(Route::ResumeFlag(vec!["--resume".into(), id.into(), "--fork-session".into()])),
             Product::Codex => Some(Route::Subcommand(vec!["fork".into(), id.into()])),
             Product::Omp => Some(Route::AcpFork),
-            Product::Pi | Product::Cursor | Product::OpenCode => None,
+            Product::Pi | Product::Cursor | Product::OpenCode | Product::Gemini | Product::Dsh => None,
         },
     }
 }
