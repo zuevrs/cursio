@@ -6,6 +6,7 @@
 //! person set is open when the page is (`more_is_set` says when).
 
 use super::*;
+use crate::checkpoint::Limits;
 
 /// What the line of the fold says is in it, under its title.
 pub(in crate::settings_ui) const MORE_ABOUT: &str = "What agents are told, Undo, thinking, restarts, agents of your own";
@@ -29,6 +30,27 @@ pub(in crate::settings_ui) const PROGRAMS: &str = "Programs to follow";
 pub(in crate::settings_ui) const PROGRAMS_WORDS: &str = "programs agents follow track names custom";
 pub(in crate::settings_ui) const PALETTE_AGENTS: &str = "Agents in the palette";
 pub(in crate::settings_ui) const PALETTE_AGENTS_WORDS: &str = "palette command start launch agents custom";
+
+/// Whether a row inside `More` is not as it starts: that is what makes the fold open when the page is (`advanced_set`, the one rule of every
+/// fold of the Settings pages), so that something a person changed is never behind a line they have to find. Each key is read the way its
+/// row reads it and set beside what an empty file says, so the rule follows a default that moves. `tell_agents` is left out on purpose:
+/// the Set up switch of an agent's row, which is above the fold, writes it, and the fold would open under the hand that pressed there. The
+/// form for an agent of your own has no state, and the limits of the checkpoints (a row of two values) are set in the file only, which is
+/// why a limit that was moved is a reason to open the fold: nothing else on the page says it.
+pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
+    let start = Config::default();
+    !config.agent_programs.is_empty()
+        || !config.agents.is_empty()
+        || config.agents_may_focus != start.agents_may_focus
+        || config.checkpoints_in_chats() != start.checkpoints_in_chats()
+        || Limits::from_config(config) != Limits::from_config(&start)
+        || config.show_thoughts() != start.show_thoughts()
+        || config.new_page() != start.new_page()
+        || config.resume_agents() != start.resume_agents()
+        || config.orchestration.enabled != start.orchestration.enabled
+        || config.orchestration.max_depth != start.orchestration.max_depth
+        || config.orchestration.max_children != start.orchestration.max_children
+}
 
 impl SettingsView {
     /// The fold: the page's group of advanced settings, called More.

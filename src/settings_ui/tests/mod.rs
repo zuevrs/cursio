@@ -10,4 +10,5 @@ mod projects_line;
 mod small_words;
 mod terminal;
 mod agents_calm;
+mod agents_more;
 mod tools_calm;

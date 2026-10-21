@@ -390,8 +390,8 @@ fn searchable(items: &[Item], group: Option<&'static str>, into: &mut Vec<(&'sta
     }
 }
 
-/// The names of the groups of advanced settings: the Terminal page's (where the shell keeps its history) and the Agents page's
-/// (the programs that are followed, and the ones the palette starts).
+/// The names of the groups of advanced settings: the Terminal page's (where the shell keeps its history) and the Agents page's, called More
+/// (what agents are told and may do, Undo, what a Thread shows, the programs that are followed, and the ones the palette starts).
 const ADVANCED_TERMINAL: &str = "terminal";
 const ADVANCED_AGENTS: &str = "agents";
 
@@ -403,7 +403,7 @@ const ADVANCED_AGENTS: &str = "agents";
 fn advanced_set(page: Page, config: &Config, limits_on: bool) -> Vec<&'static str> {
     match page {
         Page::Terminal if !config.terminal.history_file.trim().is_empty() => vec![ADVANCED_TERMINAL],
-        Page::Agents if !config.agent_programs.is_empty() || !config.agents.is_empty() => vec![ADVANCED_AGENTS],
+        Page::Agents if catalogue_page::more::more_is_set(config) => vec![ADVANCED_AGENTS],
         Page::Tools if tools_page::more_is_set(config, limits_on) => vec![tools_page::ADVANCED_TOOLS],
         _ => Vec::new(),
     }
