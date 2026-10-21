@@ -5,7 +5,7 @@
 //! The panels at the sides are in `card`; the state of this (`Peek`, `Review`, the place a comment is typed in) is kept there,
 //! in `Card`, with what the panels keep, and is made and drawn here.
 
-use super::card::{Card, counts_text, heading, said, small_button};
+use super::card::{ADD_ICON, Card, counts_text, heading, said, small_button};
 use super::*;
 use crate::{diff, gitops};
 use gpui_kit::Focusable as _;
@@ -25,7 +25,13 @@ const MOST_DRAWN: usize = 1500;
 const LINE: f32 = 20.0;
 
 /// What is said when something is to be put on the line of a pane that would run it.
-const NOT_HERE: &str = "The pane in front would run pasted lines as commands: bring an agent in front and send again.";
+const NOT_HERE: &str = "The pane in front would run pasted lines as commands: bring an agent in front and add it again.";
+
+/// What is said when one more comment would not go into the message of the review: those that are written are to be added to the prompt
+/// first (the review's button is the one name of that act, `Add to prompt`).
+fn review_is_full(most: usize) -> String {
+    format!("{most} comments are as many as go in one message: add them to the prompt first.")
+}
 
 /// How tall the head of the overlay is: the same as the heads of the docks beside it (`files_view::DOCK_HEAD`), so that the
 /// lines under them meet.
@@ -611,10 +617,7 @@ impl Workspace {
             (true, None) => {}
             (false, Some(at)) => review.comments[at].said = said,
             (false, None) if review.comments.len() >= diff::MOST_COMMENTS => {
-                cx.emit(WorkspaceEvent::Tell(format!(
-                    "{} comments are as many as go in one message: send them first.",
-                    diff::MOST_COMMENTS
-                )));
+                cx.emit(WorkspaceEvent::Tell(review_is_full(diff::MOST_COMMENTS)));
             }
             (false, None) => review.comments.push(diff::Comment { said, ..anchor }),
         }
@@ -1127,7 +1130,7 @@ impl Workspace {
             .px(px(9.0))
             .text_size(px(SECOND))
             .font_weight(gpui_kit::FontWeight::MEDIUM)
-            .child(glyph(assets::SEND, controls::ICON, colours.text))
+            .child(glyph(ADD_ICON, controls::ICON, colours.text))
             .child(SharedString::from(words.to_string()))
             .tooltip(widgets::tip_with(help.0, help.1.to_string(), theme))
     }
@@ -1835,6 +1838,30 @@ mod tests {
         assert_eq!(Target::Agent.label(), "Add to prompt");
         assert_eq!(Target::Line.label(), "Add to prompt");
         assert_eq!(Target::Nowhere.label(), "Not here");
+    }
+
+    #[test]
+    fn what_a_refusal_of_the_door_says_to_do_is_to_add_again_and_not_to_send() {
+        // The door's name is `Add to prompt` (nothing is sent), so its refusals ask for the same act in the same words.
+        assert_eq!(NOT_HERE, "The pane in front would run pasted lines as commands: bring an agent in front and add it again.");
+        assert_eq!(review_is_full(20), "20 comments are as many as go in one message: add them to the prompt first.");
+        for said in [NOT_HERE.to_string(), review_is_full(20)] {
+            assert!(!said.to_lowercase().contains("send"), "{said}");
+        }
+    }
+
+    #[test]
+    fn the_doors_that_only_add_to_a_prompt_wear_the_plus_and_not_the_arrow_of_a_message_that_has_left() {
+        assert_eq!(ADD_ICON, crate::assets::PLUS);
+        // The arrow is the sending icon of the `assets` module; its path is cut in two here so that this test does not find itself.
+        let arrow = concat!("assets::", "SEND");
+        for (door, source) in [
+            ("the head of a file", include_str!("card/preview.rs")),
+            ("the pills of a change and of a review", include_str!("peek.rs")),
+            ("the button of a failed check", include_str!("card/ship_view.rs")),
+        ] {
+            assert!(!source.contains(arrow), "{door} wears the arrow of a message that has left, and it sends nothing");
+        }
     }
 
     #[test]

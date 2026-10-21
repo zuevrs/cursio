@@ -60,6 +60,9 @@ const MOST_LISTED: usize = 500;
 /// a file, the diff's hunk row, the search's foot, the menu of a row and the bar of several files all say it. Nothing is sent: the
 /// text lands on the input line and the person adds the question (the owner took this word over `Ask agent`, 2026-10-20).
 pub(in crate::workspace) const ADD_TO_PROMPT: &str = "Add to prompt";
+/// The picture of that act, on every door that says it: the plus the window already has for adding (the field's attach button wears
+/// it). Never `assets::SEND`, the arrow of a message that has left: a door that only puts words on the line must not wear it.
+pub(in crate::workspace) const ADD_ICON: &str = assets::PLUS;
 
 /// What a panel shows: the sessions, which have the panel at the left to themselves, or the files or the changes, which
 /// share the panel at the right (it has a switch for the two, and `Card::view` says which is shown there).

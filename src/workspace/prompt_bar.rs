@@ -67,10 +67,21 @@ impl PromptMode {
         }
     }
 
+    /// What the button that follows a typed line says. The shell runs the line; an agent is only given it: the words land on its prompt
+    /// (`Workspace::ask_agent_with`, nothing is sent), which is the act with the one name.
     pub fn action_label(self) -> &'static str {
         match self {
             PromptMode::Shell => "Run",
-            PromptMode::Agent => "Send",
+            PromptMode::Agent => super::card::ADD_TO_PROMPT,
+        }
+    }
+
+    /// The picture on that button: the arrow for a line that is run, the plus for words that are added to a prompt (the arrow says a
+    /// message has left, and none does).
+    pub fn action_icon(self) -> &'static str {
+        match self {
+            PromptMode::Shell => crate::assets::SEND,
+            PromptMode::Agent => super::card::ADD_ICON,
         }
     }
 
@@ -581,7 +592,7 @@ impl Render for PromptBar {
                         this.submit(window, cx);
                     }))
                     .tooltip(widgets::tip(mode.action_label(), None, Some("\u{23ce}".to_string()), theme))
-                    .child(glyph(crate::assets::SEND, controls::ICON, primary.ink)),
+                    .child(glyph(mode.action_icon(), controls::ICON, primary.ink)),
                 || "term-prompt-submit".to_string(),
             )
         });
@@ -659,6 +670,16 @@ mod tests {
         assert_eq!(mode, PromptMode::Agent);
         assert_eq!(mode.badge(), "@ Agent");
         assert_eq!(mode.toggle(), PromptMode::Shell);
+    }
+
+    #[test]
+    fn the_button_after_a_typed_line_runs_it_in_the_shell_and_adds_it_to_the_prompt_of_an_agent() {
+        // In agent mode the words only land on the prompt of an agent (`ask_agent_with`): the button says so, with the plus of adding, and
+        // never `Send` with the arrow of a message that has left. In the shell the line is run, and the arrow stays.
+        assert_eq!(PromptMode::Shell.action_label(), "Run");
+        assert_eq!(PromptMode::Agent.action_label(), "Add to prompt");
+        assert_eq!(PromptMode::Agent.action_icon(), crate::assets::PLUS);
+        assert_eq!(PromptMode::Shell.action_icon(), crate::assets::SEND);
     }
 
     #[test]

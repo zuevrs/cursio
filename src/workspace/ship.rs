@@ -1952,7 +1952,7 @@ impl Workspace {
         }
     }
 
-    /// "Send to agent" on a failed check: the end of what it said is read out of the way of the window, then put on the line of an
+    /// "Add to prompt" on a failed check: the end of what it said is read out of the way of the window, then put on the line of an
     /// agent. One at a time.
     pub(super) fn ship_send_check(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let ship = &self.files.card.ship;
