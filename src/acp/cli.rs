@@ -279,7 +279,7 @@ pub fn command(args: &[String]) -> i32 {
         return super::list::run(options);
     }
     // The tools that were asked for are this program, started by the agent: they are known now, and not before.
-    options.mcp_servers = servers_here(options.tools);
+    options.mcp_servers = servers_here(options.tools, &options.cwd);
     // Whether the turns keep checkpoints is the config's to say, and is asked at each turn.
     options.checkpoints = Some(checkpoints_by_config);
     run(options)

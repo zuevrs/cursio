@@ -6,9 +6,7 @@
 //! the session itself, for this chat alone, so that nothing is written in any agent's files.
 
 use std::cell::RefCell;
-#[cfg(test)]
-use std::collections::BTreeMap;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
 use crate::config::ChatTools;
@@ -206,12 +204,23 @@ impl ToolScope {
 
 thread_local! {
     static LAST_PARSED_SCOPE: RefCell<Option<ToolScope>> = const { RefCell::new(None) };
+    static LAST_SKIPPED_MCP_NOTES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
 pub(super) fn remember_parsed_scope(scope: Option<ToolScope>) {
     LAST_PARSED_SCOPE.with(|slot| {
         *slot.borrow_mut() = scope;
     });
+}
+
+pub(super) fn remember_skipped_mcp_notes(notes: Vec<String>) {
+    LAST_SKIPPED_MCP_NOTES.with(|slot| {
+        *slot.borrow_mut() = notes;
+    });
+}
+
+pub(super) fn take_skipped_mcp_notes() -> Vec<String> {
+    LAST_SKIPPED_MCP_NOTES.with(|slot| std::mem::take(&mut *slot.borrow_mut()))
 }
 
 pub(super) fn active_scope_for(level: ChatTools) -> ToolScope {
@@ -248,7 +257,6 @@ impl McpServerSpec {
         })
     }
     /// Converts an enabled stdio `library::Server` into an `McpServerSpec`.
-    #[cfg(test)]
     pub fn from_library_server(server: &crate::library::Server) -> Option<McpServerSpec> {
         if !server.enabled || server.command.trim().is_empty() || !server.url.trim().is_empty() {
             return None;
@@ -299,15 +307,84 @@ pub fn server(level: ChatTools, exe: &Path, env: impl Fn(&str) -> Option<String>
     server_for_scope(&ToolScope::from_chat_tools(level), exe, env)
 }
 
-/// The tool servers of a chat that is run here: Cursio's own for the level that was asked (this program, with this chat's world).
+/// Checks whether a server command can be found and executed on this computer.
+pub fn command_can_start(command: &str, path_var: Option<&str>) -> Result<(), String> {
+    let cmd = command.trim();
+    if cmd.is_empty() {
+        return Err("empty command".into());
+    }
+    let is_exec = |path: &Path| -> Result<(), String> {
+        let meta = std::fs::metadata(path).map_err(|_| format!("{cmd} was not found"))?;
+        if !meta.is_file() {
+            return Err(format!("{cmd} is not a file"));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if meta.permissions().mode() & 0o111 == 0 {
+                return Err(format!("{cmd} is not executable"));
+            }
+        }
+        Ok(())
+    };
+    if cmd.contains('/') {
+        return is_exec(Path::new(cmd));
+    }
+    let search = path_var.unwrap_or("/usr/bin:/bin");
+    for dir in std::env::split_paths(std::ffi::OsStr::new(search)) {
+        if is_exec(&dir.join(cmd)).is_ok() {
+            return Ok(());
+        }
+    }
+    Err(format!("{cmd} was not found"))
+}
+
+/// Resolves `cursio mcp` followed by project `.mcp.json` / `.cursor/mcp.json` servers and enabled Library MCP servers
+/// (`library.rs`), leaving out any server whose command cannot start and returning a quiet note for each one left out.
+/// Secrets in `env` are never included in the note.
+pub fn servers_for_session(
+    scope: &ToolScope,
+    exe: &Path,
+    project_root: &Path,
+    library: &crate::library::Library,
+    env: impl Fn(&str) -> Option<String>,
+) -> (Vec<McpServerSpec>, Vec<String>) {
+    let Some(cursio) = server_for_scope(scope, exe, &env) else {
+        return (Vec::new(), Vec::new());
+    };
+    let path_var = env("PATH");
+    let mut seen = BTreeSet::new();
+    seen.insert(cursio.name.clone());
+    let mut servers = vec![cursio];
+    let mut notes = Vec::new();
+    for spec in discover_project_mcp(project_root).into_iter().chain(discover_library_mcp(library)) {
+        if !seen.insert(spec.name.clone()) {
+            continue;
+        }
+        match command_can_start(&spec.command, path_var.as_deref()) {
+            Ok(()) => servers.push(spec),
+            Err(why) => notes.push(format!("MCP server {} could not start ({why}) and was left out.", spec.name)),
+        }
+    }
+    (servers, notes)
+}
+
+/// The tool servers of a chat that is run here: Cursio's own for the level that was asked (this program, with this chat's world),
+/// followed by the project's `.mcp.json` servers and the enabled Library MCP servers (`library.rs`).
 /// Where this program cannot find where it is, there are none, and it is said.
-pub(super) fn servers_here(level: ChatTools) -> Vec<McpServerSpec> {
+pub(super) fn servers_here(level: ChatTools, project_root: &Path) -> Vec<McpServerSpec> {
+    remember_skipped_mcp_notes(Vec::new());
     let scope = active_scope_for(level);
     if scope.is_none() {
         return Vec::new();
     }
     match std::env::current_exe() {
-        Ok(exe) => server_for_scope(&scope, &exe, |name| std::env::var(name).ok()).into_iter().collect(),
+        Ok(exe) => {
+            let library = crate::library::Library::current();
+            let (servers, notes) = servers_for_session(&scope, &exe, project_root, &library, |name| std::env::var(name).ok());
+            remember_skipped_mcp_notes(notes);
+            servers
+        }
         Err(error) => {
             eprintln!("cursio: acp: no tools for this chat: where is cursio? {error}");
             Vec::new()
@@ -315,10 +392,8 @@ pub(super) fn servers_here(level: ChatTools) -> Vec<McpServerSpec> {
     }
 }
 
-#[cfg(test)]
 const MAX_MCP_CONFIG_BYTES: u64 = 16 * 1024 * 1024;
 
-#[cfg(test)]
 fn read_bounded_mcp(path: &Path) -> Option<String> {
     let meta = std::fs::metadata(path).ok()?;
     if !meta.is_file() || meta.len() > MAX_MCP_CONFIG_BYTES {
@@ -327,7 +402,6 @@ fn read_bounded_mcp(path: &Path) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
-#[cfg(test)]
 fn strings_from_json(value: Option<&Value>) -> Vec<String> {
     value
         .and_then(Value::as_array)
@@ -335,7 +409,6 @@ fn strings_from_json(value: Option<&Value>) -> Vec<String> {
         .unwrap_or_default()
 }
 
-#[cfg(test)]
 fn env_from_json(value: Option<&Value>) -> Vec<(String, String)> {
     let Some(val) = value else {
         return Vec::new();
@@ -370,7 +443,6 @@ fn env_from_json(value: Option<&Value>) -> Vec<(String, String)> {
     Vec::new()
 }
 
-#[cfg(test)]
 fn spec_from_json_entry(name: &str, entry: &Value, opencode: bool) -> Option<McpServerSpec> {
     let trimmed_name = name.trim();
     if trimmed_name.is_empty() {
@@ -408,7 +480,6 @@ fn spec_from_json_entry(name: &str, entry: &Value, opencode: bool) -> Option<Mcp
 
 /// Parses MCP stdio servers and all configured server names from a JSON MCP configuration text
 /// (`.mcp.json`, `.cursor/mcp.json`, `.claude.json`, `opencode.json`, etc.).
-#[cfg(test)]
 pub fn parse_mcp_json_entries(
     text: &str,
     opencode: bool,
@@ -494,7 +565,6 @@ fn parse_codex_toml_entries(text: &str) -> (Vec<McpServerSpec>, BTreeSet<String>
 ///
 /// Strictly read-only: never modifies any project files. If both `.mcp.json` and `.cursor/mcp.json` define a server
 /// with the same name, `.mcp.json` takes precedence.
-#[cfg(test)]
 pub fn discover_project_mcp(project_root: &Path) -> Vec<McpServerSpec> {
     let mut out = Vec::new();
     let mut seen = BTreeSet::new();
@@ -514,7 +584,6 @@ pub fn discover_project_mcp(project_root: &Path) -> Vec<McpServerSpec> {
 }
 
 /// Discovers enabled stdio MCP servers from Cursio's `Library` (`mcp.toml`).
-#[cfg(test)]
 pub fn discover_library_mcp(library: &crate::library::Library) -> Vec<McpServerSpec> {
     let Ok(servers) = library.servers() else {
         return Vec::new();
