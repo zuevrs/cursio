@@ -343,3 +343,7 @@ fn the_down_key_of_the_list_goes_to_the_next_row_under_the_headings_and_not_the_
     // Needs you 1, 2 then Running 0 then Done 3: from the Manager the next row is the one that finished, and then round to the first.
     assert_eq!(walked, [3, 1, 2, 0]);
 }
+
+/// What a family cost (`build11_family_cost`): the sum on the Manager's card and in what the bar over a Thread's field is given.
+#[path = "family_cost_tests.rs"]
+mod cost;

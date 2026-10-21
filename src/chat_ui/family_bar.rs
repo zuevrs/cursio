@@ -96,6 +96,13 @@ impl ChatView {
         }
         let latest = self.family_latest(cx);
         let mut out = vec![format!("family bar: {}", bar.head())];
+        // What the family cost, as the head says it at its right end and as the tip of it lists who told what (nothing when there is no sum).
+        if let Some(words) = bar.cost.words().filter(|_| !bar.kids.is_empty()) {
+            out.push(format!("family bar cost: {words}"));
+            if let Some((title, hint)) = bar.cost.tip() {
+                out.push(format!("family bar cost tip: {title} | {hint}"));
+            }
+        }
         out.push(format!("family bar list: {}", if !self.family.shut && !bar.kids.is_empty() { "open" } else { "shut" }));
         if let Some(note) = bar.refused.as_ref().filter(|_| !bar.kids.is_empty()) {
             out.push(format!("family bar row: {}", Event::Refused(note.clone()).words()));
@@ -123,6 +130,10 @@ impl ChatView {
             return None;
         }
         let theme = self.theme;
+        // The sum is not there while the family has none to say: a script's `ctl` must not find it where it was.
+        if bar.cost.words().is_none() || bar.kids.is_empty() {
+            crate::probe::forget_exact("chat-family-cost");
+        }
         // A place to answer for each pane that asks, and none for a pane that does not.
         self.family.fields.retain(|pane, _| bar.kids.iter().any(|kin| kin.pane == *pane && kin.look == Look::Waiting));
         for kin in bar.kids.iter().filter(|kin| kin.look == Look::Waiting) {
@@ -223,18 +234,26 @@ fn head_of(bar: &Bar, open: bool, theme: Theme, view: &WeakEntity<ChatView>) -> 
             })
         })
         .child(glyph(assets::GIT_BRANCH, 12.0, lead))
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .text_size(px(META))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(ink)
-                .child(SharedString::from(bar.head())),
-        )
+        .child(named(
+            div().min_w_0().truncate().text_size(px(META)).font_weight(FontWeight::MEDIUM).text_color(ink).child(SharedString::from(bar.head())),
+            || "chat-family-words".to_string(),
+        ))
         .child(div().flex_1())
+        .children(bar.cost.words().filter(|_| !refused_only).map(|words| cost_chip(&bar.cost, words, dim, theme)))
         .when(!refused_only, |this| this.child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_UP }, 12.0, theme.text_faint)));
     named(head, || "chat-family-pill".to_string()).into_any_element()
+}
+
+/// What the family cost, at the right end of the head before the chevron: `$1.20`, or `at least $0.54` when an agent of it does not tell. Quiet
+/// words (`dim`, the legible grey: the theme's faint text is for marks) that keep their place whole where the words of the head are cut
+/// (`flex_none`), and say whom they are of, in the order they started, when pointed at.
+fn cost_chip(cost: &family::Cost, words: String, ink: gpui_kit::Hsla, theme: Theme) -> AnyElement {
+    let chip = div().id("chat-family-cost").flex_none().text_size(px(META)).text_color(ink).child(SharedString::from(words));
+    let chip = match cost.tip() {
+        Some((title, hint)) => chip.tooltip(widgets::tip_with(title, hint, theme)),
+        None => chip,
+    };
+    named(chip, || "chat-family-cost".to_string()).into_any_element()
 }
 
 /// The row of a start that was refused, over the others, in the colour of what went wrong; pointed at, it says what the note means.

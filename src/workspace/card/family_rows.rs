@@ -140,7 +140,38 @@ impl Workspace {
                 })
             })
             .collect();
-        family::Bar::new(kids, refused)
+        family::Bar::new(kids, refused).with_cost(self.family_cost(&[chat], &agents, cx))
+    }
+
+    /// What the family under the panes `heads` cost so far, as the agents in it say (`family::cost_under`). Only a Thread tells: it keeps
+    /// what its session cost in its own view of the conversation, read here from the pane itself (and not from the rail's slot, which has
+    /// no currency and is empty for a pane whose program ended). An agent in a Terminal is a member that does not tell, a pane that is no agent
+    /// is no member, and a pane that is open counts also when its program has ended: its dollars go when its pane is closed.
+    pub(in crate::workspace) fn family_cost(&self, heads: &[PaneId], agents: &[rail::Agent], cx: &gpui_kit::App) -> family::Cost {
+        let relations: Vec<(u32, Option<u32>)> = self.panes.keys().map(|id| (*id, self.session.parent_pane(*id))).collect();
+        family::cost_under(heads, &relations, |pane| {
+            let terminal = self.panes.get(&pane)?.terminal.read(cx);
+            let thread = terminal.chat();
+            let said = thread.and_then(|chat| chat.usage.as_ref()).and_then(|usage| usage.cost.clone());
+            match agents.iter().find(|agent| agent.key.1 == pane) {
+                Some(agent) => Some((self.family_name(agent), said)),
+                None if thread.is_some() => Some((self.name_of(pane, &terminal.heading()), said)),
+                None => None,
+            }
+        })
+    }
+
+    /// The sum of what the family cost, at the right end of the foot of a Manager's card on the Board: quiet words in the colour of the card's
+    /// project and counts, that keep their place when the words before them are cut (`flex_none`), and say whom they are of when pointed at.
+    /// Nothing where the family has no sum to say.
+    pub(in crate::workspace) fn cost_chip(&self, cost: &family::Cost, ix: usize) -> Option<gpui_kit::AnyElement> {
+        let words = cost.words()?;
+        let chip = div().id(("board-family-cost", ix)).flex_none().child(SharedString::from(words));
+        let chip = match cost.tip() {
+            Some((title, hint)) => chip.tooltip(widgets::tip_with(title, hint, self.theme)),
+            None => chip,
+        };
+        Some(probe::named(chip, move || format!("board-family-cost-{ix}")).into_any_element())
     }
 
     /// How the panes under the panes `heads` stand now, each counted once, as the window has the family: what works, what asks, what
