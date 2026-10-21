@@ -71,7 +71,7 @@ fn into_view(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Set
 }
 
 /// A press on a control that may be under the fold: the page is taken down to it first.
-fn press_on(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &'static str) -> Drawn {
+pub(super) fn press_on(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &'static str) -> Drawn {
     into_view(cx, handle, view, name);
     click(cx, handle, name);
     drawn(cx, handle)
