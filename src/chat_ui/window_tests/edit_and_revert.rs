@@ -831,7 +831,7 @@ pub(super) fn at_work_with_everything_over_the_card() -> Vec<Event> {
 }
 
 #[gpui_kit::test]
-fn the_roster_the_plan_and_the_queue_are_as_wide_as_the_card_flush_with_it_and_end_in_a_line_where_their_tone_is_the_next_one(cx: &mut TestAppContext) {
+fn the_roster_the_plan_and_the_queue_are_as_wide_as_the_card_flush_with_it_and_the_queue_ends_in_a_line_where_its_tone_is_the_next_one_and_the_plan_in_none(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, at_work_with_everything_over_the_card());
     for appearance in [Appearance::Dark, Appearance::Light] {
         for width in [360.0f32, 520.0, 860.0] {
@@ -863,15 +863,13 @@ fn the_roster_the_plan_and_the_queue_are_as_wide_as_the_card_flush_with_it_and_e
                     "the queued lines end in a line of one point across the card's width, on the card {when}: {rule:?} over {card:?}"
                 );
                 assert!(!boxes.contains_key("plan-divider"), "a plan that is shut ends in its line of how far it has come, not in a divider {when}");
-                // A plan that is open ends in a divider too: its steps are of the tone of the card, or near it (a strip of 41 over 38).
+                // A plan that is open has no line either (the calm way of the cards: no line inside a card, and the strip is the card's cap):
+                // it ends in its last row, and what docks under it begins there. It had a divider of one point, and the strip was a point taller.
                 view.update(cx, |view, cx| view.toggle_strip(cx));
                 let boxes = drawn_at(window, cx, width);
                 as_wide_as_the_card(&boxes, "plan-strip", &when);
-                let (plan, rule) = (boxes["plan-strip"], boxes["plan-divider"]);
-                assert!(
-                    (rule.3 - 1.0).abs() < 0.5 && (rule.0 - card.0).abs() < 0.5 && (rule.2 - card.2).abs() < 0.5 && (rule.1 + rule.3 - (plan.1 + plan.3)).abs() < 0.5,
-                    "an open plan ends in a line of one point across the card's width {when}: {rule:?} in {plan:?}"
-                );
+                let plan = boxes["plan-strip"];
+                assert!(!boxes.contains_key("plan-divider"), "an open plan has no line of its own at its end {when}: {:?}", names_with(&boxes, "plan-"));
                 assert!(gap(plan, boxes["chat-queued-strip"]).abs() < 0.5, "the queued lines dock flush under the open plan {when}");
                 view.update(cx, |view, cx| view.toggle_strip(cx));
             })
