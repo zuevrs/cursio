@@ -115,6 +115,10 @@ pub(super) fn settings_window(cx: &mut TestAppContext, page: Page, config: &Conf
         })
     })
     .expect("the window is open");
+    // Start and finish the card's 120 ms arrival (`widgets::arrive`) before any test reads boxes,
+    // so `probe::all`'s whole-point rounding never catches a mid-rise fraction between touching rows.
+    drawn(cx, handle);
+    crate::widgets::advance_clock(std::time::Duration::from_millis(500));
     (guard, handle, view)
 }
 
