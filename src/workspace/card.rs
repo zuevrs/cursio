@@ -880,7 +880,13 @@ fn model_rows(models: &[sessions::ByModel]) -> Vec<ModelRow> {
     let mut rows: Vec<ModelRow> = Vec::new();
     for part in models {
         let (name, id) = match &part.model {
-            Some(id) => (pricing::short_name(id), Some(id.clone())),
+            Some(id) => {
+                let short = match id.as_str() {
+                    "Cursor Agent" | "OpenCode" | "Gemini CLI" | "dsh" => id.clone(),
+                    _ => pricing::short_name(id),
+                };
+                (short, Some(id.clone()))
+            }
             None => ("other".to_string(), None),
         };
         let cents = id.as_deref().and_then(|id| pricing::cost_cents(id, &part.usage));

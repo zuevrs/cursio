@@ -407,4 +407,57 @@ mod tests {
         assert_eq!((NEAR_LIMIT, AT_LIMIT), (80, 95));
         const { assert!(NEAR_LIMIT < AT_LIMIT) };
     }
+
+    #[test]
+    fn new_agents_with_tokens_show_by_display_name_with_no_dollar_and_agents_with_nothing_are_not_listed() {
+        use std::path::PathBuf;
+        use std::time::Duration;
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(20_000 * 86_400 + 12 * 3600);
+        let root: PathBuf = "/work/app".into();
+        let rows = [
+            sessions::Used {
+                product: sessions::Product::Cursor,
+                root: root.clone(),
+                at: now - Duration::from_secs(60),
+                usage: sessions::Usage { fresh: 8_000, out: 2_000, cached: 0 },
+                models: Vec::new(),
+                cost_nanos: 0,
+            },
+            sessions::Used {
+                product: sessions::Product::Gemini,
+                root: root.clone(),
+                at: now - Duration::from_secs(120),
+                usage: sessions::Usage { fresh: 4_000, out: 1_000, cached: 0 },
+                models: Vec::new(),
+                cost_nanos: 0,
+            },
+            // OpenCode and dsh with zero tokens are not listed.
+            sessions::Used {
+                product: sessions::Product::OpenCode,
+                root: root.clone(),
+                at: now - Duration::from_secs(180),
+                usage: sessions::Usage::default(),
+                models: Vec::new(),
+                cost_nanos: 0,
+            },
+            sessions::Used {
+                product: sessions::Product::Dsh,
+                root,
+                at: now - Duration::from_secs(240),
+                usage: sessions::Usage::default(),
+                models: Vec::new(),
+                cost_nanos: 0,
+            },
+        ];
+        let spend = sessions::spend(&rows, now, 0, 7);
+        let mrows = super::super::model_rows(&spend.models);
+        assert_eq!(mrows.len(), 2);
+        assert_eq!(mrows[0].name, "Cursor Agent");
+        assert_eq!(mrows[0].tokens, 10_000);
+        assert_eq!(mrows[0].cents, None, "tokens-only row has no dollar amount (never $0.00)");
+        assert_eq!(mrows[1].name, "Gemini CLI");
+        assert_eq!(mrows[1].tokens, 5_000);
+        assert_eq!(mrows[1].cents, None, "tokens-only row has no dollar amount (never $0.00)");
+        assert!(cost_per_use(&spend, &mrows, now).is_none(), "no dollar line when only unpriced tokens are known");
+    }
 }
