@@ -467,6 +467,11 @@ impl Engine {
         if let Some(words) = self.fork_fallback_note.take() {
             self.window(out, chat::Event::Note { text: words, bad: false });
         }
+        for words in std::mem::take(&mut self.skipped_mcp_notes) {
+            let shown = self.look.dim(&words);
+            self.note(out, &shown);
+            self.window(out, chat::Event::Note { text: words, bad: false });
+        }
         // What was said of it while it signed in (at work, on that) is not to be said of it for good: an agent that is
         // up waits to be talked to.
         if self.told.as_ref().is_some_and(|told| told.state.is_some()) {
@@ -500,6 +505,28 @@ impl Engine {
             self.servers_refused = true;
             let shown = self.look.dim(&self.no_tools_words());
             self.note(out, &shown);
+            return self.new_session(out);
+        }
+        if !self.servers_refused
+            && !failure.wants_signing_in()
+            && !held_by_another(&failure)
+            && self.opts.mcp_servers.iter().any(|s| s.name != crate::mcp_setup::NAME)
+        {
+            let said = failure.said();
+            let named_any = self.opts.mcp_servers.iter().any(|s| {
+                s.name != crate::mcp_setup::NAME && (said.contains(&s.name) || (!s.command.is_empty() && said.contains(&s.command)))
+            });
+            let mut kept = Vec::with_capacity(self.opts.mcp_servers.len());
+            for spec in self.opts.mcp_servers.drain(..) {
+                let drop_it = spec.name != crate::mcp_setup::NAME
+                    && (!named_any || said.contains(&spec.name) || (!spec.command.is_empty() && said.contains(&spec.command)));
+                if drop_it {
+                    self.skipped_mcp_notes.push(format!("MCP server {} could not start and was left out.", spec.name));
+                } else {
+                    kept.push(spec);
+                }
+            }
+            self.opts.mcp_servers = kept;
             return self.new_session(out);
         }
         // A session that another program holds is let go of in a moment when that program is on its way out: it was in

@@ -649,6 +649,8 @@ pub struct Engine {
     forked: Option<String>,
     /// A note about a fork fallback or load failure to emit once `Hello { ready: true }` has been sent.
     fork_fallback_note: Option<String>,
+    /// Quiet notes about MCP servers that could not start and were left out, emitted once `Hello { ready: true }` has been sent.
+    skipped_mcp_notes: Vec<String>,
     /// Messages that were promoted (`steer` / `promote_queued_message`) during the current turn in `omp_rpc` mode.
     pub(super) steered: Vec<String>,
     /// Whether `self.queue` was restored from disk on `session/load` and is waiting for the person to press send before starting a turn.
@@ -735,6 +737,7 @@ impl Engine {
             fork_method: None,
             forked: None,
             fork_fallback_note: None,
+            skipped_mcp_notes: tools::take_skipped_mcp_notes(),
             steered: Vec::new(),
             queue_paused: false,
             held_wakes: VecDeque::new(),
