@@ -2579,17 +2579,76 @@ pub fn fallback_omp_acp_command(command: &[String]) -> Option<Vec<String>> {
     replaced.then_some(out)
 }
 
+#[derive(Clone)]
 enum HostToolBackend {
-    Cursio(crate::mcp::Server),
-    Stdio(StdioMcpClient),
+    Cursio(std::sync::Arc<crate::mcp::Server>),
+    Stdio(std::sync::Arc<std::sync::Mutex<StdioMcpClient>>),
 }
 
 impl std::fmt::Debug for HostToolBackend {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             HostToolBackend::Cursio(_) => f.write_str("HostToolBackend::Cursio"),
-            HostToolBackend::Stdio(c) => f.debug_tuple("HostToolBackend::Stdio").field(&c.command).finish(),
+            HostToolBackend::Stdio(_) => f.write_str("HostToolBackend::Stdio"),
         }
+    }
+}
+
+/// A registered `host_tool_call` prepared under the bridge lock so it can execute without holding
+/// the bridge mutex or blocking the `omp` stdout reader thread.
+pub struct PendingHostToolCall {
+    id: String,
+    tool_name: String,
+    args: Value,
+    backend: HostToolBackend,
+    cancel: crate::mcp::Cancel,
+}
+
+impl PendingHostToolCall {
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub fn execute(self) -> HostToolResult {
+        let mut res = match &self.backend {
+            HostToolBackend::Cursio(server) => {
+                let req = json!({
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "tools/call",
+                    "params": {
+                        "name": self.tool_name,
+                        "arguments": self.args,
+                    }
+                });
+                match server.answer(&req, &self.cancel) {
+                    Some(reply) => {
+                        if let Some(err) = reply.get("error") {
+                            let msg = err.get("message").and_then(Value::as_str).unwrap_or("tool call failed");
+                            HostToolResult::error(&self.id, msg)
+                        } else if let Some(result) = reply.get("result").cloned() {
+                            mcp_result_to_host_tool_result(&self.id, result)
+                        } else {
+                            HostToolResult::error(&self.id, "empty tool result")
+                        }
+                    }
+                    None => {
+                        let msg = if self.cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                            "tool call was cancelled"
+                        } else {
+                            "tool server returned no answer"
+                        };
+                        HostToolResult::error(&self.id, msg)
+                    }
+                }
+            }
+            HostToolBackend::Stdio(client) => client
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .call_tool(&self.tool_name, &self.args),
+        };
+        res.id = self.id;
+        res
     }
 }
 
@@ -2796,6 +2855,7 @@ pub struct OmpRpcBridge {
     host_tool_defs: Vec<RpcHostToolDef>,
     host_tool_backends: Vec<HostToolBackend>,
     host_tool_routes: HashMap<String, usize>,
+    in_flight_host_tools: HashMap<String, crate::mcp::Cancel>,
 }
 
 impl Default for OmpRpcBridge {
@@ -2839,6 +2899,7 @@ impl OmpRpcBridge {
             host_tool_defs: Vec::new(),
             host_tool_backends: Vec::new(),
             host_tool_routes: HashMap::new(),
+            in_flight_host_tools: HashMap::new(),
         }
     }
 
@@ -2865,6 +2926,9 @@ impl OmpRpcBridge {
     }
 
     fn send_cmd(&mut self, cmd: RpcCommand, out_rpc: &mut Vec<String>) -> String {
+        if matches!(cmd, RpcCommand::Abort | RpcCommand::AbortAndPrompt { .. }) {
+            self.cancel_all_host_tools();
+        }
         let id = self.alloc_rpc_id(cmd.kind_name());
         out_rpc.push(cmd.into_frame(id.clone()).to_json_line());
         id
@@ -2921,7 +2985,7 @@ impl OmpRpcBridge {
                     let srv_defs = mcp_tools_to_host_defs(result);
                     if !srv_defs.is_empty() {
                         let backend_idx = backends.len();
-                        backends.push(HostToolBackend::Cursio(server));
+                        backends.push(HostToolBackend::Cursio(std::sync::Arc::new(server)));
                         for def in srv_defs {
                             if let std::collections::hash_map::Entry::Vacant(e) = routes.entry(def.name.clone()) {
                                 e.insert(backend_idx);
@@ -2937,7 +3001,7 @@ impl OmpRpcBridge {
                 let srv_defs = client.list_tools();
                 if !srv_defs.is_empty() {
                     let backend_idx = backends.len();
-                    backends.push(HostToolBackend::Stdio(client));
+                    backends.push(HostToolBackend::Stdio(std::sync::Arc::new(std::sync::Mutex::new(client))));
                     for def in srv_defs {
                         if let std::collections::hash_map::Entry::Vacant(e) = routes.entry(def.name.clone()) {
                             e.insert(backend_idx);
@@ -2956,39 +3020,39 @@ impl OmpRpcBridge {
         }
     }
 
-    fn execute_host_tool(&mut self, id: &str, tool_name: &str, args: &Value) -> Option<HostToolResult> {
+    fn prepare_host_tool(&mut self, id: &str, tool_name: &str, args: &Value) -> Option<PendingHostToolCall> {
         let &backend_idx = self.host_tool_routes.get(tool_name)?;
-        let backend = self.host_tool_backends.get_mut(backend_idx)?;
-        let mut res = match backend {
-            HostToolBackend::Cursio(server) => {
-                let cancel = crate::mcp::Cancel::new(std::sync::atomic::AtomicBool::new(false));
-                let req = json!({
-                    "jsonrpc": "2.0",
-                    "id": 2,
-                    "method": "tools/call",
-                    "params": {
-                        "name": tool_name,
-                        "arguments": args,
-                    }
-                });
-                match server.answer(&req, &cancel) {
-                    Some(reply) => {
-                        if let Some(err) = reply.get("error") {
-                            let msg = err.get("message").and_then(Value::as_str).unwrap_or("tool call failed");
-                            HostToolResult::error(id, msg)
-                        } else if let Some(result) = reply.get("result").cloned() {
-                            mcp_result_to_host_tool_result(id, result)
-                        } else {
-                            HostToolResult::error(id, "empty tool result")
-                        }
-                    }
-                    None => HostToolResult::error(id, "tool server returned no answer"),
-                }
-            }
-            HostToolBackend::Stdio(client) => client.call_tool(tool_name, args),
-        };
-        res.id = id.to_string();
-        Some(res)
+        let backend = self.host_tool_backends.get(backend_idx)?.clone();
+        let cancel = crate::mcp::Cancel::new(std::sync::atomic::AtomicBool::new(false));
+        if self.in_flight_host_tools.len() >= MAX_PENDING_RPC
+            && let Some(drop_key) = self.in_flight_host_tools.keys().next().cloned()
+        {
+            self.in_flight_host_tools.remove(&drop_key);
+        }
+        self.in_flight_host_tools.insert(id.to_string(), std::sync::Arc::clone(&cancel));
+        Some(PendingHostToolCall {
+            id: id.to_string(),
+            tool_name: tool_name.to_string(),
+            args: args.clone(),
+            backend,
+            cancel,
+        })
+    }
+
+    pub fn finish_host_tool(&mut self, id: &str) {
+        self.in_flight_host_tools.remove(id);
+    }
+
+    fn cancel_host_tool(&mut self, id: &str) {
+        if let Some(cancel) = self.in_flight_host_tools.remove(id) {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    fn cancel_all_host_tools(&mut self) {
+        for (_, cancel) in self.in_flight_host_tools.drain() {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
     }
 
     /// Rewinds the active `omp --mode rpc` session in place to the `user_turn_index`-th user message
@@ -3310,11 +3374,25 @@ impl OmpRpcBridge {
     }
 
     /// Processes a JSON line emitted by `omp --mode rpc` on stdout, returning `(rpc_lines_to_send, acp_messages_for_engine)`.
+    #[cfg(test)]
     pub fn from_rpc(&mut self, line: &str) -> (Vec<String>, Vec<Message>) {
+        let (mut to_rpc, to_engine, pending) = self.from_rpc_defer_host_tool(line);
+        if let Some(call) = pending {
+            let id = call.id().to_string();
+            let reply = call.execute();
+            self.finish_host_tool(&id);
+            to_rpc.push(reply.to_json_line());
+        }
+        (to_rpc, to_engine)
+    }
+
+    /// Processes a JSON line emitted by `omp --mode rpc` on stdout, returning any registered `host_tool_call`
+    /// as a [`PendingHostToolCall`] so the caller can execute it outside the bridge mutex.
+    pub fn from_rpc_defer_host_tool(&mut self, line: &str) -> (Vec<String>, Vec<Message>, Option<PendingHostToolCall>) {
         let mut to_rpc = Vec::new();
         let mut to_engine = Vec::new();
         let Some(frame) = parse_stdout_frame(line) else {
-            return (to_rpc, to_engine);
+            return (to_rpc, to_engine, None);
         };
         match frame {
             RpcStdoutFrame::Response(resp) => self.handle_rpc_response(resp, &mut to_rpc, &mut to_engine),
@@ -3326,6 +3404,7 @@ impl OmpRpcBridge {
                     RpcEvent::AgentStart => self.streaming = true,
                     RpcEvent::AgentEnd { messages } => {
                         self.streaming = false;
+                        self.cancel_all_host_tools();
                         self.send_cmd(RpcCommand::GetSessionStats, &mut to_rpc);
                         if let Some(acp_id) = self.pending_prompt_acp_id.take() {
                             let last_assistant = messages.iter().rev().find(|m| {
@@ -3364,7 +3443,7 @@ impl OmpRpcBridge {
                     }
                     RpcEvent::ExtensionUiRequest(ExtensionUiRequest::Cancel { target_id, .. }) => {
                         self.pending_elicit.retain(|_, r| r.id() != target_id);
-                        return (to_rpc, to_engine);
+                        return (to_rpc, to_engine, None);
                     }
                     RpcEvent::ExtensionUiRequest(req) if req.is_dialog() => {
                         let elicit_id = self.next_elicit_id;
@@ -3380,12 +3459,11 @@ impl OmpRpcBridge {
                         } else {
                             to_rpc.push(ExtensionUiResponse::cancelled(req.id()).to_json_line());
                         }
-                        return (to_rpc, to_engine);
+                        return (to_rpc, to_engine, None);
                     }
                     RpcEvent::HostToolCall { id, tool_name, args, .. } => {
-                        if let Some(reply) = self.execute_host_tool(id, tool_name, args) {
-                            to_rpc.push(reply.to_json_line());
-                            return (to_rpc, to_engine);
+                        if let Some(pending) = self.prepare_host_tool(id, tool_name, args) {
+                            return (to_rpc, to_engine, Some(pending));
                         }
                         to_rpc.push(
                             HostToolResult::error(
@@ -3394,6 +3472,10 @@ impl OmpRpcBridge {
                             )
                             .to_json_line(),
                         );
+                    }
+                    RpcEvent::HostToolCancel { target_id, .. } => {
+                        self.cancel_host_tool(target_id);
+                        return (to_rpc, to_engine, None);
                     }
                     RpcEvent::HostUriRequest { id, action, uri, .. } => {
                         let ok = action == "open" || uri.starts_with("file://") || uri.starts_with("http://") || uri.starts_with("https://");
@@ -3411,6 +3493,7 @@ impl OmpRpcBridge {
                     }
                     RpcEvent::PromptResult { status, error, .. } => {
                         self.streaming = false;
+                        self.cancel_all_host_tools();
                         self.send_cmd(RpcCommand::GetSessionStats, &mut to_rpc);
                         if let Some(acp_id) = self.pending_prompt_acp_id.take() {
                             let stop_reason = match status.as_str() {
@@ -3431,7 +3514,7 @@ impl OmpRpcBridge {
                                 });
                             }
                         }
-                        return (to_rpc, to_engine);
+                        return (to_rpc, to_engine, None);
                     }
                     RpcEvent::SessionSettled { status, .. } => {
                         self.streaming = false;
@@ -3446,7 +3529,7 @@ impl OmpRpcBridge {
                                 result: Ok(json!({"stopReason": stop_reason})),
                             });
                         }
-                        return (to_rpc, to_engine);
+                        return (to_rpc, to_engine, None);
                     }
                     RpcEvent::ConfigUpdate {
                         model,
@@ -3471,7 +3554,7 @@ impl OmpRpcBridge {
                             &self.session_id,
                             json!({"sessionUpdate": "config_option_update", "configOptions": self.config_options()}),
                         ));
-                        return (to_rpc, to_engine);
+                        return (to_rpc, to_engine, None);
                     }
                     RpcEvent::ModelChanged { model } => {
                         if let Some(m) = model {
@@ -3481,7 +3564,7 @@ impl OmpRpcBridge {
                             &self.session_id,
                             json!({"sessionUpdate": "config_option_update", "configOptions": self.config_options()}),
                         ));
-                        return (to_rpc, to_engine);
+                        return (to_rpc, to_engine, None);
                     }
                     RpcEvent::ThinkingLevelChanged {
                         thinking_level,
@@ -3500,7 +3583,7 @@ impl OmpRpcBridge {
                             &self.session_id,
                             json!({"sessionUpdate": "config_option_update", "configOptions": self.config_options()}),
                         ));
-                        return (to_rpc, to_engine);
+                        return (to_rpc, to_engine, None);
                     }
                     RpcEvent::SessionInfoUpdate { session_id, .. } => {
                         if let Some(sid) = session_id.as_deref().filter(|s| !s.is_empty()) {
@@ -3573,7 +3656,7 @@ impl OmpRpcBridge {
                 }
             }
         }
-        (to_rpc, to_engine)
+        (to_rpc, to_engine, None)
     }
 
     fn apply_model_value(&mut self, model_val: &Value) {
