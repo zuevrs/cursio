@@ -96,6 +96,7 @@ mod suggest;
 mod term_images;
 #[cfg(test)]
 mod testkit;
+mod thread_usage;
 mod tsp;
 mod tsp_cards;
 mod ttyio;
