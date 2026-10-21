@@ -339,3 +339,86 @@ fn the_right_button_on_the_screen_opens_the_short_menu_and_move_to_opens_a_list_
         assert!(drawn.contains(&name.to_string()), "{name} is not in the head's menu: {drawn:?}");
     }
 }
+
+/// The smallest picture there is: a 1 x 1 PNG, for a door that attaches a picture file.
+const TINY_PNG: [u8; 67] = [
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06,
+    0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D,
+    0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+];
+
+/// One tab, a shell beside a thread: the thread is the only agent there is, so a door that sends "to the agent" has no list to pick from
+/// (with three tabs of threads it would open the list of agents, and nothing would be delivered yet).
+fn one_tab(cx: &mut TestAppContext, base: PaneId) -> (crate::probe::WindowGuard, gpui_kit::AnyWindowHandle, Entity<Workspace>, PaneId) {
+    let (shell, thread) = (base + 1, base + 2);
+    let (guard, handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[shell, thread], "one", window, cx);
+        ws
+    });
+    cx.update(|cx| {
+        let terminal = workspace.read(cx).panes[&thread].terminal.clone();
+        terminal.update(cx, |terminal, cx| terminal.hears(&a_conversation(thread), cx));
+    });
+    cx.run_until_parked();
+    (guard, handle, workspace, thread)
+}
+
+/// Four doors carry a word that says "Send" (a piece of a change, the comments of a review, the name of a file, the pointer's picture) and
+/// all four end in `send_to_agent` and `deliver`, which only put things on the line of the thread: words in its field, a card for the
+/// picture. The agent is told nothing until the person's own Send (design7_context_chips: the owner asked why files "attach themselves").
+#[gpui_kit::test]
+fn the_send_doors_put_a_piece_a_review_a_name_and_a_picture_on_the_line_and_tell_the_agent_nothing(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace, thread) = one_tab(cx, 30);
+    let dir = std::env::temp_dir().join(format!("cursio-send-doors-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let picture = dir.join("point-1.png");
+    std::fs::write(&picture, TINY_PNG).unwrap();
+    crate::chat_ui::ChatView::forget_told();
+    cx.update_window(handle, |_, window, cx| {
+        workspace.update(cx, |ws, cx| {
+            // The tab in front has one agent, so each goes to it with no list to pick from.
+            assert!(ws.send_to_agent(Send::Hunk("This change in `README.md`:\n```diff\n+one more line\n```".to_string()), window, cx));
+            assert!(ws.send_to_agent(Send::Review("1. README.md:3 rename it".to_string()), window, cx));
+            assert!(ws.send_to_agent(Send::Mention(dir.join("notes.md")), window, cx));
+            assert!(ws.send_to_agent(Send::Picture("Picture of the screen".to_string(), picture.clone()), window, cx));
+        });
+    })
+    .unwrap();
+    cx.update(|cx| {
+        let ws = workspace.read(cx);
+        let line = line_of(ws, thread, cx);
+        for words in ["+one more line", "README.md:3 rename it", "notes.md"] {
+            assert!(line.contains(words), "{words} is on the line: {line}");
+        }
+        // The picture is a card that goes along with the next message, and no path is typed for it.
+        let chat = ws.panes[&thread].chat.as_ref().expect("the thread").read(cx);
+        assert_eq!(chat.attached(), vec![picture.to_string_lossy().into_owned()], "the picture is a card");
+        assert!(!line.contains("point-1.png"), "no path of the picture in the words: {line}");
+        assert_eq!(note_of(ws, thread).as_deref(), Some("Picture attached to the message: say what about it"));
+        // Nothing was told to the agent.
+        assert!(crate::chat_ui::ChatView::said_so().is_empty(), "nothing was told to the agent: {:?}", crate::chat_ui::ChatView::said_so());
+    });
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// The browser pane's "send to the agent" (a picked element, an area, the console errors) puts its words on the line of the thread in front and
+/// tells the agent nothing. Dictation is the same: it does not press Return unless the person switched `voice.send` on, and it is off.
+#[gpui_kit::test]
+fn the_browsers_send_to_the_agent_puts_words_on_the_line_and_dictation_does_not_press_return(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace, thread) = one_tab(cx, 40);
+    crate::chat_ui::ChatView::forget_told();
+    cx.update_window(handle, |_, window, cx| {
+        workspace.update(cx, |ws, cx| {
+            ws.browser_deliver_to_agent("Browser console errors (1):\nTypeError: x is undefined".to_string(), "Sent 1 console error to the agent", Some(window), cx);
+        });
+    })
+    .unwrap();
+    cx.update(|cx| {
+        let ws = workspace.read(cx);
+        let line = line_of(ws, thread, cx);
+        assert!(line.contains("TypeError: x is undefined"), "the words are on the line: {line}");
+        assert!(crate::chat_ui::ChatView::said_so().is_empty(), "the words are on the line and not said: {:?}", crate::chat_ui::ChatView::said_so());
+    });
+    assert!(!crate::config::VoiceConfig::default().send, "dictation does not press Return unless the person says so");
+}
