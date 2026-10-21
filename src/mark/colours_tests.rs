@@ -28,10 +28,11 @@ fn every_agent_has_its_colours_and_where_they_came_from_in_its_card() {
 fn the_cards_hold_the_originals_that_were_sampled_and_say_mono_where_there_is_no_colour_or_none_was_found() {
     assert_eq!(vendors::claude::SPEC.mark.ink, MarkInk::Solid(0xD77757));
     assert_eq!(vendors::codex::SPEC.mark.ink, MarkInk::Gradient(&[0xB6B1FA, 0x7089F7, 0x3731F5]));
+    // Old pin: MarkInk::Mono; new pin: MarkInk::Solid(0x4D6BFE) (DeepSeek's blue from DSH Desktop.app).
+    assert_eq!(vendors::dsh::SPEC.mark.ink, MarkInk::Solid(0x4D6BFE));
     for spec in [
         vendors::cursor::SPEC,
         vendors::opencode::SPEC,
-        vendors::dsh::SPEC,
         vendors::pi::SPEC,
         vendors::omp::SPEC,
         vendors::gemini::SPEC,

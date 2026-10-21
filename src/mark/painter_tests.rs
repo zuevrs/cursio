@@ -112,6 +112,20 @@ fn an_original_colour_is_drawn_as_it_is_where_it_reads_and_is_moved_towards_the_
     // The filled look is the original colour itself, with white or dark on it, whichever reads.
     let filled = painted(AgentIcons::Colour, claude, light());
     assert_eq!((filled.plate, filled.shaded, filled.on), (own, true, on_tint(own)));
+
+    // DeepSeek's blue (`dsh`, #4D6BFE): check which plate `painted` gives it in Dark and Light by the 3 to 1 rule.
+    let dsh = vendors::dsh::SPEC.mark.ink;
+    let dsh_own: Hsla = gpui_kit::rgb(0x4D6BFE).into();
+    let dsh_light = painted(AgentIcons::Brand, dsh, light());
+    assert_eq!(dsh_light.on.to_rgb(), dsh_own.to_rgb(), "on the light theme #4D6BFE reads on the quiet tile as it is");
+    assert_eq!(dsh_light.plate, mix(quiet_tile(light()), dsh_own, 0.22), "so it gets the tinted plate on the light theme");
+    let dsh_dark = painted(AgentIcons::Brand, dsh, dark());
+    assert!(contrast(dsh_dark.on, quiet_tile(dark())) >= READS, "reads on the dark quiet tile");
+    if contrast(dsh_own, quiet_tile(dark())) >= READS {
+        assert_eq!(dsh_dark.plate, mix(quiet_tile(dark()), dsh_own, 0.22));
+    } else {
+        assert_eq!(dsh_dark.plate, quiet_tile(dark()));
+    }
 }
 
 #[test]
