@@ -995,6 +995,8 @@ pub fn parse_stdout_frame(line: &str) -> Option<RpcStdoutFrame> {
     }
 }
 
+pub(crate) use super::dialect::{is_aborted_details, is_bare_tool_title, is_never_ran_details, is_omp_uri};
+
 /// Maps an `omp` tool name to an ACP `ToolKind` string (`read`, `edit`, `delete`, `move`, `search`, `execute`, `think`, `fetch`, `other`).
 pub fn tool_kind(tool_name: &str) -> &'static str {
     match tool_name {
@@ -1876,12 +1878,13 @@ pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event
                 .flat_map(str::lines)
                 .map(|l| Detail::Output(l.to_string()))
                 .collect();
+            let stopped = *is_error && super::dialect::is_aborted_details(&details);
             let mut out = vec![chat::Event::ToolEnded {
                 id: tool_call_id.clone(),
                 title: tool_name.clone(),
                 ok: !*is_error,
                 details,
-                stopped: false,
+                stopped,
             }];
             if !*is_error
                 && let Some(phases) = plan::phases_of_result(result)

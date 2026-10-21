@@ -1185,6 +1185,7 @@ impl ChatLog {
                 }
             }
             Event::ToolEnded { id, title, ok, details, stopped } => {
+                let stopped = stopped || (!ok && crate::acp::omp_rpc::is_aborted_details(&details));
                 let state = match (ok, stopped) {
                     (true, _) => ToolState::Done,
                     (false, true) => ToolState::Stopped,
@@ -1192,7 +1193,13 @@ impl ChatLog {
                 };
                 match self.tool_mut(&id) {
                     Some(tool) => {
-                        tool.title = title;
+                        if !title.trim().is_empty()
+                            && (tool.title.trim().is_empty()
+                                || !crate::acp::omp_rpc::is_bare_tool_title(&title, None)
+                                || crate::acp::omp_rpc::is_bare_tool_title(&tool.title, None))
+                        {
+                            tool.title = title;
+                        }
                         tool.state = state;
                         tool.details = details;
                         // What it printed comes after, and is not what an earlier ending of it said.
@@ -1203,6 +1210,9 @@ impl ChatLog {
             }
             Event::Output { id, lines } => {
                 if let Some(tool) = self.tool_mut(&id) {
+                    if tool.state == ToolState::Failed && crate::acp::omp_rpc::is_aborted_details(&lines) {
+                        tool.state = ToolState::Stopped;
+                    }
                     tool.whole = lines;
                 }
             }
