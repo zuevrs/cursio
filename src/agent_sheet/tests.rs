@@ -494,8 +494,11 @@ fn no_value_of_a_secret_reaches_a_fact_of_any_agent() {
 
 // ---- what is never done ---------------------------------------------------------------------------------------------------------------
 
+/// What a file holds and when it was last changed.
+type Held = (Vec<u8>, std::time::SystemTime);
+
 /// Every file and folder under a path, with the bytes and the modification time of each file.
-fn listing(root: &Path) -> Vec<(PathBuf, Option<(Vec<u8>, std::time::SystemTime)>)> {
+fn listing(root: &Path) -> Vec<(PathBuf, Option<Held>)> {
     let mut out = Vec::new();
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
