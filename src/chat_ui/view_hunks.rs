@@ -30,6 +30,9 @@ impl ChatView {
         let live = self.card_theme.clone();
         let (who, settings) = (log.who.clone(), log.settings.clone());
         let footer = chat_options::footer(&who, &settings);
+        // MOCK (design7_thinking_slider, way B): the model chip has no level in it, and the level has a chip of its own after it.
+        let level_control = (level_mock::way() == level_mock::Way::Chip).then(|| footer.model.clone()).flatten();
+        let footer = if level_control.is_some() { level_mock::model_only(footer) } else { footer };
         let view = cx.entity().downgrade();
         let bare = theme.pill_hover.opacity(0.0);
         // What a chip is known by to the window is the place of its setting among the others, told by the id that the agent gave it.
@@ -59,6 +62,10 @@ impl ChatView {
             // The model is also the picker of the model: the name that the card's control has in words that do not depend on how an agent
             // calls its settings.
             entries.push(slots::Entry::new(slots::Slot::Model, named(chip, || "chat-model-picker".to_string()).into_any_element()));
+        }
+        if let Some(control) = level_control.filter(|control| !control.levels.is_empty() && control.levels_note.is_none()) {
+            let at = at_of(control.levels_id.as_deref().unwrap_or("effort"));
+            entries.push(level_mock::chip_entry(self, cx, at, &control, live.clone(), &view));
         }
         // How much of the plan is left, after the model, where the agent has told (what the rail and the card read last: nothing is read for
         // this) and is on this computer, whose limits those are.
