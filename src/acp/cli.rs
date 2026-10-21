@@ -465,12 +465,28 @@ pub(super) fn start_agent_mode(
                 if omp_rpc::parse_stdout_frame(&line).is_none() {
                     return says_backlog.send(&says_tx, Ev::Noise(line), &says_retired);
                 }
-                let (replies, msgs) = {
+                let (replies, msgs, pending_tool) = {
                     let mut guard = b.lock().unwrap_or_else(|e| e.into_inner());
-                    guard.from_rpc(&line)
+                    guard.from_rpc_defer_host_tool(&line)
                 };
                 for r in replies {
                     let _ = says_to.send(r);
+                }
+                if let Some(call) = pending_tool {
+                    let tool_bridge = b.clone();
+                    let tool_to = says_to.clone();
+                    let tool_retired = says_retired.clone();
+                    std::thread::spawn(move || {
+                        let id = call.id().to_string();
+                        let reply = call.execute();
+                        {
+                            let mut guard = tool_bridge.lock().unwrap_or_else(|e| e.into_inner());
+                            guard.finish_host_tool(&id);
+                        }
+                        if !tool_retired.load(Ordering::Acquire) {
+                            let _ = tool_to.send(reply.to_json_line());
+                        }
+                    });
                 }
                 for m in msgs {
                     if !says_backlog.send(&says_tx, Ev::Agent(m), &says_retired) {
