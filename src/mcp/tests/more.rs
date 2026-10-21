@@ -220,6 +220,27 @@ fn a_tool_of_the_project_is_the_command_that_it_stands_for() {
             assert!(!call.argv.iter().any(|argv| argv == word), "{}: {word} in {:?}", tool.name, call.argv);
         }
     }
+    let tools = all_tools(&all());
+    let worktree_new = tools.iter().find(|t| t.name == "worktree_new").unwrap();
+    assert!(
+        worktree_new.about.contains("Helpers that write files at the same time each get a Worktree of their own")
+            && worktree_new.about.contains("helpers that only read do not need one"),
+        "{}",
+        worktree_new.about
+    );
+    let agent_start = tools.iter().find(|t| t.name == "agent_start").unwrap();
+    let cwd_arg = agent_start.args.iter().find(|a| a.name == "cwd").unwrap();
+    assert!(
+        cwd_arg.about.contains("Worktree") && cwd_arg.about.contains("only read do not need one"),
+        "{}",
+        cwd_arg.about
+    );
+    let inst = server(&all(), &Fake::saying("")).instructions();
+    assert!(
+        inst.contains("Helpers that write files at the same time each get a Worktree of their own")
+            && inst.contains("helpers that only read do not need one"),
+        "{inst}"
+    );
 }
 
 #[test]

@@ -1494,7 +1494,7 @@ pub fn archive(from: &Path, path: &Path, mode: Mode) -> Result<Archived, String>
 // ---- `cursio worktree` -------------------------------------------------------------------------------------------------
 
 pub const USAGE: &str = "\
-       cursio worktree new NAME [--agent AGENT] [--base BRANCH] [--branch NAME] [--setup | --no-setup] [--repo DIR] [--json]
+       cursio worktree new NAME [--agent AGENT] [--prompt TEXT] [--wait] [--timeout SECS] [--terminal] [--base BRANCH] [--branch NAME] [--setup | --no-setup] [--repo DIR] [--json]
                               a git worktree of its own for a task (next to the
                               project, on a branch cursio/NAME), the project's
                               .env files and what .worktreeinclude names (files
@@ -1503,8 +1503,8 @@ pub const USAGE: &str = "\
                               .cursio/worktree.toml says is run too (the file is
                               the repository's: its command is shown first, and
                               is not run without this; --no-setup is what it does
-                              anyway); with --agent, the agent started in it, as
-                              a tab of the window
+                              anyway); with --agent, the agent started in it as a
+                              Thread helper (or --terminal for its own screen)
        cursio worktree list [--repo DIR] [--json]
                               the worktrees of the project, and which ones Cursio made
                               (with --json, how each stands and the panes that are in it)
