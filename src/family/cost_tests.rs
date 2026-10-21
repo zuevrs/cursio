@@ -160,5 +160,6 @@ fn less_than_a_cent_is_said_as_the_rail_says_it_and_a_huge_amount_does_not_overf
     let three = manager_with_three([usd(0.004), usd(0.004), usd(0.004), None]);
     assert_eq!(three.words().as_deref(), Some("at least $0.01"), "twelve thousandths round to a cent");
     let huge = family(&[1], &[(1, None), (2, Some(1))], &[(1, "a", usd(1e30)), (2, "b", usd(1e30))]);
+    assert_eq!(huge.sum(), Some(u64::MAX), "two amounts that do not fit add up to the most that does: no wrap round to a small sum");
     assert!(huge.words().is_some_and(|words| words.starts_with('$')), "no overflow, no panic: {:?}", huge.words());
 }
