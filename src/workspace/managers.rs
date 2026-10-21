@@ -462,13 +462,14 @@ mod tests {
 
     #[test]
     fn the_palette_says_the_three_manager_lines_in_the_words_of_the_menu_of_a_pane() {
-        // One door, one name: the menu of the pane said `Make this agent a Manager` and the palette `Make this agent a manager`. Manager is a
-        // name (`rules_tests/menus_tests.rs`), so it keeps its capital wherever a line says it.
+        // One door, one set of words: the palette's `Brief this manager` is the menu's `Brief this Manager`. They differ in the one capital
+        // only because each follows its own rule: the palette's rows are in sentence case with Thread and Terminal for the only names
+        // (`palette/titles_tests.rs`), and the menu keeps Manager as a name (`rules_tests/menus_tests.rs`).
         use crate::palette::Command;
         let menu = manager_menu(true, true, false, true, false);
-        assert_eq!(Command::BriefManager.title(), menu[0].label);
-        assert_eq!(Command::UnmakeManager.title(), menu[1].label);
-        assert_eq!(Command::MakeManager.title(), manager_menu(true, false, true, true, false)[0].label);
+        assert_eq!(Command::BriefManager.title().to_lowercase(), menu[0].label.to_lowercase());
+        assert_eq!(Command::UnmakeManager.title().to_lowercase(), menu[1].label.to_lowercase());
+        assert_eq!(Command::MakeManager.title().to_lowercase(), manager_menu(true, false, true, true, false)[0].label.to_lowercase());
     }
 
     #[test]
