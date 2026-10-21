@@ -26,6 +26,7 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     // Words and pictures that are shown, not pressed.
     ("overview-word-*", "the heading of a column of the Board: words"),
     ("overview-count-*", "the count in a column's heading: a number to read"),
+    ("overview-title-*", "the name of a card and the folder after it, on one line (`name_and_rest`): words, and the card (`overview-card-*`) takes the press"),
     ("timeline-window", "`Last 40m` in the Timeline's head: plain text, a click on it does nothing (it says so where it is drawn)"),
     ("timeline-name-*", "the name of a lane of the Timeline: plain text with no hand and no fill (a lane has nothing to open; a pill of it goes to its tab)"),
     ("timeline-line-*", "the second line of a lane's label (what the lane is at): plain words as the name above it; its tooltip holds what the cut took off (`fix3_timeline_cuts`), and nothing is pressed"),
