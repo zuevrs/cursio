@@ -138,6 +138,13 @@ pub(super) fn offer_letters(counts: &[usize], room: f32) -> usize {
     (OFFER_LEAST..=OPTION_MOST).rev().find(|&letters| wide(letters) <= room).unwrap_or(OFFER_LEAST)
 }
 
+/// Whether a row `card_w` wide has the room for `Open` and a button that says `Stopping...`, with the words of the row keeping their least
+/// (`LIST_WORDS_LEAST`). A row that has not keeps `Stop` on the button, dimmed (`Act::said`): the sentence of the row says `Stopping...` too.
+pub(super) fn stopping_fits(card_w: f32) -> bool {
+    let buttons = button_w_of(Act::Resume.label().chars().count()) + design::SM + button_w_of(stop::STOPPING.chars().count());
+    card_w - LIST_FIXED_W - LIST_WORDS_LEAST >= buttons
+}
+
 /// How wide the card of a row is in a window `width` wide: the column of the List less its margins.
 fn list_card_w(width: f32) -> f32 {
     width.min(LIST_MAX_W) - 2.0 * PANEL_PAD
@@ -239,7 +246,7 @@ impl Workspace {
         let decision = face.asked.as_ref().and_then(|asked| list_offers(&asked.options).map(|shown| (asked, shown)));
         let right = match decision {
             Some((asked, shown)) => self.list_decision(ix, face.pane, asked, &shown, card_w, cx),
-            None if hot => self.inbox_buttons(&face, cx).into_any_element(),
+            None if hot => self.inbox_buttons(&face, !stopping_fits(card_w), cx).into_any_element(),
             None => div()
                 .flex_none()
                 .flex()

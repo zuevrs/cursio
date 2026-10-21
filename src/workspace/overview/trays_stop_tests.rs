@@ -361,3 +361,44 @@ fn a_manager_that_is_not_at_work_has_nothing_of_its_own_to_stop_when_only_a_help
     assert_eq!(card_of(cx, &opened, 0).2, ["Open"], "the helper beside the Manager is stopped from the Manager's `agent_stop`, and not from this card");
     assert_eq!(card_of(cx, &opened, 1).2, ["Open", "Stop"], "the helper that has a card of its own is stopped from it");
 }
+
+#[test]
+fn a_button_that_waits_says_its_longer_word_where_there_is_room_and_stop_where_there_is_not() {
+    assert_eq!(Act::Stop.said(true, false), "Stopping\u{2026}");
+    assert_eq!(Act::Stop.said(true, true), "Stop", "in a row too narrow for the longer word it keeps its own, and never a piece of the other");
+    assert_eq!(Act::Stop.said(false, false), "Stop");
+    assert_eq!(Act::Stop.said(false, true), "Stop");
+    assert_eq!(Act::FixCi.said(true, true), "Reading\u{2026}", "the short word is Stop's alone");
+    assert_eq!(Act::Resume.said(false, true), "Open");
+    // The room: a row that is wide enough has it at every width beyond, the widest row of the List has it and the narrowest does not.
+    let fits: Vec<bool> = (0..=900).map(|width| list::stopping_fits(width as f32)).collect();
+    let from = fits.iter().position(|&fits| fits).expect("a wide row has the room");
+    assert!(fits[from..].iter().all(|&fits| fits), "no width beyond the first that fits is one that does not");
+    assert!(list::stopping_fits(848.0), "the List at its widest says Stopping...");
+    assert!(!list::stopping_fits(288.0), "and a row of the narrowest overview (320 points) keeps the word Stop");
+}
+
+/// The Stop button of the List's row of tab 0 in a window `width` wide, before it is pressed and after, and the row it is in: the boxes
+/// that the window drew, for an agent at work. The window is let go at the end, for the next.
+fn stop_in_the_list(cx: &mut TestAppContext, width: f32, first: PaneId) -> ([f32; 4], [f32; 4], [f32; 4]) {
+    let opened = window_of_agents(cx, (width, 900.0), first, &[AgentState::Working]);
+    open(cx, &opened, ViewMode::List);
+    point_at(cx, &opened, 0);
+    let before = popover_kit::spots(cx, opened.1, "board-")["board-stop-0"];
+    popover_kit::click(cx, opened.1, "board-", "board-stop-0");
+    assert_eq!(card_of(cx, &opened, 0).3, Some(Act::Stop), "the press was heard: the button waits");
+    let after = popover_kit::spots(cx, opened.1, "board-")["board-stop-0"];
+    let row = popover_kit::spots(cx, opened.1, "overview-")["overview-card-0"];
+    (before, after, row)
+}
+
+#[gpui_kit::test]
+fn the_button_of_a_narrow_row_that_waits_keeps_the_word_stop_inside_the_row_and_a_wide_row_says_stopping(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let (before, after, _) = stop_in_the_list(cx, 1440.0, 800);
+    assert!(after[2] > before[2], "in a wide row the button grows to say Stopping...: {before:?} then {after:?}");
+    // The narrowest overview there is: 320 points. The button is dimmed and says the word it had, and is wholly in the row.
+    let (before, after, row) = stop_in_the_list(cx, 320.0, 810);
+    assert_eq!(after[2], before[2], "in a narrow row the button keeps its width, so its word: {before:?} then {after:?}");
+    assert!(after[0] >= row[0] && after[0] + after[2] <= row[0] + row[2], "the button is whole inside the row: {after:?} in {row:?}");
+}
