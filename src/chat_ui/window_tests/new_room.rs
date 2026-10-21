@@ -564,3 +564,97 @@ fn the_block_stands_on_a_whole_point_in_a_pane_of_any_height(cx: &mut TestAppCon
     })
     .unwrap();
 }
+
+/// The window at `height` after `text` was written in the field, drawn until the room settles (`pad_for` takes a frame or two to).
+fn written_in(view: &Entity<ChatView>, text: &str, window: &mut Window, cx: &mut App) -> Boxes {
+    view.update(cx, |view, cx| view.composer.update(cx, |input, cx| input.set_value(text, window, cx)));
+    for _ in 0..4 {
+        window.render_frame(cx);
+    }
+    crate::probe::forget();
+    window.render_frame(cx);
+    boxes_drawn()
+}
+
+#[gpui_kit::test]
+fn the_field_grows_round_the_middle_so_the_row_rises_and_the_starters_go_down_by_half_of_it_each(cx: &mut TestAppContext) {
+    // The block is as much over the middle as under it: a card that grows by some points takes half of them from the room over it (the row
+    // rises) and half from the room under it (the foot of the card and the starters that hang from it go down).
+    let (_guard, handle, _terminal, view) = room_window(cx, "/w", Vec::new());
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(900.0), px(860.0)));
+        window.bounds_changed(cx);
+        let rest = written_in(&view, "", window, cx);
+        let centre = |boxes: &Boxes| {
+            let room = at(boxes, "chat-state-room");
+            room.1 + room.3 / 2.0
+        };
+        for (rows, grown_by) in [(5usize, 4.0 * field::LINE), (14, 9.0 * field::LINE)] {
+            let now = written_in(&view, &super::composer_and_bar::written(rows), window, cx);
+            let (before, after) = (at(&rest, "chat-field"), at(&now, "chat-field"));
+            assert!((after.3 - before.3 - grown_by).abs() <= 1.0, "{rows} rows: the card grew from {} to {}, by {grown_by}", before.3, after.3);
+            let half = grown_by / 2.0;
+            let row = |boxes: &Boxes| at(boxes, "chat-new-folder").1;
+            assert!((row(&rest) - row(&now) - half).abs() <= 1.5, "{rows} rows: the row rose from {} to {}, by half of {grown_by}", row(&rest), row(&now));
+            assert!((bottom(after) - bottom(before) - half).abs() <= 1.5, "{rows} rows: the foot of the card went down from {} to {}", bottom(before), bottom(after));
+            let chip = |boxes: &Boxes| at(boxes, CHIPS[0]).1;
+            assert!((chip(&now) - chip(&rest) - half).abs() <= 1.5, "{rows} rows: the starters went down from {} to {}", chip(&rest), chip(&now));
+            assert!((centre(&now) - centre(&rest)).abs() <= 1.5, "{rows} rows: the block stays where it is centred: {} then {}", centre(&rest), centre(&now));
+            // And nothing runs into anything: the row is over the card and the starters are under it.
+            assert!(bottom(at(&now, "chat-new-folder")) <= after.1 + 0.5 && at(&now, CHIPS[0]).1 >= bottom(after) - 0.5, "{rows} rows: {:?}", names_of(&now));
+        }
+        // Back to nothing written, it is where it was.
+        let back = written_in(&view, "", window, cx);
+        assert!((at(&back, "chat-field").1 - at(&rest, "chat-field").1).abs() <= 1.0, "an empty field is where it was");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn an_attached_file_grows_the_card_round_the_middle_and_stays_inside_it(cx: &mut TestAppContext) {
+    // A file that goes along with the message is a card inside the field's own card (the solid ones; the dashed chips of suggestions are over it).
+    let folder = a_folder("attached", "proj", None);
+    std::fs::write(std::path::Path::new(&folder).join("notes.txt"), "one\ntwo\n").unwrap();
+    let (_guard, handle, _terminal, view) = room_window(cx, &folder, Vec::new());
+    let rest = cx
+        .update_window(handle, |_, window, cx| {
+            let rest = drawn(window, cx, 900.0, 800.0);
+            view.update(cx, |view, cx| view.attach(&[std::path::Path::new(&folder).join("notes.txt")], cx));
+            rest
+        })
+        .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        let now = drawn(window, cx, 900.0, 800.0);
+        let (before, card, file) = (at(&rest, "chat-field"), at(&now, "chat-field"), at(&now, "chat-file-0"));
+        assert!(card.3 > before.3 + 20.0, "the card grew for the file: {} then {}", before.3, card.3);
+        assert!(file.0 >= card.0 && file.1 >= card.1 && file.0 + file.2 <= card.0 + card.2 + 0.5 && bottom(file) <= bottom(card), "the file is inside the card: {file:?} in {card:?}");
+        let (old_room, room) = (at(&rest, "chat-state-room"), at(&now, "chat-state-room"));
+        assert!(((old_room.1 + old_room.3 / 2.0) - (room.1 + room.3 / 2.0)).abs() <= 1.5, "and the block stays centred: {old_room:?} then {room:?}");
+        assert!(bottom(at(&now, "chat-new-folder")) <= card.1 + 0.5, "the row is over the card: {:?}", names_of(&now));
+        assert!(at(&now, CHIPS[0]).1 >= bottom(card) - 0.5, "and the starters are under it");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_suggested_file_stands_between_the_row_and_the_card_and_covers_neither_and_is_a_hit_tall(cx: &mut TestAppContext) {
+    // What r52 put over the field: dashed chips that suggest a file. (A Thread with nothing in it has no suggestion of its own, as the
+    // suggestions come from what the Thread did; a test puts one there.)
+    let folder = a_folder("suggested", "proj", None);
+    std::fs::create_dir_all(std::path::Path::new(&folder).join("src")).unwrap();
+    std::fs::write(std::path::Path::new(&folder).join("src/lib.rs"), "fn main() {}\n").unwrap();
+    let (_guard, handle, _terminal, view) = room_window(cx, &folder, Vec::new());
+    cx.update_window(handle, |_, window, cx| {
+        let rest = drawn(window, cx, 900.0, 800.0);
+        view.update(cx, |view, cx| view.set_suggested_files(vec!["src/lib.rs".to_string()], cx));
+        let now = drawn(window, cx, 900.0, 800.0);
+        let (row, chip, card) = (at(&now, "chat-new-folder"), at(&now, "chat-suggest-file-0"), at(&now, "chat-field"));
+        assert!(bottom(row) <= chip.1 + 0.5, "the chip is under the row: {row:?} {chip:?}");
+        assert!(bottom(chip) <= card.1 + 0.5, "and over the card: {chip:?} {card:?}");
+        assert!(chip.3 >= crate::controls::HIT - 0.5, "a hit tall: {chip:?}");
+        let (old_room, room) = (at(&rest, "chat-state-room"), at(&now, "chat-state-room"));
+        assert!(((old_room.1 + old_room.3 / 2.0) - (room.1 + room.3 / 2.0)).abs() <= 1.5, "the block stays centred with the chip in it: {old_room:?} then {room:?}");
+        assert!(at(&now, CHIPS[0]).1 >= bottom(card) - 0.5, "the starters are still under the card: {:?}", names_of(&now));
+    })
+    .unwrap();
+}
