@@ -63,7 +63,7 @@ fn run_row(ix: usize, row: &Row, key: &Key, pill: &Entity<RailState>, theme: The
             .items_center()
             .gap(px(10.0))
             .px(px(12.0))
-            .rounded(px(design::R_PANEL))
+            .rounded(px(design::R_CONTROL))
             .tone(&theme, Tone::Sunken),
         || format!("inbox-run-{n}"),
     )
@@ -210,23 +210,8 @@ impl CardView {
             .key_context("RailCard")
             .track_focus(&self.focus)
             .capture_key_down(cx.listener(Self::on_key))
-            .child(
-                div()
-                    .relative()
-                    .size_full()
-                    .overflow_hidden()
-                    .flex()
-                    .flex_col()
-                    .gap(px(SECTION as f32))
-                    .p(px(INSET as f32))
-                    .rounded(px(RADIUS as f32))
-                    .bg(design::fill(&theme, Tone::Floating))
-                    .shadow(cast(&theme))
-                    .text_color(theme.text)
-                    .child(header)
-                    .child(body)
-                    .child(footer),
-            )
+            // The same frame as the card of an agent has (`frame`): its corner, its padding and gap, the soft shadow of its margin and the ring.
+            .child(frame(&theme).child(header).child(body).child(footer))
             .into_any_element()
     }
 }
