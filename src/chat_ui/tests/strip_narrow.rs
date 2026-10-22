@@ -6,20 +6,17 @@ use super::*;
 use crate::chat_ui::history_rail::*;
 
 /// Where the words of the Thread begin and end in a pane `width` points wide, as the rows lay them out: each row is set in by the margin and
-/// the gutter at the left, and the column (at most `COLUMN` wide) is in the middle of what is left.
-fn words_span(width: f32) -> (f32, f32) {
-    let gutter = gutter(width);
-    let row = width - S4 - S4 - gutter;
+/// the gutter at the left and by the margin alone at the right, and the column (at most `COLUMN` wide) is in the middle of what is left.
+pub(super) fn words_span(width: f32) -> (f32, f32) {
+    let row = width - S4 - (S4 + gutter(width));
     let col = row.min(COLUMN);
-    let left = S4 + gutter + (row - col) / 2.0;
+    let left = S4 + gutter(width) + (row - col) / 2.0;
     (left, left + col)
 }
 
 #[test]
 fn the_words_give_up_nothing_where_the_column_leaves_the_strip_its_reach_at_both_sides() {
-    assert_eq!(TRACK, 16.0, "the scroll bar's track stays at the pane's right edge");
-    assert_eq!(REACH, INSET + FRAME + AIR);
-    assert_eq!(REACH, 40.0);
+    assert_eq!(REACH, 8.0 + 28.0 + 4.0, "the inset, the frame and the air");
     assert_eq!(roomy_from(), 780.0 + 2.0 * REACH);
     assert_eq!(roomy_from(), 860.0);
     for width in [860.0, 950.0, 1280.0, 1800.0] {
@@ -29,11 +26,15 @@ fn the_words_give_up_nothing_where_the_column_leaves_the_strip_its_reach_at_both
 
 #[test]
 fn the_words_give_up_what_the_edge_lacks_and_never_more_than_the_reach_less_their_margin() {
-    assert_eq!(gutter(859.0), 1.0);
-    assert_eq!(gutter(844.0), 16.0);
+    // 850: the column's free edge is 35 of the 40, so the column slides right by 5 (half of the 10 that it gives up).
+    assert_eq!(gutter(850.0), 10.0);
+    // From 836 down the column is the whole row (780 + 16 + 40 = 836 is where it stops to be centred, and the 24 are what the row's own margin
+    // leaves of the 40).
     for width in [836.0, 766.0, 678.0, 420.0, 400.0] {
         assert_eq!(gutter(width), 24.0, "{width} points");
     }
+    assert_eq!(gutter(859.0), 1.0, "a gutter that grows as the pane narrows, 1 point for each");
+    assert_eq!(gutter(844.0), 16.0);
     assert_eq!(REACH - S4, 24.0);
 }
 
@@ -59,14 +60,17 @@ fn at_every_width_from_400_up_the_words_begin_short_of_the_frame_by_the_air() {
 
 #[test]
 fn the_pane_widths_that_were_looked_at() {
-    let (_, end950) = words_span(950.0);
-    assert_eq!(end950, 865.0);
-    for width in [766.0, 678.0, 420.0, 400.0] {
-        let (left, right) = words_span(width);
-        assert!((right - (width - S4)).abs() <= 0.001, "{width} points: {left}..{right}");
+    // The column is in the middle, as it always was, in a pane of 950 (it ends at 865) and in one of 870 (it ends at 825).
+    assert_eq!(words_span(950.0), (85.0, 865.0));
+    assert_eq!(words_span(870.0), (45.0, 825.0));
+    // In the others the words are the whole row: they begin at the strip's reach and end at the margin, which is all that the right gives up.
+    for width in [766.0, 678.0, 420.0] {
+        assert_eq!(words_span(width), (REACH, width - S4), "{width} points");
     }
-    let (left400, right400) = words_span(400.0);
-    assert!((right400 - left400 - 344.0).abs() <= 0.001, "344 points of words at 400: {left400}..{right400}");
+    // And the words that are left at the narrowest pane: 400 less 40 at the left and 16 at the right.
+    let (left, right) = words_span(400.0);
+    assert_eq!(right - left, 344.0);
+    assert_eq!(400.0 - REACH - S4, 344.0);
 }
 
 #[test]
@@ -81,6 +85,9 @@ fn a_thread_that_has_no_strip_keeps_all_of_its_room() {
 
 #[test]
 fn the_gutter_is_kept_whether_or_not_the_whole_thread_is_in_view() {
+    // `hidden_for` says `Fits` where all of it is on the screen and draws nothing then; the room is kept all the same, because it is a thing of
+    // how the words are laid out and `Fits` is a thing of what that layout comes to: a Thread that just fits would otherwise come and go
+    // between two layouts. `gutter_for` is given no `fits` at all.
     assert_eq!(hidden_for(12, Some(678.0), true), Some(Hidden::Fits));
     assert_eq!(gutter_for(12, Some(678.0)), 24.0);
     assert_eq!(hidden_for(12, Some(678.0), false), None);

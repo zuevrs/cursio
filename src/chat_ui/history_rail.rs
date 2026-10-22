@@ -1,6 +1,7 @@
 //! The strip at the side of a Thread: a short stack of faint dashes at the pane's left edge, one for each message the person wrote. A
 //! pointer on it brings a panel with the list of the messages in two tabs (what the person wrote, what the agent answered), and a press
-//! on a dash or on a row takes the Thread there (`ChatView::reveal`). It is variant B of the study of 2026-10-19, drawn after bb.
+//! on a dash or on a row takes the Thread there (`ChatView::reveal`). It is variant B of the study of 2026-10-19, drawn after bb. It stands
+//! at the left, as Cursor's own strip does, which leaves the right edge to the scroll bar alone.
 //!
 //! What the strip shows comes from the items of the log (`log.items`) and never from the rows that are drawn: the list is virtual and a
 //! long Thread is built from its last items only (`chat_msgs::FIRST`), so the dashes of a Thread of 500 are all there, and a press on
@@ -16,10 +17,10 @@ use std::rc::Rc;
 
 // ---- the numbers -------------------------------------------------------------------------------------------------------------------
 
-/// The kit's scrollbar track: 16 points at the pane's right edge (`gpui-base-0.7.3/src/scrollbar.rs`: `WIDTH = 4 * 2 + 8`); in it is the
-/// thumb, 6 points wide (8 while it is pointed at), 4 points in from the edge. The strip stands at the left and does not share that edge.
-pub(super) const TRACK: f32 = 16.0;
-/// How far the strip's frame stands in from the pane's left edge: enough that the 28-point hit area is off the edge and off a divider's gap.
+/// How far in from the pane's left edge the strip's frame stands: enough that its 28-point hit area is off the edge, and off the gap of a
+/// divider where the pane is the second of a split. It was the width of the kit's scroll bar track (16 points, `gpui-base-0.7.3/src/scrollbar.rs`:
+/// `WIDTH = 4 * 2 + 8`) when the strip stood beside the scroll bar at the right; the right edge is the scroll bar's alone now, and the rows keep
+/// their own margin there (`S4`).
 pub(super) const INSET: f32 = 8.0;
 /// The one named frame of the strip: a press anywhere on it goes to the nearest dash, so the 24-point rule of controls holds for it.
 pub(super) const FRAME: f32 = 28.0;
@@ -40,19 +41,22 @@ pub(super) const SLACK: f32 = 4.0;
 pub(super) const REACH: f32 = INSET + FRAME + AIR;
 
 /// The narrowest pane that has the strip (the owner's call of the third audit, T3-1: it stands in a narrow pane, and goes only where the words
-/// would be crowded). A pane of 400 points keeps 344 of them (the column's margin and the strip's reach at the left) which is a line of about
-/// 45 characters; a pane of 320, the least that the window leaves a pane (`fit_docks`), would keep 264.
+/// would be crowded). A pane of 400 points keeps 344 of them (the strip's reach at the left and the column's margin at the right) which is a
+/// line of about 45 characters; a pane of 320, the least that the window leaves a pane (`fit_docks`), would keep 264.
 pub(super) const NARROWEST: f32 = 400.0;
 
-/// The pane's width from which the column of the Thread, in the middle of it, leaves the strip its reach on both sides, with no help: the
-/// column and twice the reach (780 + 2 x 40 = 860). A pane that is narrower has not that free edge, and the words give way (`gutter`).
+/// The pane's width from which the column of the Thread, in the middle of it, has the strip's reach free at its left with no help (it has the
+/// same at its right): the column and twice the reach (780 + 2 x 40 = 860). A pane that is narrower has not that free edge, and the words
+/// give way (`gutter`).
 pub(super) fn roomy_from() -> f32 {
     COLUMN + 2.0 * REACH
 }
 
-/// How much room the words give up at the left of a pane `width` points wide, so that the strip stands in the edge and never over them:
-/// what the free edge lacks of the strip's reach. Up to 828 points the column keeps its width and slides right by half of what it gives up,
-/// and under that the column is the whole row with the margin at the right only, which is a gutter of at most 24.
+/// How much room the words give up at the left of a pane `width` points wide, so that the strip stands in the edge and never over them. The
+/// column is centred in what is left, so it slides right by half of what is given up: the gutter is twice what the column's free edge lacks
+/// of the strip's reach (a pane of 850 gives up 10, and the column, 780 wide, begins at the reach). It stops at 24, the reach less the margin
+/// of the rows (`S4`): from 836 points down the column is the whole row, with the margin at the right and the margin and the gutter at the
+/// left. So from 400 to 860 the words begin at the reach, and nothing is given up at the right, which is the scroll bar's edge.
 pub(super) fn gutter(width: f32) -> f32 {
     (roomy_from() - width).clamp(0.0, REACH - S4)
 }

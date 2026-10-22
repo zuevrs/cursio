@@ -1,17 +1,18 @@
-//! The strip in a narrow pane (T3-1 of the third audit, the owner's call), in a real window of GPUI's test context: at 950, 870, 766, 678 and 420
-//! points it stands in the edge at the pane's left with a frame that a thumb can find, and the words stop short of it, never under it; under
-//! 400 it goes and the words have the whole row. The rules by themselves are `tests/strip_narrow.rs`.
+//! The strip in a narrow pane (T3-1 of the third audit, the owner's call), in a real window of GPUI's test context: at 950, 870, 850, 766, 678 and
+//! 420 points it stands in the edge at the pane's left with a frame that a thumb can find, and the words stop short of it, never under it; under
+//! 400 it goes and the words have the whole row. The rules by themselves are `tests/strip_narrow.rs`; its helpers are shared with
+//! `strip_left.rs`.
 
 use super::*;
-use crate::chat_ui::history_rail::{AIR, FRAME, INSET, NARROWEST, roomy_from};
+use crate::chat_ui::history_rail::{AIR, FRAME, INSET, NARROWEST, REACH, roomy_from};
 use std::collections::BTreeMap;
 
 /// One drawn box: x, y, width, height.
-type Square = (f32, f32, f32, f32);
-type Boxes = BTreeMap<String, Square>;
+pub(super) type Square = (f32, f32, f32, f32);
+pub(super) type Boxes = BTreeMap<String, Square>;
 
 /// `count` turns as the window hears them: a message of the person (`message N`), an answer of `paragraphs` paragraphs, the end of the turn.
-fn turns(count: usize, paragraphs: usize) -> Vec<Event> {
+pub(super) fn turns(count: usize, paragraphs: usize) -> Vec<Event> {
     let mut said = Vec::new();
     for n in 0..count {
         said.push(Event::User { text: format!("message {n}"), queued: false, files: Vec::new() });
@@ -23,14 +24,14 @@ fn turns(count: usize, paragraphs: usize) -> Vec<Event> {
 }
 
 /// The window drawn until what the strip measures has settled, and the Thread has laid its rows out again for what it measured.
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+pub(super) fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     for _ in 0..6 {
         cx.update_window(handle, |_, window, cx| window.render_frame(cx)).unwrap();
         cx.run_until_parked();
     }
 }
 
-fn size_to(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32, height: f32) {
+pub(super) fn size_to(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32, height: f32) {
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(width), px(height)));
         window.bounds_changed(cx);
@@ -39,11 +40,11 @@ fn size_to(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32, height:
     settle(cx, handle);
 }
 
-fn boxes(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Boxes {
+pub(super) fn boxes(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Boxes {
     cx.update_window(handle, |_, window, cx| frames_of(window, cx)).unwrap()
 }
 
-fn dashes_in(boxes: &Boxes) -> usize {
+pub(super) fn dashes_in(boxes: &Boxes) -> usize {
     boxes.keys().filter(|name| name.starts_with("history-rail-dash-")).count()
 }
 
@@ -53,7 +54,7 @@ fn words_of(boxes: &Boxes) -> Vec<(&String, &Square)> {
 }
 
 /// Where the words end at the right, and begin at the left: the farthest of their boxes.
-fn extent(boxes: &Boxes) -> (f32, f32) {
+pub(super) fn extent(boxes: &Boxes) -> (f32, f32) {
     let words = words_of(boxes);
     assert!(!words.is_empty(), "some words are in view: {:?}", boxes.keys().collect::<Vec<_>>());
     let right = words.iter().map(|(_, b)| b.0 + b.2).fold(f32::MIN, f32::max);
@@ -62,9 +63,9 @@ fn extent(boxes: &Boxes) -> (f32, f32) {
 }
 
 #[gpui_kit::test]
-fn at_950_870_766_678_and_420_the_strip_is_in_the_edge_and_the_words_stop_short_of_it(cx: &mut TestAppContext) {
+fn at_950_870_850_766_678_and_420_the_strip_is_in_the_edge_and_the_words_stop_short_of_it(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(6, 5));
-    for width in [950.0_f32, 870.0, 766.0, 678.0, 420.0] {
+    for width in [950.0_f32, 870.0, 850.0, 766.0, 678.0, 420.0] {
         size_to(cx, handle, width, 700.0);
         let drawn = boxes(cx, handle);
         assert!(drawn.contains_key("history-rail"), "at {width} the strip is there: {:?}", drawn.keys().filter(|name| name.starts_with("history")).collect::<Vec<_>>());
@@ -75,13 +76,16 @@ fn at_950_870_766_678_and_420_the_strip_is_in_the_edge_and_the_words_stop_short_
         assert!((frame.0 - INSET).abs() <= 0.5, "at {width} it begins {INSET} points from the pane's left edge: {frame:?}");
         let (left, right) = extent(&drawn);
         assert!(left >= frame.0 + frame.2 + AIR - 0.5, "at {width} the words begin at {left} and the frame ends at {}: never over the words", frame.0 + frame.2);
-        if width < roomy_from() {
+        if width <= roomy_from() - (REACH - S4) {
+            // 836 and under: the whole row, which is the margin and the gutter of 24 at the left and the margin alone at the right.
+            assert!((left - (S4 + 24.0)).abs() <= 0.5, "at {width} the words begin after the gutter of 24: {left}");
             assert!((right - (width - S4)).abs() <= 0.5, "at {width} the words go to the right margin: {right}");
+        } else if width < roomy_from() {
+            // From 836 to 860 the column is whole and not yet in the middle: it begins at the strip's reach and has its 780 from there.
+            assert!((left - REACH).abs() <= 0.5, "at {width} the column begins at the strip's reach: {left}");
+            assert!((right - left - 780.0).abs() <= 0.5, "at {width} the column is whole: {left} to {right}");
         } else {
             assert!((right - (width + 780.0) / 2.0).abs() <= 0.5, "at {width} the column is in the middle, as it was: {right}");
-        }
-        if width <= 836.0 {
-            assert!((left - (S4 + 24.0)).abs() <= 0.5, "at {width} the words begin after the gutter of 24: {left}");
         }
     }
 }
@@ -114,8 +118,9 @@ fn a_thread_of_two_messages_keeps_all_its_width_and_the_third_makes_the_words_gi
     size_to(cx, handle, 678.0, 700.0);
     let two = boxes(cx, handle);
     assert!(!two.contains_key("history-rail"), "two messages are no strip");
-    let (_, right) = extent(&two);
-    assert!((right - (678.0 - 16.0)).abs() <= 0.5, "and no room is kept for one: {right}");
+    let (left, right) = extent(&two);
+    assert!((left - S4).abs() <= 0.5, "and no room is kept for one at the left: {left}");
+    assert!((right - (678.0 - 16.0)).abs() <= 0.5, "nor at the right: {right}");
     cx.update(|cx| {
         terminal.update(cx, |terminal, cx| terminal.hears(&turns(1, 12), cx));
         view.update(cx, |view, cx| view.sync(cx));
@@ -123,8 +128,9 @@ fn a_thread_of_two_messages_keeps_all_its_width_and_the_third_makes_the_words_gi
     settle(cx, handle);
     let three = boxes(cx, handle);
     assert_eq!(dashes_in(&three), 3, "three are the first that have it: {:?}", three.keys().filter(|name| name.starts_with("history")).collect::<Vec<_>>());
-    let (_, right) = extent(&three);
-    assert!((right - (678.0 - 16.0)).abs() <= 0.5, "and the words still go to the right margin: {right}");
+    let (left, right) = extent(&three);
+    assert!((left - REACH).abs() <= 0.5, "and the words begin at the strip's reach: {left}");
+    assert!((right - (678.0 - 16.0)).abs() <= 0.5, "and still go to the right margin, which gives up nothing: {right}");
 }
 
 #[gpui_kit::test]
@@ -134,7 +140,8 @@ fn a_pane_that_is_made_narrower_moves_the_words_and_when_it_is_wide_again_they_c
     let (_, wide) = extent(&boxes(cx, handle));
     assert!((wide - (1280.0 + 780.0) / 2.0).abs() <= 0.5, "wide: the column is in the middle: {wide}");
     size_to(cx, handle, 678.0, 700.0);
-    let (_, narrow) = extent(&boxes(cx, handle));
+    let (narrow_left, narrow) = extent(&boxes(cx, handle));
+    assert!((narrow_left - REACH).abs() <= 0.5, "narrow: the words begin at the strip's reach: {narrow_left}");
     assert!((narrow - (678.0 - 16.0)).abs() <= 0.5, "narrow: the words go to the right margin: {narrow}");
     size_to(cx, handle, 1280.0, 700.0);
     let (_, again) = extent(&boxes(cx, handle));
