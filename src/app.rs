@@ -435,6 +435,11 @@ pub(crate) fn bind_keys(cx: &mut gpui_kit::App) {
     for keys in ["tab", "shift-tab"] {
         bindings.push(KeyBinding::new(keys, gpui_kit::NoAction, Some("LevelSlider")));
     }
+    // The open Usage card keeps Tab: nothing in it is a stop, and the root would take the keyboard out of it to the stops behind its scrim,
+    // and the card goes with the keyboard (`workspace/card/usage_card.rs`).
+    for keys in ["tab", "shift-tab"] {
+        bindings.push(KeyBinding::new(keys, gpui_kit::NoAction, Some("UsageCard")));
+    }
     bindings.extend(field_keys());
     cx.bind_keys(bindings);
 }
