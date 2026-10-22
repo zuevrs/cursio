@@ -99,9 +99,6 @@ fn steady() -> bool {
     }
 }
 
-/// How wide the spinner of the line of the start is: the second line is set in under the words of the first, not under the spinner.
-const SPINNER: f32 = 12.0;
-
 /// What the line under `Starting` says when the agent has said nothing for `silent_after`: the words of the agent's card where the card knows
 /// why it would be silent (`silent_start_note`: an old pi, OpenCode with no provider), and else what is true of every agent, with the way to
 /// its Terminal where it has one (`Product::has_screen`: where it has none the line names no door that is not there). `command` is the
@@ -149,7 +146,7 @@ impl RenderOnce for Starting {
                 .gap(px(S2))
                 .text_size(px(ROW))
                 .text_color(dim(theme))
-                .child(widgets::spinner(SPINNER, theme.working(), "chat-starting"))
+                .child(widgets::spinner(crate::controls::ICON_SMALL, theme.working(), "chat-starting"))
                 .child(SharedString::from(format!("Starting {name}\u{2026}"))),
             || "chat-starting".to_string(),
         );
@@ -174,8 +171,9 @@ impl RenderOnce for Starting {
             }
             return line.into_any_element();
         }
+        // The second line is set in under the words of the first (the spinner's width and the gap after it), not under the spinner.
         let silence = named(
-            div().pl(px(SPINNER + S2)).text_size(px(META)).text_color(dim(theme)).child(SharedString::from(silent_words(&self.who, self.command.as_deref(), self.local))),
+            div().pl(px(crate::controls::ICON_SMALL + S2)).text_size(px(META)).text_color(dim(theme)).child(SharedString::from(silent_words(&self.who, self.command.as_deref(), self.local))),
             || "chat-starting-silent".to_string(),
         );
         div().flex().flex_col().gap(px(S1)).child(line).child(silence).into_any_element()
