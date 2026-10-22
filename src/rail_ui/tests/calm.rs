@@ -14,9 +14,30 @@ fn told(mut part: gpui_kit::Div) -> StyleRefinement {
 }
 
 #[test]
-fn the_card_has_no_hairline_between_its_sections() {
-    let card = include_str!("../../rail_ui.rs");
-    assert!(!card.contains(".child(hairline())"), "sections are told apart by the gap of the frame, not by a line");
+fn the_two_hairlines_between_the_sections_of_the_card_are_room_and_draw_no_line_in_either_look() {
+    // They are called hairlines for what they were, a line of one point. `rail::card_height_with` counts the point (`HAIRLINE`) of each, so
+    // they stay, and what they hold between the head, the body and the composer is room: nothing is filled, drawn round or cast.
+    let style = told(hairline());
+    assert!(style.background.is_none(), "a spacer is not filled");
+    assert!(style.box_shadow.is_none(), "and casts nothing");
+    let widths = &style.border_widths;
+    assert!(widths.top.is_none() && widths.right.is_none() && widths.bottom.is_none() && widths.left.is_none(), "and has no border");
+}
+
+#[test]
+fn the_bubble_of_a_tip_is_a_tray_of_the_anatomy_with_the_soft_shadow_of_its_margin_and_the_ring_after_it_in_both_looks() {
+    for appearance in [Appearance::Dark, Appearance::Light] {
+        let theme = Theme::new(appearance);
+        let style = told(tray(&theme));
+        let mut wanted = cast(&theme);
+        wanted.push(design::edge_ring(design::edge(&theme, Tone::Floating)));
+        assert_eq!(style.box_shadow, Some(wanted), "{appearance:?}: the bubble casts inside its margin, and the ring is the last of it");
+        assert_eq!(style.background, Some(Fill::from(design::fill(&theme, Tone::Floating))), "{appearance:?}");
+        let corner = &style.corner_radii;
+        let want = Some(AbsoluteLength::from(px(anatomy::CORNER_IN)));
+        assert_eq!([corner.top_left, corner.top_right, corner.bottom_right, corner.bottom_left], [want; 4], "{appearance:?}: the corner of a tray");
+        assert!(style.border_widths.top.is_none() && style.border_widths.left.is_none(), "{appearance:?}: a ring, not a border");
+    }
 }
 
 #[test]

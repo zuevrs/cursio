@@ -1018,6 +1018,13 @@ fn frame(theme: &Theme) -> gpui_kit::Div {
         .text_color(theme.text)
 }
 
+/// The bubble of a tip is a tray of the anatomy of the cards, which is smaller than a card and has the corner of what stands in one
+/// (`CORNER_IN`): the floating tone, the same soft shadow kept inside its window's margin, and the ring that every card has, said after
+/// the shadow so that it does not replace it.
+fn tray(theme: &Theme) -> gpui_kit::Div {
+    div().rounded(px(anatomy::CORNER_IN)).bg(design::fill(theme, Tone::Floating)).shadow(cast(theme)).edge(theme, Tone::Floating)
+}
+
 /// The note on a card that says why Cursio does not know how the agent is, and
 /// when a click puts that right, the button for it.
 fn silence_note(silence: Silence, key: &Key, theme: Theme, pill: &Entity<RailState>) -> gpui_kit::Div {
@@ -1212,6 +1219,11 @@ fn card_beak(side: Side, theme: Theme) -> gpui_kit::Div {
         Side::Left => beak.left(px(PAD as f32 - 3.0)),
         Side::Right => beak.right(px(PAD as f32 - 3.0)),
     }
+}
+
+/// The room a line between two sections of the card was, which is all of it now: the sections of the one surface are told apart by space.
+fn hairline() -> gpui_kit::Div {
+    div().w_full().h(px(HAIRLINE as f32)).flex_none()
 }
 
 /// What the agent said: prose in the card's own voice, as many lines as `rail::lines_of` counted (a line more would be
@@ -2135,7 +2147,7 @@ impl Render for CardView {
         let has_text = !self.field.read(cx).text().trim().is_empty();
         let pill = self.state.clone();
 
-        // The card is a column of sections with the gap of the frame between them: the head, the body (when the agent has anything
+        // The card is a column of sections with a hairline between them: the head, the body (when the agent has anything
         // to say) and the composer. `rail::card_height_with` counts the same sections.
         let blocks = rail::blocks_of(&card, rail::limits_told(&agent));
         let header = self.header(&card, tone, theme, cx);
@@ -2165,7 +2177,11 @@ impl Render for CardView {
             }))
             .child(card_beak(side, theme))
             .child(crate::probe::named(
-                frame(&theme).child(header).when_some(body, |this, body| this.child(body)).child(composer),
+                frame(&theme)
+                    .child(header)
+                    .child(hairline())
+                    .when_some(body, |this, body| this.child(body).child(hairline()))
+                    .child(composer),
                 || "rail-card".into(),
             ))
             .into_any_element()
@@ -2234,7 +2250,7 @@ impl Render for TipView {
             .p(px(PAD as f32))
             .child(card_beak(side, theme))
             .child(crate::probe::named(
-                div()
+                tray(&theme)
                     .relative()
                     .size_full()
                     .overflow_hidden()
@@ -2242,9 +2258,6 @@ impl Render for TipView {
                     .flex_col()
                     .px(px(rail::TIP_INSET_X as f32))
                     .py(px(rail::TIP_INSET_Y as f32))
-                    .rounded(px(design::R_CONTROL))
-                    .bg(design::fill(&theme, Tone::Floating))
-                    .shadow(cast(&theme))
                     .text_color(theme.text)
                     .children(lines),
                 || "rail-tip".into(),
@@ -3531,7 +3544,7 @@ mod tests {
                     assert!(is(body[3], counted), "{name}: {body:?} for {counted}");
                     assert!(is(column[3], counted - rail::BODY_SLACK), "{name}: {column:?} for {counted}");
                     assert!(bottom(column) <= bottom(body) + 1.0, "{name}: {column:?} outgrows {body:?}");
-                    let top = f64::from(surface[1]) + INSET + HEADER + SECTION;
+                    let top = f64::from(surface[1]) + INSET + HEADER + SECTION + HAIRLINE + SECTION;
                     assert!(is(body[1], top), "{name}: {body:?} should begin at {top}");
                 }
 

@@ -818,6 +818,12 @@ const CARD_FILES: &[(&str, usize, usize, &str)] = &[
         4,
         "the pill, the card and the tip cast `cast`, which keeps the shadow inside the window's margin of 10 points, and `cast` builds it once",
     ),
+    (
+        "src/rail_ui/runs.rs",
+        0,
+        0,
+        "the Automations card stands in the frame of the rail's card, which casts and rings it, and its rows, its buttons and its words draw no border and no shadow of their own",
+    ),
     ("src/workspace/panes.rs", 0, 0, "the Processes and Services cards are made by `hud_card` from the frame and the head of the anatomy, and nothing here draws an edge"),
     ("src/workspace/proc_card.rs", 0, 0, "the rows, the words and the question of the Processes card sit in the frame that `hud_card` makes, and draw no edge of their own"),
     (
@@ -911,8 +917,9 @@ fn a_card_of_the_calm_way_has_the_edge_of_its_frame_and_no_border_and_no_shadow_
 #[test]
 fn the_files_of_the_ask_card_the_plan_strip_the_rails_card_and_the_processes_card_are_in_the_table_and_none_is_owed() {
     // The slice `build12_cards_threads` turned these five (the plan strip is in `rich.rs`, which also holds the dot of a pending step and two
-    // quiet buttons that are not cards): a merge that drops a row would let a border or a shadow back in with nothing to say so.
-    for file in ["src/chat_ui/ask_card.rs", "src/chat_ui/rich.rs", "src/rail_ui.rs", "src/workspace/panes.rs", "src/workspace/proc_card.rs"] {
+    // quiet buttons that are not cards) and `build12_cards_leftovers` the sixth, the Automations card of the rail (`runs.rs`): a merge that
+    // drops a row would let a border or a shadow back in with nothing to say so.
+    for file in ["src/chat_ui/ask_card.rs", "src/chat_ui/rich.rs", "src/rail_ui.rs", "src/rail_ui/runs.rs", "src/workspace/panes.rs", "src/workspace/proc_card.rs"] {
         assert!(CARD_FILES.iter().any(|(path, ..)| *path == file), "{file} is turned and is not in `CARD_FILES`");
         assert!(!CARDS_OWED.iter().any(|(path, _)| *path == file), "{file} is turned and is still in `CARDS_OWED`");
     }
