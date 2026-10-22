@@ -104,8 +104,9 @@ fn unavailable(name: String, dim: gpui_kit::Hsla) -> AnyElement {
 }
 
 /// What a card keeps besides its pictures and its rows, in points: the room of the card, a head of one or two lines, the foot and the
-/// gaps between them. Worked out from a picture of the card (`golden_ask_pictures`), and a point or two on the side of too much.
-const CARD_KEEPS: f32 = 152.0;
+/// gaps between them. Measured on the ask card with one picture and three choices at 860 pt wide (`ask_card_calm` and
+/// `the_card_keeps_this_much_besides_its_pictures_and_rows` in `pictures.rs`): padding, head, gaps and foot, not the well or the rows.
+const CARD_KEEPS: f32 = 136.0;
 /// What the well of the pictures keeps of its own: the room round them, and a line for a caption when one of them has words.
 const WELL_ROOM: f32 = 16.0;
 const CAPTION_ROOM: f32 = 20.0;
@@ -949,6 +950,35 @@ mod in_a_window {
         let path = dir.join(name);
         std::fs::write(&path, crate::term_images::encode_uncompressed_png(width, height, 6, &pixels).unwrap()).unwrap();
         path
+    }
+
+    #[gpui_kit::test]
+    fn the_card_keeps_this_much_besides_its_pictures_and_rows_for_one_picture_and_three_choices(cx: &mut TestAppContext) {
+        use crate::chat_ui::window_tests::edit_and_revert::drawn_at;
+        use crate::design::card as anatomy;
+        let path = picture_file("chrome.png", 400, 300);
+        let said = vec![
+            Event::User { text: "pick".into(), queued: false, files: Vec::new() },
+            Event::Working { doing: Some("thinking".into()), secs: 0 },
+            Event::Ask {
+                id: 1,
+                what: AskKind::Question,
+                title: "Which way?".into(),
+                details: vec![],
+                offers: vec!["First".into(), "Second".into(), "Third".into()],
+                shape: chat::Shape { pictures: vec![chat::AskPicture { uri: format!("file://{}", path.display()), alt: "screen".into(), data_uri: None }], ..Default::default() },
+            },
+        ];
+        let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+        cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.ask_sync(window, cx))).unwrap();
+        let boxes = cx.update_window(handle, |_, window, cx| drawn_at(window, cx, 860.0)).unwrap();
+        let card = boxes.get("chat-ask-1").copied().expect("the card");
+        let pics = boxes.get("chat-ask-1-pictures").copied().expect("the pictures");
+        let send = boxes.get("chat-ask-1-send").copied().expect("the foot");
+        let above = pics.1 - card.1 - anatomy::PAD;
+        let below = card.1 + card.3 - anatomy::PAD - send.1 - send.3;
+        let measured = above + below + 2.0 * anatomy::GAP;
+        assert!((measured - CARD_KEEPS).abs() < 2.0, "the chrome is {measured} and CARD_KEEPS is {CARD_KEEPS}");
     }
 
     #[gpui_kit::test]
