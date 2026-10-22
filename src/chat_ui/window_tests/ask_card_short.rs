@@ -58,7 +58,6 @@ fn in_the_app(cx: &mut TestAppContext, (width, height): (f32, f32), said: Vec<Ev
         let chat = app.read(cx).chat.clone();
         (handle, chat)
     });
-    let handle: AnyWindowHandle = handle.into();
     cx.update_window(handle, |_, window, cx| chat.update(cx, |view, cx| view.ask_sync(window, cx))).unwrap();
     (guard, handle)
 }
