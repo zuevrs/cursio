@@ -28,8 +28,7 @@ use std::rc::Rc;
 const WIDTH: f32 = 600.0;
 const HEIGHT: f32 = 660.0;
 const MARGIN: f32 = controls::LG;
-/// Under this width of the card the value of a row goes under its words.
-const STACK_BELOW: f32 = 520.0;
+
 pub(in crate::chat_ui) enum SheetEvent {
     Close,
 }
@@ -165,7 +164,6 @@ impl Render for AgentSheet {
         };
         let width = (room_width - 2.0 * MARGIN).clamp(280.0, WIDTH);
         let height = (room_height - 2.0 * MARGIN).clamp(240.0, HEIGHT);
-        let stacked = width < STACK_BELOW;
         let measure = {
             let room = self.room.clone();
             canvas(
@@ -178,23 +176,14 @@ impl Render for AgentSheet {
             .size_full()
         };
         let header = self.header(cx);
-        let page = self.page(stacked, cx);
-        let actions = self.open_actions(cx);
-        let note = named(
-            div()
-                .flex_none()
-                .text_size(px(anatomy::SUB))
-                .line_height(px(anatomy::SUB_LINE))
-                .text_color(theme.text_faint)
-                .child(SharedString::from(self.foot())),
-            || "agent-foot".to_string(),
-        );
+        let page = self.page();
+        let foot = self.foot_part(cx);
+        // The frame of the anatomy has no padding of its own, and the three parts carry the sheet's: the head and the foot run the card's
+        // width, and the page's scroll runs it too, so that its bar stands at the card's edge and not 16 points inside it.
         let card = anatomy::frame(&theme, Tone::Floating)
             .w(px(width))
             .h(px(height))
             .overflow_hidden()
-            .p(px(anatomy::SHEET_PAD))
-            .gap(px(anatomy::GAP))
             // A click inside is not a click on the scrim; it takes the keyboard back to the sheet.
             .on_mouse_down(
                 MouseButton::Left,
@@ -205,8 +194,7 @@ impl Render for AgentSheet {
             )
             .child(header)
             .child(page)
-            .child(note)
-            .children(actions);
+            .child(foot);
         named(
             div()
                 .id("agent-sheet")
@@ -241,37 +229,57 @@ impl AgentSheet {
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SheetEvent::Close))),
             || "agent-close".to_string(),
         );
-        let head = anatomy::head(
-            &theme,
-            title,
-            [anatomy::sub(theme.text_dim).child("What it starts with, read from its own files.")],
-        );
+        let head = anatomy::head(&theme, title, [anatomy::sub(theme.text_dim).child("What it starts with, read from its own files.")]);
         div()
             .flex_none()
             .flex()
             .items_start()
             .gap(px(anatomy::GAP))
+            .px(px(anatomy::SHEET_PAD))
+            .pt(px(anatomy::SHEET_PAD))
+            .pb(px(anatomy::GAP))
             .child(crate::welcome_ui::agent_tile(theme, self.facts.title, 32.0, None))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(named(head, || "agent-title".to_string())),
-            )
+            .child(div().flex_1().min_w_0().child(named(head, || "agent-title".to_string())))
             .child(close)
     }
 
-    /// The doors at the foot: open the config file, then open its folder (the main one last).
-    fn open_actions(&self, cx: &mut Context<Self>) -> Option<Div> {
+    /// The foot of the card: what the sheet says of itself, and under it the doors, at the bottom right with the main one last
+    /// (`anatomy::foot`). It runs the card's width and ends where the card does (`agent-foot`), so it carries the padding that the frame
+    /// does not.
+    fn foot_part(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let note = anatomy::sub(theme.text_faint).child(SharedString::from(self.foot()));
+        named(
+            div()
+                .w_full()
+                .flex_none()
+                .flex()
+                .flex_col()
+                .gap(px(anatomy::GAP))
+                .px(px(anatomy::SHEET_PAD))
+                .pt(px(anatomy::GAP))
+                .pb(px(anatomy::SHEET_PAD))
+                .child(note)
+                .child(self.doors(cx)),
+            || "agent-foot".to_string(),
+        )
+        .into_any_element()
+    }
+
+    /// The doors: the folder of the agent's files, and the config file, which is the main one and so stands last. An agent with no
+    /// settings file has no button for one; a file that is not there yet has its button put by, and a folder that is not there has its.
+    fn doors(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let can_open_file = self.facts.can_open_file();
         let can_open_folder = self.facts.folder_exists;
-        let file_path = self.facts.file.as_ref().filter(|_| can_open_file).map(|file| file.path.clone());
-        let folder = self.facts.folder.clone();
-        let open_file = file_path.map(|path| {
+        let open_file = self.facts.file.as_ref().map(|file| {
+            let path = file.path.clone();
             named(
                 widgets::button("agent-open-file", "Open config file", widgets::Kind::Secondary, theme)
                     .bg(crate::design::fill(&theme, Tone::Raised))
+                    .disabled(!can_open_file)
+                    // The file is the person's to edit in the editor they have for text (as the settings' own link does), and the sheet goes:
+                    // what it says is read when it is opened, so it is opened again to read the file as it is after the edit.
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                         crate::files::open(&path, crate::files::Open::Text);
                         cx.emit(SheetEvent::Close);
@@ -280,6 +288,7 @@ impl AgentSheet {
             )
             .into_any_element()
         });
+        let folder = self.facts.folder.clone();
         let open_folder = named(
             widgets::button("agent-open-folder", "Open folder", widgets::Kind::Secondary, theme)
                 .bg(crate::design::fill(&theme, Tone::Raised))
@@ -288,34 +297,28 @@ impl AgentSheet {
             || "agent-open-folder".to_string(),
         )
         .into_any_element();
-        if open_file.is_none() && !can_open_folder {
-            return None;
-        }
-        Some(anatomy::foot(open_file.into_iter().chain([open_folder])))
+        anatomy::foot([open_folder].into_iter().chain(open_file))
     }
 
-    /// The small word that heads a part of the page.
+    /// The small word that heads a part of the page: the label of the anatomy, with the room of a part above it.
     fn head(&self, words: impl Into<SharedString>, name: &'static str) -> AnyElement {
-        named(
-            div().w_full().flex_none().pt(px(anatomy::GAP)).child(anatomy::label(&self.theme, words)),
-            move || name.to_string(),
-        )
-        .into_any_element()
+        named(div().w_full().flex_none().pt(px(anatomy::GAP)).child(anatomy::label(&self.theme, words)), move || name.to_string()).into_any_element()
     }
 
+    /// A line of the page that is not a fact, on the page's one left edge.
     fn quiet_line(&self, words: impl Into<SharedString>, name: &'static str) -> AnyElement {
-        let theme = self.theme;
-        named(
-            div().w_full().flex_none().px(px(controls::MD)).py(px(controls::XS)).text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(words.into()),
-            move || name.to_string(),
-        )
-        .into_any_element()
+        named(anatomy::sub(self.theme.text_dim).w_full().flex_none().child(words.into()), move || name.to_string()).into_any_element()
     }
 
-    fn page(&mut self, stacked: bool, cx: &mut Context<Self>) -> AnyElement {
+    /// Rows of a list in the card, `ROW_GAP` apart.
+    fn list(rows: Vec<AnyElement>) -> AnyElement {
+        div().w_full().flex_none().flex().flex_col().gap(px(anatomy::ROW_GAP)).children(rows).into_any_element()
+    }
+
+    fn page(&mut self) -> AnyElement {
         let mut lines: Vec<AnyElement> = Vec::new();
         lines.push(self.head("Config file", "agent-head-file"));
-        lines.push(self.file_block(cx));
+        lines.push(self.file_block());
         let state = self.facts.file.as_ref().map(|file| &file.state);
         let unreadable = matches!(state, Some(FileState::Unreadable(_)));
         let no_file = matches!(state, Some(FileState::Missing));
@@ -323,7 +326,7 @@ impl AgentSheet {
             lines.push(self.head("A new Thread starts with", "agent-head-settings"));
             let (shown, left): (Vec<Setting>, Vec<Setting>) = self.facts.settings.clone().into_iter().partition(|setting| setting.shown.is_some());
             for (at, setting) in shown.iter().enumerate() {
-                lines.push(self.row(at, setting, stacked));
+                lines.push(self.row(at, setting));
             }
             if !left.is_empty() {
                 let names: Vec<&str> = left.iter().map(|setting| setting.key.label).collect();
@@ -352,8 +355,8 @@ impl AgentSheet {
                 };
                 lines.push(self.quiet_line(words, "agent-no-servers"));
             }
-            for (at, server) in self.facts.servers.iter().enumerate() {
-                lines.push(self.server_row(at, server));
+            if count > 0 {
+                lines.push(Self::list(self.facts.servers.iter().enumerate().map(|(at, server)| self.server_row(at, server)).collect()));
             }
             for note in self.facts.servers_notes.clone() {
                 lines.push(self.quiet_line(format!("Not read: {note}"), "agent-servers-note"));
@@ -363,8 +366,8 @@ impl AgentSheet {
         if self.facts.rules.is_empty() {
             lines.push(self.quiet_line(self.facts.rules_hint, "agent-no-rules"));
         }
-        for (at, rule) in self.facts.rules.iter().enumerate() {
-            lines.push(self.rule_row(at, rule));
+        if !self.facts.rules.is_empty() {
+            lines.push(Self::list(self.facts.rules.iter().enumerate().map(|(at, rule)| self.rule_row(at, rule)).collect()));
         }
         let list = div()
             .id("agent-page")
@@ -372,81 +375,63 @@ impl AgentSheet {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .px(px(anatomy::SHEET_PAD))
             .pb(px(anatomy::GAP))
             .flex()
             .flex_col()
+            .gap(px(anatomy::GAP))
             .children(lines);
         named(widgets::scrolling(list, &self.scroll), || "agent-page".to_string()).into_any_element()
     }
 
-    /// The file: where it is, what is there, and the two doors.
-    fn file_block(&mut self, _cx: &mut Context<Self>) -> AnyElement {
+    /// The file: where it is and what is there, in a sunken well that stands at the page's left edge. The doors are the foot's.
+    fn file_block(&mut self) -> AnyElement {
         let theme = self.theme;
         let mono = self.mono.clone();
         let title = self.facts.title;
-        let (path_line, state_line, state_ink, format, _file_path) = match &self.facts.file {
+        let (path_line, state_line, state_ink, format) = match &self.facts.file {
             Some(file) => {
                 let (words, ink) = state_words(&file.state, title, &theme);
-                (file.label.clone(), words, ink, Some(file.format.name()), Some(file.path.clone()))
+                (file.label.clone(), words, ink, Some(file.format.name()))
             }
-            None => (self.facts.folder_label.clone(), format!("{title} has no settings file that Cursio knows of."), theme.text_dim, None, None),
+            None => (self.facts.folder_label.clone(), format!("{title} has no settings file that Cursio knows of."), theme.text_dim, None),
         };
         let top = div()
             .flex()
             .items_center()
             .justify_between()
-            .gap(px(controls::SM))
-            .child(div().flex_1().min_w_0().truncate().font_family(mono).text_size(px(12.5)).text_color(theme.text).child(SharedString::from(path_line)))
-            .children(format.map(|name| div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child(name)));
+            .gap(px(anatomy::GAP))
+            .child(anatomy::sub(theme.text).flex_1().truncate().font_family(mono).child(SharedString::from(path_line)))
+            .children(format.map(|name| anatomy::label(&theme, name).flex_none()));
         named(
-            div().w_full().flex_none().px(px(controls::SM)).child(
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_col()
-                    .gap(px(controls::SM))
-                    .px(px(controls::MD))
-                    .py(px(controls::MD))
-                    .rounded(px(controls::RADIUS_CARD))
-                    .tone(&theme, Tone::Sunken)
-                    .child(top)
-                    .child(named(
-                        div().text_size(px(12.0)).line_height(px(17.0)).text_color(state_ink).child(SharedString::from(state_line)),
-                        || "agent-file-state".to_string(),
-                    ))
-                    .children(self.facts.file_notes.iter().map(|note| {
-                        named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(note.clone())), || "agent-file-note".to_string())
-                    })),
-            ),
+            div()
+                .w_full()
+                .flex_none()
+                .flex()
+                .flex_col()
+                .gap(px(anatomy::ROW_GAP))
+                .p(px(anatomy::PAD))
+                .rounded(px(anatomy::CORNER_IN))
+                .tone(&theme, Tone::Sunken)
+                .child(top)
+                .child(named(anatomy::sub(state_ink).child(SharedString::from(state_line)), || "agent-file-state".to_string()))
+                .children(
+                    self.facts.file_notes.iter().map(|note| named(anatomy::sub(theme.text_dim).child(SharedString::from(note.clone())), || "agent-file-note".to_string())),
+                ),
             || "agent-file".to_string(),
         )
         .into_any_element()
     }
 
-    /// One setting that the file sets: the label over what the file says.
-    fn row(&self, at: usize, setting: &Setting, _stacked: bool) -> AnyElement {
+    /// One setting that the file sets: its label over what the file says (a fact of the anatomy), and under that, quiet, what the key is
+    /// for. At every width the same: there is no column of labels for a narrow card to give up.
+    fn row(&self, at: usize, setting: &Setting) -> AnyElement {
         let theme = self.theme;
         let key = setting.key;
-        let value = named(
-            anatomy::sub(theme.text).child(SharedString::from(setting.shown.clone().unwrap_or_default())),
-            move || format!("agent-value-{}", key.id),
-        );
-        let words = div()
-            .flex()
-            .flex_col()
-            .gap(px(anatomy::ROW_GAP))
-            .child(anatomy::sub(theme.text_dim).child(key.about))
-            .child(value);
-        named(
-            div()
-                .id(("agent-row", at))
-                .w_full()
-                .flex_none()
-                .py(px(anatomy::ROW_GAP))
-                .child(anatomy::fact(anatomy::label(&theme, key.label), words)),
-            move || format!("agent-row-{}", key.id),
-        )
-        .into_any_element()
+        let value = named(anatomy::sub(theme.text).child(SharedString::from(setting.shown.clone().unwrap_or_default())), move || format!("agent-value-{}", key.id));
+        let words = div().flex().flex_col().child(value).child(anatomy::sub(theme.text_dim).child(key.about));
+        named(div().id(("agent-row", at)).w_full().flex_none().child(anatomy::fact(anatomy::label(&theme, key.label), words)), move || format!("agent-row-{}", key.id))
+            .into_any_element()
     }
 
     fn server_row(&self, at: usize, server: &ServerFact) -> AnyElement {
@@ -464,15 +449,13 @@ impl AgentSheet {
             div()
                 .w_full()
                 .flex_none()
-                .px(px(controls::MD))
-                .py(px(controls::XS + 1.0))
-                .min_h(px(controls::CONTROL))
+                .h(px(anatomy::ROW))
                 .flex()
-                .items_baseline()
-                .gap(px(controls::MD))
-                .child(div().flex_none().text_size(px(13.5)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(name)))
-                .child(div().flex_1().min_w_0().truncate().font_family(self.mono.clone()).text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(server.how.clone())))
-                .child(div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(right))),
+                .items_center()
+                .gap(px(anatomy::GAP))
+                .child(anatomy::sub(theme.text).flex_none().font_weight(FontWeight::MEDIUM).child(SharedString::from(name)))
+                .child(anatomy::sub(theme.text_dim).flex_1().truncate().font_family(self.mono.clone()).child(SharedString::from(server.how.clone())))
+                .child(anatomy::label(&theme, right).flex_none()),
             move || format!("agent-server-{key}"),
         )
         .into_any_element()
@@ -489,24 +472,18 @@ impl AgentSheet {
             div()
                 .w_full()
                 .flex_none()
-                .px(px(controls::MD))
-                .py(px(controls::XS + 1.0))
-                .min_h(px(controls::CONTROL))
+                .h(px(anatomy::ROW))
                 .flex()
-                .items_baseline()
-                .justify_between()
-                .gap(px(controls::MD))
+                .items_center()
+                .gap(px(anatomy::GAP))
                 .child(
-                    div()
+                    anatomy::sub(if skipped { theme.text_dim } else { theme.text })
                         .flex_1()
-                        .min_w_0()
                         .truncate()
                         .font_family(self.mono.clone())
-                        .text_size(px(12.5))
-                        .text_color(if skipped { theme.text_dim } else { theme.text })
                         .child(SharedString::from(rule.label.clone())),
                 )
-                .child(div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(right))),
+                .child(anatomy::label(&theme, right).flex_none()),
             move || format!("agent-rule-{at}"),
         )
         .into_any_element()
