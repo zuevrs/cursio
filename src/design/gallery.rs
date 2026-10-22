@@ -732,7 +732,7 @@ fn states(theme: &Theme) -> Div {
             .flex()
             .flex_col()
             .gap(px(LG))
-            .child(controls::state_block(Phase::Empty, Room::Page, "No sessions yet", theme).icon(assets::CHAT).hint("Start one with a new Thread."))
+            .child(controls::state_block(Phase::Empty, Room::Page, "No sessions yet", theme).icon(assets::CHAT).hint("Start one with a new Thread"))
             .child(
                 controls::StateBlock::failed(
                     Room::Page,

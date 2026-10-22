@@ -15,7 +15,7 @@ fn a_scan_that_finds_nothing_says_that_no_git_repository_was_found_and_never_wha
 fn with_no_folder_named_there_is_no_line_and_while_looking_it_says_so() {
     assert_eq!(roots_found_line(Some(&[]), false), None);
     assert_eq!(roots_found_line(None, false), None);
-    assert_eq!(roots_found_line(None, true).as_deref(), Some("Looking\u{2026}"));
+    assert_eq!(roots_found_line(None, true).as_deref(), Some("Looking for git repositories\u{2026}"));
 }
 
 #[test]

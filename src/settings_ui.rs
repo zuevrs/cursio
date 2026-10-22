@@ -40,6 +40,7 @@ use std::rc::Rc;
 
 mod computers;
 pub use computers::Computing;
+pub(crate) use schedules::NOTHING_RUNS;
 mod checkpoints_page;
 mod library_page;
 pub(crate) mod plugins_get;
@@ -4130,11 +4131,11 @@ impl Render for SettingsView {
                     controls::state_block(
                         controls::Phase::Empty,
                         controls::Room::Page,
-                        format!("No setting goes with \u{201c}{query}\u{201d}"),
+                        format!("No setting matches \u{201c}{query}\u{201d}"),
                         &theme,
                     )
                     .icon(assets::SEARCH)
-                    .hint("Try another word, or look through the pages at the left.")
+                    .hint("Try another word, or look through the pages at the left")
                     .named("state-settings-search"),
                 )
             });
@@ -4291,12 +4292,12 @@ fn missing_folders(folders: &[std::path::PathBuf]) -> Vec<std::path::PathBuf> {
 }
 
 /// What the scan of the folders named in the settings found, in a line: a few names, and how many more. `None` when no folder is
-/// named, and `Looking...` while the scan has not answered. The scan finds git repositories only: a folder that was opened is a
+/// named, and `Looking for git repositories...` while the scan has not answered. The scan finds git repositories only: a folder that was opened is a
 /// project too, but it is not found by looking, and so the line never says what a project is.
 fn roots_found_line(found: Option<&[std::path::PathBuf]>, any_named: bool) -> Option<String> {
     match (found, any_named) {
         (_, false) => None,
-        (None, true) => Some("Looking\u{2026}".to_string()),
+        (None, true) => Some("Looking for git repositories\u{2026}".to_string()),
         (Some([]), true) => Some("No git repository found in these folders".to_string()),
         (Some(found), true) => {
             let names: Vec<String> = found.iter().take(8).map(|project| projects::name_of(project)).collect();

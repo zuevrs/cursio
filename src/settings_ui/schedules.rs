@@ -30,8 +30,9 @@ const WHEN_WIDTH: f32 = 220.0;
 /// as blocks (active, ok, failed, next, due, count, glance, config, file, options, yet): a person who looks for them still reaches the page.
 const SCHEDULE_WORDS: &str = "automations automation schedules schedule run runs every daily weekly cron when time timer automatic repeat history job inbox new add edit delete active ok failed next up due count config file options toml glance nothing yet empty none";
 const TEMPLATE_WORDS: &str = "automations schedules templates template start example morning triage nightly test sweep repo health check weekly changelog";
-/// The one sentence of the empty page: the page says it and the search lists it by the same words.
-pub(super) const NOTHING_RUNS: &str = "Nothing runs on its own yet.";
+/// The one sentence of an empty list of automations: the page says it, the popover of the bar says it, and the tooltip of the bar says it,
+/// all by this one constant, so that the three cannot drift apart; the search lists the page by the same words.
+pub(crate) const NOTHING_RUNS: &str = "No automations yet";
 
 /// What Run now was answered, under the row of the automation.
 #[derive(Clone, Debug, PartialEq, Eq)]

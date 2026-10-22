@@ -120,7 +120,7 @@ fn a_rule_that_was_not_read_is_a_line_and_one_sentence(cx: &mut TestAppContext) 
     assert!(!told.contains("It will not run until"), "the word Not read says it: {told}");
 }
 
-/// "The page has at most one sentence under its title": the empty page has one ("Nothing runs on its own yet.") and a list of four
+/// "The page has at most one sentence under its title": the empty page has one ("No automations yet") and a list of four
 /// names; a page with rules has none, only the line that names the list, with the button at its right, over the rows.
 #[gpui_kit::test]
 fn the_automations_page_has_at_most_one_sentence_under_its_title(cx: &mut TestAppContext) {
@@ -144,7 +144,7 @@ fn the_automations_page_has_at_most_one_sentence_under_its_title(cx: &mut TestAp
     let first = page.at("schedule-tpl-triage");
     assert!(first.y >= words.bottom() && first.y - words.bottom() <= 64.0, "the names follow the sentence, with the word over them between: {words:?} {first:?}");
     let told = said(cx, &view);
-    assert_eq!(told.matches("nothing: Nothing runs on its own yet.").count(), 1, "{told}");
+    assert_eq!(told.matches("nothing: No automations yet").count(), 1, "{told}");
     assert!(told.contains("templates: Morning triage, Nightly test sweep, Repo health check, Weekly changelog"), "{told}");
 
     // The form is the page while it is open: no sentence is left under it.
