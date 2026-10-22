@@ -938,8 +938,8 @@ mod tests {
         // tab there, and the split one is told to `cd` there first), and nothing typed names another.
         assert_eq!(other.cwd, Path::new("/w/other"));
         assert_ne!(other.cwd, Path::new(PROJECT));
-        assert_eq!(other.product.resume_pane(&other.id, false), Some(("codex resume o1".to_string(), "o1".to_string())));
-        let (chat, session) = other.product.resume_pane(&other.id, true).unwrap();
+        assert_eq!(other.product.resume_pane(&other.id, false, true), Some(("codex resume o1".to_string(), "o1".to_string())));
+        let (chat, session) = other.product.resume_pane(&other.id, true, true).unwrap();
         assert_eq!(chat, "\"$CURSIO_BIN\" acp --name \"Codex\" --resume o1 -- npx -y @agentclientprotocol/codex-acp");
         assert_eq!(session, "o1");
         for typed in ["codex resume o1", chat.as_str()] {

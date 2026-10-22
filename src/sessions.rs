@@ -478,8 +478,8 @@ impl Product {
     /// None for an id that is not typed (see `resume`). An agent with no screen on this computer (`has_screen`) goes back as a Thread
     /// whatever was asked: the one door that the screen's words come through for a row of the card and for the one search, so that
     /// neither types a command that fails at once.
-    pub fn resume_pane(self, id: &str, as_chat: bool) -> Option<(String, String)> {
-        self.resume_pane_with(id, as_chat, |product| product.has_screen(true))
+    pub fn resume_pane(self, id: &str, as_chat: bool, local: bool) -> Option<(String, String)> {
+        self.resume_pane_with(id, as_chat, |product| product.has_screen(local))
     }
 
     /// `resume_pane` with the fact of the screen given (`has_screen` reads the disk: a test says it for itself).
@@ -1978,14 +1978,14 @@ mod tests {
     fn a_pane_that_goes_back_to_a_session_is_in_it_from_the_start_in_either_form() {
         for product in [Product::Claude, Product::Codex, Product::Omp, Product::Pi] {
             // Its own screen: what `resume` types. As a chat: what `resume_as_chat` types. The session is the id either way.
-            let (command, session) = product.resume_pane("0f5c-12ab", false).unwrap();
+            let (command, session) = product.resume_pane("0f5c-12ab", false, true).unwrap();
             assert_eq!((Some(command), session.as_str()), (product.resume("0f5c-12ab"), "0f5c-12ab"), "{product:?}");
-            let (command, session) = product.resume_pane("0f5c-12ab", true).unwrap();
+            let (command, session) = product.resume_pane("0f5c-12ab", true, true).unwrap();
             assert_eq!((Some(command), session.as_str()), (product.resume_as_chat("0f5c-12ab"), "0f5c-12ab"), "{product:?}");
             // An id that is not typed is not the pane's either.
             for bad in ["", "a b", "--resume", "$(x)"] {
-                assert_eq!(product.resume_pane(bad, false), None, "{product:?} {bad:?}");
-                assert_eq!(product.resume_pane(bad, true), None, "{product:?} {bad:?}");
+                assert_eq!(product.resume_pane(bad, false, true), None, "{product:?} {bad:?}");
+                assert_eq!(product.resume_pane(bad, true, true), None, "{product:?} {bad:?}");
             }
         }
     }

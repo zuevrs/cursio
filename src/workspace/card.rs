@@ -1556,7 +1556,8 @@ impl Workspace {
     fn resume_session(&mut self, past: &sessions::Past, as_chat: bool, window: &mut Window, cx: &mut Context<Self>) {
         // As a chat: the agent is run by `cursio acp`, which shows what was said in the session as a conversation. The pane is in
         // that session from the start (`pane_resumes`), whatever the agent says of it.
-        let Some((command, session)) = past.product.resume_pane(&past.id, as_chat) else { return };
+        let local = self.machine.is_none();
+        let Some((command, session)) = past.product.resume_pane(&past.id, as_chat, local) else { return };
         // Whether a folder over there is there is for its shell to say, in the tab that goes to it.
         if self.machine.is_some() && self.far.is_none() {
             return;
