@@ -7,7 +7,7 @@
 
 use super::*;
 use crate::plugin_proto::{PluginSettingSummary, PluginStatus, PluginSummary, SettingKind};
-use crate::workspace::plugins::{self as plugin_words, Mood};
+use crate::workspace::plugins as plugin_words;
 use serde_json::{Number, Value};
 
 /// What the page, the strip and the one search ask of the window about a plugin.
@@ -355,7 +355,7 @@ impl SettingsView {
                     .child(SharedString::from(format!("Turn on \u{201c}{name}\u{201d}?"))),
             )
             .when(changed, |card| {
-                card.child(div().text_size(px(12.5)).text_color(theme.waiting).child("Its manifest changed since you turned it on."))
+                card.child(div().text_size(px(12.5)).text_color(theme.warn).child("Its manifest changed since you turned it on."))
             })
             .child(
                 div()
@@ -379,13 +379,8 @@ impl SettingsView {
         let theme = self.theme;
         let id = plugin.id.clone();
         let (_, mood) = plugin_words::standing(&plugin.status);
-        let ink = match mood {
-            Mood::Calm => theme.text_dim,
-            Mood::Good => theme.done,
-            Mood::Busy => theme.working(),
-            Mood::Warn => theme.waiting,
-            Mood::Bad => theme.danger,
-        };
+        // The wash of the tile and of the pill is a mark, and the letter and the words on them are read (`mood_colours` says which is which).
+        let (tint, ink) = plugin_words::mood_colours(mood, &theme);
         let failed = matches!(plugin.status, PluginStatus::Failed(_));
         let on = matches!(plugin.status, PluginStatus::Running | PluginStatus::Building | PluginStatus::Failed(_));
         let can_flip = !matches!(plugin.status, PluginStatus::Invalid(_) | PluginStatus::SafeMode);
@@ -402,7 +397,7 @@ impl SettingsView {
             .flex()
             .items_center()
             .justify_center()
-            .bg(ink.opacity(0.16))
+            .bg(tint.opacity(0.16))
             .text_size(px(14.0))
             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
             .text_color(ink)
@@ -419,7 +414,7 @@ impl SettingsView {
                 .text_size(px(11.5))
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                 .text_color(ink)
-                .bg(ink.opacity(0.14))
+                .bg(tint.opacity(0.14))
                 .child(SharedString::from(words))
         });
         let title = div()
@@ -521,7 +516,7 @@ impl SettingsView {
         }
         if matches!(plugin.status, PluginStatus::NeedsApproval) {
             card = card.child(
-                div().pl(px(44.0)).text_size(px(12.0)).text_color(theme.waiting).child("Its manifest changed since you turned it on. Turn it on again to approve the change."),
+                div().pl(px(44.0)).text_size(px(12.0)).text_color(theme.warn).child("Its manifest changed since you turned it on. Turn it on again to approve the change."),
             );
         }
         if let Some(under) = under {

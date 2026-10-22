@@ -1914,6 +1914,8 @@ impl Workspace {
             rail::Look::Working => theme.working(),
             _ => theme.text_faint,
         };
+        // The dot is a mark and `waiting` is made for it; the state word is read, and an agent that waits says it in `warn`.
+        let state_ink = if agent.look == rail::Look::Waiting { theme.warn } else { color };
         // The tab it is in, when the user named it: that name is what the session is called. Otherwise it is called by what it is
         // doing, and by the agent's own name when it is doing nothing that it says.
         let tab = self.tabs.iter().find(|tab| tab.root.leaves().contains(&pane));
@@ -1950,7 +1952,7 @@ impl Workspace {
             .items_center()
             .gap(px(5.0))
             .child(widgets::dot(color, 5.0))
-            .child(calm::meta_words(state, color))
+            .child(calm::meta_words(state, state_ink))
             .into_any_element();
         let menu_open = self.files.card.has_menu() || self.pane_menu.is_some();
         let rename = tab_id.filter(|_| !naming).map(|id| {

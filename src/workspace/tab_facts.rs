@@ -417,6 +417,18 @@ pub(super) fn room_for(width: f32) -> usize {
     (((width - 84.0) / 6.0).floor().max(0.0) as usize).max(12)
 }
 
+/// The ink of the words of a fact from its tone, the one place that says it: `calm` for what is quiet, `warn` for what changed and for what
+/// waits for the person, `danger` for what failed. These are words, read at 4.5 to 1, so what waits is not in `waiting`, the colour of its
+/// dot (which is made to be seen at 3 to 1); `look_rules` refuses it to `text_color`.
+pub(super) fn tone_ink(tone: facts::Tone, calm: gpui_kit::Hsla, theme: &Theme) -> gpui_kit::Hsla {
+    match tone {
+        facts::Tone::Calm => calm,
+        facts::Tone::Dirty => theme.warn,
+        facts::Tone::Failing => theme.danger,
+        facts::Tone::Waiting => theme.warn,
+    }
+}
+
 /// A line of facts in the colours of its pieces: quiet, but for the count of what changed and a check that failed. What does
 /// not fit is cut at the end, where the last message is.
 pub(super) fn facts_line(pieces: Vec<facts::Piece>, theme: Theme, size: f32) -> gpui_kit::Div {
@@ -431,12 +443,7 @@ pub(super) fn facts_line(pieces: Vec<facts::Piece>, theme: Theme, size: f32) -> 
         .line_height(px(size + 3.5))
         .text_color(theme.text_faint)
         .children(pieces.into_iter().enumerate().map(|(at, piece)| {
-            let tone = match piece.tone {
-                facts::Tone::Calm => theme.text_faint,
-                facts::Tone::Dirty => theme.warn,
-                facts::Tone::Failing => theme.danger,
-                facts::Tone::Waiting => theme.waiting,
-            };
+            let tone = tone_ink(piece.tone, theme.text_faint, &theme);
             let span = div().text_color(tone).child(SharedString::from(piece.text));
             if at == last { span.min_w_0().flex_shrink(1.0).truncate() } else { span.flex_none() }
         }))
@@ -569,12 +576,7 @@ impl Render for FactsCard {
         let state = self.rows.first().filter(|row| row.is_state()).cloned();
         let has_rows = self.rows.iter().any(|row| !row.is_state());
         let rows = self.rows.iter().filter(|row| !row.is_state()).cloned().enumerate().map(|(at, row)| {
-            let tone = match row.tone {
-                facts::Tone::Calm => theme.text,
-                facts::Tone::Dirty => theme.warn,
-                facts::Tone::Failing => theme.danger,
-                facts::Tone::Waiting => theme.waiting,
-            };
+            let tone = tone_ink(row.tone, theme.text, &theme);
             let value = if row.links.is_empty() || !local {
                 div().min_w_0().line_clamp(3).text_ellipsis().text_color(tone).child(SharedString::from(row.value)).into_any_element()
             } else {
@@ -612,11 +614,7 @@ impl Render for FactsCard {
             let rows = self.programs.iter().enumerate().map(|(at, listed)| {
                 let (row, pane) = (&listed.row, listed.row.pane);
                 let (tint, face) = row.mark.clone();
-                let colour = match row.tone {
-                    facts::Tone::Calm | facts::Tone::Dirty => widgets::tip_hint(theme),
-                    facts::Tone::Failing => theme.danger,
-                    facts::Tone::Waiting => theme.waiting,
-                };
+                let colour = tone_ink(row.tone, widgets::tip_hint(theme), &theme);
                 let loud = matches!(row.tone, facts::Tone::Failing | facts::Tone::Waiting);
                 let workspace = self.workspace.clone();
                 let words = div()
@@ -724,12 +722,7 @@ impl Render for FactsCard {
         });
         // The lines under the name: how the tab stands (in the colour of how it stands), or else what the place says of it.
         let stands = state.map(|row| {
-            let tone = match row.tone {
-                facts::Tone::Calm => widgets::tip_hint(theme),
-                facts::Tone::Dirty => theme.warn,
-                facts::Tone::Failing => theme.danger,
-                facts::Tone::Waiting => theme.waiting,
-            };
+            let tone = tone_ink(row.tone, widgets::tip_hint(theme), &theme);
             // What asks for the person or has failed is a little heavier than the quiet words of what works: it is read first.
             let loud = row.tone != facts::Tone::Calm;
             probe::named(
@@ -1038,6 +1031,10 @@ mod tests {
         assert!(!said_on_last_row("Нормально — жду задачу.", quiet.last.as_ref()));
     }
 }
+
+#[cfg(test)]
+#[path = "tab_facts/ink_tests.rs"]
+mod ink_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "tab_facts/look_tests.rs"]
