@@ -261,7 +261,7 @@ fn head_of(bar: &Bar, open: bool, theme: Theme, view: &WeakEntity<ChatView>) -> 
 /// words (`dim`, the legible grey: the theme's faint text is for marks) that keep their place whole where the words of the head are cut
 /// (`flex_none`), and say whom they are of, in the order they started, when pointed at.
 fn cost_chip(cost: &family::Cost, words: String, ink: gpui_kit::Hsla, theme: Theme) -> AnyElement {
-    let chip = div().id("chat-family-cost").flex_none().text_size(px(anatomy::SUB)).text_color(ink).child(SharedString::from(words));
+    let chip = div().id("chat-family-cost").flex_none().text_size(px(anatomy::SUB)).line_height(px(anatomy::SUB_LINE)).text_color(ink).child(SharedString::from(words));
     let chip = match cost.tip() {
         Some((title, hint)) => chip.tooltip(widgets::tip_with(title, hint, theme)),
         None => chip,
@@ -278,6 +278,7 @@ fn refusal_line(refusal: &Event, theme: Theme) -> AnyElement {
         .min_w_0()
         .truncate()
         .text_size(px(anatomy::SUB))
+        .line_height(px(anatomy::SUB_LINE))
         .text_color(legible(theme.danger, theme))
         .when_some(family::refusal_hint(&words), |this, means| this.tooltip(widgets::tip_with(words.clone(), means, theme)))
         .child(SharedString::from(words))
@@ -339,6 +340,7 @@ fn kin_row(kin: &Kin, event: Event, answer: Option<(Entity<Field>, bool)>, theme
         .items_center()
         .gap(px(anatomy::GAP))
         .text_size(px(anatomy::SUB))
+        .line_height(px(anatomy::SUB_LINE))
         .when_some(hover, |line, (title, said)| match said {
             Some(said) => line.tooltip(widgets::tip_with(title, said, theme)),
             None => line.tooltip(widgets::tip_of(title, None, theme)),
@@ -373,6 +375,7 @@ fn ask_under(kin: &Kin, answer: Option<(Entity<Field>, bool)>, theme: Theme, vie
             .min_w_0()
             .line_clamp(3)
             .text_size(px(anatomy::SUB))
+            .line_height(px(anatomy::SUB_LINE))
             .text_color(theme.text)
             .child(SharedString::from(said.to_string()))
     });
