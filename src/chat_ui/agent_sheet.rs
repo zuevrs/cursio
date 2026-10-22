@@ -266,8 +266,10 @@ impl AgentSheet {
         .into_any_element()
     }
 
-    /// The doors: the folder of the agent's files, and the config file, which is the main one and so stands last. An agent with no
-    /// settings file has no button for one; a file that is not there yet has its button put by, and a folder that is not there has its.
+    /// The doors: the folder of the agent's files, a word, and the config file, which is the main one, a tone, and so stands last: the two
+    /// recipes of a foot, in the library's own colours, which show on the card in both looks (a fill of the raised tone was lifted off the
+    /// well the doors used to stand in, and is no ground at all on a white card). An agent with no settings file has no button for one; a
+    /// file that is not there yet has its button put by, and a folder that is not there has its.
     fn doors(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let can_open_file = self.facts.can_open_file();
@@ -276,7 +278,6 @@ impl AgentSheet {
             let path = file.path.clone();
             named(
                 widgets::button("agent-open-file", "Open config file", widgets::Kind::Secondary, theme)
-                    .bg(crate::design::fill(&theme, Tone::Raised))
                     .disabled(!can_open_file)
                     // The file is the person's to edit in the editor they have for text (as the settings' own link does), and the sheet goes:
                     // what it says is read when it is opened, so it is opened again to read the file as it is after the edit.
@@ -290,8 +291,7 @@ impl AgentSheet {
         });
         let folder = self.facts.folder.clone();
         let open_folder = named(
-            widgets::button("agent-open-folder", "Open folder", widgets::Kind::Secondary, theme)
-                .bg(crate::design::fill(&theme, Tone::Raised))
+            widgets::button("agent-open-folder", "Open folder", widgets::Kind::Quiet, theme)
                 .disabled(!can_open_folder)
                 .on_click(move |_: &ClickEvent, _, _| crate::files::open(&folder, crate::files::Open::Show)),
             || "agent-open-folder".to_string(),
