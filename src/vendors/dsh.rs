@@ -7,7 +7,10 @@ use crate::install::{Hooked, backup_path, change, read_for_status, shown};
 use crate::plugins;
 use crate::wire::AgentState;
 use serde_json::Value;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 pub struct DshHooks;
 pub static HOOKS: DshHooks = DshHooks;
@@ -76,15 +79,47 @@ pub(crate) fn has_screen_in(home: &Path) -> bool {
     home.join("profiles").join(SCREEN_PROFILE).is_dir()
 }
 
-/// Whether the dsh of this computer has its screen: `has_screen_in` for the home that dsh finds (`plugins::dsh::folder`). A dsh on another
-/// computer cannot be looked into from here (see `Product::has_screen`). One `stat` per call is under 20 µs in
-/// `sessions::dsh_screen_tests::looking_for_dsh_s_screen_costs_less_than_twenty_microseconds`, so nothing is remembered between frames.
+/// How long `has_screen` keeps what it found. The head of a dsh Thread asks in every frame it is drawn, and one look is not free: measured
+/// with a loop of `Instants` on the real way in a scratch home (2026-10-22), 24 µs with no profile and 25 µs with one, for the two variables
+/// of the environment and the working folder that dsh's home is found from and the `stat` after them, so three questions in a frame were
+/// 75 µs of syscalls. A person who has just made the profile cannot tell a second from none.
+const SCREEN_KEPT: Duration = Duration::from_secs(1);
+
+/// What dsh's home is found from: `DSH_HOME` and `HOME`. The working folder is not in it, though a `DSH_HOME` that is not absolute is
+/// from there: a program that moves its working folder is not one whose answer matters for a second.
+type HomeGiven = (Option<OsString>, Option<OsString>);
+
+/// What the last look found, and for which home.
+struct Seen {
+    given: HomeGiven,
+    at: Instant,
+    screen: bool,
+}
+
+static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
+
+/// The answer kept in `slot` if it is for this `given` and younger than `SCREEN_KEPT` at `now`; else `look` is asked and what it says is
+/// kept. Another home is another look, never the old answer. (`now` and `look` are given, so that a test needs neither a clock nor a disk.)
+fn kept_or_look(slot: &mut Option<Seen>, given: HomeGiven, now: Instant, look: impl FnOnce() -> bool) -> bool {
+    if let Some(seen) = slot.as_ref().filter(|seen| seen.given == given && now.saturating_duration_since(seen.at) < SCREEN_KEPT) {
+        return seen.screen;
+    }
+    let screen = look();
+    *slot = Some(Seen { given, at: now, screen });
+    screen
+}
+
+/// Whether the dsh of this computer has its screen: `has_screen_in` for the home that dsh finds (`plugins::dsh::folder`), kept for
+/// `SCREEN_KEPT`. A dsh on another computer cannot be looked into from here (see `Product::has_screen`). A test that says dsh's home for
+/// itself (`TestHome`) skips what is kept, and never looks in the home of the person who runs it.
 pub(crate) fn has_screen() -> bool {
     #[cfg(all(test, feature = "offscreen"))]
     if let Some(home) = HOME_IN_TEST.with(|home| home.borrow().clone()) {
         return has_screen_in(&home);
     }
-    has_screen_in(&plugins::dsh::folder())
+    let given = (std::env::var_os("DSH_HOME"), std::env::var_os("HOME"));
+    let mut slot = SEEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    kept_or_look(&mut slot, given, Instant::now(), || has_screen_in(&plugins::dsh::folder()))
 }
 
 #[cfg(all(test, feature = "offscreen"))]
@@ -1070,3 +1105,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 }
+
+#[cfg(test)]
+#[path = "dsh_screen_kept_tests.rs"]
+mod screen_kept_tests;
