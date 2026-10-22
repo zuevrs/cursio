@@ -26,6 +26,8 @@ mod sheet_look_tests;
 mod keys_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod click_away_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod dsh_screen_tests;
 
 /// The branches that the sheet offers to make a task from: the rest are a word away on the command line.
 const MOST_BASES: usize = 12;

@@ -768,6 +768,10 @@ fn thread_row_detail(state: &str, default: bool, left: Option<&str>, command: &s
     }
 }
 
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "palette_dsh_remote_tests.rs"]
+mod palette_dsh_remote_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
