@@ -24,6 +24,8 @@ mod merge_sheet_tests;
 mod sheet_look_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod keys_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod click_away_tests;
 
 /// The branches that the sheet offers to make a task from: the rest are a word away on the command line.
 const MOST_BASES: usize = 12;
@@ -1474,8 +1476,14 @@ impl Workspace {
                 .pt(px(card_top(f32::from(viewport.height))))
                 .bg(theme.scrim)
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.task_key(event, window, cx)))
-                // A click beside the card puts it away, as it does the palette (and not while something is being done).
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| this.close_task(window, cx)))
+                // A click beside the card puts it away, as it does the palette (and not while something is being done). The root of the sheet
+                // tracks a focus handle (`focus_trap`), and GPUI gives the focus to such an element after the element's own listeners have
+                // run: without `prevent_default` the keyboard that `close_task` has put back into the window would go into the handle of the
+                // sheet that is gone, and no shortcut would work until the next click on a pane.
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                    window.prevent_default();
+                    this.close_task(window, cx);
+                }))
                 .child(widgets::arrive(
                     div()
                         .w(px(TASK_WIDTH))
