@@ -30,6 +30,8 @@ pub(crate) mod codex;
 mod codex_fixture;
 #[cfg(test)]
 mod digest_tests;
+#[cfg(test)]
+mod dsh_screen_tests;
 mod live;
 // The window's side of going back to a session: a build with no window has no use for them.
 #[cfg(feature = "gui")]
@@ -138,7 +140,8 @@ pub enum Product {
     OpenCode,
     /// Gemini CLI: sessions listed via `session/list` (`asked`), resumed with `gemini --resume <id>`.
     Gemini,
-    /// dsh: sessions listed via `session/list` (`asked`) and `.dsh/sessions`, resumed with `dsh --resume <id>`.
+    /// dsh: sessions listed via `session/list` (`asked`) and `.dsh/sessions`. Its screen is the profile `tui` (`dsh --profile tui --resume <id>`),
+    /// which exists only where the person made it (`has_screen`); a Thread (`dsh --profile acp`) is what it always has.
     Dsh,
 }
 
@@ -241,7 +244,8 @@ impl Product {
             // OpenCode's screen takes `--session` for the id of the session to go on with (it is in its help).
             Product::OpenCode => format!("opencode --session {id}"),
             Product::Gemini => format!("gemini --resume {id}"),
-            Product::Dsh => format!("dsh --resume {id}"),
+            // dsh runs nothing bare: its screen is the profile `tui`, which only exists where the person made it (`has_screen`).
+            Product::Dsh => format!("{} --resume {id}", crate::vendors::dsh::screen_command()),
         })
     }
 
@@ -284,6 +288,8 @@ impl Product {
             }
         }
 
+        // The two profiles of dsh that are a form's own.
+        let form_profile = |name: &str| name == "acp" || name == crate::vendors::dsh::SCREEN_PROFILE;
         let mut out = Vec::new();
         while idx < slice.len() {
             let token = slice[idx];
@@ -301,11 +307,13 @@ impl Product {
                 idx += 1;
                 continue;
             }
-            if self == Product::Dsh && token == "--profile" && slice.get(idx + 1) == Some(&"acp") {
+            // The profile is the form's own word, as `--mode rpc` is omp's: `acp` is the Thread's and `tui` the screen's (`resume_args` and
+            // `terminal` put theirs in front), so neither is carried over to the other form, where a second `--profile` would follow the first.
+            if self == Product::Dsh && token == "--profile" && slice.get(idx + 1).is_some_and(|name| form_profile(name)) {
                 idx += 2;
                 continue;
             }
-            if self == Product::Dsh && token == "--profile=acp" {
+            if self == Product::Dsh && token.strip_prefix("--profile=").is_some_and(form_profile) {
                 idx += 1;
                 continue;
             }
@@ -347,7 +355,9 @@ impl Product {
             Product::Cursor => vec!["cursor-agent".into(), "--resume".into(), id.into()],
             Product::OpenCode => vec!["opencode".into(), "--session".into(), id.into()],
             Product::Gemini => vec!["gemini".into(), "--resume".into(), id.into()],
-            Product::Dsh => vec!["dsh".into(), "--resume".into(), id.into()],
+            Product::Dsh => {
+                vec!["dsh".into(), "--profile".into(), crate::vendors::dsh::SCREEN_PROFILE.into(), "--resume".into(), id.into()]
+            }
         };
         argv.extend(self.preserve_native_args(extra_args));
         Some(argv)
@@ -422,11 +432,23 @@ impl Product {
     }
 
     /// What is typed in a shell to run the agent in its own screen: going back to a session, when there is one. A
-    /// session is only ever what the agent wrote as an id.
+    /// session is only ever what the agent wrote as an id. Whether there is a screen to type it in is `has_screen`'s to say.
     pub fn terminal(self, session: Option<&str>) -> Option<String> {
         match session {
             Some(id) => self.resume(id),
+            None if self == Product::Dsh => Some(crate::vendors::dsh::screen_command()),
             None => Some(self.key().to_string()),
+        }
+    }
+
+    /// Whether the agent has a screen of its own to go to where its pane runs (`local`: on this computer), which is what `terminal` and
+    /// `resume` type. Every agent has one wherever its program is, except dsh: its screen is the profile `tui`, a folder the person makes
+    /// in dsh's home, and a dsh that has none is only a Thread (`dsh --profile acp`). It is looked for in the home of this computer only:
+    /// what is on another computer cannot be seen from here, and a Thread is what is always safe to open there.
+    pub fn has_screen(self, local: bool) -> bool {
+        match self {
+            Product::Dsh => local && crate::vendors::dsh::has_screen(),
+            _ => true,
         }
     }
 
@@ -453,9 +475,16 @@ impl Product {
     /// What a pane that goes back to a session is given: what is typed in its shell, and the session the pane is in from that
     /// moment. The pane has to know it itself: an agent whose hooks are not installed (or have not fired yet) never says which
     /// session it is in, and the other form of it would then begin another conversation instead of going back to this one.
-    /// None for an id that is not typed (see `resume`).
+    /// None for an id that is not typed (see `resume`). An agent with no screen on this computer (`has_screen`) goes back as a Thread
+    /// whatever was asked: the one door that the screen's words come through for a row of the card and for the one search, so that
+    /// neither types a command that fails at once.
     pub fn resume_pane(self, id: &str, as_chat: bool) -> Option<(String, String)> {
-        let command = if as_chat { self.resume_as_chat(id) } else { self.resume(id) }?;
+        self.resume_pane_with(id, as_chat, |product| product.has_screen(true))
+    }
+
+    /// `resume_pane` with the fact of the screen given (`has_screen` reads the disk: a test says it for itself).
+    fn resume_pane_with(self, id: &str, as_chat: bool, screen: impl FnOnce(Product) -> bool) -> Option<(String, String)> {
+        let command = if as_chat || !screen(self) { self.resume_as_chat(id) } else { self.resume(id) }?;
         Some((command, id.to_string()))
     }
 }
