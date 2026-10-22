@@ -148,11 +148,18 @@ pub const HEIGHT: f32 = 32.0;
 pub const DISC: f32 = 20.0;
 pub const PEEK: f32 = 6.0;
 
-/// Whether the strip is wide enough for a whole tab. When it is not, a piece of a tab is all it could show: half of the picked tab's
-/// pill at the edge, cut off in a seam of tone, with nothing in it to read or to hit. So the strip then shows no tab, and the list of
-/// all tabs is the way to them. A room that is not known yet (nothing is laid out before the first frame) is not too small.
+/// What the list of all tabs takes of the bar when it stands by itself: the chip, with one digit in it (40 points), and the gap
+/// before it (`controls::SM`, 8). A lone tab with no room is told by that chip alone, so the room it gave up is added back when the
+/// room is judged (`strip_fits_a_tab`): the pill then comes back at the width it went at, and not 48 points of window later.
+pub const ALL_TABS_ROOM: f32 = 48.0;
+
+/// Whether the strip is wide enough for a tab to be drawn: one that keeps about nine letters of its name (`CROWDED_WIDTH`, the least
+/// a tab has when they are crowded, so that the strip has ONE least for a tab). Under it a tab is a pill that says `Clau...` beside
+/// its tile (at 92, which is what 520 points gave a lone tab), or a piece of one cut off at the strip's edge in a seam of tone, with
+/// nothing in it to read or to hit. So the strip then draws no tab, and the list of all tabs (`1 v`, `3 v`) is the way to them. A
+/// room that is not known yet (nothing is laid out before the first frame) is not too small.
 pub fn strip_fits_a_tab(room: f32) -> bool {
-    room <= 0.0 || room >= MIN_WIDTH
+    room <= 0.0 || room >= CROWDED_WIDTH
 }
 
 /// How wide each tab is when there are more of them than the row shows, so
@@ -813,11 +820,26 @@ mod tests {
     fn a_strip_with_no_room_for_one_whole_tab_shows_no_piece_of_one() {
         assert!(!strip_fits_a_tab(12.0), "the strip of 560 points with a plugin chip");
         assert!(!strip_fits_a_tab(MIN_WIDTH - 1.0));
-        assert!(strip_fits_a_tab(MIN_WIDTH), "exactly one whole tab");
-        assert!(strip_fits_a_tab(94.0), "the strip of 560 points without a chip");
-        assert!(strip_fits_a_tab(900.0));
+        assert!(900.0 > MIN_WIDTH && strip_fits_a_tab(900.0));
         // Before the first frame nothing is laid out: that is not a strip that is too small.
         assert!(strip_fits_a_tab(0.0));
+    }
+
+    /// The numbers, written out: a lone tab in the bar of 520 points has 92 points (`Clau...` was drawn in them), and the owner asked for
+    /// `1 v` there; the tab is drawn from 120, which keeps about nine letters of its name, and the real least window (560 points) has 132.
+    #[test]
+    fn a_tab_is_drawn_from_120_points_and_not_below() {
+        assert!(!strip_fits_a_tab(92.0), "the strip of 520 points: a cut pill");
+        assert!(!strip_fits_a_tab(94.0));
+        assert!(!strip_fits_a_tab(119.0));
+        assert!(strip_fits_a_tab(120.0));
+        assert!(strip_fits_a_tab(132.0), "the strip of the least window, 560 points");
+        // The strip has one least for a tab: the crowded strip's.
+        assert_eq!(CROWDED_WIDTH, 120.0);
+        // The chip that says the tabs instead is 40 and its gap 8: given back, a lone tab returns at the width it went at.
+        assert_eq!(ALL_TABS_ROOM, 40.0 + crate::controls::SM);
+        assert!(!strip_fits_a_tab(71.0 + ALL_TABS_ROOM), "71 with the chip drawn is 119 without it");
+        assert!(strip_fits_a_tab(72.0 + ALL_TABS_ROOM), "72 with the chip drawn is 120 without it");
     }
 
     #[test]

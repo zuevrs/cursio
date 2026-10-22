@@ -1268,10 +1268,12 @@ mod tests {
         assert_eq!(drawn_at(800.0), (crate::sidebar::WIDTH, 0.0));
         // They cannot be made narrow enough: they go, and the column stays.
         assert_eq!(drawn_at(760.0), (crate::sidebar::WIDTH, 0.0));
-        // At no width are the tabs given up for the files.
-        for window in (420..1400).step_by(13) {
+        // At no width are the tabs given up for the files (a window under `sidebar::WINDOW_LEAST` has no column at all: the tabs are
+        // along its top, and the files are not what took the column).
+        for window in (480..1400).step_by(13) {
             assert!(drawn_at(window as f32).0 >= crate::sidebar::LEAST, "{window}");
         }
+        assert_eq!(drawn_at(470.0).0, 0.0, "a window too narrow for the column and a pane beside it has the tabs along the top");
     }
 
     #[test]

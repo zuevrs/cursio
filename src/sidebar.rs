@@ -21,15 +21,23 @@ pub fn clamp_width(width: f32) -> f32 {
     width.clamp(LEAST, MOST)
 }
 
+/// The narrowest window the column is drawn in: the column at rest (`WIDTH`) and a pane beside it that is as wide as the column. Under
+/// it the column asked for 240 of a window of 300 and left the pane 60 points (nothing at 200), with the name of the tab broken
+/// letter by letter down it; the tabs then go along the top, as they do when the setting says so, and the setting is not changed: the
+/// column is back when the window is wide enough. The least window the app opens is 560 (`window_min_size`), so this is for a window
+/// that something else made small.
+pub const WINDOW_LEAST: f32 = 480.0;
+
 /// How wide the column is in a window this wide, with the tabs in it (`vertical`) or not, and `chosen` the width its edge was
-/// taken to (`None`: it never was): nothing along the top, else what was chosen, in its bounds, and never more than half of the
-/// window. The column is there at every width and whatever panel is open: a window too narrow for the panes beside it takes the
-/// room of the panel at the right first (`fit_docks`), which says so when it is asked for, and never the room of the tabs.
+/// taken to (`None`: it never was): nothing along the top (nor in a window under `WINDOW_LEAST`), else what was chosen, in its
+/// bounds, and never more than half of the window. The column is there at every width from that and whatever panel is open: a
+/// window too narrow for the panes beside it takes the room of the panel at the right first (`fit_docks`), which says so when it is
+/// asked for, and never the room of the tabs.
 pub fn width(window_width: f32, vertical: bool, chosen: Option<f32>) -> f32 {
-    if !vertical {
+    if !vertical || window_width < WINDOW_LEAST {
         return 0.0;
     }
-    clamp_width(chosen.unwrap_or(WIDTH)).min((window_width * 0.5).max(LEAST))
+    clamp_width(chosen.unwrap_or(WIDTH)).min(window_width * 0.5)
 }
 
 /// How much of the column is left clear on each side of a row, and how round a row is when it is lit (the one in front,
@@ -610,8 +618,25 @@ mod tests {
         assert_eq!(width(1280.0, true, Some(900.0)), MOST);
         assert_eq!(width(1280.0, true, Some(10.0)), LEAST);
         assert_eq!(width(500.0, true, Some(380.0)), 250.0);
-        assert_eq!(width(300.0, true, Some(380.0)), LEAST, "a window narrower than twice the least still has the least");
+        assert_eq!(width(480.0, true, Some(380.0)), 240.0, "in the narrowest window it is drawn in, the pane is as wide as the column");
         assert_eq!(width(700.0, true, Some(380.0)), 350.0);
+    }
+
+    /// The numbers, written out: a window of 300 points gave the column 200 and the pane 100 (a name broken letter by letter), one of
+    /// 200 gave the pane nothing. From 480 the column is drawn and the pane has as much as the column; under it the tabs go along the top.
+    #[test]
+    fn a_window_under_480_points_has_no_column_and_one_of_480_has_it() {
+        assert_eq!(WINDOW_LEAST, 480.0);
+        assert_eq!(width(480.0, true, None), 240.0);
+        for narrow in [479.0, 440.0, 400.0, 300.0, 200.0, 0.0] {
+            assert_eq!(width(narrow, true, None), 0.0, "{narrow}");
+            assert_eq!(width(narrow, true, Some(380.0)), 0.0, "{narrow}: what was dragged to is kept, not drawn");
+        }
+        // The pane beside the column has the column's own width at the least, and the real window (560) leaves more.
+        assert!(480.0 - width(480.0, true, None) >= WIDTH);
+        assert!(560.0 - width(560.0, true, None) >= 320.0, "the real least window keeps the panes' least (PANES_LEAST)");
+        // With the tabs along the top there is no column at any width, as before.
+        assert_eq!(width(900.0, false, None), 0.0);
     }
 
     #[test]

@@ -33,6 +33,37 @@ pub(super) fn sidebar_rows_drawn(vertical: bool, overview_open: bool, covered: b
     vertical && !overview_open && !covered
 }
 
+/// What the bar's right side keeps when the room for it runs out (`bar_keeps`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Keeps {
+    /// The project's chip: the panes' own heads and the Sessions panel say where a tab is, and the palette goes to another project.
+    pub(super) project: bool,
+    /// A new task and the door to the agents' overview: the palette, their keys and `Show All Tabs` reach them.
+    pub(super) tasks: bool,
+    /// The button of the panel of files and changes: its key (⌘B) and the palette open it.
+    pub(super) files: bool,
+}
+
+/// What the bar's right side needs, a part at a time, in points: the search, the gap between the two groups, the one menu and the bar's
+/// right margin always; then the files' button and its gap; then a new task and the door (each a button and a gap, with the room of
+/// the number the door says); then the project's chip, with its gap, for a name that is not the shortest (94 with `alpha main`).
+const KEEPS_TAIL: f32 = controls::ICON_BUTTON + controls::MD + controls::ICON_BUTTON + INSET;
+const KEEPS_FILES: f32 = controls::ICON_BUTTON + controls::XS;
+const KEEPS_TASKS: f32 = 2.0 * (controls::ICON_BUTTON + controls::XS) + 16.0;
+const KEEPS_PROJECT: f32 = 130.0;
+
+/// What the right side of the bar keeps when `room` points are left for it (the bar's width less the traffic lights' room, the sessions'
+/// toggle, and the tabs' least: the list of them and the plus). The project goes first, then the new task and the door, then the
+/// files; the search and the one menu are never taken away. A button that did not fit was cut off at the window's edge, under the
+/// pointer's reach, and was said by nothing.
+pub(super) fn bar_keeps(room: f32) -> Keeps {
+    Keeps {
+        files: room >= KEEPS_TAIL + KEEPS_FILES,
+        tasks: room >= KEEPS_TAIL + KEEPS_FILES + KEEPS_TASKS,
+        project: room >= KEEPS_TAIL + KEEPS_FILES + KEEPS_TASKS + KEEPS_PROJECT,
+    }
+}
+
 impl Workspace {
     /// The picture of a tab that was closed a moment ago, narrowing to nothing where its chip was; the tabs after it come to
     /// the gap as it goes. It is a picture and nothing else: it takes no click.
@@ -177,7 +208,8 @@ impl Workspace {
         // With the tabs in the sidebar the strip is not drawn. A sidebar that is on screen has the button of the sessions in
         // its first row, and the bar names the tab in front only when its list does not (the eye lists what is going on,
         // and a shell is not that): what the bar keeps is the project, the files, the search and the settings.
-        let vertical = self.vertical();
+        // A window too narrow for the column has none (`sidebar::WINDOW_LEAST`): the tabs are along the top then, as when the setting says so.
+        let vertical = self.vertical() && left > 0.0;
         let draw_strip = strip_is_drawn(vertical, self.gallery);
         let top = crate::sidebar::top(vertical, left > 0.0, self.front_is_listed(cx));
         let front = top.front_in_bar.then(|| self.render_front_tab(left == 0.0, cx));
@@ -557,12 +589,21 @@ impl Workspace {
             }
             let has_pins = !pinned_row.is_empty();
 
-            // A strip with no room for even one whole tab draws none: what it could show is a piece of the picked tab's pill, cut off at its
-            // edge (a half disc and a seam of tone, at 560 points beside a plugin chip). It is laid out as it always was and only not
-            // drawn, so that what it draws or not never changes the room it is measured by; the list of all tabs, below, is the way to them.
-            let no_room = !tabs::strip_fits_a_tab(room);
-            // More tabs than the strip shows: a way to all of them, by name.
-            let hidden = folded_out || self.tab_scroll.max_offset().x > px(2.0);
+            // A strip with no room for a tab that keeps about nine letters of its name draws none: what it could show is a pill that says
+            // `Clau...` (a lone tab at 520 points) or a piece of the picked tab's pill, cut off at its edge (a half disc and a seam of
+            // tone, at 560 points beside a plugin chip). It is not drawn and is folded to no width, and the room is still the strip and
+            // the free space together, so that what it draws or not never changes the room it is measured by; the list of all tabs,
+            // below, is the way to them and stands next to the sessions' toggle with no hole between.
+            // A lone tab is told by that chip alone, and the chip takes room of its own: it is given back when the room is judged (a
+            // strip folded to no width is how last frame's chip shows), or the pill would be back only when the window had grown by
+            // the chip's width more than the pill needs.
+            let lone = strip_items_vec.len() == 1;
+            let chip_given_back =
+                if lone && room > 0.0 && f32::from(self.tab_scroll.bounds().size.width) < 1.0 { tabs::ALL_TABS_ROOM } else { 0.0 };
+            let no_room = !tabs::strip_fits_a_tab(room + chip_given_back);
+            // More tabs than the strip shows: a way to all of them, by name. A strip with tabs and no room for one says them by the chip as
+            // well; a lone tab has no scroll of its own to ask (what its chip made of the room would keep the chip there).
+            let hidden = folded_out || (no_room && !strip_items_vec.is_empty()) || (!lone && self.tab_scroll.max_offset().x > px(2.0));
             // Where the strip goes on past its edge there is a fade into the bar on that side: more tabs, and no button to say so.
             let (more_before, more_after) = {
                 let seen = -f32::from(self.tab_scroll.offset().x);
@@ -590,6 +631,12 @@ impl Workspace {
         } else {
             left_room(window.is_fullscreen(), crate::scale::factor())
         };
+        // What stands to the left of the right side and does not give way: the traffic lights' room, the sessions' toggle, and the least of
+        // the tabs (the list of them and the plus); the right side then keeps what the rest is wide enough for.
+        let taken = pad_left
+            + if top.sessions_in_sidebar { 0.0 } else { controls::ICON_BUTTON + controls::SM }
+            + if draw_strip { tabs::ALL_TABS_ROOM + controls::ICON_BUTTON + controls::SM } else { 0.0 };
+        let keeps = bar_keeps(f32::from(crate::scale::viewport(window).width) - left - taken);
         div()
             .absolute()
             .top_0()
@@ -643,7 +690,7 @@ impl Workspace {
                             .h_full()
                             .min_w_0()
                             .flex()
-                            .when(no_room, |this| this.invisible())
+                            .when(no_room, |this| this.invisible().w(px(0.0)).overflow_hidden())
                             .child(probe::named(
                                 div()
                                     .id("tab-strip")
@@ -758,7 +805,7 @@ impl Workspace {
             // thing to fold away behind one chip when the window is narrow.
             .children(self.render_plugin_chips(f32::from(crate::scale::viewport(window).width), cx))
             // With the sessions beside the panes, the project is told there, at the head of their panel.
-            .when(!self.dock_drawn(files_panel::Side::Left, window), |this| this.child(self.render_project_chip(cx)))
+            .when(keeps.project && !self.dock_drawn(files_panel::Side::Left, window), |this| this.child(self.render_project_chip(cx)))
             // The buttons, in two groups with the room of a gap between them and no line: what is done at once (the search, a new task,
             // the board of the agents), then the panel of files and changes and the one menu that has the rest.
             .child(
@@ -781,21 +828,23 @@ impl Workspace {
                                     })),
                                 || "palette".to_string(),
                             ))
-                            .child(self.cockpit_strip(alerts, window, cx)),
+                            .when(keeps.tasks, |this| this.child(self.cockpit_strip(alerts, window, cx))),
                     )
                     .child(
                         div()
                             .flex()
                             .items_center()
                             .gap(px(controls::XS))
-                            .child(probe::named(
-                                controls::icon_button("files", assets::PANEL_RIGHT, theme)
-                                    .on(Tone::Ground)
-                                    .selected(self.files.open)
-                                    .tooltip(widgets::tip("Files and changes", None, Some("\u{2318}B".to_string()), theme))
-                                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx))),
-                                || "files".to_string(),
-                            ))
+                            .when(keeps.files, |this| {
+                                this.child(probe::named(
+                                    controls::icon_button("files", assets::PANEL_RIGHT, theme)
+                                        .on(Tone::Ground)
+                                        .selected(self.files.open)
+                                        .tooltip(widgets::tip("Files and changes", None, Some("\u{2318}B".to_string()), theme))
+                                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx))),
+                                    || "files".to_string(),
+                                ))
+                            })
                             .child(
                                 div()
                                     .relative()
@@ -1346,3 +1395,7 @@ mod tests {
 #[path = "bar_perf_tests.rs"]
 mod perf_tests;
 
+
+#[cfg(test)]
+#[path = "bar_narrow_tests.rs"]
+mod narrow_tests;
