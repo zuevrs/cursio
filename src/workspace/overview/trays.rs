@@ -173,11 +173,12 @@ fn grown_room(steps: usize, buttons: bool) -> f32 {
 }
 
 /// How an act of the foot of a card is drawn, in the two recipes that a card has for an action (`design::card`): the act that is the thing to do
-/// is the library's primary button, and every quiet act is a word with no box (the ghost: nothing round it until it is pointed at). Stop is
-/// the main act of a card at work and is a word as well, in the red of what cannot be undone (the caller gives the ink): it ends the work and
-/// is not the next step of it, and it reads as the same word as the Stop of the family card of a Thread.
+/// is the library's primary button, and every quiet act keeps the faint box that the Board's card has always had round it. That is the card
+/// the owner SAW in way A of `design11_cards` (`compare_board_card_pointed_at`: `Open` in its box, the Board "A already"); the words with no
+/// box are the family card's (`chat_ui::family_bar`), where his picture showed them. Stop is the main act of a card at work and is a quiet
+/// button as well, in the red of what cannot be undone (the caller gives the ink): it ends the work and is not the next step of it.
 fn foot_kind(act: Act, primary: bool) -> widgets::Kind {
-    if primary && act != Act::Stop { widgets::Kind::Primary } else { widgets::Kind::Quiet }
+    if primary && act != Act::Stop { widgets::Kind::Primary } else { widgets::Kind::Secondary }
 }
 
 /// What a card says at its foot when nothing is known of how long its agent has been so (a shell in a tab has none to ask). A card that
@@ -751,8 +752,8 @@ impl Workspace {
     }
 
     /// A button of a grown card or of a row: the one that is the thing to do is the primary, except Stop, which ends the work and is not the
-    /// next step of it: it is a quiet button with its word in the colour of what cannot be undone (`foot_kind`). A button that waits says so in
-    /// its `reading` words and is dimmed.
+    /// next step of it: it is a quiet button (the faint box of the Board) with its word in the colour of what cannot be undone (`foot_kind`).
+    /// A button that waits says so in its `reading` words and is dimmed.
     fn inbox_button(&self, ix: usize, act: Act, primary: bool, busy: bool, short: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let stop = act == Act::Stop;
