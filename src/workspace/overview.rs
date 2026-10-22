@@ -9,6 +9,7 @@ use super::*;
 use crate::design::{self, Surface as _, Tone};
 use crate::theme::{mix, to_hsla};
 use crate::thumb;
+use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::{BorderStyle, Bounds, ContentMask, Corners, Div, Pixels, fill, quad, size};
 
 /// The cards of the Board: their facts, their buttons, and what is read for them.
@@ -43,6 +44,9 @@ mod answer_tests;
 /// The card of a tab whose folder has no git: no "clean", no Review and no Ship.
 #[cfg(all(test, feature = "offscreen"))]
 mod board_folder_tests;
+/// Tab in the overview: its own stops, no leaving it, and Return on a button of the choice of view.
+#[cfg(all(test, feature = "offscreen"))]
+mod keys_tests;
 
 /// How wide a card is let be: the grid has as many columns as fit at the least, and the cards fill the width up to the
 /// most.
@@ -488,6 +492,17 @@ pub(super) enum ViewMode {
 }
 
 impl ViewMode {
+    /// Where the button of this way stands among the four that choose between them, in the order that they are drawn: the place of its
+    /// stop of Tab in `Overview::modes`.
+    fn button(self) -> usize {
+        match self {
+            ViewMode::Board => 0,
+            ViewMode::List => 1,
+            ViewMode::Grid => 2,
+            ViewMode::Timeline => 3,
+        }
+    }
+
     /// Whether the tabs are told as an inbox (the Board, the List, the Timeline) and not as miniatures: what the inbox needs read
     /// for it, and the header over it (the button for a new task, what waits for the person, the choice of view).
     pub(super) fn inbox(self) -> bool {
@@ -719,7 +734,11 @@ pub(super) struct Overview {
     cursor: usize,
     /// The tab in front when it was last looked at: when another comes to the front from somewhere else, it is over.
     front: usize,
+    /// The overview as a whole: the arrows, Return and Esc are heard here, and it is the first stop of Tab (the cards are walked by the
+    /// arrows, one at a time, and not by Tab). The stops of the choice of view stand after it (`modes`).
     focus: FocusHandle,
+    /// The four buttons of the choice of view, each a stop of Tab, in the order that they are drawn in (`ViewMode::button`).
+    modes: [FocusHandle; 4],
     scroll: ScrollHandle,
     /// How the cards lie, as the last frame worked it out: the arrows and the scrolling are by it.
     cols: usize,
@@ -851,7 +870,8 @@ impl Workspace {
             return;
         }
         self.overview_last = mode;
-        let focus = cx.focus_handle();
+        let focus = cx.focus_handle().tab_stop(true);
+        let modes = [(); 4].map(|_| cx.focus_handle().tab_stop(true));
         window.focus(&focus, cx);
         // The tick is the only thing that runs while it is open, and it goes with it.
         let tick = cx.spawn(async move |this, cx| {
@@ -877,6 +897,7 @@ impl Workspace {
             cursor: self.active,
             front: self.active,
             focus,
+            modes,
             scroll: ScrollHandle::new(),
             cols: 1,
             card_w: CARD_MIN,
@@ -996,6 +1017,12 @@ impl Workspace {
 
     /// The overview is laid out another way, for as long as it is open, and the bar's door opens this form the next time. The keys stay in it.
     fn set_overview_mode(&mut self, mode: ViewMode, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_overview_mode_by(mode, false, window, cx);
+    }
+
+    /// The same, and `by_key`: it was pressed with Return or Space on its own stop of Tab, which keeps the keyboard (the next button of the
+    /// choice is one Tab away), where a press of the mouse puts the keyboard in the overview itself, for the arrows.
+    fn set_overview_mode_by(&mut self, mode: ViewMode, by_key: bool, window: &mut Window, cx: &mut Context<Self>) {
         let tabs = self.tabs.len();
         let Some(overview) = self.overview.as_mut() else {
             return;
@@ -1014,8 +1041,10 @@ impl Workspace {
             // The board has no card after the tabs for a new one.
             overview.cursor = overview.cursor.min(tabs.saturating_sub(1));
         }
-        let focus = overview.focus.clone();
-        window.focus(&focus, cx);
+        if !by_key {
+            let focus = overview.focus.clone();
+            window.focus(&focus, cx);
+        }
         cx.notify();
     }
 
@@ -1078,6 +1107,9 @@ impl Workspace {
                 self.close_overview(window, cx);
                 return;
             }
+            // The arrows and Return belong to the overview itself: a button of the choice of view that has the keyboard is pressed by Return,
+            // and it must not take the card that the arrows are on instead.
+            _ if !self.overview.as_ref().is_some_and(|overview| overview.focus.is_focused(window)) => return,
             "enter" => {
                 cx.stop_propagation();
                 // The Timeline opens the pill the keys are on; where they are on none, it is what the others do.
@@ -1164,7 +1196,7 @@ impl Workspace {
         }
         // The palette has the keyboard when it is open; the keyboard gone somewhere else, or another tab in front by
         // a click on the strip, means the person has moved on. A form of a task over the overview has the keyboard by right.
-        let moved_on = overview_left(self.palette.is_some(), overview.front == self.active, overview.focus.is_focused(window), self.task.is_some());
+        let moved_on = overview_left(self.palette.is_some(), overview.front == self.active, overview.focus.contains_focused(window, cx), self.task.is_some());
         if moved_on {
             self.overview = None;
             if self.palette.is_none() {
@@ -1449,6 +1481,9 @@ impl Workspace {
         };
         let root = div()
             .id("overview")
+            // Tab walks the overview and goes round: its own stop, then the four buttons of the choice of view, and back. It must not
+            // leave it for the panes under the ground (the keys that it hears then would close it, and the stops there are not in sight).
+            .focus_trap("overview-trap", &overview.focus)
             .absolute()
             .top(px(bar_h))
             .left_0()
@@ -1456,7 +1491,6 @@ impl Workspace {
             .h(px(room))
             // One that is going lets what is under it be reached.
             .when(leaving.is_none(), |this| this.occlude())
-            .track_focus(&overview.focus)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.overview_key(event, window, cx)));
         let root = if inbox {
             // The Board and the List stand on the ground of the window, and nothing of the panes shows through.
@@ -1477,16 +1511,20 @@ impl Workspace {
     /// The choice of how the tabs are told: a track with a raised pill on what is chosen.
     fn overview_modes(&self, mode: ViewMode, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
+        let stops = self.overview.as_ref().map(|overview| overview.modes.clone());
         let choice = |target: ViewMode, label: &'static str, name: &'static str, cx: &mut Context<Self>| {
-            probe::named(
-                controls::segment(name, label, mode == target, theme)
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        cx.stop_propagation();
-                        this.set_overview_mode(target, window, cx);
-                    })),
-                move || name.to_string(),
-            )
+            let segment = controls::segment(name, label, mode == target, theme)
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.set_overview_mode_by(target, event.is_keyboard(), window, cx);
+                }));
+            // A button of Tab, with a ring where the keyboard is on it: the choice was a thing for the mouse only.
+            let segment = match stops.as_ref() {
+                Some(stops) => controls::key_stop(segment, &stops[target.button()], name, &theme),
+                None => segment,
+            };
+            probe::named(segment, move || name.to_string())
         };
         controls::segmented(theme)
             .child(choice(ViewMode::Board, "Board", "overview-board", cx))
