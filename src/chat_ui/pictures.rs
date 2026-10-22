@@ -922,7 +922,7 @@ mod in_a_window {
     use super::super::window_tests::chat_window;
     use super::*;
     use crate::chat::Event;
-    use gpui_kit::TestAppContext;
+    use gpui_kit::{App, TestAppContext, Window};
     use gpui_kit::test::TestWindowExt as _;
     use std::collections::BTreeMap;
 
@@ -952,9 +952,19 @@ mod in_a_window {
         path
     }
 
+    fn drawn_at(window: &mut Window, cx: &mut App, width: f32) -> BTreeMap<String, [f32; 4]> {
+        window.resize(gpui_kit::size(px(width), px(820.0)));
+        window.bounds_changed(cx);
+        for _ in 0..3 {
+            window.render_frame(cx);
+        }
+        crate::probe::forget();
+        window.render_frame(cx);
+        drawn(window, cx)
+    }
+
     #[gpui_kit::test]
     fn the_card_keeps_this_much_besides_its_pictures_and_rows_for_one_picture_and_three_choices(cx: &mut TestAppContext) {
-        use crate::chat_ui::window_tests::edit_and_revert::drawn_at;
         use crate::design::card as anatomy;
         let path = picture_file("chrome.png", 400, 300);
         let said = vec![
