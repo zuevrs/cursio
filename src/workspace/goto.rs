@@ -261,7 +261,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((command, session)) = past.product.resume_pane(&past.id, as_chat) else {
+        let local = self.machine.is_none();
+        let Some((command, session)) = past.product.resume_pane(&past.id, as_chat, local) else {
             return;
         };
         // Whether a folder over there is there is for its shell to say, in the tab that goes to it.

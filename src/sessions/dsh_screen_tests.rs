@@ -69,7 +69,7 @@ fn the_other_agents_keep_the_words_of_their_screens() {
         // Their screen is wherever their program is: not a thing that is looked for, here or on another computer.
         assert!(product.has_screen(true) && product.has_screen(false), "{product:?}");
         // So a pane goes back to a session in the screen when that is asked, as it always did.
-        assert_eq!(product.resume_pane(ID, false), Some((resume, ID.to_string())), "{product:?}");
+        assert_eq!(product.resume_pane(ID, false, true), Some((resume, ID.to_string())), "{product:?}");
     }
 }
 
@@ -146,4 +146,30 @@ fn the_profile_of_a_form_is_not_carried_to_the_other_form() {
     let back = Product::Dsh.chat_with_args(Some(ID), &screen).unwrap();
     assert!(back.ends_with("-- dsh --profile acp --model flash"), "{back}");
     assert_eq!(back.matches("--profile").count(), 1, "{back}");
+}
+
+#[test]
+fn resume_pane_on_another_computer_is_the_thread_even_when_this_one_has_the_profile() {
+    let home = crate::vendors::dsh::TestHome::new("resume-remote");
+    home.make_the_screen();
+    let thread = Product::Dsh.resume_as_chat(ID).unwrap();
+    assert_eq!(
+        Product::Dsh.resume_pane(ID, false, false),
+        Some((thread, ID.to_string())),
+        "a dsh on another computer cannot be opened in the screen from here"
+    );
+}
+
+#[test]
+fn looking_for_dsh_s_screen_costs_less_than_twenty_microseconds() {
+    let _home = crate::vendors::dsh::TestHome::new("stat");
+    let mut micros = Vec::new();
+    for _ in 0..10_000 {
+        let start = std::time::Instant::now();
+        let _ = crate::vendors::dsh::has_screen();
+        micros.push(start.elapsed().as_micros());
+    }
+    micros.sort_unstable();
+    let median = micros[micros.len() / 2];
+    assert!(median < 20, "median `has_screen` cost was {median} µs (p90 {} µs)", micros[micros.len() * 9 / 10]);
 }
