@@ -480,17 +480,19 @@ pub fn title_of(program: &str) -> String {
         .join(" ")
 }
 
-/// The agent as this computer can start it, or none where it cannot. dsh's own screen is not the bare program that the table has for it
+/// The agent as the window can start it, or none where it cannot. dsh's own screen is not the bare program that the table has for it
 /// (`dsh` alone stops with `--profile <name> is required`) but its `tui` profile, a folder in dsh's home that the person makes: where it
 /// is made, the screen is typed as `Product::terminal` says, and where it is not, dsh has its Thread only and nothing of its screen is
-/// offered. The table itself (`candidates`) says nothing of the disk, so that what follows the agent's programs stays as it was. Every
-/// other agent is as the table has it.
-fn as_started_here(agent: &Agent) -> Option<Agent> {
+/// offered. `local` is whether the window is on this Mac: the folder is looked for on this Mac's disk, and a window on another Computer
+/// cannot see that computer's disk from here, so there dsh is its Thread only whatever this Mac has (`Product::has_screen`, which the
+/// doors of a pane and of a session ask in the same way). The table itself (`candidates`) says nothing of the disk, so that what follows
+/// the agent's programs stays as it was. Every other agent is as the table has it.
+fn as_started_here(agent: &Agent, local: bool) -> Option<Agent> {
     use crate::sessions::Product;
     if Product::named(&agent.name) != Some(Product::Dsh) {
         return Some(agent.clone());
     }
-    let screen = if Product::Dsh.has_screen(true) { Product::Dsh.terminal(None) } else { None };
+    let screen = if Product::Dsh.has_screen(local) { Product::Dsh.terminal(None) } else { None };
     let typed = |command: &str| if form_of(command) == Form::Terminal { screen.clone() } else { Some(command.to_string()) };
     let twin = agent.twin.as_deref().and_then(typed);
     match typed(&agent.command) {
@@ -501,8 +503,9 @@ fn as_started_here(agent: &Agent) -> Option<Agent> {
 
 /// The agents to show, given the programs found so far. An agent that has both forms is shown when either can be
 /// started, in the form that is asked for when it can be, and in the other when only that can. A screen that the person has
-/// to make before there is one (dsh's) can be started only once it is made (`as_started_here`).
-pub fn available(candidates: &[Agent], found: &HashSet<String>) -> Vec<Agent> {
+/// to make before there is one (dsh's) can be started only once it is made, and only in a window on this Mac, which is what `local`
+/// says (`as_started_here`). `found` is what this Mac has, in every window.
+pub fn available(candidates: &[Agent], found: &HashSet<String>, local: bool) -> Vec<Agent> {
     let here = |command: &str| needs_of(command).is_some_and(|binary| found.contains(binary));
     candidates
         .iter()
@@ -513,7 +516,7 @@ pub fn available(candidates: &[Agent], found: &HashSet<String>) -> Vec<Agent> {
             if lacks_own_program(agent, found) {
                 return None;
             }
-            let agent = &as_started_here(agent)?;
+            let agent = &as_started_here(agent, local)?;
             match (here(&agent.command), agent.twin.as_deref().is_some_and(here)) {
                 (true, true) => Some(agent.clone()),
                 (true, false) => Some(Agent { twin: None, ..agent.clone() }),
@@ -790,6 +793,8 @@ fn parse_answer(text: &str) -> HashSet<String> {
 
 #[cfg(all(test, feature = "offscreen"))]
 mod dsh_screen_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod dsh_remote_tests;
 
 #[cfg(test)]
 mod tests {
@@ -925,8 +930,8 @@ mod tests {
         // It is offered when dsh is installed, and not when only Cursio is.
         let with: HashSet<String> = ["dsh".to_string()].into();
         let without: HashSet<String> = ["cursio".to_string()].into();
-        assert!(available(&agents, &with).iter().any(|agent| agent.name == "dsh"));
-        assert!(!available(&agents, &without).iter().any(|agent| agent.name == "dsh"));
+        assert!(available(&agents, &with, true).iter().any(|agent| agent.name == "dsh"));
+        assert!(!available(&agents, &without, true).iter().any(|agent| agent.name == "dsh"));
         // The others are what they are called.
         for (name, program) in [("omp", "omp"), ("pi", "pi"), ("OpenCode", "opencode")] {
             let agent = agents.iter().find(|agent| agent.name == name).unwrap();
@@ -980,7 +985,7 @@ mod tests {
         // are, the form that is asked for, with the other one as the twin.
         let only = |programs: &[&str]| -> Vec<(String, String, bool)> {
             let found: HashSet<String> = programs.iter().map(|program| program.to_string()).collect();
-            available(&agents, &found)
+            available(&agents, &found, true)
                 .into_iter()
                 .map(|agent| (agent.name.clone(), agent.command.clone(), agent.twin.is_some()))
                 .collect()
@@ -1025,7 +1030,7 @@ mod tests {
         // screen, and with both it is one entry that has both.
         let offered = |programs: &[&str], agents: &[Agent]| {
             let found: HashSet<String> = programs.iter().map(|program| program.to_string()).collect();
-            available(agents, &found).into_iter().find(|agent| agent.name == "pi")
+            available(agents, &found, true).into_iter().find(|agent| agent.name == "pi")
         };
         assert_eq!(offered(&["npx"], &agents), None);
         assert_eq!(offered(&["claude", "codex", "npx", "omp"], &agents), None);
@@ -1058,9 +1063,9 @@ mod tests {
             assert_eq!((entry.programs(), entry.binaries()), (vec![program, program], vec![program]), "{name}");
             // Both forms need the one program: where it is both are offered, and where it is not, neither.
             let here: HashSet<String> = [program.to_string()].into();
-            let offered = available(&agents, &here).into_iter().find(|agent| agent.name == name).expect(name);
+            let offered = available(&agents, &here, true).into_iter().find(|agent| agent.name == name).expect(name);
             assert!(offered.twin.is_some(), "{name}");
-            assert!(available(&agents, &HashSet::new()).iter().all(|agent| agent.name != name), "{name}");
+            assert!(available(&agents, &HashSet::new(), true).iter().all(|agent| agent.name != name), "{name}");
             // Asked for as a chat by the config: the chat first, the screen as the twin.
             let asked = candidates(&Config::parse(&format!("acp_agents = [\"{name}\"]")).unwrap());
             let first = asked.iter().find(|agent| agent.name == name).unwrap();
@@ -1109,8 +1114,8 @@ mod tests {
         assert!(agents.iter().any(|agent| agent.name == "Claude Code"));
         // It is offered where it is installed, and is followed wherever it runs.
         let with: HashSet<String> = ["my-agent".to_string()].into();
-        assert!(available(&agents, &with).iter().any(|agent| agent.binaries() == ["my-agent"]));
-        assert!(!available(&agents, &HashSet::new()).iter().any(|agent| agent.binaries() == ["my-agent"]));
+        assert!(available(&agents, &with, true).iter().any(|agent| agent.binaries() == ["my-agent"]));
+        assert!(!available(&agents, &HashSet::new(), true).iter().any(|agent| agent.binaries() == ["my-agent"]));
         // With the built-in list hidden, only what the user said is left.
         let own = Config::parse("builtin_agents = false\nagent_programs = [\"my-agent\"]").unwrap();
         assert_eq!(candidates(&own).iter().map(|agent| agent.name.as_str()).collect::<Vec<_>>(), vec!["My Agent"]);
@@ -1164,7 +1169,7 @@ mod tests {
         // As it is: its own screen, and one entry, whatever else can be done.
         let agents = candidates(&Config::default());
         let shown: Vec<(String, String)> =
-            available(&agents, &found).into_iter().map(|agent| (agent.name, agent.command)).collect();
+            available(&agents, &found, true).into_iter().map(|agent| (agent.name, agent.command)).collect();
         assert_eq!(
             shown,
             [
@@ -1178,7 +1183,7 @@ mod tests {
         let config = Config::parse("acp_agents = [\"cursor agent\", \"Goose\", \"  \", \"goose\"]").unwrap();
         assert_eq!(config.acp_agents, ["cursor agent", "Goose"]);
         let agents = candidates(&config);
-        let shown: Vec<Agent> = available(&agents, &found);
+        let shown: Vec<Agent> = available(&agents, &found, true);
         assert_eq!(shown.iter().map(|agent| agent.name.as_str()).collect::<Vec<_>>(), ["Gemini CLI", "Cursor Agent", "Goose"]);
         assert_eq!(shown[0].shown(), "Terminal  \u{b7}  gemini");
         assert_eq!(shown[1].shown(), "Thread  \u{b7}  cursor-agent acp");
@@ -1279,7 +1284,7 @@ mod tests {
         };
         let all = candidates(&config);
         let found: HashSet<String> = ["codex".to_string()].into();
-        let shown: Vec<String> = available(&all, &found)
+        let shown: Vec<String> = available(&all, &found, true)
             .into_iter()
             .map(|agent| agent.name)
             .collect();

@@ -429,7 +429,7 @@ impl Workspace {
     /// What the palette lists: the agents that can be started, then what the
     /// window can do, then the tabs, to go to one by name.
     pub(super) fn palette_entries(&self, cx: &gpui_kit::App) -> Vec<Entry> {
-        let mut entries: Vec<Entry> = agents::available(&self.candidates, &self.found)
+        let mut entries: Vec<Entry> = agents::available(&self.candidates, &self.found, self.machine.is_none())
             .iter()
             .map(Entry::agent)
             .collect();

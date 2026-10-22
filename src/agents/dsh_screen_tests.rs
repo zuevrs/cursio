@@ -11,9 +11,10 @@ fn found(programs: &[&str]) -> HashSet<String> {
     programs.iter().map(|program| program.to_string()).collect()
 }
 
-/// dsh as it is offered when it is asked for by `config` and these programs are on the computer.
+/// dsh as it is offered when it is asked for by `config` and these programs are on the computer, in a window on this Mac
+/// (`dsh_remote_tests` has the window on another Computer).
 fn dsh_offered(config: &Config, programs: &[&str]) -> Option<Agent> {
-    available(&candidates(config), &found(programs)).into_iter().find(|agent| agent.name == "dsh")
+    available(&candidates(config), &found(programs), true).into_iter().find(|agent| agent.name == "dsh")
 }
 
 fn asked_for_the_screen() -> Config {
@@ -99,7 +100,7 @@ fn every_other_agent_is_offered_as_it_was_whatever_dsh_has() {
             if home_has_it {
                 home.make_the_screen();
             }
-            available(&candidates(&config), &everything).into_iter().filter(|agent| agent.name != "dsh").collect::<Vec<Agent>>()
+            available(&candidates(&config), &everything, true).into_iter().filter(|agent| agent.name != "dsh").collect::<Vec<Agent>>()
         };
         let (without, with) = (others(false), others(true));
         assert!(without.len() > 10 && without.iter().any(|agent| agent.name == "Claude Code" && agent.twin.is_some()), "{}", without.len());

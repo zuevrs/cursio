@@ -3782,13 +3782,14 @@ mod tests {
 
     // ---- the forms of an agent ----
 
-    /// The agents that are offered where these programs are, out of the real table of agents. dsh's own screen is its `tui` profile, which
-    /// the person makes: the home that this reads is one made for the test, with it (`dsh_screen_tests` has the rows where it is not made).
+    /// The agents that are offered where these programs are, out of the real table of agents, in a window on this Mac. dsh's own screen is
+    /// its `tui` profile, which the person makes: the home that this reads is one made for the test, with it (`dsh_screen_tests` has the rows
+    /// where it is not made, and `agents::dsh_remote_tests` the ones of a window on another Computer).
     fn offered(programs: &[&str]) -> Vec<Agent> {
         let home = crate::vendors::dsh::TestHome::new("palette-forms");
         home.make_the_screen();
         let found: std::collections::HashSet<String> = programs.iter().map(|program| program.to_string()).collect();
-        crate::agents::available(&crate::agents::candidates(&crate::config::Config::default()), &found)
+        crate::agents::available(&crate::agents::candidates(&crate::config::Config::default()), &found, true)
     }
 
     fn named<'a>(agents: &'a [Agent], name: &str) -> &'a Agent {
