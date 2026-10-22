@@ -302,7 +302,7 @@ impl Workspace {
             Role::Head { kids, folded } => (Some(self.started_line(ix, &line.agent, kids, *folded, cx)), FOLD_ROOM),
             Role::Kid { via, .. } => (
                 family::kid_line(via.as_deref(), detail_of(title, &line.agent).as_deref()).map(|words| {
-                    let ink = if line.agent.look == rail::Look::Waiting { theme.waiting } else { theme.text_faint };
+                    let ink = if line.agent.look == rail::Look::Waiting { theme.warn } else { theme.text_faint };
                     div().w_full().min_w_0().truncate().text_size(px(10.5)).line_height(px(13.0)).text_color(ink).child(SharedString::from(words)).into_any_element()
                 }),
                 0.0,
@@ -388,7 +388,7 @@ impl Workspace {
         let looks: Vec<rail::Look> = kids.iter().map(|kid| kid.look).collect();
         let words = self.started_words_of(agent, kids, cx);
         let ink = if looks.contains(&rail::Look::Waiting) {
-            theme.waiting
+            theme.warn
         } else if looks.contains(&rail::Look::Error) {
             theme.danger
         } else {

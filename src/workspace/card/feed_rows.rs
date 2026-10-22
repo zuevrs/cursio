@@ -100,7 +100,7 @@ impl Workspace {
         }
         let theme = self.theme;
         let ink = if feed.count.asking > 0 {
-            theme.waiting
+            theme.warn
         } else if feed.count.failed > 0 {
             theme.danger
         } else {
@@ -163,7 +163,7 @@ impl Workspace {
         let tone = crate::rail_ui::tone(family::feed_look(line.kind), &theme);
         // What a pane that is gone once asked or failed is history: nothing in the colour of what wants the person.
         let words_ink = match line.kind {
-            crate::wire::FeedKind::Waiting if line.there => theme.waiting,
+            crate::wire::FeedKind::Waiting if line.there => theme.warn,
             crate::wire::FeedKind::Failed if line.there => theme.danger,
             _ => theme.text_faint,
         };

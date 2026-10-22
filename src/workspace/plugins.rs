@@ -33,6 +33,19 @@ pub(crate) enum Mood {
     Bad,
 }
 
+/// The two colours of a mood on a plugin's card: `(tint, ink)`. The tint is the colour of a mark, the wash of the tile and of the pill, and is
+/// the dot's colour (`done`, `waiting`); the ink is of the words on them, the letter and the pill's words, which are read, so it is the words'
+/// own (`ok`, `warn`).
+pub(crate) fn mood_colours(mood: Mood, theme: &Theme) -> (Hsla, Hsla) {
+    match mood {
+        Mood::Calm => (theme.text_dim, theme.text_dim),
+        Mood::Good => (theme.done, theme.ok),
+        Mood::Busy => (theme.working(), theme.working()),
+        Mood::Warn => (theme.waiting, theme.warn),
+        Mood::Bad => (theme.danger, theme.danger),
+    }
+}
+
 /// The most of a reason that the pill of a card shows: the rest is under the name, whole.
 const REASON_SHOWN: usize = 38;
 
@@ -188,11 +201,24 @@ pub(crate) fn look_of(tone: Option<PluginTone>) -> rail::Look {
     }
 }
 
-/// The colour of a chip's words and picture: what the rail says of the look, except that a chip with no tone is read, and not faint.
+/// The colour of a chip's words and picture: what the rail says of the look in words (`rail_ui::word_tone`: a chip is read, so `warn` and `ok`
+/// and not the dot's `waiting` and `done`), except that a chip with no tone is read, and not faint. The pill of a toast is a mark and has its own
+/// colours (`toast_ink`).
 pub(crate) fn chip_ink(look: rail::Look, theme: &Theme) -> Hsla {
     match look {
         rail::Look::Idle => theme.text_dim,
-        other => crate::rail_ui::tone(other, theme),
+        other => crate::rail_ui::word_tone(other, theme),
+    }
+}
+
+/// The colour of the mark of a toast, the dot and the line round its pill: how the message stands, seen and not read, so the colours of a dot (`done`,
+/// `waiting`). The words of a toast are in the ink of text and carry none of it.
+pub(crate) fn toast_ink(level: Level, theme: &Theme) -> Hsla {
+    match level {
+        Level::Info => theme.text,
+        Level::Ok => theme.done,
+        Level::Warn => theme.waiting,
+        Level::Error => theme.danger,
     }
 }
 
@@ -1008,12 +1034,7 @@ impl Workspace {
         let mut column = div().absolute().left_0().right_0().bottom(px(20.0)).flex().flex_col().items_center().gap(px(8.0));
         for (at, toast) in shown.iter().enumerate() {
             let id = toast.id;
-            let ink = match toast.level {
-                Level::Info => theme.text,
-                Level::Ok => theme.done,
-                Level::Warn => theme.waiting,
-                Level::Error => theme.danger,
-            };
+            let ink = toast_ink(toast.level, &theme);
             let pill = div()
                 .id(("plugin-toast", id))
                 .max_w(px(560.0))
@@ -1129,6 +1150,10 @@ impl Workspace {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "plugins/ink_tests.rs"]
+mod ink_tests;
 
 #[cfg(test)]
 mod tests {

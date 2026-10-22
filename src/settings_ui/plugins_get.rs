@@ -244,7 +244,7 @@ impl SettingsView {
                             .flex_1()
                             .min_w_0()
                             .text_size(px(12.0))
-                            .text_color(theme.waiting)
+                            .text_color(theme.warn)
                             .child(SharedString::from(line)),
                     )
                     .child(rollback_btn)
@@ -385,7 +385,7 @@ impl SettingsView {
             let color = if prog.error {
                 theme.danger
             } else if prog.done {
-                theme.done
+                theme.ok
             } else {
                 theme.text_dim
             };

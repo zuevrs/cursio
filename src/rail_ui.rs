@@ -37,6 +37,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 mod runs;
+#[cfg(test)]
+mod word_tests;
 
 /// How round the card's corners are: a panel's (`design::R_PANEL`).
 const RADIUS: f64 = design::R_PANEL as f64;
@@ -152,7 +154,8 @@ fn emit(state: &Entity<RailState>, event: RailEvent, cx: &mut App) {
     state.update(cx, |_, cx| cx.emit(event));
 }
 
-/// The colour that says how an agent is.
+/// The colour that says how an agent is, for a DOT, a ring or a fill: `waiting` and `done` are made to be seen at 3 to 1 on what they lie on.
+/// Words are read at 4.5 to 1: they take `word_tone`.
 pub fn tone(look: Look, theme: &Theme) -> Hsla {
     match look {
         Look::Working => theme.working(),
@@ -160,6 +163,17 @@ pub fn tone(look: Look, theme: &Theme) -> Hsla {
         Look::Done => theme.done,
         Look::Error => theme.danger,
         Look::Idle => theme.text_faint,
+    }
+}
+
+/// The colour that says how an agent is, for WORDS (a state word, a line of a tip, the words of a chip): `warn` where the dot is `waiting` and
+/// `ok` where it is `done`, the two that are made to be read at 4.5 to 1, and the others as `tone` has them. `look_rules` refuses a dot's colour
+/// given to `text_color`, so a new line of words is right by taking this.
+pub fn word_tone(look: Look, theme: &Theme) -> Hsla {
+    match look {
+        Look::Waiting => theme.warn,
+        Look::Done => theme.ok,
+        other => tone(other, theme),
     }
 }
 
@@ -1560,7 +1574,7 @@ fn kids_view(head: &Key, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Di
                         .truncate()
                         .text_size(px(11.5))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(if asking { theme.waiting } else { theme.text_dim })
+                        .text_color(if asking { theme.warn } else { theme.text_dim })
                         .child(SharedString::from(rail::kids_words(&kids))),
                 ),
             || "rail-kids-toggle".into(),
@@ -1568,7 +1582,7 @@ fn kids_view(head: &Key, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Di
     };
     let rows = kids.iter().take(shown).enumerate().map(|(ix, kid)| {
         let (pill, to) = (pill.clone(), kid.key.clone());
-        let tone = tone(kid.look, &theme);
+        let tone = word_tone(kid.look, &theme);
         crate::probe::named(
             div()
                 .id(("kid", ix))
@@ -1701,7 +1715,7 @@ impl CardView {
                     .items_center()
                     .gap(px(5.0))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(tone)
+                    .text_color(word_tone(agent.look, &theme))
                     .child(div().size(px(6.0)).flex_none().rounded_full().bg(tone))
                     .child(agent.word()),
             );
@@ -2222,7 +2236,7 @@ impl Render for TipView {
             let color = match line.tone {
                 rail::TipTone::Plain => theme.text,
                 rail::TipTone::Quiet => theme.text_dim,
-                rail::TipTone::State(look) => tone(look, &theme),
+                rail::TipTone::State(look) => word_tone(look, &theme),
                 rail::TipTone::Limit(level) => level_tone(level, &theme),
             };
             let (size, height, weight) = if at == 0 {

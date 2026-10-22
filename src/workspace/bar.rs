@@ -886,7 +886,7 @@ impl Workspace {
                     .flex_none()
                     .text_size(px(11.5))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
-                    .text_color(if alerts.urgent() { theme.waiting } else { theme.text_dim })
+                    .text_color(if alerts.urgent() { theme.warn } else { theme.text_dim })
                     .child(SharedString::from(text)),
                 || "bar-board-badge".to_string(),
             )
