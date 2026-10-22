@@ -107,6 +107,8 @@ fn welcome_window(
 const WIDE: (f32, f32) = (900.0, 600.0);
 const LOW: (f32, f32) = (560.0, 360.0);
 
+mod keys;
+
 /// What the window was asked for, in the order it was asked.
 #[derive(Debug, PartialEq)]
 enum Heard {

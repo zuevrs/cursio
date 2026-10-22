@@ -11,6 +11,7 @@ use crate::theme::Theme;
 use crate::widgets::{self, Kind};
 use crate::workspace::round_button;
 use futures::StreamExt as _;
+use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     ClickEvent, Context, Div, EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent,
@@ -480,8 +481,10 @@ impl Render for ImportView {
             .when_some(self.outcome_section(), |body, outcome| body.child(outcome));
         let can_import = self.can_import();
         let imported_now = matches!(self.outcome, Some(Outcome::Imported(_)));
+        // Tab walks the stops of the dialog and no others: the ones of what it covers are not to be reached from it.
         div()
             .id("import")
+            .focus_trap("import-trap", &self.focus)
             .key_context("Import")
             .absolute()
             .top_0()
@@ -493,7 +496,6 @@ impl Render for ImportView {
             .items_start()
             .pt(px((f32::from(viewport.height) * 0.05).max(24.0)))
             .bg(theme.scrim)
-            .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key_down))
             .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
             .child(
@@ -589,3 +591,6 @@ impl Render for ImportView {
             )
     }
 }
+
+#[cfg(all(test, feature = "offscreen"))]
+mod keys_tests;
