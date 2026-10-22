@@ -2800,4 +2800,7 @@ mod usage_place_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "card/usage_card_keys_tests.rs"]
 mod usage_card_keys_tests;
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "card/usage_card_away_tests.rs"]
+mod usage_card_away_tests;
 
