@@ -99,6 +99,13 @@ const BUTTONS: [&str; 3] = ["chat-ask-session-1", "chat-ask-1-2", "chat-ask-1-0"
 /// The three buttons of the permission with a picture, whose three offers are all the agent's own, named by their number.
 const OFFERED: [&str; 3] = ["chat-ask-1-0", "chat-ask-1-1", "chat-ask-1-2"];
 
+/// Where the foot of the card begins: the top of the first of its buttons. What the middle of the card shows ends a gap over it, and a part of
+/// the middle whose box runs on under it is a part that scrolls (the middle has no name of its own: the layout lint of the scripts takes the
+/// `chat-ask-N-*` boxes of a card for one family whose members must not overlap).
+fn foot_top(boxes: &Boxes, buttons: &[&str]) -> f32 {
+    buttons.iter().map(|name| boxes[*name].1).fold(f32::MAX, f32::min)
+}
+
 /// What must hold in a window of any height: the field and its two controls are inside the window and inside the pane of the Thread, and
 /// the three buttons of the card are whole and inside the card.
 fn the_field_and_the_buttons_are_in_their_places(boxes: &Boxes, height: f32, when: &str, buttons: &[&str]) {
@@ -129,11 +136,13 @@ fn an_open_card_with_a_diff_keeps_its_buttons_and_the_field_whole_in_the_least_w
     let (_guard, handle) = in_the_app(cx, (560.0, 360.0), asking_to_edit());
     let boxes = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 560.0, 360.0)).unwrap();
     the_field_and_the_buttons_are_in_their_places(&boxes, 360.0, "in the least window", &BUTTONS);
-    // The middle of the card is what gave way: it scrolls, so that the change it holds is longer than the view of it, and the view is
+    // The middle of the card is what gave way: it scrolls, so that the change it holds runs on under the buttons, and what shows of it is
     // still more than a line.
-    let (card, body, code) = (boxes["chat-ask-1"], boxes["chat-ask-1-body"], boxes["chat-ask-1-code"]);
-    assert!(code.1 + code.3 > body.1 + body.3 + 0.5, "the change is longer than its view: {code:?} in {body:?}");
-    assert!(body.3 >= 36.0, "the view of the change is more than a line or two: {body:?}");
+    let (card, code) = (boxes["chat-ask-1"], boxes["chat-ask-1-code"]);
+    let foot = foot_top(&boxes, &BUTTONS);
+    assert!(code.1 + code.3 > foot + 0.5, "the change runs on under the buttons: {code:?}, and they begin at {foot}");
+    let view = foot - crate::design::card::GAP - code.1;
+    assert!(view >= 36.0, "what shows of the change is more than a line or two: {view} from {code:?}");
     assert!(card.3 <= ask_card::cap_of(360.0) + 0.5, "the card is no taller than the window leaves it: {card:?}");
     // And the head is where it was: the question is the first thing in the card.
     assert!(boxes["chat-ask-1"].1 <= 82.0, "the card begins at the top of the pane: {card:?}");
@@ -148,15 +157,14 @@ fn the_card_is_as_tall_as_it_was_where_it_fitted_and_gives_way_only_where_the_wi
         let natural = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, width, 1400.0)).unwrap()["chat-ask-1"];
         let boxes = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, width, height)).unwrap();
         the_field_and_the_buttons_are_in_their_places(&boxes, height, &when, &BUTTONS);
-        let card = boxes["chat-ask-1"];
-        let cap = ask_card::cap_of(height);
+        let (card, code) = (boxes["chat-ask-1"], boxes["chat-ask-1-code"]);
+        let (cap, foot) = (ask_card::cap_of(height), foot_top(&boxes, &BUTTONS));
         if natural.3 <= cap {
             assert!((card.3 - natural.3).abs() < 0.5, "the card is as tall as it is by itself, {} points, {when}: {card:?}", natural.3);
-            assert!(boxes["chat-ask-1-body"].3 + 0.5 >= boxes["chat-ask-1-code"].3, "and nothing of its middle scrolls {when}");
+            assert!(code.1 + code.3 <= foot + 0.5, "and nothing of its middle scrolls {when}: {code:?}, the buttons begin at {foot}");
         } else {
             assert!(card.3 <= cap + 0.5, "the card is no taller than the pane has room for, {cap}, {when}: {card:?}");
-            let (body, code) = (boxes["chat-ask-1-body"], boxes["chat-ask-1-code"]);
-            assert!(code.1 + code.3 > body.1 + body.3 + 0.5, "and its middle scrolls {when}: {code:?} in {body:?}");
+            assert!(code.1 + code.3 > foot + 0.5, "and its middle scrolls {when}: {code:?}, the buttons begin at {foot}");
         }
     }
 }
@@ -201,7 +209,8 @@ fn a_question_of_many_rows_keeps_its_foot_and_the_field_whole_in_the_least_windo
     let boxes = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 560.0, 360.0)).unwrap();
     // A question that is asked alone is answered by the press on a row, so its foot is the one door to leave it by.
     the_field_and_the_buttons_are_in_their_places(&boxes, 360.0, "of a question of nine rows in the least window", &["chat-ask-1-skip"]);
-    let (body, first, last) = (boxes["chat-ask-1-body"], boxes["chat-ask-1-0"], boxes["chat-ask-1-other"]);
-    assert!(first.1 >= body.1 - 0.5 && first.1 + first.3 <= body.1 + body.3 + 0.5, "the first row is in view: {first:?} in {body:?}");
-    assert!(last.1 + last.3 > body.1 + body.3 + 0.5, "the last row is below the view, so the rows scroll: {last:?} in {body:?}");
+    let (first, last) = (boxes["chat-ask-1-0"], boxes["chat-ask-1-other"]);
+    let foot = foot_top(&boxes, &["chat-ask-1-skip"]);
+    assert!(first.1 + first.3 <= foot - crate::design::card::GAP + 0.5, "the first row is in view: {first:?}, and the view ends a gap over {foot}");
+    assert!(last.1 + last.3 > foot + 0.5, "the last row runs on under the foot, so the rows scroll: {last:?}, and the foot begins at {foot}");
 }

@@ -1372,11 +1372,13 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
     // What is between the words of a card and its buttons scrolls when the card is taller than the window has room for, and the buttons stay
     // in view. A card with pictures is given its room (`room_of`, so that its pictures take what the rows leave); any other card is as tall
     // as it is, up to what the pane leaves it with the field under it (`cap_of`: the least window of the app is the one that has less than
-    // a diff and its buttons need). A card with nothing between its words and its buttons has no middle to scroll.
+    // a diff and its buttons need). A card with nothing between its words and its buttons has no middle to scroll. The middle has no name of
+    // its own for a script: the layout lint takes every `chat-ask-N-*` box of a card for one of a family that must not overlap, and the
+    // middle holds the others.
     let has_body = pictures.is_some() || code.is_some() || list.is_some();
     let card = if has_body {
         let most = if pictures.is_some() { look.room } else { look.cap };
-        card.max_h(px(most)).child(named(
+        card.max_h(px(most)).child(
             div()
                 .id(("ask-body", id as usize))
                 .w_full()
@@ -1388,8 +1390,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
                 .children(pictures)
                 .children(code)
                 .children(list),
-            move || format!("chat-ask-{id}-body"),
-        ))
+        )
     } else {
         card
     };
