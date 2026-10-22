@@ -20,6 +20,7 @@ mod mcp_library;
 mod turns;
 mod perf_thread;
 mod model_start;
+mod loaded_history;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {
