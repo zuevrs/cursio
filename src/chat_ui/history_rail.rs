@@ -79,28 +79,98 @@ pub(super) fn gutter_for(messages: usize, width: Option<f32>) -> f32 {
 
 /// The items that are messages of the person: the queued ones wait in a strip over the field and are not in the list yet, a prompt that
 /// repeats a failed or stopped try before it (`Fold::Again`) has no row of its own in the Thread, and a prompt with neither words nor
-/// attached files draws nothing.
+/// attached files draws nothing. All of them, which is what the tests ask: the strip itself asks for what came after the last time
+/// (`lists_from`).
+#[cfg(test)]
 pub(super) fn marks_of(items: &[Item]) -> Vec<usize> {
-    let folds = chat::folds(items);
-    items
-        .iter()
-        .enumerate()
-        .filter(|(ix, item)| {
-            folds.get(*ix).copied() != Some(chat::Fold::Again)
-                && matches!(item, Item::User { text, queued: false, files } if !text.trim().is_empty() || !files.is_empty())
-        })
-        .map(|(ix, _)| ix)
-        .collect()
+    marks_from(items, 0)
 }
 
 /// The items that are answers of the agent: what it said, with words or a block in it (what it did, thought or asked, or an empty fence
-/// with no words inside, is not a message).
+/// with no words inside, is not a message). All of them, as `marks_of`.
+#[cfg(test)]
 pub(super) fn answers_of(items: &[Item]) -> Vec<usize> {
-    items
+    answers_from(items, 0)
+}
+
+/// The two lists for the items from `from` on, which is what `ChatLog::listed` asks for: the rest of each list is what it kept.
+pub(super) fn lists_from(items: &[Item], from: usize) -> (Vec<usize>, Vec<usize>) {
+    (marks_from(items, from), answers_from(items, from))
+}
+
+/// What the strip read, for a test to count: a frame that the Thread told it of, a time that the lists were made (the two are made together),
+/// and an answer that was read to make the list of the agent's (the dear thing to read: a copy of its first words, a split into blocks and a
+/// markdown strip). A strip that keeps its lists reads none of them at a frame at rest, and one answer for a token that grows it.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Scans {
+    pub(super) frames: usize,
+    pub(super) lists: usize,
+    pub(super) answers: usize,
+}
+
+#[cfg(test)]
+std::thread_local! {
+    static SCANS: Cell<Scans> = const { Cell::new(Scans { frames: 0, lists: 0, answers: 0 }) };
+}
+
+/// What was counted since `reset_scans` (a window is one thread, so the count is of the window of the test).
+#[cfg(test)]
+pub(super) fn scans() -> Scans {
+    SCANS.with(Cell::get)
+}
+
+#[cfg(test)]
+pub(super) fn reset_scans() {
+    SCANS.with(|scans| scans.set(Scans::default()));
+}
+
+#[cfg(test)]
+fn scanned(count: impl FnOnce(&mut Scans)) {
+    SCANS.with(|scans| {
+        let mut now = scans.get();
+        count(&mut now);
+        scans.set(now);
+    });
+}
+
+/// The numbers of the messages of the person among the items from `from` on (`marks_of` is all of them). Whether a prompt repeats the one
+/// before it is told by that one and by what lies between them, so `chat::folds` is asked of the items from the last question before `from`:
+/// it says the same of the questions after it as it does of all of them, and a stretch of an answer that grows (no question in it) is not read.
+fn marks_from(items: &[Item], from: usize) -> Vec<usize> {
+    #[cfg(test)]
+    scanned(|scans| scans.lists += 1);
+    let asks = |item: &Item| matches!(item, Item::User { queued: false, .. });
+    if !items[from..].iter().any(asks) {
+        return Vec::new();
+    }
+    let before = items[..from].iter().rposition(asks).unwrap_or(0);
+    let folds = chat::folds(&items[before..]);
+    items[from..]
         .iter()
         .enumerate()
-        .filter(|(_, item)| matches!(item, Item::Said(text) if !text.trim().is_empty() && !answer_words(text).is_empty()))
-        .map(|(ix, _)| ix)
+        .filter(|(at, item)| {
+            folds[from - before + at] != chat::Fold::Again
+                && matches!(item, Item::User { text, queued: false, files } if !text.trim().is_empty() || !files.is_empty())
+        })
+        .map(|(at, _)| from + at)
+        .collect()
+}
+
+/// The numbers of the answers of the agent among the items from `from` on (`answers_of` is all of them).
+fn answers_from(items: &[Item], from: usize) -> Vec<usize> {
+    items[from..]
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| match item {
+            Item::Said(text) if !text.trim().is_empty() => {
+                #[cfg(test)]
+                scanned(|scans| scans.answers += 1);
+                !answer_words(text).is_empty()
+            }
+            _ => false,
+        })
+        .map(|(at, _)| from + at)
         .collect()
 }
 
@@ -531,8 +601,6 @@ pub(super) struct HistoryRail {
     /// The items that are the person's messages, and the items that are the agent's answers, as of the last frame of the Thread.
     marks: Rc<Vec<usize>>,
     says: Rc<Vec<usize>>,
-    /// How many items the Thread had then.
-    items: usize,
     reading: Reading,
     /// The transcript as last measured: width and height.
     room: Option<(f32, f32)>,
@@ -614,7 +682,6 @@ impl HistoryRail {
             told: Told { theme, from: 0, inset: S4, first: None, last: None },
             marks: Rc::default(),
             says: Rc::default(),
-            items: 0,
             reading: Reading::default(),
             room: None,
             frame: Rc::default(),
@@ -639,31 +706,43 @@ impl HistoryRail {
         })
     }
 
-    /// The Thread draws, and says what it knows. The messages are read again at each frame (they are a few hundred numbers); a frame is
-    /// asked for only when they, or what else the Thread said, are not what they were.
+    /// The Thread draws, and says what it knows. The two lists of messages are the log's to keep (`ChatLog::listed`): it makes them again only
+    /// when something was told since the last frame, and then from the first item that changed, so a frame at rest reads no item (the lists
+    /// are cheap to compare and dear to make: a message is a few numbers, an answer is read for its words). A frame is asked for only when they,
+    /// or what else the Thread said, are not what they were.
     pub(super) fn tell(&mut self, told: Told, cx: &mut Context<Self>) {
+        #[cfg(test)]
+        scanned(|scans| scans.frames += 1);
         let mut changed = told != self.told;
         self.told = told;
-        let (marks, says, items) =
-            self.terminal.read(cx).chat().map_or((Vec::new(), Vec::new(), 0), |log| (marks_of(&log.items), answers_of(&log.items), log.items.len()));
-        if *self.marks != marks {
-            // A message came, went or was cut: the numbers of the messages are not what they were, and what was pressed is not known by one.
-            let gutter = self.gutter();
-            self.marks = Rc::new(marks);
-            self.picked = None;
-            changed = true;
-            if self.gutter() != gutter {
-                self.lay_out_again(cx);
+        let (marks, says) = self.terminal.read(cx).chat().map_or_else(Default::default, |log| log.listed(lists_from));
+        if !Rc::ptr_eq(&self.marks, &marks) {
+            if *self.marks != *marks {
+                // A message came, went or was cut: the numbers of the messages are not what they were, and what was pressed is not known by one.
+                let gutter = self.gutter();
+                self.marks = marks;
+                self.picked = None;
+                changed = true;
+                if self.gutter() != gutter {
+                    self.lay_out_again(cx);
+                }
+            } else {
+                self.marks = marks;
             }
         }
-        if *self.says != says {
-            self.says = Rc::new(says);
-            changed = true;
+        if !Rc::ptr_eq(&self.says, &says) {
+            changed |= *self.says != *says;
+            self.says = says;
         }
-        self.items = items;
         if changed {
             cx.notify();
         }
+    }
+
+    /// The two lists as the strip has them, for a test to read.
+    #[cfg(test)]
+    pub(super) fn lists(&self) -> (Vec<usize>, Vec<usize>) {
+        (self.marks.to_vec(), self.says.to_vec())
     }
 
     /// How much room the words of the Thread give up at their left for the strip, as of the last frame (`gutter_for`): the Thread sets its
