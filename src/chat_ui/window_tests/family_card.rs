@@ -1,0 +1,203 @@
+//! The family card of a Thread in the one anatomy of the cards (`build12_cards_flow`, the owner's way A of `design11_cards`), in a real window of GPUI's
+//! test context: the words `Open`, `Stop` and `Send` have no box and keep a press area of `HIT` made of room, no line stands between the head and
+//! the list, the head is the size of the name of a card, the rows are the height of every row of a list in a card and the room between them is
+//! the anatomy's, and all of it holds for one agent, for three (one of which asks) and in the pane that a window of 560 leaves, in Dark and in
+//! Light. The sum at the right end of the head (`family_cost.rs`) stays whole. No agent runs: the window is told the bar by hand.
+
+use super::composer_and_bar::frames_of;
+use super::*;
+use crate::design::card as anatomy;
+use crate::family::{Bar, Kin};
+use crate::rail::Look;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+type Boxes = BTreeMap<String, (f32, f32, f32, f32)>;
+
+fn kin(pane: u32, name: &str, look: Look, said: Option<&str>) -> Kin {
+    Kin { pane, name: name.into(), look, said: said.map(str::to_string) }
+}
+
+/// The bar of one agent at work.
+fn one_agent() -> Bar {
+    Bar::new(vec![kin(4, "builder", Look::Working, Some("Writing the settings page"))], None)
+}
+
+/// The bar of three agents: one asks (with its question under its row and a place to answer it), one failed and one is at work.
+fn three_agents() -> Bar {
+    Bar::new(
+        vec![
+            kin(4, "reviewer", Look::Waiting, Some("Run the tests before I merge?")),
+            kin(5, "fixer", Look::Error, Some("Build failed: missing semicolon")),
+            kin(6, "builder", Look::Working, Some("Writing the settings page")),
+        ],
+        None,
+    )
+}
+
+/// The window is told this bar, as the workspace tells it at every drawing.
+fn tell(view: &Entity<ChatView>, bar: Bar, cx: &mut App) {
+    view.update(cx, |view, cx| {
+        view.set_family_source(Rc::new(move |_| bar.clone()));
+        cx.notify();
+    });
+}
+
+/// A pane `width` wide (a window of 560 beside its docks leaves about 230), drawn three times so that what is laid out has settled.
+fn size_to(window: &mut Window, cx: &mut App, width: f32) {
+    window.resize(gpui_kit::size(px(width), px(700.0)));
+    window.bounds_changed(cx);
+    for _ in 0..3 {
+        window.render_frame(cx);
+    }
+}
+
+fn bottom(b: (f32, f32, f32, f32)) -> f32 {
+    b.1 + b.3
+}
+
+fn right(b: (f32, f32, f32, f32)) -> f32 {
+    b.0 + b.2
+}
+
+fn near(a: f32, b: f32) -> bool {
+    (a - b).abs() <= 0.5
+}
+
+/// What every family card has, whatever it lists: the frame's parts are all there under their old names, the head is the height of a card's name
+/// with the room of the card over and under it, the list begins where the head ends (no line of a point stands between them) and the card ends
+/// where its list does.
+fn the_card_is_made_of_the_anatomy(boxes: &Boxes, what: &str) {
+    for name in ["chat-family-card", "chat-family-pill", "chat-family-words", "chat-family-list"] {
+        assert!(boxes.contains_key(name), "{what}: {name} is drawn: {:?}", boxes.keys().collect::<Vec<_>>());
+    }
+    let (card, pill, list) = (boxes["chat-family-card"], boxes["chat-family-pill"], boxes["chat-family-list"]);
+    assert!(
+        near(pill.3, anatomy::GAP + anatomy::HEAD_LINE + anatomy::GAP),
+        "{what}: the head is {} high: the line of a card's name with `GAP` over and under it ({})",
+        pill.3,
+        anatomy::GAP + anatomy::HEAD_LINE + anatomy::GAP
+    );
+    assert!(near(list.1, bottom(pill)), "{what}: the list begins where the head ends and no line stands between them: head {pill:?}, list {list:?}");
+    assert!(near(card.1, pill.1) && near(bottom(card), bottom(list)), "{what}: the card is its head and its list and nothing else: {card:?} over {pill:?} and {list:?}");
+}
+
+/// A word with no box: the box that is measured is the word's own, and the press area is the word with `GAP` at each side of it and as high as a
+/// row of a card (28, so that it is pressed without aim and never makes a row taller than its sentence), made of room and not of a line.
+fn the_word_has_no_box_and_a_press_area_of_a_hit(word: (f32, f32, f32, f32), what: &str) {
+    assert!(near(word.3, anatomy::ROW), "{what}: {word:?} is as high as a row of a card ({}), so a row is never taller for its words", anatomy::ROW);
+    assert!(word.3 >= crate::controls::HIT && word.2 + 2.0 * anatomy::GAP >= crate::controls::HIT, "{what}: {word:?} with its room at each side is a hit ({}) both ways", crate::controls::HIT);
+}
+
+#[gpui_kit::test]
+fn the_family_card_of_one_agent_is_a_card_of_the_anatomy_with_words_that_have_no_box(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    cx.update_window(handle, |_, window, cx| {
+        size_to(window, cx, 900.0);
+        tell(&view, one_agent(), cx);
+        let boxes = frames_of(window, cx);
+        the_card_is_made_of_the_anatomy(&boxes, "one agent");
+        let (list, row) = (boxes["chat-family-list"], boxes["chat-family-row-4"]);
+        // The rows come straight under the head: the list has no room over its first row, and under its last the room of a card's foot.
+        assert!(near(row.1, list.1), "the first row is at the top of the list: {row:?} in {list:?}");
+        assert!(row.3 >= anatomy::ROW - 0.5, "a row is as high as every row of a list in a card ({}): {row:?}", anatomy::ROW);
+        assert!(near(bottom(list), bottom(row) + anatomy::GAP), "under the last row there is `GAP`: {row:?} in {list:?}");
+        // Open and Stop: words with no box, in the row, Stop right against Open (each word has its own air, so a gap of the row's between them
+        // would make the row too wide for the narrowest pane), both at the right end of the row.
+        let (open, stop) = (boxes["chat-family-open-4"], boxes["chat-family-stop-4"]);
+        the_word_has_no_box_and_a_press_area_of_a_hit(open, "Open");
+        the_word_has_no_box_and_a_press_area_of_a_hit(stop, "Stop");
+        assert!(near(stop.0 - right(open), 2.0 * anatomy::GAP), "Stop stands against Open, their room at the sides the only air between: {open:?} then {stop:?}");
+        assert!(near(right(stop) + anatomy::GAP, right(list) - anatomy::PAD), "the press area of the last word ends at the padding of the card: {stop:?} in {list:?}");
+        assert!(open.1 >= row.1 - 0.5 && bottom(open) <= bottom(row) + 0.5, "Open is inside its row: {open:?} in {row:?}");
+        assert!(near(open.1 + open.3 / 2.0, row.1 + row.3 / 2.0), "and on the middle of the row: {open:?} in {row:?}");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_family_card_of_three_agents_has_rows_of_the_anatomy_and_the_answer_to_the_one_that_asks_under_its_row(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    cx.update_window(handle, |_, window, cx| {
+        size_to(window, cx, 900.0);
+        tell(&view, three_agents(), cx);
+        let boxes = frames_of(window, cx);
+        the_card_is_made_of_the_anatomy(&boxes, "three agents");
+        let rows: Vec<_> = [4u32, 5, 6].iter().map(|pane| boxes[&format!("chat-family-row-{pane}")]).collect();
+        // The rows stand `ROW_GAP` apart, the one that asks being taller than the others (its question and its place to answer are in it).
+        for pair in rows.windows(2) {
+            assert!(near(pair[1].1 - bottom(pair[0]), anatomy::ROW_GAP), "the rows stand `ROW_GAP` apart: {:?} then {:?}", pair[0], pair[1]);
+        }
+        assert!(rows[0].3 > rows[1].3 + 20.0, "the row that asks is taller, with its question and its field in it: {rows:?}");
+        assert!(rows[1].3 >= anatomy::ROW - 0.5 && rows[2].3 >= anatomy::ROW - 0.5, "the others are a row's height: {rows:?}");
+        // Every row has Open; the agent that asks and the one at work have Stop; the one that failed has none.
+        for pane in [4u32, 5, 6] {
+            the_word_has_no_box_and_a_press_area_of_a_hit(boxes[&format!("chat-family-open-{pane}")], &format!("Open of {pane}"));
+        }
+        assert!(boxes.contains_key("chat-family-stop-4") && boxes.contains_key("chat-family-stop-6"), "the panes that are live have Stop");
+        assert!(!boxes.contains_key("chat-family-stop-5"), "the pane that failed has none");
+        // The answer: the field and Send under the question, Send a word with no box at its right end.
+        let (field, send, ask) = (boxes["chat-family-field-4"], boxes["chat-family-answer-4"], rows[0]);
+        the_word_has_no_box_and_a_press_area_of_a_hit(send, "Send");
+        assert!(near(right(send) + anatomy::GAP, right(ask)), "the press area of Send ends where the row ends: {send:?} in {ask:?}");
+        assert!(right(field) <= send.0 + 0.5, "the field ends where Send begins: {field:?} then {send:?}");
+        assert!(send.1 >= ask.1 && bottom(send) <= bottom(ask) + 0.5, "Send is inside the row that asks: {send:?} in {ask:?}");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn in_the_pane_that_a_window_of_560_leaves_the_words_keep_their_room_and_the_sum_stays_whole(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    cx.update_window(handle, |_, window, cx| {
+        let cost = crate::family::cost_under(&[3], &[(3, None), (4, Some(3)), (5, Some(3))], |pane| {
+            let (name, amount) = if pane == 3 { ("lead", 0.45) } else if pane == 4 { ("builder", 0.31) } else { ("fixer", 0.12) };
+            Some((name.to_string(), Some(crate::chat::Cost { amount, currency: "USD".into() })))
+        });
+        tell(&view, three_agents().with_cost(cost), cx);
+        size_to(window, cx, 900.0);
+        let wide = frames_of(window, cx);
+        size_to(window, cx, 230.0);
+        let narrow = frames_of(window, cx);
+        the_card_is_made_of_the_anatomy(&narrow, "230 wide");
+        let (pill, words, cost) = (narrow["chat-family-pill"], narrow["chat-family-words"], narrow["chat-family-cost"]);
+        // The head of a card is 14 points and the words of it are cut where they have no room, and the sum is not: it is as wide as it was and
+        // the last thing before the chevron, which is 12 points and its gap before the padding.
+        assert!(words.2 + 20.0 < wide["chat-family-words"].2, "the words are cut: {} wide at 900, {} at 230", wide["chat-family-words"].2, words.2);
+        assert!(near(cost.2, wide["chat-family-cost"].2), "the sum is as wide as it was: {} then {}", wide["chat-family-cost"].2, cost.2);
+        assert!(near(right(cost), right(pill) - anatomy::PAD - 12.0 - anatomy::GAP), "the sum is the last thing before the chevron: {cost:?} in {pill:?}");
+        assert!(right(words) <= cost.0 + 0.5, "the words end where the sum begins: {words:?} then {cost:?}");
+        // The words of the rows are as wide as they were: it is the name and what a pane says that give way, and Open and Stop are whole and `HIT`
+        // high, inside the card.
+        for name in ["chat-family-open-4", "chat-family-open-6", "chat-family-stop-6"] {
+            assert!(near(narrow[name].2, wide[name].2), "{name} is as wide as it was: {:?} then {:?}", wide[name], narrow[name]);
+            the_word_has_no_box_and_a_press_area_of_a_hit(narrow[name], name);
+            assert!(
+                right(narrow[name]) + anatomy::GAP <= right(narrow["chat-family-card"]) - anatomy::PAD + 0.5,
+                "{name} is inside the card's padding: {:?} in {:?}, the rows {:?} and {:?}",
+                narrow[name],
+                narrow["chat-family-card"],
+                narrow["chat-family-row-4"],
+                narrow["chat-family-row-6"]
+            );
+        }
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_family_card_is_the_same_card_in_dark_and_in_light(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    for appearance in [Appearance::Dark, Appearance::Light] {
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, cx| view.set_theme(Theme::new(appearance), cx));
+            size_to(window, cx, 900.0);
+            tell(&view, three_agents(), cx);
+            let boxes = frames_of(window, cx);
+            the_card_is_made_of_the_anatomy(&boxes, &format!("{appearance:?}"));
+            the_word_has_no_box_and_a_press_area_of_a_hit(boxes["chat-family-open-6"], &format!("{appearance:?}: Open"));
+            the_word_has_no_box_and_a_press_area_of_a_hit(boxes["chat-family-stop-6"], &format!("{appearance:?}: Stop"));
+        })
+        .unwrap();
+    }
+}
