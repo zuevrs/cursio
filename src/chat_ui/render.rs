@@ -121,8 +121,8 @@ impl Render for ChatView {
         let room = self.room_now(working, up, window);
         let marks = self.rest.marks.clone();
         let has_todos = self.todos_at(cx) == strip::TodosAt::Drawer;
-        // In a pane that is narrower than the column and the strip's room at both sides, the words stop short of the strip at the left, which
-        // stands in the edge and never over them (`history_rail::gutter`).
+        // In a pane that is narrower than the column and twice the strip's reach, the words stop short of the strip at the left, which stands in
+        // the edge and never over them; the right edge is the scroll bar's and gives up nothing (`history_rail::gutter`).
         let gutter = self.rail.read(cx).gutter();
         let rows = {
             let (terminal, view, mono) = (terminal.clone(), view.clone(), mono.clone());

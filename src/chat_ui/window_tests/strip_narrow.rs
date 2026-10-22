@@ -92,6 +92,7 @@ fn at_950_870_850_766_678_and_420_the_strip_is_in_the_edge_and_the_words_stop_sh
 
 #[gpui_kit::test]
 fn every_dash_has_a_frame_of_at_least_24_points_in_height_in_the_narrowest_pane_that_has_the_strip(cx: &mut TestAppContext) {
+    // Three messages: the fewest that have a strip, and so the smallest frame (3 x 11 + 2 x 6 = 45 points: a press anywhere in it goes to the nearest dash).
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(3, 8));
     size_to(cx, handle, NARROWEST, 700.0);
     let drawn = boxes(cx, handle);
@@ -121,6 +122,7 @@ fn a_thread_of_two_messages_keeps_all_its_width_and_the_third_makes_the_words_gi
     let (left, right) = extent(&two);
     assert!((left - S4).abs() <= 0.5, "and no room is kept for one at the left: {left}");
     assert!((right - (678.0 - 16.0)).abs() <= 0.5, "nor at the right: {right}");
+    // The third comes while the window is open: the strip comes and the Thread lays its rows out again for it, with no other cause.
     cx.update(|cx| {
         terminal.update(cx, |terminal, cx| terminal.hears(&turns(1, 12), cx));
         view.update(cx, |view, cx| view.sync(cx));
@@ -150,6 +152,7 @@ fn a_pane_that_is_made_narrower_moves_the_words_and_when_it_is_wide_again_they_c
 
 #[gpui_kit::test]
 fn the_layout_is_the_same_at_the_next_frame_so_that_the_room_for_the_strip_does_not_come_and_go(cx: &mut TestAppContext) {
+    // The room is kept by the width and the count of messages, and not by whether the Thread fits: drawn again and again, nothing moves.
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(4, 2));
     for width in [766.0_f32, 678.0, 420.0] {
         size_to(cx, handle, width, 700.0);
@@ -180,6 +183,7 @@ fn a_press_on_a_dash_in_a_narrow_pane_goes_to_its_message(cx: &mut TestAppContex
     })
     .unwrap();
     settle(cx, handle);
+    // His fifth message is the item 12 (a turn is three items here).
     let at = cx.update_window(handle, |_, _, cx| view.read(cx).spans.borrow().span_of(12).map(|(top, _)| top - view.read(cx).spans.borrow().top())).unwrap();
     let at = at.expect("his fifth message is drawn: the Thread went to it");
     assert!((at - S4).abs() <= 2.0, "it lands where a row lands under the top of the list, {S4} points: {at}");
