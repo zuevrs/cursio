@@ -15,6 +15,7 @@ mod history_rail;
 mod strip_narrow;
 mod strip_left;
 mod strip_levels;
+mod strip_lists;
 mod going_back;
 mod new_page;
 mod thoughts_off;

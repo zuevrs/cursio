@@ -1019,6 +1019,8 @@ pub struct ChatLog {
     pub told: u64,
     /// What `doing` found out at the count `told` was at, so that every frame does not read the last turn again.
     pub(crate) doing_memo: std::cell::RefCell<Option<(u64, crate::activity::Doing)>>,
+    /// The two lists of item numbers that the strip at the side of a Thread keeps, as they were last made, and how far they are right (see `listed`).
+    pub(crate) listed: std::cell::RefCell<Lists>,
     /// The agent says that it can fork a session: a message then has a button that begins another session from it (see
     /// `Event::Forkable`). It stays false for an agent that does not say so.
     pub can_fork: bool,
@@ -1047,7 +1049,54 @@ pub struct ChatLog {
     pub quiet: Vec<(QuietKey, Quiet)>,
 }
 
+/// Two lists of item numbers that a reader of the whole Thread makes of its items (the strip: the messages of the person and the answers of
+/// the agent), as the log keeps them for it. A list is dear to make (it reads every answer) and cheap to keep, and the log is what knows when
+/// its items change, so it keeps them with what says that they are still right: the count `told` was at and how many items there were when
+/// they were made, and `held`, how many of the first items are as they were then. Whoever changes an item that a list can have a number of,
+/// or puts one before it, says so through `touch`; what is added at the end needs no word, as `len` says it.
+#[derive(Default)]
+pub(crate) struct Lists {
+    told: u64,
+    len: usize,
+    held: usize,
+    marks: std::rc::Rc<Vec<usize>>,
+    says: std::rc::Rc<Vec<usize>>,
+}
+
+/// `kept` as far as the item `from`, and `after` (the numbers of the items from `from` on) after it: the very list that `kept` is where that
+/// is what it comes to, so that a reader can tell by its address that nothing moved.
+fn spliced(kept: &std::rc::Rc<Vec<usize>>, from: usize, after: Vec<usize>) -> std::rc::Rc<Vec<usize>> {
+    let cut = kept.partition_point(|&ix| ix < from);
+    if kept[cut..] == after[..] {
+        return kept.clone();
+    }
+    std::rc::Rc::new(kept[..cut].iter().copied().chain(after).collect())
+}
+
 impl ChatLog {
+    /// The two lists that `make` makes of the items, made again only when something was told since the last time, and then only from the
+    /// first item that can have changed: `make(items, from)` is asked for the numbers of the items from `from` on, and what comes before
+    /// stays as it was. A frame at rest reads no item at all, and one that follows an answer as it grows reads that answer.
+    pub(crate) fn listed(&self, make: impl FnOnce(&[Item], usize) -> (Vec<usize>, Vec<usize>)) -> (std::rc::Rc<Vec<usize>>, std::rc::Rc<Vec<usize>>) {
+        let mut lists = self.listed.borrow_mut();
+        let len = self.items.len();
+        if lists.told != self.told || lists.len != len {
+            let from = lists.held.min(lists.len).min(len);
+            let (marks, says) = make(&self.items, from);
+            lists.marks = spliced(&lists.marks, from, marks);
+            lists.says = spliced(&lists.says, from, says);
+            (lists.told, lists.len, lists.held) = (self.told, len, len);
+        }
+        (lists.marks.clone(), lists.says.clone())
+    }
+
+    /// The items from the one at `from` on may not be what `listed` last saw: one is changed in place, taken out, or something came in
+    /// before it.
+    fn touch(&mut self, from: usize) {
+        let lists = self.listed.get_mut();
+        lists.held = lists.held.min(from);
+    }
+
     /// The quiet state of `key`, when the Thread has it.
     pub fn quiet_of(&self, key: QuietKey) -> Option<&Quiet> {
         self.quiet.iter().find(|(held, _)| *held == key).map(|(_, quiet)| quiet)
@@ -1142,10 +1191,14 @@ impl ChatLog {
                 // the conversation once the agent is up; what went wrong (`bad`) and what the window put itself stay.
                 if ready && !self.ready {
                     let put_notes = &self.put_notes;
+                    let before = self.items.len();
                     self.items.retain(|item| match item {
                         Item::Note { text, bad: false } => put_notes.contains(text),
                         _ => true,
                     });
+                    if self.items.len() != before {
+                        self.touch(0);
+                    }
                 }
                 self.who = who;
                 self.cwd = cwd;
@@ -1181,6 +1234,7 @@ impl ChatLog {
                         .iter()
                         .position(|item| matches!(item, Item::User { queued: true, .. }))
                         .unwrap_or(self.items.len());
+                    self.touch(at.min(first_queued));
                     self.items.insert(first_queued, Item::User { text, queued: true, files });
                 } else {
                     self.items.push(Item::User { text, queued: true, files });
@@ -1308,8 +1362,11 @@ impl ChatLog {
             }
             Event::Started => {
                 // What waited its turn is no longer waiting.
-                if let Some(Item::User { queued, .. }) = self.items.iter_mut().find(|item| matches!(item, Item::User { queued: true, .. })) {
-                    *queued = false;
+                if let Some(at) = self.items.iter().position(|item| matches!(item, Item::User { queued: true, .. })) {
+                    if let Item::User { queued, .. } = &mut self.items[at] {
+                        *queued = false;
+                    }
+                    self.touch(at);
                 }
                 self.working = Some(Working { doing: None, began: Instant::now() });
             }
@@ -1379,12 +1436,14 @@ impl ChatLog {
                 } else {
                     let row = self.items.iter().enumerate().filter(|(_, item)| matches!(item, Item::User { queued: true, .. })).map(|(row, _)| row).nth(at);
                     if let Some(row) = row {
+                        self.touch(row);
                         self.items.remove(row);
                     }
                 }
             }
             Event::Truncated { keep } => {
                 let keep = keep.min(self.items.len());
+                self.touch(keep);
                 self.items.truncate(keep);
                 self.history = self.history.min(keep);
             }
@@ -1402,6 +1461,7 @@ impl ChatLog {
                     if let (Some(&r1), Some(&r2)) = (queued_rows.get(from), queued_rows.get(to))
                         && r1 != r2
                     {
+                        self.touch(r1.min(r2));
                         self.items.swap(r1, r2);
                     }
                 }
@@ -1467,6 +1527,7 @@ impl ChatLog {
 
     fn add(&mut self, item: Item) {
         let at = self.tail();
+        self.touch(at);
         self.items.insert(at, item);
     }
 
@@ -1508,6 +1569,7 @@ impl ChatLog {
             if let (Some(&r1), Some(&r2)) = (queued_rows.get(from), queued_rows.get(to))
                 && r1 != r2
             {
+                self.touch(r1.min(r2));
                 self.items.swap(r1, r2);
             }
             self.optimistic_swaps += 1;
@@ -1518,6 +1580,7 @@ impl ChatLog {
             let place = at - Self::UNQUEUE_TAG;
             let row = self.items.iter().enumerate().filter(|(_, item)| matches!(item, Item::User { queued: true, .. })).map(|(row, _)| row).nth(place);
             if let Some(row) = row {
+                self.touch(row);
                 self.items.remove(row);
             }
             self.optimistic_unqueues += 1;
@@ -1532,8 +1595,9 @@ impl ChatLog {
 
     /// What was told last, not counting what waits.
     fn last_mut(&mut self) -> Option<&mut Item> {
-        let at = self.tail();
-        at.checked_sub(1).map(|last| &mut self.items[last])
+        let last = self.tail().checked_sub(1)?;
+        self.touch(last);
+        Some(&mut self.items[last])
     }
 
     /// Where the turn that is going on began: after what the user said that it answers. What was said while it
