@@ -139,20 +139,23 @@ fn the_strip_of_a_split_s_second_pane_stands_at_the_left_of_that_pane_clear_of_t
     assert!(second.w < 860.0 && second.w >= 400.0, "a narrow pane, the case where the words give way: {second:?}");
 
     let seen = drawn(cx, *handle);
+    let room = *seen.get("chat-transcript").expect("the Thread's room is drawn");
+    assert!(room.0 >= second.x && room.0 + room.2 <= second.right() + 0.5, "the Thread's room is in the second pane: {room:?} in {second:?}");
     let frame = *seen.get("history-rail").unwrap_or_else(|| panic!("the Thread of the second pane has a strip: {:?}", seen.keys().collect::<Vec<_>>()));
-    assert!((frame.0 - (second.x + STRIP_INSET)).abs() <= 0.5, "the frame stands {STRIP_INSET} points in from the left edge of ITS pane: {frame:?} in {second:?}");
-    assert!(frame.0 + frame.2 <= second.x + STRIP_REACH, "and inside the strip's reach: {frame:?}");
+    assert!((frame.0 - (room.0 + STRIP_INSET)).abs() <= 0.5, "the frame stands {STRIP_INSET} points in from the left edge of ITS Thread: {frame:?} in {room:?}");
+    assert_eq!(frame.2, STRIP_FRAME, "and it is {STRIP_FRAME} points wide");
+    assert!(frame.0 - first.right() >= STRIP_INSET, "so it is at least that far from the divider's gap and the first pane: {frame:?} and {first:?}");
     let (left, right) = words(&seen);
-    assert!((left - (second.x + STRIP_REACH)).abs() <= 0.5, "the words begin at the reach from the pane's left edge: {left} in {second:?}");
-    assert!(right <= second.right() - 16.0 + 0.5, "and leave the scroll bar's track at the right alone: {right} in {second:?}");
+    assert!((left - (room.0 + STRIP_REACH)).abs() <= 0.5, "the words begin at the reach from the Thread's left edge: {left} in {room:?}");
+    assert!(right <= room.0 + room.2 - 16.0 + 0.5, "and leave the scroll bar's track at the right alone: {right} in {room:?}");
 
     // The panel opens at the strip's right and stays in the pane.
     let (frame, open) = point_on_the_strip(cx, *handle);
     let panel = *open.get("history-rail-panel").unwrap_or_else(|| panic!("a pointer on the strip opens the panel: {:?}", open.keys().collect::<Vec<_>>()));
     assert_eq!(panel.2, STRIP_PANEL);
     assert!((panel.0 - (frame.0 + frame.2) - STRIP_GAP).abs() <= 0.5, "{STRIP_GAP} points to the right of the frame: {panel:?} {frame:?}");
-    assert!(panel.0 + panel.2 <= second.right(), "inside its own pane: {panel:?} in {second:?}");
-    assert!(panel.0 >= second.x + STRIP_INSET + STRIP_FRAME, "and not over the first pane: {panel:?}");
+    assert!(panel.0 + panel.2 <= room.0 + room.2, "inside its own Thread: {panel:?} in {room:?}");
+    assert!(panel.0 >= first.right(), "and not over the first pane: {panel:?} and {first:?}");
 }
 
 #[gpui_kit::test]
@@ -162,10 +165,9 @@ fn the_strip_of_a_thread_that_has_a_file_beside_it_stands_at_the_left_of_the_thr
     // One pane the width of the window, a Thread; a file asked for by it is read beside it and the Thread keeps the left of its pane.
     let opened = open(cx, (1320.0, 900.0), &[1], 1);
     let (_, handle, view) = &opened;
-    let before = pane_of(&panes(cx, &opened), 1);
     let whole = drawn(cx, *handle);
-    let frame = *whole.get("history-rail").expect("a Thread that is the whole window has a strip");
-    assert!((frame.0 - (before.x + STRIP_INSET)).abs() <= 0.5, "alone, the frame stands in from the pane's left edge: {frame:?} in {before:?}");
+    let (room, frame) = (whole["chat-transcript"], *whole.get("history-rail").expect("a Thread that is the whole window has a strip"));
+    assert!((frame.0 - (room.0 + STRIP_INSET)).abs() <= 0.5, "alone, the frame stands in from the Thread's left edge: {frame:?} in {room:?}");
 
     cx.update_window(*handle, |_, window, cx| {
         view.update(cx, |ws, cx| {
@@ -176,17 +178,17 @@ fn the_strip_of_a_thread_that_has_a_file_beside_it_stands_at_the_left_of_the_thr
     .unwrap();
     settle(cx, *handle);
     let seen = view.read_with(cx, |ws, _| ws.files.beside_seen.get()).expect("a Thread that has the room reads the file beside it");
-    assert!(seen.thread.w < before.w, "the Thread gave room to the file: {:?} of {before:?}", seen.thread);
 
     let beside = drawn(cx, *handle);
-    let frame = *beside.get("history-rail").unwrap_or_else(|| panic!("the strip is there with a file beside: {:?}", beside.keys().collect::<Vec<_>>()));
-    assert!((frame.0 - (seen.thread.x + STRIP_INSET)).abs() <= 0.5, "the frame stands in from the left edge of the Thread, which kept the left of its pane: {frame:?} in {:?}", seen.thread);
+    let (narrow, frame) = (beside["chat-transcript"], *beside.get("history-rail").unwrap_or_else(|| panic!("the strip is there with a file beside: {:?}", beside.keys().collect::<Vec<_>>())));
+    assert!(narrow.2 < room.2 && narrow.0 + narrow.2 <= seen.thread.right() + 0.5, "the Thread gave room to the file: {narrow:?} of {room:?}, and the file is at {:?}", seen.file);
+    assert!((frame.0 - (narrow.0 + STRIP_INSET)).abs() <= 0.5, "the frame stands in from the left edge of the Thread, which kept the left of its pane: {frame:?} in {narrow:?}");
     assert!(seen.file.x - (frame.0 + frame.2) >= 300.0, "and is far from the divider before the file: {frame:?} and the file at {:?}", seen.file);
     let (left, right) = words(&beside);
-    assert!(left >= seen.thread.x + STRIP_REACH - 0.5 && right <= seen.thread.right() + 0.5, "the words are the Thread's, after the strip's reach: {left} to {right} in {:?}", seen.thread);
+    assert!((left - (narrow.0 + STRIP_REACH)).abs() <= 0.5 && right <= narrow.0 + narrow.2 + 0.5, "the words are the Thread's, from the strip's reach: {left} to {right} in {narrow:?}");
 
     let (frame, open) = point_on_the_strip(cx, *handle);
     let panel = *open.get("history-rail-panel").unwrap_or_else(|| panic!("a pointer on the strip opens the panel: {:?}", open.keys().collect::<Vec<_>>()));
     assert!((panel.0 - (frame.0 + frame.2) - STRIP_GAP).abs() <= 0.5, "at the right of the frame: {panel:?} {frame:?}");
-    assert!(panel.0 + panel.2 <= seen.thread.right(), "and in the Thread, never over the file: {panel:?} in {:?}", seen.thread);
+    assert!(panel.0 + panel.2 <= narrow.0 + narrow.2, "and in the Thread, never over the file: {panel:?} in {narrow:?}");
 }
