@@ -5,10 +5,10 @@
 use super::*;
 use crate::vendors::dsh::{TestHome, screen_command};
 
-/// The row of dsh, as the palette is given it where dsh and `npx` are installed.
+/// The row of dsh, as the palette is given it where dsh and `npx` are installed, in a window on this Mac.
 fn dsh_row() -> Agent {
     let found: std::collections::HashSet<String> = ["dsh".to_string(), "npx".to_string()].into();
-    crate::agents::available(&crate::agents::candidates(&crate::config::Config::default()), &found)
+    crate::agents::available(&crate::agents::candidates(&crate::config::Config::default()), &found, true)
         .into_iter()
         .find(|agent| agent.name == "dsh")
         .expect("dsh is offered")

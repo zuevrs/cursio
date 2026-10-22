@@ -592,7 +592,7 @@ impl Workspace {
             Some(setting) => worktree::resolve_dir(setting, home.as_deref()).map(Some),
             None => Ok(None),
         };
-        let agents = agents::available(&self.candidates, &self.found);
+        let agents = agents::available(&self.candidates, &self.found, self.machine.is_none());
         let agent = if agents.is_empty() { None } else { Some(0) };
         // The sheet is for where the person is, git or not: the first of the places is the folder of the tab (its project, or the folder
         // itself) and the sheet starts in it. It never jumps to another project: a task for `~/Notes` that opened in the latest

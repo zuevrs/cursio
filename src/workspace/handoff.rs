@@ -54,7 +54,7 @@ impl Workspace {
     /// The agents that a session can be handed to: the ones that are installed and can start, but for the one it is with, each in
     /// the form that suits it (a chat where the agent has one, else its own screen).
     pub(super) fn hand_off_targets(&self, from: Option<Product>) -> Vec<Target> {
-        targets_in(&agents::available(&self.candidates, &self.found), from)
+        targets_in(&agents::available(&self.candidates, &self.found, self.machine.is_none()), from)
     }
 
     /// What the agent in a pane is, and where: none for a pane with no agent in it.
