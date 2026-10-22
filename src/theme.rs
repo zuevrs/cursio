@@ -1064,6 +1064,10 @@ fn dim(color: Rgb) -> Rgb {
 #[cfg(test)]
 mod outline_tests;
 
+// `scheme_contrast`: the table of the pairs the window draws, in every scheme.
+#[cfg(test)]
+mod contrast_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
