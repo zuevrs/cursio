@@ -29,6 +29,8 @@ mod lines;
 use lines::{LineRange, Page, Picked, Row};
 #[cfg(all(test, feature = "offscreen"))]
 mod beside_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod strip_beside_tests;
 
 /// What is known of the file that is looked at.
 pub(super) enum Shown {
