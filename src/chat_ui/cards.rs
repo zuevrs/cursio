@@ -695,7 +695,7 @@ pub(super) fn model_items(
                 Some(row) => row,
                 None => continue,
             },
-            Line::Nothing => quiet_label("No model has these words", "chat-model-nothing".to_string(), live.clone()),
+            Line::Nothing => quiet_label("No model matches", "chat-model-nothing".to_string(), live.clone()),
         };
         menu = menu.item(item);
     }

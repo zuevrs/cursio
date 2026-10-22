@@ -428,6 +428,23 @@ fn a_thread_that_did_not_open_is_one_card_with_the_reason_and_two_buttons_and_no
     assert!(open.contains_key("chat-state-detail-lines"), "{open:?}");
 }
 
+/// What the program said and printed is behind Details as ONE text that a drag selects, since it is what a person copies to look the
+/// failure up or to send it on: it was a column of lines that no drag could take, and nothing but a screenshot could carry it away.
+#[gpui_kit::test]
+fn what_the_program_printed_behind_details_is_one_text_that_a_drag_selects(cx: &mut TestAppContext) {
+    let room = room(cx, true, "/w", locked());
+    click(cx, room.handle, "chat-state-details");
+    let [x, y, w, h] = spots(cx, room.handle)["chat-state-detail-lines"];
+    cx.update_window(room.handle, |_, window, cx| {
+        // From inside the first line to inside the last: the box has 8 points of room round its words.
+        window.drag(gpui_kit::point(gpui_kit::px(x + 9.0), gpui_kit::px(y + 9.0)), gpui_kit::point(gpui_kit::px(x + w - 9.0), gpui_kit::px(y + h - 9.0)), cx);
+        assert!(gpui_kit::base::TextSelection::has_selection(window, cx), "a drag along the lines selects them");
+        let taken = gpui_kit::base::TextSelection::selected_text(window, cx);
+        assert!(taken.contains("session file is locked") && taken.contains("adapter.js:12:3"), "both lines are taken, as they were said: {taken:?}");
+    })
+    .expect("the window is open");
+}
+
 #[gpui_kit::test]
 fn try_again_asks_for_the_same_session_again_and_open_in_terminal_for_the_agents_own_screen(cx: &mut TestAppContext) {
     let room = room(cx, true, "/w", locked());
