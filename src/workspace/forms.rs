@@ -175,7 +175,8 @@ impl Workspace {
             return flight.way_back.then(|| (agent, flight.opening.other()));
         }
         let switch = self.switch_of(id, cx)?;
-        Some((switch.product.name().to_string(), switch.from.other()))
+        let to = switch.goes_to(self.machine.is_none())?;
+        Some((switch.product.name().to_string(), to))
     }
 
     /// What the agent of a pane is turned to by the switch at the top of it, when it has one (see `switch_offer`).
@@ -209,7 +210,8 @@ impl Workspace {
     /// at work: the turn that the first press broke off (the person confirmed it) is over, and the form that opens has none yet.
     pub(super) fn switch_form_with(&mut self, id: PaneId, requested: Option<Form>, repeated: bool, window: &mut Window, cx: &mut Context<Self>) {
         let switch = self.switch_of(id, cx);
-        let press = press_of_switch(switch.as_ref().map(|switch| switch.from.other()), self.flight_of(id, cx), requested, repeated);
+        let local = self.machine.is_none();
+        let press = press_of_switch(switch.as_ref().and_then(|switch| switch.goes_to(local)), self.flight_of(id, cx), requested, repeated);
         match press {
             Press::Nothing => return,
             Press::StillOpening => return self.say_for(id, STILL_OPENING.to_string(), false, SETTLED, cx),
@@ -280,7 +282,16 @@ impl Workspace {
     }
 
     /// The agent of a conversation in its own screen, at the session the conversation is of: the way out of one that could not show it.
+    /// The cards and the lines of a Thread offer it for every agent that has two forms; where the agent has no screen here (a dsh with no
+    /// `tui` profile) the press says so, quietly, and types nothing: a command that fails at once is not a way out.
     fn open_in_terminal(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let local = self.machine.is_none();
+        // While a switch is on its way the press is the way back (`press_of_switch`), and that is for the switch to say.
+        if self.flight_of(id, cx).is_none()
+            && let Some(switch) = self.switch_of(id, cx).filter(|switch| switch.goes_to(local).is_none())
+        {
+            return self.say_for(id, no_screen_words(switch.product, local), false, SETTLED, cx);
+        }
         self.switch_form_with(id, Some(Form::Terminal), false, window, cx);
     }
 
@@ -527,8 +538,10 @@ fn agent_in_front(process: Option<&str>, said: Option<&str>) -> Option<crate::se
 
 /// The agent in a pane and the form it is in (`Form::Chat` when `cursio acp` tells a conversation, `Form::Terminal` when the
 /// agent runs on its own screen), only when the agent has both forms (`sessions::Product`) and the pane has not exited or lost
-/// its connection. A chat-only agent (`dsh`, Gemini CLI, a custom ACP server) has no terminal form of its own, so `None` is
-/// returned and the header shows no switch.
+/// its connection. A chat-only agent (GitHub Copilot, a custom ACP server: no `Product`) has no terminal form of its own, so `None` is
+/// returned and the header shows no switch. An agent that is a `Product` is returned whether or not its screen is there to go to (the
+/// hand-off and settings doors read the same agent); the door to the screen is `Switch::goes_to`'s, which takes it away where the agent
+/// has none (dsh with no `tui` profile, and any dsh on another computer), by the same `None` that a chat-only agent has.
 pub(super) fn switchable_form(
     exited: bool,
     lost_or_reconnecting: bool,
@@ -549,6 +562,33 @@ pub(super) fn switchable_form(
 /// Whether the pane header (and its overflow menu) should show the switch between the thread and the screen.
 pub(super) fn shows_form_switch(switch_to: Option<Form>) -> bool {
     switch_to.is_some()
+}
+
+impl Switch {
+    /// The form that the switch of the pane goes to, when there is one to go to: the other form, except that the agent's own screen is only
+    /// there where the agent has one (`Product::has_screen`; `local` is whether the pane runs on this computer). A dsh Thread with no `tui`
+    /// profile has no door to a screen, as an agent that has no screen has none: the pane's head, its menu and the palette all ask this.
+    fn goes_to(&self, local: bool) -> Option<Form> {
+        form_gone_to(self.from, || self.product.has_screen(local))
+    }
+}
+
+/// The form the switch goes to from `from`, where `screen` says whether the agent has its own screen where its pane runs: asked only when
+/// the screen is where the switch goes, so that a Terminal pane (on its way to the Thread) never looks at the disk.
+fn form_gone_to(from: Form, screen: impl FnOnce() -> bool) -> Option<Form> {
+    let to = from.other();
+    (to != Form::Terminal || screen()).then_some(to)
+}
+
+/// What the pane says when the Terminal of an agent is asked for where it has none (`Product::has_screen`): why, and what there is. The
+/// press types nothing.
+fn no_screen_words(product: sessions::Product, local: bool) -> String {
+    let name = product.name();
+    if local {
+        format!("{name} has no Terminal here: its {} profile is not made.", crate::vendors::dsh::SCREEN_PROFILE)
+    } else {
+        format!("Cursio opens only the Thread of {name} on another Computer.")
+    }
 }
 
 /// What the pane says, in the voice of its other notes, when the switch is pressed while a form is opening that cannot be turned back.
@@ -678,6 +718,10 @@ pub(super) fn switch_button(shows_chat: bool) -> SwitchButton {
         SwitchButton { to: Form::Chat, picture: assets::CHAT, tip: "Show Thread", probe: "pane-chat", other_probe: "pane-term" }
     }
 }
+
+#[cfg(test)]
+#[path = "forms_dsh_tests.rs"]
+mod forms_dsh_tests;
 
 #[cfg(test)]
 mod tests {
