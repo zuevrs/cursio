@@ -19,6 +19,10 @@
 //! The fourth is the edge of a card. A card of the calm way (`design::card`) has the frame's 7 per cent ring and what its tone casts, so a
 //! file of a card that is in `CARD_FILES` may not draw a `border_1` or a shadow of its own: a new one fails, and a row that says more than
 //! its file has fails too. `CARDS_OWED` names the cards that the next slices turn.
+//!
+//! The fifth is the colour of a state said in words. `waiting` and `done` are the colours of a dot (seen at 3 to 1); words are read at 4.5 to 1
+//! and say the same with `warn` and `ok`. A file may give `text_color` (and the few calls that set words' ink) the colour of a dot only as many
+//! times as `DOT_INK_AS_TEXT` says and with the reason, and a row that says more than its file has fails too.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -51,6 +55,11 @@ fn counted(path: &str) -> bool {
 /// a module of tests (it ends at the first `}` that stands alone at the left edge) or a function that is for tests only. Some files
 /// have their tests in the middle and program after them, so this does not stop at the first `mod tests`.
 fn program(text: &str) -> String {
+    program_with(text, false)
+}
+
+/// `program`, and with `numbered` the lines that are taken out are left empty, so that a line of what is left has the number it has in the file.
+fn program_with(text: &str, numbered: bool) -> String {
     let lines: Vec<&str> = text.lines().collect();
     let opens = |line: &str| line.matches('{').count() > line.matches('}').count();
     let (mut kept, mut at) = (Vec::new(), 0);
@@ -61,6 +70,7 @@ fn program(text: &str) -> String {
             continue;
         }
         // The attribute, the others that follow it, and the line the item begins on.
+        let from = at;
         at += 1;
         while at < lines.len() && lines[at].starts_with("#[") {
             at += 1;
@@ -72,6 +82,9 @@ fn program(text: &str) -> String {
                 at += 1;
             }
             at += 1;
+        }
+        if numbered {
+            kept.extend(std::iter::repeat_n("", at.min(lines.len()) - from));
         }
     }
     kept.join("\n")
@@ -92,6 +105,11 @@ fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
 
 /// The program text of each counted file, with the file's name as `src/...`.
 pub(crate) fn programs() -> Vec<(String, String)> {
+    programs_with(false)
+}
+
+/// `programs`, and with `numbered` each line of a file's program is at the line number it has in the file (`program_with`).
+fn programs_with(numbered: bool) -> Vec<(String, String)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
     sources(&root.join("src"), &mut files);
@@ -102,7 +120,7 @@ pub(crate) fn programs() -> Vec<(String, String)> {
             continue;
         }
         if let Ok(text) = fs::read_to_string(&file) {
-            found.push((name, program(&text)));
+            found.push((name, program_with(&text, numbered)));
         }
     }
     found
@@ -510,11 +528,8 @@ fn statement_end(text: &str, from: usize) -> Option<usize> {
     None
 }
 
-/// What the `let` of a name says, from the function the call stands in: the value of the nearest `let name = ..;` before the call.
-fn let_value(name: &str, file: &str, at: usize, all: &[(String, String)], depth: usize) -> Option<Vec<f32>> {
-    let text = &all.iter().find(|(path, _)| path == file)?.1;
-    let before = &text[..at.min(text.len())];
-    // The function begins at the last line that starts one, at the left edge or inside an `impl`.
+/// Where the function that the end of `before` stands in begins: the last line that starts one, at the left edge or inside an `impl`.
+fn function_start(before: &str) -> usize {
     let mut start = 0;
     let mut offset = 0;
     for line in before.split_inclusive('\n') {
@@ -526,6 +541,14 @@ fn let_value(name: &str, file: &str, at: usize, all: &[(String, String)], depth:
         }
         offset += line.len();
     }
+    start
+}
+
+/// What the `let` of a name says, from the function the call stands in: the value of the nearest `let name = ..;` before the call.
+fn let_value(name: &str, file: &str, at: usize, all: &[(String, String)], depth: usize) -> Option<Vec<f32>> {
+    let text = &all.iter().find(|(path, _)| path == file)?.1;
+    let before = &text[..at.min(text.len())];
+    let start = function_start(before);
     let body = &before[start..];
     for pattern in [format!("let {name}"), format!("let mut {name}")] {
         let mut from = body.len();
@@ -947,4 +970,210 @@ fn a_new_border_or_a_shadow_written_by_hand_in_a_card_file_is_counted_and_fails_
     let faults = card_file_faults("src/card.rs", clean, 1, 2);
     assert_eq!(faults.len(), 2, "{faults:?}");
     assert!(faults.iter().all(|fault| fault.contains("lower its row")), "{faults:?}");
+}
+
+// ---- the words of a state -----------------------------------------------------------------------------------------------------------
+
+/// The colours that a program writes for a DOT. `Theme::waiting` and `Theme::done` are made for a dot, a ring, a fill or an icon, which are seen at
+/// 3 to 1 on what they lie on; the words that say the same state are read at 4.5 to 1 and have `warn` and `ok` (in Cursio Light a state word in the
+/// dots' colours read 3.4 to 3.8 on the pane: `fix26_words_warn_ok`). Two helpers give a dot's colour too: `rail_ui::tone(look, theme)`, whose twin for
+/// words is `rail_ui::word_tone`, and `Status::colour`, the dot of a tab.
+const DOT_COLOURS: &[&str] = &["theme.waiting", "theme.done", "rail_ui::tone(", "status.colour("];
+
+/// The calls that give a colour to WORDS: the call as it is written, and which of its arguments (from 0) is the colour. `text_color` is the one that
+/// every line of words goes through; the others are the helpers of the cards that take the ink of a line and hand it on, so that the colour is read
+/// where it is given. A colour that goes to any other function, or that a field keeps, is out of the grep's reach.
+const INK_TAKERS: &[(&str, usize)] = &[(".text_color(", 0), ("::sub(", 0), ("meta_words(", 1), (".fold_toggle(", 5)];
+
+/// Where a program still gives words the colour of a dot, and why: (file, how many places, why). A row that is a mark names it (an icon is an `svg()`
+/// that is given its colour through `text_color`); a row that begins `OWED` is a state still said in words in the colour of its dot, and the slice that
+/// mends its file takes the row away. A file that is not here has none, and a row that says more than its file has fails: the table only gets shorter.
+const DOT_INK_AS_TEXT: &[(&str, usize, &str)] = &[
+    (
+        "src/palette.rs",
+        1,
+        "the picture of an urgent row is a mark in the colour of what waits, and an `svg()` is given its colour through `text_color`; the words of the row are in the text's own ink",
+    ),
+    (
+        "src/rail_ui/runs.rs",
+        1,
+        "OWED: the chip of a run in the Automations card says its state in the colour of its dot; it takes `word_tone` (`fix26_words_warn_ok` did not own this file)",
+    ),
+    (
+        "src/workspace/sidebar.rs",
+        1,
+        "OWED: the second line of a vertical tab says Needs you in `Status::colour`, the colour of its dot; it takes `theme.warn` (`fix26_words_warn_ok` did not own this file)",
+    ),
+];
+
+/// The words of `expr` that are not in `legible(..)`, `readable_ink(..)` or `readable_on(..)`, which make a dot's colour fit for words.
+fn without_the_mended(expr: &str) -> String {
+    let mut text = expr.to_string();
+    for mended in ["legible(", "readable_ink(", "readable_on("] {
+        while let Some(at) = text.find(mended) {
+            let end = closing(&text, at + mended.len() - 1).unwrap_or(text.len() - 1);
+            text.replace_range(at..=end, "");
+        }
+    }
+    text
+}
+
+/// Whether `expr` writes the colour of a dot: one of `DOT_COLOURS` (not the start of a longer name), or the rail's `tone(..)` by its bare name.
+fn names_a_dot(expr: &str) -> bool {
+    let text = without_the_mended(expr);
+    let named = |token: &str| {
+        text.match_indices(token).any(|(at, _)| !token.ends_with(|c: char| c.is_alphanumeric()) || !text[at + token.len()..].starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+    };
+    DOT_COLOURS.iter().any(|token| named(token))
+        || text.match_indices("tone(").any(|(at, _)| !text[..at].ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '.' | ':')))
+}
+
+/// The names of the locals that an expression reads: the words that do not come after a `.` or a `:` (a field, a method, a path), are not called and
+/// are not a keyword.
+fn local_names(expr: &str) -> Vec<String> {
+    const KEYWORDS: &[&str] = &["if", "else", "match", "self", "true", "false", "as", "in", "let", "crate", "super", "mut"];
+    let (mut found, bytes, mut at) = (Vec::<String>::new(), expr.as_bytes(), 0);
+    while at < bytes.len() {
+        if !(bytes[at].is_ascii_alphabetic() || bytes[at] == b'_') {
+            at += 1;
+            continue;
+        }
+        let start = at;
+        while at < bytes.len() && (bytes[at].is_ascii_alphanumeric() || bytes[at] == b'_') {
+            at += 1;
+        }
+        let word = &expr[start..at];
+        let after_a_path = matches!(expr[..start].trim_end().chars().last(), Some('.' | ':'));
+        if word.starts_with(|c: char| c.is_ascii_lowercase() || c == '_') && !after_a_path && !expr[at..].starts_with('(') && !KEYWORDS.contains(&word) && !found.iter().any(|name| name == word) {
+            found.push(word.to_string());
+        }
+    }
+    found
+}
+
+/// The value of the nearest `let name = ..;` in `body`, which is the function up to the call that reads the name.
+fn let_text(body: &str, name: &str) -> Option<String> {
+    for pattern in [format!("let {name}"), format!("let mut {name}")] {
+        let mut from = body.len();
+        while let Some(place) = body[..from].rfind(&pattern) {
+            let after = &body[place + pattern.len()..];
+            if after.starts_with([' ', ':', '=']) && let Some(equals) = after.find('=') {
+                let value = &after[equals + 1..];
+                return Some(value[..statement_end(value, 0)?].trim().to_string());
+            }
+            from = place;
+        }
+    }
+    None
+}
+
+/// What makes the colour of a call at `at` the colour of a dot: the colour as it is written when it is one, or `name = value` for a name in it that a
+/// `let` of the same function made of one.
+fn dot_behind(colour: &str, text: &str, at: usize) -> Option<String> {
+    if names_a_dot(colour) {
+        return Some(colour.to_string());
+    }
+    let before = &text[..at.min(text.len())];
+    let body = &before[function_start(before)..];
+    local_names(colour).into_iter().find_map(|name| {
+        let value = let_text(body, &name).filter(|value| names_a_dot(value))?;
+        Some(format!("{name} = {}", value.split_whitespace().collect::<Vec<_>>().join(" ")))
+    })
+}
+
+/// Every place where a program gives words the colour of a dot: (the line, what gives it).
+fn dots_given_to_words(text: &str) -> Vec<(usize, String)> {
+    let mut found = Vec::new();
+    for &(call, which) in INK_TAKERS {
+        for (at, _) in text.match_indices(call) {
+            let in_code = if call.starts_with(['.', ':']) { !text[..at].rsplit('\n').next().unwrap_or("").trim_start().starts_with("//") } else { is_a_call(text, at) };
+            let Some(colour) = argument(text, at + call.len() - 1, which).filter(|_| in_code) else { continue };
+            if let Some(dot) = dot_behind(&colour, text, at) {
+                found.push((line_of(text, at), dot));
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+/// What is wrong with a file that the table lets keep `kept` dots in words, as one line each: every place it has when it has more, or the row to
+/// lower when it has fewer.
+fn dot_ink_faults(path: &str, text: &str, kept: usize) -> Vec<String> {
+    let found = dots_given_to_words(text);
+    let mut faults = Vec::new();
+    if found.len() > kept {
+        for (line, said) in &found {
+            faults.push(format!(
+                "{path}: line {line} gives words the colour of a dot ({said}): `waiting` and `done` are made for a dot, a ring or a fill (seen at 3 to 1) and words are read at 4.5 to 1, so take `theme.warn` where it was `waiting`, `theme.ok` where it was `done`, or `rail_ui::word_tone(look, &theme)`; a mark that goes through `text_color` (an icon) is a row of `DOT_INK_AS_TEXT` with its reason (the table says {kept}, the file has {})",
+                found.len()
+            ));
+        }
+    }
+    if found.len() < kept {
+        faults.push(format!("{path}: the table says {kept} dots in words and the file has {}: lower its row", found.len()));
+    }
+    faults
+}
+
+#[test]
+fn words_are_not_in_the_colour_of_a_dot_and_the_table_of_those_that_are_only_gets_shorter() {
+    let all = programs_with(true);
+    let mut wrong = Vec::new();
+    for (at, &(path, kept, why)) in DOT_INK_AS_TEXT.iter().enumerate() {
+        if why.split_whitespace().count() < 8 {
+            wrong.push(format!("{path}: a row of `DOT_INK_AS_TEXT` says why in words"));
+        }
+        if DOT_INK_AS_TEXT[..at].iter().any(|(listed, ..)| *listed == path) {
+            wrong.push(format!("{path}: is in `DOT_INK_AS_TEXT` twice: one row says how many"));
+        }
+        match all.iter().find(|(file, _)| file == path) {
+            Some((_, text)) => wrong.extend(dot_ink_faults(path, text, kept)),
+            None => wrong.push(format!("{path}: a file of `DOT_INK_AS_TEXT` is not there, and a file that moved takes its row with it")),
+        }
+    }
+    for (path, text) in &all {
+        if !DOT_INK_AS_TEXT.iter().any(|(listed, ..)| listed == path) {
+            wrong.extend(dot_ink_faults(path, text, 0));
+        }
+    }
+    // The grep reads the program: `text_color` is called in a thousand places, and a grep that reads none of them says nothing.
+    let read: usize = all.iter().map(|(_, text)| text.matches(".text_color(").count()).sum();
+    assert!(read > 500, "the grep read {read} calls of `text_color` and it is not reading the program");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn the_grep_for_dots_in_words_reads_a_colour_a_let_and_a_call_that_takes_ink_and_leaves_marks_and_what_is_made_readable() {
+    let text = "fn direct() {\n    div().text_color(theme.waiting);\n    div().text_color(if urgent { theme.done } else { theme.text_dim });\n}\n\
+fn through_a_let(look: Look) {\n    let tone = tone(look, &theme);\n    let ink = match mood { Mood::Good => theme.done, _ => theme.text };\n    div().text_color(tone);\n    div().text_color(ink.opacity(0.5));\n}\n\
+fn through_a_taker() {\n    let colour = match look { Look::Waiting => theme.waiting, _ => theme.text_faint };\n    calm::meta_words(state, colour);\n    self.fold_toggle(ix, agent, folded, words, None, colour, cx);\n    anatomy::sub(colour);\n}\n";
+    let read: Vec<(usize, String)> = dots_given_to_words(text);
+    let lines: Vec<usize> = read.iter().map(|(line, _)| *line).collect();
+    assert_eq!(lines, [2, 3, 8, 9, 13, 14, 15], "the lines that give words a dot's colour: {read:?}");
+    assert!(read[2].1.starts_with("tone = tone(look"), "a name is said with what made it: {read:?}");
+
+    let fine = "fn marks() {\n    div().bg(theme.waiting).border_color(theme.done);\n    widgets::dot(theme.waiting, 5.0);\n    glyph(ALERT, ICON, theme.done);\n}\n\
+fn words() {\n    let tone = word_tone(look, &theme);\n    let ink = match mood { Mood::Good => theme.ok, Mood::Warn => theme.warn, _ => theme.text };\n    let words = if waits { theme.warn } else { colour };\n    let colour = match look { Look::Waiting => theme.waiting, _ => theme.text_faint };\n    div().text_color(tone).text_color(ink).text_color(theme.warn);\n    div().text_color(legible(theme.waiting, theme)).text_color(readable_ink(theme, theme.done));\n    calm::meta_words(state, words);\n    // div().text_color(theme.waiting) is said here in words\n}\n\
+fn handed(ink: Hsla) { div().text_color(ink); }\n\
+fn not_a_dot_of_the_theme() { div().text_color(theme.waiting_for_you).text_color(self.done); }\n";
+    assert!(dots_given_to_words(fine).is_empty(), "a dot, a ring, a fill or an icon is a mark, `warn` and `ok` and what is made readable are words, a name that is handed in is read where it is given, and a comment says nothing: {:?}", dots_given_to_words(fine));
+
+    // A row that says more than the file has is as wrong: the table only gets shorter. And the message names the file, the line and what to use.
+    assert!(dot_ink_faults("src/a.rs", fine, 0).is_empty());
+    let faults = dot_ink_faults("src/a.rs", text, 7);
+    assert!(faults.is_empty(), "{faults:?}");
+    let faults = dot_ink_faults("src/a.rs", text, 0);
+    assert_eq!(faults.len(), 7, "one fault for each place: {faults:?}");
+    assert!(faults[0].starts_with("src/a.rs: line 2 gives words the colour of a dot (theme.waiting)"), "{faults:?}");
+    assert!(faults[0].contains("theme.warn") && faults[0].contains("theme.ok") && faults[0].contains("word_tone"), "it says what to use: {faults:?}");
+    let faults = dot_ink_faults("src/a.rs", fine, 1);
+    assert!(faults.len() == 1 && faults[0].contains("lower its row"), "{faults:?}");
+
+    // The line that a fault names is the line of the file, also when a module of tests stands above it.
+    let tested = "fn a() { div().text_color(theme.waiting); }\n#[cfg(test)]\nmod tests {\n    fn t() {}\n}\nfn b() { div().text_color(theme.done); }\n";
+    let numbered = program_with(tested, true);
+    assert_eq!(numbered.lines().count(), tested.lines().count(), "a line that is taken out is left empty");
+    let lines: Vec<usize> = dots_given_to_words(&numbered).iter().map(|(line, _)| *line).collect();
+    assert_eq!(lines, [1, 6], "the second is on the sixth line of the file and not on the second of the program: {numbered:?}");
 }
