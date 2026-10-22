@@ -918,7 +918,7 @@ impl Workspace {
         let turns = overview.timeline.record_turns(&model.lanes, raw_now);
         let chips = overview.timeline.record_chips(&model.lanes, raw_now);
         let arrivals = overview.timeline.record_arrivals(&model.lanes, &turns, raw_now);
-        let frame = Frame { now: model.now, raw_now, moves, story, keyed: overview.timeline.at.get(), turns, chips, arrivals };
+        let frame = Frame { now: model.now, raw_now, moves, story, keyed: overview.timeline.at.get().filter(|_| !overview.on_a_button.get()), turns, chips, arrivals };
         let moving = frame.moving(&model.lanes);
 
         probe::forget_named("timeline-needs");

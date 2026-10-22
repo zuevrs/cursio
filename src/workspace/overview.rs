@@ -739,6 +739,9 @@ pub(super) struct Overview {
     focus: FocusHandle,
     /// The four buttons of the choice of view, each a stop of Tab, in the order that they are drawn in (`ViewMode::button`).
     modes: [FocusHandle; 4],
+    /// Whether a button of the choice of view had the keyboard in the last frame: the card that the arrows are on then shows no ring (the
+    /// keyboard is in one place and so is its ring).
+    on_a_button: Cell<bool>,
     scroll: ScrollHandle,
     /// How the cards lie, as the last frame worked it out: the arrows and the scrolling are by it.
     cols: usize,
@@ -898,6 +901,7 @@ impl Workspace {
             front: self.active,
             focus,
             modes,
+            on_a_button: Cell::new(false),
             scroll: ScrollHandle::new(),
             cols: 1,
             card_w: CARD_MIN,
@@ -1381,6 +1385,7 @@ impl Workspace {
         overview.runs.set(0);
         overview.marks.borrow_mut().clear();
         overview.painted.set(Duration::ZERO);
+        overview.on_a_button.set(overview.modes.iter().any(|stop| stop.is_focused(window)));
         let agents = self.agents(cx);
         let (heads, body) = match mode {
             ViewMode::Grid => {
@@ -1651,7 +1656,7 @@ impl Workspace {
     /// button to close it.
     fn overview_card(&self, ix: usize, card_w: f32, overview: &Overview, agents: &[rail::Agent], cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let picked = overview.cursor == ix;
+        let picked = overview.cursor == ix && !overview.on_a_button.get();
         let tab = &self.tabs[ix];
         let label = self.tab_label(ix, cx);
         let caption = self.facts_caption(ix, card_w, cx);

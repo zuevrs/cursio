@@ -81,3 +81,14 @@ fn return_on_a_button_of_the_choice_presses_it_and_does_not_take_the_card_under_
     assert_eq!(workspace.read_with(cx, |ws, _| ws.overview.as_ref().map(|overview| overview.mode)), Some(ViewMode::List), "the List is what Return pressed");
     assert_eq!(after.0, "overview-list", "the keyboard stays on the button that was pressed with the keys");
 }
+
+#[gpui_kit::test]
+fn the_card_under_the_arrows_shows_no_ring_while_a_button_of_the_choice_has_the_keyboard(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = opened(cx, ViewMode::Grid);
+    let on_a_button = |cx: &mut TestAppContext| workspace.read_with(cx, |ws, _| ws.overview.as_ref().map(|overview| overview.on_a_button.get()));
+    assert_eq!(on_a_button(cx), Some(false), "the keyboard is in the overview itself when it opens");
+    walked(cx, handle, &workspace, "tab", 1);
+    assert_eq!(on_a_button(cx), Some(true), "one Tab on, the keyboard is on the first button of the choice, and the ring is its alone");
+    walked(cx, handle, &workspace, "tab", 4);
+    assert_eq!(on_a_button(cx), Some(false), "after the last button the keyboard is in the overview again, and the card has its ring back");
+}
