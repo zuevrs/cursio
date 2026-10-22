@@ -377,6 +377,20 @@ pub trait VendorAcpQuirks: Send + Sync {
     fn modes_repeat_thinking(&self, _modes: &[crate::chat::Choose], _thinking: Option<&crate::chat::Setting>) -> bool {
         false
     }
+
+    /// What to say once under a Stop that came while a shell command of the agent was running, for an agent whose Stop ends the turn and
+    /// leaves that command running (Codex: it goes on as a background terminal, which Codex's own `/stop` closes). `None` for an agent
+    /// whose Stop ends its commands too, which is what a person takes a Stop to do.
+    fn stop_leaves_commands_note(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// One quiet line for a Thread whose agent has said nothing for a while after it was started, when this card knows why it would be
+    /// silent and what to do (an old pi that never answers the adapter, OpenCode with no provider). `None` where the card knows nothing:
+    /// the Thread then says what is true of every agent, that it has not answered yet.
+    fn silent_start_note(&self) -> Option<&'static str> {
+        None
+    }
 }
 
 pub struct NoQuirks;
