@@ -1,7 +1,7 @@
 //! The measure of the Board after its cards took their numbers from the anatomy of the cards (`build12_cards_flow`, the owner's way A of
 //! `design11_cards`): NOTHING of it moved. The Board already was the calm way; what changed is where its numbers live (the corners, the padding,
 //! the room between the parts), that the open part of a card has no line of a point across it (the room of the line is kept, so that every
-//! height that was counted is the height that is drawn), and that the quiet acts of a foot, Stop with them, are words with no box. The boxes
+//! height that was counted is the height that is drawn), and that the quiet acts of a foot, Stop with them, KEEP the faint box that the Board had (the owner's picture of way A shows `Open` boxed). The boxes
 //! below are the ones that the code measured BEFORE the change, on the commit this slice began from (`549965e9`), in a window of 1440 by 900:
 //! the lanes and their heads, a card at rest, a card that asks (open at rest, with its decision in it), a card open under the pointer and the
 //! rows of the List. They are literals on purpose: a number that is read from the constants again would follow a constant that moved.
@@ -105,18 +105,19 @@ fn the_board_is_as_big_and_stands_where_it_did_before_its_cards_took_their_numbe
 }
 
 #[test]
-fn the_quiet_acts_of_a_foot_and_stop_are_words_and_the_act_to_do_is_the_primary_button() {
-    use widgets::Kind::{Primary, Quiet};
+fn the_quiet_acts_of_a_foot_and_stop_keep_their_faint_box_and_the_act_to_do_is_the_primary_button() {
+    use widgets::Kind::{Primary, Secondary};
     // The act that is the thing to do is the one filled button of the card.
     for act in [Act::Answer, Act::Ship, Act::FixCi, Act::FixReview, Act::Archive, Act::Merge] {
         assert_eq!(foot_kind(act, true), Primary, "{act:?} is what the card is for");
     }
-    // Every quiet act is a word, and Stop is one although it is the main act of a card at work: it ends the work and is not the next step of it.
+    // Every quiet act keeps the box the Board's card showed in the owner's picture of way A (`Open` in its faint box), and so does Stop
+    // although it is the main act of a card at work: it ends the work and is not the next step of it, and its red is the caller's.
     for act in [Act::Resume, Act::Diff] {
-        assert_eq!(foot_kind(act, false), Quiet, "{act:?} is a word with no box");
+        assert_eq!(foot_kind(act, false), Secondary, "{act:?} is a quiet button in its faint box");
     }
-    assert_eq!(foot_kind(Act::Stop, true), Quiet, "Stop is a word, in the red of what cannot be undone");
-    assert_eq!(foot_kind(Act::Stop, false), Quiet);
+    assert_eq!(foot_kind(Act::Stop, true), Secondary, "Stop is a quiet button, in the red of what cannot be undone");
+    assert_eq!(foot_kind(Act::Stop, false), Secondary);
 }
 
 #[test]
