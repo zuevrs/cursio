@@ -3798,8 +3798,8 @@ mod tests {
         assert_eq!(drawn("omp"), "Thread & Terminal  \u{b7}  omp --mode rpc");
         assert_eq!(drawn("OpenCode"), "Thread & Terminal  \u{b7}  opencode");
         assert_eq!(drawn("Gemini CLI"), "Thread & Terminal  \u{b7}  gemini");
-        // dsh starts as a Thread and has a screen of its own as the other form since `fix16_agent_dsh_gemini`.
-        assert_eq!(drawn("dsh"), "Thread & Terminal  \u{b7}  dsh --profile acp");
+        // dsh starts as a Thread; the Terminal form is offered only where `profiles/tui` exists on this computer.
+        assert_eq!(drawn("dsh"), "Thread only  \u{b7}  dsh --profile acp");
         // One form: Aider has no chat.
         assert_eq!(drawn("Aider"), "Terminal only  \u{b7}  aider");
         // An agent whose other form cannot be started here says the one it has.
@@ -3856,8 +3856,7 @@ mod tests {
         // They come from the agent: what is offered here is what is said.
         let agents = offered(&["claude", "npx", "dsh", "aider"]);
         assert_eq!(Forms::of(named(&agents, "Claude Code")), Forms::Both { first: Form::Terminal });
-        // dsh starts as a Thread and has its screen as the other form, as omp does (`fix16_agent_dsh_gemini`).
-        assert_eq!(Forms::of(named(&agents, "dsh")), Forms::Both { first: Form::Chat });
+        assert_eq!(Forms::of(named(&agents, "dsh")), Forms::Only(Form::Chat));
         assert_eq!(Forms::of(named(&agents, "Aider")), screen);
         // omp starts as a chat and has its own screen as the other form: both need the one program.
         assert_eq!(Forms::of(named(&offered(&["omp"]), "omp")), Forms::Both { first: Form::Chat });
@@ -4315,7 +4314,7 @@ mod tests {
                 drawn,
                 [
                     ("Claude Code".to_string(), "Thread & Terminal  \u{b7}  claude".to_string()),
-                    ("dsh".to_string(), "Thread & Terminal  \u{b7}  dsh --profile acp".to_string()),
+                    ("dsh".to_string(), "Thread only  \u{b7}  dsh --profile acp".to_string()),
                     ("Aider".to_string(), "Terminal only  \u{b7}  aider".to_string()),
                 ]
             );
