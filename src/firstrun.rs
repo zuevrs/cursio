@@ -4,7 +4,7 @@
 //! Whether a program is here is a few `stat` calls. What it says of itself (`--version`, and where it has a way to say it,
 //! whether it is signed in) is asked in the background, with a time limit, once for every agent in a session: a program that
 //! hangs is given up on and the window never waits for it. Nothing here reads or keeps a token: signing in is the agent's own,
-//! done in a terminal pane, and a file that says "signed in" is looked for, never opened.
+//! done in a terminal pane, and a file that says "signed in" is looked at for its size, never opened.
 //!
 //! The logic is plain functions on plain values, tested against tables; only `probe_in_background` and `run_within` touch
 //! the machine, and their tests run stand-in programs of their own, never an agent. A scripted run says `CURSIO_PATH_ONLY`, and
@@ -105,7 +105,8 @@ pub fn rows() -> Vec<Row> {
 /// What says that an agent is signed in, without reading anything it keeps secret.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Check {
-    /// Files under the home folder whose being there says so (they are not opened).
+    /// Files under the home folder whose being there says so (they are not opened, and one with next to nothing in it, such as
+    /// `{}`, does not count: `sign_in_file_there`).
     pub files: &'static [&'static str],
     /// Variables of the environment whose being set says so (their values are not read).
     pub vars: &'static [&'static str],
@@ -239,7 +240,7 @@ pub fn probe(agent: Agent, program: &Path, home: Option<&Path>) -> Probe {
     };
     let check = check_of(agent);
     // A file or a variable that already says "signed in" is enough: the agent's own command is not asked.
-    let file_there = |file: &str| there(home, file);
+    let file_there = |file: &str| sign_in_file_there(home, file);
     let said_by_itself = signed_in_from(&check, &env_is_set, &file_there, None) == Some(true);
     let asked = check.command.filter(|_| !said_by_itself).map(|args| run_within(program, args, limit(SIGN_IN_WITHIN)));
     let signed_in = signed_in_from(&check, &env_is_set, &file_there, asked.as_ref());
@@ -250,8 +251,18 @@ fn env_is_set(name: &str) -> bool {
     std::env::var_os(name).is_some_and(|value| !value.is_empty())
 }
 
-fn there(home: Option<&Path>, file: &str) -> bool {
-    home.is_some_and(|home| home.join(file).exists())
+/// The fewest bytes a file can have and still be a sign-in: `{}` and `[]` have two, an empty file none.
+const FEWEST_BYTES_OF_A_SIGN_IN: u64 = 3;
+
+/// Whether `file` under `home` is there, for what a check wants of it: a sign that the agent is signed in. This is the ONE place that
+/// decides it (the first run, the agents' cards and `cursio agent list` all ask it). Only the size of the file is looked at, it is
+/// never opened. Several agents (pi among them) write their `auth.json` as `{}`, or leave it empty, at their first start, before
+/// anyone has signed in, so a file of fewer than three bytes says nothing, and a bigger one says what it always did. A file that is
+/// not there says nothing either (it does not say "signed out": the secret may be in the Keychain, see `signed_in_from`), and neither
+/// does a folder where the file should be, or no home folder at all.
+pub fn sign_in_file_there(home: Option<&Path>, file: &str) -> bool {
+    let found = home.and_then(|home| std::fs::metadata(home.join(file)).ok());
+    found.is_some_and(|found| found.is_file() && found.len() >= FEWEST_BYTES_OF_A_SIGN_IN)
 }
 
 // ---- asking them all, once a session -------------------------------------------------------------------------------
@@ -283,8 +294,13 @@ pub fn forget(agent: Agent) {
 /// the background and each by itself, so that one that hangs holds up nothing but its own answer. `tell` is called from the
 /// threads, as an answer comes; the last thing it is told is `Done`. What the session already knows is told at once.
 pub fn probe_in_background(rows: &[Row], tell: impl Fn(Found) + Send + Sync + 'static) {
+    probe_in_background_at(rows, crate::procinfo::home(), tell);
+}
+
+/// `probe_in_background`, with the home folder that the sign-in files are looked for under given and not taken from the environment: a
+/// test gives a folder of its own, so that what it finds does not depend on whose Mac it runs on (`None`: no home, so no file there).
+fn probe_in_background_at(rows: &[Row], home: Option<PathBuf>, tell: impl Fn(Found) + Send + Sync + 'static) {
     let tell = std::sync::Arc::new(tell);
-    let home = crate::procinfo::home();
     let known = cache().lock().map(|known| known.clone()).unwrap_or_default();
     let mut workers: Vec<std::thread::JoinHandle<()>> = Vec::new();
     for row in rows {
@@ -529,9 +545,8 @@ mod tests {
         // A person who has OPENAI_API_KEY in the environment is signed in whatever the command says.
         let signed_in = Some(env_is_set("OPENAI_API_KEY"));
         assert_eq!(probe(Agent::Codex, &codex, Some(&home)), Probe::Answered { version: Some("codex-cli 9.9.9".into()), signed_in });
-        // Its auth file is there: signed in, and the command is not even asked.
-        std::fs::create_dir_all(home.join(".codex")).unwrap();
-        std::fs::write(home.join(".codex/auth.json"), "{}").unwrap();
+        // Its auth file is there, with something in it (`{}` says nothing): signed in, and the command is not even asked.
+        put(&home, ".codex/auth.json", A_SIGN_IN);
         let asked_file = dir.join("asked");
         let logs = stand_in(&dir, "codex2", &format!("echo \"$1\" >> {}; echo v1", asked_file.display()));
         assert_eq!(probe(Agent::Codex, &logs, Some(&home)), Probe::Answered { version: Some("v1".into()), signed_in: Some(true) });
@@ -543,6 +558,50 @@ mod tests {
         let hangs = stand_in(&dir, "hung", "sleep 30");
         assert_eq!(probe_with_limit(Agent::Pi, &hangs, Duration::from_millis(300)), Probe::Silent);
         assert_eq!(probe(Agent::Pi, &dir.join("not-there"), None), Probe::Silent);
+        let _ = std::fs::remove_dir_all(dir);
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    /// What an agent that has been signed in to keeps in its file: forty bytes, and never a real token.
+    const A_SIGN_IN: &str = r#"{"stand_in":"0123456789012345678901234"}"#;
+
+    /// Puts `bytes` in `file` under `home`, and the folders on the way.
+    fn put(home: &Path, file: &str, bytes: &str) {
+        let path = home.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+
+    #[test]
+    fn a_file_of_fewer_than_three_bytes_is_not_a_sign_in() {
+        assert_eq!(A_SIGN_IN.len(), 40);
+        let dir = temp("empty-file");
+        let home = temp("empty-file-home");
+        let pi = stand_in(&dir, "pi", "echo 'pi 0.5'");
+        let says = |signed_in| Probe::Answered { version: Some("pi 0.5".into()), signed_in };
+        // pi writes its `auth.json` as `{}` when it first starts, before anyone has signed in: that says nothing, and neither does a
+        // file with nothing in it, or `[]`.
+        for empty in ["", "{}", "[]"] {
+            put(&home, ".pi/agent/auth.json", empty);
+            assert_eq!(probe(Agent::Pi, &pi, Some(&home)), says(None), "{empty:?}");
+        }
+        // A file with something in it says it, and it is not opened to find out.
+        put(&home, ".pi/agent/auth.json", A_SIGN_IN);
+        assert_eq!(probe(Agent::Pi, &pi, Some(&home)), says(Some(true)));
+        // Codex has a command for it, and an empty file does not keep it from being asked, as no file at all does not (this one says no).
+        let asked_file = dir.join("asked");
+        let codex = stand_in(
+            &dir,
+            "codex",
+            &format!("echo \"$1\" >> '{}'; case \"$1\" in --version) echo 'codex-cli 9.9.9';; login) echo 'Not logged in'; exit 1;; esac", asked_file.display()),
+        );
+        put(&home, ".codex/auth.json", "");
+        // A person who has OPENAI_API_KEY in the environment is signed in whatever the file and the command say.
+        let key = env_is_set("OPENAI_API_KEY");
+        let codex_says = Probe::Answered { version: Some("codex-cli 9.9.9".into()), signed_in: Some(key) };
+        assert_eq!(probe(Agent::Codex, &codex, Some(&home)), codex_says);
+        let asked = std::fs::read_to_string(&asked_file).unwrap();
+        assert_eq!(asked.lines().collect::<Vec<_>>(), if key { vec!["--version"] } else { vec!["--version", "login"] });
         let _ = std::fs::remove_dir_all(dir);
         let _ = std::fs::remove_dir_all(home);
     }
@@ -566,35 +625,92 @@ mod tests {
         assert!(cache().lock().unwrap().get(&Agent::Pi).is_none());
     }
 
-    #[test]
-    fn what_is_asked_in_the_background_is_told_as_it_comes_and_ends_with_done() {
-        let dir = temp("background");
-        let pi = stand_in(&dir, "pi", "echo 'pi 0.5'");
-        let row = Row { agent: Agent::Pi, here: true, program: Some(pi), probe: Probe::Pending, hooks: Standing::Open, place: String::new() };
-        forget(Agent::Pi);
+    /// Everything that `probe_in_background_at` tells of `row`, in the order it is told, up to `Done`. The sign-in files are looked for
+    /// under `home`, a folder of the test's own: under the real home of whoever runs the test the answer would be that person's.
+    fn asked_in_the_background(row: &Row, home: &Path) -> Vec<Found> {
         let (tx, rx) = std::sync::mpsc::channel();
         let sender = Mutex::new(tx);
-        probe_in_background(std::slice::from_ref(&row), move |found| {
+        probe_in_background_at(std::slice::from_ref(row), Some(home.to_path_buf()), move |found| {
             let _ = sender.lock().unwrap().send(found);
         });
         let mut told = Vec::new();
         loop {
             let found = rx.recv_timeout(Duration::from_secs(60)).expect("the last thing told is Done");
             if found == Found::Done {
-                break;
+                return told;
             }
             told.push(found);
         }
+    }
+
+    #[test]
+    fn what_is_asked_in_the_background_is_told_as_it_comes_and_ends_with_done() {
+        let dir = temp("background");
+        let home = temp("background-home");
+        let pi = stand_in(&dir, "pi", "echo 'pi 0.5'");
+        let row = Row { agent: Agent::Pi, here: true, program: Some(pi), probe: Probe::Pending, hooks: Standing::Open, place: String::new() };
+        forget(Agent::Pi);
+        let told = asked_in_the_background(&row, &home);
         assert!(told.contains(&Found::Probed(Agent::Pi, Probe::Answered { version: Some("pi 0.5".into()), signed_in: None })), "{told:?}");
         // The session knows it now: a second look tells it at once.
-        let (tx, rx) = std::sync::mpsc::channel();
-        let sender = Mutex::new(tx);
-        probe_in_background(&[row], move |found| {
-            let _ = sender.lock().unwrap().send(found);
-        });
-        assert!(matches!(rx.recv_timeout(Duration::from_secs(60)).unwrap(), Found::Probed(Agent::Pi, _)));
+        let told = asked_in_the_background(&row, &home);
+        assert!(matches!(told.first(), Some(Found::Probed(Agent::Pi, _))), "{told:?}");
         forget(Agent::Pi);
         let _ = std::fs::remove_dir_all(dir);
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn the_background_looks_for_a_sign_in_file_under_the_home_it_is_given_and_nowhere_else() {
+        let dir = temp("background-given");
+        let home = temp("background-given-home");
+        let opencode = stand_in(&dir, "opencode", "echo 'opencode 0.5'");
+        let row = Row { agent: Agent::OpenCode, here: true, program: Some(opencode), probe: Probe::Pending, hooks: Standing::Open, place: String::new() };
+        let says = |signed_in| Found::Probed(Agent::OpenCode, Probe::Answered { version: Some("opencode 0.5".into()), signed_in });
+        // Its file as it is at its first start, `{}`: nobody has signed in.
+        put(&home, ".local/share/opencode/auth.json", "{}");
+        forget(Agent::OpenCode);
+        let told = asked_in_the_background(&row, &home);
+        assert!(told.contains(&says(None)), "{told:?}");
+        // With something in it, as it is once somebody has: it was this home that was looked in.
+        put(&home, ".local/share/opencode/auth.json", A_SIGN_IN);
+        forget(Agent::OpenCode);
+        let told = asked_in_the_background(&row, &home);
+        assert!(told.contains(&says(Some(true))), "{told:?}");
+        forget(Agent::OpenCode);
+        let _ = std::fs::remove_dir_all(dir);
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn only_a_file_of_three_bytes_or_more_is_there_for_a_sign_in() {
+        let home = temp("file-there");
+        let there = |file: &str| sign_in_file_there(Some(&home), file);
+        assert!(!there("agent/auth.json"), "a file that is not there says nothing");
+        // `{}` and `[]` are what an agent writes before anyone has signed in; the size is all that is looked at.
+        for (bytes, is_there) in [("", false), ("{}", false), ("[]", false), ("x", false), ("xx", false), ("xxx", true), (A_SIGN_IN, true)] {
+            put(&home, "agent/auth.json", bytes);
+            assert_eq!(there("agent/auth.json"), is_there, "{bytes:?}");
+        }
+        // A folder where the file should be is not a file, whatever size it has.
+        std::fs::create_dir_all(home.join("agent/folder.json")).unwrap();
+        assert!(!there("agent/folder.json"));
+        // With no home folder there is no file.
+        assert!(!sign_in_file_there(None, "agent/auth.json"));
+        // Every agent that is looked for by a file: what it writes before anyone has signed in is no sign of it, and what it keeps after is.
+        let none_set = |_: &str| false;
+        for agent in Agent::ALL {
+            let check = check_of(agent);
+            for file in check.files {
+                put(&home, file, "{}");
+            }
+            assert_eq!(signed_in_from(&check, &none_set, &there, None), None, "{agent:?} with `{{}}`");
+            for file in check.files {
+                put(&home, file, A_SIGN_IN);
+            }
+            assert_eq!(signed_in_from(&check, &none_set, &there, None), (!check.files.is_empty()).then_some(true), "{agent:?} with a sign-in");
+        }
+        let _ = std::fs::remove_dir_all(home);
     }
 
     #[test]

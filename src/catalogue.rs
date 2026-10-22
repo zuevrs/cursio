@@ -1317,14 +1317,14 @@ pub fn standing(entry: &Entry, dirs: &[PathBuf], by_shell: &HashSet<String>) -> 
     remembered_for(entry).map(|checked| checked.state).unwrap_or(seen)
 }
 
-/// A sign on this Mac that an agent is signed in: a file it keeps or a variable it reads is there, for the agents that the first
-/// run knows how to look for. Nothing is opened or read.
+/// A sign on this Mac that an agent is signed in: a file it keeps (with more in it than `{}`: `firstrun::sign_in_file_there`) or a
+/// variable it reads is there, for the agents that the first run knows how to look for. Nothing is opened or read.
 pub fn signed_in_evidence(entry: &Entry, home: Option<&Path>) -> bool {
     let Some(agent) = known_to_the_first_run(&entry.name) else {
         return false;
     };
     let var_set = |name: &str| std::env::var_os(name).is_some_and(|value| !value.is_empty());
-    let file_there = |file: &str| home.is_some_and(|home| home.join(file).exists());
+    let file_there = |file: &str| firstrun::sign_in_file_there(home, file);
     firstrun::signed_in_from(&firstrun::check_of(agent), &var_set, &file_there, None) == Some(true)
 }
 
@@ -1427,7 +1427,7 @@ fn signed_in_for_roster(
     let agent = first_run_agent_for(vendor);
     let check = firstrun::check_of(agent);
     let var_set = |name: &str| std::env::var_os(name).is_some_and(|value| !value.is_empty());
-    let file_there = |file: &str| home.is_some_and(|home| home.join(file).exists());
+    let file_there = |file: &str| firstrun::sign_in_file_there(home, file);
     if firstrun::signed_in_from(&check, &var_set, &file_there, None) == Some(true) {
         return "yes";
     }
@@ -2048,7 +2048,10 @@ mod tests {
         let entries = builtin();
         let by = |name: &str| entries.iter().find(|entry| entry.name == name).unwrap();
         assert!(!signed_in_evidence(by("Codex"), Some(&home)));
+        // A file with next to nothing in it (`{}`, as an agent writes it before anyone has signed in) is no sign of it.
         std::fs::write(home.join(".codex/auth.json"), "{}").unwrap();
+        assert!(!signed_in_evidence(by("Codex"), Some(&home)));
+        std::fs::write(home.join(".codex/auth.json"), r#"{"stand_in":"0123456789012345678901234"}"#).unwrap();
         assert!(signed_in_evidence(by("Codex"), Some(&home)));
         assert!(!signed_in_evidence(by("Claude Code"), Some(&home)));
         assert!(!signed_in_evidence(by("Goose"), Some(&home)), "no way to look is no evidence");
