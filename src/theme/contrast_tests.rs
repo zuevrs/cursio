@@ -181,18 +181,13 @@ fn misses_of(schemes: &[Scheme]) -> Vec<(&'static str, &'static str, String, f32
     out
 }
 
-/// Pairs that are under their floor on one of Cursio's own two looks, which are written by hand and which every golden picture is made in: not touched
-/// here, the owner's to decide (`fix14_themes_contrast` reports them). Each is `(scheme id, the pair, what it reads today)`; the number is a floor under the
-/// reading, so that a pair that gets worse is a failure too, and a pair that is mended is a row to delete (the test says so). A derived scheme has no row here.
+/// Pairs that are under their floor on one of Cursio's own two looks, which are written by hand and which every golden picture is made in: not mended by the
+/// table, the owner's to decide. Each is `(scheme id, the pair, what it reads today)`; the number is a floor under the reading, so that a pair that gets worse
+/// is a failure too, and a pair that is mended is a row to delete (the test says so). A derived scheme has no row here.
+/// It is EMPTY since `fix23_cursio_contrast`: the 17 pairs that `fix14_themes_contrast` parked here (one of Cursio Dark, 16 of Cursio Light) were mended in the
+/// tokens, lightness only, on the owner's word of 2026-10-22. A row put back is a decision to be asked of him again, and
+/// `only_the_two_looks_of_cursio_are_left_to_the_owner` still keeps a derived scheme out of the list.
 const OWNER_DECIDES: &[(&str, &str, f32)] = &[
-    ("light", "the dot of an agent that is asking on the rail's pill", 2.54),
-    ("light", "the dot of an agent that is done on the rail's pill", 2.89),
-    ("light", "the dot of an agent that is asking on the quiet tile of a mark", 2.08),
-    ("light", "the dot of an agent that is done on the quiet tile of a mark", 2.36),
-    ("light", "the dot of an agent that is asking on the pane", 2.54),
-    ("light", "the dot of an agent that is done on the pane", 2.89),
-    ("light", "the dot of an agent that is asking on the sidebar", 2.29),
-    ("light", "the dot of an agent that is done on the sidebar", 2.60),
 ];
 
 /// Pairs of the derived schemes that are under their floor and not yet mended: `(scheme id, the pair)`. Each mend deletes its rows, and a row whose pair reads
