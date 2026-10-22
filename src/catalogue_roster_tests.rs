@@ -56,8 +56,11 @@ fn agent_roster_lists_all_nine_agents_with_version_form_sign_in_and_models() {
         "modelRoles:\n  default: anthropic/claude-sonnet-4-5\n  smol: openai/gpt-4.1-mini\n",
     )
     .unwrap();
-    // Gemini credential file in `home`.
-    std::fs::write(home.join(".gemini").join("oauth_creds.json"), "{}").unwrap();
+    // Gemini credential file in `home`, with something in it; and pi's `auth.json` as pi writes it at its first start, when nobody has
+    // signed in (`{}` is no sign-in).
+    std::fs::write(home.join(".gemini").join("oauth_creds.json"), r#"{"stand_in":"0123456789012345678901234"}"#).unwrap();
+    std::fs::create_dir_all(home.join(".pi").join("agent")).unwrap();
+    std::fs::write(home.join(".pi").join("agent").join("auth.json"), "{}").unwrap();
 
     let config = Config {
         own_screen_agents: vec!["claude".to_string()],
@@ -104,6 +107,9 @@ fn agent_roster_lists_all_nine_agents_with_version_form_sign_in_and_models() {
     assert_eq!(gemini.opens, "Thread");
     assert_eq!(gemini.signed_in, "yes");
     assert_eq!(gemini.models, None);
+
+    let pi = by_id("pi");
+    assert_eq!(pi.signed_in, "unknown", "a file of `{{}}` says nothing: not yes, and not no either");
 
     let grok = by_id("grok");
     assert!(!grok.installed);
