@@ -61,7 +61,9 @@ fn only_codexs_card_says_that_its_stop_leaves_a_command_running() {
     let saying: Vec<&str> = crate::vendors::all().iter().filter(|id| card_note(**id).is_some()).map(|id| id.spec().key).collect();
     assert_eq!(saying, ["codex"], "the agents whose Stop does not end their commands: the others end them, or are not known to leave them");
     let words = card_note(VendorId::Codex).expect("Codex's card says it");
-    assert!(words.contains("/stop") && words.contains("Codex"), "{words}");
+    // The two ways that a real Codex's Thread was seen to end the command (2026-10-22): asked to, and closed. Not a `/stop` in a Terminal,
+    // which is another Codex's.
+    assert!(words.contains("Ask Codex") && words.contains("close this Thread") && !words.contains("/stop"), "{words}");
 }
 
 #[test]

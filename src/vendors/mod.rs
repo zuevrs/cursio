@@ -379,7 +379,7 @@ pub trait VendorAcpQuirks: Send + Sync {
     }
 
     /// What to say once under a Stop that came while a shell command of the agent was running, for an agent whose Stop ends the turn and
-    /// leaves that command running (Codex: it goes on as a background terminal, which Codex's own `/stop` closes). `None` for an agent
+    /// leaves that command running (Codex: it goes on as a background terminal of the Thread's own Codex). `None` for an agent
     /// whose Stop ends its commands too, which is what a person takes a Stop to do.
     fn stop_leaves_commands_note(&self) -> Option<&'static str> {
         None
