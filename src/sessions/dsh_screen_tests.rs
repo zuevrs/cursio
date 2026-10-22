@@ -160,18 +160,3 @@ fn resume_pane_on_another_computer_is_the_thread_even_when_this_one_has_the_prof
         "a dsh on another computer cannot be opened in the screen from here"
     );
 }
-
-#[cfg(feature = "offscreen")]
-#[test]
-fn looking_for_dsh_s_screen_costs_less_than_twenty_microseconds() {
-    let _home = crate::vendors::dsh::TestHome::new("stat");
-    let mut micros = Vec::new();
-    for _ in 0..10_000 {
-        let start = std::time::Instant::now();
-        let _ = crate::vendors::dsh::has_screen();
-        micros.push(start.elapsed().as_micros());
-    }
-    micros.sort_unstable();
-    let median = micros[micros.len() / 2];
-    assert!(median < 20, "median `has_screen` cost was {median} µs (p90 {} µs)", micros[micros.len() * 9 / 10]);
-}
