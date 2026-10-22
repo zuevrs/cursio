@@ -173,6 +173,7 @@ mod agent_sheet_words;
 mod ask_card_calm;
 mod plan_strip_calm;
 mod new_room_sheet;
+mod sheet_click_away;
 use composer_and_bar::*;
 use mentions_and_drafts::*;
 use edit_and_revert::*;
