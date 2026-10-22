@@ -199,13 +199,13 @@ pub enum DeadEndButton {
 /// Which buttons a dead-end state offers: the one place that decides for a Thread that did not open, one whose program stopped,
 /// and one whose program is not installed. While the program is missing (`program_missing`), `"Open in Terminal"` is never offered;
 /// as soon as the program is found on disk (`!program_missing`), an agent that has its own screen offers `"Open in Terminal"` again.
-pub fn state_buttons(kind: DeadEnd, who: &str, has_install: bool, program_missing: bool) -> Vec<DeadEndButton> {
-    state_buttons_of(kind, who, has_install, program_missing, false)
+pub fn state_buttons(kind: DeadEnd, who: &str, has_install: bool, program_missing: bool, local: bool) -> Vec<DeadEndButton> {
+    state_buttons_of(kind, who, has_install, program_missing, false, local)
 }
 
 /// Like `state_buttons`, with `held` telling whether a `DeadEnd::DidNotOpen` state failed because another program holds the session.
-pub fn state_buttons_of(kind: DeadEnd, who: &str, has_install: bool, program_missing: bool, held: bool) -> Vec<DeadEndButton> {
-    let has_screen = Product::named(who).is_some();
+pub fn state_buttons_of(kind: DeadEnd, who: &str, has_install: bool, program_missing: bool, held: bool, local: bool) -> Vec<DeadEndButton> {
+    let has_screen = Product::named(who).is_some_and(|product| product.has_screen(local));
     let mut out = Vec::new();
     match kind {
         DeadEnd::DidNotOpen => {
@@ -279,7 +279,7 @@ impl States {
         let alarming = ended.code.is_some_and(|code| code != 0);
         let missing = command.as_deref().is_some_and(program_missing);
         let mut buttons: Vec<AnyElement> = Vec::new();
-        for button in state_buttons(DeadEnd::Stopped, &who, false, missing) {
+        for button in state_buttons(DeadEnd::Stopped, &who, false, missing, self.local) {
             match button {
                 DeadEndButton::ResumeThread => {
                     buttons.push(self.button_of(Tone::Sunken, "chat-ended-resume", "Resume Thread", Way::Resume(session.clone()), cx));

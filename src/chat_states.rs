@@ -964,7 +964,7 @@ impl States {
             div().min_w_0().child(SharedString::from(reason)).into_any_element()
         };
         let mut buttons: Vec<AnyElement> = Vec::new();
-        for button in state_buttons_of(kind, who, install.is_some(), missing, held) {
+        for button in state_buttons_of(kind, who, install.is_some(), missing, held, self.local) {
             match button {
                 DeadEndButton::TryAgain => {
                     buttons.push(self.button("chat-state-retry", words::TRY_AGAIN, Way::Resume(session.clone()), cx));
@@ -2074,11 +2074,11 @@ mod tests {
         assert!(!is_held_failure("no session: Internal error (session not found)"));
 
         assert_eq!(
-            state_buttons_of(DeadEnd::DidNotOpen, "Codex", false, false, true),
+            state_buttons_of(DeadEnd::DidNotOpen, "Codex", false, false, true, true),
             vec![DeadEndButton::TryAgain, DeadEndButton::ContinueInCopy, DeadEndButton::OpenInTerminal]
         );
         assert_eq!(
-            state_buttons_of(DeadEnd::DidNotOpen, "Codex", false, false, false),
+            state_buttons_of(DeadEnd::DidNotOpen, "Codex", false, false, false, true),
             vec![DeadEndButton::TryAgain, DeadEndButton::OpenInTerminal]
         );
     }
@@ -2088,3 +2088,5 @@ mod tests {
 mod window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod dead_ends_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod dsh_dead_end_tests;

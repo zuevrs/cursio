@@ -61,7 +61,7 @@ fn a_missing_program_gives_one_card_and_no_open_in_terminal(cx: &mut TestAppCont
         ),
     ];
     for (kind, who, has_install, missing, expected) in cases {
-        let buttons = state_buttons(kind, who, has_install, missing);
+        let buttons = state_buttons(kind, who, has_install, missing, true);
         if missing {
             assert!(
                 !buttons.contains(&DeadEndButton::OpenInTerminal),
@@ -188,15 +188,15 @@ fn a_thread_of_an_agent_with_no_screen_has_no_start_a_new_thread(cx: &mut TestAp
     // Table check over all nine vendors plus an unknown agent ("Helper").
     for &vendor in crate::vendors::all() {
         let spec = vendor.spec();
-        let has_screen = crate::sessions::Product::named(spec.display_name).is_some();
-        let buttons = state_buttons(DeadEnd::DidNotOpen, spec.display_name, false, false);
+        let has_screen = crate::sessions::Product::named(spec.display_name).is_some_and(|product| product.has_screen(true));
+        let buttons = state_buttons(DeadEnd::DidNotOpen, spec.display_name, false, false, true);
         if has_screen {
             assert_eq!(buttons, vec![DeadEndButton::TryAgain, DeadEndButton::OpenInTerminal], "{}", spec.display_name);
         } else {
             assert_eq!(buttons, vec![DeadEndButton::TryAgain], "{}", spec.display_name);
         }
     }
-    assert_eq!(state_buttons(DeadEnd::DidNotOpen, "Helper", false, false), vec![DeadEndButton::TryAgain]);
+    assert_eq!(state_buttons(DeadEnd::DidNotOpen, "Helper", false, false, true), vec![DeadEndButton::TryAgain]);
 
     // Window check: `chat-state-new` is not drawn for an agent without its own screen ("Helper" and "Goose": not one of the eight, and
     // Gemini CLI and dsh have a screen since `fix16_agent_dsh_gemini`, so they are in the table above with the others).
