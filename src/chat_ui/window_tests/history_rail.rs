@@ -157,18 +157,47 @@ fn the_strip_is_not_drawn_in_a_pane_narrower_than_400(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_thread_of_fewer_than_three_messages_has_no_strip_and_one_of_three_has_it(cx: &mut TestAppContext) {
-    let (_guard, handle, terminal, view) = chat_window(cx, true, turns(2, 12));
+fn a_thread_of_one_message_has_no_strip_and_the_second_message_makes_one_of_two_dashes(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, turns(1, 12));
     size_to(cx, handle, 1280.0, 700.0);
-    assert!(!boxes(cx, handle).contains_key("history-rail"), "two messages are no strip");
-    // The third comes while the window is open.
+    assert!(!boxes(cx, handle).contains_key("history-rail"), "a message alone is no strip");
+    // The second comes while the window is open.
     cx.update(|cx| {
         terminal.update(cx, |terminal, cx| terminal.hears(&turns(1, 12), cx));
         view.update(cx, |view, cx| view.sync(cx));
     });
     settle(cx, handle);
-    let three = boxes(cx, handle);
-    assert!(three.contains_key("history-rail") && dashes_in(&three) == 3, "three are: {:?}", three.keys().collect::<Vec<_>>());
+    let two = boxes(cx, handle);
+    assert!(two.contains_key("history-rail") && dashes_in(&two) == 2, "two are: {:?}", two.keys().collect::<Vec<_>>());
+    // The Thread is at its end, so the second is the one that is read, and it is the longer of the two: two dashes of one length would read
+    // as an equals sign, and say nothing of where the person is.
+    assert_eq!(two["history-rail-active"], two["history-rail-dash-1"], "the second is read at the end of the Thread");
+    assert!(two["history-rail-dash-1"].2 > two["history-rail-dash-0"].2, "and it is longer than the first: {:?}", two);
+}
+
+#[gpui_kit::test]
+fn a_press_on_either_dash_of_two_goes_to_its_message_and_the_longer_dash_follows_it(cx: &mut TestAppContext) {
+    // Two messages with answers that do not fit one screen, the second tall enough for its row to be brought to the top: the strip is there,
+    // and each dash is a place to go to.
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, turns(2, 40));
+    size_to(cx, handle, 1280.0, 700.0);
+    let drawn = boxes(cx, handle);
+    assert_eq!(dashes_in(&drawn), 2, "{:?}", drawn.keys().collect::<Vec<_>>());
+    let centre = |dash: (f32, f32, f32, f32)| (dash.0 + dash.2 / 2.0, dash.1 + dash.3 / 2.0);
+    let (x, y0) = centre(drawn["history-rail-dash-0"]);
+    cx.update_window(handle, |_, window, cx| press_at(window, cx, x, y0)).unwrap();
+    settle(cx, handle);
+    let first = cx.update_window(handle, |_, _, cx| row_under_top(&view, 0, cx)).unwrap();
+    assert!(first.is_some_and(|top| (top - S4).abs() <= 2.0), "a press on the first dash goes to his first message (the item 0): {first:?}");
+    let after = boxes(cx, handle);
+    assert_eq!(after["history-rail-active"], after["history-rail-dash-0"], "and the first is the one that is read now");
+    let (x, y1) = centre(after["history-rail-dash-1"]);
+    cx.update_window(handle, |_, window, cx| press_at(window, cx, x, y1)).unwrap();
+    settle(cx, handle);
+    let second = cx.update_window(handle, |_, _, cx| row_under_top(&view, 3, cx)).unwrap();
+    assert!(second.is_some_and(|top| (top - S4).abs() <= 2.0), "a press on the second goes to his second message (the item 3): {second:?}");
+    let last = boxes(cx, handle);
+    assert_eq!(last["history-rail-active"], last["history-rail-dash-1"], "and the second is the one that is read now");
 }
 
 #[gpui_kit::test]
@@ -513,19 +542,19 @@ fn a_thread_that_is_cleared_while_the_panel_is_up_takes_the_strip_and_the_panel_
     point_on_the_strip(cx, handle);
     assert!(boxes(cx, handle).contains_key("history-rail-panel"));
     let mut again = vec![Event::Reset, Event::Hello { who: "Claude".into(), cwd: "/w".into(), ready: true, session: Some("s2".into()) }];
-    again.extend(turns(2, 6));
+    again.extend(turns(1, 12));
     cx.update(|cx| {
         terminal.update(cx, |terminal, cx| terminal.hears(&again, cx));
         view.update(cx, |view, cx| view.sync(cx));
     });
     settle(cx, handle);
     let cleared = boxes(cx, handle);
-    assert!(!cleared.contains_key("history-rail") && panel_names(&cleared).is_empty(), "two messages are no strip, and no panel: {:?}", panel_names(&cleared));
-    // Three come again, the pointer having gone to the text: the strip is back and the panel is not up.
+    assert!(!cleared.contains_key("history-rail") && panel_names(&cleared).is_empty(), "a message alone is no strip, and no panel: {:?}", panel_names(&cleared));
+    // A second comes, the pointer having gone to the text: the strip is back and the panel is not up.
     cx.update_window(handle, |_, window, cx| move_to(window, cx, AWAY, 300.0)).unwrap();
     settle(cx, handle);
     cx.update(|cx| {
-        terminal.update(cx, |terminal, cx| terminal.hears(&turns(1, 6), cx));
+        terminal.update(cx, |terminal, cx| terminal.hears(&turns(1, 12), cx));
         view.update(cx, |view, cx| view.sync(cx));
     });
     settle(cx, handle);

@@ -91,14 +91,36 @@ fn at_950_870_850_766_678_and_420_the_strip_is_in_the_edge_and_the_words_stop_sh
 }
 
 #[gpui_kit::test]
+fn two_messages_have_a_strip_of_two_dashes_at_400_700_900_and_1400_and_the_words_stop_short_of_it(cx: &mut TestAppContext) {
+    // Two messages whose answers do not fit one screen (a Thread that fits has no strip at any number of messages: `Hidden::Fits`).
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(2, 12));
+    for width in [400.0_f32, 700.0, 900.0, 1400.0] {
+        size_to(cx, handle, width, 700.0);
+        let drawn = boxes(cx, handle);
+        assert_eq!(dashes_in(&drawn), 2, "at {width}: a dash for each of his two messages: {:?}", drawn.keys().filter(|name| name.starts_with("history")).collect::<Vec<_>>());
+        let frame = drawn["history-rail"];
+        assert_eq!(frame.2, FRAME, "at {width} the frame is {FRAME} points wide: {frame:?}");
+        assert!(frame.2 >= crate::controls::HIT && frame.3 >= crate::controls::HIT, "at {width} a thumb finds {} points each way: {frame:?}", crate::controls::HIT);
+        assert!((frame.0 - INSET).abs() <= 0.5, "at {width} it begins {INSET} points from the pane's left edge: {frame:?}");
+        let (first, second) = (drawn["history-rail-dash-0"], drawn["history-rail-dash-1"]);
+        assert!(second.1 > first.1 + first.3, "at {width} the dashes do not touch: {first:?} {second:?}");
+        assert_eq!(drawn["history-rail-active"], second, "at {width} the second is read, as the Thread is at its end");
+        assert!(second.2 > first.2, "at {width} the one that is read is the longer: {first:?} {second:?}");
+        let (left, _) = extent(&drawn);
+        assert!(left >= frame.0 + frame.2 + AIR - 0.5, "at {width} the words begin at {left} and the frame ends at {}: never over the words", frame.0 + frame.2);
+    }
+}
+
+#[gpui_kit::test]
 fn every_dash_has_a_frame_of_at_least_24_points_in_height_in_the_narrowest_pane_that_has_the_strip(cx: &mut TestAppContext) {
-    // Three messages: the fewest that have a strip, and so the smallest frame (3 x 11 + 2 x 6 = 45 points: a press anywhere in it goes to the nearest dash).
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(3, 8));
+    // Two messages: the fewest that have a strip, and so the smallest frame (2 x 11 + 2 x 6 = 34 points: a press anywhere in it goes to the nearest dash).
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(2, 8));
     size_to(cx, handle, NARROWEST, 700.0);
     let drawn = boxes(cx, handle);
-    assert_eq!(dashes_in(&drawn), 3, "the strip is there at {NARROWEST}: {:?}", drawn.keys().filter(|name| name.starts_with("history")).collect::<Vec<_>>());
+    assert_eq!(dashes_in(&drawn), 2, "the strip is there at {NARROWEST}: {:?}", drawn.keys().filter(|name| name.starts_with("history")).collect::<Vec<_>>());
     let frame = drawn["history-rail"];
     assert!(frame.3 >= crate::controls::HIT, "the frame is {} points tall at the narrowest: {frame:?}", crate::controls::HIT);
+    assert!((frame.3 - 34.0).abs() <= 0.5, "and it is the 34 points of two dashes: {frame:?}");
     let (left, right) = extent(&drawn);
     assert!((right - left - 344.0).abs() <= 0.5, "344 points of words are left: {left} to {right}");
 }
@@ -114,23 +136,23 @@ fn under_400_the_strip_goes_and_the_words_have_the_whole_row(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
-fn a_thread_of_two_messages_keeps_all_its_width_and_the_third_makes_the_words_give_way(cx: &mut TestAppContext) {
-    let (_guard, handle, terminal, view) = chat_window(cx, true, turns(2, 12));
+fn a_thread_of_one_message_keeps_all_its_width_and_the_second_makes_the_words_give_way(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, turns(1, 12));
     size_to(cx, handle, 678.0, 700.0);
-    let two = boxes(cx, handle);
-    assert!(!two.contains_key("history-rail"), "two messages are no strip");
-    let (left, right) = extent(&two);
+    let one = boxes(cx, handle);
+    assert!(!one.contains_key("history-rail"), "a message alone is no strip");
+    let (left, right) = extent(&one);
     assert!((left - S4).abs() <= 0.5, "and no room is kept for one at the left: {left}");
     assert!((right - (678.0 - 16.0)).abs() <= 0.5, "nor at the right: {right}");
-    // The third comes while the window is open: the strip comes and the Thread lays its rows out again for it, with no other cause.
+    // The second comes while the window is open: the strip comes and the Thread lays its rows out again for it, with no other cause.
     cx.update(|cx| {
         terminal.update(cx, |terminal, cx| terminal.hears(&turns(1, 12), cx));
         view.update(cx, |view, cx| view.sync(cx));
     });
     settle(cx, handle);
-    let three = boxes(cx, handle);
-    assert_eq!(dashes_in(&three), 3, "three are the first that have it: {:?}", three.keys().filter(|name| name.starts_with("history")).collect::<Vec<_>>());
-    let (left, right) = extent(&three);
+    let two = boxes(cx, handle);
+    assert_eq!(dashes_in(&two), 2, "two are the first that have it: {:?}", two.keys().filter(|name| name.starts_with("history")).collect::<Vec<_>>());
+    let (left, right) = extent(&two);
     assert!((left - REACH).abs() <= 0.5, "and the words begin at the strip's reach: {left}");
     assert!((right - (678.0 - 16.0)).abs() <= 0.5, "and still go to the right margin, which gives up nothing: {right}");
 }

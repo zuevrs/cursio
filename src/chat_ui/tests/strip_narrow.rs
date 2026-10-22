@@ -75,12 +75,16 @@ fn the_pane_widths_that_were_looked_at() {
 
 #[test]
 fn a_thread_that_has_no_strip_keeps_all_of_its_room() {
-    assert_eq!(gutter_for(2, Some(678.0)), 0.0, "two messages are no strip");
+    assert_eq!(gutter_for(1, Some(678.0)), 0.0, "a message alone is no strip");
     assert_eq!(gutter_for(0, Some(678.0)), 0.0);
     assert_eq!(gutter_for(12, None), 0.0, "a pane that is not measured yet is drawn whole, as the strip waits for the measure");
     assert_eq!(gutter_for(12, Some(399.9)), 0.0, "under the narrowest pane there is no strip and so no room kept for it");
-    assert_eq!(gutter_for(3, Some(678.0)), 24.0, "three messages are the first that have it");
+    assert_eq!(gutter_for(2, Some(399.9)), 0.0, "and not for two messages either");
+    assert_eq!(gutter_for(2, Some(678.0)), 24.0, "two messages are the first that have it");
+    assert_eq!(gutter_for(3, Some(678.0)), 24.0, "and so have the ones after them");
+    assert_eq!(gutter_for(2, Some(850.0)), 10.0, "a pane that lacks a little of the room the strip wants has the little that it lacks");
     assert_eq!(gutter_for(12, Some(950.0)), 0.0, "a wide pane needs none");
+    assert_eq!(gutter_for(2, Some(950.0)), 0.0, "two messages in a wide pane need none either");
 }
 
 #[test]

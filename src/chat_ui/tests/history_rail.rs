@@ -213,11 +213,16 @@ fn the_strip_is_not_drawn_in_a_pane_narrower_than_400() {
 }
 
 #[test]
-fn a_thread_of_fewer_than_three_messages_has_no_strip() {
-    for messages in 0..3 {
+fn a_message_alone_has_no_strip_and_two_have_one() {
+    // Two, as DSH Desktop draws it (the owner's reference): a message and the one to move to. A Thread of one has nowhere to go.
+    assert_eq!(LEAST, 2);
+    for messages in 0..LEAST {
         assert_eq!(hidden_for(messages, Some(1280.0), false), Some(Hidden::Few), "{messages} messages");
     }
-    assert_eq!(hidden_for(3, Some(1280.0), false), None, "three is the first that is drawn");
+    assert_eq!(hidden_for(2, Some(1280.0), false), None, "two is the first that is drawn");
+    assert_eq!(hidden_for(2, Some(NARROWEST), false), None, "and in the narrowest pane that has a strip");
+    assert_eq!(hidden_for(2, Some(NARROWEST - 0.1), false), Some(Hidden::Narrow), "and not in a pane that is narrower than that");
+    assert_eq!(hidden_for(2, Some(1280.0), true), Some(Hidden::Fits), "two that are all in view have nothing to move through, as any others");
 }
 
 #[test]
@@ -236,7 +241,8 @@ fn a_thread_that_fits_on_one_screen_has_no_strip() {
 #[test]
 fn a_pane_that_has_not_been_measured_yet_draws_nothing_so_that_a_narrow_one_never_flashes_it() {
     assert_eq!(hidden_for(12, None, false), Some(Hidden::Unmeasured));
-    assert_eq!(hidden_for(2, None, false), Some(Hidden::Few), "too few messages is the first thing said");
+    assert_eq!(hidden_for(1, None, false), Some(Hidden::Few), "too few messages is the first thing said");
+    assert_eq!(hidden_for(2, None, false), Some(Hidden::Unmeasured), "and two are enough to wait for the measure");
 }
 
 // ---- what a row says ---------------------------------------------------------------------------------------------------------------
@@ -314,9 +320,20 @@ fn a_press_on_the_frame_is_nearest_to_the_dash_whose_cell_it_is_in_and_never_off
 }
 
 #[test]
+fn a_press_on_a_stack_of_two_goes_to_the_first_above_the_middle_of_the_frame_and_to_the_second_under_it() {
+    // The frame of two is 34 points: 6 over the first dash, a cell of 11 for each, 6 under the second.
+    assert_eq!(nearest(0.0, 2), 0);
+    assert_eq!(nearest(6.0 + 10.9, 2), 0, "the lower edge of the first cell is the first");
+    assert_eq!(nearest(6.0 + 11.0, 2), 1, "and the next point is the second");
+    assert_eq!(nearest(frame_height(2), 2), 1, "the foot of the frame is the second, never a third that is not there");
+    assert_eq!(nearest(1000.0, 2), 1);
+}
+
+#[test]
 fn the_frame_is_as_high_as_its_dashes_and_the_room_over_the_first_and_under_the_last() {
     assert_eq!(frame_height(12), 12.0 * 11.0 + 12.0);
     assert_eq!(frame_height(3), 45.0);
+    assert_eq!(frame_height(LEAST), 34.0, "the smallest frame is the one of two dashes, and it is still more than the 24 points of a control");
 }
 
 #[test]
@@ -324,8 +341,23 @@ fn a_low_room_holds_fewer_dashes_but_never_fewer_than_three_or_more_than_twenty(
     assert_eq!(fit_most(900.0), 20);
     assert_eq!(fit_most(284.0), 20, "twenty dashes and the air above and under them");
     assert_eq!(fit_most(200.0), 14);
-    assert_eq!(fit_most(60.0), 3, "a room that is hardly there still gets the least that the strip is drawn with");
+    assert_eq!(fit_most(60.0), 3, "a room that is hardly there still gets the least that a stack that is cut is drawn with");
     assert_eq!(fit_most(0.0), 3);
+}
+
+#[test]
+fn a_stack_of_two_is_drawn_whole_at_any_height_and_a_longer_one_is_never_cut_to_fewer_than_it_can_keep() {
+    // A Thread of `LEAST` messages is never thinned: both dashes, whether the room holds a hundred or none.
+    for height in [0.0, 30.0, 60.0, 200.0, 900.0] {
+        for active in 0..LEAST {
+            assert_eq!(thinned(LEAST, active, fit_most(height)), vec![0, 1], "{height} points, at {active}");
+        }
+    }
+    // A longer one in a room that hardly holds one keeps the first, the last and the one that is read. `thinned` gives every dash back when it
+    // is asked for fewer than it can keep, so a `fit_most` that fell to `LEAST` would draw all ten dashes into a room that holds none.
+    let keep = thinned(10, 4, fit_most(0.0));
+    assert_eq!(keep.len(), 3, "{keep:?}");
+    assert!(keep.contains(&0) && keep.contains(&9) && keep.contains(&4), "{keep:?}");
 }
 
 #[test]

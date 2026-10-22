@@ -26,10 +26,14 @@ pub(super) const INSET: f32 = 8.0;
 pub(super) const FRAME: f32 = 28.0;
 /// A few points of air between the frame and the column of the Thread.
 pub(super) const AIR: f32 = 4.0;
-/// How many messages there must be for the strip to be of any use.
-pub(super) const LEAST: usize = 3;
+/// How many messages there must be for the strip to be of any use: two, a message and the one to move to (a Thread of one has nowhere to go,
+/// and a pane that holds no Thread has none). DSH Desktop, the program the owner named first, draws its strip from two messages as well.
+pub(super) const LEAST: usize = 2;
 /// How many dashes the stack has at most: more messages are thinned (`thinned`).
 pub(super) const MOST: usize = 20;
+/// The fewest dashes that a thinned stack is cut to: the first, the last and the one that is read. It is a rule of thinning and not of how
+/// many messages the strip needs (`LEAST`): a stack cut to fewer could not keep all of them, and a Thread of `LEAST` messages is never cut.
+const THINNEST: usize = 3;
 /// How close to the end of the list the person is, in points, for the strip to say that the person is at the last message.
 pub(super) const BOTTOM: f32 = 25.0;
 /// How far under the point where `reveal` lands a row a message must begin, in points, to be the one that is read: a row that has
@@ -108,7 +112,7 @@ pub(super) fn older_than_cut(ix: usize, from: usize) -> bool {
 
 /// At most `most` of the `n` dashes, evenly spread, with the first, the last and the active one always among them.
 pub(super) fn thinned(n: usize, active: usize, most: usize) -> Vec<usize> {
-    if n <= most || most < 3 {
+    if n <= most || most < THINNEST {
         return (0..n).collect();
     }
     let mut keep: Vec<usize> = (0..most).map(|i| (i * (n - 1) + (most - 1) / 2) / (most - 1)).collect();
@@ -186,7 +190,7 @@ pub(super) fn fits_on_screen(from: usize, first: Option<usize>, rows: &Rows, top
 /// Why the strip is not drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Hidden {
-    /// Fewer than `LEAST` messages, which is what a pane that holds no Thread (a Terminal) has.
+    /// Fewer than `LEAST` messages: a Thread of one message, or a pane that holds no Thread (a Terminal has none).
     Few,
     /// The pane's width is not known yet: the strip is drawn from the second frame on, so that a pane that is too narrow for it never
     /// shows it for one.
@@ -394,9 +398,10 @@ pub(super) fn frame_height(shown: usize) -> f32 {
 
 /// How many dashes a room `height` points tall holds, so that the stack, centred in it, never runs into its top or its foot (a card or a
 /// strip that is docked over the composer takes room from the Thread, and the room is what is left): at most `MOST`, and never fewer
-/// than `LEAST`.
+/// than `THINNEST` (and not `LEAST`): a stack of two is drawn whole at any height, and a longer one that is cut keeps its first, its last and
+/// the one that is read at the least.
 pub(super) fn fit_most(height: f32) -> usize {
-    (((height - 2.0 * (PAD + EDGE)) / PITCH).floor().max(0.0) as usize).clamp(LEAST, MOST)
+    (((height - 2.0 * (PAD + EDGE)) / PITCH).floor().max(0.0) as usize).clamp(THINNEST, MOST)
 }
 
 /// Which of the `shown` dashes a press `y` points under the top of the frame is nearest to.
