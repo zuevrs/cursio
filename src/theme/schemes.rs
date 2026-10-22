@@ -153,8 +153,9 @@ fn build() -> Vec<Scheme> {
             ],
         }),
         // The accent is the mauve a little deeper, 0x7519ec, so that it reads as a word on the sidebar and on the Board's chip (0x8839ef read 4.4 and 3.8 to 1).
+        // The cursor is the rosewater 0xdc8a78 a step deeper, 0xd36c56: the block was 2.3 to 1 on this paper, and the letter that stands in it is the paper's own colour.
         scheme("catppuccin-latte", "Catppuccin Latte", Light, Numbers {
-            bg: 0xeff1f5, fg: 0x4c4f69, cursor: 0xdc8a78, selection: 0xccd0da, accent: 0x7519ec,
+            bg: 0xeff1f5, fg: 0x4c4f69, cursor: 0xd36c56, selection: 0xccd0da, accent: 0x7519ec,
             ansi: [
                 0x5c5f77, 0xd20f39, 0x40a02b, 0xdf8e1d, 0x1e66f5, 0xea76cb, 0x179299, 0xacb0be,
                 0x6c6f85, 0xac0c2f, 0x348323, 0xb77418, 0x1954c9, 0xc061a6, 0x13787d, 0xbcc0cc,
