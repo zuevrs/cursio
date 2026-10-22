@@ -104,9 +104,12 @@ fn unavailable(name: String, dim: gpui_kit::Hsla) -> AnyElement {
 }
 
 /// What a card keeps besides its pictures and its rows, in points: the room of the card, a head of one or two lines, the foot and the
-/// gaps between them. Measured on the ask card with one picture and three choices at 860 pt wide (`ask_card_calm` and
-/// `the_card_keeps_this_much_besides_its_pictures_and_rows` in `pictures.rs`): padding, head, gaps and foot, not the well or the rows.
-const CARD_KEEPS: f32 = 136.0;
+/// gaps between them. Measured, not worked out from a picture: `window_tests/ask_card_keeps.rs` draws the card of the golden
+/// `golden_ask_pictures_one` (a quiet title over a question of one line and a note, one picture with its words, three choices and the row
+/// for words of the user's own, a foot of one button) and takes the box of its pictures and the box of its rows from the card's height:
+/// 135.4 points. This is that, up to the point: a card that is given exactly its room must not scroll for a fraction of one. A question
+/// of a second line is 20 points more than this, and the card's own scroll keeps its buttons where they are for them.
+pub(super) const CARD_KEEPS: f32 = 136.0;
 /// What the well of the pictures keeps of its own: the room round them, and a line for a caption when one of them has words.
 const WELL_ROOM: f32 = 16.0;
 const CAPTION_ROOM: f32 = 20.0;
@@ -603,8 +606,10 @@ mod tests {
         // A window of 600 (a card of 350) with a full list: a thumbnail, and the card scrolls, with its buttons where they are.
         assert_eq!(height_in(180.0, 350.0, kept(6, 0), true), LEAST_HEIGHT);
         assert_eq!(height_in(140.0, 0.0, kept(6, 0), true), LEAST_HEIGHT, "a window with no room at all still gives a thumbnail");
-        // And a command takes its place before the picture does.
-        assert!(height_in(180.0, 450.0, kept(0, 6), true) < 140.0);
+        // And a command takes its place before the picture does: a block of six lines is room that the picture has not.
+        let with_a_command = height_in(180.0, 450.0, kept(0, 6), true);
+        assert!(with_a_command < height_in(180.0, 450.0, kept(0, 0), true));
+        assert_eq!(with_a_command, 450.0 - CARD_KEEPS - WELL_ROOM - CAPTION_ROOM - kept(0, 6));
     }
 
     #[test]
@@ -922,7 +927,7 @@ mod in_a_window {
     use super::super::window_tests::chat_window;
     use super::*;
     use crate::chat::Event;
-    use gpui_kit::{App, TestAppContext, Window};
+    use gpui_kit::TestAppContext;
     use gpui_kit::test::TestWindowExt as _;
     use std::collections::BTreeMap;
 
@@ -950,45 +955,6 @@ mod in_a_window {
         let path = dir.join(name);
         std::fs::write(&path, crate::term_images::encode_uncompressed_png(width, height, 6, &pixels).unwrap()).unwrap();
         path
-    }
-
-    fn drawn_at(window: &mut Window, cx: &mut App, width: f32) -> BTreeMap<String, [f32; 4]> {
-        window.resize(gpui_kit::size(px(width), px(820.0)));
-        window.bounds_changed(cx);
-        for _ in 0..3 {
-            window.render_frame(cx);
-        }
-        crate::probe::forget();
-        window.render_frame(cx);
-        drawn(window, cx)
-    }
-
-    #[gpui_kit::test]
-    fn the_card_keeps_this_much_besides_its_pictures_and_rows_for_one_picture_and_three_choices(cx: &mut TestAppContext) {
-        use crate::design::card as anatomy;
-        let path = picture_file("chrome.png", 400, 300);
-        let said = vec![
-            Event::User { text: "pick".into(), queued: false, files: Vec::new() },
-            Event::Working { doing: Some("thinking".into()), secs: 0 },
-            Event::Ask {
-                id: 1,
-                what: AskKind::Question,
-                title: "Which way?".into(),
-                details: vec![],
-                offers: vec!["First".into(), "Second".into(), "Third".into()],
-                shape: chat::Shape { pictures: vec![chat::AskPicture { uri: format!("file://{}", path.display()), alt: "screen".into(), data_uri: None }], ..Default::default() },
-            },
-        ];
-        let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
-        cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.ask_sync(window, cx))).unwrap();
-        let boxes = cx.update_window(handle, |_, window, cx| drawn_at(window, cx, 860.0)).unwrap();
-        let card = boxes.get("chat-ask-1").copied().expect("the card");
-        let pics = boxes.get("chat-ask-1-pictures").copied().expect("the pictures");
-        let send = boxes.get("chat-ask-1-send").copied().expect("the foot");
-        let above = pics[1] - card[1] - anatomy::PAD;
-        let below = card[1] + card[3] - anatomy::PAD - send[1] - send[3];
-        let measured = above + below + 2.0 * anatomy::GAP;
-        assert!((measured - CARD_KEEPS).abs() < 2.0, "the chrome is {measured} and CARD_KEEPS is {CARD_KEEPS}");
     }
 
     #[gpui_kit::test]
