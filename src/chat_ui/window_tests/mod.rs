@@ -164,6 +164,7 @@ mod ghost_chips;
 mod page_switch;
 mod row_look;
 mod family_cost;
+mod family_card;
 mod agent_sheet;
 mod agent_sheet_doors;
 mod agent_sheet_never;

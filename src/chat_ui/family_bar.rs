@@ -13,11 +13,12 @@
 
 use super::*;
 use crate::controls::{self, FieldState};
+use crate::design::card as anatomy;
 use crate::family::{self, Bar, Event, FeedSource, Kin};
 use crate::rail::Look;
 
 /// How tall the list is at most before it scrolls inside itself: six rows fit when one of them asks (a head over it of one line makes the
-/// bar about 260 points). Twelve panes, which were two lists of 230 and 168 points under two heads, are this one.
+/// bar about 270 points). Twelve panes, which were two lists of 230 and 168 points under two heads, are this one.
 const MOST_HEIGHT: f32 = 230.0;
 
 /// What the chat keeps of the bar between frames.
@@ -163,6 +164,8 @@ impl ChatView {
                 .map(|(pane, field)| (*pane, field.clone(), field.read(cx).focus.is_focused(window)))
                 .collect();
             let refusal = bar.refused.as_ref().filter(|_| !bar.kids.is_empty()).map(|note| refusal_line(&Event::Refused(note.clone()), theme));
+            // The rows come straight under the head, which has its own room under its words, and a row is as high as every row of a list in a
+            // card (`anatomy::ROW`), so the list needs the room of the card at its sides and its foot only.
             let list = div()
                 .id("chat-family-list")
                 .w_full()
@@ -170,9 +173,9 @@ impl ChatView {
                 .overflow_y_scroll()
                 .flex()
                 .flex_col()
-                .gap(px(S2))
-                .px(px(S3))
-                .py(px(S2))
+                .gap(px(anatomy::ROW_GAP))
+                .px(px(anatomy::PAD))
+                .pb(px(anatomy::GAP))
                 .children(refusal)
                 .children(bar.kids.iter().map(|kin| {
                     let answer = answers.iter().find(|(pane, ..)| *pane == kin.pane).map(|(_, field, focused)| (field.clone(), *focused));
@@ -181,8 +184,9 @@ impl ChatView {
             named(list, || "chat-family-list".to_string())
         });
         let head = head_of(&bar, open, theme, &view);
-        // A card of the card's own tone and radius, as the roster of the agents of the chat itself is: the head and the list are of one
-        // tone, so a line of one point stands between them.
+        // A card of the anatomy of the calm way: the corner of a card that stands alone, the ground of the field it stands over, and the 7 per
+        // cent ring of that ground (`anatomy::frame` is of a tone of the ladder, and the field's ground is no rung of it). The head and the
+        // list are of one tone and no line stands between them: the head's own room says where one ends.
         Some(
             named(div(), || "chat-family-card".to_string())
                 .w_full()
@@ -191,10 +195,10 @@ impl ChatView {
                 .flex()
                 .flex_col()
                 .overflow_hidden()
-                .rounded(px(design::R_PANEL))
+                .rounded(px(anatomy::CORNER))
                 .bg(field_ground(theme))
+                .edged(design::edge_on(&theme, field_ground(theme)))
                 .child(head)
-                .children(rows.is_some().then(|| dock_divider(theme)))
                 .children(rows)
                 .into_any_element(),
         )
@@ -217,14 +221,16 @@ fn head_of(bar: &Bar, open: bool, theme: Theme, view: &WeakEntity<ChatView>) -> 
     } else {
         (theme.text, dim)
     };
+    // The head of a card: the card's padding at its sides and `GAP` over and under its line, which is the size of the name of a card (14,
+    // medium; it was 11).
     let head = div()
         .id("chat-family-pill")
         .w_full()
         .flex()
         .items_center()
-        .gap(px(S2))
-        .px(px(S3))
-        .py(px(S1 + 2.0))
+        .gap(px(anatomy::GAP))
+        .px(px(anatomy::PAD))
+        .py(px(anatomy::GAP))
         .when_some(bar.refused.as_ref().filter(|_| refused_only).and_then(|note| Some((note.clone(), family::refusal_hint(note)?))), |this, (note, means)| {
             this.tooltip(widgets::tip_with(note, means, theme))
         })
@@ -235,7 +241,14 @@ fn head_of(bar: &Bar, open: bool, theme: Theme, view: &WeakEntity<ChatView>) -> 
         })
         .child(glyph(assets::GIT_BRANCH, 12.0, lead))
         .child(named(
-            div().min_w_0().truncate().text_size(px(META)).font_weight(FontWeight::MEDIUM).text_color(ink).child(SharedString::from(bar.head())),
+            div()
+                .min_w_0()
+                .truncate()
+                .text_size(px(anatomy::HEAD))
+                .line_height(px(anatomy::HEAD_LINE))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(ink)
+                .child(SharedString::from(bar.head())),
             || "chat-family-words".to_string(),
         ))
         .child(div().flex_1())
@@ -248,7 +261,7 @@ fn head_of(bar: &Bar, open: bool, theme: Theme, view: &WeakEntity<ChatView>) -> 
 /// words (`dim`, the legible grey: the theme's faint text is for marks) that keep their place whole where the words of the head are cut
 /// (`flex_none`), and say whom they are of, in the order they started, when pointed at.
 fn cost_chip(cost: &family::Cost, words: String, ink: gpui_kit::Hsla, theme: Theme) -> AnyElement {
-    let chip = div().id("chat-family-cost").flex_none().text_size(px(META)).text_color(ink).child(SharedString::from(words));
+    let chip = div().id("chat-family-cost").flex_none().text_size(px(anatomy::SUB)).text_color(ink).child(SharedString::from(words));
     let chip = match cost.tip() {
         Some((title, hint)) => chip.tooltip(widgets::tip_with(title, hint, theme)),
         None => chip,
@@ -264,14 +277,17 @@ fn refusal_line(refusal: &Event, theme: Theme) -> AnyElement {
         .w_full()
         .min_w_0()
         .truncate()
-        .text_size(px(META))
+        .text_size(px(anatomy::SUB))
         .text_color(legible(theme.danger, theme))
         .when_some(family::refusal_hint(&words), |this, means| this.tooltip(widgets::tip_with(words.clone(), means, theme)))
         .child(SharedString::from(words))
         .into_any_element()
 }
 
-/// A small word in a box with an edge: Open, Stop, Send. Pointed at it is washed like every thing that is pointed at, and its edge stays.
+/// A word with no box: Open, Stop, Send, in the one recipe that a card has for what is quiet, which is the library's ghost button
+/// (`widgets::Kind::Quiet`: nothing round it until it is pointed at, 28 points high so that it is pressed without aim) in the ink of what it
+/// means. The Board's foot has the same words in the same recipe. Here the room at its sides is `GAP` and not the button's 14, because a row of a
+/// pane that is 230 points wide has Open and Stop to fit in it, and it is no stop of the Tab key, as the boxed words were not.
 pub(super) fn word_button(
     what: &'static str,
     pane: u32,
@@ -280,21 +296,13 @@ pub(super) fn word_button(
     theme: Theme,
     on: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    let button = div()
-        .id((what, pane as usize))
-        .flex_none()
-        .px(px(S1 + 2.0))
-        .py(px(1.0))
-        .rounded(px(crate::design::R_SMALL))
-        .border_1()
-        .border_color(theme.card_border)
-        .cursor_pointer()
-        .hover(move |style| style.bg(theme.pill_hover))
-        .text_size(px(META))
+    let word = widgets::button((what, pane as usize), label, widgets::Kind::Quiet, theme)
+        .px(px(anatomy::GAP))
+        .text_size(px(anatomy::SUB))
         .text_color(ink)
-        .child(label)
+        .tab_stop(false)
         .on_click(move |_: &ClickEvent, window, cx| on(window, cx));
-    named(button, move || format!("{what}-{pane}")).into_any_element()
+    named(word, move || format!("{what}-{pane}")).into_any_element()
 }
 
 /// The row of a pane: how it stands (the dot), its name, its latest event in words, and Open and Stop; under it, for a pane that asks, the
@@ -326,10 +334,11 @@ fn kin_row(kin: &Kin, event: Event, answer: Option<(Entity<Field>, bool)>, theme
     let line = div()
         .id(("chat-family-line", pane as usize))
         .w_full()
+        .min_h(px(anatomy::ROW))
         .flex()
         .items_center()
-        .gap(px(S2))
-        .text_size(px(META))
+        .gap(px(anatomy::GAP))
+        .text_size(px(anatomy::SUB))
         .when_some(hover, |line, (title, said)| match said {
             Some(said) => line.tooltip(widgets::tip_with(title, said, theme)),
             None => line.tooltip(widgets::tip_of(title, None, theme)),
@@ -337,7 +346,9 @@ fn kin_row(kin: &Kin, event: Event, answer: Option<(Entity<Field>, bool)>, theme
         .child(div().w(px(14.0)).flex_none().flex().items_center().justify_center().child(widgets::dot(tone, 6.0)))
         .child(
             div()
-                .flex_none()
+                // The name is what gives way when the pane is too narrow for the row (a window of 560 leaves 230 points): it is cut with an
+                // ellipsis, and Open and Stop, which are what the row is for, stay whole.
+                .min_w_0()
                 .max_w(px(200.0))
                 .truncate()
                 .font_weight(FontWeight::MEDIUM)
@@ -345,10 +356,11 @@ fn kin_row(kin: &Kin, event: Event, answer: Option<(Entity<Field>, bool)>, theme
                 .child(SharedString::from(kin.name.clone())),
         )
         .child(div().flex_1().min_w_0().truncate().text_color(words_ink).child(SharedString::from(words)))
-        .child(open)
-        .children(stop);
+        // The two words stand against each other with no gap of the row's: each has its own air (the press area is wider than the letters), so
+        // the letters are 16 points apart, and in the narrowest pane (230 points, a window of 560) the row still has its room.
+        .child(div().flex().flex_none().items_center().child(open).children(stop));
     let under = asking.then(|| ask_under(kin, answer, theme, view));
-    named(div().w_full().flex().flex_col().gap(px(S1)).child(line).children(under), move || names(pane)[0].clone()).into_any_element()
+    named(div().w_full().flex().flex_col().gap(px(anatomy::ROW_GAP)).child(line).children(under), move || names(pane)[0].clone()).into_any_element()
 }
 
 /// What stands under the row of a pane that asks: its question, and the well to answer it in with the button that sends the answer. Enter
@@ -360,7 +372,7 @@ fn ask_under(kin: &Kin, answer: Option<(Entity<Field>, bool)>, theme: Theme, vie
             .w_full()
             .min_w_0()
             .line_clamp(3)
-            .text_size(px(META + 1.0))
+            .text_size(px(anatomy::SUB))
             .text_color(theme.text)
             .child(SharedString::from(said.to_string()))
     });
@@ -387,8 +399,8 @@ fn ask_under(kin: &Kin, answer: Option<(Entity<Field>, bool)>, theme: Theme, vie
         let button = word_button("chat-family-answer", pane, "Send", legible(theme.accent, theme), theme, move |window, cx| {
             send.update(cx, |this, cx| this.family_answer(pane, window, cx)).ok();
         });
-        div().w_full().flex().items_center().gap(px(S2)).child(well).child(button)
+        div().w_full().flex().items_center().gap(px(anatomy::GAP)).child(well).child(button)
     });
     // In line with the name, past the mark of the row.
-    div().w_full().flex().flex_col().gap(px(S1)).pl(px(14.0 + S2)).children(question).children(place).into_any_element()
+    div().w_full().flex().flex_col().gap(px(anatomy::ROW_GAP)).pl(px(14.0 + anatomy::GAP)).children(question).children(place).into_any_element()
 }
