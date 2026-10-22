@@ -757,7 +757,7 @@ impl Workspace {
         let theme = self.theme;
         let stop = act == Act::Stop;
         let button = widgets::button((act.slug(), ix), act.said(busy, short), foot_kind(act, primary), theme)
-            .when(stop, |button| button.text_color(theme.danger))
+        .when(stop, |button| button.text_color(theme.danger))
         .when(busy, |button| button.opacity(0.5))
         // The library's button is a stop of the Tab key; this gives it a name, for the step `keyboard` and `controls::stop_here`, the day a walk
         // reaches the cards of the Board (it reaches none today, Open as little as Stop: `board_stop_gui.sh` writes the walk down).
