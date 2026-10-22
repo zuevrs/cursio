@@ -127,18 +127,23 @@ pub(super) fn folded_narration(items: &[Item]) -> Vec<bool> {
 /// so what was said before it is taken in or left out as it would be with nothing there.
 #[cfg(test)]
 pub(super) fn folded_narration_when(thoughts: Thoughts, items: &[Item]) -> Vec<bool> {
-    folded_narration_with(thoughts, items, &govern::PermissionPairs::of(items))
+    folded_narration_with(thoughts, items, &govern::PermissionPairs::of(items), 0)
 }
 
 /// `folded_narration_when` for items whose allowed permissions are paired with their tools already (`pairs`): a permission that was
-/// allowed has no row either, so it is no work that follows.
-pub(super) fn folded_narration_with(thoughts: Thoughts, items: &[Item], pairs: &govern::PermissionPairs) -> Vec<bool> {
+/// allowed has no row either, so it is no work that follows. The first `history` items were told again from a session's history
+/// (`ChatLog::history`): its turns are over with no footer to say so, each where the next begins and the last at the end of what was told.
+pub(super) fn folded_narration_with(thoughts: Thoughts, items: &[Item], pairs: &govern::PermissionPairs, history: usize) -> Vec<bool> {
     let mut folds = vec![false; items.len()];
     let (mut over, mut work_next) = (false, false);
     for (at, item) in items.iter().enumerate().rev() {
+        if at + 1 == history {
+            (over, work_next) = (true, false);
+        }
         match item {
-            // Found from the end back: what is met first is the end of the turn that is after it.
-            Item::User { queued: false, .. } => (over, work_next) = (false, false),
+            // Found from the end back: what is met first is the end of the turn that is after it. What was told again ends a turn at each
+            // message of the user's: the turn before it, as the turn before the end of it, is over.
+            Item::User { queued: false, .. } => (over, work_next) = (at < history, false),
             Item::Footer { .. } => (over, work_next) = (true, false),
             Item::Said(_) => folds[at] = over && work_next,
             Item::Thought(_) if thoughts == Thoughts::Off => {}

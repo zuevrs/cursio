@@ -9,6 +9,7 @@ mod code_and_blocks;
 mod cards_and_modes;
 mod light_rows;
 mod fold_failures;
+mod loaded_runs;
 mod perf_thread;
 mod history_rail;
 mod strip_narrow;

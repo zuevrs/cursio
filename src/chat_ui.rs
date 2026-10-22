@@ -885,6 +885,9 @@ pub struct ChatView {
     note_room: std::rc::Rc<std::cell::Cell<f32>>,
     /// Whether the thoughts of the agent have rows (the switch `Show thinking` of the settings: `view_thoughts`).
     thought_rows: Thoughts,
+    /// How many of the first items were told again from a session's history (`ChatLog::history`) when `slots` were set: the turns in them are
+    /// over with no footer, and a Thread that is told that later (`Event::Resumed` comes after the items) sets all its slots again.
+    history: usize,
     /// Whether a message sent from the end of the Thread may get a page (the switch `New message at the top` of the settings: what the file says
     /// when the Thread is made, and what the settings say after that, read when the next message is sent: `page_sends`).
     new_page: bool,
@@ -1121,7 +1124,8 @@ impl ChatView {
         let tree = terminal.read(cx).chat().map(|log| chat_tools::Tree::of(&log.items)).unwrap_or_default();
         // Whether its thoughts have rows is what the file says when the Thread is made, and what the settings say after that.
         let thought_rows = Thoughts::of(config_of_the_thread().show_thoughts());
-        let slots = terminal.read(cx).chat().map(|log| slots_when(thought_rows, &log.items, &heads, &tree, 0, &[], None)).unwrap_or_default();
+        let history = terminal.read(cx).chat().map_or(0, |log| log.history);
+        let slots = terminal.read(cx).chat().map(|log| slots_when(thought_rows, history, &log.items, &heads, &tree, 0, &[], None)).unwrap_or_default();
         let sigs = terminal.read(cx).chat().map(|log| signatures_from_with_tree(log, &slots, from, &tree)).unwrap_or_default();
         let render_summary = terminal.read(cx).chat().map(|log| RenderSummary::compute(log, &tree)).unwrap_or_default();
         let said_blocks = RefCell::new(HashMap::new());
@@ -1318,6 +1322,7 @@ impl ChatView {
             stop_asked: false,
             note_room: Default::default(),
             thought_rows,
+            history,
             new_page: config_of_the_thread().new_page(),
         };
         if let Some(log) = view.terminal.read(cx).chat() {

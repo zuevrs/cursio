@@ -256,18 +256,79 @@ pub(super) fn slots_with_tree(items: &[Item], heads: &[usize], tree: &chat_tools
     slots_from(items, heads, tree, 0, &[], None)
 }
 
-/// `slots_when` with the thoughts shown, as the rows were set before a Thread could be set not to show them.
+/// `slots_when` with the thoughts shown, as the rows were set before a Thread could be set not to show them, and with no history that was
+/// told again.
 #[cfg(test)]
 pub(super) fn slots_from(items: &[Item], heads: &[usize], tree: &chat_tools::Tree, from: usize, prev: &[Slot], read_mark: Option<usize>) -> Vec<Slot> {
-    slots_when(Thoughts::On, items, heads, tree, from, prev, read_mark)
+    slots_when(Thoughts::On, 0, items, heads, tree, from, prev, read_mark)
+}
+
+/// Whether the turn that a place is in is over, as far as what is after it says.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Over {
+    /// It goes on, or nothing says that it has ended.
+    No,
+    /// It was told again from the history of a session that was gone back to (`ChatLog::history`): it is over, and there is no footer to say
+    /// how long it took, so nobody here knows.
+    Told,
+    /// A footer ends it, which says how long it took, in seconds.
+    After(u64),
+}
+
+impl Over {
+    fn is_over(self) -> bool {
+        self != Over::No
+    }
+
+    /// How long the turn took, when it is known.
+    fn secs(self) -> Option<u64> {
+        match self {
+            Over::After(secs) => Some(secs),
+            Over::No | Over::Told => None,
+        }
+    }
+}
+
+/// What follows a place in the same turn, for each place of `items` (and the end of them), found from the end back in one pass (a look
+/// ahead from each run would read the rest of a long turn once for every run in it): whether the agent said something, which is what a
+/// turn is for, and whether the turn is over. The first `history` items were told again from a session's history: its turns are over with
+/// no footer to say so, each where the next begins and the last at the end of what was told. A turn that is lived here is over at its
+/// footer and not before: a message of the user's in the middle of it (a steer) is not its end.
+fn what_follows(items: &[Item], history: usize) -> Vec<(bool, Over)> {
+    let count = items.len();
+    let history = history.min(count);
+    let mut after = vec![(false, Over::No); count + 1];
+    if history > 0 && history == count {
+        after[count] = (false, Over::Told);
+    }
+    for (at, item) in items.iter().enumerate().rev() {
+        let ends_a_told_turn = history > 0 && at <= history && (at == history || matches!(item, Item::User { queued: false, .. }));
+        after[at] = match item {
+            Item::Footer { secs, .. } => {
+                #[cfg(feature = "offscreen")]
+                let secs = if widgets::deterministic_clock() { (*secs).max(1) } else { *secs };
+                #[cfg(not(feature = "offscreen"))]
+                let secs = *secs;
+                (false, Over::After(secs))
+            }
+            _ if ends_a_told_turn => (false, Over::Told),
+            Item::Said(_) => (true, after[at + 1].1),
+            Item::User { queued: false, .. } => (false, Over::No),
+            _ => after[at + 1],
+        };
+    }
+    after
 }
 
 /// Recomputes `slots` from `from` onward when earlier turns are unchanged, for a conversation whose thoughts are shown or are not.
 /// `from` must be the start of a turn (a non-queued `Item::User` or `0`), and the first of the tries of its question (`chat::first_try`):
 /// the ends of the tries before it are folded by what comes after them, so they are set again with it. `prev` was set with the same
-/// `thoughts`: a Thread that is told otherwise sets all of it again, from `0`.
+/// `thoughts` and the same `history` (the count of the first items that were told again from a session that was gone back to, whose turns
+/// are over though none has a footer: `ChatLog::history`): a Thread that is told otherwise sets all of it again, from `0`.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn slots_when(
     thoughts: Thoughts,
+    history: usize,
     items: &[Item],
     heads: &[usize],
     tree: &chat_tools::Tree,
@@ -305,7 +366,9 @@ pub(super) fn slots_when(
         let tail = &items[from..];
         let pairs = govern::PermissionPairs::of(tail);
         let nested: Vec<bool> = (from..count).map(|at| tree.parent(at).is_some()).collect();
-        let narration = turn::folded_narration_with(thoughts, tail, &pairs);
+        // What of the tail was told again is the first of it, and as many of the first items of all as `history` says.
+        let history = history.saturating_sub(from);
+        let narration = turn::folded_narration_with(thoughts, tail, &pairs, history);
         let folds = chat::folds(tail);
         let mut runs: Vec<(usize, usize)> = Vec::new();
         let mut offset = 0;
@@ -344,21 +407,7 @@ pub(super) fn slots_when(
             }
             offset = run_end.max(offset + 1);
         }
-        let mut after: Vec<(bool, Option<u64>)> = vec![(false, None); tail_len + 1];
-        for (offset, item) in items[from..].iter().enumerate().rev() {
-            after[offset] = match item {
-                Item::Said(_) => (true, after[offset + 1].1),
-                Item::Footer { secs, .. } => {
-                    #[cfg(feature = "offscreen")]
-                    let secs = if widgets::deterministic_clock() { (*secs).max(1) } else { *secs };
-                    #[cfg(not(feature = "offscreen"))]
-                    let secs = *secs;
-                    (false, Some(secs))
-                }
-                Item::User { queued: false, .. } => (false, None),
-                _ => after[offset + 1],
-            };
-        }
+        let after = what_follows(tail, history);
         let mut in_turn: HashMap<usize, usize> = HashMap::new();
         for &(first, _) in &runs {
             *in_turn.entry(turns[first]).or_default() += 1;
@@ -380,8 +429,8 @@ pub(super) fn slots_when(
                 }
             }
             if !one_call {
-                shut[first..end].fill(over.is_some() && said);
-                worked[first] = over.filter(|_| alone);
+                shut[first..end].fill(over.is_over() && said);
+                worked[first] = over.secs().filter(|_| alone);
             }
         }
         let mut out = Vec::with_capacity(count);
@@ -445,7 +494,7 @@ pub(super) fn slots_when(
     let folds = chat::folds(items);
     // The runs of work: a thought or a tool, and the next, with nothing else between but what the agent said while it worked, in a turn
     // that is over (the fold takes that in: only the answer stays out of it).
-    let narration = turn::folded_narration_with(thoughts, items, &pairs);
+    let narration = turn::folded_narration_with(thoughts, items, &pairs, history);
     let mut runs: Vec<(usize, usize)> = Vec::new();
     let mut at = 0;
     while at < count {
@@ -481,24 +530,7 @@ pub(super) fn slots_when(
         }
         at = run_end.max(at + 1);
     }
-    // What follows a place in the same turn, for each place, found from the end back in one pass (a look ahead from each run would
-    // read the rest of a long turn once for every run in it): whether the agent said something, which is what a turn is for, and
-    // whether the turn is over (its footer, which says how long it took).
-    let mut after: Vec<(bool, Option<u64>)> = vec![(false, None); count + 1];
-    for (at, item) in items.iter().enumerate().rev() {
-        after[at] = match item {
-            Item::Said(_) => (true, after[at + 1].1),
-            Item::Footer { secs, .. } => {
-                #[cfg(feature = "offscreen")]
-                let secs = if widgets::deterministic_clock() { (*secs).max(1) } else { *secs };
-                #[cfg(not(feature = "offscreen"))]
-                let secs = *secs;
-                (false, Some(secs))
-            }
-            Item::User { queued: false, .. } => (false, None),
-            _ => after[at + 1],
-        };
-    }
+    let after = what_follows(items, history);
     let mut in_turn: HashMap<usize, usize> = HashMap::new();
     for &(first, _) in &runs {
         *in_turn.entry(turns[first]).or_default() += 1;
@@ -520,8 +552,8 @@ pub(super) fn slots_when(
             }
         }
         if !one_call {
-            shut[first..end].fill(over.is_some() && said);
-            worked[first] = over.filter(|_| alone);
+            shut[first..end].fill(over.is_over() && said);
+            worked[first] = over.secs().filter(|_| alone);
         }
     }
     let mut before: Option<Kind> = None;
