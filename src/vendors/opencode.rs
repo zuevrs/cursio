@@ -115,6 +115,12 @@ impl VendorAcpQuirks for OpenCodeQuirks {
     fn extract_task_subagent(&self, update: &Value, raw: Option<&Value>) -> Option<Vec<plan::Subagent>> {
         subagent_from_task(update, raw)
     }
+
+    /// Found with a real OpenCode on 2026-10-22: with a config that names no provider it says nothing at all to a Thread, not even an error,
+    /// and with one it starts at once.
+    fn silent_start_note(&self) -> Option<&'static str> {
+        Some("OpenCode says nothing until a provider is set up. Set one up in its Terminal.")
+    }
 }
 
 /// OpenCode `task` tool calls carry a single subagent in `rawInput` (`subagent_type`, `description`, `prompt`)

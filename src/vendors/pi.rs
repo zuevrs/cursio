@@ -214,6 +214,12 @@ impl VendorAcpQuirks for PiQuirks {
         Some(Some((note_text.to_string(), bad)))
     }
 
+    /// Found with a real pi on 2026-10-22: pi 0.73.1 under pi-acp 0.0.34 never answers `initialize` and says nothing at all, while pi 1.3.0 under
+    /// the same adapter starts at once. The adapter expects the newer pi, so what is known of a pi that stays silent is that it is probably the old one.
+    fn silent_start_note(&self) -> Option<&'static str> {
+        Some("This pi may be too old to start. Update it with npm install -g @earendil-works/pi-coding-agent.")
+    }
+
     fn should_retry_without_mcp_servers(&self, err_message: &str, err_data: Option<&Value>) -> bool {
         let data = err_data.map(Value::to_string).unwrap_or_default();
         let said = format!("{err_message} {data}").to_lowercase();
