@@ -648,7 +648,9 @@ impl WelcomeView {
                     }
                 }))
                 .on_click(move |event: &ClickEvent, window, cx| around(event, window, cx))
-                .child(Switch::new((id, "switch")).checked(on).on_click(own)),
+                // The box is the stop (it has the ring, and Space and Enter flip it): the library's switch inside is not a second one, or the
+                // first press of Tab would seem to do nothing (the keyboard went from the switch to the same switch).
+                .child(Switch::new((id, "switch")).checked(on).tab_stop(false).on_click(own)),
             || "welcome-switch".to_string(),
         );
         let all = plan::plan(&self.rows, true);
