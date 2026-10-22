@@ -77,7 +77,8 @@ pub(crate) fn has_screen_in(home: &Path) -> bool {
 }
 
 /// Whether the dsh of this computer has its screen: `has_screen_in` for the home that dsh finds (`plugins::dsh::folder`). A dsh on another
-/// computer cannot be looked into from here (see `Product::has_screen`).
+/// computer cannot be looked into from here (see `Product::has_screen`). One `stat` per call is under 20 µs in
+/// `sessions::dsh_screen_tests::looking_for_dsh_s_screen_costs_less_than_twenty_microseconds`, so nothing is remembered between frames.
 pub(crate) fn has_screen() -> bool {
     #[cfg(all(test, feature = "offscreen"))]
     if let Some(home) = HOME_IN_TEST.with(|home| home.borrow().clone()) {
