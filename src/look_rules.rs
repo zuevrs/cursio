@@ -820,15 +820,14 @@ const CARD_FILES: &[(&str, usize, usize, &str)] = &[
     ),
     ("src/workspace/panes.rs", 0, 0, "the Processes and Services cards are made by `hud_card` from the frame and the head of the anatomy, and nothing here draws an edge"),
     ("src/workspace/proc_card.rs", 0, 0, "the rows, the words and the question of the Processes card sit in the frame that `hud_card` makes, and draw no edge of their own"),
+    ("src/chat_ui/family_bar.rs", 0, 0, "the family card is of the corner and the ring of its own ground, its words are the library's ghost button, and no line stands in it"),
+    ("src/workspace/overview/trays.rs", 0, 0, "the cards of the Board have the ring and the tone of their lane, the open part has no line across it, and its quiet acts are words"),
 ];
 
 /// The files of the cards that are still to be turned to the calm way, and the slice of the order that does each. When it has, the file's
 /// row moves into `CARD_FILES` with what the file draws by hand then. They are looked for here, so that a file that moves takes its row
 /// with it.
-const CARDS_OWED: &[(&str, &str)] = &[
-    ("src/chat_ui/family_bar.rs", "build12_cards_flow: the family card"),
-    ("src/workspace/overview/trays.rs", "build12_cards_flow: the cards of the Board"),
-];
+const CARDS_OWED: &[(&str, &str)] = &[];
 
 /// What a program draws round a box by hand: (its borders, its shadows). A call that gives a box a line round it or at one side
 /// (`.border_1()`, `.border_t_1()`) is a border, and a call that gives it a shadow (`.shadow(..)`, `.shadow_md()`) or a `BoxShadow { .. }`
