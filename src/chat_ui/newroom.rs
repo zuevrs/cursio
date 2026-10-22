@@ -8,6 +8,11 @@
 //! over the head of the pane. The list is not made smaller or cut; the field is under it, as in every Thread, and goes back to the middle
 //! when the list is gone (`stand`: the one condition, in one place). A tall window never needs it.
 //!
+//! A settings sheet that is up over the Thread (omp's, or the one that reads another agent's files) is modal, and its card is narrower than
+//! the field (760 and 600 points, the field is the column's 780), so a room painted behind it showed at both sides of the card: the field's
+//! edges as a faint `(` and `)`, the row's first glyph, the first starter. The room is laid out and measured as it was and is not painted
+//! while a sheet is up, so that nothing moves when the sheet goes (`in_the_middle`).
+//!
 //! This file is where the field stands and the pieces of the room that are the Thread's own. What hangs under the field is the starters
 //! of `chat_states`, and the screen they all sit in is `render.rs`.
 
@@ -322,6 +327,11 @@ impl ChatView {
         .into_any_element()
     }
 
+    /// Whether a settings sheet is up over the Thread: omp's, or the one that reads the files of another agent. Both are modal.
+    fn a_sheet_is_up(&self) -> bool {
+        self.omp_sheet.is_some() || self.agent_sheet.is_some()
+    }
+
     /// The root's children for a field that stands in the middle: the row, the card of the field and, hanging from its foot, what is under it
     /// (`hang`: the starters, or the line of the start), all one block in the middle of the pane, and as much room under it as over it (to a
     /// point, which is the one that `pad_for` says). What hangs takes no room of its own, so that the field does not move when the starters
@@ -341,6 +351,9 @@ impl ChatView {
                 .children(hang.map(|hang| div().absolute().top(relative(1.0)).left_0().right_0().px(px(S4)).pt(px(S1)).child(in_column(div().child(hang))))),
             || "chat-state-room".to_string(),
         );
+        // With a sheet up the block keeps its room and its place (the marks above and the padding go on as they were) and is not painted:
+        // the sheet is modal and narrower than the field, and what stood out at its sides was the room (see the head of this file).
+        let block = if self.a_sheet_is_up() { block.invisible() } else { block };
         let mut placed = vec![block.into_any_element(), div().flex_1().min_h_0().into_any_element()];
         if pad {
             placed.push(div().flex_none().h(px(1.0)).into_any_element());
