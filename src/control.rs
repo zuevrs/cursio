@@ -2474,6 +2474,17 @@ impl InterruptKind {
             Self::Terminal => b"\x1b".to_vec(),
         }
     }
+
+    /// How many times `bytes` are written and how far apart, for the program in front of the pane (`process`) or the agent that said it is
+    /// there (`agent`, its hooks' word). A Terminal is pressed as many times as the agent's own card says (`vendors::terminal_stop_of`:
+    /// OpenCode needs two Escapes); a Thread's cancel frame and the TSP's cancel are ONE write for every agent. The window and the session
+    /// server both ask here, so that a Stop from the Board and a Stop from a Manager's tool come to the same card.
+    pub fn stop(self, process: Option<&str>, agent: Option<&str>) -> crate::vendors::TerminalStop {
+        match self {
+            Self::Terminal => crate::vendors::terminal_stop_of(process, agent),
+            Self::Tsp | Self::Thread => crate::vendors::TerminalStop::ONE,
+        }
+    }
 }
 
 /// Which interrupt form applies to a pane given whether TSP is active and whether its Thread is open.
@@ -3910,4 +3921,5 @@ mod tests {
 
     include!("control_orch_answers_tests.rs");
     include!("control_orch_stop_tests.rs");
+    include!("control_terminal_stop_tests.rs");
 }
