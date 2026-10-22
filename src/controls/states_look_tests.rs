@@ -277,7 +277,7 @@ mod laid_out {
                 .collect();
             if ["state-look-title", "state-look-why", "state-look-retry"].iter().all(|name| seen.contains_key(*name)) {
                 crate::probe::forget_named("state-look");
-                return (handle.into(), seen);
+                return (handle, seen);
             }
         }
         crate::probe::forget_named("state-look");
