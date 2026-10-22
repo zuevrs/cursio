@@ -185,9 +185,6 @@ fn misses_of(schemes: &[Scheme]) -> Vec<(&'static str, &'static str, String, f32
 /// here, the owner's to decide (`fix14_themes_contrast` reports them). Each is `(scheme id, the pair, what it reads today)`; the number is a floor under the
 /// reading, so that a pair that gets worse is a failure too, and a pair that is mended is a row to delete (the test says so). A derived scheme has no row here.
 const OWNER_DECIDES: &[(&str, &str, f32)] = &[
-    ("light", "danger words on a well", 4.25),
-    ("light", "warn words on a well", 4.30),
-    ("light", "ok words on a well", 4.39),
     ("light", "the dot of an agent that is asking on the rail's pill", 2.54),
     ("light", "the dot of an agent that is done on the rail's pill", 2.89),
     ("light", "the dot of an agent that is asking on the quiet tile of a mark", 2.08),
@@ -196,11 +193,6 @@ const OWNER_DECIDES: &[(&str, &str, f32)] = &[
     ("light", "the dot of an agent that is done on the pane", 2.89),
     ("light", "the dot of an agent that is asking on the sidebar", 2.29),
     ("light", "the dot of an agent that is done on the sidebar", 2.60),
-    ("light", "warn words on the Board's chip of an agent that asks", 4.38),
-    ("light", "danger words on the Board's chip of an agent that failed", 4.04),
-    ("light", "accent words on the Board's chip of an agent at work", 4.04),
-    ("light", "the words of a blocked task on its chip (0.14)", 4.23),
-    ("light", "the words of a blocked task on its chip (0.16)", 4.09),
 ];
 
 /// Pairs of the derived schemes that are under their floor and not yet mended: `(scheme id, the pair)`. Each mend deletes its rows, and a row whose pair reads
