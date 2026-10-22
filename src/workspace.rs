@@ -902,6 +902,9 @@ pub struct Workspace {
     /// How wide the free space after the tabs was when last drawn: with the
     /// strip itself, the room the tabs have.
     spare: Rc<Cell<f32>>,
+    /// Whether the last frame folded the strip to no width (`tabs::strip_is_folded`): the room it measured then has a gap in it that
+    /// the strip took back, and the list of all tabs in it, which are told from the room of a strip that stands.
+    strip_folded: Cell<bool>,
     files: FilesPanel,
     /// The browser panel: the page an agent drives, shown in the panel at the right.
     browser: browser_view::Browser,
