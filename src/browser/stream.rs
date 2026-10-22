@@ -92,11 +92,16 @@ pub enum Header {
     Said { ok: bool, text: String },
     /// The text the page had selected, when it was asked for (to go on the clipboard).
     Copied { text: String },
-    /// What `Cmd::InspectAt` found at a point of the page, formatted for an agent.
+    /// What `Cmd::InspectAt` found at a point of the page, formatted for an agent, and the parts that a chip for the element is named
+    /// by (the tag with its id or first class, the address of the page), so that nobody reads them out of the words.
     Inspected {
         summary: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         rect: Option<InspectBox>,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        name: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        url: String,
     },
     /// What `Cmd::InspectHover` found under the pointer while Inspect mode is active.
     InspectHover {
@@ -982,6 +987,8 @@ mod tests {
         let inspected = Header::Inspected {
             summary: "Inspected element at (120, 80):\nElement: <button id=\"save\">\nSelector: button#save".into(),
             rect: None,
+            name: "button#save".into(),
+            url: "https://example.com/app".into(),
         };
         let errors = Header::Errors {
             errors: vec!["Uncaught TypeError: x is null (https://example.com/app.js:10:5)".into()],
@@ -996,6 +1003,12 @@ mod tests {
 
         let old_agent: Header = serde_json::from_str(r#"{"kind":"agent","busy":true,"lines":[],"ring":null}"#).expect("old header parses");
         assert_eq!(old_agent, Header::Agent { busy: true, lines: Vec::new(), ring: None, taken_over: false });
+
+        // A browser that is older than the window, or a window older than the browser, says no parts: the words are all there is.
+        let old_inspected: Header = serde_json::from_str(r#"{"kind":"inspected","summary":"Inspected element at (1, 2):"}"#).expect("old header parses");
+        assert_eq!(old_inspected, Header::Inspected { summary: "Inspected element at (1, 2):".into(), rect: None, name: String::new(), url: String::new() });
+        let bare = serde_json::to_string(&old_inspected).expect("writes");
+        assert!(!bare.contains("name") && !bare.contains("url"), "a part that is empty is not written: {bare}");
     }
 
     #[test]

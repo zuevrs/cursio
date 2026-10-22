@@ -63,6 +63,9 @@ mod ask_dock;
 mod context;
 mod cursor;
 mod edit_box;
+mod element_chip;
+// What the browser tells of an element that was picked on a page (`ChatView::add_element`): the window hands it to the Thread.
+pub(crate) use element_chip::{ElementShot, PickedElement};
 mod family_bar;
 mod field;
 mod find;
