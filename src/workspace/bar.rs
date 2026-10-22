@@ -46,11 +46,12 @@ pub(super) struct Keeps {
 
 /// What the bar's right side needs, a part at a time, in points: the search, the gap between the two groups, the one menu and the bar's
 /// right margin always; then the files' button and its gap; then a new task and the door (each a button and a gap, with the room of
-/// the number the door says); then the project's chip, with its gap, for a name that is not the shortest (94 with `alpha main`).
+/// the number the door says); then the project's chip, with its gap: 94 and 8 for `alpha main`, with a little over (the real least window,
+/// 560 points with the tabs in the column, has the bar 296 points of room, and keeps the project in it).
 const KEEPS_TAIL: f32 = controls::ICON_BUTTON + controls::MD + controls::ICON_BUTTON + INSET;
 const KEEPS_FILES: f32 = controls::ICON_BUTTON + controls::XS;
 const KEEPS_TASKS: f32 = 2.0 * (controls::ICON_BUTTON + controls::XS) + 16.0;
-const KEEPS_PROJECT: f32 = 130.0;
+const KEEPS_PROJECT: f32 = 110.0;
 
 /// What the right side of the bar keeps when `room` points are left for it (the bar's width less the traffic lights' room, the sessions'
 /// toggle, and the tabs' least: the list of them and the plus). The project goes first, then the new task and the door, then the
@@ -631,11 +632,14 @@ impl Workspace {
         } else {
             left_room(window.is_fullscreen(), crate::scale::factor())
         };
-        // What stands to the left of the right side and does not give way: the traffic lights' room, the sessions' toggle, and the least of
-        // the tabs (the list of them and the plus); the right side then keeps what the rest is wide enough for.
+        // What stands to the left of the right side and does not give way: the traffic lights' room, the sessions' toggle, the least of
+        // the tabs (the list of them and the plus), and the gap that the free space between them and the right side has on its far side
+        // (it has none of its own when there is no room, but the bar's gap is there on both sides of it); the right side then keeps what
+        // the rest is wide enough for.
         let taken = pad_left
             + if top.sessions_in_sidebar { 0.0 } else { controls::ICON_BUTTON + controls::SM }
-            + if draw_strip { tabs::ALL_TABS_ROOM + controls::ICON_BUTTON + controls::SM } else { 0.0 };
+            + if draw_strip { tabs::ALL_TABS_ROOM + controls::ICON_BUTTON + controls::SM } else { 0.0 }
+            + controls::SM;
         let keeps = bar_keeps(f32::from(crate::scale::viewport(window).width) - left - taken);
         div()
             .absolute()
@@ -690,7 +694,9 @@ impl Workspace {
                             .h_full()
                             .min_w_0()
                             .flex()
-                            .when(no_room, |this| this.invisible().w(px(0.0)).overflow_hidden())
+                            // A strip of no width is still a child of the bar and has a gap on each side of it: one of them is taken back, so that the
+                            // list of tabs stands one gap from the sessions' toggle, as it stands from the plus.
+                            .when(no_room, |this| this.invisible().w(px(0.0)).ml(px(-controls::SM)).overflow_hidden())
                             .child(probe::named(
                                 div()
                                     .id("tab-strip")
