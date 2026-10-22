@@ -1237,6 +1237,9 @@ mod keys_tests;
 #[cfg(test)]
 #[path = "controls/control_sign_tests.rs"]
 mod control_sign_tests;
+#[cfg(test)]
+#[path = "controls/states_look_tests.rs"]
+mod states_look_tests;
 
 /// What the tests of the hit areas ask of a frame: the controls it drew under their names for the scripts (`probe::all`) that are under
 /// `HIT` in a side, as `name: width x height` lines, but the ones that `excused` names, each with the reason that it is not hit with
