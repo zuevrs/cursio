@@ -487,6 +487,26 @@ pub(super) fn menu_lines(
     lines
 }
 
+/// The agent of a session, when going back to it in the agent's own screen is there to be done: the agent has a screen where the pane
+/// would run (`screen` says so: `Product::has_screen`) and the id is one that can be typed (`Product::resume`). What the menu offers as
+/// `Open in Terminal` and `Copy resume command`, and what a click does, come from this one answer.
+fn own_screen(product: Option<sessions::Product>, id: &str, screen: impl Fn(sessions::Product) -> bool) -> Option<sessions::Product> {
+    product.filter(|product| screen(*product) && product.resume(id).is_some())
+}
+
+/// What a single click on an earlier session row does. From a file, the agent's own screen (a pane that goes back to a session whose agent
+/// has none is a Thread all the same: `Product::resume_pane`); from what an agent said it had, a Thread, or the agent's own screen where
+/// `screen` says it has one (Cursor Agent, OpenCode and dsh keep their sessions where only they can read them, so these rows are said ones).
+fn session_route(seen: &Seen, screen: impl Fn(sessions::Product) -> bool) -> Go {
+    match seen {
+        Seen::File(past) => Go::Past(past.clone()),
+        Seen::Said(told) => match own_screen(sessions::Product::named(&told.agent), &told.id, screen) {
+            Some(product) => Go::Past(told.past(product)),
+            None => Go::Asked(told.clone()),
+        },
+    }
+}
+
 // ---- what is drawn -----------------------------------------------------------------------------------------------------
 
 /// The menu of a session, open where it was asked for.
@@ -1280,9 +1300,10 @@ impl Workspace {
                 None => when,
             }
         };
-        // What a click does: from the file, the agent's own screen; from an agent's answer, a chat (or the agent's own screen, where it
-        // has one). Going back as a thread is the line "Open as thread" of the menu (`menu_lines`), and the only way to it from the row.
-        let go = Self::session_default_go(seen);
+        // What a click does: from the file, the agent's own screen; from an agent's answer, a Thread (or the agent's own screen, where it has
+        // one here). Which of the two is asked when the click is made (`session_default_go`): a screen is a fact of the disk, and a row is drawn
+        // at every frame. Going back as a Thread from a row that has a screen is the line "Open as thread" of the menu (`menu_lines`).
+        let click_seen = seen.clone();
         // What the tooltip of a cut title says, and under it what there is more to tell.
         let (tip, hint) = match seen {
             Seen::File(past) => {
@@ -1425,7 +1446,7 @@ impl Workspace {
                             this.files.card.pending = None;
                             this.start_naming(NameFor::Session(key.clone()), &current, window, cx);
                         } else {
-                            this.session_go_soon(go.clone(), window, cx);
+                            this.session_go_soon(click_seen.clone(), window, cx);
                         }
                     }));
                 // A session that is back says why, whether or not its title was cut: the mark at the end of the row is a word and a dot
@@ -1439,11 +1460,12 @@ impl Workspace {
     }
 
     /// A click on a row goes back to its session when no second click came to make it a double one.
-    fn session_go_soon(&mut self, go: Go, window: &mut Window, cx: &mut Context<Self>) {
+    fn session_go_soon(&mut self, seen: Seen, window: &mut Window, cx: &mut Context<Self>) {
         self.files.card.pending = Some(cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(DOUBLE).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.files.card.pending = None;
+                let go = this.session_default_go(&seen);
                 this.session_go(&go, window, cx);
             });
         }));
@@ -1457,15 +1479,17 @@ impl Workspace {
         }
     }
 
-    /// What a single click on an earlier session row does.
-    fn session_default_go(seen: &Seen) -> Go {
-        match seen {
-            Seen::File(past) => Go::Past(past.clone()),
-            Seen::Said(told) => match sessions::Product::named(&told.agent).filter(|product| product.resume(&told.id).is_some()) {
-                Some(product) => Go::Past(told.past(product)),
-                None => Go::Asked(told.clone()),
-            },
-        }
+    /// What a single click on an earlier session row does, for this window: the agent's own screen only where the agent has one here (a dsh
+    /// that has no `tui` profile has none, and a computer far away is not looked into: its row opens the Thread).
+    fn session_default_go(&self, seen: &Seen) -> Go {
+        let local = self.machine.is_none();
+        session_route(seen, |product| product.has_screen(local))
+    }
+
+    /// The agent of a session, when going back to it in the agent's own screen can be done from this window (`own_screen`).
+    fn own_screen_of(&self, product: Option<sessions::Product>, id: &str) -> Option<sessions::Product> {
+        let local = self.machine.is_none();
+        own_screen(product, id, |product| product.has_screen(local))
     }
 
     /// The earlier session rows in the order the Sessions panel draws them (pinned first, then shown rest).
@@ -1598,7 +1622,7 @@ impl Workspace {
                         self.reveal(line.agent.key.1, window, cx);
                     }
                 } else if let Some((_, seen)) = earlier.get(pick - running.len()) {
-                    let go = Self::session_default_go(seen);
+                    let go = self.session_default_go(seen);
                     self.session_go(&go, window, cx);
                 } else if let Some(stop) = tail.get(pick - sessions) {
                     self.press_tail(stop, cx);
@@ -1658,7 +1682,8 @@ impl Workspace {
             Seen::File(past) => (Some(past.product), past.id.clone(), past.file.clone()),
             Seen::Said(told) => (sessions::Product::named(&told.agent), told.id.clone(), None),
         };
-        let own = product.filter(|product| product.resume(&id).is_some());
+        // The screen only where the agent has one here: a dsh with no profile for it has the Thread and nothing to type.
+        let own = self.own_screen_of(product, &id);
         let terminal = own.is_some();
         let chat = match &seen {
             Seen::File(past) => past.product.resume_as_chat(&past.id).is_some(),
@@ -2238,6 +2263,10 @@ mod session_flat_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_head_tests.rs"]
 mod session_head_tests;
+
+#[cfg(test)]
+#[path = "session_dsh_tests.rs"]
+mod session_dsh_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_side_tests.rs"]

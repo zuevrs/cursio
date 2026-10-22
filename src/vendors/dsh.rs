@@ -79,7 +79,54 @@ pub(crate) fn has_screen_in(home: &Path) -> bool {
 /// Whether the dsh of this computer has its screen: `has_screen_in` for the home that dsh finds (`plugins::dsh::folder`). A dsh on another
 /// computer cannot be looked into from here (see `Product::has_screen`).
 pub(crate) fn has_screen() -> bool {
+    #[cfg(all(test, feature = "offscreen"))]
+    if let Some(home) = HOME_IN_TEST.with(|home| home.borrow().clone()) {
+        return has_screen_in(&home);
+    }
     has_screen_in(&plugins::dsh::folder())
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+thread_local! {
+    /// The home that a test says dsh has, in the place of the one dsh finds (`TestHome`). It is the thread of the test's, so that no test
+    /// reads the home of the person who runs it, nor the one that another test made.
+    static HOME_IN_TEST: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// A home of dsh that a test makes for itself, with the five profiles of the Mac where the fault was found (`acp`, `desktop`, `headless`,
+/// `multica`, `web`: none is a screen). While it lives `has_screen` looks in it, and never in the home of the person who runs the test;
+/// it is taken away when it is dropped. A window test runs on one thread, so the home is for the thread.
+#[cfg(all(test, feature = "offscreen"))]
+pub(crate) struct TestHome {
+    dir: PathBuf,
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+impl TestHome {
+    pub(crate) fn new(tag: &str) -> TestHome {
+        static MADE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let made = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("cursio-dsh-home-{tag}-{}-{made}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for name in ["acp", "desktop", "headless", "multica", "web"] {
+            std::fs::create_dir_all(dir.join("profiles").join(name)).unwrap();
+        }
+        HOME_IN_TEST.with(|slot| *slot.borrow_mut() = Some(dir.clone()));
+        TestHome { dir }
+    }
+
+    /// The person makes the profile (`dsh plugin --profile tui add <package>`): dsh has its screen from then on.
+    pub(crate) fn make_the_screen(&self) {
+        std::fs::create_dir_all(self.dir.join("profiles").join(SCREEN_PROFILE)).unwrap();
+    }
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+impl Drop for TestHome {
+    fn drop(&mut self) {
+        HOME_IN_TEST.with(|slot| *slot.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
 }
 
 /// What the settings sheet says of dsh (`agent_sheet`): its folder holds sessions and a plugin list and no settings file that Cursio knows of,
