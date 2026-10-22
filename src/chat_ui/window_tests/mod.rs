@@ -183,6 +183,7 @@ mod sheet_click_away;
 mod dsh_screen;
 mod ask_card_short;
 mod bare_table_rows;
+mod element_chip;
 use composer_and_bar::*;
 use mentions_and_drafts::*;
 use edit_and_revert::*;

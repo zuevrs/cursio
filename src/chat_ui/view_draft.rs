@@ -197,6 +197,57 @@ impl ChatView {
         cx.notify();
     }
 
+    /// What was read for the message (the browser's pick, as a card like the `@` mentions have) goes among its files, under a chip with
+    /// its name, and not into the words of the field: nothing is said, and the person writes on. Where the box that edits an earlier
+    /// message is open the words go into that box as text, as `add_text` puts them (that box has the words of one message and no chips
+    /// of its own). True when what was read is in the field or in the box afterwards; false when the message has all the files it takes
+    /// (a line says so, as it does for a mention) or the words could not be kept.
+    pub fn add_context(&mut self, snapshot: context::Snapshot, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.editing.is_some() {
+            self.add_text(&snapshot.text, window, cx);
+            return true;
+        }
+        let kept = self.keep_context(snapshot, cx);
+        cx.notify();
+        kept
+    }
+
+    /// An element that was picked on a page in the browser goes along with the message as a chip named by what was picked, and holds all of
+    /// its words; the picture that was cut of it goes as a chip too, where the agent takes pictures and the message has room for both, and
+    /// the words then call it by the name of its file. The same element again is the one chip (the file is named by what it holds).
+    /// Where there can be no chip (the box that edits an earlier message is open, or the Thread is on another computer, which cannot be given
+    /// a file of this one) the words go into the field as text, all of them, as they always did. Nothing is said to the agent. True when the
+    /// element is in the field afterwards (see `add_context`).
+    pub fn add_element(&mut self, element: &PickedElement, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.editing.is_some() || !self.local {
+            self.add_text(&element.text(), window, cx);
+            return true;
+        }
+        let shot = self.keep_element_shot(element, cx);
+        let snapshot = element.snapshot(shot.as_ref().map(|(_, name)| name.as_str()));
+        let kept = self.add_context(snapshot, window, cx);
+        if kept && let Some((path, _)) = shot {
+            self.attach(std::slice::from_ref(&path), cx);
+        }
+        kept
+    }
+
+    /// The picture of an element as a file of its own among the files of the message: named by what it holds (`shot-` and twelve hex digits)
+    /// so that the same picture is the one file, and kept where the other files of the window's making are. None where it cannot go as a
+    /// chip: the element has no picture, the agent takes none, the picture is too large to go, the message has no room for it and the words
+    /// both, or the file could not be read or kept; the words then say where the picture is.
+    fn keep_element_shot(&self, element: &PickedElement, cx: &App) -> Option<(PathBuf, String)> {
+        let shot = element.picture.as_ref()?;
+        let no_images = self.terminal.read(cx).chat().is_some_and(|log| log.no_images);
+        if no_images || MOST_FILES.saturating_sub(self.files.len()) < 2 {
+            return None;
+        }
+        let bytes = std::fs::read(&shot.path).ok().filter(|bytes| bytes.len() as u64 <= chat::MOST_FILE)?;
+        let path = keep_file(&bytes, "shot", "png", &context_dir()).ok()?;
+        let name = path.file_name()?.to_string_lossy().into_owned();
+        Some((path, name))
+    }
+
     /// The buttons that plugins put in the footer of the field: the window tells them when the plugins change and when the chat is made.
     /// They stand at the end of the left of the bar and are the first to go behind its overflow.
     pub fn set_plugin_actions(&mut self, actions: Vec<ComposerAction>, cx: &mut Context<Self>) {

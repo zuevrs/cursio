@@ -7,6 +7,7 @@
 use super::*;
 use crate::browser::stream::{self, Header, Link, Ring, Strike, TabInfo, Typing};
 use crate::browser::{self, Cmd};
+use crate::chat_ui::{ElementShot, PickedElement};
 use crate::config::BrowserPanel;
 use crate::controls::{FieldState, Phase, Room, StateBlock, Way, Why, state_block};
 use crate::design::{self, Surface as _, Tone};
@@ -17,6 +18,8 @@ use std::sync::{Mutex, mpsc};
 use std::time::SystemTime;
 
 mod area;
+#[cfg(all(test, feature = "offscreen"))]
+mod element_tests;
 use area::Pick;
 
 /// How good the pictures are (JPEG quality): a page is read at this, and a frame is a few tens of kilobytes.
@@ -191,7 +194,7 @@ pub(super) struct Browser {
     cursor: String,
     /// The page's recent JS runtime exceptions and console errors (bounded to the last 20).
     pub(super) errors: Vec<String>,
-    deliver_tx: Option<futures::channel::mpsc::UnboundedSender<(String, String)>>,
+    deliver_tx: Option<futures::channel::mpsc::UnboundedSender<(Handed, String)>>,
     _deliver_task: Option<Task<()>>,
     watch: Option<Task<()>>,
     /// Redraws for what changes with time alone: the fade of what the agent did, the end of its driving.
@@ -574,6 +577,27 @@ fn merge_frame_at(current: &At, incoming: At) -> At {
 /// notices begin with `Added ` (`is_info_notice` reads that), the way the one name of the act (`Add to prompt`) does.
 const ELEMENT_ADDED: &str = "Added the element to the prompt";
 const AREA_ADDED: &str = "Added the area screenshot to the prompt";
+/// What is said when the prompt of a Thread cannot take the element as a chip: it already has all the files that go along with a message.
+/// Its words are on the clipboard, as the others' are, and the Thread says how many files are the most.
+const ELEMENT_NO_ROOM: &str = "No room for the element in the prompt";
+
+/// What the browser hands to an agent: words as they are (the console errors, a part of the page), or an element that was picked on a
+/// page, which a Thread takes as a chip (and its picture as another) and a Terminal takes as the words.
+#[derive(Clone)]
+enum Handed {
+    Words(String),
+    Element(PickedElement),
+}
+
+impl Handed {
+    /// The words as they go on the clipboard and into a Terminal.
+    fn text(&self) -> String {
+        match self {
+            Handed::Words(text) => text.clone(),
+            Handed::Element(element) => element.text(),
+        }
+    }
+}
 
 /// The notice for the console errors that were put on the prompt of an agent: how many of them there are.
 fn errors_added(count: usize) -> String {
@@ -815,12 +839,30 @@ impl Workspace {
         window: Option<&mut Window>,
         cx: &mut Context<Self>,
     ) {
+        self.browser_deliver(Handed::Words(text), notice, window, cx);
+    }
+
+    /// Delivers an element that was picked on a page the way `browser_deliver_to_agent` delivers words, except that a Thread takes it as a
+    /// chip named by the element (and its picture as a chip beside it), so that its dozen lines do not fill the field: a Terminal agent is
+    /// still pasted the words, and with no agent they are on the clipboard.
+    pub(super) fn browser_deliver_element(
+        &mut self,
+        element: PickedElement,
+        notice: &str,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) {
+        self.browser_deliver(Handed::Element(element), notice, window, cx);
+    }
+
+    fn browser_deliver(&mut self, handed: Handed, notice: &str, window: Option<&mut Window>, cx: &mut Context<Self>) {
+        let text = handed.text();
         if text.trim().is_empty() {
             return;
         }
         if window.is_none()
             && let Some(tx) = &self.browser.deliver_tx
-            && tx.unbounded_send((text.clone(), notice.to_string())).is_ok()
+            && tx.unbounded_send((handed.clone(), notice.to_string())).is_ok()
         {
             return;
         }
@@ -855,8 +897,14 @@ impl Workspace {
                         self.browser.active_tab = Some(tab.id);
                     }
                 }
-                chat.update(cx, |chat, cx| chat.add_text(&text, window, cx));
-                let delivered = format!("{notice} ({agent_name})");
+                let added = chat.update(cx, |chat, cx| match &handed {
+                    Handed::Words(text) => {
+                        chat.add_text(text, window, cx);
+                        true
+                    }
+                    Handed::Element(element) => chat.add_element(element, window, cx),
+                });
+                let delivered = format!("{} ({agent_name})", if added { notice } else { ELEMENT_NO_ROOM });
                 browser::viewer::cursio_log(format!(
                     "browser_deliver: target=chat pane={} agent={:?} notice={:?}",
                     pane_id, agent_name, delivered
@@ -1163,7 +1211,7 @@ impl Workspace {
                         cx.write_to_clipboard(ClipboardItem::new_string(text));
                     }
                 }
-                Header::Inspected { summary, rect } => {
+                Header::Inspected { summary, rect, name, url } => {
                     self.browser.inspect_hover = None;
                     let crop_job = rect.and_then(|box_info| {
                         let picture = self.browser.picture.as_ref()?;
@@ -1178,16 +1226,13 @@ impl Workspace {
                         cx.spawn(async move |this, cx| {
                             let made = cx.background_executor().spawn(async move { area::keep(&image, crop) }).await;
                             let _ = this.update(cx, |this, cx| {
-                                let mut full = summary;
-                                if let Ok((path, (w, h))) = made {
-                                    full.push_str(&format!("\nElement screenshot ({w} x {h} px): {}", path.display()));
-                                }
-                                this.browser_deliver_to_agent(full, ELEMENT_ADDED, None, cx);
+                                let picture = made.ok().map(|(path, size)| ElementShot { path, size });
+                                this.browser_deliver_element(PickedElement { words: summary, name, url, picture }, ELEMENT_ADDED, None, cx);
                             });
                         })
                         .detach();
                     } else {
-                        self.browser_deliver_to_agent(summary, ELEMENT_ADDED, None, cx);
+                        self.browser_deliver_element(PickedElement { words: summary, name, url, picture: None }, ELEMENT_ADDED, None, cx);
                     }
                 }
                 Header::InspectHover { rect } => {
@@ -1348,13 +1393,13 @@ impl Workspace {
     pub(super) fn browser_watch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // A page that was opened before the window was is not news.
         self.browser.seen_open = browser::opened_at(browser::DEFAULT_PROFILE);
-        let (deliver_tx, mut deliver_rx) = futures::channel::mpsc::unbounded::<(String, String)>();
+        let (deliver_tx, mut deliver_rx) = futures::channel::mpsc::unbounded::<(Handed, String)>();
         self.browser.deliver_tx = Some(deliver_tx);
         self.browser._deliver_task = Some(cx.spawn_in(window, async move |this, cx| {
-            while let Some((text, notice)) = deliver_rx.next().await {
+            while let Some((handed, notice)) = deliver_rx.next().await {
                 if this
                     .update_in(cx, |this, window, cx| {
-                        this.browser_deliver_to_agent(text, &notice, Some(window), cx);
+                        this.browser_deliver(handed, &notice, Some(window), cx);
                     })
                     .is_err()
                 {

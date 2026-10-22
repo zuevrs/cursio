@@ -293,35 +293,41 @@ impl ChatView {
     /// What was read for a mention goes along as a pill, or the conversation says why it could not.
     pub(super) fn context_made(&mut self, kind: context::Kind, made: Result<context::Snapshot, String>, cx: &mut Context<Self>) {
         match made {
-            Ok(snapshot) => self.keep_context(snapshot, cx),
+            Ok(snapshot) => {
+                self.keep_context(snapshot, cx);
+            }
             Err(why) => self.terminal.update(cx, |terminal, cx| terminal.note(&format!("@{}: {why}", kind.word()), cx)),
         }
         cx.notify();
     }
 
-    /// What a mention read is written to a private file, which is what goes along with the message, under a pill with its name.
-    pub(super) fn keep_context(&mut self, snapshot: context::Snapshot, cx: &mut Context<Self>) {
-        let word = snapshot.kind.word();
+    /// What a mention read is written to a private file, which is what goes along with the message, under a pill with its name. True
+    /// when it is among the files of the message afterwards (it was put there, or it was already: the same words are the one file), false
+    /// when it could not be kept or the message has all the files it takes, and a line says so.
+    pub(super) fn keep_context(&mut self, snapshot: context::Snapshot, cx: &mut Context<Self>) -> bool {
+        let (word, lead) = (snapshot.kind.word(), snapshot.kind.lead());
+        let tip = snapshot.kind.tip(&snapshot.text);
         let bytes = snapshot.text.into_bytes();
         let path = match keep_file(&bytes, word, snapshot.kind.extension(), &context_dir()) {
             Ok(path) => path,
             Err(why) => {
-                self.terminal.update(cx, |terminal, cx| terminal.note(&format!("@{word}: it could not be kept for the message: {why}"), cx));
-                return;
+                self.terminal.update(cx, |terminal, cx| terminal.note(&format!("{lead}: it could not be kept for the message: {why}"), cx));
+                return false;
             }
         };
-        let Some(text) = path.to_str().map(str::to_string) else { return };
+        let Some(text) = path.to_str().map(str::to_string) else { return false };
         if self.files.iter().any(|file| file.path == text) {
-            return;
+            return true;
         }
         if self.files.len() >= MOST_FILES {
-            self.terminal.update(cx, |terminal, cx| terminal.note(&format!("@{word}: {MOST_FILES} files are the most that go along with a message"), cx));
-            return;
+            self.terminal.update(cx, |terminal, cx| terminal.note(&format!("{lead}: {MOST_FILES} files are the most that go along with a message"), cx));
+            return false;
         }
         let lines = lines_in(&bytes);
-        self.files.push(Attached { path: text, size: bytes.len() as u64, lines, pill: Some(context::Pill { kind: snapshot.kind, label: snapshot.label }) });
+        self.files.push(Attached { path: text, size: bytes.len() as u64, lines, pill: Some(context::Pill { kind: snapshot.kind, label: snapshot.label, tip }) });
         self.draft_edited = true;
         self.draft_save_now(cx);
+        true
     }
 
     /// The arrows choose among the offers, and go round at the ends.

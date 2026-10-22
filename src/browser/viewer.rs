@@ -418,6 +418,46 @@ pub fn parse_inspect_box(value: &Value, x: f64, y: f64) -> Option<stream::Inspec
     })
 }
 
+/// What a pick at a point of the page came to: the words for an agent, the box of the element, and the parts that the window names a chip
+/// by (the name of the element, the address of the page it was on).
+struct Pick {
+    summary: String,
+    rect: Option<stream::InspectBox>,
+    name: String,
+    url: String,
+}
+
+/// The short name of the element that `inspect_js` found, the way a person says which element it is: its tag, and after it `#` and its id,
+/// or else `.` and its first class (`textarea#text`, `button.save`, `div`). The window names the chip of a picked element by it, and so
+/// reads no name out of the words. Empty when nothing was found or the answer is not one.
+pub fn inspected_name(value: &Value) -> String {
+    if let Some(s) = value.as_str() {
+        return serde_json::from_str::<Value>(s).map(|parsed| inspected_name(&parsed)).unwrap_or_default();
+    }
+    let Some(obj) = value.as_object() else {
+        return String::new();
+    };
+    if obj.get("found").and_then(Value::as_bool) == Some(false) {
+        return String::new();
+    }
+    let tag = squash(obj.get("tag").and_then(Value::as_str).unwrap_or("div"));
+    let mut name = if tag.is_empty() { "div".to_string() } else { tag };
+    let id = squash(obj.get("id").and_then(Value::as_str).unwrap_or(""));
+    let first_class = match obj.get("classes") {
+        Some(Value::Array(items)) => items.iter().filter_map(Value::as_str).map(squash).find(|class| !class.is_empty()),
+        Some(Value::String(s)) => s.split_whitespace().map(squash).find(|class| !class.is_empty()),
+        _ => None,
+    };
+    if !id.is_empty() {
+        name.push('#');
+        name.push_str(&id);
+    } else if let Some(class) = first_class {
+        name.push('.');
+        name.push_str(&class);
+    }
+    name
+}
+
 fn bound_html(raw: &str) -> String {
     let scrubbed = scrub_terminal_text(raw.trim());
     if scrubbed.chars().count() <= MAX_INSPECT_HTML {
@@ -873,14 +913,14 @@ impl Host {
                 lock(&self.state).refs.clear();
             }
             Cmd::InspectAt { x, y } => {
-                return self.inspect_at(x, y).map(|(summary, _)| summary);
+                return self.inspect_at(x, y).map(|pick| pick.summary);
             }
             other => return Err(format!("not an input: {other:?}")),
         }
         Ok(String::new())
     }
 
-    fn inspect_at(&self, x: f64, y: f64) -> Result<(String, Option<stream::InspectBox>), String> {
+    fn inspect_at(&self, x: f64, y: f64) -> Result<Pick, String> {
         let session = self.session_in_use()?;
         let page_url = self
             .pages()
@@ -924,7 +964,7 @@ impl Host {
             (Err(err), _) => cursio_log(format!("inspect_answer: kind=pick page=({x:.1},{y:.1}) found=false error={err:?}")),
         }
         let summary = summary?;
-        Ok((summary, rect))
+        Ok(Pick { summary, rect, name: inspected_name(&said), url: squash(&page_url) })
     }
 
     fn inspect_hover(&self, x: f64, y: f64) -> Option<stream::InspectBox> {
@@ -1195,8 +1235,8 @@ impl Host {
             Cmd::InspectAt { x, y } => {
                 lock(&self.log).renew_lease(view_id, now);
                 match self.inspect_at(x, y) {
-                    Ok((summary, rect)) => {
-                        let _ = tell(out, &Header::Inspected { summary, rect });
+                    Ok(Pick { summary, rect, name, url }) => {
+                        let _ = tell(out, &Header::Inspected { summary, rect, name, url });
                     }
                     Err(error) => {
                         let _ = tell(out, &Header::Said { ok: false, text: error });
@@ -2275,12 +2315,14 @@ mod tests {
         let mut got_errors = None;
         while Instant::now() < until && (got_inspected.is_none() || got_errors.is_none()) {
             match window.messages.recv_timeout(Duration::from_millis(100)).map(|m| m.header) {
-                Ok(Header::Inspected { summary, .. }) => got_inspected = Some(summary),
+                Ok(Header::Inspected { summary, name, url, .. }) => got_inspected = Some((summary, name, url)),
                 Ok(Header::Errors { errors }) => got_errors = Some(errors),
                 _ => {}
             }
         }
-        let summary = got_inspected.expect("inspected summary arrived");
+        let (summary, name, url) = got_inspected.expect("inspected summary arrived");
+        assert_eq!(name, "button#submit-btn", "the parts of the pick come beside its words");
+        assert_eq!(url, "https://example.com/inspect");
         assert!(summary.contains("Element: <button id=\"submit-btn\" class=\"btn cta\">"), "{summary}");
         assert!(summary.contains("Selector: form > button#submit-btn"), "{summary}");
         assert!(summary.contains("Bounds: (40, 80) 120x36px"), "{summary}");
@@ -2407,6 +2449,30 @@ mod tests {
 
         window.link.close();
         served.join().expect("over");
+    }
+
+    #[test]
+    fn the_name_of_a_picked_element_is_its_tag_with_its_id_or_its_first_class() {
+        // An id says which element it is: the classes are not in the name.
+        assert_eq!(inspected_name(&json!({ "found": true, "tag": "textarea", "id": "text", "classes": ["input", "wide"] })), "textarea#text");
+        // No id: the first class, however many it has.
+        assert_eq!(inspected_name(&json!({ "tag": "button", "id": "", "classes": ["save", "primary"] })), "button.save");
+        assert_eq!(inspected_name(&json!({ "tag": "div", "classes": "hero-title big" })), "div.hero-title");
+        assert_eq!(inspected_name(&json!({ "tag": "div", "classes": ["", "second"] })), "div.second");
+        // Neither: the tag. No tag at all: a div, as the words and the box say.
+        assert_eq!(inspected_name(&json!({ "tag": "section", "id": "", "classes": [] })), "section");
+        assert_eq!(inspected_name(&json!({ "tag": "p" })), "p");
+        assert_eq!(inspected_name(&json!({ "id": "x" })), "div#x");
+        // The words of other scripts, and an answer that comes as the JSON text that the page gave (see `inspect_js`).
+        assert_eq!(inspected_name(&json!({ "tag": "h1", "id": "заголовок" })), "h1#заголовок");
+        let as_text = json!({ "tag": "a", "id": "", "classes": ["nav-link"] }).to_string();
+        assert_eq!(inspected_name(&Value::String(as_text)), "a.nav-link");
+        // A page can put a line break into an id: the name stays one line.
+        assert_eq!(inspected_name(&json!({ "tag": "div", "id": "a\nb", "classes": [] })), "div#a b");
+        // Nothing was there, or the answer was not one: no name.
+        assert_eq!(inspected_name(&json!({ "found": false, "readyState": "loading" })), "");
+        assert_eq!(inspected_name(&Value::String("not json".into())), "");
+        assert_eq!(inspected_name(&json!(7)), "");
     }
 
     #[test]

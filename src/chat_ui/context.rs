@@ -22,10 +22,16 @@ pub enum Kind {
     Folder,
     Url,
     Symbol,
+    /// An element that was picked on a page in the browser (`element_chip`): it is not asked for with an `@`, the browser puts it there.
+    Element,
 }
 
 impl Kind {
-    /// The word after the `@` that names it.
+    /// Every kind: where the kinds are listed, so that a new one is not missed in one of the lists.
+    pub const ALL: [Kind; 6] = [Kind::Diff, Kind::Terminal, Kind::Folder, Kind::Url, Kind::Symbol, Kind::Element];
+
+    /// The word after the `@` that names it (and the first word of the name of the file that it is kept in: an element has no `@`, the
+    /// browser puts it there, so its word is only that).
     pub fn word(self) -> &'static str {
         match self {
             Kind::Diff => "diff",
@@ -33,6 +39,16 @@ impl Kind {
             Kind::Folder => "folder",
             Kind::Url => "url",
             Kind::Symbol => "symbol",
+            Kind::Element => "element",
+        }
+    }
+
+    /// How a line of the Thread names it when it could not be kept or does not fit: by its `@` where an `@` names it (`@diff`), and by what
+    /// it is where it has none (`The element`).
+    pub fn lead(self) -> String {
+        match self {
+            Kind::Element => "The element".to_string(),
+            Kind::Diff | Kind::Terminal | Kind::Folder | Kind::Url | Kind::Symbol => format!("@{}", self.word()),
         }
     }
 
@@ -44,6 +60,7 @@ impl Kind {
             Kind::Folder => "Folder",
             Kind::Url => "Page",
             Kind::Symbol => "Symbol",
+            Kind::Element => "Element",
         }
     }
 
@@ -54,6 +71,8 @@ impl Kind {
             Kind::Folder => assets::FOLDER,
             Kind::Url => assets::GLOBE,
             Kind::Symbol => assets::FILE_CODE,
+            // The glyph that the Inspect button wears in the card of the browser: the chip is what that button picked.
+            Kind::Element => assets::SCAN,
         }
     }
 
@@ -61,8 +80,17 @@ impl Kind {
     pub fn extension(self) -> &'static str {
         match self {
             Kind::Diff => "diff",
-            Kind::Url => "md",
+            Kind::Url | Kind::Element => "md",
             Kind::Terminal | Kind::Folder | Kind::Symbol => "txt",
+        }
+    }
+
+    /// What its pill says when it is rested on, from the words that go along: none where the place of its file is the most there is
+    /// to say (the pill then says that).
+    pub fn tip(self, words: &str) -> Option<String> {
+        match self {
+            Kind::Element => super::element_chip::tip(words),
+            Kind::Diff | Kind::Terminal | Kind::Folder | Kind::Url | Kind::Symbol => None,
         }
     }
 }
@@ -74,7 +102,7 @@ pub fn kind_of_file(path: &str, dir: &Path) -> Option<Kind> {
         return None;
     }
     let word = path.file_stem()?.to_str()?.split('-').next()?;
-    [Kind::Diff, Kind::Terminal, Kind::Folder, Kind::Url, Kind::Symbol].into_iter().find(|kind| kind.word() == word)
+    Kind::ALL.into_iter().find(|kind| kind.word() == word)
 }
 
 /// What is to be read when a mention is chosen (the terminal is not here: the window has it already).
@@ -115,11 +143,13 @@ pub struct Snapshot {
     pub text: String,
 }
 
-/// The pill that a file stands under, when it is not a file of the project: what it is, and what it is called.
+/// The pill that a file stands under, when it is not a file of the project: what it is, what it is called, and what it says when it is
+/// rested on (none: where its file is kept, which is what the pills of the `@` mentions say).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pill {
     pub kind: Kind,
     pub label: String,
+    pub tip: Option<String>,
 }
 
 /// What the window tells of the terminal that is nearest to the chat, when it is asked for that many of its last lines: its name and them.
@@ -1195,7 +1225,7 @@ enum E {
         assert_eq!(Want::Folder("src".into()).words(), "src");
         assert_eq!(Want::Symbol(symbol("run", "fn", "a.rs", 1)).kind(), Kind::Symbol);
         assert_eq!(Want::Url("https://x.y".into()).kind().word(), "url");
-        for kind in [Kind::Diff, Kind::Terminal, Kind::Folder, Kind::Url, Kind::Symbol] {
+        for kind in Kind::ALL {
             assert!(!kind.title().is_empty() && !kind.icon().is_empty() && !kind.extension().is_empty());
         }
     }

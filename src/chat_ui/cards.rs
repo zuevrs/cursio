@@ -2096,7 +2096,7 @@ pub(super) fn with_preview(card: Attachment, path: &str, id: (&'static str, usiz
 pub(super) fn file_card(path: &str, called: Option<&str>, size: Option<u64>, lines: Option<usize>, id: (&'static str, usize), theme: Theme) -> Attachment {
     // What a mention read for a message that was sent is still a pill of its kind, under the message, and not a file with a made-up name.
     if let Some(kind) = context::kind_of_file(path, &context_dir()) {
-        return context_card(&context::Pill { kind, label: kind.title().to_string() }, path, size, lines, id, theme);
+        return context_card(&context::Pill { kind, label: kind.title().to_string(), tip: None }, path, size, lines, id, theme);
     }
     // A pasted picture is called by what it is (`pasted_names`) and not by the name that the window made for its file.
     let name = called
@@ -2118,7 +2118,9 @@ pub(super) fn file_card(path: &str, called: Option<&str>, size: Option<u64>, lin
 /// picture of its kind, its name, and what it weighs. It is the file that was written for it that goes along.
 pub(super) fn context_card(pill: &context::Pill, path: &str, size: Option<u64>, lines: Option<usize>, id: (&'static str, usize), theme: Theme) -> Attachment {
     let media = AttachmentMedia::new().child(glyph(pill.kind.icon(), crate::controls::ICON, theme.text_dim));
-    attachment_card(pill.label.clone(), format!("{} \u{b7} {path}", pill.kind.title()), media, pill.kind.title().to_string(), size, lines, id, theme)
+    // Rested on, a pill says what it stands for where it knows (an element: the first lines of its words), and where its file is kept else.
+    let tip = pill.tip.clone().unwrap_or_else(|| format!("{} \u{b7} {path}", pill.kind.title()));
+    attachment_card(pill.label.clone(), tip, media, pill.kind.title().to_string(), size, lines, id, theme)
 }
 
 /// The card of anything that goes along with a message: its media, its name, and under it what kind it is and what it weighs.
