@@ -181,3 +181,27 @@ fn a_card_with_a_picture_keeps_its_buttons_and_the_field_whole_in_the_least_wind
     let boxes = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 560.0, 360.0)).unwrap();
     the_field_and_the_buttons_are_in_their_places(&boxes, 360.0, "of a card with a picture in the least window", &OFFERED);
 }
+
+#[gpui_kit::test]
+fn a_question_of_many_rows_keeps_its_foot_and_the_field_whole_in_the_least_window_and_its_rows_scroll(cx: &mut TestAppContext) {
+    // Nine rows and the row for words of one's own: a list that is taller than the pane has room for in the least window.
+    let said = vec![
+        Event::User { text: "pick".into(), queued: false, files: Vec::new() },
+        Event::Working { doing: Some("thinking".into()), secs: 0 },
+        Event::Ask {
+            id: 1,
+            what: AskKind::Question,
+            title: "Which of the nine should we ship?".into(),
+            details: vec![],
+            offers: (1..=9).map(|n| format!("Option {n}")).collect(),
+            shape: chat::Shape { head: Some("Need input".into()), free: Some("Other\u{2026}".into()), kept: true, ..Default::default() },
+        },
+    ];
+    let (_guard, handle) = in_the_app(cx, (560.0, 360.0), said);
+    let boxes = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 560.0, 360.0)).unwrap();
+    // A question that is asked alone is answered by the press on a row, so its foot is the one door to leave it by.
+    the_field_and_the_buttons_are_in_their_places(&boxes, 360.0, "of a question of nine rows in the least window", &["chat-ask-1-skip"]);
+    let (body, first, last) = (boxes["chat-ask-1-body"], boxes["chat-ask-1-0"], boxes["chat-ask-1-other"]);
+    assert!(first.1 >= body.1 - 0.5 && first.1 + first.3 <= body.1 + body.3 + 0.5, "the first row is in view: {first:?} in {body:?}");
+    assert!(last.1 + last.3 > body.1 + body.3 + 0.5, "the last row is below the view, so the rows scroll: {last:?} in {body:?}");
+}
