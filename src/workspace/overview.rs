@@ -65,7 +65,9 @@ const VEIL: f32 = 1.0;
 const TITLE_HEIGHT: f32 = 34.0;
 /// The picture of a card is 16 wide to 10 high.
 const PICTURE_RATIO: f32 = 0.625;
-const CARD_CORNER: f32 = design::R_CONTROL;
+/// The corner of a card of the overview, in its Grid, its Board and its List: the corner of a card that stands in a tray of cards
+/// (`anatomy::CORNER_IN`).
+const CARD_CORNER: f32 = crate::design::card::CORNER_IN;
 /// How often the miniatures are made again while the overview is open.
 const REPAINT_EVERY: Duration = Duration::from_millis(500);
 /// How the cards come up: the first few start this far apart (the rest come with the last of them, so that forty tabs are

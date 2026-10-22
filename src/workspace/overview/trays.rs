@@ -11,6 +11,7 @@ use super::board::{Act, Delta, Glance, Pressed};
 use super::motion::{self, FLY, GROW, Tween};
 use super::steps;
 use super::*;
+use crate::design::card as anatomy;
 use crate::design::{self, Tone};
 use crate::manager::Count;
 use crate::theme::{contrast, luminance, over};
@@ -46,12 +47,14 @@ pub(super) const HEADER_H: f32 = 56.0;
 const TRAY_MIN: f32 = 220.0;
 const TRAY_MAX: f32 = 460.0;
 const TRAY_GAP: f32 = design::MD;
-const CARD_GAP_Y: f32 = design::SM;
-/// The room round what is in a tray, and the line with its heading.
-const TRAY_PAD: f32 = design::MD;
-/// The corner of a tray, its head and its body alike. The card in it has `CARD_CORNER`, one step inside on the ladder of corners (14 round
-/// 10), so that the two corners run side by side round the room between them and are not the same curve at two sizes.
-const TRAY_CORNER: f32 = design::R_PANEL;
+/// The air between the cards of a lane is the gap of the parts of any card (`anatomy::GAP`).
+const CARD_GAP_Y: f32 = anatomy::GAP;
+/// The room round what is in a tray, and the line with its heading: the padding of a card.
+const TRAY_PAD: f32 = anatomy::PAD;
+/// The corner of a tray, its head and its body alike: that of a card that stands alone (`anatomy::CORNER`). The card in it has `CARD_CORNER`, one
+/// step inside on the ladder of corners (14 round 10), so that the two corners run side by side round the room between them and are not the
+/// same curve at two sizes.
+const TRAY_CORNER: f32 = anatomy::CORNER;
 const HEAD_H: f32 = 28.0;
 /// The pill beside a heading that says how many cards the tray has: this high, and no narrower than it is high, so that one digit is a
 /// round dot and two are a short pill.
@@ -76,8 +79,9 @@ pub(super) fn head_line(width: f32, row: Div) -> Div {
         .justify_center()
         .child(row.w_full().max_w(px(board_row(width).1)).h_full().flex().items_center())
 }
-/// A card at rest: the room round it, a line of title (14 points), two of words (13 on 18) and a line of foot, and the air between.
-const CARD_PAD: f32 = design::MD;
+/// A card at rest: the room round it (the padding of a card), a line of title (14 points), two of words (13 on 18) and a line of foot, and
+/// the air between.
+const CARD_PAD: f32 = anatomy::PAD;
 const TITLE_H: f32 = 22.0;
 const SUMMARY_H: f32 = 36.0;
 const FOOT_H: f32 = 18.0;
@@ -85,7 +89,11 @@ const REST_H: f32 = CARD_PAD + TITLE_H + design::XS + SUMMARY_H + design::SM + F
 /// What a card has under its foot when it grows: the model, one line for each step, the buttons.
 const MODEL_H: f32 = 18.0;
 const STEP_H: f32 = 20.0;
-const BUTTONS_H: f32 = 28.0;
+/// The foot of a card is a row of the height of every row of a list in a card (`anatomy::ROW`): the library's button is as high.
+const BUTTONS_H: f32 = anatomy::ROW;
+/// The air over the model of an open card, where a rule of a point stood between two spaces of `MD` until the cards took the anatomy of the calm
+/// way. The rule is gone and its room is kept, so that no card is a point shorter than it was counted.
+const OPEN_TOP: f32 = design::MD + 1.0 + design::MD;
 /// What a finished agent concluded, in the open card: its last lines as one run of words, cut to three lines of 16 points.
 const OUTCOME_LINES: usize = 3;
 const OUTCOME_LINE_H: f32 = 16.0;
@@ -151,10 +159,10 @@ fn spans_around(heights: &[f32], gap: f32, first: usize, last: usize) -> (usize,
     (first, last, before, after)
 }
 
-/// How much room a card needs under its foot to say what it says when it is grown: a rule, the model, the steps with the air before
-/// them, and the buttons with the air before them.
+/// How much room a card needs under its foot to say what it says when it is grown: the air before the model (`OPEN_TOP`), the model, the
+/// steps with the air before them, and the buttons with the air before them.
 fn grown_room(steps: usize, buttons: bool) -> f32 {
-    let mut room = design::MD + 1.0 + design::MD + MODEL_H;
+    let mut room = OPEN_TOP + MODEL_H;
     if steps > 0 {
         room += design::SM + steps as f32 * STEP_H;
     }
@@ -162,6 +170,14 @@ fn grown_room(steps: usize, buttons: bool) -> f32 {
         room += design::MD + BUTTONS_H;
     }
     room
+}
+
+/// How an act of the foot of a card is drawn, in the two recipes that a card has for an action (`design::card`): the act that is the thing to do
+/// is the library's primary button, and every quiet act is a word with no box (the ghost: nothing round it until it is pointed at). Stop is
+/// the main act of a card at work and is a word as well, in the red of what cannot be undone (the caller gives the ink): it ends the work and
+/// is not the next step of it, and it reads as the same word as the Stop of the family card of a Thread.
+fn foot_kind(act: Act, primary: bool) -> widgets::Kind {
+    if primary && act != Act::Stop { widgets::Kind::Primary } else { widgets::Kind::Quiet }
 }
 
 /// What a card says at its foot when nothing is known of how long its agent has been so (a shell in a tab has none to ask). A card that
@@ -735,18 +751,13 @@ impl Workspace {
     }
 
     /// A button of a grown card or of a row: the one that is the thing to do is the primary, except Stop, which ends the work and is not the
-    /// next step of it: it is a quiet button with its word in the colour of what cannot be undone. A button that waits says so in its
-    /// `reading` words and is dimmed.
+    /// next step of it: it is a quiet button with its word in the colour of what cannot be undone (`foot_kind`). A button that waits says so in
+    /// its `reading` words and is dimmed.
     fn inbox_button(&self, ix: usize, act: Act, primary: bool, busy: bool, short: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let stop = act == Act::Stop;
-        let button = widgets::button(
-            (act.slug(), ix),
-            act.said(busy, short),
-            if primary && !stop { widgets::Kind::Primary } else { widgets::Kind::Secondary },
-            theme,
-        )
-        .when(stop, |button| button.text_color(theme.danger))
+        let button = widgets::button((act.slug(), ix), act.said(busy, short), foot_kind(act, primary), theme)
+            .when(stop, |button| button.text_color(theme.danger))
         .when(busy, |button| button.opacity(0.5))
         // The library's button is a stop of the Tab key; this gives it a name, for the step `keyboard` and `controls::stop_here`, the day a walk
         // reaches the cards of the Board (it reaches none today, Open as little as Stop: `board_stop_gui.sh` writes the walk down).
@@ -762,14 +773,10 @@ impl Workspace {
     /// that waits (`Act::said`).
     fn inbox_buttons(&self, face: &Face, short: bool, cx: &mut Context<Self>) -> Div {
         let offer = face.glance.offer;
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_end()
-            .gap(px(design::SM))
-            .children(offer.quiet.map(|act| self.inbox_button(face.ix, act, false, face.reading == Some(act), short, cx)))
-            .children(offer.main.map(|act| self.inbox_button(face.ix, act, true, face.reading == Some(act), short, cx)))
+        let quiet = offer.quiet.map(|act| self.inbox_button(face.ix, act, false, face.reading == Some(act), short, cx));
+        let main = offer.main.map(|act| self.inbox_button(face.ix, act, true, face.reading == Some(act), short, cx));
+        // The foot of a card: its actions at the bottom right, the main one last, `GAP` apart (`anatomy::foot`).
+        anatomy::foot(quiet.into_iter().chain(main)).flex_none()
     }
 
     /// The click on a card or a row, the middle click, and the pointer coming and going: how the two of them are reached.
@@ -906,9 +913,8 @@ impl Workspace {
                 .flex_none()
                 .flex()
                 .flex_col()
-                .child(div().h(px(design::MD)).flex_none())
-                .child(design::divider(&theme, Tone::Raised))
-                .child(div().h(px(design::MD)).flex_none())
+                // No line stands across the open part: the card's parts are told apart by the air between them, as in every card of the calm way.
+                .child(div().h(px(OPEN_TOP)).flex_none())
                 .child(
                     div()
                         .h(px(MODEL_H))
@@ -1833,3 +1839,9 @@ mod board_answer_tests;
 #[cfg(test)]
 #[path = "trays_list_tests.rs"]
 mod list_tests;
+
+/// The measure of the Board after its cards took their numbers from the anatomy of the cards (build12_cards_flow): the boxes of the lanes, of a card
+/// closed, asking and open, and of a row of the List, as they were before.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "trays_flow_tests.rs"]
+mod flow_tests;
