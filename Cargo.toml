@@ -34,6 +34,11 @@ image = { version = "0.25", default-features = false, features = ["png"], option
 # `dsh` keeps its sessions as concatenated zstd frames (`session.v3.jsonl.zstd`).
 ruzstd = "0.9.1"
 
+[dev-dependencies]
+# Only for the tests of `chat_ui::table_rows`: the very parser that the kit's text view reads Markdown with (one version, the one the
+# kit locks), so that a table is kept or dropped by it there as it is in the window. A newer one would need those tests read again.
+markdown = "=1.0.0"
+
 [features]
 default = ["gui"]
 # The window. Without it the program is only the session server, for a window

@@ -1,0 +1,282 @@
+//! The rows of a table that have no pipe at the start, given one.
+//!
+//! GFM lets a table leave its outer pipes out, and some agents do (DeepSeek through dsh wrote `**Skill** | what it gives | when |`). The
+//! parser behind the library's text view (markdown-rs 1.0.0) keeps such a table only when a row begins with a plain word. A row that
+//! begins with `*`, `_`, a backtick, `$`, `~`, `#`, `>`, a list mark or a block of HTML, or with an `e`, an `i` or a `{` (it tries MDX
+//! there, which is off, and drops the table with it), is cut off from the table: the head is drawn and the rows after it are one paragraph
+//! with the pipes left in it. A head that begins so is no table at all. A pipe put at the start of every row mends each of these, and
+//! nobody sees it, since the outer pipes are optional.
+//!
+//! This is one pure pass over a text, for the places where the window gives Markdown to the library (see `with_leading_pipes`). It only
+//! ever adds `| ` at the start of a line, so what is in a cell, a code span or a fence is never touched, and a text with no table in it
+//! comes back as it is. What it takes for a table is what the parser needs of one: a row, and under it a delimiter row of as many cells.
+//! The table goes on over the lines under it that have a pipe in them, to a blank line or a line with none (`row_of` says which lines).
+
+use super::code_blocks::{fence_close, fence_open};
+use std::borrow::Cow;
+
+/// `text` with a pipe at the start of each row of every table that has rows without one (the head, the delimiter row and the body rows),
+/// and the very same text when it has none: the way of a paragraph with no pipe in it costs one look for a byte. A table that is
+/// still being said is mended as far as it is there, so it grows by rows and does not turn between a table and a paragraph.
+///
+/// A row that has a pipe at its start (after up to three spaces) is as it was, and so is everything that is not a row: prose, a fenced
+/// block, a table in a quotation (`> | a |`, whose words are mended after the marks are cut: `blocks` does it), the lines that stand
+/// four spaces in or more (code). A table in a list item is mended where it stands up to three spaces in, and, with the rest of the item's
+/// words, once `blocks` has cut the item.
+pub(crate) fn with_leading_pipes(text: &str) -> Cow<'_, str> {
+    pipes_added(text).map_or(Cow::Borrowed(text), Cow::Owned)
+}
+
+/// The text with the pipes, or none when it needs none (the owner of a `String` gets his own back with `unwrap_or`, no copy).
+pub(super) fn pipes_added(text: &str) -> Option<String> {
+    if !text.as_bytes().contains(&b'|') {
+        return None;
+    }
+    let mut places: Vec<usize> = Vec::new();
+    let mut state = State::Plain;
+    let mut lines = lines_of(text).peekable();
+    while let Some((start, line)) = lines.next() {
+        // A line that ends a table is looked at again, as a line that is in none.
+        loop {
+            match state {
+                State::Fenced(ref fence) => {
+                    if fence_close(line, fence) {
+                        state = State::Plain;
+                    }
+                }
+                State::Table { columns, indent } => match row_of(line, columns, indent) {
+                    Row::Piped => {}
+                    Row::Bare(room) => places.push(start + room),
+                    Row::End => {
+                        state = State::Plain;
+                        continue;
+                    }
+                },
+                State::Plain => {
+                    if let Some((fence, _)) = fence_open(line) {
+                        state = State::Fenced(fence);
+                    } else if let Some((columns, indent)) = lines.peek().and_then(|(_, next)| head_of(line, next)) {
+                        if !line[indent..].starts_with('|') {
+                            places.push(start + indent);
+                        }
+                        if let Some((next_start, next)) = lines.next() {
+                            let room = indent_of(next).unwrap_or(0);
+                            if !next[room..].starts_with('|') {
+                                places.push(next_start + room);
+                            }
+                        }
+                        state = State::Table { columns, indent };
+                    }
+                }
+            }
+            break;
+        }
+    }
+    if places.is_empty() {
+        return None;
+    }
+    let mut out = String::with_capacity(text.len() + 2 * places.len());
+    let mut from = 0;
+    for place in places {
+        out.push_str(&text[from..place]);
+        out.push_str("| ");
+        from = place;
+    }
+    out.push_str(&text[from..]);
+    Some(out)
+}
+
+/// Where the pass is in the text.
+enum State {
+    /// In no table and no block of code.
+    Plain,
+    /// In a block of code that this fence opened: nothing in it is looked at.
+    Fenced(String),
+    /// In a table of this many columns, whose head stands this many spaces in.
+    Table { columns: usize, indent: usize },
+}
+
+/// What a line is in a table.
+enum Row {
+    /// A row that begins with a pipe already.
+    Piped,
+    /// A row that does not, and the room (spaces) in front of where its pipe goes.
+    Bare(usize),
+    /// Not a row: the table is over.
+    End,
+}
+
+/// The lines of a text with the place of each, and each without its line end (`\n` or `\r\n`). What a lone `\r` is, is the library's
+/// business and not this pass's: it is no line end here, and a pipe is only ever put at the start of a line that this pass found.
+fn lines_of(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    let mut start = 0;
+    std::iter::from_fn(move || {
+        if start >= text.len() {
+            return None;
+        }
+        let rest = &text[start..];
+        let (line, taken) = match rest.find('\n') {
+            Some(end) => (&rest[..end], end + 1),
+            None => (rest, rest.len()),
+        };
+        let at = start;
+        start += taken;
+        Some((at, line.strip_suffix('\r').unwrap_or(line)))
+    })
+}
+
+fn is_blank(byte: u8) -> bool {
+    matches!(byte, b' ' | b'\t')
+}
+
+/// How many spaces a row may stand in: up to three, with no tab after them (four columns in is code, which no row is).
+fn indent_of(line: &str) -> Option<usize> {
+    let spaces = line.bytes().take_while(|byte| *byte == b' ').count();
+    (spaces <= 3 && line.as_bytes().get(spaces) != Some(&b'\t')).then_some(spaces)
+}
+
+/// How the parser counts a row's cells, and whether the row has a pipe of its own that splits them. It reads the row as words and
+/// pipes: a pipe splits, unless a backslash is before it (`\|`, and `\\` is a backslash that does not hide the next); blanks only part
+/// words; every word or pipe but the first is a cell when a pipe stood before it, so a pipe at the end is no cell.
+struct Tally {
+    cells: usize,
+    /// Words and pipes, and one more when the row begins with a word: a row of one pipe, or none, is no row.
+    weight: usize,
+    pipes: usize,
+}
+
+fn tally(row: &str) -> Tally {
+    let bytes = row.as_bytes();
+    let (mut at, mut cells, mut weight, mut pipes) = (0, 0, 0, 0);
+    let (mut seen, mut first) = (false, true);
+    loop {
+        while bytes.get(at).is_some_and(|byte| is_blank(*byte)) {
+            at += 1;
+        }
+        let Some(&byte) = bytes.get(at) else { break };
+        let pipe = byte == b'|';
+        if first {
+            // A row that begins with a word counts that word for two, and has a cell to begin with.
+            first = false;
+            seen = !pipe;
+            weight += usize::from(!pipe);
+        }
+        weight += 1;
+        if seen {
+            seen = false;
+            cells += 1;
+        }
+        if pipe {
+            pipes += 1;
+            seen = true;
+            at += 1;
+        } else {
+            while let Some(&byte) = bytes.get(at).filter(|byte| !is_blank(**byte) && **byte != b'|') {
+                at += if byte == b'\\' && matches!(bytes.get(at + 1), Some(b'\\' | b'|')) { 2 } else { 1 };
+            }
+        }
+    }
+    Tally { cells, weight, pipes }
+}
+
+/// The cells of a delimiter row (`| --- | :-: |`, `---|---`): in each a dash or more with a colon at either end, parted by pipes, a
+/// pipe at either end of the row if it likes, blanks anywhere round them. It needs a pipe (a row of dashes alone is a rule or the
+/// underline of a heading), and it is no row if it is a list item (`- | -`): that is what the line is then.
+fn delimiter_cells(line: &str) -> Option<usize> {
+    let row = &line[indent_of(line)?..];
+    let bytes = row.as_bytes();
+    if bytes.first() == Some(&b'-') && bytes.get(1).is_some_and(|byte| is_blank(*byte)) {
+        return None;
+    }
+    let skip = |at: &mut usize| {
+        while bytes.get(*at).is_some_and(|byte| is_blank(*byte)) {
+            *at += 1;
+        }
+    };
+    let (mut at, mut cells) = (0, 0);
+    let mut piped = bytes.first() == Some(&b'|');
+    at += usize::from(piped);
+    loop {
+        skip(&mut at);
+        at += usize::from(bytes.get(at) == Some(&b':'));
+        let dashes = bytes[at..].iter().take_while(|byte| **byte == b'-').count();
+        if dashes == 0 {
+            return None;
+        }
+        at += dashes;
+        at += usize::from(bytes.get(at) == Some(&b':'));
+        cells += 1;
+        skip(&mut at);
+        match bytes.get(at) {
+            None => break,
+            Some(b'|') => {
+                piped = true;
+                at += 1;
+                skip(&mut at);
+                if at == bytes.len() {
+                    break;
+                }
+            }
+            Some(_) => return None,
+        }
+    }
+    piped.then_some(cells)
+}
+
+/// Whether a row begins as another block does, with the mark of a quotation or of a list item: its words are then that block's, and not a
+/// table's head. (A row of the body that begins so is another matter, `row_of` has it: it has the table's cells or it is not a row.)
+fn begins_a_block(row: &str) -> bool {
+    let bytes = row.as_bytes();
+    let blank_after = |at: usize| bytes.get(at).is_none_or(|byte| is_blank(*byte));
+    match bytes.first() {
+        Some(b'>') => true,
+        Some(b'-' | b'+' | b'*') => blank_after(1),
+        Some(digit) if digit.is_ascii_digit() => {
+            let end = bytes.iter().take_while(|byte| byte.is_ascii_digit()).count();
+            end <= 9 && matches!(bytes.get(end), Some(b'.' | b')')) && blank_after(end + 1)
+        }
+        _ => false,
+    }
+}
+
+/// The columns of the table whose head is `line`, when `next` is its delimiter row, and how far in the head stands: the head is a row of as
+/// many cells as the delimiter row has, and the parser wants more than a lone pipe in it. A head may begin with a `#` (`# | Name | Value`,
+/// the column of numbers), which the parser reads as a heading: it is a table with the pipe, and nothing is a table without it.
+fn head_of(line: &str, next: &str) -> Option<(usize, usize)> {
+    let columns = delimiter_cells(next)?;
+    let indent = indent_of(line)?;
+    let row = &line[indent..];
+    if begins_a_block(row) {
+        return None;
+    }
+    let head = tally(row);
+    (head.weight > 1 && head.cells == columns).then_some((columns, indent))
+}
+
+/// Whether a row opens a block of its own, at which the parser ends a table as it does at a blank line: a quotation, a list item, a
+/// heading or a fence.
+fn opens_a_block(row: &str) -> bool {
+    let hashes = row.bytes().take_while(|byte| *byte == b'#').count();
+    let heading = (1..=6).contains(&hashes) && row.as_bytes().get(hashes).is_none_or(|byte| is_blank(*byte));
+    begins_a_block(row) || heading || fence_open(row).is_some()
+}
+
+/// What a line is in a table of `columns` columns whose head stands `indent` spaces in. A row with a pipe at its start is one. A row
+/// without is one when it has a pipe of its own, and then one row more of the table, whatever its cells are (a row may have fewer than
+/// the head, or more, and the parser keeps such a row when it begins with a plain word: a table is not to fall apart at the first row
+/// that is not so tidy). The exception is a line that opens a block of its own (`opens_a_block`): it is a row only when it has the cells
+/// of the table, since a list item under a table that has a pipe in its words is more likely a list item. A line with no pipe is not a
+/// row, nor is a blank one: the table ends there, as it does at a line that stands four spaces in or more, and at a line that stands in
+/// less than the head (it has left the list item that the table is in).
+fn row_of(line: &str, columns: usize, indent: usize) -> Row {
+    let Some(room) = indent_of(line).filter(|room| *room >= indent) else { return Row::End };
+    let row = &line[room..];
+    if row.starts_with('|') {
+        return Row::Piped;
+    }
+    let tallied = tally(row);
+    if tallied.pipes > 0 && (tallied.cells == columns || !opens_a_block(row)) { Row::Bare(room) } else { Row::End }
+}
+
+#[cfg(test)]
+mod tests;
