@@ -238,12 +238,17 @@ impl ChatView {
     /// both, or the file could not be read or kept; the words then say where the picture is.
     fn keep_element_shot(&self, element: &PickedElement, cx: &App) -> Option<(PathBuf, String)> {
         let shot = element.picture.as_ref()?;
-        let no_images = self.terminal.read(cx).chat().is_some_and(|log| log.no_images);
-        if no_images || MOST_FILES.saturating_sub(self.files.len()) < 2 {
+        if self.terminal.read(cx).chat().is_some_and(|log| log.no_images) {
             return None;
         }
         let bytes = std::fs::read(&shot.path).ok().filter(|bytes| bytes.len() as u64 <= chat::MOST_FILE)?;
         let path = keep_file(&bytes, "shot", "png", &context_dir()).ok()?;
+        // A picture that is among the files already takes no place (the same element again, with the same pixels); a new one takes its place
+        // beside the words', and where there are not two the words say where it is.
+        let known = path.to_str().is_some_and(|text| self.files.iter().any(|file| file.path == text));
+        if !known && MOST_FILES.saturating_sub(self.files.len()) < 2 {
+            return None;
+        }
         let name = path.file_name()?.to_string_lossy().into_owned();
         Some((path, name))
     }
