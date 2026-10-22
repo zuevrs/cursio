@@ -98,6 +98,8 @@ mod agent_door_tests;
 mod agent_door_never_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_menu_card_tests;
+#[cfg(test)]
+mod golden_services_card_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
