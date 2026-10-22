@@ -112,7 +112,7 @@ impl Layer {
 
 // ---- the menu that marks a pane ---------------------------------------------------------------------
 
-/// The menu of pane 1, opened as the context menu of a tab opens it (`open_mark_menu`): its name field has the keyboard, selected.
+/// The menu that marks pane 1, opened where its mark is (`open_mark_menu`): its name field has the keyboard.
 fn open_the_mark_menu(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) -> Layer {
     cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_mark_menu(1, 100.0, window, cx))).expect("the window is open");
     cx.run_until_parked();

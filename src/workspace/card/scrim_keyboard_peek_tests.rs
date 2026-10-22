@@ -37,8 +37,8 @@ fn open_the_change(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: 
     layer
 }
 
-/// A file of the project, over the panes (pane 1 is a shell: no Thread asked for it). The file is not on the disk, which the card says. It has
-/// the keyboard.
+/// A file of the project, over the panes, or beside the Thread of pane 1 when that is one that has the room. The file is not on the disk,
+/// which the card says. It has the keyboard.
 fn open_the_file(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) -> Layer {
     cx.update_window(handle, |_, window, cx| {
         workspace.update(cx, |ws, cx| {
@@ -103,7 +103,7 @@ fn the_file_beside_a_thread_stays_for_a_press_on_the_thread_and_is_put_away_by_e
     for way in ["escape", "the cross"] {
         let file = open_the_file(cx, handle, &workspace);
         let beside = workspace.read_with(cx, |ws, _| ws.files.beside_seen.get()).expect("the file is read beside the Thread that asked for it");
-        // A press on the Thread, at the left of its pane: the file is beside it and stays, and the keyboard is in the Thread.
+        // A press on the Thread, at the left of its pane: the file is beside it and stays.
         press_at(cx, handle, MouseButton::Left, beside.thread.x + 60.0, beside.thread.y + 60.0);
         assert!(file.stands(cx, &workspace), "a press on the Thread put the file beside it away");
         // A press on the file, where nothing is drawn, takes the keyboard back; then it is put away.
