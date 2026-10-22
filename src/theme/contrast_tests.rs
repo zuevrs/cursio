@@ -185,7 +185,6 @@ fn misses_of(schemes: &[Scheme]) -> Vec<(&'static str, &'static str, String, f32
 /// here, the owner's to decide (`fix14_themes_contrast` reports them). Each is `(scheme id, the pair, what it reads today)`; the number is a floor under the
 /// reading, so that a pair that gets worse is a failure too, and a pair that is mended is a row to delete (the test says so). A derived scheme has no row here.
 const OWNER_DECIDES: &[(&str, &str, f32)] = &[
-    ("dark", "text on the match that the search is on", 2.60),
     ("light", "danger words on a well", 4.25),
     ("light", "warn words on a well", 4.30),
     ("light", "ok words on a well", 4.39),
