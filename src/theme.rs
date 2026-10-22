@@ -181,6 +181,9 @@ impl Theme {
         let (ground, raised, sunken) = tones(white(), false);
         let (text, chip, overlay): (Hsla, Hsla, Hsla) = (rgb(0x1d1d1f).into(), black().opacity(0.05), white());
         let focus = focus_of(text, &[sunken, overlay, raised, ground, field_ground_of(raised, chip, false)], false);
+        // Deep enough for white to be read on it (5.7 to 1) and for its own words to be read on their tint (the Board's chip of an agent at work,
+        // 4.5 to 1): the system blue, 0a84ff, is 3.7. The fill of a picked row is this blue itself, as `pick_of` has it where white is read on the accent.
+        let accent: Hsla = rgb(0x0963cb).into();
         Theme {
             appearance: Appearance::Light,
             scheme: schemes::CURSIO_LIGHT,
@@ -203,14 +206,15 @@ impl Theme {
             // What is pointed at is the text's own ink at `HOVER_STEP`, as everywhere (`design::wash`).
             pill_hover: wash_of(text, HOVER_STEP),
             chip,
-            // Deep enough for white to be read on it (5 to 1): the system blue, 0a84ff, is 3.7.
-            accent: rgb(0x0a6bdc).into(),
+            accent,
             on_fill: white(),
-            danger: rgb(0xd1281d).into(),
+            // The three that are also words (danger, warn, ok) were one step less deep (lightness only) and read 4.0 to 4.4 to 1 on a well, on the
+            // Board's chips and on the tint of a blocked task; they are read 4.5 to 1 there now (`scheme_contrast`).
+            danger: rgb(0xc1251b).into(),
             waiting: hsla(28.0 / 360.0, 0.95, 0.54, 1.0),
             done: hsla(145.0 / 360.0, 0.62, 0.42, 1.0),
-            warn: rgb(0x9e5c00).into(),
-            ok: rgb(0x1a7a42).into(),
+            warn: rgb(0x925500).into(),
+            ok: rgb(0x197640).into(),
             // What floats is as white as the pane it floats over, and the shadow says it is above: it was a hair under (fdfdfe).
             overlay,
             overlay_border: black().opacity(0.10),
@@ -244,7 +248,7 @@ impl Theme {
                 ],
             },
             pane_focus: black().opacity(0.22),
-            pick: rgb(0x0a6bdc).into(),
+            pick: accent,
             on_pick: white(),
         }
         .inked(black())
