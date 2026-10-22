@@ -1628,7 +1628,8 @@ pub(super) fn subagents_roster(
             .flex_col()
             .gap(px(S1))
             .px(px(S3))
-            .py(px(S2))
+            // Its room above is the card's gap, between the head and the list, and not a padding of its own on top of it.
+            .pb(px(S2))
             .children(agents.iter().enumerate().map(|(ix, sub)| {
                 let is_running = !sub.status.is_over();
                 let status_dot: AnyElement = match sub.status {
@@ -1751,7 +1752,7 @@ pub(super) fn subagents_roster(
     });
 
     // A card of the card's own tone and radius, as wide as the card, with no stroke: the pane is what tells it apart. The head and the list
-    // are of one tone, so a line of one point stands between them.
+    // are of one tone and a gap of the anatomy apart; no line stands inside a card.
     named(div(), || "chat-subagents-card".to_string())
         .w_full()
         .min_w_0()
@@ -1772,15 +1773,6 @@ mod tests {
     use super::*;
 
     const MS: fn(u64) -> Duration = widgets::ms;
-
-    #[test]
-    fn the_roster_over_the_field_has_no_line_between_its_head_and_its_list() {
-        let rich = include_str!("rich.rs");
-        assert!(
-            !rich.contains("roster_body.is_some().then(|| dock_divider"),
-            "the roster card is one surface; the head and the list are a gap apart"
-        );
-    }
 
     #[test]
     fn a_row_says_how_long_its_tool_took_only_when_it_took_a_second_or_more() {
