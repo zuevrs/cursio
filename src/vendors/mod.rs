@@ -12,6 +12,8 @@ pub mod omp;
 pub mod opencode;
 pub mod pi;
 pub mod settings_sheet;
+#[cfg(test)]
+mod terminal_stop_tests;
 
 pub use settings_sheet::SettingsSheet;
 use std::path::{Path, PathBuf};
@@ -84,6 +86,35 @@ pub struct VendorMark {
     /// The icon the colours were sampled from (an app, a package or a file of this Mac) and the pixels or fills that were read, or why
     /// there are none: a card that says `Mono` for lack of an icon says so here, and is mended by one line when the icon is at hand.
     pub source: &'static str,
+}
+
+/// How a Stop is typed into an agent's own screen (a pane that runs the agent as a Terminal: a Thread's and the TSP's Stop are frames
+/// and have no keys): the stop key, Escape, pressed `presses` times with `gap_ms` between one press and the next. Each press is a write
+/// of its own, because two Escape bytes in ONE write are read by a terminal program as a single Alt+Esc and not as two presses.
+/// What a card says here is a fact of that agent, found with the real one; an agent whose card says nothing ends its turn on ONE
+/// Escape (`TerminalStop::ONE`, what Cursio always typed).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TerminalStop {
+    /// How many times Escape is pressed. Never less than one: `presses()` says it.
+    pub presses: u8,
+    /// How long one press rests before the next one is written, in milliseconds. Not read when there is one press.
+    pub gap_ms: u64,
+}
+
+impl TerminalStop {
+    /// One Escape and nothing after it: what ends a turn of Claude Code, omp, Cursor Agent and pi, and of Codex (whose own shell
+    /// command it leaves running, which is Codex's fact and not a second press).
+    pub const ONE: TerminalStop = TerminalStop { presses: 1, gap_ms: 0 };
+
+    /// How many presses there are: at least one, whatever a card says.
+    pub const fn presses(self) -> u8 {
+        if self.presses == 0 { 1 } else { self.presses }
+    }
+
+    /// How long one press rests before the next.
+    pub const fn gap(self) -> std::time::Duration {
+        std::time::Duration::from_millis(self.gap_ms)
+    }
 }
 
 /// Static facts about a coding-agent vendor: its identity, binaries, launch defaults, and home folder.
@@ -660,6 +691,16 @@ impl VendorSpec {
             None => "mcpServers",
         }
     }
+
+    /// How a Stop is typed into this agent's own screen. An agent that ends its turn on one Escape has `TerminalStop::ONE`; one that needs
+    /// more says so in its own file (`opencode::TERMINAL_STOP`) and has its line here. It is a method and not a field of the card so that
+    /// no other agent's card is touched by it.
+    pub const fn terminal_stop(&self) -> TerminalStop {
+        match self.id {
+            VendorId::OpenCode => opencode::TERMINAL_STOP,
+            _ => TerminalStop::ONE,
+        }
+    }
 }
 
 impl VendorId {
@@ -730,6 +771,19 @@ pub const SEND_NOW_NEW_TURN_TIP: &str = "This agent starts the message as a new 
 /// the honest new-turn line when `Send now` stops the turn and starts the message as a new turn.
 pub fn send_now_tip(who: &str) -> Option<&'static str> {
     (!steers_in_turn(who)).then_some(SEND_NOW_NEW_TURN_TIP)
+}
+
+/// How a Stop is typed into the Terminal pane whose foreground program is `process` and whose agent said it is `agent` (its hooks' word):
+/// the card of that agent (`VendorSpec::terminal_stop`), and ONE Escape for a program that has no card. The program is looked up first,
+/// as it is what is in front of the terminal now; the agent's own word is for a program that is not its name (`node`, `bun`, a script).
+/// The window (`Workspace::interrupt_pane`) and the session server (`Server::interrupt`, the road of `cursio agent stop`) both ask here,
+/// so that a Stop from the Board and a Stop from a Manager's tool press the same keys.
+pub fn terminal_stop_of(process: Option<&str>, agent: Option<&str>) -> TerminalStop {
+    process
+        .and_then(|program| program.split_whitespace().next())
+        .and_then(by_binary)
+        .or_else(|| agent.and_then(by_key))
+        .map_or(TerminalStop::ONE, |vendor| vendor.spec().terminal_stop())
 }
 
 /// Looks up a vendor by its key, TUI binary, display name, chip label, or known alias (case-insensitive, ignoring a trailing `" (ACP)"`).

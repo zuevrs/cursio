@@ -626,6 +626,8 @@ impl Workspace {
 
     /// Stops / cancels the active agent turn in a pane: on a TSP-active terminal pane, writes `tsp::Command::Cancel`
     /// (`OSC 7770 ; cmd ; {"type":"cancel"} ST`) first before falling back to `SIGINT` (`\x03`).
+    /// A Terminal agent is pressed Escape as many times, each a gap after the one before, as its card says (`InterruptKind::stop`): ONE
+    /// for every agent but OpenCode, which only arms on the first Escape and stops on a second 0.4 s later.
     pub fn interrupt_pane(&mut self, id: PaneId, cx: &mut Context<Self>) {
         let Some(terminal) = self.panes.get(&id).map(|pane| pane.terminal.clone()) else {
             return;
@@ -634,7 +636,8 @@ impl Workspace {
             let term = terminal.read(cx);
             (term.is_tsp_active(), term.chat().is_some())
         };
-        match crate::control::interrupt_kind(tsp_active, is_thread) {
+        let kind = crate::control::interrupt_kind(tsp_active, is_thread);
+        match kind {
             crate::control::InterruptKind::Tsp => {
                 terminal.update(cx, |terminal, cx| {
                     terminal.stop(cx);
@@ -648,7 +651,11 @@ impl Workspace {
                 terminal.read(cx).send_chat(&input);
             }
             crate::control::InterruptKind::Terminal => {
-                self.press_in(id, vec![Press::Escape], cx);
+                let stop = {
+                    let term = terminal.read(cx);
+                    kind.stop(term.process.as_deref(), term.status.as_ref().and_then(|status| status.agent.as_deref()))
+                };
+                self.press_keys_spaced(id, vec![Press::Escape; usize::from(stop.presses())], stop.gap(), true, cx);
             }
         }
     }
@@ -688,6 +695,13 @@ impl Workspace {
     }
 
     fn press_keys(&mut self, id: PaneId, keys: Vec<Press>, settles: bool, cx: &mut Context<Self>) {
+        self.press_keys_spaced(id, keys, KEY_DELAY, settles, cx);
+    }
+
+    /// `press_keys` with the keys after the first a `gap` apart: the 70 ms of a person's keys for an answer, and the gap of the agent's own
+    /// card for a Stop that takes more than one press (`interrupt_pane`). Each key is a write of its own, so that a program reads the
+    /// presses as presses; Escape twice in one write would be one Alt+Esc.
+    fn press_keys_spaced(&mut self, id: PaneId, keys: Vec<Press>, gap: Duration, settles: bool, cx: &mut Context<Self>) {
         let Some(entity) = self.panes.get(&id).map(|pane| pane.terminal.clone()) else {
             return;
         };
@@ -720,10 +734,13 @@ impl Workspace {
         let terminal = entity.downgrade();
         cx.spawn(async move |this, cx| {
             for key in rest {
-                cx.background_executor().timer(KEY_DELAY).await;
+                cx.background_executor().timer(gap).await;
                 let sent = terminal.update(cx, |terminal, cx| {
                     let application = terminal.mode().contains(alacritty_terminal::term::TermMode::APP_CURSOR);
-                    terminal.input(key.bytes(application));
+                    let bytes = key.bytes(application);
+                    #[cfg(all(test, feature = "offscreen"))]
+                    LATER_BYTES.with(|cell| cell.borrow_mut().push((id, bytes.to_vec())));
+                    terminal.input(bytes);
                     terminal.acknowledge(cx);
                 });
                 if sent.is_err() {
@@ -906,6 +923,21 @@ thread_local! {
 pub(crate) fn take_interrupted_bytes() -> Vec<(PaneId, Vec<u8>)> {
     INTERRUPTED_BYTES.with(|cell| std::mem::take(&mut *cell.borrow_mut()))
 }
+
+// The keys of `press_keys_spaced` after the first, written when their gap has passed (the first is in `INTERRUPTED_BYTES`, as it always was).
+#[cfg(all(test, feature = "offscreen"))]
+thread_local! {
+    static LATER_BYTES: std::cell::RefCell<Vec<(PaneId, Vec<u8>)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+pub(crate) fn take_later_bytes() -> Vec<(PaneId, Vec<u8>)> {
+    LATER_BYTES.with(|cell| std::mem::take(&mut *cell.borrow_mut()))
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "rail_stop_presses_tests.rs"]
+mod stop_presses_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod tests {

@@ -3640,9 +3640,11 @@ impl Server {
 
     /// Interrupts the active agent turn or question in `id` without ending the pane or its program,
     /// using the shared `control::interrupt_kind` rule (TSP `Cancel`, Thread `Input::Cancel`, or Terminal `Escape`).
+    /// A Terminal agent whose card asks for more than one press (`InterruptKind::stop`: OpenCode only arms on the first Escape and stops
+    /// on a second) is pressed once now and again later, each press a write of its own (`press_again`); the reply does not wait for them.
     pub(crate) fn interrupt(self: &Arc<Self>, id: u32) -> Result<control::InterruptKind, String> {
         let pane = self.pane(id).ok_or_else(|| "no such pane".to_string())?;
-        let kind = {
+        let (kind, stop) = {
             let mut inner = lock(&pane.inner);
             if inner.exited.is_some() {
                 return Err("the program in that pane has ended".into());
@@ -3655,12 +3657,43 @@ impl Server {
             {
                 inner.set_ask(pane.id, None);
             }
-            kind
+            let agent = inner.status.as_ref().and_then(|status| status.agent.as_deref());
+            let stop = kind.stop(Some(inner.process.as_str()), agent);
+            (kind, stop)
         };
         lock(&self.held_inputs).remove(&id);
         self.after_input(&pane);
         pane.write(kind.bytes());
+        if stop.presses() > 1 {
+            self.press_again(&pane, kind, stop);
+        }
         Ok(kind)
+    }
+
+    /// The presses of a Stop after the first, for an agent whose card asks for more than one (`vendors::TerminalStop`): each is written
+    /// `stop.gap()` after the one before it, as a write of its own (two Escape bytes in one write are one Alt+Esc to the program), from a
+    /// thread that sleeps in between, so that neither the server nor the reply to the Stop waits. A pane whose program ended in the
+    /// meantime, or that was closed, gets nothing more.
+    fn press_again(self: &Arc<Self>, pane: &Arc<Pane>, kind: control::InterruptKind, stop: crate::vendors::TerminalStop) {
+        let server = Arc::downgrade(self);
+        let pane = pane.clone();
+        let spawned = std::thread::Builder::new()
+            .name(format!("pane {} stop", pane.id))
+            .spawn(move || {
+                for _ in 1..stop.presses() {
+                    std::thread::sleep(stop.gap());
+                    let Some(server) = server.upgrade() else {
+                        return;
+                    };
+                    let ended = lock(&pane.inner).exited.is_some();
+                    if ended || server.pane(pane.id).is_none() {
+                        return;
+                    }
+                    server.after_input(&pane);
+                    pane.write(kind.bytes());
+                }
+            });
+        let _ = spawned;
     }
 
     /// Says something to the program in a pane, as pasting it would. With
@@ -5030,6 +5063,11 @@ fn wait_for_socket(path: &std::path::Path) -> std::io::Result<UnixStream> {
 #[cfg(test)]
 #[path = "server_connect_tests.rs"]
 mod connect_tests;
+
+/// The presses of a Stop for the agent in a pane: one, and for OpenCode two a gap apart (`Server::interrupt`).
+#[cfg(test)]
+#[path = "server_stop_presses_tests.rs"]
+mod stop_presses_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;

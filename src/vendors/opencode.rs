@@ -1,6 +1,6 @@
 //! Vendor specification for OpenCode.
 
-use super::{McpConfigShape, VendorAcpQuirks, VendorAskedStore, VendorHooks, VendorId, VendorSpec};
+use super::{McpConfigShape, TerminalStop, VendorAcpQuirks, VendorAskedStore, VendorHooks, VendorId, VendorSpec};
 use super::settings_sheet::{FileFormat, KeyKind, Rule, RuleBase, SettingKey, SettingsFile, Skip, folder_file, project_file, word};
 use super::SettingsSheet;
 use crate::acp::plan;
@@ -71,6 +71,13 @@ pub const SPEC: VendorSpec = VendorSpec {
     },
     settings_sheet: Some(&SHEET),
 };
+
+/// How a Stop is typed into OpenCode's own screen: TWO Escapes, 0.4 s apart, each a write of its own. The first Escape only arms it (its
+/// footer goes on saying `esc interrupt` and the turn goes on); the second, a moment later, stops it. Found with a real OpenCode 1.19.0
+/// on 2026-10-22 (a shell command of 91 s was running): one Escape left the command running for good, two Escapes 0.4 s apart ended it
+/// in 1.0 s. Claude Code, omp, Cursor Agent and pi stop on one. 0.4 s is the one gap measured with the real agent; the 70 ms that a
+/// person's keys are spaced by in `press_keys` was never tried against it. Read through `VendorSpec::terminal_stop`.
+pub const TERMINAL_STOP: TerminalStop = TerminalStop { presses: 2, gap_ms: 400 };
 
 /// What the settings sheet says of OpenCode (`agent_sheet`). `model`, `small_model` and `share` are keys of its documented config schema,
 /// from memory; its file may be `opencode.jsonc` with comments, which the sheet reads and never writes. Its Claude Code fallback,
