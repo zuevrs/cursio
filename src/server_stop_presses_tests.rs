@@ -83,6 +83,21 @@ fn a_thread_is_written_one_cancel_frame_even_when_its_agent_is_opencode() {
 }
 
 #[test]
+fn a_pane_that_draws_with_tsp_is_written_its_one_cancel_even_when_its_agent_is_opencode() {
+    let server = Server::new_test_server();
+    let rx = server.add_test_pane(1, None, "opencode", None);
+    {
+        let pane = server.pane(1).expect("the pane");
+        let mut inner = lock(&pane.inner);
+        let size = inner.size;
+        inner.tsp = Some(Box::new(Tsp::new(size, true)));
+    }
+    assert_eq!(server.interrupt(1), Ok(control::InterruptKind::Tsp));
+    std::thread::sleep(Duration::from_millis(800));
+    assert_eq!(written(&rx), vec![control::InterruptKind::Tsp.bytes()], "a TSP pane's Stop is its own command, once: its agent's keys are not typed into it");
+}
+
+#[test]
 fn a_pane_whose_program_ended_between_the_presses_gets_no_second_one() {
     let server = Server::new_test_server();
     let rx = server.add_test_pane(1, None, "opencode", None);
