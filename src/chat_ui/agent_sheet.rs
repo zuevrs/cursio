@@ -107,6 +107,12 @@ impl AgentSheet {
     }
 }
 
+/// How the foot's doors look, as the folder's and the file's: the last door of a foot is its main one, a tone (`Secondary`), and the
+/// folder's is a word (`Quiet`) only while the file's door stands after it. An agent with no file has the folder for its one door.
+pub(super) fn door_kinds(has_file: bool) -> (widgets::Kind, widgets::Kind) {
+    (if has_file { widgets::Kind::Quiet } else { widgets::Kind::Secondary }, widgets::Kind::Secondary)
+}
+
 /// A count with its word: `1 line`, `2 lines`. A rule file of one line or a settings file of one is the small file that shows the slip.
 fn counted(count: u64, one: &str, many: &str) -> String {
     if count == 1 {
@@ -266,18 +272,20 @@ impl AgentSheet {
         .into_any_element()
     }
 
-    /// The doors: the folder of the agent's files, a word, and the config file, which is the main one, a tone, and so stands last: the two
+    /// The doors, with the looks `door_kinds` gives them: the folder of the agent's files, a word, and the config file, which is the main one, a tone, and so stands last: the two
     /// recipes of a foot, in the library's own colours, which show on the card in both looks (a fill of the raised tone was lifted off the
-    /// well the doors used to stand in, and is no ground at all on a white card). An agent with no settings file has no button for one; a
-    /// file that is not there yet has its button put by, and a folder that is not there has its.
+    /// well the doors used to stand in, and is no ground at all on a white card). An agent with no settings file has no button for one, and
+    /// then the folder is the foot's one door and its main one, a tone; a file that is not there yet has its button put by, and a folder
+    /// that is not there has its.
     fn doors(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let can_open_file = self.facts.can_open_file();
         let can_open_folder = self.facts.folder_exists;
+        let (folder_kind, file_kind) = door_kinds(self.facts.file.is_some());
         let open_file = self.facts.file.as_ref().map(|file| {
             let path = file.path.clone();
             named(
-                widgets::button("agent-open-file", "Open config file", widgets::Kind::Secondary, theme)
+                widgets::button("agent-open-file", "Open config file", file_kind, theme)
                     .disabled(!can_open_file)
                     // The file is the person's to edit in the editor they have for text (as the settings' own link does), and the sheet goes:
                     // what it says is read when it is opened, so it is opened again to read the file as it is after the edit.
@@ -291,7 +299,7 @@ impl AgentSheet {
         });
         let folder = self.facts.folder.clone();
         let open_folder = named(
-            widgets::button("agent-open-folder", "Open folder", widgets::Kind::Quiet, theme)
+            widgets::button("agent-open-folder", "Open folder", folder_kind, theme)
                 .disabled(!can_open_folder)
                 .on_click(move |_: &ClickEvent, _, _| crate::files::open(&folder, crate::files::Open::Show)),
             || "agent-open-folder".to_string(),

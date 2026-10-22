@@ -110,6 +110,14 @@ fn the_doors_are_the_foot_at_the_bottom_right_and_the_config_file_the_main_one_i
     }
 }
 
+#[test]
+fn the_last_door_of_the_foot_is_a_tone_and_the_folders_is_a_word_only_while_a_file_door_stands_after_it() {
+    use crate::chat_ui::agent_sheet::door_kinds;
+    use crate::widgets::Kind;
+    assert_eq!(door_kinds(true), (Kind::Quiet, Kind::Secondary), "the folder is a word and the file, the main door, a tone");
+    assert_eq!(door_kinds(false).0, Kind::Secondary, "with no file the folder is the foot's one door, and so its main one");
+}
+
 #[gpui_kit::test]
 fn the_servers_and_the_rules_are_a_list_of_rows_of_the_anatomy(cx: &mut TestAppContext) {
     let home = a_home_with_every_part("sheet-card-list");
