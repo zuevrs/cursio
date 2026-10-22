@@ -11,7 +11,8 @@
 //!
 //! A SCRIM of the size of the window lies under it and takes the pointer: a press anywhere else puts the card away (and does nothing else:
 //! it is the press that the card was waiting for), which is also what a press on the edge of the panel does, so the card never follows a drag
-//! of the edge. Esc puts it away, and so does the keyboard going elsewhere (the palette opens).
+//! of the edge. Esc puts it away, and so does the keyboard going elsewhere (the palette opens); Tab does not take the keyboard elsewhere (the
+//! scrim's key context has it unbound).
 
 use super::usage_foot::{self, Facts, agent_mark};
 use super::usage_words::{self as words, Told};
@@ -86,6 +87,9 @@ pub(super) fn layer(ws: &Workspace, facts: &Facts, window: &Window, cx: &mut Con
         anchored().position(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0))).child(
             div()
                 .id("card-usage-scrim")
+                // Tab and Shift-Tab are unbound in this context (`app::bind_keys`): nothing in the card is a stop, and the window root would take
+                // the keyboard out of the card with them, to the stops behind the scrim, and the card goes when the keyboard does.
+                .key_context("UsageCard")
                 .w(real.width)
                 .h(real.height)
                 .occlude()
