@@ -12,7 +12,7 @@
 //! A SCRIM of the size of the window lies under it and takes the pointer: a press anywhere else puts the card away (and does nothing else:
 //! it is the press that the card was waiting for), which is also what a press on the edge of the panel does, so the card never follows a drag
 //! of the edge. Esc puts it away, and so does the keyboard going elsewhere (the palette opens); Tab does not take the keyboard elsewhere (the
-//! scrim's key context has it unbound).
+//! scrim's key context has it unbound), and a press beside the card leaves the keyboard in the pane (the scrim says `prevent_default`).
 
 use super::usage_foot::{self, Facts, agent_mark};
 use super::usage_words::{self as words, Told};
@@ -100,8 +100,18 @@ pub(super) fn layer(ws: &Workspace, facts: &Facts, window: &Window, cx: &mut Con
                         escape.update(cx, |this, cx| this.usage_close(true, window, cx));
                     }
                 })
-                .on_mouse_down(gpui_kit::MouseButton::Left, move |_, window, cx| away_left.update(cx, |this, cx| this.usage_close(true, window, cx)))
-                .on_mouse_down(gpui_kit::MouseButton::Right, move |_, window, cx| away_right.update(cx, |this, cx| this.usage_close(true, window, cx))),
+                // A press beside the card puts it away and gives the keyboard back to the pane. The scrim tracks a focus handle, and GPUI gives
+                // the focus to such an element after the element's own listeners have run (for either button): without `prevent_default` the
+                // keyboard that `usage_close` has put back in the pane would go into the handle of the card that is gone, and no shortcut
+                // would work until the next click on a pane.
+                .on_mouse_down(gpui_kit::MouseButton::Left, move |_, window, cx| {
+                    window.prevent_default();
+                    away_left.update(cx, |this, cx| this.usage_close(true, window, cx))
+                })
+                .on_mouse_down(gpui_kit::MouseButton::Right, move |_, window, cx| {
+                    window.prevent_default();
+                    away_right.update(cx, |this, cx| this.usage_close(true, window, cx))
+                }),
         ),
     )
     .with_priority(2);
