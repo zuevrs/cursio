@@ -425,8 +425,8 @@ impl Theme {
             overlay_border: fg.opacity(if dark { 0.12 } else { 0.10 }),
             sidebar,
             scrim: black().opacity(if dark { 0.30 } else { 0.10 }),
-            find_match: if dark { rgba(0xe0af6860).into() } else { rgba(0xffd60a73).into() },
-            find_current: if dark { rgba(0xff9e64c0).into() } else { rgba(0xff9f0acc).into() },
+            find_match: found(bg, fg, if dark { rgba(0xe0af6860).into() } else { rgba(0xffd60a73).into() }),
+            find_current: found(bg, fg, if dark { rgba(0xff9e64c0).into() } else { rgba(0xff9f0acc).into() }),
             term: legible(scheme.term),
             // As faint as the look wants it, and no fainter than the eye can find on the terminal: it is the one cue of
             // which pane has the keyboard.
@@ -944,6 +944,20 @@ fn to_rgb(color: Hsla) -> Rgb {
 /// least that the selection may be, laid on it.
 const HUE_LEAST: f32 = 3.0;
 const SELECTION_LEAST: f32 = 1.5;
+
+/// The least that the terminal's text may read on a match that the find bar lights, as it is in a selection (3 to 1: a scheme whose own text is soft,
+/// Solarized's at 4.7 to 1 on its ground, cannot have a match that is seen and words on it at 4.5).
+const FOUND_LEAST: f32 = 3.0;
+
+/// What the find bar paints behind a match, for a pane of this `bg` with this `fg`: `preferred` (an amber, an orange for the match that the search is on, each with its
+/// alpha) where the text is read on it, and a hundredth less of its alpha at a time where it is not, no further than it takes. The orange at 75 per cent was 1.0 to 1
+/// under the text of Solarized Dark and 2.0 to 2.9 under that of eleven more; the colour is the same and only as much of it is laid on.
+fn found(bg: Hsla, fg: Hsla, preferred: Hsla) -> Hsla {
+    (0..=(preferred.a * 100.0) as u32)
+        .map(|n| Hsla { a: preferred.a - n as f32 * 0.01, ..preferred })
+        .find(|fill| contrast(fg, over(*fill, bg)) >= FOUND_LEAST)
+        .unwrap_or(preferred)
+}
 
 /// A scheme's terminal colours, with the ones that cannot be read on its own background made readable. A published palette may
 /// keep a yellow at 2.2 to 1 on its paper, or a red at 2.7 on its dark ground: the colour of a prompt that nobody can read.
