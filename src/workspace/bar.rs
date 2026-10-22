@@ -593,15 +593,13 @@ impl Workspace {
             // A strip with no room for a tab that keeps about nine letters of its name draws none: what it could show is a pill that says
             // `Clau...` (a lone tab at 520 points) or a piece of the picked tab's pill, cut off at its edge (a half disc and a seam of
             // tone, at 560 points beside a plugin chip). It is not drawn and is folded to no width, and the room is still the strip and
-            // the free space together, so that what it draws or not never changes the room it is measured by; the list of all tabs,
-            // below, is the way to them and stands next to the sessions' toggle with no hole between.
-            // A lone tab is told by that chip alone, and the chip takes room of its own: it is given back when the room is judged (a
-            // strip folded to no width is how last frame's chip shows), or the pill would be back only when the window had grown by
-            // the chip's width more than the pill needs.
+            // the free space together; the list of all tabs, below, is the way to them and stands next to the sessions' toggle with no
+            // hole between. A strip that is folded takes a gap back and a lone tab's chip takes its room, and the room that was measured
+            // then is not the one the strip would have: `strip_is_folded` takes both out, so that what the strip draws never changes
+            // what it is judged by (it stood and folded on every other frame, for ever, when it did).
             let lone = strip_items_vec.len() == 1;
-            let chip_given_back =
-                if lone && room > 0.0 && f32::from(self.tab_scroll.bounds().size.width) < 1.0 { tabs::ALL_TABS_ROOM } else { 0.0 };
-            let no_room = !tabs::strip_fits_a_tab(room + chip_given_back);
+            let no_room = tabs::strip_is_folded(self.strip_folded.get(), lone, self.strip_room_real(), crate::scale::factor());
+            self.strip_folded.set(no_room);
             // More tabs than the strip shows: a way to all of them, by name. A strip with tabs and no room for one says them by the chip as
             // well; a lone tab has no scroll of its own to ask (what its chip made of the room would keep the chip there).
             let hidden = folded_out || (no_room && !strip_items_vec.is_empty()) || (!lone && self.tab_scroll.max_offset().x > px(2.0));
@@ -1033,7 +1031,12 @@ impl Workspace {
     /// The room the tabs have, as the last frame found it: what the strip is, and
     /// the free space after it.
     pub(super) fn strip_room(&self) -> f32 {
-        crate::scale::design(f32::from(self.tab_scroll.bounds().size.width) + self.spare.get())
+        crate::scale::design(self.strip_room_real())
+    }
+
+    /// The same room in the window's own points, which is what the gap a folded strip takes back and a chip's room are made of.
+    fn strip_room_real(&self) -> f32 {
+        f32::from(self.tab_scroll.bounds().size.width) + self.spare.get()
     }
 
     /// What each tab is called (`tab_label`: its whole name and its folder) and what the strip says of it. A tab with no twin says

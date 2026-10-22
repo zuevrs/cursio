@@ -104,6 +104,7 @@ impl Workspace {
             closing_project: Default::default(),
             leaving: Vec::new(),
             spare: Rc::default(),
+            strip_folded: Default::default(),
             files: {
                 let (sessions, files) = files_panel::docks_saved(&state);
                 FilesPanel {

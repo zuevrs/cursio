@@ -150,7 +150,7 @@ pub const PEEK: f32 = 6.0;
 
 /// What the list of all tabs takes of the bar when it stands by itself: the chip, with one digit in it (40 points), and the gap
 /// before it (`controls::SM`, 8). A lone tab with no room is told by that chip alone, so the room it gave up is added back when the
-/// room is judged (`strip_fits_a_tab`): the pill then comes back at the width it went at, and not 48 points of window later.
+/// room is judged (`strip_is_folded`): the pill then comes back at the width it went at, and not 48 points of window later.
 pub const ALL_TABS_ROOM: f32 = 48.0;
 
 /// Whether the strip is wide enough for a tab to be drawn: one that keeps about nine letters of its name (`CROWDED_WIDTH`, the least
@@ -160,6 +160,23 @@ pub const ALL_TABS_ROOM: f32 = 48.0;
 /// room that is not known yet (nothing is laid out before the first frame) is not too small.
 pub fn strip_fits_a_tab(room: f32) -> bool {
     room <= 0.0 || room >= CROWDED_WIDTH
+}
+
+/// Whether the strip is folded to no width in this frame, judged from the room the last frame measured for it (the strip and the free
+/// space after it together, in the window's own points; `factor` is the interface scale) and from whether that frame had folded it.
+///
+/// A strip that stands is judged by its room as it is (`strip_fits_a_tab`). A folded one has made the room look different, and the
+/// two ways must be taken out, or the strip would stand and fold on every other frame for ever (the window draws again whenever
+/// the room changes, and the pictures of a script never ended): it took one gap back (`controls::SM`, the bar's `ml(-SM)`), which the
+/// free space then has, and a lone tab's chip, which was not there while the tab stood, has taken `ALL_TABS_ROOM` of it. A folded
+/// strip has been measured too, so a room of nothing is no room, and not an unknown one: it stands again only when the window has
+/// the width at which it would have stood.
+pub fn strip_is_folded(was_folded: bool, lone: bool, measured: f32, factor: f32) -> bool {
+    if !was_folded {
+        return !strip_fits_a_tab(measured / factor);
+    }
+    let standing = measured - crate::controls::SM + if lone { ALL_TABS_ROOM } else { 0.0 };
+    standing / factor < CROWDED_WIDTH
 }
 
 /// How wide each tab is when there are more of them than the row shows, so
@@ -838,8 +855,50 @@ mod tests {
         assert_eq!(CROWDED_WIDTH, 120.0);
         // The chip that says the tabs instead is 40 and its gap 8: given back, a lone tab returns at the width it went at.
         assert_eq!(ALL_TABS_ROOM, 40.0 + crate::controls::SM);
-        assert!(!strip_fits_a_tab(71.0 + ALL_TABS_ROOM), "71 with the chip drawn is 119 without it");
-        assert!(strip_fits_a_tab(72.0 + ALL_TABS_ROOM), "72 with the chip drawn is 120 without it");
+        // The chip takes 48 of the free space and the folded strip gives 8 back: 40 less is what a folded lone tab measures.
+        let chip = ALL_TABS_ROOM - crate::controls::SM;
+        assert!(strip_is_folded(true, true, 119.0 - chip, 1.0), "79 measured with the chip drawn is 119 without it");
+        assert!(!strip_is_folded(true, true, 120.0 - chip, 1.0), "80 measured with the chip drawn is 120 without it");
+        assert!(strip_is_folded(true, false, 119.0 + crate::controls::SM, 1.0) && !strip_is_folded(true, false, 120.0 + crate::controls::SM, 1.0));
+        // A strip that stands is judged by its room as it is, and a room that is not known yet (nothing laid out) is not too small.
+        assert!(strip_is_folded(false, false, 119.0, 1.0) && !strip_is_folded(false, false, 120.0, 1.0) && !strip_is_folded(false, false, 0.0, 1.0));
+        // A folded strip that measured nothing has no room: it stays folded.
+        assert!(strip_is_folded(true, false, 0.0, 1.0) && strip_is_folded(true, true, 0.0, 1.0));
+    }
+
+    /// What the bar measures in the next frame for a strip that would have `standing` points of room if it stood: the strip and the
+    /// free space together. A folded strip takes a gap back (`ml(-SM)`) and, when it is a lone tab's, a chip takes `ALL_TABS_ROOM` of
+    /// the free space, which is never less than nothing.
+    fn measured_after(standing: f32, folded: bool, lone: bool) -> f32 {
+        if folded { (standing + crate::controls::SM - if lone { ALL_TABS_ROOM } else { 0.0 }).max(0.0) } else { standing.max(0.0) }
+    }
+
+    #[test]
+    fn a_strip_never_stands_and_folds_on_every_other_frame_whatever_the_room_and_the_scale() {
+        for factor in [0.8_f32, 1.0, 1.25, 1.5] {
+            for lone in [false, true] {
+                for start in [false, true] {
+                    for step in -80..=700 {
+                        let standing = step as f32;
+                        let mut folded = start;
+                        let mut seen = Vec::new();
+                        for _ in 0..8 {
+                            folded = strip_is_folded(folded, lone, measured_after(standing, folded, lone), factor);
+                            seen.push(folded);
+                        }
+                        assert!(
+                            seen[2..].iter().all(|state| *state == seen[2]),
+                            "room {standing} at {factor} (lone {lone}, folded at the start {start}): the strip went {seen:?}, it must settle"
+                        );
+                        // Where there is room to measure, what it settles on is the rule: a tab from 120 points, and the pill and the
+                        // chip each at the width where the other went.
+                        if standing > 0.0 {
+                            assert_eq!(seen[7], standing / factor < CROWDED_WIDTH, "room {standing} at {factor} (lone {lone}, start {start}): {seen:?}");
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]
