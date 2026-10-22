@@ -121,9 +121,10 @@ impl Render for ChatView {
         let room = self.room_now(working, up, window);
         let marks = self.rest.marks.clone();
         let has_todos = self.todos_at(cx) == strip::TodosAt::Drawer;
-        // In a pane that is narrower than the column and the strip's room at both sides, the words stop short of the strip at the right, which
+        // In a pane that is narrower than the column and the strip's room at both sides, the words stop short of the strip at the left, which
         // stands in the edge and never over them (`history_rail::gutter`).
         let gutter = self.rail.read(cx).gutter();
+        let (gutter_left, gutter_right) = (gutter, 0.0);
         let rows = {
             let (terminal, view, mono) = (terminal.clone(), view.clone(), mono.clone());
             let unread = self.unread;
@@ -175,7 +176,7 @@ impl Render for ChatView {
             .jump_button(self.pill_allowed())
             // Each row brings the room above it (see `slots`), and stands in a column of its own that is as wide as a line
             // is read at ease (`COLUMN`), in the middle of a pane that is wider.
-            .with_row_style(StyleRefinement::default().pb(px(0.0)).pl(px(S4)).pr(px(S4 + gutter)))
+            .with_row_style(StyleRefinement::default().pb(px(0.0)).pl(px(S4 + gutter_left)).pr(px(S4 + gutter_right)))
             .with_list_style(StyleRefinement::default().pt(px(S4 + if has_todos { TODOS_ROOM } else { 0.0 })).pb(px(S5)))
             .with_jump_button_label("Back to the latest")
             // The pill comes up and goes down over `Tempo::LEAVE`; where motion is not wanted it is there or not.
@@ -719,7 +720,7 @@ impl Render for ChatView {
                                     .when(sticky.is_some() || todos.is_some(), |this| {
                                         let stand = div().flex().flex_col().gap(px(S1)).pt(px(S2)).bg(pane(theme)).children(sticky).children(todos);
                                         this.child(
-                                            in_column(named(stand, || "chat-sticky-ground".to_string())).absolute().top_0().left_0().right_0().pl(px(S4)).pr(px(S4 + gutter)),
+                                            in_column(named(stand, || "chat-sticky-ground".to_string())).absolute().top_0().left_0().right_0().pl(px(S4 + gutter_left)).pr(px(S4 + gutter_right)),
                                         )
                                     }),
                             )
