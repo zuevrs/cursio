@@ -279,3 +279,16 @@ fn the_table_has_a_pair_of_each_kind_in_every_scheme() {
         assert!(pairs.len() > 150, "{}: only {} pairs", scheme.name, pairs.len());
     }
 }
+
+/// Cursio Light's picked row and its primary button are the accent itself, the one blue, as `pick_of` has it for a scheme whose accent white is read on: the deeper
+/// accent that the words of a chip need (`fix23_cursio_contrast`) is then the picked row's too, and no second blue is left that nobody mended.
+#[test]
+fn the_picked_row_of_cursio_light_is_its_accent_and_the_rule_of_the_other_schemes_agrees() {
+    let light = Theme::from_scheme(schemes::find("light").expect("light"));
+    let hex = |colour: Hsla| {
+        let c = colour.to_rgb();
+        [c.r, c.g, c.b].map(|part| (part * 255.0).round() as u8)
+    };
+    assert_eq!(hex(light.pick), hex(light.accent), "the fill of a picked row is the accent's own blue");
+    assert_eq!(hex(pick_of(light.accent, false)), hex(light.pick), "`pick_of` gives the accent itself where white is read on it");
+}
