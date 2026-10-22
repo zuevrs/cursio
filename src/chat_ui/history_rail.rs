@@ -1,4 +1,4 @@
-//! The strip at the side of a Thread: a short stack of faint dashes at the pane's right edge, one for each message the person wrote. A
+//! The strip at the side of a Thread: a short stack of faint dashes at the pane's left edge, one for each message the person wrote. A
 //! pointer on it brings a panel with the list of the messages in two tabs (what the person wrote, what the agent answered), and a press
 //! on a dash or on a row takes the Thread there (`ChatView::reveal`). It is variant B of the study of 2026-10-19, drawn after bb.
 //!
@@ -17,8 +17,10 @@ use std::rc::Rc;
 // ---- the numbers -------------------------------------------------------------------------------------------------------------------
 
 /// The kit's scrollbar track: 16 points at the pane's right edge (`gpui-base-0.7.3/src/scrollbar.rs`: `WIDTH = 4 * 2 + 8`); in it is the
-/// thumb, 6 points wide (8 while it is pointed at), 4 points in from the edge. The strip ends where the track begins.
+/// thumb, 6 points wide (8 while it is pointed at), 4 points in from the edge. The strip stands at the left and does not share that edge.
 pub(super) const TRACK: f32 = 16.0;
+/// How far the strip's frame stands in from the pane's left edge: enough that the 28-point hit area is off the edge and off a divider's gap.
+pub(super) const INSET: f32 = 8.0;
 /// The one named frame of the strip: a press anywhere on it goes to the nearest dash, so the 24-point rule of controls holds for it.
 pub(super) const FRAME: f32 = 28.0;
 /// A few points of air between the frame and the column of the Thread.
@@ -33,25 +35,24 @@ pub(super) const BOTTOM: f32 = 25.0;
 /// landed is a few tenths of a point off its place, and the message after it is a row and an answer further down.
 pub(super) const SLACK: f32 = 4.0;
 
-/// How far from the pane's right edge the words have to stop for the strip to stand clear of them: the scroll bar's track, the frame and
-/// some air (16 + 28 + 4 = 48).
-pub(super) const REACH: f32 = TRACK + FRAME + AIR;
+/// How far from the pane's left edge the words have to stop for the strip to stand clear of them: the inset, the frame and some air
+/// (8 + 28 + 4 = 40).
+pub(super) const REACH: f32 = INSET + FRAME + AIR;
 
 /// The narrowest pane that has the strip (the owner's call of the third audit, T3-1: it stands in a narrow pane, and goes only where the words
-/// would be crowded). A pane of 400 points keeps 336 of them (the column's 16 at the left and the strip's reach at the right) which is a line
-/// of about 45 characters; a pane of 320, the least that the window leaves a pane (`fit_docks`), would keep 256.
+/// would be crowded). A pane of 400 points keeps 344 of them (the column's margin and the strip's reach at the left) which is a line of about
+/// 45 characters; a pane of 320, the least that the window leaves a pane (`fit_docks`), would keep 264.
 pub(super) const NARROWEST: f32 = 400.0;
 
 /// The pane's width from which the column of the Thread, in the middle of it, leaves the strip its reach on both sides, with no help: the
-/// column and twice the reach (780 + 2 x 48 = 876). A pane that is narrower has not that free edge, and the words give way (`gutter`).
+/// column and twice the reach (780 + 2 x 40 = 860). A pane that is narrower has not that free edge, and the words give way (`gutter`).
 pub(super) fn roomy_from() -> f32 {
     COLUMN + 2.0 * REACH
 }
 
-/// How much room the words give up at the right of a pane `width` points wide, so that the strip stands in the edge and never over them:
-/// what the free edge lacks of the strip's reach. Up to 844 points the column keeps its width and slides to the left by half of it (the
-/// column is in the middle of what is left), and under that the column is the whole row, 16 points in from the left edge and the reach in
-/// from the right, which is a gutter of 32.
+/// How much room the words give up at the left of a pane `width` points wide, so that the strip stands in the edge and never over them:
+/// what the free edge lacks of the strip's reach. Up to 828 points the column keeps its width and slides right by half of what it gives up,
+/// and under that the column is the whole row with the margin at the right only, which is a gutter of at most 24.
 pub(super) fn gutter(width: f32) -> f32 {
     (roomy_from() - width).clamp(0.0, REACH - S4)
 }
@@ -656,7 +657,7 @@ impl HistoryRail {
         }
     }
 
-    /// How much room the words of the Thread give up at their right for the strip, as of the last frame (`gutter_for`): the Thread sets its
+    /// How much room the words of the Thread give up at their left for the strip, as of the last frame (`gutter_for`): the Thread sets its
     /// rows in by it.
     pub(super) fn gutter(&self) -> f32 {
         gutter_for(self.marks.len(), self.room.map(|(width, _)| width))
@@ -896,17 +897,17 @@ impl HistoryRail {
         if bottom - top < 1.0 {
             return None;
         }
-        // The column stands in what the rows leave, the margin at each side and the gutter at the right (none where the pane is wide).
+        // The column stands in what the rows leave, the margin at each side and the gutter at the left (none where the pane is wide).
         let (gutter, row) = (self.gutter(), room.0 - 2.0 * S4);
         let width = (row - gutter).clamp(0.0, COLUMN);
         let tone = design::fade(self.told.theme.text, FLASH_LEVEL * widgets::Motion::clear(done, FLASH, widgets::Motion::FAST, widgets::Motion::SLOW));
-        let wash = div().absolute().top(px(top)).left(px(S4 + (row - gutter - width) / 2.0)).w(px(width)).h(px(bottom - top)).rounded(px(design::R_SMALL)).bg(tone);
+        let wash = div().absolute().top(px(top)).left(px(S4 + gutter + (row - gutter - width) / 2.0)).w(px(width)).h(px(bottom - top)).rounded(px(design::R_SMALL)).bg(tone);
         Some(named(wash, || "history-rail-flash".to_string()).into_any_element())
     }
 
     /// The panel: the head with its two tabs, and the list of the tab that is shown, one row for each message or answer, of which only the rows
     /// in sight are built. The row of the one that is read is marked and the list is brought to it when the panel opens or the tab changes. The
-    /// panel opens to the left of the frame with a bridge of its own (no gap between them for the pointer to fall through) and is opaque, so that
+    /// panel opens to the right of the frame with a bridge of its own (no gap between them for the pointer to fall through) and is opaque, so that
     /// what is under it is not pointed at. It is as tall for one tab as for the other.
     fn panel(&mut self, room: (f32, f32), cx: &mut Context<Self>) -> AnyElement {
         let theme = self.told.theme;
@@ -1015,9 +1016,9 @@ impl HistoryRail {
             .id("history-rail-panel")
             .absolute()
             .top(px(top))
-            .right(px(FRAME))
+            .left(px(FRAME))
             .h(px(panel_h))
-            .pr(px(GAP))
+            .pl(px(GAP))
             .occlude()
             .child(inner)
             .hover_listener_mode(gpui_kit::HoverListenerMode::InputModalityIndependent)
@@ -1158,8 +1159,8 @@ impl Render for HistoryRail {
             let dash = if on { named(dash, || "history-rail-active".to_string()) } else { dash };
             frame = frame.child(div().flex_none().w_full().h(px(PITCH)).flex().items_center().justify_center().child(dash));
         }
-        // Centred in the room, at the edge of the pane beside the scroll bar's track.
-        let mut side = div().absolute().top_0().bottom_0().right(px(TRACK)).w(px(FRAME)).flex().flex_col().justify_center().child(named(frame, || "history-rail".to_string()));
+        // Centred in the room, at the pane's left edge inside the inset.
+        let mut side = div().absolute().top_0().bottom_0().left(px(INSET)).w(px(FRAME)).flex().flex_col().justify_center().child(named(frame, || "history-rail".to_string()));
         if open {
             side = side.child(self.panel(room, cx));
         }
