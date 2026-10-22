@@ -27,6 +27,8 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 mod lines;
 use lines::{LineRange, Page, Picked, Row};
+#[cfg(test)]
+mod page_table_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod beside_tests;
 #[cfg(all(test, feature = "offscreen"))]

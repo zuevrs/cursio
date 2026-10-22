@@ -48,10 +48,11 @@ pub(in crate::workspace) fn rows_of(text: &str, lang: Option<Lang>) -> Vec<Row> 
 const PAGE_MOST: usize = 256 * 1024;
 
 /// The text of a Markdown file, as the page that the library sets, when the file can be one: it is Markdown, it was read to its end,
-/// and it is no more than `PAGE_MOST`.
+/// and it is no more than `PAGE_MOST`. The rows of a table that have no pipe at the start have one given them, as in a Thread (the
+/// library drops the rows that begin with a mark): the page is only what the library reads, the raw lines of the file are not touched.
 pub(in crate::workspace) fn page_of(path: &Path, text: &str, cut: bool) -> Option<SharedString> {
     let markdown = Lang::from_path(path) == Some(Lang::Markdown);
-    (markdown && !cut && text.len() <= PAGE_MOST).then(|| SharedString::from(text.to_string()))
+    (markdown && !cut && text.len() <= PAGE_MOST).then(|| SharedString::from(crate::chat_ui::with_leading_pipes(text).into_owned()))
 }
 
 /// How a Markdown file is shown: as the text it is written in, which has the numbers of its lines and can be picked from, or as

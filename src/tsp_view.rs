@@ -903,8 +903,10 @@ impl Ctx<'_> {
     fn markdown(&self, id: &str, node: &tsp::SurfaceNode) -> AnyElement {
         let theme = self.theme;
         let whole = text_of(node, "text").unwrap_or("");
-        let text = clip_lines(whole, MOST_MARKDOWN).to_string();
-        let left = whole.len() - text.len();
+        let clipped = clip_lines(whole, MOST_MARKDOWN);
+        let left = whole.len() - clipped.len();
+        // The rows of a table that have no pipe at the start have one given them, as in the chat: the library drops the rows that begin with a mark.
+        let text = crate::chat_ui::with_leading_pipes(clipped).into_owned();
         let key = key_of(id);
         div()
             .w_full()

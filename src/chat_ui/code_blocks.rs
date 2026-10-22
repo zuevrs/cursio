@@ -601,9 +601,10 @@ pub(super) fn marks_capped(line: &str, taken: usize) -> std::borrow::Cow<'_, str
     }
 }
 
-/// Every line of a text, capped as `marks_capped` does, for what goes to the library without being cut into parts first.
+/// Every line of a text, capped as `marks_capped` does, for what goes to the library without being cut into parts first. The rows
+/// of a table that have no pipe at the start get one here (`with_leading_pipes`), as they do in `blocks`: it is the way of a thought.
 pub(super) fn capped_lines(text: &str) -> String {
-    text.lines().map(|line| marks_capped(line, 0)).collect::<Vec<_>>().join("\n")
+    with_leading_pipes(text).lines().map(|line| marks_capped(line, 0)).collect::<Vec<_>>().join("\n")
 }
 
 /// A text in pieces of at most `MOST_PIECE` bytes, to be handed to the library one at a time. A piece ends where a line does: at the
@@ -635,6 +636,11 @@ pub(super) fn pieces(text: &str) -> Vec<&str> {
 
 /// What the agent said, cut into the parts that are set one way each (see `Block`). A block of code that is not closed (it is still
 /// being said) goes to the end of the text.
+///
+/// The rows of a table that have no pipe at the start are given one before the text is cut (`with_leading_pipes`): the library keeps
+/// such a table only when a row begins with a plain word, and the cutting here takes a row that begins with a list mark, a quotation
+/// mark or a fence out of the table before the library sees it. What is cut out as a quotation or an item is mended again on its own,
+/// since a table that stands in it begins a line later than the marks that were cut.
 pub(super) fn blocks(text: &str) -> Vec<Block> {
     fn flush(prose: &mut Vec<std::borrow::Cow<str>>, out: &mut Vec<Block>) {
         let joined = prose.join("\n");
@@ -645,6 +651,8 @@ pub(super) fn blocks(text: &str) -> Vec<Block> {
     }
     let mut out = Vec::new();
     let mut prose: Vec<std::borrow::Cow<str>> = Vec::new();
+    let mended = with_leading_pipes(text);
+    let text: &str = &mended;
     let mut lines = text.lines().peekable();
     while let Some(line) = lines.next() {
         if let Some((fence, lang)) = fence_open(line) {
@@ -668,7 +676,8 @@ pub(super) fn blocks(text: &str) -> Vec<Block> {
                 quote.push(marks_capped(more, 1));
                 lines.next();
             }
-            out.push(Block::Quote(quote.join("\n")));
+            let words = quote.join("\n");
+            out.push(Block::Quote(table_rows::pipes_added(&words).unwrap_or(words)));
         } else if item_of(line).is_some() {
             flush(&mut prose, &mut out);
             let mut bullets: Vec<Bullet> = Vec::new();
@@ -710,6 +719,11 @@ pub(super) fn blocks(text: &str) -> Vec<Block> {
                         }
                         next = lines.next();
                     }
+                }
+            }
+            for bullet in &mut bullets {
+                if let Some(mended) = table_rows::pipes_added(&bullet.text) {
+                    bullet.text = mended;
                 }
             }
             out.push(Block::List(bullets));

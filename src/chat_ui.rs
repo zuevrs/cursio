@@ -104,6 +104,9 @@ use cards::*;
 mod code_blocks;
 pub(crate) use code_blocks::{in_pieces, prose_style};
 use code_blocks::*;
+// The rows of a table that have no pipe at the start, given one, before the library reads them (the preview and TSP read it too).
+mod table_rows;
+pub(crate) use table_rows::with_leading_pipes;
 mod list_slots;
 use list_slots::*;
 mod render;
