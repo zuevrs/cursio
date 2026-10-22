@@ -1938,7 +1938,7 @@ impl Workspace {
                 .children(self.browser_remote_ports_bar(cx))
                 .children(self.browser_local_ports_bar(cx))
                 .child(page(
-                    StateBlock::failed(Room::Page, "The browser could not be shown", Why::said(why, mono), again(true, cx), &theme)
+                    StateBlock::failed(Room::Page, "The browser did not open", Why::said(why, mono), again(true, cx), &theme)
                         .named("state-browser-failed"),
                 ))
                 .child(self.browser_status(area.w, window, cx))
@@ -1967,11 +1967,11 @@ impl Workspace {
             Conn::Off | Conn::Idle => {
                 let has_local_port = !self.browser_local_ports(cx).is_empty();
                 let how = if self.machine.is_some() {
-                    "Type an address above, or localhost:PORT to forward it."
+                    "Type an address above, or localhost:PORT to forward it"
                 } else if has_local_port {
-                    "Type an address or click a port above."
+                    "Type an address or click a port above"
                 } else {
-                    "Type an address above, or let an agent open one."
+                    "Type an address above, or let an agent open one"
                 };
                 div()
                     .flex_1()
@@ -2574,14 +2574,13 @@ impl Workspace {
                             div().size_full().flex().flex_col().child(
                                 state_block(Phase::Empty, Room::Page, "Open a page", &theme)
                                     .icon(assets::GLOBE)
-                                    .hint("Type an address above, or let an agent open one."),
+                                    .hint("Type an address above, or let an agent open one"),
                             ),
                         )
                     } else {
                         page.child(
                             div().size_full().flex().flex_col().child(
-                                state_block(Phase::Loading, Room::Page, "Loading the page\u{2026}", &theme)
-                                    .hint("Waiting for the first frame from the browser."),
+                                state_block(Phase::Loading, Room::Page, "Loading the page\u{2026}", &theme),
                             ),
                         )
                     }
