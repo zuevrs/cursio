@@ -208,8 +208,6 @@ const OWNER_DECIDES: &[(&str, &str, f32)] = &[
 /// its floor already is a failure ("delete the row"), so the list only gets shorter and a mend that is undone is told. It was the whole of the table's
 /// failures on r52 (`080f58c2`) for the derived schemes; an empty list is the end of it.
 const NOT_YET: &[(&str, &str)] = &[
-    ("catppuccin-latte", "the block of the cursor on the pane (and so the letter under it)"),
-    ("catppuccin-latte", "the letter under the block of the cursor"),
 ];
 
 #[test]
