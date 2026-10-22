@@ -349,7 +349,7 @@ impl SettingsView {
                 .max_w(px(420.0))
                 .children(chips)
                 .when(measuring, |list| {
-                    list.child(div().h(px(26.0)).flex().items_center().text_size(px(12.0)).text_color(theme.text_dim).child("Looking for more..."))
+                    list.child(div().h(px(26.0)).flex().items_center().text_size(px(12.0)).text_color(theme.text_dim).child("Looking for more\u{2026}"))
                 }),
             || "font-family".to_string(),
         );

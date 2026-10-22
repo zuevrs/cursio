@@ -143,7 +143,7 @@ fn recent(history: &[Run], now: i64, most: usize) -> Vec<Recent> {
 /// A line for the tooltip of the bar's button: how many schedules there are, and what the person has not seen of their runs.
 pub(super) fn bar_words(schedules: usize, news: &[Run]) -> String {
     let count = match schedules {
-        0 => "No automations yet".to_string(),
+        0 => crate::settings_ui::NOTHING_RUNS.to_string(),
         1 => "1 automation".to_string(),
         count => format!("{count} automations"),
     };
@@ -335,26 +335,15 @@ impl SchedulesView {
             .into_any_element()
     }
 
-    /// What the popover has when there is no schedule: one line that says so and the one button that starts the first. The templates
-    /// are behind the form that the button opens (the Settings page has them), not on this small card.
+    /// What the popover has when there is no schedule: the empty state of every other list, with the one button that starts the first.
+    /// The templates are behind the form that the button opens (the Settings page has them), not on this small card.
     fn starting(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let theme = self.theme;
+        let new = cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SchedulesEvent::Settings(Some(crate::settings_ui::NEW_FORM))));
         vec![
-            div()
-                .w_full()
-                .px(px(8.0))
-                .pt(px(6.0))
-                .pb(px(8.0))
-                .flex()
-                .flex_col()
-                .items_start()
-                .gap(px(8.0))
-                .child(div().text_size(px(13.0)).text_color(theme.text_dim).child("No automations yet"))
-                .child(probe::named(
-                    widgets::button("schedules-pop-new", "New automation", widgets::Kind::Primary, theme)
-                        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SchedulesEvent::Settings(Some(crate::settings_ui::NEW_FORM))))),
-                    || "schedules-pop-new".to_string(),
-                ))
+            crate::controls::state_block(crate::controls::Phase::Empty, crate::controls::Room::Panel, crate::settings_ui::NOTHING_RUNS, &self.theme)
+                .icon(assets::CALENDAR_CLOCK)
+                .action("schedules-pop-new", "New automation", new)
+                .named("state-schedules-empty")
                 .into_any_element(),
         ]
     }
@@ -777,6 +766,10 @@ mod tests {
                 !drawn.iter().any(|name| name.starts_with("schedules-pop-template-") || name.starts_with("schedules-pop-run-")),
                 "no template card and nothing to run: {drawn:?}"
             );
+            // The sentence and the button are the shape of every empty list (`controls::state_block`), and the words are the page's own.
+            let state = kit::drawn(cx, handle, "state-schedules-empty");
+            assert!(state.iter().any(|name| name == "state-schedules-empty-title"), "the one shape's sentence: {state:?}");
+            assert!(!state.iter().any(|name| name == "state-schedules-empty-hint"), "and nothing is said twice under it: {state:?}");
             click(cx, handle, "schedules-pop-new");
             // The form that opens is empty: the templates are on the page behind it.
             assert_eq!(*heard.borrow(), ["settings new form"]);

@@ -36,6 +36,7 @@ mod projects_page;
 mod refused_rule;
 mod rows_keyboard;
 mod search_ranking;
+mod states_one_look;
 mod welcome_settings;
 mod shortcut_keys;
 mod thinking_switch;

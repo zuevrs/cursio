@@ -314,24 +314,12 @@ impl SettingsView {
         }
     }
 
-    /// What the page says when there is no plugin: where they live, and that one can be written.
-    fn plugins_empty(&self) -> Div {
-        let theme = self.theme;
-        div()
-            .w_full()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(6.0))
-            .px(px(controls::MD))
-            .child(div().text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child("No plugins yet"))
-            .child(
-                div()
-                    .text_size(px(12.0))
-                    .line_height(px(17.0))
-                    .text_color(theme.text_dim)
-                    .child("Plugins live in ~/.config/cursio/plugins, a folder for each. New plugin\u{2026} has an agent write one for you."),
-            )
+    /// What the page says when there is no plugin: where they live, and that one can be written. It is the empty state of every other
+    /// list (`controls::state_block`), and the button that makes one is the head's, a line above it, so the state has none of its own.
+    fn plugins_empty(&self) -> controls::StateBlock {
+        controls::state_block(controls::Phase::Empty, controls::Room::Panel, "No plugins yet", &self.theme)
+            .hint("Plugins live in ~/.config/cursio/plugins, a folder for each. New plugin\u{2026} has an agent write one for you")
+            .named("state-plugins-empty")
     }
 
     /// The card that says what turning a plugin on means: only its `Turn on` does it.
