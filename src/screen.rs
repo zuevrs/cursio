@@ -1325,7 +1325,9 @@ impl Access {
     pub const ALL: Access = Access { recording: true, accessibility: true };
 
     /// What a test run says of macOS's leave, by the name of what IS allowed: `none`, `recording` (only the screen can be read),
-    /// `accessibility` (only the mouse and the keyboard can be worked) or `both`. Any other word says nothing.
+    /// `accessibility` (only the mouse and the keyboard can be worked) or `both`. Any other word says nothing. Only a run that
+    /// can be told (`said_by_the_run`, the offscreen shape) and a test read it, so the shipped build does not carry it.
+    #[cfg(any(test, feature = "offscreen"))]
     pub fn named(word: &str) -> Option<Access> {
         Some(match word.trim().to_ascii_lowercase().as_str() {
             "none" => Access::default(),
