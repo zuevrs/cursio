@@ -36,7 +36,7 @@ pub(super) fn tail_of(more: bool, only_archived: bool, asks: Vec<String>, archiv
 }
 
 /// Whether what was searched for has matches among the archived sessions only, and the fold that lists them is shut. The list has no row
-/// then, and the line that says "No session goes with that" would say that a session that is only put away is gone.
+/// then, and the line that says "No session matches that" would say that a session that is only put away is gone.
 pub(super) fn only_in_archived(filter: &Filter, arranged: &Arranged) -> bool {
     filter.narrows() && !filter.archived && arranged.pinned.is_empty() && arranged.rest.is_empty() && arranged.archived > 0
 }

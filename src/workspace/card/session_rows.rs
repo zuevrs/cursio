@@ -1105,7 +1105,7 @@ impl Workspace {
         let card = &self.files.card;
         let Some(cached) = self.cached_sessions(root, cx) else {
             card.sessions_rows_drawn.set(0);
-            let looking = state_block(Phase::Loading, Room::Panel, "Looking\u{2026}", &theme).named("state-sessions-loading");
+            let looking = state_block(Phase::Loading, Room::Panel, "Reading sessions\u{2026}", &theme).named("state-sessions-loading");
             return (list.child(looking), std::rc::Rc::new(Vec::new()));
         };
         let rows = &cached.rows;
@@ -1139,7 +1139,7 @@ impl Workspace {
                 // goes with that" would read as gone, with the fold under it counting exactly that session.
                 self.only_in_archived_row(arranged.archived, ringed && card.session_pick == running_len, cx)
             } else {
-                quiet(assets::SEARCH, if filter.narrows() { "No session goes with that" } else { "Every session here is archived" }, theme).into_any_element()
+                quiet(assets::SEARCH, if filter.narrows() { "No session matches that" } else { "Every session here is archived" }, theme).into_any_element()
             });
         }
         let now = sessions::wall_now();
