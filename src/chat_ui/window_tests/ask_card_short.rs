@@ -1,0 +1,184 @@
+//! An open ask card in the least window (`fix23_ask_card_short`). The least window of the app is 560 x 360 (`window_min_size`), and in it the
+//! pane of a Thread is 256 points high: 360 less the bar of the tabs and the head of the pane over it, and the padding of the pane and the inset of
+//! the window under it. A card that asks with a diff is 230 points or so by itself, and the field under it is 75 and its gaps 16, so that the
+//! card has to give way where the window has no room for the three: its words and its buttons stay, and what is between them scrolls.
+//!
+//! The Thread of these tests stands in a stand-in of the app's pane (`InApp`): the bars over it and the padding under it are the app's own
+//! numbers, so that the window the card is told of (`room_of`) is the window of the app and not the window of a chat alone.
+
+use super::*;
+use gpui_kit::{Context, IntoElement, Render};
+
+/// What the window of the app puts over a Thread: the bar of the tabs (`BAR_HEIGHT`, 44), the border of the pane's card (1) and its head (36).
+const OVER: f32 = 81.0;
+/// And what it puts under it: the padding of the pane's body (10), the border of the card (1) and the inset of the window (12).
+const UNDER: f32 = 23.0;
+/// The side padding of the pane's body.
+const SIDE: f32 = 12.0;
+
+/// A Thread as the pane of the app holds it: the body of the pane is a box with 12 at the sides that the Thread fills.
+struct InApp {
+    chat: Entity<ChatView>,
+}
+
+impl Render for InApp {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(div().h(px(OVER)).flex_none())
+            .child(div().flex_1().min_h_0().relative().px(px(SIDE)).child(self.chat.clone()))
+            .child(div().h(px(UNDER)).flex_none())
+    }
+}
+
+/// A window of this size with the Thread of a pane in it, the agent at work and having said `said`, and the card that asks open.
+fn in_the_app(cx: &mut TestAppContext, (width, height): (f32, f32), said: Vec<Event>) -> (WindowGuard, AnyWindowHandle) {
+    let (guard, first, _terminal, view) = chat_window(cx, true, said);
+    let theme = Theme::new(Appearance::Dark);
+    let terminal = view.read_with(cx, |view, _| view.terminal.clone());
+    // The window of the chat alone only lent its conversation: it is not the window that is looked at.
+    cx.update_window(first, |_, window, _| window.remove_window()).unwrap();
+    let options = gpui_kit::WindowOptions {
+        window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds::new(gpui_kit::point(px(0.0), px(0.0)), gpui_kit::size(px(width), px(height))))),
+        ..Default::default()
+    };
+    let (handle, chat) = cx.update(|cx| {
+        let (handle, app) = gpui_kit::open_window(options, cx, |window, cx| {
+            let chat = cx.new(|cx| {
+                let mut view = ChatView::new(terminal.clone(), theme, "Menlo".into(), true, window, cx);
+                view.draft_task = None;
+                view.mentions = Default::default();
+                view
+            });
+            cx.new(|_| InApp { chat })
+        })
+        .expect("a window");
+        let chat = app.read(cx).chat.clone();
+        (handle, chat)
+    });
+    let handle: AnyWindowHandle = handle.into();
+    cx.update_window(handle, |_, window, cx| chat.update(cx, |view, cx| view.ask_sync(window, cx))).unwrap();
+    (guard, handle)
+}
+
+/// What the agent has said when it is at work and asks leave to edit a file: a change of seven lines, the head of the file over them.
+fn asking_to_edit() -> Vec<Event> {
+    let mut said = vec![Event::User { text: "edit the parser".into(), queued: false, files: Vec::new() }, Event::Working { doing: Some("thinking".into()), secs: 0 }];
+    said.extend(permission(
+        1,
+        "Edit src/lib.rs",
+        "edit",
+        vec![
+            Detail::File("src/lib.rs".into()),
+            Detail::Same("pub fn parse(input: &str) -> Vec<&str> {".into()),
+            Detail::Removed("    let parts = input.split(',');".into()),
+            Detail::Removed("    parts.collect()".into()),
+            Detail::Added("    let parts = input.split(',').map(str::trim);".into()),
+            Detail::Added("    parts.filter(|word| !word.is_empty()).collect()".into()),
+            Detail::Same("}".into()),
+        ],
+    ));
+    said
+}
+
+/// The window drawn at this size until it settles, and the boxes of what is named in it.
+fn drawn_in(window: &mut Window, cx: &mut App, width: f32, height: f32) -> Boxes {
+    window.resize(gpui_kit::size(px(width), px(height)));
+    window.bounds_changed(cx);
+    for _ in 0..3 {
+        window.render_frame(cx);
+    }
+    crate::probe::forget();
+    window.render_frame(cx);
+    boxes_drawn()
+}
+
+/// The three buttons of the permission of the diff, from the left: `Always allow` (the window's own, for the session), `Reject` and `Allow once`.
+const BUTTONS: [&str; 3] = ["chat-ask-session-1", "chat-ask-1-2", "chat-ask-1-0"];
+/// The three buttons of the permission with a picture, whose three offers are all the agent's own, named by their number.
+const OFFERED: [&str; 3] = ["chat-ask-1-0", "chat-ask-1-1", "chat-ask-1-2"];
+
+/// What must hold in a window of any height: the field and its two controls are inside the window and inside the pane of the Thread, and
+/// the three buttons of the card are whole and inside the card.
+fn the_field_and_the_buttons_are_in_their_places(boxes: &Boxes, height: f32, when: &str, buttons: &[&str]) {
+    let pane = boxes["chat"];
+    let pane_bottom = pane.1 + pane.3;
+    assert!((pane_bottom - (height - UNDER)).abs() < 0.5, "the pane of the stand-in app ends {UNDER} over the window's foot {when}: {pane:?}");
+    for name in ["chat-field", "chat-model-picker", "chat-stop"] {
+        let at = *boxes.get(name).unwrap_or_else(|| panic!("{name} is drawn {when}: {:?}", boxes.keys().collect::<Vec<_>>()));
+        assert!(at.1 + at.3 <= height + 0.5, "{name} is inside the window {when}: {at:?} in a window {height} high");
+    }
+    let field = boxes["chat-field"];
+    assert!(
+        field.1 + field.3 + S2 <= pane_bottom + 0.5,
+        "the field and the gap under it end inside the pane {when}: the field is {field:?} and the pane ends at {pane_bottom}"
+    );
+    let card = boxes["chat-ask-1"];
+    assert!(card.1 + card.3 <= field.1 + 0.5, "the card ends over the field {when}: {card:?} over {field:?}");
+    for name in buttons {
+        let at = *boxes.get(*name).unwrap_or_else(|| panic!("{name} is drawn {when}: {:?}", boxes.keys().collect::<Vec<_>>()));
+        assert!(at.3 >= 27.5, "{name} is whole {when}: {at:?}");
+        assert!(at.1 >= card.1 - 0.5 && at.1 + at.3 <= card.1 + card.3 + 0.5, "{name} is inside the card {when}: {at:?} in {card:?}");
+        assert!(at.1 + at.3 <= height + 0.5, "{name} is inside the window {when}: {at:?} in a window {height} high");
+    }
+}
+
+#[gpui_kit::test]
+fn an_open_card_with_a_diff_keeps_its_buttons_and_the_field_whole_in_the_least_window_and_its_middle_scrolls(cx: &mut TestAppContext) {
+    let (_guard, handle) = in_the_app(cx, (560.0, 360.0), asking_to_edit());
+    let boxes = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 560.0, 360.0)).unwrap();
+    the_field_and_the_buttons_are_in_their_places(&boxes, 360.0, "in the least window", &BUTTONS);
+    // The middle of the card is what gave way: it scrolls, so that the change it holds is longer than the view of it, and the view is
+    // still more than a line.
+    let (card, body, code) = (boxes["chat-ask-1"], boxes["chat-ask-1-body"], boxes["chat-ask-1-code"]);
+    assert!(code.1 + code.3 > body.1 + body.3 + 0.5, "the change is longer than its view: {code:?} in {body:?}");
+    assert!(body.3 >= 36.0, "the view of the change is more than a line or two: {body:?}");
+    assert!(card.3 <= ask_card::cap_of(360.0) + 0.5, "the card is no taller than the window leaves it: {card:?}");
+    // And the head is where it was: the question is the first thing in the card.
+    assert!(boxes["chat-ask-1"].1 <= 82.0, "the card begins at the top of the pane: {card:?}");
+}
+
+#[gpui_kit::test]
+fn the_card_is_as_tall_as_it_was_where_it_fitted_and_gives_way_only_where_the_window_has_no_room_for_it(cx: &mut TestAppContext) {
+    for (width, height) in [(400.0f32, 360.0f32), (560.0, 360.0), (640.0, 360.0), (560.0, 480.0), (560.0, 700.0)] {
+        let (_guard, handle) = in_the_app(cx, (width, height), asking_to_edit());
+        let when = format!("in a window of {width} x {height}");
+        // What the card is by itself, in a window that is tall enough for any card, is what it was before it could give way.
+        let natural = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, width, 1400.0)).unwrap()["chat-ask-1"];
+        let boxes = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, width, height)).unwrap();
+        the_field_and_the_buttons_are_in_their_places(&boxes, height, &when, &BUTTONS);
+        let card = boxes["chat-ask-1"];
+        let cap = ask_card::cap_of(height);
+        if natural.3 <= cap {
+            assert!((card.3 - natural.3).abs() < 0.5, "the card is as tall as it is by itself, {} points, {when}: {card:?}", natural.3);
+            assert!(boxes["chat-ask-1-body"].3 + 0.5 >= boxes["chat-ask-1-code"].3, "and nothing of its middle scrolls {when}");
+        } else {
+            assert!(card.3 <= cap + 0.5, "the card is no taller than the pane has room for, {cap}, {when}: {card:?}");
+            let (body, code) = (boxes["chat-ask-1-body"], boxes["chat-ask-1-code"]);
+            assert!(code.1 + code.3 > body.1 + body.3 + 0.5, "and its middle scrolls {when}: {code:?} in {body:?}");
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_card_with_a_picture_keeps_its_buttons_and_the_field_whole_in_the_least_window_too(cx: &mut TestAppContext) {
+    // A picture whose file is gone is the box of a line of words: the card is what its rows and its picture's words make it.
+    let gone = chat::AskPicture { alt: "The page as it is now".into(), uri: "file:///no/such/place/gone.png".into(), data_uri: None };
+    let said = vec![
+        Event::User { text: "pick".into(), queued: false, files: Vec::new() },
+        Event::Working { doing: Some("thinking".into()), secs: 0 },
+        Event::Ask {
+            id: 1,
+            what: AskKind::Permission,
+            title: "Run the tests?".into(),
+            details: vec![Detail::Output("$ cargo test --release".into())],
+            offers: vec!["Allow once".into(), "Allow always".into(), "Reject".into()],
+            shape: chat::Shape { pictures: vec![gone], ..chat::Shape::default() },
+        },
+    ];
+    let (_guard, handle) = in_the_app(cx, (560.0, 360.0), said);
+    let boxes = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 560.0, 360.0)).unwrap();
+    the_field_and_the_buttons_are_in_their_places(&boxes, 360.0, "of a card with a picture in the least window", &OFFERED);
+}

@@ -447,8 +447,8 @@ impl ChatView {
             self.ask.field.update(cx, |field, cx| field.set_placeholder(&words, window, cx));
         }
         let field = spec.other.is_some().then(|| self.ask.field.clone().into_any_element());
-        let room = ask_card::room_of(f32::from(crate::scale::viewport(window).height));
-        let look = Look { theme, mono: &self.mono, field, focused, on, room };
+        let height = f32::from(crate::scale::viewport(window).height);
+        let look = Look { theme, mono: &self.mono, field, focused, on, room: ask_card::room_of(height), cap: ask_card::cap_of(height) };
         if draft.shut {
             return Some(div().w_full().pb(px(S2)).child(ask_card::pill(&spec, &look)).into_any_element());
         }
@@ -479,8 +479,8 @@ impl ChatView {
         let on: On = Rc::new(move |act, window, cx| {
             view.update(cx, |this, cx| this.ask_act(act, window, cx)).ok();
         });
-        let room = ask_card::room_of(f32::from(crate::scale::viewport(window).height));
-        let look = Look { theme: self.theme, mono: &self.mono, field: None, focused: false, on, room };
+        let height = f32::from(crate::scale::viewport(window).height);
+        let look = Look { theme: self.theme, mono: &self.mono, field: None, focused: false, on, room: ask_card::room_of(height), cap: ask_card::cap_of(height) };
         let card = ask_card::card(&spec, &draft, look, "", cx);
         Some(div().id(("ask-dock", spec.id as usize)).w_full().pb(px(S2)).child(card).into_any_element())
     }

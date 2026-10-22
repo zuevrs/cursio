@@ -53,6 +53,11 @@ const ROOM_KEPT: f32 = 250.0;
 /// not more than a screen of rows would be.
 const ROOM_LEAST: f32 = 240.0;
 const ROOM_MOST: f32 = 560.0;
+/// What the window of the app puts over the thread of a pane, in points: the bar of the tabs (44), the border of the pane's card (1) and its
+/// head (36).
+const OVER: f32 = 81.0;
+/// And what it puts under the pane: the padding of the pane's body (10), the border of its card (1) and the inset of the window (12).
+const UNDER: f32 = 23.0;
 
 /// What the card is filled with: the fill of the field under it, so that the two are of one family, a lit surface on the pane. (Raised is
 /// the pane itself in a dark scheme: a card of it would not stand off.)
@@ -739,6 +744,9 @@ pub(crate) struct Look<'a> {
     pub on: On,
     /// How tall the card may be, in points (`room_of`), before what is in the middle of a card with pictures scrolls.
     pub room: f32,
+    /// How tall any other card may be, in points (`cap_of`): as tall as the pane leaves it with the field under it, and no taller, so that
+    /// the middle of a card that is too tall for a short window scrolls and its buttons stay.
+    pub cap: f32,
 }
 
 /// A button of the foot: what it says, how much it matters, what it is called for a script. `Quiet` is a tone with no line, `Ghost` a word.
@@ -1361,10 +1369,14 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
         .bg(ground(theme))
         .edged(edge(theme))
         .child(head);
-    // A card with pictures is the one that can be taller than the window has room for: what is between its words and its buttons scrolls,
-    // and the buttons stay in view. The other cards are as they were, a column that is as tall as it is.
-    let card = if pictures.is_some() {
-        card.max_h(px(look.room)).child(
+    // What is between the words of a card and its buttons scrolls when the card is taller than the window has room for, and the buttons stay
+    // in view. A card with pictures is given its room (`room_of`, so that its pictures take what the rows leave); any other card is as tall
+    // as it is, up to what the pane leaves it with the field under it (`cap_of`: the least window of the app is the one that has less than
+    // a diff and its buttons need). A card with nothing between its words and its buttons has no middle to scroll.
+    let has_body = pictures.is_some() || code.is_some() || list.is_some();
+    let card = if has_body {
+        let most = if pictures.is_some() { look.room } else { look.cap };
+        card.max_h(px(most)).child(named(
             div()
                 .id(("ask-body", id as usize))
                 .w_full()
@@ -1376,18 +1388,29 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
                 .children(pictures)
                 .children(code)
                 .children(list),
-        )
+            move || format!("chat-ask-{id}-body"),
+        ))
     } else {
-        card.children(code).children(list)
+        card
     };
     named(card.child(foot), move || format!("chat-ask-{id}")).into_any_element()
 }
 
 /// How tall a card may be in a window of this height (both in points) before the middle of a card with pictures scrolls: what is left of
 /// the window when the thread above the card keeps a few lines of its own and the field under it keeps its place. A short window gives
-/// a card no less than it needs for its words and its buttons, and a tall one no more than a screen of rows.
+/// a card no less than it needs for its words and its buttons, and a tall one no more than a screen of rows. It is never more than
+/// `cap_of`, so that in a short window the field under the card is not pushed out of the pane.
 pub(crate) fn room_of(window_height: f32) -> f32 {
-    (window_height - ROOM_KEPT).clamp(ROOM_LEAST, ROOM_MOST)
+    (window_height - ROOM_KEPT).clamp(ROOM_LEAST, ROOM_MOST).min(cap_of(window_height))
+}
+
+/// How tall any card may be in a window of this height (both in points) before its middle scrolls: what is left of the pane of the thread
+/// when the bars over it and the padding under it are taken out (`OVER`, `UNDER`) and so is the field under the card with its two gaps. It
+/// is no less than a card needs for its words and its buttons (`pictures::CARD_KEEPS`), which only a window shorter than the least window
+/// of the app is given. A card that is shorter than this is as tall as it is, and the thread over it is what is left.
+pub(crate) fn cap_of(window_height: f32) -> f32 {
+    let below = field::height(field::REST_ROWS, 1, field::LINE) + 2.0 * S2;
+    (window_height - OVER - UNDER - below).max(pictures::CARD_KEEPS)
 }
 
 /// The command or target of a refused permission, for its `Skipped <command>` line.
@@ -1858,12 +1881,42 @@ mod tests {
         // The two sizes of a dock the card is looked at in.
         assert_eq!(room_of(700.0), 450.0);
         assert_eq!(room_of(600.0), 350.0);
-        // A window shorter than that still gives the words, a row and the buttons their place; a tall one stops at a screen of rows.
-        assert_eq!(room_of(300.0), ROOM_LEAST);
-        assert_eq!(room_of(0.0), ROOM_LEAST);
+        // A window shorter than that gives the card what the pane leaves it with the field under it (the least window of the app, 360 high,
+        // leaves 165: the 240 that stood here for it pushed the field out of the window, `fix23_ask_card_short`), and no less than its
+        // words and its buttons need, which only a window under 331 points is given: the 240 that stood here for 300 and for 0 is what the
+        // field could not afford, and 136 is what `window_tests/ask_card_keeps.rs` measured of the card's own parts. A tall window stops at
+        // a screen of rows.
+        assert_eq!(room_of(360.0), 165.0);
+        assert_eq!(room_of(300.0), pictures::CARD_KEEPS);
+        assert_eq!(room_of(0.0), pictures::CARD_KEEPS);
         assert_eq!(room_of(5000.0), ROOM_MOST);
+        // From the height where the pane has the 240 to spare the card is given them, as it always was: the room of a window of 480 is not
+        // moved by the cap.
+        assert_eq!(room_of(435.0), ROOM_LEAST);
+        assert_eq!(room_of(480.0), ROOM_LEAST);
         // And in between, one point of window is one point of card.
         assert_eq!(room_of(800.0) + 1.0, room_of(801.0));
+    }
+
+    #[test]
+    fn any_card_is_given_what_the_pane_leaves_it_with_the_field_under_it_and_a_card_with_pictures_never_more() {
+        // The least window of the app, 560 x 360: the bars and the padding take 104 of it, the field and its two gaps 91.
+        assert_eq!(cap_of(360.0), 165.0);
+        assert_eq!(cap_of(700.0), 505.0);
+        // Never less than the words and the buttons of a card need, however short the window.
+        assert_eq!(cap_of(0.0), pictures::CARD_KEEPS);
+        assert_eq!(cap_of(331.0), pictures::CARD_KEEPS);
+        assert_eq!(cap_of(332.0), pictures::CARD_KEEPS + 1.0);
+        // One point of window is one point of card.
+        assert_eq!(cap_of(800.0) + 1.0, cap_of(801.0));
+        // A card with pictures is given its room, which is the cap where the window is short and the old rule where it is not.
+        for height in (0..1600).step_by(5) {
+            let height = height as f32;
+            assert!(room_of(height) <= cap_of(height), "the room of a card with pictures is no more than the cap at {height}");
+            if height >= 435.0 {
+                assert_eq!(room_of(height), (height - ROOM_KEPT).clamp(ROOM_LEAST, ROOM_MOST), "a window of {height} is not moved by the cap");
+            }
+        }
     }
 
     #[test]
