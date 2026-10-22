@@ -136,6 +136,9 @@ const NOTE_HEIGHT: f32 = 16.0;
 const SECTION_GAP: f32 = 24.0;
 /// The height of a row's title line, which its control is centred on.
 const TITLE_LINE: f32 = 22.0;
+/// The least the words of a row are given in a narrow window: a control that would leave them less goes under them, on a line of its
+/// own (`row_line`). Under it a title broke letter by letter down the page, and `Show Cursio` was `Show` and `Cursio` in 40 points.
+const ROW_WORDS_LEAST: f32 = 120.0;
 /// Under this width of the window the pages are a strip over the page, not a list beside it.
 const NARROW: f32 = 760.0;
 /// Under this height of the window, a strip of pages is two lines and not three or four: the pages are one row that scrolls and
@@ -685,6 +688,9 @@ pub struct SettingsView {
     flash: Option<Flash>,
     flash_epoch: usize,
     flash_at: std::cell::Cell<Option<usize>>,
+    /// Whether the window is narrow (the pages are a strip over the page): the rows of a page then put a control that has no room
+    /// beside the title under it (`row_line`). Said by the frame before the rows are laid out.
+    rows_wrap: std::cell::Cell<bool>,
     _flash_task: Option<Task<()>>,
     /// The groups of advanced settings that are open, by their ids: the line of each opens and closes it, a page that holds
     /// something that was set opens its group, and going to what a search found in a group opens it.
@@ -801,6 +807,7 @@ impl SettingsView {
             flash: None,
             flash_epoch: 0,
             flash_at: std::cell::Cell::new(None),
+            rows_wrap: std::cell::Cell::new(false),
             _flash_task: None,
             expanded_advanced: HashSet::new(),
             library,
@@ -2233,6 +2240,7 @@ impl SettingsView {
         // With words under the title the control stands on the title's line, whatever the words come to;
         // with none, or when the control is a tall one, it is the middle of the row.
         let told = row.detail.is_some() && !row.tall;
+        let wrap = self.rows_wrap.get();
         let (title, flip) = (row.title, row.flip.clone());
         let line = div()
             .w_full()
@@ -2246,10 +2254,13 @@ impl SettingsView {
             .when(told, |line| line.items_start())
             .when(!told, |line| line.items_center())
             .gap(px(controls::XL))
+            // In a narrow window the control goes under the words when it would leave them less than they need.
+            .when(wrap, |line| line.flex_wrap().gap_y(px(controls::SM)))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
+                    .when(wrap, |words| words.min_w(px(ROW_WORDS_LEAST)))
                     .flex()
                     .flex_col()
                     .gap(px(2.0))
@@ -4058,6 +4069,7 @@ impl Render for SettingsView {
         self.note_keyboard(window, cx);
         let viewport = crate::scale::viewport(window);
         let shape = card_shape(f32::from(viewport.width), f32::from(viewport.height));
+        self.rows_wrap.set(shape.narrow);
         if self.page == Page::Terminal {
             self.look_for_monospace(cx);
         }
