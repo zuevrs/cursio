@@ -36,8 +36,7 @@ use gpui_kit::{AnyElement, Div, FontWeight, Hsla, IntoElement, ParentElement, Sh
 /// (`design::R_PANEL`).
 pub const CORNER: f32 = R_PANEL;
 /// The corner of a card that stands in a tray of cards, a lane of the Board (`design::R_CONTROL`): the tray's own is `CORNER`, and a
-/// corner inside a box is the box's less the room between, taken down to the ladder. The slices that follow the tab's card use it.
-#[cfg(test)]
+/// corner inside a box is the box's less the room between, taken down to the ladder. The cards of the Board have it.
 pub const CORNER_IN: f32 = super::R_CONTROL;
 /// The padding of a card on all four sides (`design::MD`).
 pub const PAD: f32 = MD;

@@ -1,0 +1,141 @@
+//! The measure of the Board after its cards took their numbers from the anatomy of the cards (`build12_cards_flow`, the owner's way A of
+//! `design11_cards`): NOTHING of it moved. The Board already was the calm way; what changed is where its numbers live (the corners, the padding,
+//! the room between the parts), that the open part of a card has no line of a point across it (the room of the line is kept, so that every
+//! height that was counted is the height that is drawn), and that the quiet acts of a foot, Stop with them, are words with no box. The boxes
+//! below are the ones that the code measured BEFORE the change, on the commit this slice began from (`549965e9`), in a window of 1440 by 900:
+//! the lanes and their heads, a card at rest, a card that asks (open at rest, with its decision in it), a card open under the pointer and the
+//! rows of the List. They are literals on purpose: a number that is read from the constants again would follow a constant that moved.
+
+use super::height_tests::window_with_threads;
+use super::names_tests::{Opened, open};
+use super::*;
+use crate::workspace::popover_kit;
+use gpui_kit::TestAppContext;
+use std::collections::BTreeMap;
+
+/// The first pane of the window of this file: each test of the Board keeps its own, since what a Thread has written stays with its pane.
+const FIRST: PaneId = 910;
+
+/// The Board, a card that asks (tab 0) and a card at work (tab 1): name, then x, y, width and height.
+const BOARD: &[(&str, [f32; 4])] = &[
+    // The three decisions of the card that asks stand where the library's buttons stood: they are not the foot, and they are not changed.
+    ("board-choose-0-0", [62.0, 337.0, 85.0, 28.0]),
+    ("board-choose-0-1", [183.0, 337.0, 101.0, 28.0]),
+    ("board-choose-0-2", [320.0, 337.0, 51.0, 28.0]),
+    // The card that asks is open at rest, with its decision in it; the one at work is a card at rest, 112 high.
+    ("overview-card-0", [36.0, 144.0, 432.0, 233.0]),
+    ("overview-card-1", [504.0, 144.0, 432.0, 112.0]),
+    // The lanes are wells that end where their last card does, under heads of 36.
+    ("overview-col-needs-input", [24.0, 136.0, 456.0, 253.0]),
+    ("overview-col-working", [492.0, 136.0, 456.0, 132.0]),
+    ("overview-col-idle-done", [960.0, 136.0, 456.0, 36.0]),
+    ("overview-head-needs-input", [24.0, 100.0, 456.0, 36.0]),
+    ("overview-head-working", [492.0, 100.0, 456.0, 36.0]),
+    ("overview-head-idle-done", [960.0, 100.0, 456.0, 36.0]),
+];
+
+/// The card at work with the pointer on it: open to its height with its foot, and the lane that holds it grown by the same.
+const GROWN: &[(&str, [f32; 4])] = &[("overview-card-1", [504.0, 144.0, 432.0, 195.0]), ("overview-col-working", [492.0, 136.0, 456.0, 215.0])];
+
+/// The foot of that card: Open and Stop stand on one row of 28 at the card's padding over its bottom, where the boxed buttons stood (the
+/// library's button has its words' room inside its own box, so only the row is the same for a word and for a box).
+const FOOT: &[(&str, f32, f32)] = &[("board-open-1", 299.0, 28.0), ("board-stop-1", 299.0, 28.0)];
+
+/// The List, the same two cards as rows of 64 under their heads.
+const LIST: &[(&str, [f32; 4])] = &[
+    ("board-choose-0-0", [801.0, 154.0, 85.0, 28.0]),
+    ("board-choose-0-1", [922.0, 154.0, 101.0, 28.0]),
+    ("board-choose-0-2", [1059.0, 154.0, 51.0, 28.0]),
+    ("overview-card-0", [304.0, 136.0, 832.0, 64.0]),
+    ("overview-card-1", [304.0, 252.0, 832.0, 64.0]),
+];
+
+/// The pointer comes onto the card of the tab at `ix`: it grows to its open height and its foot has the buttons of its state.
+fn point_at(cx: &mut TestAppContext, opened: &Opened, ix: usize) {
+    opened.2.update(cx, |ws, cx| {
+        let id = ws.tabs[ix].id;
+        ws.overview.as_ref().expect("the overview is open").inbox.point(id, true);
+        cx.notify();
+    });
+    // The Board's motion reads the wall clock, and a test is not told that motion is not wanted: wait for the card to have grown.
+    all(cx, opened);
+    std::thread::sleep(motion::GROW + std::time::Duration::from_millis(40));
+    all(cx, opened);
+}
+
+/// Every box of the overview and of the buttons of its cards, by name.
+fn all(cx: &mut TestAppContext, opened: &Opened) -> BTreeMap<String, [f32; 4]> {
+    let mut all = popover_kit::spots(cx, opened.1, "overview-");
+    all.extend(popover_kit::spots(cx, opened.1, "board-"));
+    all
+}
+
+/// Each box of `expected` is where it was, to half a point.
+fn is_where_it_was(measured: &BTreeMap<String, [f32; 4]>, expected: &[(&str, [f32; 4])], what: &str) {
+    for (name, was) in expected {
+        let now = measured.get(*name).unwrap_or_else(|| panic!("{what}: {name} is not drawn: {:?}", measured.keys().collect::<Vec<_>>()));
+        assert!(now.iter().zip(was).all(|(now, was)| (now - was).abs() <= 0.5), "{what}: {name} was {was:?} and is {now:?}");
+    }
+}
+
+#[gpui_kit::test]
+fn the_board_is_as_big_and_stands_where_it_did_before_its_cards_took_their_numbers_from_the_anatomy(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let opened = window_with_threads(cx, (1440.0, 900.0), FIRST, 1, 1);
+    open(cx, &opened, ViewMode::Board);
+    all(cx, &opened);
+    is_where_it_was(&all(cx, &opened), BOARD, "the Board at rest");
+
+    point_at(cx, &opened, 1);
+    let grown = all(cx, &opened);
+    is_where_it_was(&grown, GROWN, "the card at work under the pointer");
+    for (name, top, height) in FOOT {
+        let word = grown.get(*name).unwrap_or_else(|| panic!("{name} is not drawn: {:?}", grown.keys().collect::<Vec<_>>()));
+        assert!((word[1] - top).abs() <= 0.5 && (word[3] - height).abs() <= 0.5, "the foot is a row of {height} at {top}: {name} is {word:?}");
+        // The foot ends the card's padding over its bottom, which is what the card's height said it would.
+        let card = grown["overview-card-1"];
+        assert!((word[1] + word[3] - (card[1] + card[3] - CARD_PAD)).abs() <= 0.5, "{name} ends `CARD_PAD` over the card's bottom: {word:?} in {card:?}");
+    }
+    // Open comes first and Stop, the card's main act, after it, as they did.
+    assert!(grown["board-open-1"][0] < grown["board-stop-1"][0], "Open then Stop: {:?} {:?}", grown["board-open-1"], grown["board-stop-1"]);
+
+    open(cx, &opened, ViewMode::List);
+    all(cx, &opened);
+    is_where_it_was(&all(cx, &opened), LIST, "the List");
+}
+
+#[test]
+fn the_quiet_acts_of_a_foot_and_stop_are_words_and_the_act_to_do_is_the_primary_button() {
+    use widgets::Kind::{Primary, Quiet};
+    // The act that is the thing to do is the one filled button of the card.
+    for act in [Act::Answer, Act::Ship, Act::FixCi, Act::FixReview, Act::Archive, Act::Merge] {
+        assert_eq!(foot_kind(act, true), Primary, "{act:?} is what the card is for");
+    }
+    // Every quiet act is a word, and Stop is one although it is the main act of a card at work: it ends the work and is not the next step of it.
+    for act in [Act::Resume, Act::Diff] {
+        assert_eq!(foot_kind(act, false), Quiet, "{act:?} is a word with no box");
+    }
+    assert_eq!(foot_kind(Act::Stop, true), Quiet, "Stop is a word, in the red of what cannot be undone");
+    assert_eq!(foot_kind(Act::Stop, false), Quiet);
+}
+
+#[test]
+fn the_open_part_of_a_card_has_no_line_across_it_and_keeps_the_room_the_line_had() {
+    // The part of the file that draws the Board is what comes before its tests.
+    let source = include_str!("trays.rs");
+    let drawn = source.split("#[cfg(test)]\nmod tests {").next().expect("the file has a part before its tests");
+    assert!(!drawn.contains("design::divider("), "the cards of the Board have no line across them: the parts are told apart by the air between");
+    // A card that is open has the room that the line and the two spaces round it had: 25 points before the model, one more than 2 * MD.
+    assert_eq!(OPEN_TOP, 2.0 * design::MD + 1.0);
+    assert_eq!(grown_room(0, false), OPEN_TOP + MODEL_H);
+    assert_eq!(grown_room(0, false), 43.0, "the card at work grew by 83 with its foot, 43 without it: 25 and the model's 18");
+    assert_eq!(REST_H + grown_room(0, true), 195.0, "the card of the window of this file under the pointer is 195 high");
+}
+
+#[test]
+fn the_numbers_of_the_cards_of_the_board_are_those_of_the_anatomy_where_they_are_equal() {
+    assert_eq!((TRAY_CORNER, CARD_CORNER), (anatomy::CORNER, anatomy::CORNER_IN), "a lane has the corner of a card that stands alone, and a card in it one step inside");
+    assert_eq!((CARD_PAD, TRAY_PAD, CARD_GAP_Y, BUTTONS_H), (anatomy::PAD, anatomy::PAD, anatomy::GAP, anatomy::ROW));
+    // What is not equal is left as it was, and said: the card of a helper has 10 and not the 12 of a card, and a step in.
+    assert_eq!((KID_PAD, KID_INDENT), (10.0, 12.0));
+}
