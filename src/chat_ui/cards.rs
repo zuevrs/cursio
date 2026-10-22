@@ -1077,7 +1077,7 @@ pub(super) fn turn_error_line(
         .and_then(crate::accounts::another_ready_profile)
         .map(|p| p.profile);
     let plain = chat_states::plain_error_with(words, next_profile.as_deref(), crate::limits::now());
-    let local = view.read_with(cx, |this, _| this.runs_local()).unwrap_or(true);
+    let local = view.read_with(cx, |this, _| this.local).unwrap_or(true);
     let request_id = chat_states::extract_request_id(chat_states::clean_error_words(words));
     let (icon, danger) = ended(How::Failed, theme);
     let more = (!plain.details.is_empty()).then(|| {
@@ -1104,15 +1104,9 @@ pub(super) fn turn_error_line(
     });
     let mut action_els: Vec<AnyElement> = Vec::new();
     if again {
-        // A way to sign in that the agent has is its own screen; an agent that Cursio does not know has none, and says only what happened.
-        let action = match plain.action.clone() {
-            Some(chat_states::Action::SignIn)
-                if !crate::sessions::Product::named(who).is_some_and(|product| product.has_screen(local)) =>
-            {
-                Some(chat_states::Action::TryAgain)
-            }
-            action => action,
-        };
+        // A way to sign in that the agent has is its own screen; an agent with none to go to (one that Cursio does not know, dsh with no
+        // `tui` profile) says only what happened, and offers the retry that every line has.
+        let action = plain.action.clone().map(|action| chat_states::action_here(action, who, local));
         if let Some(action) = action {
             let label = action.label();
             match action {

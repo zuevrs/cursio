@@ -8,7 +8,7 @@ use crate::chat_offer::{Away, Builtin, Pick, Said, Talk, Tier3Action};
 impl ChatView {
     /// The parts of the thread that the commands read, where there is a thread that a command could be run in.
     fn talk(&self, cx: &App) -> Option<Talk> {
-        self.terminal.read(cx).chat().filter(|log| !log.over && log.asked().is_none()).map(Talk::of)
+        self.terminal.read(cx).chat().filter(|log| !log.over && log.asked().is_none()).map(|log| Talk::of(log, self.local))
     }
 
     /// A word of the window's own in the thread: in the tone of a note, which is quiet, and not of an error, which is red.
@@ -47,7 +47,7 @@ impl ChatView {
                 true
             }
             Said::Away(name) => {
-                self.quiet(&chat_offer::away_words(&talk.who, name, talk.terminal().is_some()), cx);
+                self.quiet(&chat_offer::away_words(&talk.who, name, talk.screen), cx);
                 self.spent(text, window, cx);
                 true
             }

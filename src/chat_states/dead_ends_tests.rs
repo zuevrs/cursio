@@ -185,10 +185,13 @@ fn no_button_of_a_dead_end_state_is_drawn_outside_its_card_at_360_pt(cx: &mut Te
 
 #[gpui_kit::test]
 fn a_thread_of_an_agent_with_no_screen_has_no_start_a_new_thread(cx: &mut TestAppContext) {
-    // Table check over all nine vendors plus an unknown agent ("Helper").
+    // Table check over all nine vendors plus an unknown agent ("Helper"). dsh has a screen where its `tui` profile is made: the home that
+    // this reads is one made for the test, with it (`dsh_dead_end_tests` has the same table with none, and on another computer).
+    let home = crate::vendors::dsh::TestHome::new("dead-end-table");
+    home.make_the_screen();
     for &vendor in crate::vendors::all() {
         let spec = vendor.spec();
-        let has_screen = crate::sessions::Product::named(spec.display_name).is_some_and(|product| product.has_screen(true));
+        let has_screen = crate::sessions::Product::named(spec.display_name).is_some();
         let buttons = state_buttons(DeadEnd::DidNotOpen, spec.display_name, false, false, true);
         if has_screen {
             assert_eq!(buttons, vec![DeadEndButton::TryAgain, DeadEndButton::OpenInTerminal], "{}", spec.display_name);

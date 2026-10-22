@@ -95,7 +95,7 @@ impl ChatView {
         // A question that waits is answered in the field, and the message is not what is written.
         let restarting = self.restarting;
         let (talk, usable) = match self.terminal.read(cx).chat() {
-            Some(log) if (log.ready || restarting) && !log.over && log.asked().is_none() => (chat_offer::Talk::of(log), true),
+            Some(log) if (log.ready || restarting) && !log.over && log.asked().is_none() => (chat_offer::Talk::of(log, self.local), true),
             _ => (chat_offer::Talk::default(), false),
         };
         let who = talk.who.clone();

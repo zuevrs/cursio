@@ -444,7 +444,7 @@ pub struct Pick {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Away {
     pub name: &'static str,
-    /// The agent has a terminal of its own to go to (`Product::named`); the others have nowhere.
+    /// The agent has a screen of its own to go to from this Thread (`Talk::screen`); the others have nowhere.
     pub terminal: bool,
 }
 
@@ -459,10 +459,16 @@ pub struct Talk {
     pub last_user: Option<usize>,
     /// The agent is at work.
     pub working: bool,
+    /// The agent has a screen of its own to go to from here (`Product::has_screen`): the commands that only that screen has are offered
+    /// as a door to it where it is, and as words that they are not to be had in a Thread where it is not. Every agent that Cursio knows
+    /// has one wherever its program is, but dsh: its screen is a profile in dsh's home that the person makes, and that home is looked
+    /// into on this computer only (a dsh on another computer is a Thread, as far as this window can tell).
+    pub screen: bool,
 }
 
 impl Talk {
-    pub fn of(log: &ChatLog) -> Talk {
+    /// `local` is whether the Thread runs on this computer, the one whose files the window can look into.
+    pub fn of(log: &ChatLog, local: bool) -> Talk {
         Talk {
             who: log.who.clone(),
             ready: log.ready,
@@ -470,12 +476,15 @@ impl Talk {
             commands: log.commands.clone(),
             last_user: log.items.iter().rposition(|item| matches!(item, Item::User { queued: false, .. })),
             working: log.working.is_some(),
+            screen: Product::named(&log.who).is_some_and(|product| product.has_screen(local)),
         }
     }
 
-    /// The agent's own screen, when it has one on this computer.
+    /// The agent, when it is one that Cursio knows: its pane starts the next Thread and a branch by the agent's own program (a Thread
+    /// of the same agent, which needs no screen), and what it does when it is told `/compact` is known. Whether the agent has a screen to
+    /// go to is `screen`.
     pub fn terminal(&self) -> Option<Product> {
-        Product::named(&self.who).filter(|product| product.has_screen(true))
+        Product::named(&self.who)
     }
 
     pub fn footer(&self) -> Footer {
@@ -596,7 +605,7 @@ pub fn offers(talk: &Talk, skills: &[Skill], typed: &str, most: usize) -> Vec<Of
     say_once(&mut rows);
     rows.extend(slash(&theirs, &kept, &typed, usize::MAX));
     if !typed.is_empty() {
-        let terminal = talk.terminal().is_some();
+        let terminal = talk.screen;
         rows.extend(
             TERMINAL_ONLY
                 .iter()
@@ -974,6 +983,9 @@ pub fn files(index: &[String], typed: &str, most: usize) -> Vec<Offer> {
     crate::files::find(index, typed, most).into_iter().map(|at| Offer::File(index[at].clone())).collect()
 }
 
+#[cfg(all(test, feature = "offscreen"))]
+mod dsh_screen_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1342,8 +1354,10 @@ mod tests {
         setting("mode", "mode", "default", &[("default", "Default"), ("acceptEdits", "Accept Edits"), ("plan", "Plan")])
     }
 
+    /// A thread of `who` whose screen is there wherever the agent is one that Cursio knows: the fact is the stand-in's, so that no test of the
+    /// menu reads the dsh home of the person who runs it (`dsh_screen_tests` says what happens where dsh has none).
     fn talk(who: &str, settings: Vec<Setting>, commands: Vec<Command>) -> Talk {
-        Talk { who: who.into(), ready: true, settings, commands, last_user: Some(1), working: false }
+        Talk { who: who.into(), ready: true, settings, commands, last_user: Some(1), working: false, screen: Product::named(who).is_some() }
     }
 
     fn claude() -> Talk {
@@ -1408,8 +1422,8 @@ mod tests {
         assert_eq!(builtins(&every), Builtin::ALL.to_vec());
         // An agent that is not one of the eight has no terminal to start another thread in, and no compacting of its own.
         assert_eq!(builtins(&helper()), [Builtin::Model, Builtin::Mode, Builtin::Plan, Builtin::Undo, Builtin::Diff]);
-        // dsh has no screen until its `tui` profile exists on this computer, so no `/new` or `/fork` from the pane.
-        assert_eq!(builtins(&dsh()), [Builtin::Model, Builtin::Mode, Builtin::Plan, Builtin::Undo, Builtin::Diff]);
+        // dsh has a screen of its own now, so its pane starts the next Thread and a branch by it, as the others' do.
+        assert_eq!(builtins(&dsh()), [Builtin::Model, Builtin::Mode, Builtin::Plan, Builtin::New, Builtin::Fork, Builtin::Undo, Builtin::Diff]);
         // A thread that is not ready runs none: the agent is not there to be told.
         assert!(builtins(&Talk { ready: false, ..claude() }).is_empty());
         // Plan is the window's only where the agent has a plan mode to switch to.
@@ -1456,7 +1470,7 @@ mod tests {
         assert_eq!(rows[0].badge(), Some("Open in Terminal"));
         assert_eq!(rows[0].section(), Some(Section::Terminal));
         assert_eq!(rows[0].text(), "/settings ");
-        for who in ["omp", "Claude", "Codex", "pi", "OpenCode", "Cursor Agent", "Gemini CLI"] {
+        for who in ["omp", "Claude", "Codex", "pi", "OpenCode", "Cursor Agent", "Gemini CLI", "dsh"] {
             let rows = offers(&talk(who, vec![], vec![]), &[], "settings", 8);
             assert_eq!(rows[0].badge(), Some("Open in Terminal"), "{who}");
         }
@@ -1653,10 +1667,13 @@ mod tests {
             Item::User { text: "second".into(), queued: false, files: Vec::new() },
             Item::User { text: "waits its turn".into(), queued: true, files: Vec::new() },
         ];
-        let talk = Talk::of(&log);
+        let talk = Talk::of(&log, true);
         assert_eq!((talk.who.as_str(), talk.ready, talk.working), ("omp", true, false));
         assert_eq!(talk.last_user, Some(2), "a message that waits its turn is not one that the agent has taken");
         assert_eq!((talk.settings.len(), talk.commands.len()), (1, 1));
-        assert_eq!(Talk::of(&ChatLog::default()).last_user, None);
+        assert_eq!(Talk::of(&ChatLog::default(), true).last_user, None);
+        // omp has its screen wherever its program is, on another computer too: only dsh's is looked for in a folder.
+        assert!(talk.screen && Talk::of(&log, false).screen);
+        assert!(!Talk::of(&ChatLog { who: "Helper".into(), ..ChatLog::default() }, true).screen, "an agent that Cursio does not know has none");
     }
 }
