@@ -11,8 +11,10 @@ const LEAST: f32 = 120.0;
 #[gpui_kit::test]
 fn in_a_narrow_window_no_row_has_its_words_squeezed_to_less_than_a_line_to_read_in(cx: &mut TestAppContext) {
     for page in [Page::Appearance, Page::Shortcuts, Page::Terminal] {
+        // One window for a page, made narrower step by step: a second `settings_window` while the first one's guard is held would wait
+        // on the lock for ever.
+        let (_guard, handle, _view) = settings_window(cx, page, &Config::default());
         for width in [520.0, 400.0, 300.0, 200.0] {
-            let (_guard, handle, _view) = settings_window(cx, page, &Config::default());
             let boxes = narrow(cx, handle, width, 900.0);
             let body = boxes.at("settings-body");
             let titles: Vec<(&String, &Spot)> = boxes.0.iter().filter(|(name, _)| name.starts_with("settings-row-")).collect();
@@ -28,11 +30,11 @@ fn in_a_narrow_window_no_row_has_its_words_squeezed_to_less_than_a_line_to_read_
 
 #[gpui_kit::test]
 fn in_a_narrow_window_the_key_of_a_shortcut_goes_under_its_words_when_it_has_no_room_beside_them(cx: &mut TestAppContext) {
+    // One window, made narrower: the guard of the first is still held when a second would be opened, and the lock is not reentrant.
     let (_guard, handle, _view) = settings_window(cx, Page::Shortcuts, &Config::default());
     let beside = narrow(cx, handle, 520.0, 900.0);
     let (words, key) = (beside.at("settings-row-show-cursio"), beside.at("shortcut-0"));
     assert!(words.right() <= key.x + 0.5, "at 520 the key has room beside its words: {words:?} {key:?}");
-    let (_guard, handle, _view) = settings_window(cx, Page::Shortcuts, &Config::default());
     let under = narrow(cx, handle, 300.0, 900.0);
     let (words, key) = (under.at("settings-row-show-cursio"), under.at("shortcut-0"));
     assert!(key.y >= words.y + 17.0, "at 300 the key goes under the words: {words:?} {key:?}");
