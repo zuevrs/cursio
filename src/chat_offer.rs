@@ -1408,8 +1408,8 @@ mod tests {
         assert_eq!(builtins(&every), Builtin::ALL.to_vec());
         // An agent that is not one of the eight has no terminal to start another thread in, and no compacting of its own.
         assert_eq!(builtins(&helper()), [Builtin::Model, Builtin::Mode, Builtin::Plan, Builtin::Undo, Builtin::Diff]);
-        // dsh has a screen of its own now, so its pane starts the next Thread and a branch by it, as the others' do.
-        assert_eq!(builtins(&dsh()), [Builtin::Model, Builtin::Mode, Builtin::Plan, Builtin::New, Builtin::Fork, Builtin::Undo, Builtin::Diff]);
+        // dsh has no screen until its `tui` profile exists on this computer, so no `/new` or `/fork` from the pane.
+        assert_eq!(builtins(&dsh()), [Builtin::Model, Builtin::Mode, Builtin::Plan, Builtin::Undo, Builtin::Diff]);
         // A thread that is not ready runs none: the agent is not there to be told.
         assert!(builtins(&Talk { ready: false, ..claude() }).is_empty());
         // Plan is the window's only where the agent has a plan mode to switch to.
