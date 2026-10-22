@@ -216,8 +216,10 @@ impl VendorAcpQuirks for PiQuirks {
 
     /// Found with a real pi on 2026-10-22: pi 0.73.1 under pi-acp 0.0.34 never answers `initialize` and says nothing at all, while pi 1.3.0 under
     /// the same adapter starts at once. The adapter expects the newer pi, so what is known of a pi that stays silent is that it is probably the old one.
+    /// The old pi is the npm package `@mariozechner/pi-coding-agent` (npm calls it deprecated) and the new one is `@earendil-works/pi-coding-agent`;
+    /// both own the one `pi` command, so npm refuses the second with EEXIST (tried 2026-10-22 in a scratch prefix): the old one goes first.
     fn silent_start_note(&self) -> Option<&'static str> {
-        Some("This pi may be too old to start. Update it with npm install -g @earendil-works/pi-coding-agent.")
+        Some("This pi may be too old to start. Replace it: npm uninstall -g @mariozechner/pi-coding-agent, then npm install -g @earendil-works/pi-coding-agent.")
     }
 
     fn should_retry_without_mcp_servers(&self, err_message: &str, err_data: Option<&Value>) -> bool {
