@@ -299,19 +299,6 @@ fn own_screen_of(name: &str) -> Option<&str> {
     name.strip_suffix(" (ACP)").filter(|own| KNOWN.iter().any(|(known, _)| known == own))
 }
 
-/// What the palette's `⌥↵` twin types for an agent's own screen. dsh has none until the person made its `tui` profile.
-#[cfg(test)]
-pub(super) fn terminal_twin_command(own: &str, default: &str) -> Option<String> {
-    terminal_twin_command_impl(own, default)
-}
-
-fn terminal_twin_command_impl(own: &str, default: &str) -> Option<String> {
-    if own.eq_ignore_ascii_case("dsh") {
-        return crate::sessions::Product::Dsh.has_screen(true).then(crate::vendors::dsh::screen_command);
-    }
-    Some(default.to_string())
-}
-
 /// The agents that can be started in their own screen or over ACP, as they are
 /// named: the ones the settings offer a choice for.
 pub fn both_ways() -> Vec<&'static str> {
@@ -434,8 +421,7 @@ pub fn candidates(config: &Config) -> Vec<Agent> {
             if let Some(own) = own_screen_of(name) {
                 if let Some(entry) = agents.iter_mut().find(|entry| entry.name == own) {
                     if starts_as_chat(config, own) {
-                        let was = std::mem::replace(&mut entry.command, (*command).to_string());
-                        entry.twin = terminal_twin_command_impl(own, &was);
+                        entry.twin = Some(std::mem::replace(&mut entry.command, (*command).to_string()));
                     } else {
                         entry.twin = Some((*command).to_string());
                     }
@@ -494,8 +480,28 @@ pub fn title_of(program: &str) -> String {
         .join(" ")
 }
 
+/// The agent as this computer can start it, or none where it cannot. dsh's own screen is not the bare program that the table has for it
+/// (`dsh` alone stops with `--profile <name> is required`) but its `tui` profile, a folder in dsh's home that the person makes: where it
+/// is made, the screen is typed as `Product::terminal` says, and where it is not, dsh has its Thread only and nothing of its screen is
+/// offered. The table itself (`candidates`) says nothing of the disk, so that what follows the agent's programs stays as it was. Every
+/// other agent is as the table has it.
+fn as_started_here(agent: &Agent) -> Option<Agent> {
+    use crate::sessions::Product;
+    if Product::named(&agent.name) != Some(Product::Dsh) {
+        return Some(agent.clone());
+    }
+    let screen = if Product::Dsh.has_screen(true) { Product::Dsh.terminal(None) } else { None };
+    let typed = |command: &str| if form_of(command) == Form::Terminal { screen.clone() } else { Some(command.to_string()) };
+    let twin = agent.twin.as_deref().and_then(typed);
+    match typed(&agent.command) {
+        Some(command) => Some(Agent { command, twin, ..agent.clone() }),
+        None => twin.map(|command| Agent { command, twin: None, ..agent.clone() }),
+    }
+}
+
 /// The agents to show, given the programs found so far. An agent that has both forms is shown when either can be
-/// started, in the form that is asked for when it can be, and in the other when only that can.
+/// started, in the form that is asked for when it can be, and in the other when only that can. A screen that the person has
+/// to make before there is one (dsh's) can be started only once it is made (`as_started_here`).
 pub fn available(candidates: &[Agent], found: &HashSet<String>) -> Vec<Agent> {
     let here = |command: &str| needs_of(command).is_some_and(|binary| found.contains(binary));
     candidates
@@ -507,6 +513,7 @@ pub fn available(candidates: &[Agent], found: &HashSet<String>) -> Vec<Agent> {
             if lacks_own_program(agent, found) {
                 return None;
             }
+            let agent = &as_started_here(agent)?;
             match (here(&agent.command), agent.twin.as_deref().is_some_and(here)) {
                 (true, true) => Some(agent.clone()),
                 (true, false) => Some(Agent { twin: None, ..agent.clone() }),
@@ -782,7 +789,7 @@ fn parse_answer(text: &str) -> HashSet<String> {
 }
 
 #[cfg(all(test, feature = "offscreen"))]
-mod dsh_twin_tests;
+mod dsh_screen_tests;
 
 #[cfg(test)]
 mod tests {
