@@ -155,6 +155,7 @@ mod tool_pictures;
 mod omp_sheet_kit;
 mod omp_sheet_start;
 mod omp_sheet_roles;
+mod omp_sheet_tab;
 mod copy_overlay;
 mod thinking_slider;
 mod cursor_pairs;

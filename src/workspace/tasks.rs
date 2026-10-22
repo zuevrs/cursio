@@ -9,6 +9,7 @@
 use super::*;
 use crate::gitops;
 use crate::worktree::{self, Mode};
+use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::Focusable as _;
 use gpui_kit::component::input::{InputEvent, TextareaState};
 
@@ -21,6 +22,8 @@ mod archive_button_tests;
 mod merge_sheet_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod sheet_look_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod keys_tests;
 
 /// The branches that the sheet offers to make a task from: the rest are a word away on the command line.
 const MOST_BASES: usize = 12;
@@ -115,11 +118,20 @@ struct Stops {
     place: FocusHandle,
     details: FocusHandle,
     base: FocusHandle,
+    /// The whole sheet: the one that holds Tab in it (`render_task`), so that its stops go round and the ones of the window behind it are
+    /// never reached. It is not a stop itself.
+    sheet: FocusHandle,
 }
 
 impl Stops {
     fn new(cx: &mut Context<Workspace>) -> Self {
-        Self { agent: cx.focus_handle().tab_stop(true), place: cx.focus_handle().tab_stop(true), details: cx.focus_handle().tab_stop(true), base: cx.focus_handle().tab_stop(true) }
+        Self {
+            agent: cx.focus_handle().tab_stop(true),
+            place: cx.focus_handle().tab_stop(true),
+            details: cx.focus_handle().tab_stop(true),
+            base: cx.focus_handle().tab_stop(true),
+            sheet: cx.focus_handle(),
+        }
     }
 }
 
@@ -1440,15 +1452,17 @@ impl Workspace {
     /// The form or the question, over the whole window, when there is one.
     pub(super) fn render_task(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let theme = self.theme;
-        let (body, focus) = match self.task.as_ref()? {
-            Dialog::New(form) => (self.new_task_body(form, window, cx), None),
-            Dialog::Archive(ask) => (self.archive_task_body(ask, cx), Some(ask.focus.clone())),
-            Dialog::Merge(ask) => (self.merge_task_body(ask, cx), Some(ask.focus.clone())),
+        // The sheet holds Tab (`focus_trap`): its stops go round, and the stops of the window behind it, which nobody can see, are never reached.
+        let (body, held) = match self.task.as_ref()? {
+            Dialog::New(form) => (self.new_task_body(form, window, cx), form.stops.sheet.clone()),
+            Dialog::Archive(ask) => (self.archive_task_body(ask, cx), ask.focus.clone()),
+            Dialog::Merge(ask) => (self.merge_task_body(ask, cx), ask.focus.clone()),
         };
         let viewport = crate::scale::viewport(window);
         Some(
             div()
                 .id("task-dialog")
+                .focus_trap("task-trap", &held)
                 .absolute()
                 .top_0()
                 .left_0()
@@ -1459,7 +1473,6 @@ impl Workspace {
                 .items_start()
                 .pt(px(card_top(f32::from(viewport.height))))
                 .bg(theme.scrim)
-                .when_some(focus, |root, focus| root.track_focus(&focus))
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.task_key(event, window, cx)))
                 // A click beside the card puts it away, as it does the palette (and not while something is being done).
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| this.close_task(window, cx)))

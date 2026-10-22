@@ -23,6 +23,7 @@ use crate::welcome::stand::Stand;
 use crate::welcome::Agent;
 use crate::widgets::{self, Kind};
 use futures::StreamExt as _;
+use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -853,8 +854,11 @@ impl Render for WelcomeView {
         // More above or below what the body shows is said by a fade at that edge, painted when the body is.
         let fades = edge_fades(self.scroll.clone(), design::fill(&theme, Tone::Floating), self.edges_seen.clone());
 
+        // Tab walks the stops of the welcome, round from the last to the first, and never the ones of the window behind it (a stop
+        // there is covered: nothing shows where it is, and Return would press it).
         div()
             .id("welcome")
+            .focus_trap("welcome-trap", &self.focus)
             .key_context("Welcome")
             .absolute()
             .top_0()
@@ -866,7 +870,6 @@ impl Render for WelcomeView {
             .items_start()
             .pt(px(top))
             .bg(theme.scrim)
-            .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key_down))
             // The click that is not on the card does nothing: the first thing
             // a person sees is not to be lost by a stray click.

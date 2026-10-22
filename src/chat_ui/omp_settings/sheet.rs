@@ -22,6 +22,7 @@ use crate::theme::Theme;
 use crate::vendors::VendorId;
 use crate::widgets;
 use crate::workspace::glyph;
+use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -755,8 +756,10 @@ impl Render for Sheet {
             })
         };
         named(
+            // Tab walks the stops of the sheet round, and never the ones of the Thread under it.
             div()
                 .id("omp-settings")
+                .focus_trap("omp-settings-trap", &self.focus)
                 .key_context("OmpSettings")
                 .absolute()
                 .top_0()
@@ -767,7 +770,6 @@ impl Render for Sheet {
                 .items_center()
                 .justify_center()
                 .bg(theme.scrim)
-                .track_focus(&self.focus)
                 .on_key_down(cx.listener(Self::key_down))
                 .on_mouse_down(MouseButton::Left, cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(SheetEvent::Close)))
                 .child(measure)
