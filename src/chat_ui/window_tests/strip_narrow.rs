@@ -1,9 +1,9 @@
 //! The strip in a narrow pane (T3-1 of the third audit, the owner's call), in a real window of GPUI's test context: at 950, 870, 766, 678 and 420
-//! points it stands in the edge at the pane's right with a frame that a thumb can find, and the words stop short of it, never under it; under
+//! points it stands in the edge at the pane's left with a frame that a thumb can find, and the words stop short of it, never under it; under
 //! 400 it goes and the words have the whole row. The rules by themselves are `tests/strip_narrow.rs`.
 
 use super::*;
-use crate::chat_ui::history_rail::{AIR, FRAME, NARROWEST, REACH, TRACK};
+use crate::chat_ui::history_rail::{AIR, FRAME, INSET, NARROWEST, REACH, roomy_from};
 use std::collections::BTreeMap;
 
 /// One drawn box: x, y, width, height.
@@ -72,24 +72,22 @@ fn at_950_870_766_678_and_420_the_strip_is_in_the_edge_and_the_words_stop_short_
         let frame = drawn["history-rail"];
         assert_eq!(frame.2, FRAME, "at {width} the frame is {FRAME} points wide: {frame:?}");
         assert!(frame.2 >= crate::controls::HIT && frame.3 >= crate::controls::HIT, "at {width} a thumb finds {} points each way: {frame:?}", crate::controls::HIT);
-        assert!((frame.0 + frame.2 - (width - TRACK)).abs() <= 0.5, "at {width} it ends where the scroll bar's track begins: {frame:?}");
-        // The words end where the strip's reach begins, or short of it where the column is the narrower of the two (950: the column is in the middle).
+        assert!((frame.0 - INSET).abs() <= 0.5, "at {width} it begins {INSET} points from the pane's left edge: {frame:?}");
         let (left, right) = extent(&drawn);
-        assert!(right <= frame.0 - AIR + 0.5, "at {width} the words end at {right} and the frame begins at {}: never over the words", frame.0);
-        if width < 876.0 {
-            assert!((right - (width - REACH)).abs() <= 0.5, "at {width} the words go as far as the strip's reach, no further and no less: {right}");
+        assert!(left >= frame.0 + frame.2 + AIR - 0.5, "at {width} the words begin at {left} and the frame ends at {}: never over the words", frame.0 + frame.2);
+        if width < roomy_from() {
+            assert!((right - (width - S4)).abs() <= 0.5, "at {width} the words go to the right margin: {right}");
         } else {
             assert!((right - (width + 780.0) / 2.0).abs() <= 0.5, "at {width} the column is in the middle, as it was: {right}");
         }
-        if width <= 844.0 {
-            assert!((left - 16.0).abs() <= 0.5, "at {width} the words begin at the margin of 16: {left}");
+        if width <= 836.0 {
+            assert!((left - (S4 + 24.0)).abs() <= 0.5, "at {width} the words begin after the gutter of 24: {left}");
         }
     }
 }
 
 #[gpui_kit::test]
 fn every_dash_has_a_frame_of_at_least_24_points_in_height_in_the_narrowest_pane_that_has_the_strip(cx: &mut TestAppContext) {
-    // Three messages: the fewest that have a strip, and so the smallest frame (3 x 11 + 2 x 6 = 45 points: a press anywhere in it goes to the nearest dash).
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(3, 8));
     size_to(cx, handle, NARROWEST, 700.0);
     let drawn = boxes(cx, handle);
@@ -97,7 +95,7 @@ fn every_dash_has_a_frame_of_at_least_24_points_in_height_in_the_narrowest_pane_
     let frame = drawn["history-rail"];
     assert!(frame.3 >= crate::controls::HIT, "the frame is {} points tall at the narrowest: {frame:?}", crate::controls::HIT);
     let (left, right) = extent(&drawn);
-    assert!((right - left - (NARROWEST - 16.0 - REACH)).abs() <= 0.5, "336 points of words are left: {left} to {right}");
+    assert!((right - left - 344.0).abs() <= 0.5, "344 points of words are left: {left} to {right}");
 }
 
 #[gpui_kit::test]
@@ -118,7 +116,6 @@ fn a_thread_of_two_messages_keeps_all_its_width_and_the_third_makes_the_words_gi
     assert!(!two.contains_key("history-rail"), "two messages are no strip");
     let (_, right) = extent(&two);
     assert!((right - (678.0 - 16.0)).abs() <= 0.5, "and no room is kept for one: {right}");
-    // The third comes while the window is open: the strip comes and the Thread lays its rows out again for it, with no other cause.
     cx.update(|cx| {
         terminal.update(cx, |terminal, cx| terminal.hears(&turns(1, 12), cx));
         view.update(cx, |view, cx| view.sync(cx));
@@ -127,7 +124,7 @@ fn a_thread_of_two_messages_keeps_all_its_width_and_the_third_makes_the_words_gi
     let three = boxes(cx, handle);
     assert_eq!(dashes_in(&three), 3, "three are the first that have it: {:?}", three.keys().filter(|name| name.starts_with("history")).collect::<Vec<_>>());
     let (_, right) = extent(&three);
-    assert!((right - (678.0 - REACH)).abs() <= 0.5, "and the words stop at its reach: {right}");
+    assert!((right - (678.0 - 16.0)).abs() <= 0.5, "and the words still go to the right margin: {right}");
 }
 
 #[gpui_kit::test]
@@ -138,7 +135,7 @@ fn a_pane_that_is_made_narrower_moves_the_words_and_when_it_is_wide_again_they_c
     assert!((wide - (1280.0 + 780.0) / 2.0).abs() <= 0.5, "wide: the column is in the middle: {wide}");
     size_to(cx, handle, 678.0, 700.0);
     let (_, narrow) = extent(&boxes(cx, handle));
-    assert!((narrow - (678.0 - REACH)).abs() <= 0.5, "narrow: the words stop at the strip's reach: {narrow}");
+    assert!((narrow - (678.0 - 16.0)).abs() <= 0.5, "narrow: the words go to the right margin: {narrow}");
     size_to(cx, handle, 1280.0, 700.0);
     let (_, again) = extent(&boxes(cx, handle));
     assert!((again - wide).abs() <= 0.5, "wide again: the words are where they were: {again}");
@@ -146,7 +143,6 @@ fn a_pane_that_is_made_narrower_moves_the_words_and_when_it_is_wide_again_they_c
 
 #[gpui_kit::test]
 fn the_layout_is_the_same_at_the_next_frame_so_that_the_room_for_the_strip_does_not_come_and_go(cx: &mut TestAppContext) {
-    // The room is kept by the width and the count of messages, and not by whether the Thread fits: drawn again and again, nothing moves.
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(4, 2));
     for width in [766.0_f32, 678.0, 420.0] {
         size_to(cx, handle, width, 700.0);
@@ -177,7 +173,6 @@ fn a_press_on_a_dash_in_a_narrow_pane_goes_to_its_message(cx: &mut TestAppContex
     })
     .unwrap();
     settle(cx, handle);
-    // His fifth message is the item 12 (a turn is three items here).
     let at = cx.update_window(handle, |_, _, cx| view.read(cx).spans.borrow().span_of(12).map(|(top, _)| top - view.read(cx).spans.borrow().top())).unwrap();
     let at = at.expect("his fifth message is drawn: the Thread went to it");
     assert!((at - S4).abs() <= 2.0, "it lands where a row lands under the top of the list, {S4} points: {at}");

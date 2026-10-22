@@ -2,7 +2,7 @@
 //! that a move of the pointer over it asks for no frame. The input is the window's own (`dispatch_event`), never a call of the view.
 
 use super::*;
-use crate::chat_ui::history_rail::{FRAME, GAP, HEAD, NARROWEST, PANEL, ROW_H, TRACK};
+use crate::chat_ui::history_rail::{FRAME, GAP, HEAD, INSET, NARROWEST, PANEL, ROW_H};
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -92,7 +92,7 @@ fn the_strip_has_a_dash_for_each_message_of_the_person_in_a_frame_at_the_pane_ed
     let frame = drawn["history-rail"];
     assert_eq!(frame.2, FRAME, "the frame is {FRAME} points wide: {frame:?}");
     assert!(frame.2 >= crate::controls::HIT && frame.3 >= crate::controls::HIT, "and a thumb finds {} points each way: {frame:?}", crate::controls::HIT);
-    assert!((frame.0 + frame.2 - (1280.0 - TRACK)).abs() <= 0.5, "it ends where the scroll bar's track begins: {frame:?}");
+    assert!((frame.0 - INSET).abs() <= 0.5, "it begins {INSET} points from the pane's left edge: {frame:?}");
     // Each dash is inside the frame, one under the other, and the last one is the one that is read while the Thread is at its end.
     for k in 0..6 {
         let dash = drawn[&format!("history-rail-dash-{k}")];
@@ -134,8 +134,8 @@ fn a_press_on_the_strip_goes_to_the_nearest_of_his_messages(cx: &mut TestAppCont
     assert!(ninth.is_some_and(|top| (top - S4).abs() <= 2.0), "a press nearer to the ninth dash goes to the ninth message (the item 24): {eighth:?} {ninth:?}");
 }
 
-// Mended for T3-1 (the owner's call of the third audit): the strip was gone under 876 points, and is gone under 400 now; the pane that was
-// the edge of the old rule, 875, has the strip, and 560, which had none, has it too. What it does in a narrow pane is `strip_narrow`.
+// Mended for T3-1 (the owner's call of the third audit): the strip was gone under 860 points, and is gone under 400 now; the pane that was
+// the edge of the old rule, 859, has the strip, and 560, which had none, has it too. What it does in a narrow pane is `strip_narrow`.
 #[gpui_kit::test]
 fn the_strip_is_not_drawn_in_a_pane_narrower_than_400(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(6, 5));
@@ -146,8 +146,8 @@ fn the_strip_is_not_drawn_in_a_pane_narrower_than_400(cx: &mut TestAppContext) {
     size_to(cx, handle, 400.0, 700.0);
     let exact = boxes(cx, handle);
     assert!(exact.contains_key("history-rail"), "at 400 there is: {:?}", exact.keys().collect::<Vec<_>>());
-    size_to(cx, handle, 875.0, 700.0);
-    assert!(boxes(cx, handle).contains_key("history-rail"), "at 875, which the old rule hid, there is one");
+    size_to(cx, handle, 859.0, 700.0);
+    assert!(boxes(cx, handle).contains_key("history-rail"), "at 859, which the old rule hid, there is one");
     size_to(cx, handle, 320.0, 700.0);
     assert!(!boxes(cx, handle).contains_key("history-rail"), "at 320, the least a pane can be, there is none");
 }
@@ -202,7 +202,7 @@ fn a_wide_window_keeps_the_strip_at_the_pane_edge_and_a_docked_ask_takes_it_up_a
     size_to(cx, handle, 1800.0, 900.0);
     let wide = boxes(cx, handle);
     let (frame, room) = (wide["history-rail"], wide["chat-transcript"]);
-    assert!((frame.0 + frame.2 - (1800.0 - TRACK)).abs() <= 0.5, "on a wide window the strip is at the pane's edge and not at the column's: {frame:?}");
+    assert!((frame.0 - INSET).abs() <= 0.5, "on a wide window the strip is at the pane's left edge and not at the column's: {frame:?}");
     let middle = |frame: (f32, f32, f32, f32), room: (f32, f32, f32, f32)| (frame.1 + frame.3 / 2.0) - (room.1 + room.3 / 2.0);
     assert!(middle(frame, room).abs() <= 1.0, "it is centred in the room that the transcript has: {frame:?} in {room:?}");
     // The agent asks, and the card is docked over the field.
@@ -304,7 +304,7 @@ fn a_pointer_on_the_strip_opens_a_panel_of_292_points_with_a_row_for_each_messag
     let open = boxes(cx, handle);
     let panel = open["history-rail-panel"];
     assert_eq!(panel.2, PANEL, "the panel is {PANEL} points wide: {panel:?}");
-    assert!((panel.0 + panel.2 + GAP - frame.0).abs() <= 0.5, "it is {GAP} points to the left of the frame, the way the pointer crosses: {panel:?} {frame:?}");
+    assert!((panel.0 - (frame.0 + frame.2) - GAP).abs() <= 0.5, "it is {GAP} points to the right of the frame, the way the pointer crosses: {panel:?} {frame:?}");
     assert!((panel.1 + panel.3 / 2.0 - (room.1 + room.3 / 2.0)).abs() <= 1.0, "it is centred in the room that the transcript has: {panel:?} in {room:?}");
     assert_eq!(panel.3, HEAD + 8.0 * ROW_H + 2.0 * S1, "the head, a row for each of the eight messages and the air under them: {panel:?}");
     for n in 0..8 {
@@ -319,7 +319,7 @@ fn a_pointer_on_the_strip_opens_a_panel_of_292_points_with_a_row_for_each_messag
     settle(cx, handle);
     assert!(boxes(cx, handle).contains_key("history-rail-panel"), "the pointer is on the panel: it stays");
     // It leaves: the panel stays a moment (a hand slips), and goes.
-    cx.update_window(handle, |_, window, cx| move_to(window, cx, 200.0, 300.0)).unwrap();
+    cx.update_window(handle, |_, window, cx| move_to(window, cx, 1000.0, 300.0)).unwrap();
     settle(cx, handle);
     assert!(boxes(cx, handle).contains_key("history-rail-panel"), "it does not go in the very frame that the pointer left");
     cx.executor().advance_clock(Duration::from_millis(400));
@@ -338,7 +338,7 @@ fn where_no_motion_is_wanted_the_panel_goes_in_the_frame_that_the_pointer_leaves
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         point_on_the_strip(cx, handle);
         assert!(boxes(cx, handle).contains_key("history-rail-panel"));
-        cx.update_window(handle, |_, window, cx| move_to(window, cx, 200.0, 300.0)).unwrap();
+        cx.update_window(handle, |_, window, cx| move_to(window, cx, 1000.0, 300.0)).unwrap();
         settle(cx, handle);
         assert!(panel_names(&boxes(cx, handle)).is_empty(), "with no motion it is gone at once: {:?}", panel_names(&boxes(cx, handle)));
     }));
@@ -518,7 +518,7 @@ fn a_thread_that_is_cleared_while_the_panel_is_up_takes_the_strip_and_the_panel_
     let cleared = boxes(cx, handle);
     assert!(!cleared.contains_key("history-rail") && panel_names(&cleared).is_empty(), "two messages are no strip, and no panel: {:?}", panel_names(&cleared));
     // Three come again, the pointer having gone to the text: the strip is back and the panel is not up.
-    cx.update_window(handle, |_, window, cx| move_to(window, cx, 200.0, 300.0)).unwrap();
+    cx.update_window(handle, |_, window, cx| move_to(window, cx, 1000.0, 300.0)).unwrap();
     settle(cx, handle);
     cx.update(|cx| {
         terminal.update(cx, |terminal, cx| terminal.hears(&turns(1, 6), cx));
@@ -560,7 +560,7 @@ fn escape_shuts_a_panel_that_the_pointer_opened_and_it_comes_again_when_the_poin
     settle(cx, handle);
     assert!(panel_names(&boxes(cx, handle)).is_empty(), "and it stays shut while the pointer is on the strip");
     // It leaves and comes back: the panel is up again.
-    cx.update_window(handle, |_, window, cx| move_to(window, cx, 200.0, 300.0)).unwrap();
+    cx.update_window(handle, |_, window, cx| move_to(window, cx, 1000.0, 300.0)).unwrap();
     settle(cx, handle);
     cx.executor().advance_clock(Duration::from_millis(400));
     point_on_the_strip(cx, handle);
@@ -602,7 +602,7 @@ fn the_panel_opens_on_his_own_messages_each_time_it_opens_whatever_tab_it_was_le
     press_on(cx, handle, "history-rail-tab-agent");
     let agent = boxes(cx, handle);
     assert_eq!(agent["history-rail-tab-active"], agent["history-rail-tab-agent"]);
-    cx.update_window(handle, |_, window, cx| move_to(window, cx, 200.0, 300.0)).unwrap();
+    cx.update_window(handle, |_, window, cx| move_to(window, cx, 1000.0, 300.0)).unwrap();
     cx.executor().advance_clock(Duration::from_millis(400));
     settle(cx, handle);
     assert!(panel_names(&boxes(cx, handle)).is_empty(), "the pointer left and the panel went");
@@ -678,7 +678,7 @@ fn the_keys_alone_open_the_panel_move_go_and_give_the_focus_back(cx: &mut TestAp
     // Twelve turns of two answers: his message 9 is the item 36, and the answer 18 is the item 37.
     let (_guard, handle, _terminal, view) = chat_window(cx, true, chatty(12, 2, 4));
     size_to(cx, handle, 1280.0, 700.0);
-    cx.update_window(handle, |_, window, cx| move_to(window, cx, 200.0, 300.0)).unwrap();
+    cx.update_window(handle, |_, window, cx| move_to(window, cx, 1000.0, 300.0)).unwrap();
     keyboard_in_the_field(cx, handle, &view);
     assert!(panel_names(&boxes(cx, handle)).is_empty(), "no panel with the keyboard in the field and the pointer off the strip");
     // Shift-Tab goes back from the field to the stop before it, which is the strip: the panel opens for the keyboard as it does for the pointer.
@@ -724,7 +724,7 @@ fn the_keys_alone_open_the_panel_move_go_and_give_the_focus_back(cx: &mut TestAp
 fn the_strip_that_goes_while_it_has_the_keyboard_gives_it_back_to_the_field(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, chatty(12, 2, 4));
     size_to(cx, handle, 1280.0, 700.0);
-    cx.update_window(handle, |_, window, cx| move_to(window, cx, 200.0, 300.0)).unwrap();
+    cx.update_window(handle, |_, window, cx| move_to(window, cx, 1000.0, 300.0)).unwrap();
     keyboard_in_the_field(cx, handle, &view);
     key(cx, handle, "shift-tab");
     assert_eq!(stop_of_the_keyboard(cx, handle).as_deref(), Some("history-rail"));
