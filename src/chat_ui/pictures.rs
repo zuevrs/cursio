@@ -985,8 +985,8 @@ mod in_a_window {
         let card = boxes.get("chat-ask-1").copied().expect("the card");
         let pics = boxes.get("chat-ask-1-pictures").copied().expect("the pictures");
         let send = boxes.get("chat-ask-1-send").copied().expect("the foot");
-        let above = pics.1 - card.1 - anatomy::PAD;
-        let below = card.1 + card.3 - anatomy::PAD - send.1 - send.3;
+        let above = pics[1] - card[1] - anatomy::PAD;
+        let below = card[1] + card[3] - anatomy::PAD - send[1] - send[3];
         let measured = above + below + 2.0 * anatomy::GAP;
         assert!((measured - CARD_KEEPS).abs() < 2.0, "the chrome is {measured} and CARD_KEEPS is {CARD_KEEPS}");
     }
