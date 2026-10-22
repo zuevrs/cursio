@@ -211,8 +211,10 @@ impl Theme {
             // The three that are also words (danger, warn, ok) were one step less deep (lightness only) and read 4.0 to 4.4 to 1 on a well, on the
             // Board's chips and on the tint of a blocked task; they are read 4.5 to 1 there now (`scheme_contrast`).
             danger: rgb(0xc1251b).into(),
-            waiting: hsla(28.0 / 360.0, 0.95, 0.54, 1.0),
-            done: hsla(145.0 / 360.0, 0.62, 0.42, 1.0),
+            // How an agent stands, as a dot: the same orange and the same green, one step deeper (lightness only; 0.54 and 0.42 before), the least that
+            // is seen 3 to 1 on the rail's pill, on the quiet tile of a mark, on the pane and on the sidebar (2.1 to 2.9 before).
+            waiting: hsla(28.0 / 360.0, 0.95, 0.42, 1.0),
+            done: hsla(145.0 / 360.0, 0.62, 0.36, 1.0),
             warn: rgb(0x925500).into(),
             ok: rgb(0x197640).into(),
             // What floats is as white as the pane it floats over, and the shadow says it is above: it was a hair under (fdfdfe).
