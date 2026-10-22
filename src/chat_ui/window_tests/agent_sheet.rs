@@ -291,7 +291,12 @@ fn dsh_has_no_settings_file_and_its_sheet_offers_its_folder_only(cx: &mut TestAp
 /// A name that ends in `*` stands for all that begin so. Every row is the box of a line that is under 24 points in some state of the sheet
 /// (`every_control_of_the_sheet_in_every_state_is_24_points_or_is_a_line_to_read` fails for one that is not).
 const NOT_PRESSED: &[(&str, &str)] = &[
-    ("agent-title", "the name of the sheet: text to read"),
+    ("agent-head-*", "the label over a part of the page: words to read"),
+    ("agent-no-*", "what a part has none of: a quiet line of the page's words"),
+    ("agent-unset", "the keys that the file does not set: a quiet line of the page's words"),
+    ("agent-unreadable", "that the file cannot be read: a quiet line of the page's words"),
+    ("agent-note", "what the agent says of itself: a quiet line of the page's words"),
+    ("agent-servers-note", "a server that was not read: a quiet line of the page's words"),
     ("agent-file-state", "what is known of the file: text to read"),
     ("agent-file-note", "a line under the file's state: text to read"),
     ("agent-value-*", "what the file says of a key, inside its row (agent-row-*), which is the box of the line"),
@@ -423,24 +428,20 @@ fn every_control_of_the_sheet_in_every_state_is_24_points_or_is_a_line_to_read(c
 }
 
 #[gpui_kit::test]
-fn a_narrow_sheet_puts_the_value_of_a_row_under_its_words_and_a_wide_one_beside_them(cx: &mut TestAppContext) {
+fn a_row_puts_its_words_under_its_label_in_a_wide_sheet_as_in_a_narrow_one(cx: &mut TestAppContext) {
+    // Before the sheet took the anatomy of a card a wide sheet put the value of a row at the right of its words, and a narrow one under
+    // them. A fact of the anatomy is its label over its words, so there is no column to give up and the two widths are one.
     let home = a_home_of_codex("sheet-stack");
     let (_guard, handle, _terminal, view) = thread_of(cx, "Codex", &home);
-    resize(cx, handle, 990.0, 700.0);
-    open(cx, handle, &view);
-    let (_, row_y, _, row_h) = boxed(cx, handle, "agent-row-approval");
-    let (value_x, value_y, value_w, value_h) = boxed(cx, handle, "agent-value-approval");
-    let (row_x, _, row_w, _) = boxed(cx, handle, "agent-row-approval");
-    assert!(value_x > row_x + row_w / 2.0, "wide: the value is at the right of its row: {value_x} in {row_x} {row_w}");
-    assert!(value_y < row_y + 30.0, "wide: and on the line of its words: {value_y} in {row_y}");
-    let _ = (row_h, value_w, value_h);
-
-    resize(cx, handle, 520.0, 700.0);
-    let (row_x, row_y, row_w, row_h) = boxed(cx, handle, "agent-row-approval");
-    let (value_x, value_y, value_w, _) = boxed(cx, handle, "agent-value-approval");
-    assert!(value_x < row_x + 40.0, "narrow: the value is under the words, at the left: {value_x} in {row_x} {row_w}");
-    assert!(value_y > row_y + row_h / 2.0, "narrow: below the middle of its row: {value_y} in {row_y} {row_h}");
-    assert!(value_x + value_w <= row_x + row_w + 0.5, "narrow: and does not run out of the row");
+    for width in [990.0_f32, 520.0] {
+        resize(cx, handle, width, 700.0);
+        open(cx, handle, &view);
+        let (row_x, row_y, row_w, row_h) = boxed(cx, handle, "agent-row-approval");
+        let (value_x, value_y, value_w, _) = boxed(cx, handle, "agent-value-approval");
+        assert!(value_x < row_x + 1.0, "{width}: the value is under its label, at the left: {value_x} in {row_x} {row_w}");
+        assert!(value_y > row_y + 12.0 && value_y < row_y + row_h, "{width}: below the label and inside its row: {value_y} in {row_y} {row_h}");
+        assert!(value_x + value_w <= row_x + row_w + 0.5, "{width}: and does not run out of the row");
+    }
 }
 
 // ---- no value of a secret is on the sheet ---------------------------------------------------------------------------------------------
