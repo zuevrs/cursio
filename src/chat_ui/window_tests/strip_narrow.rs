@@ -3,7 +3,7 @@
 //! 400 it goes and the words have the whole row. The rules by themselves are `tests/strip_narrow.rs`.
 
 use super::*;
-use crate::chat_ui::history_rail::{AIR, FRAME, INSET, NARROWEST, REACH, roomy_from};
+use crate::chat_ui::history_rail::{AIR, FRAME, INSET, NARROWEST, roomy_from};
 use std::collections::BTreeMap;
 
 /// One drawn box: x, y, width, height.

@@ -17,6 +17,7 @@ fn words_span(width: f32) -> (f32, f32) {
 
 #[test]
 fn the_words_give_up_nothing_where_the_column_leaves_the_strip_its_reach_at_both_sides() {
+    assert_eq!(TRACK, 16.0, "the scroll bar's track stays at the pane's right edge");
     assert_eq!(REACH, INSET + FRAME + AIR);
     assert_eq!(REACH, 40.0);
     assert_eq!(roomy_from(), 780.0 + 2.0 * REACH);
