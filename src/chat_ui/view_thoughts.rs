@@ -32,7 +32,8 @@ impl ChatView {
     fn set_rows_again(&mut self, cx: &mut Context<Self>) {
         let Some(log) = self.terminal.read(cx).chat() else { return };
         let from = self.from;
-        let mut slots = slots_when(self.thought_rows, &log.items, &self.heads, &self.tree, 0, &[], self.read_mark);
+        self.history = log.history;
+        let mut slots = slots_when(self.thought_rows, log.history, &log.items, &self.heads, &self.tree, 0, &[], self.read_mark);
         // The `New` line stands on the first thing of the agent that was not read and has a row, and not above the rows that are built.
         let fresh_at = self
             .read_mark

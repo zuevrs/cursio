@@ -1001,6 +1001,10 @@ pub struct ChatLog {
     /// How going back to a session went, when the conversation did (see `Event::Resumed`): whether the agent tells what was said
     /// in it, and how many things it told.
     pub resumed: Option<(bool, u64)>,
+    /// How many of the first items were told again from a session that was gone back to (see `Event::Resumed`, `loaded`): the turns in
+    /// them are over, though no `Item::Footer` ends any of them, because only a turn that is lived here is given one (the agent's
+    /// replay says what was said and done, and not how a turn ended). What comes after them was lived here, and is read as it always was.
+    pub history: usize,
     /// The agent's todo list in its phases, when it keeps one (see `Event::Todos`); `acp::plan::tally` says how far it has come.
     pub todos: Vec<crate::acp::plan::Phase>,
     /// The subagents that the agent runs and ran (see `Event::Subagents`).
@@ -1157,7 +1161,9 @@ impl ChatLog {
                 // It waits at the end, behind what the agent is still saying; if a mid-turn steer failed, the message
                 // that had been moved into the turn goes back to the front of the queue instead of duplicating.
                 let text = crate::chat_restart::displayed_user_text(&text).to_string();
-                let after_footer = self.items.iter().rposition(|item| matches!(item, Item::Footer { .. })).map_or(0, |at| at + 1);
+                // The turn that goes on begins after the last footer, and after what was told again from the session's history: a replay
+                // has no footers, and a message that says what one of its messages said must not be taken for the steered one.
+                let after_footer = self.items.iter().rposition(|item| matches!(item, Item::Footer { .. })).map_or(0, |at| at + 1).max(self.history.min(self.items.len()));
                 let first_user = self.items[after_footer..]
                     .iter()
                     .position(|item| matches!(item, Item::User { queued: false, .. }))
@@ -1339,7 +1345,13 @@ impl ChatLog {
                 self.login = false;
             }
             Event::Login { on } => self.login = on,
-            Event::Resumed { loaded, told } => self.resumed = Some((loaded, told)),
+            Event::Resumed { loaded, told } => {
+                self.resumed = Some((loaded, told));
+                // What was told until now is the session's own history; what waits for its turn at the end is not told, it was typed here.
+                if loaded {
+                    self.history = self.tail();
+                }
+            }
             Event::Todos { phases } => self.todos = phases,
             Event::Subagents { items } => {
                 for sub in &items {
@@ -1372,7 +1384,9 @@ impl ChatLog {
                 }
             }
             Event::Truncated { keep } => {
-                self.items.truncate(keep.min(self.items.len()));
+                let keep = keep.min(self.items.len());
+                self.items.truncate(keep);
+                self.history = self.history.min(keep);
             }
             Event::QueueMoved { from, to } => {
                 if self.optimistic_swaps > 0 {

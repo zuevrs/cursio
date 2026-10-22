@@ -406,7 +406,9 @@ impl ChatView {
         let from = initial_target.unwrap_or(self.from);
         let seen = if initial_long { 0 } else { self.from + self.sigs.len() };
         let grew_cleanly = log.items.len() >= self.slots.len() && self.waiting == 0;
-        let turn_cut = if grew_cleanly && !self.slots.is_empty() {
+        // The slots of the turns that were kept are of the history that they were set with: when the Thread is told that more of its first items
+        // were told again (`Event::Resumed` comes after them), the turns that were set as ones that go on are set again, from the first.
+        let turn_cut = if grew_cleanly && !self.slots.is_empty() && log.history == self.history {
             let last = log.items[..self.slots.len()].iter().rposition(|item| matches!(item, Item::User { queued: false, .. })).unwrap_or(0);
             // A question that says again the one before it is set with the tries before it: their ends are folded by what comes after.
             chat::first_try(&log.items, last)
@@ -414,7 +416,8 @@ impl ChatView {
             0
         };
         self.tree = chat_tools::Tree::of_from(&log.items, turn_cut, &self.tree);
-        let mut slots = slots_when(self.thought_rows, &log.items, &self.heads, &self.tree, turn_cut, &self.slots, self.read_mark);
+        let mut slots = slots_when(self.thought_rows, log.history, &log.items, &self.heads, &self.tree, turn_cut, &self.slots, self.read_mark);
+        self.history = log.history;
         let prev_last_plan = self.render_summary.last_plan;
         let prev_last_footer = self.render_summary.last_footer;
         self.render_summary = RenderSummary::compute_from(log, &self.tree, turn_cut, &self.render_summary);

@@ -128,6 +128,7 @@ mod menus_and_slash;
 mod bars;
 mod light_rows;
 mod fold_failures;
+mod loaded_runs;
 mod keyboard;
 mod new_room;
 mod silent_start;
