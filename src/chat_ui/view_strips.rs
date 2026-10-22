@@ -46,7 +46,6 @@ impl ChatView {
             forget_named("plan-toggle");
             forget_named("plan-steps");
             forget_named("plan-reveal");
-            forget_named("plan-divider");
         }
         if found.is_none() && goal.is_none() {
             forget_named("plan-strip");

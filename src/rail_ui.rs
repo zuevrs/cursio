@@ -1214,11 +1214,6 @@ fn card_beak(side: Side, theme: Theme) -> gpui_kit::Div {
     }
 }
 
-/// The room a line between two sections of the card was, which is all of it now: the sections of the one surface are told apart by space.
-fn hairline() -> gpui_kit::Div {
-    div().w_full().h(px(HAIRLINE as f32)).flex_none()
-}
-
 /// What the agent said: prose in the card's own voice, as many lines as `rail::lines_of` counted (a line more would be
 /// cut off at the bottom of the card), with a thin bar of the colour of how it stands at its side.
 fn prose(text: String, theme: Theme, tone: Hsla) -> gpui_kit::Div {
@@ -2140,7 +2135,7 @@ impl Render for CardView {
         let has_text = !self.field.read(cx).text().trim().is_empty();
         let pill = self.state.clone();
 
-        // The card is a column of sections with a hairline between them: the head, the body (when the agent has anything
+        // The card is a column of sections with the gap of the frame between them: the head, the body (when the agent has anything
         // to say) and the composer. `rail::card_height_with` counts the same sections.
         let blocks = rail::blocks_of(&card, rail::limits_told(&agent));
         let header = self.header(&card, tone, theme, cx);
@@ -2170,11 +2165,7 @@ impl Render for CardView {
             }))
             .child(card_beak(side, theme))
             .child(crate::probe::named(
-                frame(&theme)
-                    .child(header)
-                    .child(hairline())
-                    .when_some(body, |this, body| this.child(body).child(hairline()))
-                    .child(composer),
+                frame(&theme).child(header).when_some(body, |this, body| this.child(body)).child(composer),
                 || "rail-card".into(),
             ))
             .into_any_element()
@@ -3540,7 +3531,7 @@ mod tests {
                     assert!(is(body[3], counted), "{name}: {body:?} for {counted}");
                     assert!(is(column[3], counted - rail::BODY_SLACK), "{name}: {column:?} for {counted}");
                     assert!(bottom(column) <= bottom(body) + 1.0, "{name}: {column:?} outgrows {body:?}");
-                    let top = f64::from(surface[1]) + INSET + HEADER + SECTION + HAIRLINE + SECTION;
+                    let top = f64::from(surface[1]) + INSET + HEADER + SECTION;
                     assert!(is(body[1], top), "{name}: {body:?} should begin at {top}");
                 }
 

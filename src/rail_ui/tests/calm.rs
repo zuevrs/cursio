@@ -14,6 +14,12 @@ fn told(mut part: gpui_kit::Div) -> StyleRefinement {
 }
 
 #[test]
+fn the_card_has_no_hairline_between_its_sections() {
+    let card = include_str!("../../rail_ui.rs");
+    assert!(!card.contains(".child(hairline())"), "sections are told apart by the gap of the frame, not by a line");
+}
+
+#[test]
 fn the_card_keeps_the_numbers_of_the_anatomy_in_its_own_constants() {
     // The card's window counts its height with these (`rail.rs`), so they stay the names of the numbers and are held to the anatomy's here.
     assert_eq!((INSET as f32, SECTION as f32, RADIUS as f32), (anatomy::PAD, anatomy::GAP, anatomy::CORNER));

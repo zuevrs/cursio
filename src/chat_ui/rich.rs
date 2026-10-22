@@ -1761,8 +1761,8 @@ pub(super) fn subagents_roster(
         .overflow_hidden()
         .rounded(px(design::R_PANEL))
         .bg(field_ground(theme))
+        .gap(px(anatomy::GAP))
         .child(head)
-        .children(roster_body.is_some().then(|| dock_divider(theme)))
         .children(roster_body)
         .into_any_element()
 }
@@ -1772,6 +1772,15 @@ mod tests {
     use super::*;
 
     const MS: fn(u64) -> Duration = widgets::ms;
+
+    #[test]
+    fn the_roster_over_the_field_has_no_line_between_its_head_and_its_list() {
+        let rich = include_str!("rich.rs");
+        assert!(
+            !rich.contains("roster_body.is_some().then(|| dock_divider"),
+            "the roster card is one surface; the head and the list are a gap apart"
+        );
+    }
 
     #[test]
     fn a_row_says_how_long_its_tool_took_only_when_it_took_a_second_or_more() {
