@@ -251,7 +251,9 @@ impl Theme {
     }
 
     fn dark() -> Self {
-        let (ground, raised, sunken) = tones(to_hsla(c(0x131313)), true);
+        // The pane's own background and text, said once: the tones are worked out from the one and the find bar's current match from both.
+        let (bg, fg) = (c(0x131313), c(0xe4e4e4));
+        let (ground, raised, sunken) = tones(to_hsla(bg), true);
         let (text, chip, overlay): (Hsla, Hsla, Hsla) = (rgb(0xf2f2f2).into(), white().opacity(0.08), hsla(0.0, 0.0, 0.105, 1.0));
         let focus = focus_of(text, &[sunken, overlay, raised, ground, field_ground_of(raised, chip, true)], true);
         Theme {
@@ -290,10 +292,12 @@ impl Theme {
             sidebar: hsla(0.0, 0.0, 0.085, 1.0),
             scrim: black().opacity(0.30),
             find_match: rgba(0xe0af6860).into(),
-            find_current: rgba(0xff9e64c0).into(),
+            // The orange of the match that the search is on, as the derived dark schemes have it: laid on only as far as the pane's text is read on it
+            // (3 to 1, `found`). At the 75 per cent it was written with, the text read 2.6 to 1 on it.
+            find_current: found(to_hsla(bg), to_hsla(fg), rgba(0xff9e64c0).into()),
             term: TermPalette {
-                fg: c(0xe4e4e4),
-                bg: c(0x131313),
+                fg,
+                bg,
                 // A block of the accent, and not of the text's own colour, as the cursor of the focused pane is.
                 cursor: c(0x7aa2f7),
                 cursor_text: c(0x131313),
