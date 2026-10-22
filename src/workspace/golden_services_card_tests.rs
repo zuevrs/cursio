@@ -3,7 +3,7 @@
 //! shell. These tests say what the scene must reach so a missing scene or renamed probe is caught before a render.
 
 /// The basenames the scene writes under `@OUT@` (the orchestrator adds them to `.par/golden` after a look).
-pub(in crate::workspace) const PICTURE_NAMES: [&str; 2] = ["golden_services_card-dark", "golden_services_card-light"];
+const PICTURE_NAMES: [&str; 2] = ["golden_services_card-dark", "golden_services_card-light"];
 
 #[test]
 fn the_services_card_golden_scene_has_dark_and_light_pictures() {
