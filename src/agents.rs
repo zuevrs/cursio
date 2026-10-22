@@ -299,6 +299,19 @@ fn own_screen_of(name: &str) -> Option<&str> {
     name.strip_suffix(" (ACP)").filter(|own| KNOWN.iter().any(|(known, _)| known == own))
 }
 
+/// What the palette's `⌥↵` twin types for an agent's own screen. dsh has none until the person made its `tui` profile.
+#[cfg(test)]
+pub(super) fn terminal_twin_command(own: &str, default: &str) -> Option<String> {
+    terminal_twin_command_impl(own, default)
+}
+
+fn terminal_twin_command_impl(own: &str, default: &str) -> Option<String> {
+    if own.eq_ignore_ascii_case("dsh") {
+        return crate::sessions::Product::Dsh.has_screen(true).then(crate::vendors::dsh::screen_command);
+    }
+    Some(default.to_string())
+}
+
 /// The agents that can be started in their own screen or over ACP, as they are
 /// named: the ones the settings offer a choice for.
 pub fn both_ways() -> Vec<&'static str> {
@@ -421,7 +434,8 @@ pub fn candidates(config: &Config) -> Vec<Agent> {
             if let Some(own) = own_screen_of(name) {
                 if let Some(entry) = agents.iter_mut().find(|entry| entry.name == own) {
                     if starts_as_chat(config, own) {
-                        entry.twin = Some(std::mem::replace(&mut entry.command, (*command).to_string()));
+                        let was = std::mem::replace(&mut entry.command, (*command).to_string());
+                        entry.twin = terminal_twin_command_impl(own, &was);
                     } else {
                         entry.twin = Some((*command).to_string());
                     }
@@ -766,6 +780,9 @@ fn parse_answer(text: &str) -> HashSet<String> {
         .filter(|name| !name.is_empty())
         .collect()
 }
+
+#[cfg(all(test, feature = "offscreen"))]
+mod dsh_twin_tests;
 
 #[cfg(test)]
 mod tests {
