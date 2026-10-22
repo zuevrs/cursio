@@ -793,20 +793,24 @@ pub(super) fn computer_gone(machine: &str, what: &str, name: &'static str, theme
     StateBlock::failed(Room::Panel, title, Why::plain(line), open, &theme)
 }
 
-/// What the Changes list says when there is nothing in it, in one line: that nothing has changed, or, in a folder that is in no git
-/// repository, that changes, commits and pull requests need git while Undo works without it.
+/// What the Changes list says when there is nothing in it, in one sentence with no full stop (as every title of a state is): that
+/// nothing has changed, or, in a folder that is in no git repository, that it is in none (the line under it says what that leaves).
 fn nothing_changed(in_repository: bool) -> &'static str {
     if in_repository {
         "Nothing has changed since the last commit"
     } else {
-        "Changes, commits and pull requests need git. Undo works without it."
+        "Not in a git repository"
     }
 }
 
-/// The line under that: what the Changes list is for, and, in a folder that is in no git repository, the words that start one. They
-/// are only said: nothing here runs `git init`.
+/// The line under that: what the Changes list is for, and, in a folder that is in no git repository, that Undo works there all the same
+/// and the words that start one. They are only said: nothing here runs `git init`.
 fn nothing_changed_hint(in_repository: bool) -> &'static str {
-    if in_repository { "What you change shows here, to review and commit" } else { "Run git init in this folder to start one" }
+    if in_repository {
+        "What you change shows here, to review and commit"
+    } else {
+        "Undo works without it. Run git init in this folder to start one"
+    }
 }
 
 /// The button of a panel that has no folder to show: the list of projects, where the folder is chosen (the chip in the head of the
@@ -2712,14 +2716,14 @@ mod tests {
     fn a_folder_with_no_git_says_so_and_one_with_nothing_changed_says_that_in_one_line_each() {
         assert_eq!(nothing_changed(true), "Nothing has changed since the last commit");
         let title = nothing_changed(false);
-        assert_eq!(title, "Changes, commits and pull requests need git. Undo works without it.");
-        assert!(!title.contains('!') && !title.contains('\n'));
+        assert_eq!(title, "Not in a git repository");
+        assert!(!title.contains('!') && !title.contains('\n') && !title.ends_with('.'), "a title is one sentence with no full stop");
     }
 
     #[test]
     fn an_empty_changes_list_says_what_it_is_for_and_a_folder_with_no_git_is_told_the_words_that_start_one() {
         assert_eq!(nothing_changed_hint(true), "What you change shows here, to review and commit");
-        assert_eq!(nothing_changed_hint(false), "Run git init in this folder to start one");
+        assert_eq!(nothing_changed_hint(false), "Undo works without it. Run git init in this folder to start one");
         for in_repository in [true, false] {
             let line = nothing_changed_hint(in_repository);
             assert!(!line.ends_with('.') && !line.contains('\n'), "{line}");

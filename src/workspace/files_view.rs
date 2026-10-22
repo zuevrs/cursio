@@ -340,7 +340,7 @@ impl Workspace {
             _ if view == card::View::Changes => self.card_changes(rect.w, window, cx),
             None => match (&self.machine, &self.files.trouble) {
                 (Some(machine), None) if self.far.is_some() => {
-                    block(Phase::Loading, format!("Looking at {machine}\u{2026}")).into_any_element()
+                    block(Phase::Loading, format!("Reading {machine}\u{2026}")).into_any_element()
                 }
                 (Some(machine), None) => card::computer_gone(machine, "files", "files-open-computers", theme, cx).into_any_element(),
                 (Some(_), Some(_)) => div().flex_1().min_h_0().children(trouble).into_any_element(),

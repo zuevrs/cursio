@@ -348,7 +348,7 @@ impl Workspace {
             }
             _ => match self.plugin_state.panels.shown.get(&(plugin.clone(), panel.clone())) {
                 Some(held) => div().size_full().child(held.view.clone()).into_any_element(),
-                None => state_block(Phase::Loading, Room::Panel, format!("Waiting for {name}"), &theme).into_any_element(),
+                None => state_block(Phase::Loading, Room::Panel, format!("Waiting for {name}\u{2026}"), &theme).into_any_element(),
             },
         };
         let label = format!("plugin-panel-{plugin}-{panel}");

@@ -163,7 +163,7 @@ impl Workspace {
             None => match &ship.trouble {
                 Some(error) => {
                     let why = Why::said(&error.to_string(), SharedString::from(self.config.font.family.clone()));
-                    StateBlock::failed(Room::Panel, "Git could not say what has changed", why, again(cx), &theme)
+                    StateBlock::failed(Room::Panel, "The changes did not load", why, again(cx), &theme)
                         .named("state-changes-failed")
                         .into_any_element()
                 }
@@ -702,8 +702,8 @@ impl Workspace {
         let mono = SharedString::from(self.config.font.family.clone());
         match ship.recent.as_ref().map(|recent| &recent.commits) {
             None => column = column.child(said("Reading\u{2026}", theme)),
-            Some(Err(error)) => column = column.child(said(format!("Git could not list them: {}", ship::explain(error).0), theme)),
-            Some(Ok(commits)) if commits.is_empty() => column = column.child(said("No commit yet.", theme)),
+            Some(Err(error)) => column = column.child(said(format!("Commits did not load: {}", ship::explain(error).0), theme)),
+            Some(Ok(commits)) if commits.is_empty() => column = column.child(said("No commit yet", theme)),
             Some(Ok(commits)) => {
                 let undo = ship.undo_offered();
                 let idle = ship.busy.is_none();
@@ -1112,7 +1112,7 @@ impl Workspace {
         let mut rows = div().flex_none().flex().flex_col();
         match &menu.state {
             BranchState::Loading => rows = rows.child(said("Reading the branches\u{2026}", theme)),
-            BranchState::Failed(error) => rows = rows.child(said(format!("Git could not list the branches: {}", ship::explain(error).0), theme)),
+            BranchState::Failed(error) => rows = rows.child(said(format!("Branches did not load: {}", ship::explain(error).0), theme)),
             BranchState::Ready(found) => {
                 let (listed, more) = ship::branch_choices(found, &typed);
                 let typing = !typed.trim().is_empty();
@@ -1140,7 +1140,7 @@ impl Workspace {
                     ));
                 }
                 if listed.is_empty() && !typing {
-                    rows = rows.child(said("This project has no branch yet.", theme));
+                    rows = rows.child(said("No branch yet", theme));
                 }
                 if more > 0 {
                     rows = rows.child(said(format!("{more} more: type to narrow them down"), theme));
