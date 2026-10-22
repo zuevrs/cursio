@@ -2325,7 +2325,7 @@ impl SettingsView {
             );
         match self.there.get(name) {
             None | Some(There::Looking) => {
-                block = block.child(controls::state_block(controls::Phase::Loading, controls::Room::Panel, "Looking\u{2026}", &theme));
+                block = block.child(controls::state_block(controls::Phase::Loading, controls::Room::Panel, "Looking for agents there\u{2026}", &theme));
             }
             Some(There::Unsaid(why)) => {
                 let (again, mono) = (name.to_string(), SharedString::from(self.config.font.family.clone()));
