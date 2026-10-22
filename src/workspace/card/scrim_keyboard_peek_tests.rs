@@ -1,0 +1,120 @@
+//! The change and the file that are looked at (`peek.rs`, `card/preview.rs`) are a card over the panes, or over the right of the pane of a Thread
+//! that asked for the file (`file_beside.rs`). The card has no listener of a press, so no press can put it away: Esc and its cross do, and
+//! whichever way it goes, the keyboard is back in the pane and no shortcut is dead. See `scrim_keyboard_tests.rs`.
+
+use super::scrim_keyboard_tests::{Layer, back_to_the_pane, drawn, press_at};
+use super::panel_foot_tests::Scaled;
+use super::usage_card_keys_tests::{press, scene};
+use super::*;
+use crate::disk::Change;
+use crate::workspace::popover_kit::click;
+use gpui_kit::{AnyWindowHandle, MouseButton, TestAppContext};
+
+/// What a program that began a conversation would have told: pane 1 is a Thread once it has heard it.
+fn conversation() -> Vec<crate::chat::Event> {
+    use crate::chat::{Event, How};
+    vec![
+        Event::Reset,
+        Event::Hello { who: "Claude".into(), cwd: "/tmp/panel-foot-test".into(), ready: true, session: Some("scrim-keyboard-1".into()) },
+        Event::User { text: "show me the code".into(), queued: false, files: Vec::new() },
+        Event::Started,
+        Event::Said { text: "Here it is.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+    ]
+}
+
+/// A change over the panes: a folder that git does not know, which says so and reads nothing away from the window. It has the keyboard.
+fn open_the_change(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) -> Layer {
+    cx.update_window(handle, |_, window, cx| {
+        workspace.update(cx, |ws, cx| ws.card_peek(Change { path: "notes/".to_string(), mark: files::Mark::Untracked }, None, window, cx))
+    })
+    .expect("the window is open");
+    cx.run_until_parked();
+    drawn(cx, handle);
+    let held = cx.update(|cx| vec![workspace.read(cx).peek_focus.clone()]);
+    let layer = Layer { held, stands: |ws| ws.card_peeking() };
+    layer.has_the_keyboard(cx, handle, workspace, "the change that is looked at");
+    layer
+}
+
+/// A file of the project, over the panes (pane 1 is a shell: no Thread asked for it). The file is not on the disk, which the card says. It has
+/// the keyboard.
+fn open_the_file(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) -> Layer {
+    cx.update_window(handle, |_, window, cx| {
+        workspace.update(cx, |ws, cx| {
+            let root = ws.files.tree.as_ref().map(|tree| tree.root().to_path_buf()).expect("the stand-in tree");
+            ws.preview_open(&root.join("a.rs"), window, cx)
+        })
+    })
+    .expect("the window is open");
+    cx.run_until_parked();
+    drawn(cx, handle);
+    let held = cx.update(|cx| vec![workspace.read(cx).peek_focus.clone()]);
+    let layer = Layer { held, stands: |ws| ws.previewing() };
+    layer.has_the_keyboard(cx, handle, workspace, "the file that is looked at");
+    layer
+}
+
+#[gpui_kit::test]
+fn the_change_that_is_looked_at_stays_for_a_press_on_it_and_is_put_away_by_esc_and_its_cross_with_the_keyboard_in_the_pane(cx: &mut TestAppContext) {
+    let _scaled = Scaled;
+    let (_guard, handle, workspace, _told) = scene(cx);
+    let change = open_the_change(cx, handle, &workspace);
+    // A press on it, where nothing is drawn, is not a press that it listens for: it stays, with the keyboard in it.
+    press_at(cx, handle, MouseButton::Left, 700.0, 400.0);
+    change.has_the_keyboard(cx, handle, &workspace, "the change that is looked at after a press on it");
+    press(cx, handle, "escape");
+    change.is_gone(cx, handle, &workspace, "Esc in the change that is looked at");
+    back_to_the_pane(cx, handle, &workspace);
+    let change = open_the_change(cx, handle, &workspace);
+    click(cx, handle, "peek-", "peek-close");
+    change.is_gone(cx, handle, &workspace, "the cross of the change that is looked at");
+}
+
+#[gpui_kit::test]
+fn the_file_that_is_looked_at_stays_for_a_press_on_it_and_is_put_away_by_esc_and_its_cross_with_the_keyboard_in_the_pane(cx: &mut TestAppContext) {
+    let _scaled = Scaled;
+    let (_guard, handle, workspace, _told) = scene(cx);
+    let file = open_the_file(cx, handle, &workspace);
+    // A press on it, where nothing is drawn, is not a press that it listens for: it stays, with the keyboard in it.
+    press_at(cx, handle, MouseButton::Left, 700.0, 400.0);
+    file.has_the_keyboard(cx, handle, &workspace, "the file that is looked at after a press on it");
+    press(cx, handle, "escape");
+    file.is_gone(cx, handle, &workspace, "Esc in the file that is looked at");
+    back_to_the_pane(cx, handle, &workspace);
+    let file = open_the_file(cx, handle, &workspace);
+    click(cx, handle, "preview-", "preview-close");
+    file.is_gone(cx, handle, &workspace, "the cross of the file that is looked at");
+}
+
+#[gpui_kit::test]
+fn the_file_beside_a_thread_stays_for_a_press_on_the_thread_and_is_put_away_by_esc_and_its_cross_with_the_keyboard_in_the_pane(cx: &mut TestAppContext) {
+    let _scaled = Scaled;
+    let (_guard, handle, workspace, _told) = scene(cx);
+    // Pane 1 is a Thread: what a program that began a conversation tells makes it one.
+    cx.update(|cx| {
+        let terminal = workspace.read(cx).panes[&1].terminal.clone();
+        terminal.update(cx, |terminal, cx| terminal.hears(&conversation(), cx));
+    });
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.focus_current(window, cx))).expect("the window is open");
+    drawn(cx, handle);
+    assert!(workspace.read_with(cx, |ws, _| ws.panes[&1].shows_chat()), "pane 1 is a Thread");
+    for way in ["escape", "the cross"] {
+        let file = open_the_file(cx, handle, &workspace);
+        let beside = workspace.read_with(cx, |ws, _| ws.files.beside_seen.get()).expect("the file is read beside the Thread that asked for it");
+        // A press on the Thread, at the left of its pane: the file is beside it and stays, and the keyboard is in the Thread.
+        press_at(cx, handle, MouseButton::Left, beside.thread.x + 60.0, beside.thread.y + 60.0);
+        assert!(file.stands(cx, &workspace), "a press on the Thread put the file beside it away");
+        // A press on the file, where nothing is drawn, takes the keyboard back; then it is put away.
+        press_at(cx, handle, MouseButton::Left, beside.file.x + beside.file.w / 2.0, beside.file.y + beside.file.h - 40.0);
+        file.has_the_keyboard(cx, handle, &workspace, "the file beside a Thread after a press on it");
+        if way == "escape" {
+            press(cx, handle, "escape");
+        } else {
+            click(cx, handle, "preview-", "preview-close");
+        }
+        file.is_gone(cx, handle, &workspace, &format!("{way} in the file beside a Thread"));
+        back_to_the_pane(cx, handle, &workspace);
+    }
+}
