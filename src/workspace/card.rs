@@ -2809,4 +2809,7 @@ mod scrim_keyboard_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "card/scrim_keyboard_ship_tests.rs"]
 mod scrim_keyboard_ship_tests;
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "card/scrim_keyboard_peek_tests.rs"]
+mod scrim_keyboard_peek_tests;
 
