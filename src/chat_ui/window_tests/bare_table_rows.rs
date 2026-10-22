@@ -60,7 +60,7 @@ fn an_answer_whose_rows_have_no_pipe_at_the_start_is_drawn_as_the_table_with_its
         // What is handed to the library is the text with the pipes, once, where the answer is cut into parts: one block of prose.
         let blocks = view.read(cx).said_blocks.borrow();
         let said = blocks.get(&1).expect("the answer was cut into blocks");
-        let words: Vec<String> = said.blocks.iter().filter_map(|block| matches!(block, SharedBlock::Prose(_)).then(|| format!("{block:?}"))).collect();
+        let words: Vec<String> = said.blocks.iter().filter(|block| matches!(block, SharedBlock::Prose(_))).map(|block| format!("{block:?}")).collect();
         assert!(words.iter().any(|words| words.contains("| **Skill** (SKILL.md) | Knowledge for the agent")), "the rows begin with a pipe: {words:?}");
         assert!(words.iter().all(|words| !words.contains("\\n**Skill**")), "no row is left without one: {words:?}");
         // What was said is what the agent said: the copy of the answer and the search read it, and they have no pipes added.
