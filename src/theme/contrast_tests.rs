@@ -208,20 +208,8 @@ const OWNER_DECIDES: &[(&str, &str, f32)] = &[
 /// its floor already is a failure ("delete the row"), so the list only gets shorter and a mend that is undone is told. It was the whole of the table's
 /// failures on r52 (`080f58c2`) for the derived schemes; an empty list is the end of it.
 const NOT_YET: &[(&str, &str)] = &[
-    ("solarized-dark", "the accent as words (a link) on the pane"),
-    ("solarized-dark", "the accent as words (a link) on a card"),
-    ("solarized-dark", "the accent as words (a link) on the sheet"),
-    ("solarized-dark", "the accent as words (a link) on the sidebar"),
-    ("solarized-dark", "accent words on the Board's chip of an agent at work"),
-    ("solarized-light", "accent words on the Board's chip of an agent at work"),
-    ("gruvbox-dark", "accent words on the Board's chip of an agent at work"),
-    ("dracula", "accent words on the Board's chip of an agent at work"),
-    ("catppuccin-latte", "the accent as words (a link) on the sidebar"),
-    ("catppuccin-latte", "accent words on the Board's chip of an agent at work"),
     ("catppuccin-latte", "the block of the cursor on the pane (and so the letter under it)"),
     ("catppuccin-latte", "the letter under the block of the cursor"),
-    ("one-dark", "accent words on the Board's chip of an agent at work"),
-    ("everforest-dark", "accent words on the Board's chip of an agent at work"),
 ];
 
 #[test]
