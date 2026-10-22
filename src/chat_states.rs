@@ -1072,6 +1072,9 @@ impl States {
 
     fn silent(&self, who: &str, _cwd: &str, cx: &mut Context<Self>) -> AnyElement {
         let Look { theme, dim, .. } = self.look;
+        // The door is there for every agent that has a screen to go to, and for one Cursio does not know (as it always was); an agent that
+        // is known to have none (dsh where its `tui` profile is not made, or on another computer) has nowhere to be sent.
+        let screen = Product::named(who).is_none_or(|product| product.has_screen(self.local));
         named(
             Self::centred()
                 .child(Self::mark(who, 32.0, theme))
@@ -1083,7 +1086,7 @@ impl States {
                         .text_color(dim)
                         .child("Previous messages aren't shown here. Send a message to continue."),
                 )
-                .child(div().mt(px(S1)).child(self.button("chat-state-terminal", words::OPEN_IN_TERMINAL, Way::Terminal, cx))),
+                .children(screen.then(|| div().mt(px(S1)).child(self.button("chat-state-terminal", words::OPEN_IN_TERMINAL, Way::Terminal, cx)))),
             || "chat-state-silent".to_string(),
         )
         .into_any_element()

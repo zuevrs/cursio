@@ -99,9 +99,9 @@ fn signing_in_is_offered_only_where_the_agent_has_a_screen_to_do_it_in_and_the_r
     }
 }
 
-/// The room of a Thread of dsh that is told `events` after it said hello, on this computer or on another one.
-fn room_of_dsh(cx: &mut TestAppContext, ready: bool, local: bool, mut told: Vec<Event>) -> super::window_tests::Room {
-    let mut events = vec![Event::Reset, Event::Hello { who: "dsh".into(), cwd: "/tmp/proj".into(), ready, session: Some("dsh-s1".into()) }];
+/// The room of a Thread of `who` that is told `events` after it said hello, on this computer or on another one.
+fn room_of_who(cx: &mut TestAppContext, who: &str, ready: bool, local: bool, mut told: Vec<Event>) -> super::window_tests::Room {
+    let mut events = vec![Event::Reset, Event::Hello { who: who.into(), cwd: "/tmp/proj".into(), ready, session: Some("dsh-s1".into()) }];
     events.append(&mut told);
     let room = room_of(cx, true, events);
     cx.update(|cx| {
@@ -113,9 +113,10 @@ fn room_of_dsh(cx: &mut TestAppContext, ready: bool, local: bool, mut told: Vec<
     room
 }
 
-/// What the card of a Thread that did not open and the band of one whose program stopped draw: `(open in terminal, the way back)`.
-fn doors_of(cx: &mut TestAppContext, ready: bool, local: bool, told: Vec<Event>, terminal: &str, back: &str) -> (bool, bool) {
-    let room = room_of_dsh(cx, ready, local, told);
+/// What the card of a Thread that did not open, the band of one whose program stopped and the card of one that shows nothing of its session
+/// draw: `(open in terminal, the way back or the card itself)`.
+fn doors_of(cx: &mut TestAppContext, who: &str, ready: bool, local: bool, told: Vec<Event>, terminal: &str, back: &str) -> (bool, bool) {
+    let room = room_of_who(cx, who, ready, local, told);
     let seen = spots(cx, room.handle);
     (seen.contains_key(terminal), seen.contains_key(back))
 }
@@ -124,8 +125,8 @@ fn doors_of(cx: &mut TestAppContext, ready: bool, local: bool, told: Vec<Event>,
 fn the_card_and_the_band_of_a_dsh_thread_draw_open_in_terminal_only_where_dsh_has_a_screen(cx: &mut TestAppContext) {
     let failed = || vec![Event::Note { text: "no session: Internal error (the session is gone)".into(), bad: true }, Event::Over];
     let stopped = || vec![said("hello"), Event::Note { text: "the agent ended (exit code 1)".into(), bad: true }, Event::Over];
-    let card = |cx: &mut TestAppContext, local| doors_of(cx, false, local, failed(), "chat-state-terminal", "chat-state-retry");
-    let band = |cx: &mut TestAppContext, local| doors_of(cx, true, local, stopped(), "chat-ended-terminal", "chat-ended-resume");
+    let card = |cx: &mut TestAppContext, local| doors_of(cx, "dsh", false, local, failed(), "chat-state-terminal", "chat-state-retry");
+    let band = |cx: &mut TestAppContext, local| doors_of(cx, "dsh", true, local, stopped(), "chat-ended-terminal", "chat-ended-resume");
 
     // Five profiles and none is the screen: the way back is there and the door to a screen is not.
     let home = TestHome::new("dead-end-window");
@@ -138,4 +139,25 @@ fn the_card_and_the_band_of_a_dsh_thread_draw_open_in_terminal_only_where_dsh_ha
     // On another computer the window cannot look into dsh's home, whatever this one has.
     assert_eq!(card(cx, false), (false, true));
     assert_eq!(band(cx, false), (false, true));
+}
+
+#[gpui_kit::test]
+fn the_card_of_a_session_that_shows_nothing_draws_open_in_terminal_only_where_its_agent_has_a_screen(cx: &mut TestAppContext) {
+    let resumed = || vec![Event::Resumed { loaded: false, told: 0 }];
+    let card = |cx: &mut TestAppContext, who, local| doors_of(cx, who, true, local, resumed(), "chat-state-terminal", "chat-state-silent");
+
+    // Five profiles and none is the screen: the card says what it says, and has nowhere to send the person.
+    let home = TestHome::new("silent-window");
+    assert_eq!(card(cx, "dsh", true), (false, true));
+    // The profile is made: the door is there, as it is for the other agents.
+    home.make_the_screen();
+    assert_eq!(card(cx, "dsh", true), (true, true));
+    // On another computer the window cannot look into dsh's home, whatever this one has.
+    assert_eq!(card(cx, "dsh", false), (false, true));
+    // The others, and an agent that Cursio does not know, keep the door wherever they are and whatever dsh has.
+    for who in ["Claude Code", "Codex", "Helper"] {
+        for local in [true, false] {
+            assert_eq!(card(cx, who, local), (true, true), "{who} local {local}");
+        }
+    }
 }
