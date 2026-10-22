@@ -84,7 +84,7 @@ fn tab_in_the_question_of_archiving_goes_round_it_and_never_to_the_tab_or_the_pa
             workspace.update(cx, |ws, cx| {
                 let here = worktree::Here { root: PathBuf::from("/projects/alpha-worktrees/fix"), name: "fix".to_string(), branch: Some("cursio/fix".to_string()) };
                 let standing = Some(Ok((worktree::State { branch: Some("cursio/fix".to_string()), base: "main".to_string(), ..Default::default() }, None)));
-                let ask = ArchiveTask { here, standing, working: false, problem: None, focus: cx.focus_handle(), work: None };
+                let ask = ArchiveTask { here, standing, working: false, problem: None, focus: cx.focus_handle(), work: None, merged_pr: None };
                 let held = ask.focus.clone();
                 ws.task = Some(Dialog::Archive(Box::new(ask)));
                 window.focus(&held, cx);
