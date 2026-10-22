@@ -355,7 +355,7 @@ pub fn install_line(agent: Agent) -> Option<&'static str> {
         Agent::Gemini => Some("npm install -g @google/gemini-cli"),
         Agent::Cursor => Some("curl https://cursor.com/install -fsS | bash"),
         Agent::OpenCode => Some("curl -fsSL https://opencode.ai/install | bash"),
-        Agent::Pi => Some("npm install -g @mariozechner/pi-coding-agent"),
+        Agent::Pi => Some("npm install -g @earendil-works/pi-coding-agent"),
         Agent::Omp => Some("bun install -g @oh-my-pi/pi-coding-agent"),
         Agent::Grok | Agent::Dsh => None,
     }
