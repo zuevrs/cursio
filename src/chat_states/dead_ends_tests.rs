@@ -291,3 +291,32 @@ fn an_ended_agent_is_said_once(cx: &mut TestAppContext) {
     let open = spots(cx, room.handle);
     assert!(open.contains_key("chat-ended-detail-lines"), "Details on the band reveals the program's last words: {open:?}");
 }
+
+/// What the program said behind Details on the band is one text that a drag selects, as on the card of a Thread that did not open: it
+/// is what a person copies to look the stop up, and it was a column of lines that nothing could take.
+#[gpui_kit::test]
+fn what_the_stopped_program_said_behind_details_is_one_text_that_a_drag_selects(cx: &mut TestAppContext) {
+    use gpui_kit::AppContext as _;
+    use gpui_kit::test::TestWindowExt as _;
+    let room = room(
+        cx,
+        true,
+        "/w",
+        vec![
+            said("hello"),
+            Event::Note { text: "the agent ended (exit code 3)".into(), bad: true },
+            Event::Note { text: "boom: out of memory".into(), bad: false },
+            Event::Over,
+        ],
+    );
+    click(cx, room.handle, "chat-ended-details");
+    let [x, y, w, h] = spots(cx, room.handle)["chat-ended-detail-lines"];
+    cx.update_window(room.handle, |_, window, cx| {
+        // From inside the one line to inside its end: the box has 8 points of room round its words.
+        window.drag(gpui_kit::point(gpui_kit::px(x + 9.0), gpui_kit::px(y + 9.0)), gpui_kit::point(gpui_kit::px(x + w - 9.0), gpui_kit::px(y + h - 9.0)), cx);
+        assert!(gpui_kit::base::TextSelection::has_selection(window, cx), "a drag along the line selects it");
+        let taken = gpui_kit::base::TextSelection::selected_text(window, cx);
+        assert!(taken.contains("boom: out of memory"), "the words are taken as the program said them: {taken:?}");
+    })
+    .expect("the window is open");
+}

@@ -1621,6 +1621,41 @@ impl Why {
     }
 }
 
+/// The text of a program as markdown that shows it as it was said: every ASCII punctuation mark is escaped (CommonMark allows a
+/// backslash before any of them, so no `*`, `_`, `#`, `[` or `<` of the program's turns into a mark of the text), and a line that
+/// ends is a hard break.
+fn as_said(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + text.len() / 4);
+    for line in text.trim_matches('\n').split('\n') {
+        if !out.is_empty() {
+            out.push_str("\\\n");
+        }
+        let line = line.trim_end();
+        // The indent of a line (a trace is indented) would be taken away by markdown: no-break spaces stay.
+        let indent = line.len() - line.trim_start_matches(' ').len();
+        out.push_str(&"\u{a0}".repeat(indent));
+        for letter in line[indent..].chars() {
+            if letter.is_ascii_punctuation() {
+                out.push('\\');
+            }
+            out.push(letter);
+        }
+    }
+    out
+}
+
+/// What a program said, set as quiet words in the font of the terminal, and selectable: a raw error is the one thing that a person
+/// may need to copy (to look it up, or to send it on). It is the one way any state shows the program's own words, under the plain
+/// sentence that says what did not happen: a block (`Why::said`) and the card of a Thread that did not open (`chat_states`) both
+/// draw it, so that the raw text is the same size, the same ink and selectable in both.
+pub fn said_words(text: &str, mono: SharedString, size: f32, line: f32, color: Hsla) -> Div {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut hasher);
+    let view = gpui_kit::component::text::TextView::markdown(("said-words", hasher.finish() as usize), as_said(text)).selectable(true);
+    div().max_w_full().min_w_0().font_family(mono).text_size(px(size)).line_height(px(line)).text_color(color).child(view.text_color(color))
+}
+
 /// What is in a place that has nothing to list. Which of the three it is decides what it can carry: only a place that is empty
 /// has a picture of its own, and a failed one has no way to be made without a reason and a button.
 enum Body {
@@ -1785,17 +1820,8 @@ impl RenderOnce for StateBlock {
                 Body::Failed { why, hint, way, also } => {
                     let Why { line: text, mono } = why;
                     let why = match mono {
-                        // What a program said stays on one line, as the program said it.
-                        Some(mono) => div()
-                            .max_w_full()
-                            .whitespace_nowrap()
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .font_family(mono)
-                            .text_size(px(11.0))
-                            .line_height(px(15.0))
-                            .text_color(theme.text_faint)
-                            .child(text),
+                        // What a program said stays as the program said it, in the font of the terminal, and can be selected.
+                        Some(mono) => said_words(&text, mono, 11.0, 15.0, theme.text_faint),
                         // The window's own words may take the room they need.
                         None => line(text),
                     };

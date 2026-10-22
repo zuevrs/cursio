@@ -314,16 +314,11 @@ impl States {
             named(
                 div()
                     .w_full()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.0))
                     .p(px(S2))
                     .rounded(px(design::R_SMALL))
                     .tone(&theme, Tone::Sunken)
-                    .font_family(self.mono.clone())
-                    .text_size(px(META - 0.5))
-                    .text_color(dim)
-                    .children(details.iter().map(|line| div().w_full().min_w_0().child(SharedString::from(line.clone())))),
+                    // What the program said, as it said it, in one text that a drag selects: the same as the card's own Details.
+                    .child(crate::controls::said_words(&details.join("\n"), self.mono.clone(), META - 0.5, 16.0, dim)),
                 || "chat-ended-detail-lines".to_string(),
             )
         });

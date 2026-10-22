@@ -946,18 +946,13 @@ impl States {
         );
         let shown = (self.open && !lines.is_empty()).then(|| {
             named(
+                // The program's own words, selectable: they are what a person copies to look the failure up or to send it on.
                 div()
                     .w_full()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.0))
                     .p(px(S2))
                     .rounded(px(design::R_SMALL))
                     .tone(&theme, Tone::Sunken)
-                    .font_family(self.mono.clone())
-                    .text_size(px(META - 0.5))
-                    .text_color(dim)
-                    .children(lines.iter().map(|line| div().w_full().min_w_0().child(SharedString::from(line.clone())))),
+                    .child(crate::controls::said_words(&lines.join("\n"), self.mono.clone(), META - 0.5, 16.0, dim)),
                 || "chat-state-detail-lines".to_string(),
             )
         });
