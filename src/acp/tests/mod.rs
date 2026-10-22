@@ -12,6 +12,7 @@ mod omp_host_tools;
 mod plans;
 pub(crate) mod sessions;
 mod steering;
+mod stop_leaves_command;
 mod tool_pictures;
 mod tool_titles;
 mod tools;

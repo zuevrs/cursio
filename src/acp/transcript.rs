@@ -1295,6 +1295,12 @@ impl Transcript {
         self.last_subagent = None;
     }
 
+    /// Whether a shell command is running now: a call of the kind that runs one, told as begun (`in_progress`) and not ended. One that
+    /// waits to be allowed (`pending`) has not run, and a Stop that gives its question up ends it for good.
+    pub(super) fn command_runs(&self) -> bool {
+        self.tools.values().any(|tool| !tool.ended && tool.kind == "execute" && tool.status == "in_progress")
+    }
+
     /// Every call that is not ended is, now: a turn was cancelled. Which they
     /// were is given back, as `Draw::Ended` would have said it.
     pub(super) fn cancel_all(&mut self) -> Vec<Draw> {

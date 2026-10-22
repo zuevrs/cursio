@@ -153,6 +153,12 @@ impl VendorAcpQuirks for CodexQuirks {
             }),
         ))
     }
+
+    /// Codex's Stop ends the turn and not the shell command it started: that goes on as a background terminal (seen live on 2026-10-22, 26 s
+    /// and more after the Stop), and only Codex's own `/stop` closes it.
+    fn stop_leaves_commands_note(&self) -> Option<&'static str> {
+        Some("The command it started goes on. Type /stop in Codex's Terminal to end it.")
+    }
 }
 
 impl VendorHooks for CodexHooks {

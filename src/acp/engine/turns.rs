@@ -324,6 +324,8 @@ impl Engine {
             out.push(Out::Agent(reply(&pending.id, pending.given_up())));
             self.window(out, chat::Event::Answered { id: pending.chat_id, label: None, ok: false });
         }
+        // Whether a shell command was running when the Stop came: asked before the calls are ended, for the note under the Stop (below).
+        let command_runs = self.transcript.command_runs();
         for draw in self.transcript.cancel_all() {
             self.window_draws(&draw, true, out);
         }
@@ -333,7 +335,23 @@ impl Engine {
         self.window_works(out, Some(chat::CANCELLING.to_string()));
         let shown = self.look.dim("\u{25a0} cancelling\u{2026}");
         self.line(out, Block::Tool, &shown);
+        self.command_goes_on_note(command_runs, out);
         self.dropped_note(dropped, out);
+    }
+
+    /// An agent whose card says that its Stop leaves a running command running (`stop_leaves_commands_note`: Codex) is said to have left it,
+    /// once, under the Stop that came while one ran. The Thread keeps the note (the agent is up: `ChatLog` drops only what was said while it
+    /// started), and the screen says it as it says what else a Stop did.
+    fn command_goes_on_note(&mut self, command_runs: bool, out: &mut Vec<Out>) {
+        if !command_runs {
+            return;
+        }
+        let Some(words) = self.vendor().and_then(|vendor| vendor.acp_quirks.stop_leaves_commands_note()) else {
+            return;
+        };
+        self.window(out, chat::Event::Note { text: words.to_string(), bad: false });
+        let shown = self.look.dim(&format!("  {words}"));
+        self.line(out, Block::Tool, &shown);
     }
 
     /// Drops the waiting queue on Stop and tells the window the texts that waited so it can return them to the composer.
