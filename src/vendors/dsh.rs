@@ -60,6 +60,28 @@ pub const SPEC: VendorSpec = VendorSpec {
     settings_sheet: Some(&SHEET),
 };
 
+/// The profile that is dsh's screen. dsh runs nothing bare (`dsh` alone ends with `error: --profile <name> is required`) and its own
+/// help names `dsh --profile tui --resume <session>` as the screen's form. The profile is a folder of `profiles/` in dsh's home that the
+/// person makes first (`dsh plugin --profile tui add <package>`): Cursio never makes it, and without it dsh has no screen to go to.
+pub(crate) const SCREEN_PROFILE: &str = "tui";
+
+/// What starts dsh's screen, in this one place: `Product::terminal` and `Product::resume` put what they add after it, and nothing types
+/// the bare `dsh`.
+pub(crate) fn screen_command() -> String {
+    format!("dsh --profile {SCREEN_PROFILE}")
+}
+
+/// Whether the dsh whose home is `home` has the profile of its screen. A profile is a folder, as the five that dsh keeps for itself are.
+pub(crate) fn has_screen_in(home: &Path) -> bool {
+    home.join("profiles").join(SCREEN_PROFILE).is_dir()
+}
+
+/// Whether the dsh of this computer has its screen: `has_screen_in` for the home that dsh finds (`plugins::dsh::folder`). A dsh on another
+/// computer cannot be looked into from here (see `Product::has_screen`).
+pub(crate) fn has_screen() -> bool {
+    has_screen_in(&plugins::dsh::folder())
+}
+
 /// What the settings sheet says of dsh (`agent_sheet`): its folder holds sessions and a plugin list and no settings file that Cursio knows of,
 /// so the page offers the folder and nothing is read.
 const SHEET: SettingsSheet = SettingsSheet {
