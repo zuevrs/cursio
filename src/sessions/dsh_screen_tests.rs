@@ -148,6 +148,7 @@ fn the_profile_of_a_form_is_not_carried_to_the_other_form() {
     assert_eq!(back.matches("--profile").count(), 1, "{back}");
 }
 
+#[cfg(feature = "offscreen")]
 #[test]
 fn resume_pane_on_another_computer_is_the_thread_even_when_this_one_has_the_profile() {
     let home = crate::vendors::dsh::TestHome::new("resume-remote");
@@ -160,6 +161,7 @@ fn resume_pane_on_another_computer_is_the_thread_even_when_this_one_has_the_prof
     );
 }
 
+#[cfg(feature = "offscreen")]
 #[test]
 fn looking_for_dsh_s_screen_costs_less_than_twenty_microseconds() {
     let _home = crate::vendors::dsh::TestHome::new("stat");
