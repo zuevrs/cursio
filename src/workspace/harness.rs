@@ -171,10 +171,10 @@ impl Workspace {
                 out.push_str(&format!("state: {state}\n"));
             }
             // What the line under `Starting` says, once it is drawn (its words are not among the probes).
-            if crate::probe::drawn_of("chat-starting-silent").is_some() {
-                if let Some(words) = chat.read(cx).silent_describe(cx) {
-                    out.push_str(&format!("silent start: {words}\n"));
-                }
+            if crate::probe::drawn_of("chat-starting-silent").is_some()
+                && let Some(words) = chat.read(cx).silent_describe(cx)
+            {
+                out.push_str(&format!("silent start: {words}\n"));
             }
             let attached = chat.read(cx).attached();
             if !attached.is_empty() {
