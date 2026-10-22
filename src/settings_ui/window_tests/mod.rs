@@ -39,6 +39,7 @@ mod search_ranking;
 mod states_one_look;
 mod welcome_settings;
 mod shortcut_keys;
+mod theme_row_least;
 mod thinking_switch;
 mod new_page_switch;
 mod agents_calm;
