@@ -2269,6 +2269,10 @@ mod session_head_tests;
 mod session_dsh_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
+#[path = "session_resume_tests.rs"]
+mod session_resume_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
 #[path = "session_side_tests.rs"]
 mod session_side_tests;
 
