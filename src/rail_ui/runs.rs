@@ -29,6 +29,12 @@ fn small(id: (&'static str, usize), icon: &'static str, text: &'static str, them
         .child(text)
 }
 
+/// The ground of a run's row: a tray of the cards' anatomy, the sunken tone inside the card, with the corner that what stands in a card has
+/// (`CORNER_IN`, not the card's own), so that the row is one step in from the card and not a second card.
+pub(super) fn row_ground(theme: &Theme) -> gpui_kit::Div {
+    div().rounded(px(anatomy::CORNER_IN)).tone(theme, Tone::Sunken)
+}
+
 /// One run: its schedule and how it ended, the reason in a line, when, and what can be done with it.
 fn run_row(ix: usize, row: &Row, key: &Key, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Stateful<gpui_kit::Div> {
     let n = ix + 1;
@@ -55,16 +61,14 @@ fn run_row(ix: usize, row: &Row, key: &Key, pill: &Entity<RailState>, theme: The
             .child(SharedString::from(text.to_string()))
     };
     named(
-        div()
+        row_ground(&theme)
             .id(("inbox-run", ix))
             .h(px(ROW as f32))
             .flex_none()
             .flex()
             .items_center()
             .gap(px(10.0))
-            .px(px(12.0))
-            .rounded(px(design::R_CONTROL))
-            .tone(&theme, Tone::Sunken),
+            .px(px(12.0)),
         || format!("inbox-run-{n}"),
     )
     .child(
