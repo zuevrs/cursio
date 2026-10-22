@@ -193,3 +193,110 @@ fn a_history_of_seven_hundred_items_is_all_set_in_one_pass_and_from_its_last_tur
     let now = slots_when(Thoughts::On, log.history, &log.items, &[], &tree, 100 * 7, &all[..100 * 7], None);
     assert_eq!(now, all, "and from the turn that is lived here");
 }
+
+// ---- `ChatLog::history`: how many of the first items were told again ----
+
+fn hello(ready: bool) -> Event {
+    Event::Hello { who: "dsh".into(), cwd: "/w".into(), ready, session: Some("old".into()) }
+}
+
+#[test]
+fn the_history_is_what_was_told_when_the_agent_said_that_it_went_back_to_a_session_and_not_what_is_lived_after_it() {
+    let mut log = loaded(vec![asked("a"), said("one"), asked("b"), said("two")]);
+    assert_eq!(log.history, 4);
+    for event in [asked("c"), Event::Started, said("three"), done(2)] {
+        log.apply(event);
+    }
+    assert_eq!((log.history, log.items.len()), (4, 7), "a turn that is lived is not of it");
+}
+
+#[test]
+fn a_session_that_told_nothing_of_what_was_said_has_no_history() {
+    let mut log = chat::ChatLog::default();
+    for event in [Event::Reset, hello(true), asked("typed here"), said("an answer"), Event::Resumed { loaded: false, told: 0 }] {
+        log.apply(event);
+    }
+    assert_eq!(log.history, 0);
+}
+
+#[test]
+fn a_message_that_waits_at_the_end_is_typed_here_and_is_no_part_of_the_history() {
+    let mut log = chat::ChatLog::default();
+    for event in [Event::Reset, hello(false), asked("a"), said("one")] {
+        log.apply(event);
+    }
+    log.apply(Event::User { text: "typed while it loads".into(), queued: true, files: Vec::new() });
+    log.apply(hello(true));
+    log.apply(Event::Resumed { loaded: true, told: 2 });
+    assert_eq!((log.history, log.items.len()), (2, 3));
+}
+
+#[test]
+fn a_rollback_takes_the_history_with_it_and_a_new_start_empties_it() {
+    let mut log = loaded(vec![asked("a"), said("one"), asked("b"), said("two")]);
+    log.apply(Event::Truncated { keep: 2 });
+    assert_eq!((log.history, log.items.len()), (2, 2), "a rollback into the history leaves all of what is left of it");
+    log.apply(Event::Truncated { keep: 100 });
+    assert_eq!(log.history, 2, "and one that cuts nothing changes nothing");
+    log.apply(Event::Reset);
+    assert_eq!(log.history, 0, "a conversation told again from its beginning has its own");
+}
+
+#[test]
+fn a_window_that_comes_late_is_told_the_history_that_the_first_window_had() {
+    // `window_resend`: the reset and the hello come first, then what was kept in the order that it was told in: the items, the word of the
+    // going back, and what was lived since.
+    let told = vec![asked("a"), said("one"), asked("b"), said("two")];
+    let lived = || [asked("c"), Event::Started, said("three")];
+    let mut first = loaded(told.clone());
+    let mut late = chat::ChatLog::default();
+    for event in [Event::Reset, hello(true)].into_iter().chain(told).chain([Event::Resumed { loaded: true, told: 4 }]) {
+        late.apply(event);
+    }
+    for event in lived() {
+        first.apply(event.clone());
+        late.apply(event);
+    }
+    assert_eq!((late.history, late.items.len()), (first.history, first.items.len()));
+    assert_eq!(slots_of(&late), slots_of(&first), "and sets its rows as the first did");
+}
+
+#[test]
+fn a_message_that_says_what_a_message_of_the_history_said_is_not_taken_for_one_that_was_steered() {
+    // A session that has no footers: the turn that goes on begins after the history, and the first message of that turn is the message
+    // that began it. `continue` queued while the agent works is a message of its own, whatever the history holds.
+    let mut log = loaded(vec![asked("continue"), said("ok"), asked("continue"), said("ok again")]);
+    for event in [asked("continue"), Event::Started] {
+        log.apply(event);
+    }
+    log.apply(Event::User { text: "continue".into(), queued: true, files: Vec::new() });
+    let users: Vec<(&str, bool)> = log
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::User { text, queued, .. } => Some((text.as_str(), *queued)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(users, [("continue", false), ("continue", false), ("continue", false), ("continue", true)], "no message of the history or of the turn is moved");
+    assert_eq!(log.items.len(), 6, "four of the history, the message that began the turn, and the one that waits");
+}
+
+#[test]
+fn a_steer_that_failed_goes_back_to_the_queue_after_a_history_as_it_did_before_it() {
+    let mut log = loaded(vec![asked("a"), said("one")]);
+    for event in [asked("go on"), Event::Started, asked("and also this")] {
+        log.apply(event);
+    }
+    log.apply(Event::User { text: "and also this".into(), queued: true, files: Vec::new() });
+    let users: Vec<(&str, bool)> = log
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::User { text, queued, .. } => Some((text.as_str(), *queued)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(users, [("a", false), ("go on", false), ("and also this", true)], "the steered copy is the one that waits again");
+    assert_eq!(log.history, 2);
+}
