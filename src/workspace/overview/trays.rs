@@ -808,7 +808,7 @@ impl Workspace {
     fn inbox_card(&self, face: Face, grown: f32, fly: (f32, f32), inner_w: f32, overview: &Overview, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let Face { ix, id, column, .. } = face;
-        let picked = overview.cursor == ix;
+        let picked = overview.cursor == ix && !overview.on_a_button.get();
         let kid = face.kin == Kin::Kid;
         let ink = FootInk::of_card(face.asks, face.failed).colour(&theme);
         // How high it is, from the one place that says it: a card that asks with something to press is open at rest, with its decision in
