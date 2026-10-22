@@ -1101,6 +1101,11 @@ fn initial_chat_tools() -> (Option<String>, Option<String>) {
 }
 
 impl ChatView {
+    /// Whether the agent runs on this computer (its home and screen can be looked at here).
+    pub(super) fn runs_local(&self) -> bool {
+        self.local
+    }
+
     pub fn new(terminal: Entity<Terminal>, theme: Theme, mono: SharedString, local: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let composer = cx.new(|cx| {
             TextareaState::new(window, cx)

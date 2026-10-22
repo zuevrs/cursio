@@ -473,9 +473,9 @@ impl Talk {
         }
     }
 
-    /// The agent's own screen, when it has one.
+    /// The agent's own screen, when it has one on this computer.
     pub fn terminal(&self) -> Option<Product> {
-        Product::named(&self.who)
+        Product::named(&self.who).filter(|product| product.has_screen(true))
     }
 
     pub fn footer(&self) -> Footer {
@@ -1456,7 +1456,7 @@ mod tests {
         assert_eq!(rows[0].badge(), Some("Open in Terminal"));
         assert_eq!(rows[0].section(), Some(Section::Terminal));
         assert_eq!(rows[0].text(), "/settings ");
-        for who in ["omp", "Claude", "Codex", "pi", "OpenCode", "Cursor Agent", "Gemini CLI", "dsh"] {
+        for who in ["omp", "Claude", "Codex", "pi", "OpenCode", "Cursor Agent", "Gemini CLI"] {
             let rows = offers(&talk(who, vec![], vec![]), &[], "settings", 8);
             assert_eq!(rows[0].badge(), Some("Open in Terminal"), "{who}");
         }

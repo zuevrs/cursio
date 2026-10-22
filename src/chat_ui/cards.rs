@@ -1077,6 +1077,7 @@ pub(super) fn turn_error_line(
         .and_then(crate::accounts::another_ready_profile)
         .map(|p| p.profile);
     let plain = chat_states::plain_error_with(words, next_profile.as_deref(), crate::limits::now());
+    let local = view.read_with(cx, |this, _| this.runs_local()).unwrap_or(true);
     let request_id = chat_states::extract_request_id(chat_states::clean_error_words(words));
     let (icon, danger) = ended(How::Failed, theme);
     let more = (!plain.details.is_empty()).then(|| {
@@ -1105,7 +1106,11 @@ pub(super) fn turn_error_line(
     if again {
         // A way to sign in that the agent has is its own screen; an agent that Cursio does not know has none, and says only what happened.
         let action = match plain.action.clone() {
-            Some(chat_states::Action::SignIn) if crate::sessions::Product::named(who).is_none() => Some(chat_states::Action::TryAgain),
+            Some(chat_states::Action::SignIn)
+                if !crate::sessions::Product::named(who).is_some_and(|product| product.has_screen(local)) =>
+            {
+                Some(chat_states::Action::TryAgain)
+            }
             action => action,
         };
         if let Some(action) = action {
