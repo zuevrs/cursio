@@ -578,7 +578,7 @@ impl Render for ChatView {
         let hang = if hanging {
             Some(self.states.clone().into_any_element())
         } else {
-            (starting && !covered && middle).then(|| starting_view(&who, theme))
+            (starting && !covered && middle).then(|| starting_view(&who, self.terminal.read(cx).chat_command(), self.local, theme))
         };
         let placed = if middle { self.in_the_middle(composer, hang, cx) } else { vec![composer.into_any_element()] };
         named(

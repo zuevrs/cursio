@@ -1,5 +1,6 @@
 use super::*;
 use crate::widgets::TipBeside as _;
+use gpui_kit::RenderOnce;
 
 /// What the conversation shows before anything is said: who it is with (its face, its name, the folder it works in), and the two
 /// things that are worth knowing about the field.
@@ -63,21 +64,133 @@ pub(super) fn short(value: &str, most: usize) -> String {
 }
 
 /// What stands under the field while the agent is starting and nothing is said yet (the field is already in the middle of the pane, so
-/// that it does not jump when the agent is up): that it is on its way up, in one quiet line.
-pub(super) fn starting_view(who: &str, theme: Theme) -> AnyElement {
-    let name = if who.is_empty() { "the agent".to_string() } else { who.to_string() };
-    named(
-        div()
-            .flex()
-            .items_center()
-            .gap(px(S2))
-            .text_size(px(ROW))
-            .text_color(dim(theme))
-            .child(widgets::spinner(12.0, theme.working(), "chat-starting"))
-            .child(SharedString::from(format!("Starting {name}\u{2026}"))),
-        || "chat-starting".to_string(),
-    )
-    .into_any_element()
+/// that it does not jump when the agent is up): that it is on its way up, in one quiet line. When the agent has said nothing for
+/// `silent_after`, one more quiet line stands under that one with what is known of why (`silent_words`); the spinner stays, and the line goes
+/// with the first word of the agent, as the first line does. It is not a state of the Thread: nothing in it gives up on the agent.
+pub(super) fn starting_view(who: &str, command: Option<&str>, local: bool, theme: Theme) -> AnyElement {
+    Starting { who: who.to_string(), command: command.map(str::to_string), local, theme }.into_any_element()
+}
+
+/// How long an agent that is starting may say nothing before the line under `Starting` says what is known of why.
+const SILENT_AFTER: Duration = Duration::from_secs(20);
+
+/// `SILENT_AFTER`, or what `CURSIO_SILENT_START_MS` says (milliseconds): a script that drives the window cannot wait twenty seconds for a line, as
+/// it cannot wait for the light scheme (`CURSIO_LIGHT_AFTER_MS`). A test does not set it: it moves the clock (`widgets::advance_clock`).
+fn silent_after() -> Duration {
+    static AFTER: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
+    *AFTER.get_or_init(|| silent_after_of(std::env::var("CURSIO_SILENT_START_MS").ok().as_deref()))
+}
+
+/// The wait that `CURSIO_SILENT_START_MS` says, when it says a number of milliseconds; else the wait there is.
+pub(super) fn silent_after_of(ms: Option<&str>) -> Duration {
+    ms.and_then(|ms| ms.trim().parse::<u64>().ok()).map_or(SILENT_AFTER, Duration::from_millis)
+}
+
+/// Whether the run takes pictures that must be the same every time (`widgets::deterministic_clock`): nothing is drawn there because time went
+/// by, so a golden picture of a starting Thread never gets the second line.
+fn steady() -> bool {
+    #[cfg(feature = "offscreen")]
+    {
+        widgets::deterministic_clock()
+    }
+    #[cfg(not(feature = "offscreen"))]
+    {
+        false
+    }
+}
+
+/// How wide the spinner of the line of the start is: the second line is set in under the words of the first, not under the spinner.
+const SPINNER: f32 = 12.0;
+
+/// What the line under `Starting` says when the agent has said nothing for `silent_after`: the words of the agent's card where the card knows
+/// why it would be silent (`silent_start_note`: an old pi, OpenCode with no provider), and else what is true of every agent, with the way to
+/// its Terminal where it has one (`Product::has_screen`: where it has none the line names no door that is not there). `command` is the
+/// pane's command, as a Thread keeps it (the agent's own program is what follows the `--` of `cursio acp`), for an agent that is known by
+/// its program and not by the name it was given.
+fn silent_words(who: &str, command: Option<&str>, local: bool) -> String {
+    let program: Vec<String> =
+        command.and_then(crate::agents::acp_command_of).map(|own| own.split_whitespace().map(str::to_string).collect()).unwrap_or_default();
+    let card = crate::vendors::acp_vendor(&program, who, false);
+    if let Some(note) = card.and_then(|card| card.acp_quirks.silent_start_note()) {
+        return note.to_string();
+    }
+    let product = card.and_then(|card| crate::sessions::Product::named(card.display_name)).or_else(|| crate::sessions::Product::named(who));
+    if product.is_some_and(|product| product.has_screen(local)) {
+        "It has not answered yet. Its Terminal may show why.".to_string()
+    } else {
+        "It has not answered yet.".to_string()
+    }
+}
+
+/// The Thread's line of the start: the line that says it, and under it the line of its silence once there is one.
+#[derive(IntoElement)]
+struct Starting {
+    who: String,
+    command: Option<String>,
+    local: bool,
+    theme: Theme,
+}
+
+/// A run of frames that the line of the start was drawn in (a keyed state lasts as long as the frames follow each other, and the line is not
+/// drawn once the agent is up, or the Thread is covered by a state): when it began, and whether a look at the end of the wait is asked for.
+struct Silent {
+    since: Instant,
+    woken: bool,
+}
+
+impl RenderOnce for Starting {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = self.theme;
+        let name = if self.who.is_empty() { "the agent".to_string() } else { self.who.clone() };
+        let line = named(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(S2))
+                .text_size(px(ROW))
+                .text_color(dim(theme))
+                .child(widgets::spinner(SPINNER, theme.working(), "chat-starting"))
+                .child(SharedString::from(format!("Starting {name}\u{2026}"))),
+            || "chat-starting".to_string(),
+        );
+        if steady() {
+            return line.into_any_element();
+        }
+        let now = widgets::now();
+        let state = window.use_keyed_state("chat-starting-silent", cx, |_, _| Silent { since: now, woken: false });
+        let waited = now.saturating_duration_since(state.read(cx).since);
+        let after = silent_after();
+        if waited < after {
+            // The wait is a time, and no one else asks for a frame at its end (the spinner does not where motion is off): look again then, once.
+            // A little after it, so that the clock has gone past it when the line is looked at.
+            if !state.read(cx).woken {
+                state.update(cx, |silent, _| silent.woken = true);
+                let (view, left) = (window.current_view(), after - waited + Duration::from_millis(50));
+                cx.spawn(async move |cx| {
+                    cx.background_executor().timer(left).await;
+                    cx.update(|cx| cx.notify(view));
+                })
+                .detach();
+            }
+            return line.into_any_element();
+        }
+        let silence = named(
+            div().pl(px(SPINNER + S2)).text_size(px(META)).text_color(dim(theme)).child(SharedString::from(silent_words(&self.who, self.command.as_deref(), self.local))),
+            || "chat-starting-silent".to_string(),
+        );
+        div().flex().flex_col().gap(px(S1)).child(line).child(silence).into_any_element()
+    }
+}
+
+impl ChatView {
+    /// What the line under `Starting` says if the agent stays silent (`silent_words`), for the `chat` step of a script and for a test: the
+    /// words are the agent's and the card's, whether the wait is over or not, and there are none while the Thread is not starting.
+    pub fn silent_describe(&self, cx: &App) -> Option<String> {
+        let terminal = self.terminal.read(cx);
+        let log = terminal.chat()?;
+        let starting = !log.ready && !log.over && log.items.is_empty() && log.asked().is_none();
+        starting.then(|| silent_words(&log.who, terminal.chat_command(), self.local))
+    }
 }
 
 /// The words on a chip. They give way before the chip is pushed out of its row: where it has become narrower than they are they are cut
