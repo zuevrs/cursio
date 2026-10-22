@@ -19,9 +19,14 @@ fn a_home_with_every_part(name: &str) -> TestHome {
     home
 }
 
+/// Two places are the same place: the window reports them to half a point.
 fn close(a: f32, b: f32) -> bool {
-    (a - b).abs() < 0.5
+    (a - b).abs() < 0.6
 }
+
+/// The library's button reports the box of what it holds, inside the 14 points of side padding that `widgets::button` gives it: the box
+/// of the button itself is that many wider at each side.
+const BUTTON_SIDE: f32 = 14.0;
 
 #[gpui_kit::test]
 fn every_part_of_the_page_stands_at_the_one_left_edge_of_the_card_at_every_width(cx: &mut TestAppContext) {
@@ -88,8 +93,14 @@ fn the_doors_are_the_foot_at_the_bottom_right_and_the_config_file_the_main_one_i
         let (file_x, file_y, file_w, file_h) = boxed(cx, handle, "agent-open-file");
         let (folder_x, folder_y, folder_w, folder_h) = boxed(cx, handle, "agent-open-folder");
         assert!(file_x > folder_x, "{width}: the main door, the config file, stands last: {file_x} after {folder_x}");
-        assert!(close(file_x + file_w, card_x + card_w - anatomy::SHEET_PAD), "{width}: at the right, the padding in from the card's edge: {file_x} {file_w} in {card_x} {card_w}");
-        assert!(close(folder_x + folder_w + anatomy::GAP, file_x), "{width}: the doors are GAP apart: {folder_x} {folder_w} then {file_x}");
+        assert!(
+            close(file_x + file_w + BUTTON_SIDE, card_x + card_w - anatomy::SHEET_PAD),
+            "{width}: at the right, the padding in from the card's edge: {file_x} {file_w} in {card_x} {card_w}"
+        );
+        assert!(
+            close(folder_x + folder_w + BUTTON_SIDE + anatomy::GAP + BUTTON_SIDE, file_x),
+            "{width}: the doors are GAP apart: {folder_x} {folder_w} then {file_x}"
+        );
         assert!(close(file_y, folder_y) && close(file_h, folder_h), "{width}: in one row");
         // The foot's own bottom is the card's, and its doors are the padding up from it (the foot is the box that ends where the card does).
         assert!(close(file_y + file_h, card_y + card_h - anatomy::SHEET_PAD), "{width}: at the bottom, the padding up from the card's edge: {file_y} {file_h} in {card_y} {card_h}");

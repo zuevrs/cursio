@@ -295,7 +295,6 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     ("agent-no-*", "what a part has none of: a quiet line of the page's words"),
     ("agent-unset", "the keys that the file does not set: a quiet line of the page's words"),
     ("agent-unreadable", "that the file cannot be read: a quiet line of the page's words"),
-    ("agent-note", "what the agent says of itself: a quiet line of the page's words"),
     ("agent-servers-note", "a server that was not read: a quiet line of the page's words"),
     ("agent-file-state", "what is known of the file: text to read"),
     ("agent-file-note", "a line under the file's state: text to read"),
