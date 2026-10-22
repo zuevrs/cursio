@@ -185,6 +185,29 @@ fn a_message_that_holds_all_the_files_it_takes_says_so_and_a_picture_does_not_ta
 }
 
 #[gpui_kit::test]
+fn the_same_element_again_takes_no_place_when_the_message_has_one_left(cx: &mut TestAppContext) {
+    let dir = a_project("element-again-full");
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![Event::Takes { image: true }]);
+    let others: Vec<PathBuf> = (0..MOST_FILES - 3).map(|n| a_file(&format!("element-again-{n}.txt"))).collect();
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| view.attach(&others, cx));
+        let element = picked("button", "save", Some(browser_shot(&dir, 1_700_000_000_004)));
+        assert!(view.update(cx, |view, cx| view.add_element(&element, window, cx)));
+        // The other files, the element and its picture are all but one of the places: a NEW pick would not find the two that it needs.
+        assert_eq!(view.read(cx).files.len(), MOST_FILES - 1);
+        let before = view.read(cx).attached();
+        // The same element with the same pixels is what is there already, and it is still the element and its picture, never the words that
+        // say where the picture is (that would be a second file, and the last place).
+        let again = picked("button", "save", Some(browser_shot(&dir, 1_700_000_000_005)));
+        assert!(view.update(cx, |view, cx| view.add_element(&again, window, cx)));
+        assert_eq!(view.read(cx).attached(), before, "{:?}", chips(view.read(cx)));
+    })
+    .unwrap();
+    cx.update(|cx| assert!(notes(&terminal, cx).is_empty(), "nothing was refused: {:?}", notes(&terminal, cx)));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui_kit::test]
 fn where_the_box_that_edits_an_earlier_message_is_open_the_element_goes_into_it_as_words_and_there_is_no_chip(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, three_turns(false));
     let dir = a_project("element-edit");
