@@ -85,6 +85,8 @@ mod tab_drop_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod panel_keys_tests;
 #[cfg(all(test, feature = "offscreen"))]
+mod tab_order_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod rules_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod open_folder_tests;
@@ -1497,7 +1499,10 @@ impl Render for Workspace {
         }
         if files_width > 0.0 {
             let rect = Rect::new(f32::from(viewport.width) - INSET - files_width, bar_h, files_width, tall);
-            layer.push(self.render_files(rect, window, cx).into_any_element());
+            // The panel is painted before the panes, and Tab goes by what was painted first: its stops would come between the tab strip and
+            // the head of the pane (from the far right back to the middle). A group of its own, one step later than the rest, puts them
+            // where the panel is on the screen, after the panes, and paints nothing differently.
+            layer.push(div().absolute().top_0().left_0().size_full().tab_group().tab_index(1).child(self.render_files(rect, window, cx)).into_any_element());
             layer.push(self.render_dock_edge(files_panel::Side::Right, rect, cx).into_any_element());
         }
         // The browser's window has all the room of the panes: they are not drawn under it and go on running, as the panes
