@@ -198,7 +198,9 @@ pub enum DeadEndButton {
 
 /// Which buttons a dead-end state offers: the one place that decides for a Thread that did not open, one whose program stopped,
 /// and one whose program is not installed. While the program is missing (`program_missing`), `"Open in Terminal"` is never offered;
-/// as soon as the program is found on disk (`!program_missing`), an agent that has its own screen offers `"Open in Terminal"` again.
+/// as soon as the program is found on disk (`!program_missing`), an agent that has a screen of its own to go to offers `"Open in Terminal"`
+/// again. Whether it has one is the agent's own fact (`Product::has_screen`, where `local` is whether the Thread runs on this computer):
+/// every agent that Cursio knows has one, but dsh until the person made its `tui` profile, and a dsh on another computer.
 pub fn state_buttons(kind: DeadEnd, who: &str, has_install: bool, program_missing: bool, local: bool) -> Vec<DeadEndButton> {
     state_buttons_of(kind, who, has_install, program_missing, false, local)
 }
@@ -234,6 +236,16 @@ pub fn state_buttons_of(kind: DeadEnd, who: &str, has_install: bool, program_mis
         }
     }
     out
+}
+
+/// What the line of a failed turn offers as its one thing to do: what its error calls for, but for signing in, which is done in the
+/// agent's own screen (`Action::SignIn` goes there). Where the agent has none to go to (one that Cursio does not know, dsh with no `tui`
+/// profile, dsh on another computer: `Product::has_screen`) the line offers the retry that every line has, and no new words.
+pub fn action_here(action: Action, who: &str, local: bool) -> Action {
+    match action {
+        Action::SignIn if !Product::named(who).is_some_and(|product| product.has_screen(local)) => Action::TryAgain,
+        other => other,
+    }
 }
 
 /// The line that installs an agent, which Settings already shows (never run by Cursio), by the name the Thread has for it or by the

@@ -174,6 +174,7 @@ mod ask_card_calm;
 mod plan_strip_calm;
 mod new_room_sheet;
 mod sheet_click_away;
+mod dsh_screen;
 use composer_and_bar::*;
 use mentions_and_drafts::*;
 use edit_and_revert::*;
