@@ -656,7 +656,7 @@ pub(super) fn drift_banner(ix: usize, strays: &Strays, theme: Theme, mono: &Shar
     let tone = theme.warn;
     let (accept, open, files) = (view.clone(), view.clone(), strays.pending.clone());
     let button = |id: &'static str, label: &'static str, tip: &'static str| {
-        Button::new((id, ix)).label(label).outline().compact().with_size(Size::XSmall).h(px(PILL)).px(px(S3)).rounded_full().text_size(px(THREAD_META)).text_color(theme.text).tab_stop(true).key_context(crate::controls::stop_context(format!("chat-{id}-{ix}"))).tooltip(tip)
+        Button::new((id, ix)).label(label).outline().compact().with_size(Size::XSmall).h(px(PILL)).px(px(S3)).rounded(px(crate::controls::RADIUS)).text_size(px(THREAD_META)).text_color(theme.text).tab_stop(true).key_context(crate::controls::stop_context(format!("chat-{id}-{ix}"))).tooltip(tip)
     };
     Some(
         named(

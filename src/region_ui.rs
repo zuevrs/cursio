@@ -232,7 +232,7 @@ impl Render for RegionView {
                     .flex()
                     .items_center()
                     .gap(px(10.0))
-                    .rounded_full()
+                    .rounded(px(crate::controls::RADIUS_CARD))
                     .bg(theme.card)
                     .border_1()
                     .border_color(theme.card_border)

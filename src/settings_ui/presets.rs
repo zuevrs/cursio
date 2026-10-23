@@ -247,7 +247,7 @@ impl SettingsView {
                 .gap(px(controls::XS))
                 .px(px(controls::SM))
                 .h(px(controls::CONTROL))
-                .rounded_full()
+                .rounded(px(crate::controls::RADIUS_CARD))
                 .tone(&theme, Tone::Sunken)
                 .children(colours.map(|colour| div().size(px(controls::ICON)).flex_none().rounded_full().bg(colour))),
             || "settings-scheme".to_string(),

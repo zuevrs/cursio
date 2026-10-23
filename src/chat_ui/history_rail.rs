@@ -1132,7 +1132,7 @@ fn dead_tab(label: &'static str, theme: Theme) -> gpui_kit::Stateful<Div> {
         .mx(px(1.0))
         .flex()
         .items_center()
-        .rounded_full()
+        .rounded(px(crate::controls::RADIUS))
         .text_size(px(12.5))
         .font_weight(gpui_kit::FontWeight::MEDIUM)
         .text_color(crate::controls::ink(crate::controls::State::Disabled, &theme))

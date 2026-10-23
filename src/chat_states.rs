@@ -1146,7 +1146,7 @@ impl States {
             .with_size(Size::XSmall)
             .h(px(crate::controls::HIT))
             .px(px(S3))
-            .rounded_full()
+            .rounded(px(crate::controls::RADIUS))
             .text_size(px(META))
             .tab_stop(true)
             .key_context(crate::controls::stop_context(format!("chat-state-starter-{name}")))

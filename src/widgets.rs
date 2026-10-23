@@ -163,8 +163,9 @@ pub struct Colours {
     pub press: Hsla,
 }
 
-/// A small button painted in colours of its own: the pills that say something (the project a tab belongs to, how
-/// much has changed, what is to be set up). It is the library's button, so it has what a button of the library has:
+/// A small button painted in colours of its own (the project a tab belongs to, how much has changed, what is to be set
+/// up). A label that is a control is a small rectangle, as a chip is (`design::R_SMALL`); only what SAYS a state or a count
+/// is a pill, and that is not drawn with this. It is the library's button, so it has what a button of the library has:
 /// the pointer, the press, a label that a screen reader reads. It is not reached with the Tab key: Tab belongs to the
 /// terminal. What it holds (a word, a dot, a picture) is the caller's to add, and so is what it does (`on_click`).
 #[derive(IntoElement)]
@@ -183,7 +184,7 @@ pub fn pill(id: impl Into<ElementId>, height: f32, colours: Colours) -> Pill {
         .h(px(height))
         .p_0()
         .gap(px(5.0))
-        .rounded_full()
+        .rounded(px(design::R_SMALL))
         .flex_none()
         .cursor_pointer()
         .tab_stop(false);

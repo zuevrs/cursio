@@ -789,12 +789,14 @@ impl RenderOnce for Chip {
 
 // ---- the choice of a few -----------------------------------------------------------------------------------------------
 
-/// The track that holds a row of choices (see `segment`): 28 points tall with its choices, a well.
+/// The track that holds a row of choices (see `segment`): 28 points tall with its choices, a well. A choice is a control and no
+/// state or count, so the well is a rectangle with the corner of a control (`RADIUS_CARD`, 10), not a capsule (build16_pills).
 pub fn segmented(theme: Theme) -> Div {
-    div().flex_none().flex().items_center().gap(px(HAIR)).p(px(HAIR)).rounded_full().tone(&theme, Tone::Sunken)
+    div().flex_none().flex().items_center().gap(px(HAIR)).p(px(HAIR)).rounded(px(RADIUS_CARD)).tone(&theme, Tone::Sunken)
 }
 
-/// One choice in the row: the one that is chosen is a raised pill in the track. What a click does is for the caller to add.
+/// One choice in the row: the one that is chosen is raised in the track. What a click does is for the caller to add. Its corner
+/// is the track's less the gap (`HAIR`): 10 - 2 = 8, which the ladder (`design.rs`) takes down to `RADIUS` (6), never below it.
 pub fn segment(id: impl Into<ElementId>, label: impl Into<SharedString>, active: bool, theme: Theme) -> Stateful<Div> {
     div()
         .id(id)
@@ -804,7 +806,7 @@ pub fn segment(id: impl Into<ElementId>, label: impl Into<SharedString>, active:
         .mx(px(1.0))
         .flex()
         .items_center()
-        .rounded_full()
+        .rounded(px(RADIUS))
         .cursor_pointer()
         .text_size(px(12.5))
         .font_weight(FontWeight::MEDIUM)

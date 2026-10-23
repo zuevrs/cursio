@@ -1056,7 +1056,7 @@ pub(super) fn small_button(id: impl Into<ElementId>, label: impl Into<SharedStri
         .flex_none()
         .flex()
         .items_center()
-        .rounded_full()
+        .rounded(px(crate::controls::RADIUS))
         .cursor_pointer()
         .text_size(px(11.5))
         .font_weight(gpui_kit::FontWeight::MEDIUM);

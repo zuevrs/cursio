@@ -273,7 +273,7 @@ fn pane_note(note: &PaneNote, theme: Theme, still: bool) -> impl IntoElement {
         .flex()
         .items_center()
         .gap(px(6.0))
-        .rounded_full()
+        .rounded(px(crate::controls::RADIUS))
         .bg(theme.overlay)
         .border_1()
         .border_color(theme.overlay_border)
