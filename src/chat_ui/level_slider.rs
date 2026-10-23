@@ -934,6 +934,7 @@ mod tests {
     fn the_end_of_the_fill_is_eased_back_from_the_glow_and_made_deeper_only_where_the_white_knob_would_not_be_seen_on_it() {
         use crate::theme::{contrast, mix};
         let (mut moved, mut kept) = (0, 0);
+        let mut deeper = Vec::new();
         for scheme in crate::theme::schemes::all() {
             let theme = Theme::from_scheme(scheme);
             let eased = mix(fill_at(&theme, 1.0), theme.pick, EASE);
@@ -945,11 +946,14 @@ mod tests {
             } else {
                 assert_ne!(fill_end(&theme, 1.0), eased, "{}: the knob is not seen on the eased end: it is made deeper", scheme.id);
                 assert!(contrast(theme.on_pick, fill_end(&theme, 1.0)) >= SEEN + SEEN_SLACK - 0.01, "{}: and now it is seen", scheme.id);
+                deeper.push(scheme.id);
                 moved += 1;
             }
             // The low stops are the pick, which the scheme made to read white on it (4.5): the knob is seen there as it was.
             assert_eq!(fill_end(&theme, 0.0), mix(fill_at(&theme, 0.0), theme.pick, EASE), "{}: at the first stop the end is the pick", scheme.id);
         }
+        // `--nocapture` says which: the report of the design names them.
+        println!("the end of the fill is made deeper for the knob on {moved} schemes: {deeper:?}; the eased end is kept on {kept}");
         assert!(kept > 0 && moved > 0, "some schemes keep the eased end ({kept}) and some are made deeper ({moved}): both ways are tried");
     }
 
