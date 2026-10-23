@@ -97,7 +97,7 @@ fn is_drawable(picture: &chat::AskPicture) -> bool {
 /// the strip can be drawn, and the height of the others in a row where some can), and named for a script.
 fn unavailable(name: String, dim: gpui_kit::Hsla) -> AnyElement {
     named(
-        div().size_full().flex().items_center().justify_center().text_size(px(META)).text_color(dim).child("Picture unavailable"),
+        div().size_full().flex().items_center().justify_center().text_size(px(THREAD_META)).text_color(dim).child("Picture unavailable"),
         move || name.clone(),
     )
     .into_any_element()
@@ -182,7 +182,7 @@ fn tile(id: u64, at: usize, picture: &chat::AskPicture, height: f32, theme: Them
         })
         .child(content);
     let caption = caption_of(picture).map(|alt| {
-        div().w_full().truncate().text_center().text_size(px(META)).line_height(relative(1.4)).text_color(dim).child(SharedString::from(alt.to_string()))
+        div().w_full().truncate().text_center().text_size(px(THREAD_META)).line_height(relative(1.4)).text_color(dim).child(SharedString::from(alt.to_string()))
     });
     div()
         .flex_1()
@@ -427,7 +427,7 @@ pub(super) fn block(node: &MarkdownNode, theme: Theme) -> AnyElement {
     let (picture_name, words_name) = (format!("chat-said-picture-{name}"), format!("chat-said-picture-{name}-unavailable"));
     let words = move || {
         let words_name = words_name.clone();
-        named(div().text_size(px(META)).text_color(dim(theme)).child("Picture unavailable"), move || words_name).into_any_element()
+        named(div().text_size(px(THREAD_META)).text_color(dim(theme)).child("Picture unavailable"), move || words_name).into_any_element()
     };
     match drawn {
         // Its size is known: a box of its proportions, as wide as it is and no wider than the column, with the picture laid over it. Only
@@ -506,7 +506,7 @@ pub(super) fn tool_box((width, height): (u32, u32)) -> (f32, f32) {
 
 /// What stands where a picture of a tool's card cannot be drawn: one quiet line, named for a script.
 fn tool_unavailable(name: String, theme: Theme) -> AnyElement {
-    named(div().text_size(px(META)).text_color(dim(theme)).child("Picture unavailable"), move || name.clone()).into_any_element()
+    named(div().text_size(px(THREAD_META)).text_color(dim(theme)).child("Picture unavailable"), move || name.clone()).into_any_element()
 }
 
 /// One picture of a tool's card as a thumbnail: a box of its proportions with the picture laid over it, and a press on it shows the file

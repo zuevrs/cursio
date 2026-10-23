@@ -330,7 +330,7 @@ pub(super) fn earlier_row(earlier: Option<chat_msgs::Earlier>, theme: Theme, vie
                 .bg(fill)
                 .cursor_pointer()
                 .hover(move |style| style.bg(theme.pill_hover))
-                .text_size(px(META))
+                .text_size(px(THREAD_META))
                 .text_color(dim(theme))
                 .child(SharedString::from(words))
                 .on_click(move |_: &ClickEvent, _, cx| {
@@ -377,7 +377,7 @@ pub(super) fn head_row(who: &str, theme: Theme) -> AnyElement {
         .items_center()
         .gap(px(S2))
         .child(widgets::disc(16.0, crate::mark::auto_rgb(who), face, None, theme))
-        .child(div().text_size(px(META)).font_weight(FontWeight::MEDIUM).text_color(dim(theme)).child(SharedString::from(name.to_string())))
+        .child(div().text_size(px(THREAD_META)).font_weight(FontWeight::MEDIUM).text_color(dim(theme)).child(SharedString::from(name.to_string())))
         .into_any_element()
 }
 
@@ -562,7 +562,7 @@ pub(super) fn new_line_row(theme: Theme) -> AnyElement {
             .gap(px(S2))
             .child(rule())
             .child(named(
-                div().flex_none().text_size(px(META)).font_weight(FontWeight::MEDIUM).line_height(relative(1.0)).text_color(word).child("New"),
+                div().flex_none().text_size(px(THREAD_META)).font_weight(FontWeight::MEDIUM).line_height(relative(1.0)).text_color(word).child("New"),
                 || "chat-new-line-word".to_string(),
             ))
             .child(rule()),
@@ -745,7 +745,7 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
                 .flex()
                 .items_center()
                 .gap(px(S2))
-                .text_size(px(META))
+                .text_size(px(THREAD_META))
                 .text_color(dim(theme))
                 .child(glyph(icon, 12.0, color))
                 .child(div().min_w_0().child(SharedString::from(chat_states::words::failed_times(times))))
@@ -765,7 +765,7 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
                 .flex()
                 .items_center()
                 .gap(px(S2))
-                .text_size(px(META))
+                .text_size(px(THREAD_META))
                 .text_color(dim(theme))
                 .child(crate::controls::stop_mark(color))
                 .child(div().min_w_0().child(SharedString::from(stop_words)))
@@ -782,7 +782,7 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
             .flex()
             .items_center()
             .gap(px(S2))
-            .text_size(px(META))
+            .text_size(px(THREAD_META))
             .text_color(dim(theme))
             .when(how != How::Fine, |this| {
                 this.child(glyph(icon, 12.0, color)).child(div().min_w_0().child(SharedString::from(format!("{words} \u{b7} {}", crate::elapsed::took_secs(secs.max(1))))))
@@ -979,7 +979,7 @@ pub(super) fn edit_row(ix: usize, item: &Item, editing: (Entity<TextareaState>, 
                 .flex()
                 .items_center()
                 .rounded(px(design::R_SMALL))
-                .text_size(px(META))
+                .text_size(px(THREAD_META))
                 .text_color(dim(theme))
                 .cursor_pointer()
                 .hover(move |style| style.bg(theme.pill_hover).text_color(theme.text))
@@ -1003,7 +1003,7 @@ pub(super) fn edit_row(ix: usize, item: &Item, editing: (Entity<TextareaState>, 
                 .flex()
                 .items_center()
                 .rounded(px(design::R_SMALL))
-                .text_size(px(META))
+                .text_size(px(THREAD_META))
                 .font_weight(FontWeight::MEDIUM)
                 .bg(fills.fill)
                 .text_color(fills.ink)
@@ -1141,7 +1141,7 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
         .px(px(S2))
         .ml(px(-S2))
         .rounded(px(design::R_SMALL))
-        .text_size(px(ROW))
+        .text_size(px(THREAD_ROW))
         .text_color(dim)
         .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(glyph(assets::THINK, crate::controls::ICON_SMALL, theme.text_faint)))
         .child(div().flex_1().min_w_0().truncate().child(label))
@@ -1200,7 +1200,7 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
                     .w_full()
                     .flex()
                     .flex_col()
-                    .when(para_gap, |col| col.gap(px(10.0)))
+                    .when(para_gap, |col| col.gap(px(BLOCK_GAP)))
                     .child(in_pieces(("thinking", ix), before, build_view))
                     .child(last_el)
                     .into_any_element()
@@ -1345,7 +1345,7 @@ pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motio
         .rounded(px(CARD))
         .cursor_pointer()
         .hover(|style| style.bg(theme.pill_hover))
-        .text_size(px(ROW))
+        .text_size(px(THREAD_ROW))
         .text_color(dim)
         .child(div().min_w_0().truncate().child(words))
         .child(rich::chevron(open, moving, ("fold-chevron", ix), theme))
@@ -1491,7 +1491,7 @@ pub(super) fn counts_line(counts: (usize, usize), gap: f32, theme: Theme, mono: 
         .flex_none()
         .flex()
         .gap(px(gap))
-        .text_size(px(META))
+        .text_size(px(THREAD_META))
         .when_some(mono, |this, mono| this.font_family(mono.clone()))
         .children(count_pieces(counts, theme).into_iter().map(|(words, ink)| div().text_color(ink).child(SharedString::from(words))))
 }
@@ -1609,7 +1609,7 @@ pub(super) fn all_control(ix: usize, root: usize, shown: bool, all: bool, words:
         .py(px(S1))
         .rounded(px(design::R_SMALL))
         .cursor_pointer()
-        .text_size(px(META))
+        .text_size(px(THREAD_META))
         // accent: press — the word button that shows all the lines of a tool
         .text_color(legible(theme.accent, theme))
         .hover_tone(&theme, Tone::Raised)
@@ -1653,11 +1653,11 @@ pub(super) fn plan_row(steps: &[Step], ix: usize, theme: Theme, view: &WeakEntit
         .px(px(S3))
         .py(px(S2))
         .child(widgets::ring(percent, 16.0, if !steps.is_empty() && done == steps.len() { theme.ok } else { theme.text_dim }))
-        // `Plan` and how far it has gone are one line in one size (`ROW`): the count was `META` beside a word of `ROW` and stood on a line of
+        // `Plan` and how far it has gone are one line in one size (`THREAD_ROW`): the count was `THREAD_META` beside a word of `THREAD_ROW` and stood on a line of
         // its own; the quiet ink tells it from the word. Named `chat-line-…` for the test that reads that they share a top and a height.
-        .child(named(div().text_size(px(ROW)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child("Plan"), move || format!("chat-line-plan-title-{ix}")))
+        .child(named(div().text_size(px(THREAD_ROW)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child("Plan"), move || format!("chat-line-plan-title-{ix}")))
         .child(named(
-            div().text_size(px(ROW)).text_color(dim).child(SharedString::from(format!("{done}/{}", steps.len()))),
+            div().text_size(px(THREAD_ROW)).text_color(dim).child(SharedString::from(format!("{done}/{}", steps.len()))),
             move || format!("chat-line-plan-count-{ix}"),
         ))
         .child(div().flex_1())
@@ -1691,7 +1691,7 @@ pub(super) fn plan_row(steps: &[Step], ix: usize, theme: Theme, view: &WeakEntit
                     .flex()
                     .items_start()
                     .gap(px(S2))
-                    .text_size(px(ROW))
+                    .text_size(px(THREAD_ROW))
                     .text_color(color)
                     .when(step.status == StepStatus::Doing, |this| this.font_weight(FontWeight::MEDIUM))
                     .child(div().w(px(16.0)).h(px(20.0)).flex_none().flex().items_center().justify_center().child(mark))

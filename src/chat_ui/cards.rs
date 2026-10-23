@@ -144,7 +144,7 @@ impl RenderOnce for Starting {
                 .flex()
                 .items_center()
                 .gap(px(S2))
-                .text_size(px(ROW))
+                .text_size(px(THREAD_ROW))
                 .text_color(dim(theme))
                 .child(widgets::spinner(crate::controls::ICON_SMALL, theme.working(), "chat-starting"))
                 .child(SharedString::from(format!("Starting {name}\u{2026}"))),
@@ -173,7 +173,7 @@ impl RenderOnce for Starting {
         }
         // The second line is set in under the words of the first (the spinner's width and the gap after it), not under the spinner.
         let silence = named(
-            div().pl(px(crate::controls::ICON_SMALL + S2)).text_size(px(META)).text_color(dim(theme)).child(SharedString::from(silent_words(&self.who, self.command.as_deref(), self.local))),
+            div().pl(px(crate::controls::ICON_SMALL + S2)).text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(silent_words(&self.who, self.command.as_deref(), self.local))),
             || "chat-starting-silent".to_string(),
         );
         div().flex().flex_col().gap(px(S1)).child(line).child(silence).into_any_element()
@@ -1137,7 +1137,7 @@ pub(super) fn retry_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) 
             .h(px(PILL))
             .px(px(S3))
             .rounded(px(crate::design::R_SMALL))
-            .text_size(px(META))
+            .text_size(px(THREAD_META))
             .tab_stop(true)
             .key_context(crate::controls::stop_context("chat-retry"))
             .on_click(move |_: &ClickEvent, _, cx| {
@@ -1162,7 +1162,7 @@ pub(super) fn error_button(button: Button, theme: Theme, cx: &App) -> Button {
         .h(px(PILL))
         .px(px(S3))
         .rounded(px(crate::design::R_SMALL))
-        .text_size(px(META))
+        .text_size(px(THREAD_META))
         .tab_stop(true)
 }
 
@@ -1204,7 +1204,7 @@ pub(super) fn turn_error_line(
             .items_center()
             .cursor_pointer()
             .rounded(px(crate::design::R_SMALL))
-            .text_size(px(META))
+            .text_size(px(THREAD_META))
             .text_color(dim(theme))
             .hover(move |style| style.text_color(theme.text))
             .child(label)
@@ -1284,7 +1284,7 @@ pub(super) fn turn_error_line(
             .flex_wrap()
             .items_center()
             .gap(px(S2))
-            .text_size(px(META))
+            .text_size(px(THREAD_META))
             // The mark and the sentence wrap as one: a sentence longer than the room goes on under its own first line, beside the mark, and
             // the mark is never left alone on a line (a long first sentence in a narrow pane).
             .child(
@@ -1308,7 +1308,7 @@ pub(super) fn turn_error_line(
             div()
                 .w_full()
                 .pl(px(S4 + S1))
-                .text_size(px(META - 0.5))
+                .text_size(px(THREAD_META - 0.5))
                 .text_color(dim(theme))
                 .font_family(mono.clone())
                 .child(SharedString::from(plain.details)),
@@ -1465,7 +1465,7 @@ pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEnt
         .collect();
     // The time is quiet words, and no button: at the far end of the strip.
     let time = stamp.map(|stamp| {
-        let at = div().flex_none().ml_auto().text_size(px(META)).text_color(theme.text_faint).child(SharedString::from(stamp));
+        let at = div().flex_none().ml_auto().text_size(px(THREAD_META)).text_color(theme.text_faint).child(SharedString::from(stamp));
         named(at, move || format!("msg-time-{ix}")).into_any_element()
     });
     // While a question is under the message, its buttons stay in sight.
@@ -1496,7 +1496,7 @@ pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEnt
         .gap(px(2.0))
         .when(!for_good && questions.is_none(), |this| when_pointed(this, group))
         .children(buttons)
-        .when(copied, |this| this.child(div().px(px(S1)).text_size(px(META)).text_color(theme.text_faint).child("Copied")))
+        .when(copied, |this| this.child(div().px(px(S1)).text_size(px(THREAD_META)).text_color(theme.text_faint).child("Copied")))
         .children(time);
     match questions {
         Some(questions) => Some(div().w_full().flex().flex_col().child(line).child(questions).into_any_element()),
@@ -1550,7 +1550,7 @@ pub(super) fn message_corner(ix: usize, facts: &StripFacts, has_questions: bool,
         div().flex_none().rounded_full().when(lit, |this| this.bg(pointed)).child(button).into_any_element()
     });
     let time = facts.stamp.clone().map(|stamp| {
-        let at = div().flex_none().mr(px(S1)).text_size(px(META)).text_color(dim(theme)).child(SharedString::from(stamp));
+        let at = div().flex_none().mr(px(S1)).text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(stamp));
         named(at, move || format!("msg-time-{ix}")).into_any_element()
     });
     let corner = div()
@@ -1608,7 +1608,7 @@ pub(super) fn revert_pill(ix: usize, conflicts: &[String], then: Then, theme: Th
         .items_center()
         .justify_between()
         .gap(px(S2))
-        .text_size(px(META))
+        .text_size(px(THREAD_META))
         .child(div().min_w_0().truncate().text_color(theme.warn).child(SharedString::from(summary)))
         .child(
             div()
@@ -1705,7 +1705,7 @@ pub(super) fn revert_bar(ix: usize, preview: &Preview, then: Then, theme: Theme,
             .min_w_0()
             .flex()
             .flex_col()
-            .text_size(px(META))
+            .text_size(px(THREAD_META))
             .text_color(dim(theme))
             .children(shown.map(|(path, added, removed)| {
                 div()
@@ -1729,7 +1729,7 @@ pub(super) fn revert_bar(ix: usize, preview: &Preview, then: Then, theme: Theme,
         .flex()
         .flex_col()
         .gap(px(S1))
-        .text_size(px(META))
+        .text_size(px(THREAD_META))
         .child(
             div()
                 .w_full()
@@ -1886,7 +1886,7 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
             .h(px(24.0))
             .px(px(S3))
             .rounded(px(design::R_SMALL))
-            .text_size(px(META))
+            .text_size(px(THREAD_META))
             .tab_stop(true)
             .key_context(crate::controls::stop_context(stop));
         match ink {
@@ -1902,7 +1902,7 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
         .flex_wrap()
         .items_center()
         .gap_x(px(S2))
-        .text_size(px(ROW))
+        .text_size(px(THREAD_ROW))
         .child(named(
             crate::controls::key_stop(
                 div()
@@ -1958,7 +1958,7 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
                                 .px(px(S3))
                                 .flex()
                                 .items_center()
-                                .text_size(px(META))
+                                .text_size(px(THREAD_META))
                                 .text_color(red(theme))
                                 .child("Undone")
                                 .into_any_element()
@@ -2013,7 +2013,7 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
                 .rounded(px(design::R_SMALL))
                 .cursor_pointer()
                 .hover(move |style| style.bg(on))
-                .text_size(px(ROW))
+                .text_size(px(THREAD_ROW))
                 .on_click(move |_: &ClickEvent, _, cx| {
                     let key = key.clone();
                     toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
@@ -2047,7 +2047,7 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
         // picture where the file's badge is); once the rest is listed, what is left past the cap is words, since only `Review` has them.
         let more = plan.more.map(|more| {
             if more_open {
-                return div().w_full().px(px(S3)).py(px(S1)).text_size(px(META)).text_color(dim).child(SharedString::from(turn::more_words(more))).into_any_element();
+                return div().w_full().px(px(S3)).py(px(S1)).text_size(px(THREAD_META)).text_color(dim).child(SharedString::from(turn::more_words(more))).into_any_element();
             }
             let toggle = view.clone();
             let key = more_key.clone();
@@ -2063,7 +2063,7 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
                 .rounded(px(design::R_SMALL))
                 .cursor_pointer()
                 .hover(move |style| style.bg(on))
-                .text_size(px(ROW))
+                .text_size(px(THREAD_ROW))
                 .text_color(dim)
                 .on_click(move |_: &ClickEvent, _, cx| {
                     let key = key.clone();

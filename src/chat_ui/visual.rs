@@ -594,7 +594,7 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
                 .flex()
                 .items_center()
                 .rounded_full()
-                .text_size(px(META))
+                .text_size(px(THREAD_META))
                 .font_weight(if chosen { FontWeight::MEDIUM } else { FontWeight::NORMAL })
                 .text_color(if chosen { theme.text } else if enabled { dim } else { theme.text_faint })
                 .when(chosen, |this| this.bg(theme.pill_active))
@@ -633,7 +633,7 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
                 .flex()
                 .items_center()
                 .rounded_full()
-                .text_size(px(META))
+                .text_size(px(THREAD_META))
                 .text_color(dim)
                 .cursor_pointer()
                 .hover(|style| style.bg(theme.pill_hover))
@@ -663,7 +663,7 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
         .gap(px(S2))
         .border_b_1()
         .border_color(theme.card_border)
-        .text_size(px(META))
+        .text_size(px(THREAD_META))
         .text_color(dim)
         .child(glyph(kind.icon(), 12.0, dim))
         .child(div().flex_1().min_w_0().truncate().child(SharedString::from(format!("{title} \u{b7} {about}"))))
@@ -706,7 +706,7 @@ fn figure_view(figure: &Figure, kind: Visual, id: usize, theme: Theme) -> AnyEle
     let picture = img(ImageSource::Image(figure.image.clone()))
         .size_full()
         .object_fit(ObjectFit::Contain)
-        .with_fallback(move || div().size_full().flex().items_center().justify_center().text_size(px(META)).text_color(dim).child("The picture could not be drawn").into_any_element());
+        .with_fallback(move || div().size_full().flex().items_center().justify_center().text_size(px(THREAD_META)).text_color(dim).child("The picture could not be drawn").into_any_element());
     let paper = gpui_kit::hsla(0.0, 0.0, 0.97, 1.0);
     div()
         .id(("visual-picture", id))
@@ -822,11 +822,11 @@ fn table_view(table: &Table, id: usize, theme: Theme, view: &WeakEntity<ChatView
         .flex()
         .flex_col()
         .child(named(
-            div().id(("visual-table", id)).w_full().overflow_x_scroll().text_size(px(ROW)).text_color(theme.text).child(div().min_w_full().flex_none().flex().flex_col().child(head).children(rows)),
+            div().id(("visual-table", id)).w_full().overflow_x_scroll().text_size(px(THREAD_ROW)).text_color(theme.text).child(div().min_w_full().flex_none().flex().flex_col().child(head).children(rows)),
             move || format!("chat-visual-table-{id}"),
         ))
         .when(foot, |this| {
-            this.child(div().w_full().flex().items_center().gap(px(S2)).px(px(S2)).py(px(S1)).border_t_1().border_color(theme.card_border).text_size(px(META)).children(more).children(fewer))
+            this.child(div().w_full().flex().items_center().gap(px(S2)).px(px(S2)).py(px(S1)).border_t_1().border_color(theme.card_border).text_size(px(THREAD_META)).children(more).children(fewer))
         })
         .into_any_element()
 }

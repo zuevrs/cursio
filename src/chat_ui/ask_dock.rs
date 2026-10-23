@@ -181,7 +181,7 @@ impl Render for AskField {
         // it is let out over the row's padding by as much, so that the words begin where a label begins.
         div().w_full().min_w_0().child(
             div().mx(px(-ask_card::FIELD_PAD)).child(
-                Textarea::new(&self.input).xsmall().appearance(false).bordered(false).text_size(px(ROW)).line_height(px(ask_card::LINE_HEIGHT)),
+                Textarea::new(&self.input).xsmall().appearance(false).bordered(false).text_size(px(THREAD_ROW)).line_height(px(ask_card::LINE_HEIGHT)),
             ),
         )
     }

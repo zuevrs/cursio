@@ -774,14 +774,15 @@ pub(super) fn row_blocks(text: &str) -> Vec<Block> {
     row_blocks_from(blocks(text))
 }
 
-/// How the library sets the paragraphs that are left to it: a gap of ten points between them, a hierarchy of headings where there are
+/// How the library sets the paragraphs that are left to it: a gap of `BLOCK_GAP` points between them, a hierarchy of headings where there are
 /// some in what is left to it (the ones that stand alone are cut out and set here), the code that stands in a line as a chip a little
 /// smaller than the words round it. The library's own typography changed in 0.7.3; what is not chosen here is put back as it was
 /// (a code block the library still sets, a table's cell), so that taking a newer library does not restyle the chat. What no hook
 /// reaches (the markers and the gaps of a list, how a table shares its width) is the library's now.
 pub(crate) fn prose_style(theme: Theme) -> TextViewStyle {
     TextViewStyle::default()
-        .paragraph_gap(rems(10.0 / 16.0))
+        // The gap is in rems of the window's 16 points, so that it is `BLOCK_GAP` points.
+        .paragraph_gap(rems(BLOCK_GAP / 16.0))
         .heading_font_size(|level, _| px(heading_size(level)))
         .inline_code(HighlightStyle {
             color: Some(theme.text),
@@ -798,12 +799,13 @@ pub(crate) fn prose_style(theme: Theme) -> TextViewStyle {
         .table_head(StyleRefinement::default().text_color(dim(theme)))
 }
 
-/// How big a heading of this level is: a step for each level, as far as the words that it stands over.
+/// How big a heading of this level is: a step for each level, as far as the words that it stands over (the prose is 14: the first three
+/// levels are 22, 18 and 16, and the others are the size of the words; they were 20, 17 and 15.5 over a prose of 13).
 pub(super) fn heading_size(level: u8) -> f32 {
     match level {
-        1 => 20.0,
-        2 => 17.0,
-        3 => 15.5,
+        1 => 22.0,
+        2 => 18.0,
+        3 => 16.0,
         _ => PROSE,
     }
 }
@@ -885,7 +887,7 @@ pub(super) fn said_row(text: &str, ix: usize, writing: bool, theme: Theme, mono:
         .w_full()
         .flex()
         .flex_col()
-        .gap(px(10.0))
+        .gap(px(BLOCK_GAP))
         .text_size(px(PROSE))
         .text_color(theme.text)
         .line_height(relative(PROSE_LINE))
@@ -904,7 +906,7 @@ pub(super) fn said_row(text: &str, ix: usize, writing: bool, theme: Theme, mono:
 }
 
 /// One block of a long answer of the agent (`parts_len > 1`), as its own row of the virtual list: the first block carries the room and
-/// head of the item, each block after it stands 10 points below the one before (matching `said_row`), and the last block carries the
+/// head of the item, each block after it stands `BLOCK_GAP` points below the one before (matching `said_row`), and the last block carries the
 /// action strip under the message.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn said_part_row(
@@ -969,7 +971,7 @@ pub(super) fn said_part_row(
     let top_gap = if part == 0 {
         if fresh { 0.0 } else { slot.gap }
     } else {
-        10.0
+        BLOCK_GAP
     };
     let lit = hit.map(|hit| find_light(hit, top_gap, ix, theme));
     let outer = in_column(
@@ -1034,7 +1036,7 @@ pub(crate) fn in_pieces(id: (&'static str, usize), words: &str, view: impl Fn(gp
         .w_full()
         .flex()
         .flex_col()
-        .gap(px(10.0))
+        .gap(px(BLOCK_GAP))
         .children(parts.into_iter().enumerate().map(|(at, piece)| {
             let named = if at == 0 { id.into() } else { gpui_kit::ElementId::named_usize(format!("{}-{at}", id.0), id.1) };
             view(named, piece.to_string())
