@@ -93,6 +93,7 @@ mod pictures;
 mod rest;
 mod rich;
 mod selection;
+pub(crate) use selection::{BAR_CONTEXT, QuoteSelection};
 mod slash;
 mod slots;
 mod strip;

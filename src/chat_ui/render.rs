@@ -592,7 +592,16 @@ impl Render for ChatView {
                 .flex()
                 .flex_col()
                 // words-allow: A key context of the keymap (a permission waits for Tab), never read as words; the bindings name it
-                .key_context(if self.ask.permit { "Chat Permit" } else { "Chat" })
+                .key_context(selection::key_context(if self.ask.permit { "Chat Permit" } else { "Chat" }, self.bar_is_up()))
+                // Quote's key, which is bound in the context of a bar that is up and nowhere else (`app.rs`): the bar's button, from the keyboard.
+                .on_action(cx.listener(|this, _: &selection::QuoteSelection, window, cx| this.quote_by_key(window, cx)))
+                // Copy, while a bar is up, is the words that it holds. A field with the keyboard takes the key and does nothing with it when
+                // it has no selection of its own, so the window's copy would never be asked: it is asked here, before the field is.
+                .capture_action(cx.listener(|this, _: &gpui_kit::component::input::Copy, window, cx| {
+                    if this.copy_by_key(window, cx) {
+                        cx.stop_propagation();
+                    }
+                }))
                 // Command-F, Command-G and Shift-Command-G are the window's find of a terminal; with the keyboard in the chat they are the
                 // chat's own (asked before the window is: the one that stops it takes it).
                 .capture_action(cx.listener(|this, _: &OpenFind, window, cx| {

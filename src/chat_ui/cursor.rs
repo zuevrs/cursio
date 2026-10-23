@@ -187,6 +187,8 @@ pub(super) struct Spans {
     top: f32,
     /// Where the bottom of the list is: what the end of the conversation is measured against (see `end_of`).
     bottom: f32,
+    /// Where its left and its right are, which is the pane that the words of a selection are in: the bar over them is kept inside (`sides`).
+    sides: Option<(f32, f32)>,
     first: Option<usize>,
     shown: Option<usize>,
     asked: bool,
@@ -337,6 +339,11 @@ impl Spans {
         &self.rows
     }
 
+    /// Where the left and the right of the list were drawn the last time, in the window's points: none before it has been drawn.
+    pub(super) fn sides(&self) -> Option<(f32, f32)> {
+        self.sides
+    }
+
     /// The item whose row was drawn over this height of the window, as the last frame drew the list.
     pub(super) fn row_at(&self, y: f32) -> Option<usize> {
         self.rows.iter().find(|(_, top, bottom)| *top <= y && y < *bottom).map(|(ix, ..)| *ix)
@@ -360,10 +367,20 @@ impl Spans {
 
 pub(super) type Seen = std::rc::Rc<std::cell::RefCell<Spans>>;
 
-/// A mark at the corner of the list, with nothing to see, that says where its top is before its rows are drawn.
+/// A mark at the corner of the list, with nothing to see, that says where its top is before its rows are drawn (and where its sides are).
 pub(super) fn top_of_list(seen: &Seen) -> AnyElement {
     let seen = seen.clone();
-    gpui_kit::canvas(move |bounds, _, _| seen.borrow_mut().begin(f32::from(bounds.top()), f32::from(bounds.bottom())), |_, _, _, _| {}).absolute().size_full().into_any_element()
+    gpui_kit::canvas(
+        move |bounds, _, _| {
+            let mut spans = seen.borrow_mut();
+            spans.begin(f32::from(bounds.top()), f32::from(bounds.bottom()));
+            spans.sides = Some((f32::from(bounds.left()), f32::from(bounds.right())));
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_full()
+    .into_any_element()
 }
 
 /// A mark after the rows of the list, with nothing to see: when it is reached every row has said where it is, so it is where one more
@@ -599,9 +616,60 @@ impl ChatView {
         true
     }
 
+    /// What a button of the bar does with the words that it holds: quote them in the field and put the keyboard there, or put them on the
+    /// clipboard. The button, and the key of each (`quote_by_key`, `copy_by_key`), say it here.
+    fn run_bar_action(&mut self, action: selection::BarAction, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        match action {
+            selection::BarAction::Quote => {
+                self.add_text(&chat_msgs::quote(&text), window, cx);
+                window.focus(&self.focus, cx);
+            }
+            selection::BarAction::Copy => cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text)),
+        }
+    }
+
+    /// The words that the bar holds, while one is up: a bar that is not drawn (no words yet, or gone) holds none, and takes no key.
+    fn bar_words(&self) -> Option<String> {
+        self.picked.as_ref().filter(|picked| !picked.actions.is_empty()).map(|picked| picked.text.clone()).filter(|text| !text.is_empty())
+    }
+
+    /// Whether a bar is up now: the Thread's key context has the bar's in it for as long (`selection::key_context`), and Quote's key with it.
+    pub(super) fn bar_is_up(&self) -> bool {
+        self.bar_words().is_some()
+    }
+
+    /// Quote's key: what the bar's button does, and the bar is let go of with the selection, as it is after the button. Not a key of the
+    /// bar when none is up, which is the key context's to say (`BAR_CONTEXT`); this refuses it again.
+    pub(super) fn quote_by_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(words) = self.bar_words() else {
+            return;
+        };
+        self.run_bar_action(selection::BarAction::Quote, words, window, cx);
+        self.let_go_of_selection(window, cx);
+    }
+
+    /// Copy's key while a bar is up: the words that the bar holds go on the clipboard, and the bar and the selection stay (the button is
+    /// what lets go of them, as the system's copy lets go of nothing). Whether it was the bar's: a field that has the keyboard and a
+    /// selection of its own (the one that writes the reply, the one that edits his message) copies that, as it always did. Without this the
+    /// key would reach nothing of the words on the bar: a field with the keyboard and nothing selected takes Copy and does nothing with
+    /// it, and his own words are not the window's selection that the window's Copy reads.
+    pub(super) fn copy_by_key(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(words) = self.bar_words() else {
+            return false;
+        };
+        let has_its_own = |field: &Entity<TextareaState>| gpui_kit::Focusable::focus_handle(field, cx).is_focused(window) && field.read(cx).is_copyable();
+        if has_its_own(&self.composer) || self.editing.as_ref().is_some_and(|edit| has_its_own(&edit.field)) {
+            return false;
+        }
+        self.run_bar_action(selection::BarAction::Copy, words, window, cx);
+        true
+    }
+
     /// The bar that floats over the end of a selection of the conversation, with what it can do with it: quote it in the reply, copy it. It is
-    /// the tone and the shadow of what floats, with no line round it. It goes when nothing is selected any more, when the list moves under
-    /// it (the words are not where it was put), when a button was used and on Escape (`close_selection_bar`).
+    /// one card of the ladder (`R_CONTROL` corners, the tone and the shadow of what floats, and the edge of the window's other cards), each
+    /// action its word and its key as small key caps, a hairline between them. It stays inside the pane that the words are in: the caps are
+    /// given up before the bar is cut. It goes when nothing is selected any more, when the list moves under it (the words are not where it
+    /// was put), when a button was used and on Escape (`close_selection_bar`).
     pub(super) fn selection_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let in_window = gpui_kit::base::TextSelection::has_selection(window, cx);
         let held = in_window || self.his_selects();
@@ -644,49 +712,80 @@ impl ChatView {
         let (text, at, actions) = (text.clone(), *at, actions.clone());
         let theme = self.theme;
         let view = cx.entity().downgrade();
+        // The pane that the words are in gives the bar its room: it keeps `S2` from the pane's edges and is never wider than the pane, and
+        // the key caps go before the words are cut. Where the list has not been drawn yet the room is not known, and the window's own edges
+        // are all there are.
+        let pane = self.spans.borrow().sides();
+        let parts: Vec<(f32, usize)> = actions
+            .iter()
+            .map(|action| {
+                let word = selection::measure(window, action.label(), THREAD_ROW, FontWeight::NORMAL);
+                (crate::scale::design(word), action.keys().map_or(0, |keys| crate::controls::key_caps(keys).len()))
+            })
+            .collect();
+        let room = pane.map(|(left, right)| crate::scale::design(right - left) - 2.0 * S2);
+        let caps = selection::keys_fit(&parts, room);
+        let wide = selection::bar_width(&parts, caps);
+        let cut = room.is_some_and(|room| wide > room);
+        let left = selection::left_edge(f32::from(at.x), crate::scale::lens(wide), pane, crate::scale::lens(S2));
+        let (cap_fill, cap_lit) = (design::hover(&theme, Tone::Floating), design::selected(&theme, Tone::Floating));
         let button = |action: selection::BarAction| {
             let (view, text) = (view.clone(), text.clone());
-            let run: fn(&mut ChatView, String, &mut Window, &mut Context<ChatView>) = match action {
-                selection::BarAction::Quote => |this, text, window, cx| {
-                    this.add_text(&chat_msgs::quote(&text), window, cx);
-                    window.focus(&this.focus, cx);
-                },
-                selection::BarAction::Copy => |_, text, _, cx| {
-                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
-                },
-            };
             let id = action.name();
+            // Its key, as the key caps of the window draw it: lit a step while the pointer is on the action.
+            let keys = action.keys().filter(|_| caps).map(crate::controls::key_caps).unwrap_or_default();
             named(
                 div()
                     .id(id)
-                    .h(px(CHIP))
-                    .px(px(S3))
+                    .group(id)
+                    .h(px(selection::ACTION_H))
+                    .px(px(selection::ACTION_PAD))
                     .flex()
+                    .flex_none()
                     .items_center()
-                    .rounded_full()
-                    .text_size(px(META))
+                    .gap(px(selection::ACTION_GAP))
+                    .rounded(px(design::R_SMALL))
+                    .text_size(px(THREAD_ROW))
                     .text_color(theme.text)
                     .cursor_pointer()
                     .hover_tone(&theme, Tone::Floating)
+                    .pressed_tone(&theme, Tone::Floating)
                     .on_click(move |_: &ClickEvent, window, cx| {
                         let text = text.clone();
                         view.update(cx, |this, cx| {
-                            run(this, text, window, cx);
+                            this.run_bar_action(action, text, window, cx);
                             this.let_go_of_selection(window, cx);
                         })
                         .ok();
                     })
-                    .child(action.label()),
+                    .child(action.label())
+                    .when(!keys.is_empty(), |this| {
+                        this.child(named(
+                            div().flex().flex_none().items_center().gap(px(selection::CAPS_GAP)).children(
+                                keys.into_iter().map(|key| crate::controls::key_cap_over(key, theme.text_faint, cap_fill).group_hover(id, move |style| style.bg(cap_lit))),
+                            ),
+                            move || format!("{id}-keys"),
+                        ))
+                    }),
                 move || id.to_string(),
             )
         };
+        let hairline = || div().flex_none().w(px(1.0)).h(px(selection::HAIR_H)).mx(px(selection::HAIR_GAP)).bg(design::line(&theme, Tone::Floating));
+        let mut drawn: Vec<AnyElement> = Vec::new();
+        for (ix, action) in actions.into_iter().enumerate() {
+            if ix > 0 {
+                drawn.push(hairline().into_any_element());
+            }
+            drawn.push(button(action).into_any_element());
+        }
         let card = div()
             .flex()
             .items_center()
-            .gap(px(S1))
-            .p(px(S1))
-            .rounded(px(design::R_FULL))
+            .p(px(selection::BAR_PAD))
+            .rounded(px(design::R_CONTROL))
             .tone(&theme, Tone::Floating)
+            .edge(&theme, Tone::Floating)
+            .when(cut, |this| this.max_w(px(room.unwrap_or_default())).overflow_hidden())
             // The press that clears the selection is the one that begins a click on a button: the bar waits for it, and takes nothing
             // under it.
             .occlude()
@@ -708,11 +807,11 @@ impl ChatView {
                     cx.notify();
                 }),
             )
-            .children(actions.into_iter().map(button));
+            .children(drawn);
         Some(
             deferred(
                 anchored()
-                    .position(point(at.x, at.y - px(10.0)))
+                    .position(point(crate::scale::raw(left), at.y - px(selection::LIFT)))
                     .anchor(Anchor::BottomLeft)
                     .snap_to_window_with_margin(px(S2))
                     .child(named(card, || "chat-selection-menu".to_string())),

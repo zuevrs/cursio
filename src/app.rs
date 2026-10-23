@@ -381,6 +381,9 @@ pub(crate) fn bind_keys(cx: &mut gpui_kit::App) {
         KeyBinding::new("cmd-p", TogglePalette, Some("Workspace")),
         KeyBinding::new("cmd-k", TogglePalette, Some("Chat")),
         KeyBinding::new("cmd-k", TogglePalette, Some("Palette")),
+        // Quote the words that the bar over a selection of a Thread holds: bound in the context that the Thread has while a bar is up and in no
+        // other, so that with no bar the key is the field's and the terminal's as it was.
+        KeyBinding::new("cmd-l", crate::chat_ui::QuoteSelection, Some(crate::chat_ui::BAR_CONTEXT)),
         KeyBinding::new("cmd-,", OpenSettings, Some("Workspace")),
         KeyBinding::new("cmd-f", OpenFind, Some("Workspace")),
         KeyBinding::new("cmd-g", FindNext, Some("Workspace")),
