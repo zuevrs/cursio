@@ -607,6 +607,9 @@ pub fn mentions(paths: &[PathBuf], base: &Path, for_agent: bool) -> String {
 }
 
 #[cfg(test)]
+mod hostile_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;
