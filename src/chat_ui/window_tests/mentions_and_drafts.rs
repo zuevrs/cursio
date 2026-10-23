@@ -1213,7 +1213,7 @@ fn a_level_or_a_mode_that_the_footer_no_longer_has_is_not_known_to_the_probe_any
 }
 
 #[gpui_kit::test]
-fn a_chip_of_the_model_that_is_wider_than_the_row_gives_up_its_name_and_never_how_much_it_thinks(cx: &mut TestAppContext) {
+fn a_chip_of_the_model_that_is_wider_than_the_row_gives_up_how_much_it_thinks_first_and_then_its_name(cx: &mut TestAppContext) {
     // The longest names that agents have: an omp model with its notes, and one of forty characters; each with a level that the agent says.
     let names = [("llm-router/deepseek", "DeepSeek-V4.1-Flash (auto, off-peak)"), ("a-40-character-model-name-from-a-gateway", "a-40-character-model-name-from-a-gateway")];
     let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
@@ -1225,9 +1225,12 @@ fn a_chip_of_the_model_that_is_wider_than_the_row_gives_up_its_name_and_never_ho
         ];
         terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Settings { items }], cx));
         let mut natural = None;
+        // (the level is drawn, the name is cut) for each width, from the widest pane down: the level goes before the name is cut and never
+        // comes back in a narrower one.
+        let mut seen: Vec<(f32, bool, bool)> = Vec::new();
         // The widest pane first: what the words need is what the chip is there. 240 is narrower than any pane there is, and is there to make
-        // the row too narrow for the chip (the row has room for the mark, the level and the caret there, and for little of the name).
-        for width in [900.0f32, 480.0, 360.0, 300.0, 240.0] {
+        // the row too narrow for the chip (the row has room for the mark and the caret there, and for little of the name).
+        for width in [900.0f32, 480.0, 420.0, 380.0, 360.0, 340.0, 320.0, 300.0, 280.0, 260.0, 240.0] {
             cx.update_window(handle, |_, window, cx| {
                 window.resize(gpui_kit::size(px(width), px(760.0)));
                 window.bounds_changed(cx);
@@ -1237,40 +1240,54 @@ fn a_chip_of_the_model_that_is_wider_than_the_row_gives_up_its_name_and_never_ho
                 window.render_frame(cx);
                 let boxes = boxes_drawn();
                 let (field, chip) = (boxes["chat-field"], boxes["chat-setting-model"]);
-                let (words, level) = (boxes["chat-model-name"], boxes["chat-model-level"]);
-                let (natural_words, natural_level, natural_chip) = *natural.get_or_insert((words.2, level.2, chip.2));
+                let words = boxes["chat-model-name"];
+                let level = boxes.get("chat-model-level").copied();
+                if natural.is_none() {
+                    natural = Some((words.2, level.expect("the level is drawn in the widest pane").2, chip.2));
+                }
+                let (natural_words, natural_level, natural_chip) = natural.expect("measured in the widest pane");
                 assert!(chip.0 >= field.0 - 1.0 && chip.0 + chip.2 <= field.0 + field.2 + 1.0, "{name}: the chip sticks out of the card at {width}px: {chip:?} {field:?}");
-                assert!(level.0 + level.2 <= chip.0 + chip.2 + 0.5 && level.0 >= words.0 + words.2 - 0.5, "{name}: the level is after the name and inside the chip at {width}px: {level:?} {words:?} {chip:?}");
-                // How much it thinks is never cut: it is as wide as its words are in a wide pane.
-                assert!((level.2 - natural_level).abs() <= 1.0, "{name}: the level is cut at {width}px: {} wide where its words need {natural_level}", level.2);
+                let cut = words.2 + 1.0 < natural_words;
+                if let Some(level) = level {
+                    assert!(level.0 + level.2 <= chip.0 + chip.2 + 0.5 && level.0 >= words.0 + words.2 - 0.5, "{name}: the level is after the name and inside the chip at {width}px: {level:?} {words:?} {chip:?}");
+                    // How much it thinks is as wide as its words are in a wide pane, or it is not there: it is never half of itself.
+                    assert!((level.2 - natural_level).abs() <= 1.0, "{name}: the level is cut at {width}px: {} wide where its words need {natural_level}", level.2);
+                    assert!(!cut, "{name}: the name is cut at {width}px while the level is still there: {} against {natural_words}", words.2);
+                }
                 // The chip is as wide as its words, unless the row is narrower than they are: then it is the whole of what is left of the
-                // row (the overflow and the send are after it, 4 apart, and end the row) and the name is what gave way.
+                // row (the overflow and the send are after it, 4 apart, and end the row) and the level and then the name gave way.
                 let (more, send) = (boxes.get("chat-more").copied().unwrap_or_default(), boxes["chat-send"]);
                 let whole_row = boxes.contains_key("chat-more")
                     && (more.0 - (chip.0 + chip.2) - slots::GAP).abs() <= 0.5
                     && (send.0 - (more.0 + more.2) - slots::GAP).abs() <= 0.5;
-                if chip.2 + 1.0 < natural_chip {
-                    assert!(whole_row, "{name}: the chip is squeezed at {width}px, and is not the whole of its row: {chip:?} where its words need {natural_chip}");
-                    assert!(words.2 + 1.0 < natural_words, "{name}: it is the name that gives way at {width}px: {} against {natural_words}", words.2);
-                } else {
-                    assert!((words.2 - natural_words).abs() <= 1.0, "{name}: the name is cut at {width}px where the row has room for the chip: {} against {natural_words}", words.2);
+                if cut {
+                    assert!(whole_row && level.is_none(), "{name}: the name is cut at {width}px, so the chip is the whole of its row and has given up its level: {chip:?} where its words need {natural_chip}");
+                } else if level.is_none() {
+                    assert!((words.2 - natural_words).abs() <= 1.0, "{name}: the level is gone and the name is whole at {width}px: {} against {natural_words}", words.2);
                 }
                 if width >= 480.0 {
-                    assert!(chip.2 + 1.0 >= natural_chip, "{name}: a pane of {width}px has room for the whole chip: {} against {natural_chip}", chip.2);
+                    assert!(chip.2 + 1.0 >= natural_chip && level.is_some(), "{name}: a pane of {width}px has room for the whole chip: {} against {natural_chip}", chip.2);
                 }
-                if width <= 300.0 {
-                    assert!(words.2 + 1.0 < natural_words, "{name}: the name has given way in a pane of {width}px: {} against {natural_words}", words.2);
+                // Mended to the new fact (the effort word goes first): the name used to be cut at 300 and it is now whole down to 320 or
+                // 300, where the word has already given way; only in the narrowest pane is the name cut for sure.
+                if width <= 240.0 {
+                    assert!(cut && level.is_none(), "{name}: the name has given way and the level with it in a pane of {width}px: {} against {natural_words}", words.2);
                 }
+                seen.push((width, level.is_some(), cut));
             })
             .unwrap();
         }
+        // Narrowing only takes away: no level comes back after it went, and no name is whole again after it was cut.
+        assert!(seen.windows(2).all(|pair| !(pair[1].1 && !pair[0].1) && !(pair[0].2 && !pair[1].2)), "{name}: the chip says less as the pane narrows, never more: {seen:?}");
+        assert!(seen.iter().any(|&(_, level, cut)| !level && !cut), "{name}: there is a width where the level has gone and the name is still whole: {seen:?}");
     }
 }
 
 #[gpui_kit::test]
-fn the_menu_of_the_chip_of_the_model_has_the_models_then_the_track_of_how_much_it_thinks_and_no_agents(cx: &mut TestAppContext) {
+fn the_chip_of_the_model_opens_the_first_menu_and_its_list_of_models_has_the_models_and_no_agents(cx: &mut TestAppContext) {
     use crate::chat_options::fixtures;
-    // The menu of every other chip is the menu of its setting; the model's is the one that has the level in it.
+    // The menu of every other chip is the menu of its setting; the model's is a short menu of rows (Effort and Model for Claude Code), and
+    // what each says is chosen in the list that opens beside it.
     let items = fixtures::learned(&fixtures::claude_code());
     let at = items.iter().position(|setting| setting.id == "model").expect("Claude Code has a model");
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![Event::Settings { items: items.clone() }]);
@@ -1279,23 +1296,22 @@ fn the_menu_of_the_chip_of_the_model_has_the_models_then_the_track_of_how_much_i
         window.bounds_changed(cx);
         window.render_frame(cx);
         window.click(("setting", at), cx);
-        window.render_frame(cx);
-        crate::probe::forget();
-        window.render_frame(cx);
-        let boxes = boxes_drawn();
+        let first = drawn_again(window, cx);
+        assert!(first.contains_key("chat-model-menu") && first.contains_key("chat-model-row-effort") && first.contains_key("chat-model-row-model"), "{first:?}");
+        assert!(names_with(&first, "chat-setting-model-").is_empty() && names_with(&first, "chat-setting-effort-").is_empty(), "no list is open before a row is pressed: {first:?}");
+        // Every model, the one in use checked, and nothing after them (going on with another agent is the door of the head's name).
+        let boxes = open_part(window, cx, "model");
         let top = |name: &str| boxes.get(name).unwrap_or_else(|| panic!("no {name} in the open menu: {boxes:?}")).1;
-        // Every model, the one in use checked; how much it thinks as ONE track (its stops are named by the value of each level and stand
-        // from left to right in the agent's order, and there is no row for a level); and nothing after them (going on with another agent
-        // is the door of the head's name).
         let (first_model, last_model) = (top("chat-setting-model-default"), top("chat-setting-model-haiku"));
-        let track = top("chat-level-slider");
-        assert!(first_model < last_model && last_model < track, "the models, then the track: {first_model} {last_model} {track}");
-        let stops = ["default", "low", "medium", "high", "max"].map(|level| format!("chat-level-stop-{level}"));
-        let left = |name: &String| boxes.get(name).unwrap_or_else(|| panic!("no {name} in the open menu: {boxes:?}")).0;
-        assert!(stops.windows(2).all(|pair| left(&pair[0]) < left(&pair[1])), "the stops are in the agent's order, from left to right: {stops:?}");
-        assert!(!boxes.keys().any(|name| name.starts_with("chat-setting-effort-")), "no row for a level, the track has them: {boxes:?}");
+        assert!(first_model < last_model, "the models are in the agent's order: {first_model} {last_model}");
+        assert!(!boxes.keys().any(|name| name.starts_with("chat-setting-effort-") || name.starts_with("chat-level-")), "the levels are the list of Effort: {boxes:?}");
         assert!(!boxes.keys().any(|name| name.starts_with("chat-setting-agent-")), "the model's menu has no rows to switch agent: {boxes:?}");
         assert!(!boxes.contains_key("chat-model-levels-note"), "an agent that has levels to choose says nothing of them: {boxes:?}");
+        // The five levels are rows of the list of Effort, in the agent's order from the top, the one in use checked.
+        let effort = open_part(window, cx, "effort");
+        let rows = names_with(&effort, "chat-setting-effort-");
+        assert_eq!(rows, ["default", "low", "medium", "high", "max"].map(|level| format!("chat-setting-effort-{level}")), "{effort:?}");
+        assert!(names_with(&effort, "chat-setting-model-").is_empty(), "and the list of models went when this one came: {effort:?}");
     })
     .unwrap();
 }

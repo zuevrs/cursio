@@ -111,14 +111,14 @@ fn enter_on_the_chip_of_the_model_opens_its_menu_and_escape_shuts_it_with_the_ke
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
         let open = drawn_again(window, cx);
-        assert!(!names_with(&open, "chat-setting-model-").is_empty(), "Enter opened the menu of the model: {:?}", names_with(&open, "chat-"));
+        assert!(open.contains_key("chat-model-menu") && open.contains_key("chat-model-row-model"), "Enter opened the first menu of the model: {:?}", names_with(&open, "chat-"));
         press(window, cx, "escape");
     })
     .unwrap();
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
         let shut = drawn_again(window, cx);
-        assert!(names_with(&shut, "chat-setting-model-").is_empty(), "Escape shut the menu: {:?}", names_with(&shut, "chat-"));
+        assert!(!shut.contains_key("chat-model-menu"), "Escape shut the menu: {:?}", names_with(&shut, "chat-"));
         assert_eq!(at(window, &view, cx), "chat-setting-model", "the keyboard is back on the chip that opened it");
         press(window, cx, "escape");
         assert_eq!(at(window, &view, cx), "field", "the next Escape is one step back, to the field");
@@ -415,7 +415,7 @@ const WAYS: &[Way] = &[
         name: "the menu of the model",
         width: 900.0,
         open: |window, cx, view| enter_on("chat-setting-model")(window, cx, view),
-        shown: |boxes, _| !names_with(boxes, "chat-setting-model-").is_empty(),
+        shown: |boxes, _| boxes.contains_key("chat-model-menu"),
     },
     Way {
         name: "the menu of the mode",
