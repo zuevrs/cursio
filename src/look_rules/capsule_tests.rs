@@ -174,12 +174,9 @@ fn the_places_that_wait_for_other_workers_are_where_they_were_and_only_get_fewer
     let mut later = 0;
     for (path, row, _) in CAPSULES {
         for (kind, number) in kinds_of(row).unwrap_or_default() {
-            match kind {
-                "later" => {
-                    later += number;
-                    assert!(LATER_FILES.contains(path), "{path} has a place that waits, and no worker holds it: it becomes a rectangle");
-                }
-                _ => {}
+            if kind == "later" {
+                later += number;
+                assert!(LATER_FILES.contains(path), "{path} has a place that waits, and no worker holds it: it becomes a rectangle");
             }
         }
     }
