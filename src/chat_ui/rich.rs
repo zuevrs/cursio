@@ -1191,7 +1191,7 @@ pub(super) fn goal_row(words: &strip::GoalWords, theme: Theme, mono: &SharedStri
         .items_center()
         .gap_x(px(S2))
         .gap_y(px(S1))
-        .text_size(px(THREAD_META))
+        .text_size(px(META))
         .child(glyph(assets::ZAP, 12.0, mark))
         .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(head).child(SharedString::from(words.head.clone())))
         .child(div().flex_1().min_w(px(110.0)).truncate().text_color(dim).child(SharedString::from(words.objective.clone())))
@@ -1237,10 +1237,10 @@ fn plan_lines(plan: PlanParts<'_>, theme: Theme, mono: &SharedString, view: &Wea
             toggle.update(cx, |this, cx| this.toggle_strip(cx)).ok();
         })
         .child(widgets::ring(percent, 14.0, if blocked > 0 { theme.warn } else { theme.text_dim }))
-        .child(div().flex_none().text_size(px(THREAD_META)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(strip.words())))
+        .child(div().flex_none().text_size(px(META)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(strip.words())))
         .children((blocked > 0).then(|| blocked_chip(blocked, theme)))
         .when_some(strip.doing.clone(), |this, doing| {
-            this.child(div().min_w_0().truncate().text_size(px(THREAD_META)).text_color(dim).child(SharedString::from(format!("\u{b7} {doing}"))))
+            this.child(div().min_w_0().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(format!("\u{b7} {doing}"))))
         })
         .child(div().flex_1())
         .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_UP }, 12.0, theme.text_faint));
@@ -1279,7 +1279,7 @@ fn plan_lines(plan: PlanParts<'_>, theme: Theme, mono: &SharedString, view: &Wea
                 .flex()
                 .items_start()
                 .gap(px(S2))
-                .text_size(px(THREAD_ROW))
+                .text_size(px(ROW))
                 .text_color(color)
                 .when(step.status == StepStatus::Doing, |this| this.font_weight(FontWeight::MEDIUM))
                 .child(div().w(px(16.0)).h(px(20.0)).flex_none().flex().items_center().justify_center().child(mark))
@@ -1291,7 +1291,7 @@ fn plan_lines(plan: PlanParts<'_>, theme: Theme, mono: &SharedString, view: &Wea
         .px(px(S3))
         .pb(px(S2))
         .cursor_pointer()
-        .text_size(px(THREAD_META))
+        .text_size(px(META))
         // accent: press — the word button that goes to the plan in the Thread
         .text_color(legible(theme.accent, theme))
         .child("Go to the plan in the Thread")
@@ -1347,7 +1347,7 @@ fn phase_rows(phases: &[crate::acp::plan::Phase], theme: Theme, mono: &SharedStr
                     .items_center()
                     .justify_between()
                     .gap(px(S2))
-                    .text_size(px(THREAD_META))
+                    .text_size(px(META))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.text)
                     .child(div().min_w_0().truncate().child(SharedString::from(format!("{} {p_done}/{p_total}", phase.name))))
@@ -1381,7 +1381,7 @@ fn phase_rows(phases: &[crate::acp::plan::Phase], theme: Theme, mono: &SharedStr
                         .py(px(1.0))
                         .rounded(px(crate::design::R_SMALL))
                         .bg(mix(card_ground(theme), theme.danger, 0.16))
-                        .text_size(px(THREAD_META))
+                        .text_size(px(META))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(warn_fg)
                         .child(SharedString::from(label))
@@ -1389,14 +1389,14 @@ fn phase_rows(phases: &[crate::acp::plan::Phase], theme: Theme, mono: &SharedStr
                 let notes = task.notes.iter().map(|note| {
                     div()
                         .pl(px(26.0))
-                        .text_size(px(THREAD_META))
+                        .text_size(px(META))
                         .text_color(dim)
                         .child(SharedString::from(format!("note: {note}")))
                 });
                 let detail = task.details.as_ref().filter(|d| !d.trim().is_empty()).map(|d| {
                     div()
                         .pl(px(26.0))
-                        .text_size(px(THREAD_META))
+                        .text_size(px(META))
                         .text_color(theme.text_faint)
                         .child(SharedString::from(d.clone()))
                 });
@@ -1411,14 +1411,14 @@ fn phase_rows(phases: &[crate::acp::plan::Phase], theme: Theme, mono: &SharedStr
                             .flex()
                             .items_center()
                             .gap(px(S2))
-                            .text_size(px(THREAD_ROW))
+                            .text_size(px(ROW))
                             .text_color(text_color)
                             .when(matches!(task.status, TodoStatus::InProgress | TodoStatus::Blocked), |s| s.font_weight(FontWeight::MEDIUM))
                             .child(
                                 div()
                                     .flex_none()
                                     .font_family(mono_tasks.clone())
-                                    .text_size(px(THREAD_META))
+                                    .text_size(px(META))
                                     .text_color(glyph_color)
                                     .child(glyph_str),
                             )
@@ -1449,7 +1449,7 @@ fn blocked_chip(blocked: usize, theme: Theme) -> Div {
         .py(px(1.0))
         .rounded(px(crate::design::R_SMALL))
         .bg(mix(card_ground(theme), theme.danger, 0.14))
-        .text_size(px(THREAD_META))
+        .text_size(px(META))
         .font_weight(FontWeight::MEDIUM)
         .text_color(legible(theme.warn, theme))
         .child(SharedString::from(format!("[!] {blocked} blocked")))
@@ -1501,7 +1501,7 @@ pub(super) fn todos_drawer(
         .child(
             div()
                 .flex_none()
-                .text_size(px(THREAD_META))
+                .text_size(px(META))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(theme.text)
                 .child(SharedString::from(format!("{} of {} To-dos Completed", counts.done, counts.total))),
@@ -1512,7 +1512,7 @@ pub(super) fn todos_drawer(
                 div()
                     .min_w_0()
                     .truncate()
-                    .text_size(px(THREAD_META))
+                    .text_size(px(META))
                     .text_color(dim)
                     .child(SharedString::from(format!("\u{b7} {doing}"))),
             )
@@ -1603,7 +1603,7 @@ pub(super) fn subagents_roster(
         .child(
             div()
                 .flex_none()
-                .text_size(px(THREAD_META))
+                .text_size(px(META))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(theme.text)
                 .child(SharedString::from(format!("Subagents {running_count}/{total} running"))),
@@ -1613,7 +1613,7 @@ pub(super) fn subagents_roster(
                 div()
                     .min_w_0()
                     .truncate()
-                    .text_size(px(THREAD_META))
+                    .text_size(px(META))
                     .text_color(dim)
                     .child(SharedString::from(format!("\u{b7} {}#{}: {}", sub.agent, sub.id, sub.description))),
             )
@@ -1667,7 +1667,7 @@ pub(super) fn subagents_roster(
                         // accent: owed — the tint behind the tool that a sub-agent runs now (B6)
                         .bg(mix(field_ground(theme), theme.accent, 0.12))
                         .font_family(mono_font.clone())
-                        .text_size(px(THREAD_META))
+                        .text_size(px(META))
                         .text_color(accent)
                         .child(SharedString::from(format!("at {now}")))
                 });
@@ -1693,7 +1693,7 @@ pub(super) fn subagents_roster(
                             .border_color(theme.card_border)
                             .cursor_pointer()
                             .hover(move |s| s.bg(theme.pill_hover))
-                            .text_size(px(THREAD_META))
+                            .text_size(px(META))
                             .text_color(accent)
                             .child("Steer")
                             .on_click(move |_: &ClickEvent, window, cx| {
@@ -1714,7 +1714,7 @@ pub(super) fn subagents_roster(
                             .border_color(theme.card_border)
                             .cursor_pointer()
                             .hover(move |s| s.bg(theme.pill_hover))
-                            .text_size(px(THREAD_META))
+                            .text_size(px(META))
                             .text_color(legible(theme.danger, theme))
                             .child("Cancel")
                             .on_click(move |_: &ClickEvent, _, cx| {
@@ -1731,7 +1731,7 @@ pub(super) fn subagents_roster(
                     .flex()
                     .items_center()
                     .gap(px(S2))
-                    .text_size(px(THREAD_META))
+                    .text_size(px(META))
                     .child(div().w(px(14.0)).flex_none().flex().items_center().justify_center().child(status_dot))
                     .child(
                         div()

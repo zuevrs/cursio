@@ -1883,17 +1883,20 @@ mod tests {
         assert_eq!(room_of(700.0), 450.0);
         assert_eq!(room_of(600.0), 350.0);
         // A window shorter than that gives the card what the pane leaves it with the field under it (the least window of the app, 360 high,
-        // leaves 165: the 240 that stood here for it pushed the field out of the window, `fix23_ask_card_short`), and no less than its
-        // words and its buttons need, which only a window under 331 points is given: the 240 that stood here for 300 and for 0 is what the
-        // field could not afford, and 136 is what `window_tests/ask_card_keeps.rs` measured of the card's own parts. A tall window stops at
-        // a screen of rows.
-        assert_eq!(room_of(360.0), 165.0);
+        // leaves 162: the 240 that stood here for it pushed the field out of the window, `fix23_ask_card_short`), and no less than its
+        // words and its buttons need, which only a window under 335 points is given: the 240 that stood here for 300 and for 0 is what the
+        // field could not afford, and 137 is what `window_tests/ask_card_keeps.rs` measured of the card's own parts. A tall window stops at
+        // a screen of rows. (Mended to the field's line of 22, `build14_thread_type`: the field is 78 high and not 75, so 162, 335 and 438
+        // are 165, 331 and 435 less the three points; they are read from the field and the card, not pasted.)
+        let below = field::height(field::REST_ROWS, 1, field::LINE) + 2.0 * S2;
+        assert_eq!(room_of(360.0), 162.0);
+        assert_eq!(room_of(360.0), 360.0 - OVER - UNDER - below);
         assert_eq!(room_of(300.0), pictures::CARD_KEEPS);
         assert_eq!(room_of(0.0), pictures::CARD_KEEPS);
         assert_eq!(room_of(5000.0), ROOM_MOST);
         // From the height where the pane has the 240 to spare the card is given them, as it always was: the room of a window of 480 is not
         // moved by the cap.
-        assert_eq!(room_of(435.0), ROOM_LEAST);
+        assert_eq!(room_of(OVER + UNDER + below + ROOM_LEAST), ROOM_LEAST);
         assert_eq!(room_of(480.0), ROOM_LEAST);
         // And in between, one point of window is one point of card.
         assert_eq!(room_of(800.0) + 1.0, room_of(801.0));
@@ -1901,20 +1904,25 @@ mod tests {
 
     #[test]
     fn any_card_is_given_what_the_pane_leaves_it_with_the_field_under_it_and_a_card_with_pictures_never_more() {
-        // The least window of the app, 560 x 360: the bars and the padding take 104 of it, the field and its two gaps 91.
-        assert_eq!(cap_of(360.0), 165.0);
-        assert_eq!(cap_of(700.0), 505.0);
+        // The least window of the app, 560 x 360: the bars and the padding take 104 of it, the field and its two gaps 94 (91 while the field's
+        // line was 19 and the field 75; `build14_thread_type`).
+        let below = field::height(field::REST_ROWS, 1, field::LINE) + 2.0 * S2;
+        assert_eq!(below, 94.0);
+        assert_eq!(cap_of(360.0), 162.0);
+        assert_eq!(cap_of(700.0), 502.0);
         // Never less than the words and the buttons of a card need, however short the window.
         assert_eq!(cap_of(0.0), pictures::CARD_KEEPS);
-        assert_eq!(cap_of(331.0), pictures::CARD_KEEPS);
-        assert_eq!(cap_of(332.0), pictures::CARD_KEEPS + 1.0);
+        let least = OVER + UNDER + below + pictures::CARD_KEEPS;
+        assert_eq!(least, 335.0);
+        assert_eq!(cap_of(least), pictures::CARD_KEEPS);
+        assert_eq!(cap_of(least + 1.0), pictures::CARD_KEEPS + 1.0);
         // One point of window is one point of card.
         assert_eq!(cap_of(800.0) + 1.0, cap_of(801.0));
         // A card with pictures is given its room, which is the cap where the window is short and the old rule where it is not.
         for height in (0..1600).step_by(5) {
             let height = height as f32;
             assert!(room_of(height) <= cap_of(height), "the room of a card with pictures is no more than the cap at {height}");
-            if height >= 435.0 {
+            if height >= OVER + UNDER + below + ROOM_LEAST {
                 assert_eq!(room_of(height), (height - ROOM_KEPT).clamp(ROOM_LEAST, ROOM_MOST), "a window of {height} is not moved by the cap");
             }
         }

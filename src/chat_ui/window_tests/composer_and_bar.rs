@@ -1252,8 +1252,12 @@ fn the_field_is_one_line_over_its_controls_when_empty_and_grows_a_line_for_each_
             seen.push((rows, field, transcript));
         }
         let height_of = |rows: usize| seen.iter().find(|(at, ..)| *at == rows).map(|(_, field, _)| field.3).unwrap();
-        assert!(height_of(0) <= 76.5 && height_of(1) <= 76.5, "an empty field is a line over its controls, not {} high", height_of(0));
-        assert!(height_of(5) <= 154.5, "five rows written make a card of {}", height_of(5));
+        // Cursor's own line (the prose's 14 on 1.6, 22.4) and a point to spare: the limits were 76.5 and 154.5 for the line of 19.5 they were
+        // written for, and read from the line now so that a new size of the prose moves them (`build14_thread_type`).
+        let cursor_line = crate::chat_ui::PROSE * crate::chat_ui::PROSE_LINE;
+        let (one, five) = (field::height(field::REST_ROWS, 1, cursor_line) + 1.0, field::height(5, 1, cursor_line) + 1.0);
+        assert!(height_of(0) <= one && height_of(1) <= one, "an empty field is a line over its controls, not {} high", height_of(0));
+        assert!(height_of(5) <= five, "five rows written make a card of {}", height_of(5));
         assert!((height_of(14) - height_of(10)).abs() <= 0.5, "past ten rows the text scrolls and the card stays {}, not {}", height_of(10), height_of(14));
         // The card stays on the foot of the pane and grows upwards, and the transcript above it gives up what the card takes.
         let (_, base_field, base_transcript) = seen[0];

@@ -107,9 +107,10 @@ fn unavailable(name: String, dim: gpui_kit::Hsla) -> AnyElement {
 /// gaps between them. Measured, not worked out from a picture: `window_tests/ask_card_keeps.rs` draws the card of the golden
 /// `golden_ask_pictures_one` (a quiet title over a question of one line and a note, one picture with its words, three choices and the row
 /// for words of the user's own, a foot of one button) and takes the box of its pictures and the box of its rows from the card's height:
-/// 135.4 points. This is that, up to the point: a card that is given exactly its room must not scroll for a fraction of one. A question
-/// of a second line is 20 points more than this, and the card's own scroll keeps its buttons where they are for them.
-pub(super) const CARD_KEEPS: f32 = 136.0;
+/// 137 points (it was 135.4 while the card's words were 12 points; they are 13 now, `THREAD_ROW`, and the card is a point taller). This is
+/// that, up to the point: a card that is given exactly its room must not scroll for a fraction of one. A question of a second line is 22
+/// points more than this (it was 20), and the card's own scroll keeps its buttons where they are for them.
+pub(super) const CARD_KEEPS: f32 = 137.0;
 /// What the well of the pictures keeps of its own: the room round them, and a line for a caption when one of them has words.
 const WELL_ROOM: f32 = 16.0;
 const CAPTION_ROOM: f32 = 20.0;

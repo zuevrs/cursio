@@ -164,7 +164,9 @@ const CODE: f32 = 13.0;
 /// How big the title of a row of what the agent did is, and the small print under and beside the rows, in the Thread. Cursor's tool rows are
 /// its `lg` size too; they are 13 here (a row is 22 high, as Cursor's `ToolCallLine`, and a 14 point title on it would touch its edges).
 /// `ROW` and `META` below are NOT the Thread's alone (the new Thread's room, the lists of offers, the menus, the chips under the field, the
-/// strip of the history, the cards and the tips read them) and are not changed: a size that only the Thread needs has a name of its own.
+/// strips docked on the field (the plan, the goal, the queued lines, the agents, the working line), the strip of the history, the cards and
+/// the tips read them) and are not changed: a size that only the Thread needs has a name of its own. What is docked on the field keeps the
+/// field's small print, so that a stack of strips has one size.
 const THREAD_ROW: f32 = 13.0;
 const THREAD_META: f32 = 12.0;
 const ROW: f32 = 12.0;
