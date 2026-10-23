@@ -2862,6 +2862,39 @@ impl Engine {
         effects
     }
 
+    /// The first moment `tick` has something to do, or `None` when it has nothing to wait for: the same deadlines, under the same conditions
+    /// (init, commands, tools and CLI calls, a restart after a backoff, coalesced events, the turn of a panel, fences, opens and the 20-second
+    /// watch), so that the supervisor can sleep until then and not look every 25 ms. A deadline that `tick` would let pass (the restart of
+    /// a plugin that was turned off, the timeout of one that is not running) is not one here either, or it would wake the supervisor for
+    /// nothing, again and again. `now` stands for a document that waits for its turn and was never sent: it is due at once.
+    pub fn next_due(&self, now: Instant) -> Option<Instant> {
+        let mut first: Option<Instant> = None;
+        let mut note = |at: Instant| first = Some(first.map_or(at, |before| before.min(at)));
+        for slot in self.slots.values() {
+            if slot.run_id.is_some() {
+                slot.init_deadline.into_iter().for_each(&mut note);
+                for (_, _, deadline) in slot.pending_commands.values().chain(slot.pending_tools.values()).chain(slot.pending_cli.values()) {
+                    note(*deadline);
+                }
+                for (due, _) in slot.coalesced_agent_state.values() {
+                    note(*due);
+                }
+            } else if slot.enabled && slot.approved && !self.safe_mode {
+                slot.restart_at.into_iter().for_each(&mut note);
+            }
+            for flow in slot.panels.values().filter(|flow| flow.held.is_some()) {
+                note(flow.last_sent.map_or(now, |at| at + tsp::panel::PANEL_HOLD));
+            }
+            for (_, deadline) in slot.fences.values().chain(slot.opens.values()) {
+                note(*deadline);
+            }
+            if let Some(watch) = &slot.update_watch {
+                note(watch.deadline);
+            }
+        }
+        first
+    }
+
     /// Reloads a plugin after `cursio plugin update` and, when enabled and approved, starts
     /// the 20-second post-restart watch that automatically restores the snapshot on failure.
     pub fn reload_after_update(
@@ -3391,6 +3424,47 @@ struct PendingReplies {
     cli: BTreeMap<u64, Sender<Result<CliCallResult, String>>>,
 }
 
+/// How often the supervisor looks at the plugin folders for a manifest that was edited on disk.
+const RESYNC_EVERY: Duration = Duration::from_secs(2);
+
+/// How often the supervisor looks at what nobody tells it of, while there is something to look at: a plugin process that has ended while
+/// its output is still held open by a program it started, a write to a plugin that is stuck, a plugin's source that was edited
+/// (`watch = true`). It is also how soon a deadline that was not met by a look is looked at again.
+const LOOK_EVERY: Duration = Duration::from_millis(25);
+
+/// What the supervisor owes the clock, when no request and no word from a plugin comes to wake it (see `wait_for`).
+struct Owed {
+    /// When the plugin folders are looked at again.
+    resync_at: Instant,
+    /// The first deadline of the engine (`Engine::next_due`).
+    engine_at: Option<Instant>,
+    /// Whether there is something that nobody announces: a plugin process is alive (its end with the output held open, a stuck write and
+    /// its memory are looked at here and told by nothing), or a watcher of a plugin's source is on.
+    watching: bool,
+}
+
+/// How long the supervisor waits for a message before it looks again: until the first of what it owes. A host with no plugin waits for its
+/// resync, two seconds, where it used to wake forty times a second to find nothing. A message (a request, what a plugin said, the end of
+/// a plugin's output) wakes it by itself and is answered at once, as it was. A deadline of the engine that is ahead is waited for exactly;
+/// one that is already behind was not met by the look that has just been made, and is looked at again after `LOOK_EVERY`, as it was before,
+/// so that a deadline that nothing can meet never makes the host spin.
+fn wait_for(now: Instant, owed: &Owed) -> Duration {
+    let mut wait = owed.resync_at.saturating_duration_since(now);
+    if let Some(at) = owed.engine_at {
+        wait = wait.min(if at > now { at - now } else { LOOK_EVERY });
+    }
+    if owed.watching {
+        wait = wait.min(LOOK_EVERY);
+    }
+    wait
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Where the supervisor that runs on this thread counts its rounds, when a test has put a counter here (`wait_tests`).
+    static ROUNDS: std::cell::RefCell<Option<Arc<std::sync::atomic::AtomicUsize>>> = const { std::cell::RefCell::new(None) };
+}
+
 fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<ControlMsg>) {
     let mut engine = Engine::new(
         setup.budgets.clone(),
@@ -3430,9 +3504,20 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
         Instant::now(),
     );
 
-    let tick_interval = Duration::from_millis(25);
     loop {
-        let msg = rx.recv_timeout(tick_interval);
+        #[cfg(test)]
+        ROUNDS.with(|rounds| {
+            if let Some(count) = &*rounds.borrow() {
+                count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+        });
+        let looked = Instant::now();
+        let owed = Owed {
+            resync_at: last_resync + RESYNC_EVERY,
+            engine_at: engine.next_due(looked),
+            watching: !procs.is_empty() || !watchers.is_empty(),
+        };
+        let msg = rx.recv_timeout(wait_for(looked, &owed));
         let now = Instant::now();
 
         match msg {
@@ -3827,7 +3912,7 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
         }
 
         // Periodic resync for manifest edits on disk (every 2 seconds).
-        if now.saturating_duration_since(last_resync) >= Duration::from_secs(2) {
+        if now.saturating_duration_since(last_resync) >= RESYNC_EVERY {
             last_resync = now;
             let effects = resync_all(&mut engine, &approvals, &setup, now);
             apply_effects(
@@ -4264,6 +4349,8 @@ pub fn clear_rolled_back(data_dir: &Path, id: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod wait_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
