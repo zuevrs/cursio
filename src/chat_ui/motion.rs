@@ -389,7 +389,7 @@ pub(super) fn gone_row(line: &Gone, theme: Theme) -> AnyElement {
             .flex()
             .items_center()
             .gap(px(S2))
-            .text_size(px(THREAD_META))
+            .text_size(px(META))
             .text_color(dim(theme))
             .child(glyph(assets::STEER, 12.0, theme.text_faint))
             .child(div().flex_1().min_w_0().truncate().child(SharedString::from(line.words.clone()))),
