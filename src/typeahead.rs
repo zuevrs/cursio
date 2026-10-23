@@ -21,7 +21,11 @@ mod secret;
 mod tail;
 pub mod words;
 
+// `Sent`, `pick` and `Evidence` are what the terminal view of the window asks of this module; the server that a window on
+// another computer talks to (`--no-default-features`) has no view, and the tests of both shapes still name them here.
+#[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use log::{Log, Run, Sent, FILE};
+#[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use rank::{pick, Evidence, Hint, Why};
 
 #[cfg(test)]
