@@ -275,7 +275,7 @@ impl Workspace {
             let place = self.panes.get(&id).and_then(|pane| pane.chat.as_ref()).and_then(|chat| chat.read(cx).reading_place(cx));
             crate::chat_ui::reading_place::keep(session, place);
         }
-        let new = self.replace_pane(id, format!("{command}\r"), switch.cwd, session, window, cx);
+        let new = self.replace_for_switch(id, format!("{command}\r"), switch.cwd, session, window, cx);
         if let (Some(new), Some(held)) = (new, held) {
             self.begin_switching(new, held, cx);
         }
@@ -440,6 +440,23 @@ impl Workspace {
             let cwd = self.current_directory(cx);
             self.replace_pane(id, format!("{command}\r"), cwd, None, window, cx);
         }
+    }
+
+    /// `replace_pane` for a pane that is switched to the other form of its agent (and back from it): what is in the field of its Thread goes on
+    /// with the pane (`ChatView::carry_draft`). The pane that takes its place has an id of its own, and a Thread that had nothing written to go
+    /// back to comes back in a session of its own, so the keys that the draft was kept under would never be met again.
+    pub(super) fn replace_for_switch(
+        &mut self,
+        id: PaneId,
+        input: String,
+        cwd: Option<PathBuf>,
+        session: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<PaneId> {
+        let new = self.replace_pane(id, input, cwd, session, window, cx)?;
+        ChatView::carry_draft(self.machine.as_deref().unwrap_or(""), id, new);
+        Some(new)
     }
 
     /// A new pane, with `input` typed into its shell, in the place of this one: the same tab, the same room, the
@@ -796,6 +813,10 @@ mod forms_dsh_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_unwritten_tests.rs"]
 mod switch_unwritten_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_draft_tests.rs"]
+mod switch_draft_tests;
 
 #[cfg(test)]
 mod tests {
