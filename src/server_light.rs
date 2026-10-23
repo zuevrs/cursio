@@ -11,15 +11,42 @@
 //! sent when it attaches is the same bytes as for a pane that was never lightened. It lives in the server's memory and is not written
 //! anywhere: a file would be one more thing of the owner's to keep right, and what it saves is already small.
 //!
-//! The pane is brought back (`PaneInner::wake`) before anything reads more of its history than is held or changes its shape: the attach,
-//! a resize, a `Read` of more rows than are held, a scrollback save, and the first byte its program prints. That last one is why the
-//! lines that scroll out of a pane that is written to are kept as they are today: nothing is ever parsed into a lightened terminal, so
-//! the grid that takes the new lines is the whole one. A pane that was brought back is lightened again only after another whole grace
-//! of being left alone (`Light::used` and `PaneInner::printed`), so one that is read now and then does not pay for it each time.
+//! A pane is due when it has been QUIET for the whole grace, whether or not a window is attached to it (`fix37_server_light_attached`):
+//! no output, no attach or leaving, no resize, and nothing that brought it back (the list below). A window that has only stayed attached
+//! asks for nothing, because it keeps its OWN copy of the history of the panes it shows (`Terminal::term`): scrolling, selecting and
+//! copying (`Terminal::selection_text`), finding (`findbar.rs`, `search.rs`) and links (`links::link_at`) read that copy and send the
+//! server nothing. A window attaches every pane of every saved tab when it opens (`Workspace::restore`, `Terminal::attach`), so a rule
+//! that left attached panes whole would free nothing for the person who has a window open all day. The requests of a window that need
+//! rows of the server's grid are `Attach` (`Terminal::attach` when it opens, `Terminal::restore` when a tab that it let go of the history
+//! of after five seconds is shown again, the reconnect in `session.rs`) and `Resize` (`Terminal::set_size`); both wake the pane, below.
 //!
-//! What is not lightened: a pane that a window is attached to (the window may show it, and the wire cannot say that a window does not),
-//! a pane on the alternate screen (its history is on the grid that is switched out and can only be reached by switching, which clears
-//! the screen of the program), a pane that speaks the Tern Surface Protocol, and a pane with too few rows to be worth the work.
+//! Every way in to the rows of a pane, and where it wakes the pane (`PaneInner::wake`) before it reads them: the same for a pane that
+//! has a window attached as for one that has not (`server_light_attached_tests.rs` pins each against a pane that was never lightened):
+//! - the attach, and with it the replay for a second window or for one that comes back: `Server::attach`, before the snapshot is made
+//!   (the size a window may attach with is applied after the wake, as a reflow is made of the whole history);
+//! - a `Read` of more rows than are held: `Server::read` calls `wake_for_read`, and every read of a pane's text ends there: `cursio read`
+//!   with `-n`, the MCP tool `pane_read`, a plugin's `PanesRead` (`cursio wait` and `answer` read the screen, 0 rows, and wake nothing);
+//! - the scrollback save, made by the server's saving thread every second and once more as the server ends: `save_pane_in` wakes the
+//!   pane, after it has seen that the pane printed since it was last saved (`unsaved`), so a quiet pane is not woken by it every second;
+//! - a resize and the reflow of every row that it makes, from `Request::Resize` or from an attach that gives a size: `resize`, when the
+//!   columns or the rows change (a change of the size of a cell is not a change of the grid and leaves the pane as it is);
+//! - the first byte the program prints: `read_pane` parses through `PaneInner::parse_output`, and the end of a synchronized update that
+//!   never ended is made after a wake too. These are the only ways into the grid for writing, so what `osc::advance` writes across the
+//!   history (the start and the end of a command, a prompt's mark) is written into a whole grid.
+//!
+//! What never wakes it reads no row of the history: the screen (`snapshot::text(term, 0)` and `text_marked`), which `Cold` never touches
+//! because it packs history rows only. It is read for the menu on it, for a stop line, for the guard that decides whether the pane may be
+//! typed into, and for `explain`. The modes of the terminal (bracketed paste, application cursor keys) are flags. A search and a copy of
+//! a selection are not in the server at all: the window does them on its own copy, and reads the marks of its prompts (`marks.rs`) there.
+//!
+//! A pane that was brought back is lightened again only after another whole grace of being left alone (`Light::used` and
+//! `PaneInner::printed`), so one that is read now and then does not pay for it each time. The first byte after a quiet grace pays for
+//! the unpacking before it is parsed and sent on, which is why the lines that scroll out of a pane that is written to are kept as they
+//! are today: nothing is ever parsed into a lightened terminal, so the grid that takes the new lines is the whole one.
+//!
+//! What is not lightened: a pane on the alternate screen (its history is on the grid that is switched out and can only be reached by
+//! switching, which clears the screen of the program), a pane that speaks the Tern Surface Protocol, and a pane with too few rows to be
+//! worth the work. A window attached to one of these changes nothing about it.
 
 use super::*;
 use alacritty_terminal::grid::Grid;
@@ -29,8 +56,8 @@ use alacritty_terminal::term::cell::{Cell, CellExtra, Flags};
 use alacritty_terminal::vte::ansi::Color;
 use std::sync::OnceLock;
 
-/// How long a pane must be left alone before its old history is let go: no window attached to it or leaving it, nothing brought it
-/// back, and nothing printed. A test does not wait that long (`light_after`).
+/// How long a pane must be quiet before its old history is let go: no window attaching to it or leaving it, nothing brought it back,
+/// no resize, and nothing printed. A window that stays attached does not make a pane busy. A test does not wait that long (`light_after`).
 pub(super) const LIGHT_AFTER: Duration = Duration::from_secs(10 * 60);
 
 /// How often the server looks at its panes for one that is due.
@@ -59,7 +86,8 @@ pub(super) fn light_after() -> Duration {
 pub(super) struct Light {
     /// The oldest rows of the history while they are let go.
     pub(super) cold: Option<Cold>,
-    /// When a window last attached to the pane or left it, or the pane was last brought back.
+    /// When a window last attached to the pane, left it or resized it, or the pane was last brought back. A window that stays attached
+    /// does not move it.
     pub(super) used: Instant,
 }
 
@@ -76,12 +104,11 @@ impl PaneInner {
         self.light.cold.is_some()
     }
 
-    /// Whether nothing has asked for the pane for `after`: no window is attached, none attached or left, it was not brought back,
-    /// and its program printed nothing.
+    /// Whether nothing has asked for the pane for `after`: no window attached to it, left it or resized it, it was not brought back,
+    /// and its program printed nothing. Whether a window is attached now is not asked: it holds a copy of its own of the history it
+    /// shows, and the moments at which it needs the server's rows are the ones that are counted (see the head of this file).
     pub(super) fn left_alone(&self, now: Instant, after: Duration) -> bool {
-        self.subscribers.is_empty()
-            && now.saturating_duration_since(self.light.used) >= after
-            && now.saturating_duration_since(self.printed) >= after
+        now.saturating_duration_since(self.light.used) >= after && now.saturating_duration_since(self.printed) >= after
     }
 
     /// Whether there is something to let go of that can be given back exactly.
@@ -146,7 +173,7 @@ impl PaneInner {
         }
     }
 
-    /// Notes that a window has the pane now.
+    /// Notes that a window has just asked something of the pane (an attach, a resize).
     pub(super) fn used_now(&mut self) {
         self.light.used = Instant::now();
     }

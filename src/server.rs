@@ -4459,8 +4459,10 @@ fn resize(pane: &Pane, inner: &mut PaneInner, size: Size) {
         return;
     }
     if (inner.size.cols, inner.size.rows) != (size.cols, size.rows) {
-        // A new width wraps every row of the history again, so a pane that let go of its old history has it back first.
+        // A new width wraps every row of the history again, so a pane that let go of its old history has it back first; and a window that
+        // is resizing it is at work in it, so the grace is counted from here also for a pane that was whole (see `server_light`).
         inner.wake();
+        inner.used_now();
         inner.term.resize(GridSize(size.cols as usize, size.rows as usize));
     }
     inner.size = size;
@@ -5136,6 +5138,11 @@ mod light;
 #[cfg(test)]
 #[path = "server_light_tests.rs"]
 mod light_tests;
+
+/// A pane that a window is attached to is lightened too once it has been quiet for the grace, and every way in to its rows brings it back first.
+#[cfg(test)]
+#[path = "server_light_attached_tests.rs"]
+mod light_attached_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;

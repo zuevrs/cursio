@@ -1,6 +1,8 @@
-//! The lightening of a pane that nobody looks at (`server_light.rs`). The rule these pin: a window that attaches is given the SAME history
-//! it would have had without the lightening, every row in order with its attributes, and the screen as it is; a pane a window has, or
-//! had less than the grace ago, is never lightened; a pane that is written to while it is lightened keeps every line that scrolls out.
+//! The lightening of a pane that nobody has asked anything of for a while (`server_light.rs`). The rule these pin: a window that attaches
+//! is given the SAME history it would have had without the lightening, every row in order with its attributes, and the screen as it is;
+//! a pane that a window attached to, left or resized less than the grace ago is not lightened (a window that has stayed attached since
+//! is not asked about: `server_light_attached_tests.rs` pins what the lightening of such a pane is, and every way in to its rows); a pane
+//! that is written to while it is lightened keeps every line that scrolls out.
 //! The panes are the server's test panes (no program, no terminal), given a terminal of the size and history a test wants.
 
 use super::light::Cold;
@@ -12,10 +14,10 @@ use alacritty_terminal::term::cell::{Cell, Flags, Hyperlink};
 use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
 
 /// The grace period of these tests. Nothing waits for it: the tests say what time it is.
-const AFTER: Duration = Duration::from_secs(600);
+pub(super) const AFTER: Duration = Duration::from_secs(600);
 
 /// A time at which a pane that was made now has been left alone for the whole grace, and a little more.
-fn later() -> Instant {
+pub(super) fn later() -> Instant {
     Instant::now() + AFTER + Duration::from_secs(5)
 }
 
@@ -34,7 +36,7 @@ impl Rng {
     }
 }
 
-fn say(out: &mut Vec<u8>, text: impl AsRef<str>) {
+pub(super) fn say(out: &mut Vec<u8>, text: impl AsRef<str>) {
     out.extend_from_slice(text.as_ref().as_bytes());
 }
 
@@ -42,7 +44,7 @@ fn say(out: &mut Vec<u8>, text: impl AsRef<str>) {
 /// lines that wrap, tabs, a background cleared to the end of the line, the line-drawing set, and now and then a scroll region that is set
 /// and reset. Prompt marks are left out on purpose: an id of one carries the time it was made at, so two panes fed the same bytes would
 /// not hold equal cells (the test of marks compares a pane with itself).
-fn varied(lines: usize, seed: u64) -> Vec<u8> {
+pub(super) fn varied(lines: usize, seed: u64) -> Vec<u8> {
     let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
     let mut out = Vec::new();
     for n in 0..lines {
@@ -76,7 +78,7 @@ fn varied(lines: usize, seed: u64) -> Vec<u8> {
 }
 
 /// What `seq` prints: a number on each of `lines` lines.
-fn numbers(lines: usize) -> Vec<u8> {
+pub(super) fn numbers(lines: usize) -> Vec<u8> {
     let mut out = Vec::new();
     for n in 0..lines {
         say(&mut out, format!("{}\r\n", 10_000_000_000_u64 + n as u64));
@@ -85,7 +87,7 @@ fn numbers(lines: usize) -> Vec<u8> {
 }
 
 /// A pane of `server` whose terminal has `cols` by `rows` and keeps `scrollback` rows of history. The pane's inputs are kept alive.
-fn pane_of(server: &Server, id: u32, scrollback: usize, cols: u16, rows: u16) -> (Arc<Pane>, mpsc::Receiver<Vec<u8>>) {
+pub(super) fn pane_of(server: &Server, id: u32, scrollback: usize, cols: u16, rows: u16) -> (Arc<Pane>, mpsc::Receiver<Vec<u8>>) {
     let inputs = server.add_test_pane(id, None, "zsh", None);
     let pane = server.pane(id).expect("the pane was added");
     {
@@ -99,17 +101,17 @@ fn pane_of(server: &Server, id: u32, scrollback: usize, cols: u16, rows: u16) ->
 }
 
 /// Gives the pane what its program prints, the way the server does.
-fn feed(pane: &Pane, bytes: &[u8]) {
+pub(super) fn feed(pane: &Pane, bytes: &[u8]) {
     lock(&pane.inner).parse_output(bytes);
 }
 
 /// Lightens the pane as the server does when the grace has passed, and says how many rows it let go of.
-fn lighten(pane: &Pane) -> usize {
+pub(super) fn lighten(pane: &Pane) -> usize {
     lock(&pane.inner).lighten_if_due(later(), AFTER)
 }
 
 /// A window of the test server: what it is sent can be read from the queue.
-fn window(id: u64) -> (Arc<Client>, mpsc::Receiver<Frame>) {
+pub(super) fn window(id: u64) -> (Arc<Client>, mpsc::Receiver<Frame>) {
     let (out, queue) = mpsc::sync_channel::<Frame>(1024);
     let (stream, _far_end) = UnixStream::pair().expect("a pair of sockets");
     let client = Client { id, out, stream, alive: Arc::new(AtomicBool::new(true)), outside: false, native: false, feeds: AtomicBool::new(false), tabs: false };
@@ -117,7 +119,7 @@ fn window(id: u64) -> (Arc<Client>, mpsc::Receiver<Frame>) {
 }
 
 /// Every cell of the history and the screen of a pane, and where its cursor and its modes are: what a pane is, copied out of it.
-struct Image {
+pub(super) struct Image {
     columns: usize,
     history: usize,
     rows: Vec<Vec<Cell>>,
@@ -126,7 +128,7 @@ struct Image {
     mode: TermMode,
 }
 
-fn image_of(term: &Term<Events>) -> Image {
+pub(super) fn image_of(term: &Term<Events>) -> Image {
     let grid = term.grid();
     let rows = (-(grid.history_size() as i32)..grid.screen_lines() as i32)
         .map(|line| (0..grid.columns()).map(|column| grid[Line(line)][Column(column)].clone()).collect())
@@ -142,7 +144,7 @@ fn image_of(term: &Term<Events>) -> Image {
 }
 
 /// What differs between two copies, first of all, or nothing.
-fn difference(a: &Image, b: &Image) -> Option<String> {
+pub(super) fn difference(a: &Image, b: &Image) -> Option<String> {
     if (a.columns, a.history) != (b.columns, b.history) {
         return Some(format!("size: {} columns and {} history rows against {} and {}", a.columns, a.history, b.columns, b.history));
     }
@@ -163,7 +165,7 @@ fn difference(a: &Image, b: &Image) -> Option<String> {
     (a.mode != b.mode).then(|| format!("modes: {:?} against {:?}", a.mode, b.mode))
 }
 
-fn same(a: &Pane, b: &Pane, what: &str) {
+pub(super) fn same(a: &Pane, b: &Pane, what: &str) {
     let (x, y) = (image_of(&lock(&a.inner).term), image_of(&lock(&b.inner).term));
     if let Some(found) = difference(&x, &y) {
         panic!("{what}: {found}");
@@ -171,13 +173,13 @@ fn same(a: &Pane, b: &Pane, what: &str) {
 }
 
 /// What a window would be sent for the pane: the bytes of the whole screen and history, and the modes.
-fn snapshot_of(pane: &Pane) -> Vec<u8> {
+pub(super) fn snapshot_of(pane: &Pane) -> Vec<u8> {
     let mut inner = lock(&pane.inner);
     let title = inner.title.clone();
     snapshot::snapshot(&mut inner.term, title.as_deref())
 }
 
-fn cell_bytes(rows: usize, columns: usize) -> usize {
+pub(super) fn cell_bytes(rows: usize, columns: usize) -> usize {
     rows * columns * size_of::<Cell>()
 }
 
@@ -612,18 +614,27 @@ fn a_pane_is_due_only_when_nothing_has_asked_for_it_for_the_whole_grace() {
     assert!(inner.left_alone(base + Duration::from_secs(450) + AFTER, AFTER));
 }
 
+// Mended by `fix37_server_light_attached`: in r69 this pinned "a pane with a window attached is never lightened" (the test of that name,
+// which attached and looked three years on). A window that stays attached asks the server for nothing (it holds a copy of its own of the
+// history it shows), so the pane is due like one with no window: when nothing has asked for it for the grace, counted from the window's
+// own attach, and not before. The window is still attached afterwards.
 #[test]
-fn a_pane_with_a_window_attached_is_never_lightened() {
+fn a_pane_with_a_window_attached_is_lightened_when_it_has_been_quiet_for_the_whole_grace_and_not_before() {
     let server = Server::new_test_server();
     let (pane, _inputs) = pane_of(&server, 1, 9_000, 110, 32);
     feed(&pane, &numbers(3_000));
     let (client, _frames) = window(8);
     server.attach(&client, 1, None);
     let mut inner = lock(&pane.inner);
-    let years_on = Instant::now() + Duration::from_secs(3 * 365 * 24 * 3600);
-    assert!(!inner.left_alone(years_on, AFTER), "a window is attached");
-    assert_eq!(inner.lighten_if_due(years_on, AFTER), 0);
+    let attached = inner.light.used;
+    assert_eq!(inner.subscribers.len(), 1, "a window is attached");
+    assert!(!inner.left_alone(attached + AFTER - Duration::from_millis(1), AFTER), "a moment short of the grace since its attach");
+    assert_eq!(inner.lighten_if_due(attached + AFTER - Duration::from_millis(1), AFTER), 0);
     assert!(!inner.is_light());
+    assert!(inner.left_alone(attached + AFTER, AFTER));
+    assert!(inner.lighten_if_due(attached + AFTER, AFTER) > 2_000);
+    assert!(inner.is_light());
+    assert_eq!(inner.subscribers.len(), 1, "and the window is attached still");
 }
 
 #[test]
@@ -719,24 +730,30 @@ fn a_pane_that_shows_a_surface_is_not_lightened() {
     assert_eq!(lighten(&pane), 0);
 }
 
+// Mended by `fix37_server_light_attached`: pane 2 has a window attached and is quiet, and in r69 it was left whole ("1 and 5 are idle" and
+// only those were lightened: `[1, 5]` of 2). It is due now, as an idle pane with no window is; pane 7, whose window attached a minute ago,
+// is not.
 #[test]
 fn the_look_over_the_panes_lightens_only_the_ones_that_are_due() {
     let server = Server::new_test_server();
     let mut inputs = Vec::new();
-    for id in 1..=6 {
+    for id in 1..=7 {
         let (pane, kept) = pane_of(&server, id, 9_000, 110, 32);
         inputs.push(kept);
         feed(&pane, &numbers(if id == 6 { 300 } else { 3_000 }));
     }
     let (client, _frames) = window(3);
     server.attach(&client, 2, None);
+    server.attach(&client, 7, None);
     let now = Instant::now() + AFTER + Duration::from_secs(5);
-    // Pane 3 printed half a minute ago, pane 4 has a window that left a minute ago; pane 6 has too few rows; 1 and 5 are idle.
+    // Pane 3 printed half a minute ago, pane 4 has a window that left a minute ago, pane 7 has one that attached a minute ago; pane 6 has
+    // too few rows; 1 and 5 are idle, and so is 2, which has a window that attached long ago and has stayed.
     lock(&server.pane(3).expect("pane 3").inner).printed = now - Duration::from_secs(30);
     lock(&server.pane(4).expect("pane 4").inner).light.used = now - Duration::from_secs(60);
-    assert_eq!(server.lighten_idle_panes(now, AFTER), 2);
-    let light: Vec<u32> = (1..=6).filter(|&id| lock(&server.pane(id).expect("a pane").inner).is_light()).collect();
-    assert_eq!(light, vec![1, 5]);
+    lock(&server.pane(7).expect("pane 7").inner).light.used = now - Duration::from_secs(60);
+    assert_eq!(server.lighten_idle_panes(now, AFTER), 3);
+    let light: Vec<u32> = (1..=7).filter(|&id| lock(&server.pane(id).expect("a pane").inner).is_light()).collect();
+    assert_eq!(light, vec![1, 2, 5]);
     // Another look finds nothing more to do.
     assert_eq!(server.lighten_idle_panes(now, AFTER), 0);
 }
