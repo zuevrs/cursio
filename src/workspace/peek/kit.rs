@@ -539,7 +539,7 @@ impl Workspace {
                     .on_click(cx.listener(move |this_one, _: &ClickEvent, _, cx| this_one.kit_view(this, cx))),
                 move || id.to_string(),
             );
-            self.card_stop(id, segment, 999.0, window, cx, move |this_one, _, cx| this_one.kit_view(this, cx))
+            self.card_stop(id, segment, controls::RADIUS, window, cx, move |this_one, _, cx| this_one.kit_view(this, cx))
         };
         probe::named(
             controls::segmented(theme)

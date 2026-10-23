@@ -10,6 +10,9 @@
 //! - no words: `dot` (under 8 points on its smaller side), `bar` (a track or a bar), `disc` (a disc or a ring of a mark), `icon` (a round button
 //!   with an icon and no word on it), `switch` and `slider` (an on/off track, a slider's well and knob).
 //!
+//! The corner of a round button's keyboard ring, written as the number 999, is counted as a capsule too (`icon`): when a control becomes a
+//! rectangle its ring follows it (`card_stop`), and a 999 that is left in the code must be the ring of a round one.
+//!
 //! A new capsule fails here until its file has a row that says what it is, and a row that says more than its file has fails too: the table
 //! only gets shorter. `src/design.rs` is the ladder itself (it defines `R_FULL`), and the unit tests of a file are not read (`programs`).
 
@@ -69,7 +72,7 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/workspace/overview/timeline.rs", "dot 3, state 1", "the lane chip says a state; the rest are dots and the live edge, under 8 points"),
     ("src/workspace/overview/trays.rs", "count 1, dot 1", "the count of the cards of a tray, and a dot"),
     ("src/workspace/pane_view.rs", "state 6, count 1", "the chips of a pane's head say a state or how many are running"),
-    ("src/workspace/peek.rs", "dot 1", "the marker track along a change, 4 points"),
+    ("src/workspace/peek.rs", "dot 1, icon 2", "the marker track along a change, 4 points; the keyboard rings of the round close and step buttons, icon only"),
     ("src/workspace/peek/kit.rs", "icon 1", "the round remove cross of a diff comment, icon only"),
     ("src/workspace/rail_menus.rs", "disc 2", "the colour swatch of a tab's mark and its disc"),
     ("src/workspace/sidebar.rs", "dot 3", "the split line, the news dot and the resize edge, dots or under 8 points"),
@@ -97,7 +100,8 @@ fn is_name_byte(byte: Option<&u8>) -> bool {
     byte.is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
 }
 
-/// How many capsules a program draws: each `.rounded_full()` and each `R_FULL` as a whole name, in a line that is not a comment or a `use`.
+/// How many capsules a program draws: each `.rounded_full()`, each `R_FULL` as a whole name and each `999.0` that is handed to a ring or a wash as
+/// the corner of a round button (it is `R_FULL` written as a number), in a line that is not a comment or a `use`.
 fn capsules_in(text: &str) -> usize {
     text.lines()
         .map(str::trim_start)
@@ -110,7 +114,14 @@ fn capsules_in(text: &str) -> usize {
                     !(at.checked_sub(1).is_some_and(|before| is_name_byte(bytes.get(before))) || is_name_byte(bytes.get(at + name.len())))
                 })
                 .count();
-            line.matches(".rounded_full()").count() + names
+            let numbers = line
+                .match_indices("999.0")
+                .filter(|(at, number)| {
+                    !(at.checked_sub(1).is_some_and(|before| is_name_byte(bytes.get(before)) || bytes[before] == b'.')
+                        || is_name_byte(bytes.get(at + number.len())))
+                })
+                .count();
+            line.matches(".rounded_full()").count() + names + numbers
         })
         .sum()
 }
@@ -185,8 +196,14 @@ let end = px(design::R_FULL);
 const MANAGER_FULL: f32 = 1.0;
 const R_FULLER: f32 = 2.0;
 div().rounded(px(R_FULL)).child(a).rounded_full();
+self.card_stop(id, button, 999.0, window, cx, f);
+let later = [1999.0, 9990.0, 0.999];
 ";
-    assert_eq!(capsules_in(sample), 4, "two calls, a radius in a call and a radius in a let; not the comment, the use or the longer names");
+    assert_eq!(
+        capsules_in(sample),
+        5,
+        "two calls, a radius in a call, a radius in a let and the corner of a ring written as a number; not the comment, the use, the longer names or the longer numbers"
+    );
     assert_eq!(capsules_in(""), 0);
     assert_eq!(kinds_of("dot 7, bar 4"), Ok(vec![("dot", 7), ("bar", 4)]));
     assert!(kinds_of("dots 7").is_err() && kinds_of("dot 0").is_err() && kinds_of("dot").is_err() && kinds_of("dot x").is_err());

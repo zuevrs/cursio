@@ -223,7 +223,7 @@ impl Workspace {
                     )),
                     move || id.to_string(),
                 ),
-                999.0,
+                controls::RADIUS,
                 window,
                 cx,
                 move |this, _, cx| {
@@ -1564,7 +1564,7 @@ impl Workspace {
                 move || format!("peek-revert-{ix}"),
             );
             buttons.push(if idle {
-                self.card_stop(&format!("peek-revert-{ix}"), revert, 999.0, window, cx, move |this, window, cx| this.ship_revert_hunk(ix, window, cx))
+                self.card_stop(&format!("peek-revert-{ix}"), revert, controls::RADIUS, window, cx, move |this, window, cx| this.ship_revert_hunk(ix, window, cx))
                     .flex_none()
                     .into_any_element()
             } else {
@@ -1583,7 +1583,7 @@ impl Workspace {
             move || format!("peek-stage-{ix}"),
         );
         buttons.push(if idle {
-            self.card_stop(&format!("peek-stage-{ix}"), stage, 999.0, window, cx, move |this, window, cx| this.ship_hunk(ix, window, cx))
+            self.card_stop(&format!("peek-stage-{ix}"), stage, controls::RADIUS, window, cx, move |this, window, cx| this.ship_hunk(ix, window, cx))
                 .flex_none()
                 .into_any_element()
         } else {
