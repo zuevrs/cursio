@@ -1,0 +1,178 @@
+//! What the system says when a file, a folder or a program does not work, in the words a person can use. The system's own text reads
+//! `No such file or directory (os error 2)`, a library's `stream did not contain valid UTF-8` or `expected value at line 1 column 1`: the
+//! number says nothing, the library's words are the library's, and none of them says what happened to the thing the person asked for.
+//! A line that tells of such a failure puts the cause in the words below, after what was being done and to what (`cannot read
+//! ~/.claude/settings.json: permission was denied`), and keeps the path, the program or the position that the code already holds.
+//!
+//! The words are plain, in lower case and with no full stop, because they go after a colon or inside a sentence that a caller makes; a
+//! caller that starts a sentence with one gives it a capital (`tasks::sentence`). Nothing here guesses: a failure that has no words of its
+//! own below is told as the system told it, with only its number taken off.
+
+use std::fmt::Display;
+use std::io::{Error, ErrorKind};
+
+/// What `read_to_string` says of a file that is not text.
+const NOT_TEXT: &str = "stream did not contain valid UTF-8";
+
+/// What a person is told of a file that is not text, for the code that has read the bytes itself (`String::from_utf8` says
+/// `invalid utf-8 sequence of 1 bytes from index 5`).
+pub const NOT_TEXT_WORDS: &str = "it is not text that Cursio can read";
+
+/// The cause of a failure of the system, in words that go after a colon: `it is not there`, `permission was denied`, `the disk is full`.
+/// A cause that has no words below is what the system said, without its ` (os error 22)`, and with a small first letter where the
+/// system wrote the sentence (a message that a program made for itself is left as it is).
+pub fn why(error: &Error) -> String {
+    // A message that a program wrote for itself says more than the kind of the failure does (`the folder for pasted pictures is not
+    // the user's alone` is a `PermissionDenied`): it is kept.
+    if error.get_ref().is_some() {
+        return said(error);
+    }
+    let words = match error.kind() {
+        ErrorKind::NotFound => "it is not there",
+        ErrorKind::PermissionDenied => "permission was denied",
+        ErrorKind::AlreadyExists => "it is there already",
+        ErrorKind::NotADirectory => "part of the path is not a folder",
+        ErrorKind::IsADirectory => "it is a folder, not a file",
+        ErrorKind::StorageFull => "the disk is full",
+        ErrorKind::ReadOnlyFilesystem => "the disk is read-only",
+        ErrorKind::TimedOut => "it took too long",
+        ErrorKind::ConnectionRefused => "the connection was refused",
+        ErrorKind::BrokenPipe | ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted => "the connection was lost",
+        ErrorKind::InvalidData if error.to_string() == NOT_TEXT => NOT_TEXT_WORDS,
+        _ => return said(error),
+    };
+    words.to_string()
+}
+
+/// What the system said, as it said it, with no number: `Too many open files (os error 24)` is `too many open files`.
+fn said(error: &Error) -> String {
+    let text = error.to_string();
+    let text = text.find(" (os error ").map_or(text.as_str(), |at| &text[..at]).trim().trim_end_matches('.');
+    if text.is_empty() {
+        return "the system gave no reason".to_string();
+    }
+    // Only the system's own sentence starts with a capital that is not a name; a message that a program wrote for itself is kept.
+    if error.raw_os_error().is_none() {
+        return text.to_string();
+    }
+    let mut letters = text.chars();
+    match letters.next() {
+        Some(first) => first.to_lowercase().chain(letters).collect(),
+        None => String::new(),
+    }
+}
+
+/// `cannot read ~/x: it is not there`: what was being done (`read`, `write`, `make`), to what, and why.
+pub fn cannot(verb: &str, what: impl Display, error: &Error) -> String {
+    format!("cannot {verb} {what}: {}", why(error))
+}
+
+/// What a program that did not start says: `git was not found` where it is not there, and else why it did not start.
+pub fn not_started(program: impl Display, error: &Error) -> String {
+    match error.kind() {
+        ErrorKind::NotFound => format!("{program} was not found"),
+        _ => format!("{program} did not start: {}", why(error)),
+    }
+}
+
+/// Where a JSON text stops making sense, as a person counts: `line 3, column 5`. The library's own message (`expected value at line 3
+/// column 5`, `key must be a string at ...`) is its parser's and not a person's; the place is what a person can go to.
+pub fn json_place(error: &serde_json::Error) -> String {
+    if error.line() == 0 {
+        return "it is not read as JSON".to_string();
+    }
+    format!("line {}, column {}", error.line(), error.column().max(1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn os(code: i32) -> Error {
+        Error::from_raw_os_error(code)
+    }
+
+    #[test]
+    fn the_failures_that_come_most_are_told_in_a_few_plain_words() {
+        for (error, words) in [
+            (os(libc::ENOENT), "it is not there"),
+            (os(libc::EACCES), "permission was denied"),
+            (os(libc::EPERM), "permission was denied"),
+            (os(libc::EEXIST), "it is there already"),
+            (os(libc::ENOTDIR), "part of the path is not a folder"),
+            (os(libc::EISDIR), "it is a folder, not a file"),
+            (os(libc::ENOSPC), "the disk is full"),
+            (os(libc::EROFS), "the disk is read-only"),
+            (os(libc::ETIMEDOUT), "it took too long"),
+            (os(libc::ECONNREFUSED), "the connection was refused"),
+            (os(libc::EPIPE), "the connection was lost"),
+            (os(libc::ECONNRESET), "the connection was lost"),
+        ] {
+            assert_eq!(why(&error), words, "{error:?}");
+        }
+    }
+
+    #[test]
+    fn a_file_that_is_not_text_says_so_and_no_other_invalid_data_is_made_to() {
+        let dir = std::env::temp_dir().join(format!("cursio-io-words-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("binary");
+        std::fs::write(&file, [0xff, 0xfe, 0x00, 0x80]).unwrap();
+        let error = std::fs::read_to_string(&file).unwrap_err();
+        assert_eq!(why(&error), "it is not text that Cursio can read");
+        let other = Error::new(ErrorKind::InvalidData, "the header is cut short");
+        assert_eq!(why(&other), "the header is cut short", "a message that a program made is kept");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_the_system_said_has_no_number_and_no_capital_where_it_has_no_words_here() {
+        assert_eq!(why(&os(libc::EMFILE)), "too many open files");
+        assert_eq!(why(&os(libc::EINVAL)), "invalid argument");
+        // A message of a program's own keeps its capital and loses nothing but a full stop.
+        assert_eq!(why(&Error::other("Permission denied (publickey).")), "Permission denied (publickey)");
+        assert_eq!(why(&Error::other("")), "the system gave no reason");
+    }
+
+    #[test]
+    fn a_message_that_a_program_wrote_is_kept_even_where_its_kind_has_words_of_its_own() {
+        for (kind, message) in [
+            (ErrorKind::PermissionDenied, "the folder for pasted pictures is not the user's alone"),
+            (ErrorKind::NotFound, "no such agent in the list"),
+            (ErrorKind::AlreadyExists, "a task of that name is there"),
+        ] {
+            assert_eq!(why(&Error::new(kind, message)), message);
+        }
+        // A kind with no message of its own is told in the words of the kind.
+        assert_eq!(why(&Error::from(ErrorKind::NotFound)), "it is not there");
+    }
+
+    #[test]
+    fn a_failure_that_the_disk_makes_is_told_for_what_was_asked() {
+        let dir = std::env::temp_dir().join(format!("cursio-io-words-ask-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let missing = dir.join("settings.json");
+        let error = std::fs::read_to_string(&missing).unwrap_err();
+        assert_eq!(cannot("read", missing.display(), &error), format!("cannot read {}: it is not there", missing.display()));
+        let error = std::fs::read_to_string(&dir).unwrap_err();
+        assert_eq!(cannot("read", "the folder", &error), "cannot read the folder: it is a folder, not a file");
+        let error = std::fs::create_dir(dir.join("a").join("b")).unwrap_err();
+        assert_eq!(cannot("make", "b", &error), "cannot make b: it is not there");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_program_that_is_not_there_is_not_found_and_one_that_will_not_run_says_why() {
+        assert_eq!(not_started("git", &os(libc::ENOENT)), "git was not found");
+        assert_eq!(not_started("/bin/zsh", &os(libc::EACCES)), "/bin/zsh did not start: permission was denied");
+        assert_eq!(not_started("ssh", &os(libc::ENOEXEC)), "ssh did not start: exec format error");
+    }
+
+    #[test]
+    fn a_json_text_that_breaks_says_where_and_none_of_the_parsers_words() {
+        for (text, place) in [("{ no", "line 1, column 4"), ("{\"a\": 1,\n  \"b\": }", "line 2, column 8"), ("", "line 1, column 1"), ("[1, 2", "line 1, column 5")] {
+            let error = serde_json::from_str::<serde_json::Value>(text).unwrap_err();
+            assert_eq!(json_place(&error), place, "{text:?} read as {error}");
+        }
+    }
+}

@@ -12,6 +12,8 @@
 //! (`include`).
 
 mod include;
+#[cfg(test)]
+mod words_tests;
 /// The name of a task from what it was asked to do: only the window asks for it.
 #[cfg(feature = "gui")]
 mod name;
@@ -106,7 +108,7 @@ struct Said {
 impl Said {
     /// Its complaint, in a line: what a person is told.
     fn complaint(&self) -> String {
-        let line = self.err.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("git failed");
+        let line = self.err.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("git failed without saying why");
         line.strip_prefix("fatal: ").or_else(|| line.strip_prefix("error: ")).unwrap_or(line).to_string()
     }
 }
@@ -117,9 +119,12 @@ fn drain<R: Read + std::os::fd::AsRawFd + Send + 'static>(pipe: Option<R>) -> cr
     crate::gitops::drain(pipe, MOST_SAID as usize)
 }
 
+/// What a person is told when there is no git to run: the one thing to do about it.
+const NO_GIT: &str = "git is not installed: install it, then try again";
+
 /// Runs git in a folder with these arguments: no shell, no password asked, and ended if it takes too long.
 fn run(dir: &Path, args: &[&str], patience: Duration) -> Result<Said, String> {
-    let program = disk::git().ok_or("git is not here")?;
+    let program = disk::git().ok_or(NO_GIT)?;
     let mut command = Command::new(program);
     command
         .arg("-C")
@@ -132,7 +137,7 @@ fn run(dir: &Path, args: &[&str], patience: Duration) -> Result<Said, String> {
         .stderr(Stdio::piped());
     // `-C` does not undo a `GIT_DIR` of the caller: `archive` would remove another repository's worktree and branch.
     crate::gitops::forget_repository(&mut command);
-    let mut child = command.spawn().map_err(|error| format!("cannot run git: {error}"))?;
+    let mut child = command.spawn().map_err(|error| format!("cannot run git: {}", crate::io_words::why(&error)))?;
     let (out, err) = (drain(child.stdout.take()), drain(child.stderr.take()));
     let deadline = Instant::now() + patience;
     let status = loop {
@@ -146,7 +151,7 @@ fn run(dir: &Path, args: &[&str], patience: Duration) -> Result<Said, String> {
             }
         }
     };
-    let status = status.ok_or_else(|| format!("git did not answer in {}", crate::elapsed::span(patience.as_secs())))?;
+    let status = status.ok_or_else(|| format!("git did not answer in {}: try again", crate::elapsed::span(patience.as_secs())))?;
     let until = Instant::now() + crate::gitops::GRACE;
     let (out, err) = (out.take(until), err.take(until));
     Ok(Said {
@@ -272,7 +277,7 @@ fn read_settings(top: &Path) -> (Settings, Option<String>) {
             text
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return (Settings::default(), None),
-        Err(error) => return (Settings::default(), Some(format!("{SETTINGS} cannot be read: {error}"))),
+        Err(error) => return (Settings::default(), Some(format!("{SETTINGS} cannot be read: {}", crate::io_words::why(&error)))),
     };
     if text.len() as u64 > MOST_SETTINGS {
         return (Settings::default(), Some(format!("{SETTINGS} is too big to be a list of files and a command")));
@@ -544,7 +549,7 @@ struct Marker {
 
 fn write_marker(admin: &Path, marker: &Marker) -> Result<(), String> {
     let text = toml::to_string(marker).map_err(|error| error.to_string())?;
-    fs::write(admin.join(MARKER), text).map_err(|error| error.to_string())
+    fs::write(admin.join(MARKER), text).map_err(|error| crate::io_words::why(&error))
 }
 
 fn read_marker(admin: &Path) -> Option<Marker> {
@@ -708,7 +713,7 @@ fn ensure_parent_inside(new: &Path, relative: &Path) -> Result<(), String> {
                     }
                 }
                 Ok(_) => return Err("its place in the task is not a folder".to_string()),
-                Err(_) => fs::create_dir(&at).map_err(|error| error.to_string())?,
+                Err(_) => fs::create_dir(&at).map_err(|error| crate::io_words::why(&error))?,
             }
         }
         // A folder of the new worktree that is a link must not take the file out of it.
@@ -724,7 +729,7 @@ fn carry_one(top: &Path, new: &Path, relative: &Path, cow: bool) -> Result<(), S
     if !from.starts_with(top) {
         return Err("it is a link that leaves the project".to_string());
     }
-    let meta = fs::metadata(&from).map_err(|error| error.to_string())?;
+    let meta = fs::metadata(&from).map_err(|error| crate::io_words::why(&error))?;
     if !meta.is_file() {
         return Err("it is not a file".to_string());
     }
@@ -740,19 +745,19 @@ fn carry_one(top: &Path, new: &Path, relative: &Path, cow: bool) -> Result<(), S
     if cow && matches!(try_clonefile(&from, &to), Ok(CowOutcome::Cloned)) {
         if let Err(error) = fs::set_permissions(&to, mode) {
             let _ = fs::remove_file(&to);
-            return Err(error.to_string());
+            return Err(crate::io_words::why(&error));
         }
         return Ok(());
     }
-    let mut source = fs::File::open(&from).map_err(|error| error.to_string())?;
+    let mut source = fs::File::open(&from).map_err(|error| crate::io_words::why(&error))?;
     let mut target = match fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&to) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => return Err("it is there already".to_string()),
-        Err(error) => return Err(error.to_string()),
+        Err(error) => return Err(crate::io_words::why(&error)),
     };
     let copied = std::io::copy(&mut source, &mut target)
-        .map_err(|error| error.to_string())
-        .and_then(|_| fs::set_permissions(&to, mode).map_err(|error| error.to_string()));
+        .map_err(|error| crate::io_words::why(&error))
+        .and_then(|_| fs::set_permissions(&to, mode).map_err(|error| crate::io_words::why(&error)));
     if let Err(error) = copied {
         let _ = fs::remove_file(&to);
         return Err(error);
@@ -932,7 +937,7 @@ fn run_setup(shell: &Path, flags: &[&str], new: &Path, top: &Path, name: &str, c
     let failed = |why: String| Setup::Failed { command: command.to_string(), why, log: log.clone() };
     let file = match fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&log) {
         Ok(file) => file,
-        Err(error) => return failed(format!("cannot keep its words in {}: {error}", log.display())),
+        Err(error) => return failed(format!("cannot keep its words in {}: {}", log.display(), crate::io_words::why(&error))),
     };
     use std::io::Write as _;
     let _ = writeln!(&file, "$ {command}");
@@ -962,7 +967,7 @@ fn run_setup(shell: &Path, flags: &[&str], new: &Path, top: &Path, name: &str, c
     }
     let mut child = match process.spawn() {
         Ok(child) => child,
-        Err(error) => return failed(format!("cannot run {}: {error}", shell.display())),
+        Err(error) => return failed(format!("cannot run {}: {}", shell.display(), crate::io_words::why(&error))),
     };
     let group = child.id() as i32;
     let deadline = Instant::now() + patience;

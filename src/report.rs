@@ -623,7 +623,7 @@ pub fn make(out: Option<&Path>) -> Result<Report, String> {
     let out = out.map(Path::to_path_buf).unwrap_or_else(|| config::data_dir().join("reports"));
     // The folder that Cursio keeps its reports in is private; one that the person names is theirs, as it is.
     let made = if own { private_dir(&out) } else { std::fs::create_dir_all(&out) };
-    made.map_err(|error| format!("{}: {error}", out.display()))?;
+    made.map_err(|error| format!("{}: {}", out.display(), crate::io_words::why(&error)))?;
     write(&out, &format!("cursio-report-{}", stamp(unix)), &gather(unix), true)
 }
 

@@ -156,7 +156,7 @@ fn folder_inside<'a>(root: &Path, path: &'a Path) -> Result<&'a Path, String> {
 /// not written over: `create_new` and `create_dir` refuse it.
 fn make_entry(root: &Path, path: &Path, make: Make) -> Result<(), String> {
     let parent = folder_inside(root, path)?;
-    std::fs::create_dir_all(parent).map_err(|error| format!("The folder was not made: {error}"))?;
+    std::fs::create_dir_all(parent).map_err(|error| format!("The folder was not made: {}", crate::io_words::why(&error)))?;
     let made = match make {
         Make::File => std::fs::OpenOptions::new().write(true).create_new(true).open(path).map(drop),
         Make::Folder => std::fs::create_dir(path),
@@ -165,7 +165,7 @@ fn make_entry(root: &Path, path: &Path, make: Make) -> Result<(), String> {
         if error.kind() == std::io::ErrorKind::AlreadyExists {
             "There is something with that name already".to_string()
         } else {
-            format!("The {} was not made: {error}", make.word())
+            format!("The {} was not made: {}", make.word(), crate::io_words::why(&error))
         }
     })
 }
@@ -547,6 +547,22 @@ mod tests {
 
     fn paths(names: &[&str]) -> Vec<PathBuf> {
         names.iter().map(|name| PathBuf::from(format!("/work/app/{name}"))).collect()
+    }
+
+    #[test]
+    fn a_file_or_folder_that_the_disk_will_not_make_says_why_in_plain_words() {
+        let root = std::env::temp_dir().join(format!("cursio-make-entry-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        // A name that is longer than any disk takes.
+        let long = "n".repeat(300);
+        assert_eq!(make_entry(&root, &root.join(&long), Make::File), Err("The file was not made: file name too long".to_string()));
+        assert_eq!(make_entry(&root, &root.join(&long), Make::Folder), Err("The folder was not made: file name too long".to_string()));
+        // A file where the folders have to be made.
+        std::fs::write(root.join("in-the-way"), "x").unwrap();
+        let said = make_entry(&root, &root.join("in-the-way").join("a").join("b.rs"), Make::File);
+        assert_eq!(said, Err("The folder was not made: part of the path is not a folder".to_string()));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

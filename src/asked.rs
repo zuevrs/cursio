@@ -441,7 +441,7 @@ pub fn command_for(exe: &Path, root: &Path, argv: &[String]) -> Command {
 /// which it started in a group of its own), and what is still there a moment later is killed.
 fn run_list(mut command: Command, within: Duration) -> Result<Vec<Listed>, String> {
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0);
-    let mut child = command.spawn().map_err(|error| format!("cannot run it: {error}"))?;
+    let mut child = command.spawn().map_err(|error| format!("cannot run it: {}", crate::io_words::why(&error)))?;
     let pid = child.id() as i32;
     let printed = |pipe: Option<Box<dyn Read + Send>>| {
         std::thread::spawn(move || {
@@ -1305,6 +1305,8 @@ mod tests {
         assert_eq!(ask_with(says("exit 3"), Duration::from_secs(20)), Err("it ended with code 3".to_string()));
         assert!(ask_with(says("echo hello"), Duration::from_secs(20)).unwrap_err().contains("not a list"));
         assert!(ask_with(Command::new("/nonexistent/cursio"), Duration::from_secs(20)).unwrap_err().contains("cannot run"));
+        // The cause is said in words, not as the system's `No such file or directory (os error 2)`.
+        assert_eq!(ask_with(Command::new("/nonexistent/cursio"), Duration::from_secs(20)), Err("cannot run it: it is not there".to_string()));
     }
 
     #[test]

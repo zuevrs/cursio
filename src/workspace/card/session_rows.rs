@@ -587,7 +587,7 @@ impl Workspace {
             }
         }
         if let Err(why) = saved {
-            cx.emit(WorkspaceEvent::Tell(format!("What was done to the sessions could not be saved: {why}")));
+            cx.emit(WorkspaceEvent::Tell(format!("What was done to the sessions could not be saved: {}", crate::io_words::why(&why))));
         }
         cx.notify();
     }

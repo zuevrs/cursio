@@ -92,7 +92,7 @@ pub fn inside(root: &Path, path: &str) -> Result<PathBuf, String> {
     if path.chars().any(char::is_control) {
         return Err("the path has a character in it that no file name has".to_string());
     }
-    let root = root.canonicalize().map_err(|error| format!("the project's folder cannot be read: {error}"))?;
+    let root = root.canonicalize().map_err(|error| format!("the project's folder cannot be read: {}", crate::io_words::why(&error)))?;
     let given = Path::new(path);
     if given.components().any(|part| part == Component::ParentDir) {
         return Err(format!("{path} goes up with `..`: give the path from the project's root"));
@@ -100,7 +100,7 @@ pub fn inside(root: &Path, path: &str) -> Result<PathBuf, String> {
     let wanted = if given.is_absolute() { given.to_path_buf() } else { root.join(given) };
     let real = wanted.canonicalize().map_err(|error| match error.kind() {
         std::io::ErrorKind::NotFound => format!("{path} is not in the project"),
-        _ => format!("{path} cannot be read: {error}"),
+        _ => format!("{path} cannot be read: {}", crate::io_words::why(&error)),
     })?;
     if real.starts_with(&root) {
         Ok(real)
@@ -214,7 +214,7 @@ pub struct Page {
 /// the start of the first one when it is longer than that. A folder, a file that is not text and one that is too big
 /// are refused, each with what is the matter.
 pub fn page(file: &Path, from: Option<usize>, to: Option<usize>, most: usize) -> Result<Page, String> {
-    let meta = std::fs::metadata(file).map_err(|error| format!("it cannot be read: {error}"))?;
+    let meta = std::fs::metadata(file).map_err(|error| format!("it cannot be read: {}", crate::io_words::why(&error)))?;
     if !meta.is_file() {
         return Err("it is a folder, not a file: list it instead".to_string());
     }
@@ -222,7 +222,7 @@ pub fn page(file: &Path, from: Option<usize>, to: Option<usize>, most: usize) ->
         return Err(format!("it is {} bytes, and a file of more than {FILE_MOST} is not read through this", meta.len()));
     }
     let mut bytes = Vec::new();
-    std::fs::File::open(file).and_then(|mut open| open.read_to_end(&mut bytes)).map_err(|error| format!("it cannot be read: {error}"))?;
+    std::fs::File::open(file).and_then(|mut open| open.read_to_end(&mut bytes)).map_err(|error| format!("it cannot be read: {}", crate::io_words::why(&error)))?;
     if bytes.iter().take(8000).any(|byte| *byte == 0) {
         return Err(format!("it is not a text file ({} bytes): its contents are not shown", meta.len()));
     }

@@ -105,7 +105,7 @@ fn read(path: &Path) -> Result<Option<String>, String> {
     match std::fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(format!("cannot read {}: {error}", path.display())),
+        Err(error) => Err(crate::io_words::cannot("read", path.display(), &error)),
     }
 }
 
@@ -187,7 +187,7 @@ fn command_in(verb: &str, which: Which, folder: &Path, dry: bool) -> (Vec<String
                 return (vec![format!("would write {place}: {lines} lines (nothing was written)")], None);
             }
             if let Err(error) = write(&path, which.source()) {
-                return (Vec::new(), Some(format!("cannot write {}: {error}", path.display())));
+                return (Vec::new(), Some(crate::io_words::cannot("write", path.display(), &error)));
             }
             let mut lines = vec![if older {
                 format!("replaced an older Cursio's extension in {place}")
@@ -209,7 +209,7 @@ fn command_in(verb: &str, which: Which, folder: &Path, dry: bool) -> (Vec<String
             }
             match std::fs::remove_file(&path) {
                 Ok(()) => (vec![format!("took Cursio's extension out of {place}")], None),
-                Err(error) => (Vec::new(), Some(format!("cannot remove {}: {error}", path.display()))),
+                Err(error) => (Vec::new(), Some(crate::io_words::cannot("remove", path.display(), &error))),
             }
         }
     }

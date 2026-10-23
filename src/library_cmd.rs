@@ -473,7 +473,7 @@ fn read_text(file: &str) -> Result<String, (i32, String)> {
         std::io::stdin()
             .take(most as u64 + 1)
             .read_to_string(&mut text)
-            .map_err(|error| bad(format!("cannot read standard input: {error}")))?;
+            .map_err(|error| bad(format!("cannot read standard input: {}", crate::io_words::why(&error))))?;
         if text.len() > most {
             return Err(bad(format!("standard input is too large (at most {} KB)", most / 1024)));
         }

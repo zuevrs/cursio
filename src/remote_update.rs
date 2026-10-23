@@ -387,8 +387,8 @@ pub fn update(
     }
     if plan.send {
         let path = program_for(job.host, &theirs, ours, exe, helpers)?;
-        let file = File::open(&path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
-        let size = file.metadata().map_err(|error| format!("cannot read {}: {error}", path.display()))?.len();
+        let file = File::open(&path).map_err(|error| crate::io_words::cannot("read", path.display(), &error))?;
+        let size = file.metadata().map_err(|error| crate::io_words::cannot("read", path.display(), &error))?.len();
         tell(Step::Sending { sent: 0, of: size });
         let mut body = Counting { file, sent: 0, of: size, last: 0, tell };
         let done = job.ssh.put(&send_script(job.dir, &plan.build, size), &mut body)?;
@@ -495,7 +495,7 @@ pub fn check_and_update_remote_with(
 /// Compares local `CURSIO_BUILD` and platform with `machine` over SSH, and streams/installs the updated
 /// headless `cursio` binary atomically when the remote build differs.
 pub fn check_and_update_remote(machine: &crate::config::MachineConfig) -> Result<Outcome, String> {
-    let exe = std::env::current_exe().map_err(|error| format!("cannot tell which program this is: {error}"))?;
+    let exe = std::env::current_exe().map_err(|error| format!("cannot tell which program this is: {}", crate::io_words::why(&error)))?;
     let helpers = crate::remote::helper_dirs(&exe);
     let ours = Platform::own();
     let over = crate::remote::over(machine);

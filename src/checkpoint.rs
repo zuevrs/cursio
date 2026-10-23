@@ -475,7 +475,7 @@ impl Git {
     fn say(&self, args: &[&str], input: Option<Vec<u8>>) -> Result<Said> {
         let program = crate::disk::git().ok_or(Error::NoGit)?;
         let mut command = self.command(&program, args, input.is_some());
-        let mut child = command.spawn().map_err(|error| Error::Git(format!("git did not start: {error}")))?;
+        let mut child = command.spawn().map_err(|error| Error::Git(format!("git did not start: {}", crate::io_words::why(&error))))?;
         if let Some(bytes) = input
             && let Some(mut stdin) = child.stdin.take()
         {

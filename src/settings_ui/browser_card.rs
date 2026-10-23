@@ -87,10 +87,10 @@ fn clear_profile(dir: &Path) -> Result<bool, String> {
     let meta = match std::fs::symlink_metadata(dir) {
         Ok(meta) => meta,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(error) => return Err(format!("the profile could not be looked at: {error}")),
+        Err(error) => return Err(format!("the profile could not be looked at: {}", crate::io_words::why(&error))),
     };
     let gone = if meta.is_dir() { std::fs::remove_dir_all(dir) } else { std::fs::remove_file(dir) };
-    gone.map(|()| true).map_err(|error| format!("the profile could not be removed: {error}"))
+    gone.map(|()| true).map_err(|error| format!("the profile could not be removed: {}", crate::io_words::why(&error)))
 }
 
 /// Whether an agent opened a page a moment ago. A clock that is behind the file's own is taken as "now": better not to stop it.
@@ -351,6 +351,16 @@ mod tests {
             assert!(std::fs::symlink_metadata(&link).is_err(), "the link is gone");
             assert!(other.join("keep.txt").exists(), "what it pointed at is not");
         }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_profile_that_cannot_be_looked_at_or_taken_away_says_why_in_plain_words() {
+        let dir = scratch("why");
+        // A file where the folder of the profile should be: the way to the profile is not a way.
+        file(&dir.join("browser"));
+        let said = clear_profile(&dir.join("browser").join("profile")).unwrap_err();
+        assert_eq!(said, "the profile could not be looked at: part of the path is not a folder");
         let _ = std::fs::remove_dir_all(dir);
     }
 

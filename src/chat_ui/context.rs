@@ -832,7 +832,7 @@ pub fn read(root: &Path, want: &Want, files: &[String]) -> Result<Snapshot, Stri
         Want::Folder(path) => read_folder(root, path, files),
         Want::Url(url) => url_snapshot(url, &fetch(url)?),
         Want::Symbol(symbol) => {
-            let text = std::fs::read_to_string(root.join(&symbol.path)).map_err(|why| format!("{} could not be read: {why}", symbol.path))?;
+            let text = std::fs::read_to_string(root.join(&symbol.path)).map_err(|why| format!("{} could not be read: {}", symbol.path, crate::io_words::why(&why)))?;
             let text = symbol_text(&text, symbol).ok_or_else(|| format!("{} is not in {} any more", symbol.name, symbol.path))?;
             Ok(Snapshot { kind: Kind::Symbol, label: symbol.name.clone(), text })
         }
@@ -899,7 +899,7 @@ fn fetch(url: &str) -> Result<Vec<u8>, String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|why| format!("curl could not be run: {why}"))?;
+        .map_err(|why| format!("curl could not be run: {}", crate::io_words::why(&why)))?;
     let mut body = Vec::new();
     if let Some(out) = child.stdout.take() {
         let _ = out.take(MOST_PAGE_BYTES + 1).read_to_end(&mut body);
@@ -908,7 +908,7 @@ fn fetch(url: &str) -> Result<Vec<u8>, String> {
         let _ = child.kill();
         body.truncate(MOST_PAGE_BYTES as usize);
     }
-    let status = child.wait().map_err(|why| format!("curl did not end: {why}"))?;
+    let status = child.wait().map_err(|why| format!("curl did not end: {}", crate::io_words::why(&why)))?;
     if !status.success() && body.is_empty() {
         let mut why = String::new();
         if let Some(err) = child.stderr.take() {

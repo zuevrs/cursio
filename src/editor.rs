@@ -429,7 +429,7 @@ pub fn nobody() -> String {
 }
 
 pub fn failed(editor: Editor, error: &std::io::Error) -> String {
-    format!("{} did not start: {error}", editor.name())
+    format!("{} did not start: {}", editor.name(), crate::io_words::why(error))
 }
 
 pub fn not_connected(machine: &str) -> String {

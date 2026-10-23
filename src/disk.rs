@@ -865,14 +865,14 @@ pub fn glance(root: &Path, path: &str, most_bytes: u64, most_lines: usize) -> Re
     if !inside(path) {
         return Err("That is not a file of the project.".to_string());
     }
-    let file = open_nowait(&root.join(path)).map_err(|why| format!("It cannot be read: {why}."))?;
-    let meta = file.metadata().map_err(|why| format!("It cannot be read: {why}."))?;
+    let file = open_nowait(&root.join(path)).map_err(|why| format!("It cannot be read: {}.", crate::io_words::why(&why)))?;
+    let meta = file.metadata().map_err(|why| format!("It cannot be read: {}.", crate::io_words::why(&why)))?;
     if !meta.is_file() {
         return Err("It is not a file.".to_string());
     }
     let size = meta.len();
     let mut bytes = Vec::new();
-    file.take(most_bytes).read_to_end(&mut bytes).map_err(|why| format!("It cannot be read: {why}."))?;
+    file.take(most_bytes).read_to_end(&mut bytes).map_err(|why| format!("It cannot be read: {}.", crate::io_words::why(&why)))?;
     if bytes.iter().take(8000).any(|byte| *byte == 0) {
         return Ok(Glance { size, text: None, lines: 0, cut: false });
     }

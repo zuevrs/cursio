@@ -268,11 +268,11 @@ pub fn times_asked() -> u32 {
 /// screen, and must not touch the real one.
 pub fn take(area: (i64, i64, i64, i64), out: &Path, stand_in: bool) -> Result<(), String> {
     if let Some(dir) = out.parent() {
-        make_dir(dir).map_err(|error| format!("{} cannot be made: {error}", dir.display()))?;
+        make_dir(dir).map_err(|error| format!("{} cannot be made: {}", dir.display(), crate::io_words::why(&error)))?;
     }
     let _ = std::fs::remove_file(out);
     if stand_in {
-        std::fs::write(out, placeholder()).map_err(|error| format!("{} cannot be written: {error}", out.display()))?;
+        std::fs::write(out, placeholder()).map_err(|error| format!("{} cannot be written: {}", out.display(), crate::io_words::why(&error)))?;
     } else {
         if !cfg!(target_os = "macos") {
             return Err("the screen can only be pictured on a Mac".to_string());
@@ -281,7 +281,7 @@ pub fn take(area: (i64, i64, i64, i64), out: &Path, stand_in: bool) -> Result<()
         let done = std::process::Command::new(tool)
             .args(args)
             .output()
-            .map_err(|error| format!("screencapture could not be run: {error}"))?;
+            .map_err(|error| format!("screencapture could not be run: {}", crate::io_words::why(&error)))?;
         let said = String::from_utf8_lossy(&done.stderr).trim().to_string();
         if !done.status.success() || !out.exists() {
             return Err(if said.is_empty() { "screencapture made no picture".to_string() } else { said });

@@ -680,16 +680,16 @@ pub fn scheme_id(source: Source, name: Option<&str>) -> String {
 /// A regular file's bytes, if it is a file and not more than `most` of them.
 pub(crate) fn read_limited(path: &Path, most: u64) -> Result<Vec<u8>, String> {
     use std::io::Read as _;
-    let metadata = std::fs::metadata(path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+    let metadata = std::fs::metadata(path).map_err(|error| crate::io_words::cannot("read", path.display(), &error))?;
     if !metadata.is_file() {
         return Err(format!("{} is not a file", path.display()));
     }
     if metadata.len() > most {
         return Err(format!("{} is {} bytes, which is more than the {most} that are read", path.display(), metadata.len()));
     }
-    let file = std::fs::File::open(path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+    let file = std::fs::File::open(path).map_err(|error| crate::io_words::cannot("read", path.display(), &error))?;
     let mut bytes = Vec::new();
-    file.take(most + 1).read_to_end(&mut bytes).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+    file.take(most + 1).read_to_end(&mut bytes).map_err(|error| crate::io_words::cannot("read", path.display(), &error))?;
     if bytes.len() as u64 > most {
         return Err(format!("{} is longer than the {most} bytes that are read", path.display()));
     }
@@ -811,7 +811,7 @@ pub fn apply_in(config_file: &Path, undo_dir: &Path, imported: &Imported, unix_s
     let before = match std::fs::read_to_string(config_file) {
         Ok(text) => Some(text),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => return Err(format!("cannot read {}: {error}", config_file.display())),
+        Err(error) => return Err(crate::io_words::cannot("read", config_file.display(), &error)),
     };
     config_edit::apply(before.as_deref().unwrap_or(crate::config::TEMPLATE), &plan.changes)
         .map_err(|problem| format!("{} {problem}", config_file.display()))?;
@@ -823,21 +823,21 @@ pub fn apply_in(config_file: &Path, undo_dir: &Path, imported: &Imported, unix_s
     let mut scheme_file = None;
     if let Some(scheme) = &plan.scheme {
         let dir = schemes_dir_of(config_file);
-        std::fs::create_dir_all(&dir).map_err(|error| format!("cannot make {}: {error}", dir.display()))?;
+        std::fs::create_dir_all(&dir).map_err(|error| crate::io_words::cannot("make", dir.display(), &error))?;
         let path = dir.join(format!("{}.toml", scheme.id));
-        std::fs::write(&path, scheme.render()).map_err(|error| format!("cannot write {}: {error}", path.display()))?;
+        std::fs::write(&path, scheme.render()).map_err(|error| crate::io_words::cannot("write", path.display(), &error))?;
         scheme_file = Some(path);
     }
     config_edit::save_in(config_file, &plan.changes)?;
-    let after = std::fs::read(config_file).map_err(|error| format!("cannot read {}: {error}", config_file.display()))?;
+    let after = std::fs::read(config_file).map_err(|error| crate::io_words::cannot("read", config_file.display(), &error))?;
     let record = serde_json::json!({
         "config": config_file,
         "backup": backup,
         "scheme_file": scheme_file,
         "after": crate::sha256::hex(&after),
     });
-    std::fs::create_dir_all(undo_dir).map_err(|error| format!("cannot make {}: {error}", undo_dir.display()))?;
-    std::fs::write(undo_file(undo_dir), record.to_string()).map_err(|error| format!("cannot keep how to undo it: {error}"))?;
+    std::fs::create_dir_all(undo_dir).map_err(|error| crate::io_words::cannot("make", undo_dir.display(), &error))?;
+    std::fs::write(undo_file(undo_dir), record.to_string()).map_err(|error| format!("cannot keep how to undo it: {}", crate::io_words::why(&error)))?;
     Ok(Applied { config: config_file.to_path_buf(), backup, scheme_file, scheme_id: plan.scheme.map(|scheme| scheme.id) })
 }
 
@@ -856,8 +856,8 @@ fn backup_of(config_file: &Path, bytes: &[u8], unix_seconds: u64) -> Result<Path
             continue;
         }
         // With the mode the config has, from its first moment: it may have a token in it.
-        let mut file = crate::install::staging_file(&path, config_file).map_err(|error| format!("cannot keep {}: {error}", path.display()))?;
-        file.write_all(bytes).and_then(|()| file.sync_all()).map_err(|error| format!("cannot keep {}: {error}", path.display()))?;
+        let mut file = crate::install::staging_file(&path, config_file).map_err(|error| crate::io_words::cannot("keep", path.display(), &error))?;
+        file.write_all(bytes).and_then(|()| file.sync_all()).map_err(|error| crate::io_words::cannot("keep", path.display(), &error))?;
         return Ok(path);
     }
     Err("cannot find a name for the copy of the config".into())
@@ -869,19 +869,19 @@ pub fn undo_in(undo_dir: &Path, unix_seconds: u64) -> Result<String, String> {
     let record_path = undo_file(undo_dir);
     let record: serde_json::Value = std::fs::read_to_string(&record_path)
         .map_err(|_| "there is no import to undo".to_string())
-        .and_then(|text| serde_json::from_str(&text).map_err(|error| format!("what was kept for the undo cannot be read ({error})")))?;
+        .and_then(|text| serde_json::from_str(&text).map_err(|error| format!("what was kept for the undo cannot be read ({})", crate::io_words::json_place(&error))))?;
     let path_of = |key: &str| record.get(key).and_then(|value| value.as_str()).map(PathBuf::from);
     let config = path_of("config").ok_or("what was kept for the undo has no config")?;
     let now = match std::fs::read(&config) {
         Ok(bytes) => Some(bytes),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => return Err(format!("cannot read {}: {error}", config.display())),
+        Err(error) => return Err(crate::io_words::cannot("read", config.display(), &error)),
     };
     let unchanged = now.as_deref().map(crate::sha256::hex) == record.get("after").and_then(|value| value.as_str()).map(str::to_string);
     let mut said = Vec::new();
     match path_of("backup") {
         Some(backup) => {
-            let text = std::fs::read_to_string(&backup).map_err(|error| format!("cannot read {}: {error}", backup.display()))?;
+            let text = std::fs::read_to_string(&backup).map_err(|error| crate::io_words::cannot("read", backup.display(), &error))?;
             if !unchanged
                 && let Some(now) = &now
             {
@@ -894,7 +894,7 @@ pub fn undo_in(undo_dir: &Path, unix_seconds: u64) -> Result<String, String> {
         None => {
             // There was no config before: the one the import made goes, unless it has been used since.
             if unchanged {
-                std::fs::remove_file(&config).map_err(|error| format!("cannot remove {}: {error}", config.display()))?;
+                std::fs::remove_file(&config).map_err(|error| crate::io_words::cannot("remove", config.display(), &error))?;
                 said.push(format!("{} was made by the import, and is taken away.", crate::install::shown(&config)));
             } else {
                 said.push(format!("{} was changed since the import, so it is left as it is.", crate::install::shown(&config)));
