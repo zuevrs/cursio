@@ -180,7 +180,6 @@ mod links;
 mod machines;
 #[cfg(feature = "gui")]
 mod mark;
-#[cfg(feature = "gui")]
 mod memory;
 #[cfg(feature = "gui")]
 mod mouse;

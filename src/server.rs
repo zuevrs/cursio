@@ -216,6 +216,8 @@ struct PaneInner {
     /// Armed for a few seconds after a key is typed while the agent is working or waiting, so that
     /// a stop line or a cleared menu is noticed from the pane's output (`read_pane`).
     stop_watch: crate::stop_watch::StopWatch,
+    /// What the server let go of while nobody looked at the pane, and when the pane was last wanted (see `server_light`).
+    light: light::Light,
     #[cfg(test)]
     stop_clock: Option<Arc<Mutex<Instant>>>,
 }
@@ -1744,6 +1746,7 @@ impl Server {
                 last_human_key_at: None,
                 turn_started_at: Instant::now(),
                 stop_watch: crate::stop_watch::StopWatch::new(),
+                light: light::Light::new(),
                 stop_clock: None,
             }),
             master: File::open("/dev/null").unwrap(),
@@ -2050,6 +2053,7 @@ impl Server {
                 last_human_key_at: None,
                 turn_started_at: Instant::now(),
                 stop_watch: crate::stop_watch::StopWatch::new(),
+                light: light::Light::new(),
                 #[cfg(test)]
                 stop_clock: None,
             }),
@@ -2147,6 +2151,9 @@ impl Server {
         };
         let mut guard = lock(&pane.inner);
         let inner = &mut *guard;
+        // A pane that let go of its old history has it back before the window is sent any of it (see `server_light`).
+        inner.wake();
+        inner.used_now();
         if let Some(size) = size {
             resize(&pane, inner, size);
         }
@@ -3617,7 +3624,8 @@ impl Server {
     /// What a pane shows, as plain text.
     fn read(&self, id: u32, lines: usize, marked: bool) -> Result<String, String> {
         let pane = self.pane(id).ok_or("no such pane")?;
-        let inner = lock(&pane.inner);
+        let mut inner = lock(&pane.inner);
+        inner.wake_for_read(lines);
         Ok(if marked { snapshot::text_marked(&inner.term, lines) } else { snapshot::text(&inner.term, lines) })
     }
 
@@ -3917,9 +3925,7 @@ impl Server {
             }
             Request::Detach { pane } => {
                 if let Some(pane) = self.pane(pane) {
-                    lock(&pane.inner)
-                        .subscribers
-                        .retain(|other| other.id != client.id);
+                    lock(&pane.inner).unsubscribe(client.id);
                 }
             }
             Request::Resize { pane, cols, rows, cell_w, cell_h } => {
@@ -4438,9 +4444,7 @@ impl Server {
         lock(&self.clients).retain(|other| other.id != client.id);
         let panes: Vec<Arc<Pane>> = lock(&self.panes).values().cloned().collect();
         for pane in panes {
-            lock(&pane.inner)
-                .subscribers
-                .retain(|other| other.id != client.id);
+            lock(&pane.inner).unsubscribe(client.id);
         }
     }
 }
@@ -4455,6 +4459,8 @@ fn resize(pane: &Pane, inner: &mut PaneInner, size: Size) {
         return;
     }
     if (inner.size.cols, inner.size.rows) != (size.cols, size.rows) {
+        // A new width wraps every row of the history again, so a pane that let go of its old history has it back first.
+        inner.wake();
         inner.term.resize(GridSize(size.cols as usize, size.rows as usize));
     }
     inner.size = size;
@@ -4566,6 +4572,7 @@ fn read_pane(server: Arc<Server>, pane: Arc<Pane>, file: File) {
                             .sync_timeout()
                             .is_some_and(|d| d <= Instant::now())
                         {
+                            inner.wake();
                             inner.parser.stop_sync(&mut inner.term);
                             // What was asked inside the update is answered now, and not with the next output.
                             answer(&server, &pane, inner);
@@ -4591,7 +4598,7 @@ fn read_pane(server: Arc<Server>, pane: Arc<Pane>, file: File) {
         } else {
             &buffer[..read]
         };
-        osc::advance(&mut inner.parser, &mut inner.term, &mut inner.taps, Some(&inner.events), bytes);
+        inner.parse_output(bytes);
         answer(&server, &pane, inner);
         let started_cmds = std::mem::take(&mut inner.taps.started);
         let finished_cmds = std::mem::take(&mut inner.taps.finished);
@@ -4750,6 +4757,8 @@ fn save_pane_in(state_dir: &std::path::Path, pane: &Pane, lines: usize, quiet: O
             return;
         }
         inner.unsaved = false;
+        // What is kept on disk is the last rows of the whole history, which a pane that let go of its old one has not got.
+        inner.wake();
         snapshot::scrollback(&inner.term, lines).map(|(text, rows)| scrollsave::Saved {
             cols: inner.size.cols,
             rows: inner.size.rows,
@@ -4777,8 +4786,14 @@ fn start_saving(server: &Arc<Server>) {
             let mut lines = scrollsave::DEFAULT_LINES;
             let mut asked: Option<Instant> = None;
             let mut cleared = false;
+            let mut looked = Instant::now();
             loop {
                 std::thread::sleep(Duration::from_secs(1));
+                // A pane that nobody has looked at for a while lets its old history go; this thread is awake every second anyway.
+                if looked.elapsed() >= light::LOOK_EVERY {
+                    looked = Instant::now();
+                    server.lighten_idle_panes(looked, light::light_after());
+                }
                 // The setting is looked up every ten seconds.
                 if asked.is_none_or(|at| at.elapsed() >= Duration::from_secs(10)) {
                     if asked.is_none() {
@@ -5112,6 +5127,15 @@ mod stop_presses_tests;
 #[cfg(test)]
 #[path = "server_idle_tests.rs"]
 mod idle_tests;
+
+/// A pane that nobody has looked at for a while lets its old history go, and has it back before anyone looks again.
+#[path = "server_light.rs"]
+mod light;
+
+/// The lightening of a pane: what comes back is what went, line for line, and nothing is let go of that a window might be looking at.
+#[cfg(test)]
+#[path = "server_light_tests.rs"]
+mod light_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
@@ -6843,6 +6867,7 @@ sleep 6
                 last_human_key_at: None,
                 turn_started_at: Instant::now(),
                 stop_watch: crate::stop_watch::StopWatch::new(),
+                light: light::Light::new(),
                 stop_clock: None,
             }),
             master: File::open("/dev/null").unwrap(),
