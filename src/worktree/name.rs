@@ -78,6 +78,9 @@ pub fn name_for(prompt: &str, taken: impl Fn(&str) -> bool) -> String {
 }
 
 #[cfg(test)]
+mod hostile_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
