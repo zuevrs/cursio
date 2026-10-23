@@ -140,6 +140,9 @@ pub(super) struct Plan {
     pub behind: Vec<Slot>,
     /// How wide the chip of the model is made, where it is cut because the room is short; none where it is as wide as its words.
     pub model: Option<f32>,
+    /// Whether the chip of the model is drawn without the word of how much it thinks: that word is the first thing the chip gives up where
+    /// the room is short, and only then is the name cut.
+    pub bare: bool,
 }
 
 impl Plan {
@@ -161,14 +164,26 @@ pub(super) fn height(rows: usize) -> f32 {
     rows.max(1) as f32 * HEIGHT + (rows.max(1) - 1) as f32 * GAP
 }
 
-/// What of `items` stands in a bar that is `width` wide, and what goes behind the overflow. The send and the model are always there, the
-/// model cut with an ellipsis when it is wider than what is left (never its level, which is the chip's `chat-model-level` and has its
-/// own place); the rest are kept in the order of `Slot::keeping`, as many as fit, and the others stand in the list of the overflow, whose
-/// own room is counted only when it is needed. A control that is kept is kept in a wider bar too. What is only a menu (`Slot::Menu`) is
-/// behind the overflow at every width, and the overflow is there for it.
+/// What of `items` stands in a bar that is `width` wide, and what goes behind the overflow, for a model chip that has no shorter form
+/// (`plan_with_bare`).
+#[cfg(test)]
 pub(super) fn plan(width: f32, items: &[Item]) -> Plan {
+    plan_with_bare(width, items, None)
+}
+
+/// What of `items` stands in a bar that is `width` wide, and what goes behind the overflow. The send and the model are always there; the
+/// rest are kept in the order of `Slot::keeping`, as many as fit, and the others stand in the list of the overflow, whose own room is
+/// counted only when it is needed. A control that is kept is kept in a wider bar too. What is only a menu (`Slot::Menu`) is behind the
+/// overflow at every width, and the overflow is there for it.
+///
+/// Where even the send and the model do not fit, the model gives up the word of how much it thinks first (`bare` is how wide its chip is
+/// without it: `Plan::bare`), and only if that is not enough is its name cut with an ellipsis to the room that is left, and no less than
+/// `MODEL_LEAST`. The word goes after every other control has gone, and not before: a control that was kept is never brought back by it,
+/// so a bar that is narrowed only ever loses things.
+pub(super) fn plan_with_bare(width: f32, items: &[Item], bare: Option<f32>) -> Plan {
     let of = |slot: Slot| items.iter().find(|item| item.slot == slot).map(|item| item.width);
     let (send, model, more) = (of(Slot::Send).unwrap_or(0.0), of(Slot::Model), of(Slot::More).unwrap_or(MORE));
+    let bare = model.zip(bare).filter(|&(model, bare)| bare + EPS < model).map(|(_, bare)| bare);
     // The chip of what is left of the plan is not kept in the order of the others, for it has no place among them: it stands where the
     // bar has room for everything else and for it, and is not there where it has not, and neither stands behind the overflow nor makes
     // the overflow needed. So it never takes the room of a control that the bar had before it.
@@ -191,23 +206,30 @@ pub(super) fn plan(width: f32, items: &[Item]) -> Plan {
         if !rest.is_empty() || !menus.is_empty() {
             second.insert(0, Slot::More);
         }
-        let cut = model.filter(|&model| model > width + EPS).map(|_| width.max(0.0));
+        let without = bare.is_some_and(|bare| model.is_some_and(|model| model > width + EPS) && bare <= width + EPS);
+        let cut = model.filter(|&model| model > width + EPS && !without).map(|_| width.max(0.0));
         let behind = in_order(rest.iter().map(|item| item.slot).chain(menus.iter().copied()).collect());
-        return Plan { rows: vec![vec![Slot::Model], second], behind, model: cut };
+        return Plan { rows: vec![vec![Slot::Model], second], behind, model: cut, bare: without };
     }
 
-    let model_width = model.unwrap_or(0.0);
-    // How wide the send, the model and the first `kept` of the others are with the room between them, and the overflow where there are
-    // others behind it.
-    let held = |kept: usize| {
+    let whole = model.unwrap_or(0.0);
+    // How wide the send, the model (as wide as `model_width`) and the first `kept` of the others are with the room between them, and the
+    // overflow where there are others behind it.
+    let held = |kept: usize, model_width: f32| {
         let behind = kept < rest.len() || !menus.is_empty();
         let count = 1 + usize::from(model.is_some()) + kept + usize::from(behind);
         let words: f32 = rest[..kept].iter().map(|item| item.width).sum();
         send + model_width + words + if behind { more } else { 0.0 } + GAP * (count - 1) as f32
     };
-    let kept = (0..=rest.len()).rev().find(|&kept| held(kept) <= width + EPS).unwrap_or(0);
-    // Not even the send and the model made it: the model is as wide as what is left, and no less than its least.
-    let cut = (held(kept) > width + EPS).then(|| (model_width - (held(kept) - width)).max(MODEL_LEAST.min(model_width)));
+    let kept = (0..=rest.len()).rev().find(|&kept| held(kept, whole) <= width + EPS).unwrap_or(0);
+    // Not even the send and the model made it: the model says less, the word of how much it thinks first.
+    let (model_width, without) = match bare {
+        Some(bare) if held(kept, whole) > width + EPS => (bare, true),
+        _ => (whole, false),
+    };
+    // And if that is not enough, the model is as wide as what is left, and no less than its least.
+    let cut = (held(kept, model_width) > width + EPS)
+        .then(|| (model_width - (held(kept, model_width) - width)).max(MODEL_LEAST.min(model_width)));
 
     let mut shown: Vec<Slot> = rest[..kept].iter().map(|item| item.slot).collect();
     shown.push(Slot::Send);
@@ -219,11 +241,12 @@ pub(super) fn plan(width: f32, items: &[Item]) -> Plan {
     if let Some(chip) = left
         && kept == rest.len()
         && cut.is_none()
-        && held(kept) + GAP + chip <= width + EPS
+        && !without
+        && held(kept, model_width) + GAP + chip <= width + EPS
     {
         shown.push(Slot::Left);
     }
-    Plan { rows: vec![in_order(shown)], behind, model: cut }
+    Plan { rows: vec![in_order(shown)], behind, model: cut, bare: without }
 }
 
 // ---- the bar that is drawn -------------------------------------------------------------------------------------------------------
@@ -241,11 +264,21 @@ pub(super) struct Entry {
     slot: Slot,
     element: AnyElement,
     listing: Option<Listing>,
+    /// The same control without the word of how much it thinks, for the chip of the model (`plan_with_bare`): measured every frame and
+    /// drawn in place of `element` only where the room is short.
+    bare: Option<AnyElement>,
 }
 
 impl Entry {
     pub(super) fn new(slot: Slot, element: AnyElement) -> Self {
-        Entry { slot, element, listing: None }
+        Entry { slot, element, listing: None, bare: None }
+    }
+
+    /// What the control is made as where the bar has no room for all of it: it stands for the same control, with the same names and the
+    /// same menu (the two share their state), and only says less.
+    pub(super) fn without_effort(mut self, element: AnyElement) -> Self {
+        self.bare = Some(element);
+        self
     }
 
     /// Where it stands in the bar.
@@ -329,11 +362,22 @@ impl Element for Bar {
         let mut sizes: Vec<_> = self.entries.iter_mut().map(|entry| entry.element.layout_as_root(natural, window, cx)).collect();
         let items: Vec<Item> =
             self.entries.iter().zip(&sizes).map(|(entry, size)| Item { slot: entry.slot, width: f32::from(size.width) / factor }).collect();
-        let plan = plan(f32::from(bounds.size.width) / factor, &items);
-        *self.behind.borrow_mut() = plan.behind.clone();
         let slots: Vec<Slot> = self.entries.iter().map(|entry| entry.slot).collect();
         let at = |slot: Slot| slots.iter().position(|&known| known == slot);
-        // A model that is wider than its row is made as wide as the row, and says less of its name (never of its level).
+        let bare = at(Slot::Model)
+            .and_then(|ix| self.entries[ix].bare.as_mut())
+            .map(|bare| f32::from(bare.layout_as_root(natural, window, cx).width) / factor);
+        let plan = plan_with_bare(f32::from(bounds.size.width) / factor, &items, bare);
+        *self.behind.borrow_mut() = plan.behind.clone();
+        // A model that has no room for all it says gives up the word of how much it thinks first.
+        if plan.bare
+            && let Some(ix) = at(Slot::Model)
+            && let Some(bare) = self.entries[ix].bare.take()
+        {
+            self.entries[ix].element = bare;
+            sizes[ix] = self.entries[ix].element.layout_as_root(natural, window, cx);
+        }
+        // A model that is still wider than its row is made as wide as the row, and says less of its name.
         if let (Some(cut), Some(ix)) = (plan.model, at(Slot::Model)) {
             let room = size(AvailableSpace::Definite(gpui_kit::px(cut * factor)), AvailableSpace::MaxContent);
             sizes[ix] = self.entries[ix].element.layout_as_root(room, window, cx);

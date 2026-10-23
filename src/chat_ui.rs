@@ -72,8 +72,8 @@ mod find;
 mod glide;
 mod govern;
 mod handoff_bar;
-mod level_slider;
 mod mermaid;
+mod model_menu;
 mod model_search;
 mod motion;
 mod newroom;
@@ -893,10 +893,6 @@ pub struct ChatView {
     /// The field that heads the menu of the model while that menu is open (`model_search`): where the words of a script's `type` go
     /// when the keyboard is in it. Only a pointer: the field goes with its menu.
     model_search: Option<WeakEntity<Field>>,
-    /// The level of how much it thinks that the agent's settings had when this Thread first said them, by the id of the setting: where the
-    /// reset arrow of the track in the menu of the model takes the knob back to, for an agent that has no level of its own choosing
-    /// (`level_slider`). Written while the bar is drawn, which only reads the view, hence the cell.
-    opened_levels: std::cell::RefCell<HashMap<String, String>>,
     prefill_seq: u64,
     pub(crate) draft_task: Option<gpui_kit::Task<()>>,
     draft_keys: Vec<String>,
@@ -1349,7 +1345,6 @@ impl ChatView {
             find_field,
             find_told: told_at_first,
             model_search: None,
-            opened_levels: Default::default(),
             prefill_seq: 0,
             draft_task: None,
             draft_keys: Vec::new(),
