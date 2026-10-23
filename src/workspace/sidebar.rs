@@ -38,6 +38,15 @@ pub(super) fn row_in_view(top: f32, height: f32, view_top: f32, view_height: f32
     top + height >= view_top - SIDE_OVERSCAN && top <= view_top + view_height + SIDE_OVERSCAN
 }
 
+/// The ink of the second line of a tab. What asks for the person or failed says so in its own colour; the rest is quiet. The line is WORDS (11.5 points,
+/// read at 4.5 to 1), so it takes the colour of the state's words (`Status::word_colour`) and not the colour of its dot, which is made to be seen at 3 to 1.
+fn second_line_ink(status: Option<mark::Status>, theme: Theme) -> gpui_kit::Hsla {
+    match status {
+        Some(status @ (mark::Status::Needs | mark::Status::Failed)) => status.word_colour(theme),
+        _ => theme.text_dim,
+    }
+}
+
 /// The mark of a row: the tile of the pane that speaks for its tab, and with more than one program in the tab another rounded square
 /// behind it, which shows over it as the edge of a pile does. Nothing else of the row changes: the pile is drawn in the room the tile has.
 /// The edge is the colour of a quiet tile taken a step towards the text, so that it stands out of the row's own ground, picked or not.
@@ -658,11 +667,7 @@ impl Workspace {
         let carried = DraggedTab { id, from: ix, label: SharedString::from(row.title.clone()) };
         let says = self.sidebar.says.clone();
         let status = mark::Status::of(row.look, row.unread);
-        // What asks for the person or failed says so in its own colour on the second line; the rest is quiet.
-        let tone = match status {
-            Some(status @ (mark::Status::Needs | mark::Status::Failed)) => status.colour(theme),
-            _ => theme.text_dim,
-        };
+        let tone = second_line_ink(status, theme);
         // What the close stands on: the pill that is picked is lit one step above the pane's, so its states come from the tone above.
         let on = if picked { Tone::Floating } else { Tone::Ground };
         let title = match field {
@@ -1875,6 +1880,10 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "sidebar_ink_tests.rs"]
+mod ink_tests;
 
 #[cfg(test)]
 #[path = "sidebar_perf_tests.rs"]
