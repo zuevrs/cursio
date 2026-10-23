@@ -1820,6 +1820,8 @@ fn unescaped(word: &str) -> String {
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 

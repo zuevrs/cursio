@@ -563,6 +563,8 @@ pub fn parse_terminal(xml: &str, decode: &dyn Fn(&[u8]) -> Option<String>) -> Re
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 

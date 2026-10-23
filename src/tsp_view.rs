@@ -2356,6 +2356,8 @@ impl Render for TspView {
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::theme::Appearance;
