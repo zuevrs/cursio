@@ -181,6 +181,122 @@ fn fill_corner(length: f32) -> f32 {
     length.min(PILL) / 2.0
 }
 
+// ---- MOCK (design13_slider_calm): three looks of the track, drawn for the owner; one is built clean when he has chosen
+
+/// Which look the track has: today's, A (slim) or B (calm pill). `CURSIO_MOCK_LEVEL=a|b` says it; none is today's, so the app is today's
+/// app unless the pictures ask. Nothing of this stays: the look that is chosen is built into the constants above and this goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Look {
+    Now,
+    Slim,
+    Calm,
+}
+
+fn look() -> Look {
+    match std::env::var("CURSIO_MOCK_LEVEL").as_deref() {
+        Ok("a") => Look::Slim,
+        Ok("b") => Look::Calm,
+        _ => Look::Now,
+    }
+}
+
+/// What one look is made of, in points.
+struct Shape {
+    /// How thick the track is.
+    track: f32,
+    /// How big the knob is.
+    knob: f32,
+    /// How far the track and the pressed strip reach beyond the first stop and the last.
+    pad: f32,
+    /// How far the fill is drawn past the knob's middle.
+    over: f32,
+    /// The least the fill is long.
+    least: f32,
+    /// How big a stop's dot is.
+    dot: f32,
+}
+
+impl Look {
+    fn shape(self) -> Shape {
+        match self {
+            Look::Now => Shape { track: PILL, knob: KNOB, pad: PAD, over: 0.0, least: FILL_LEAST, dot: 7.0 },
+            // The pill of today, and a knob that is inside it with a gap of two points all round it: the stops end where the pill's end
+            // is a half-circle round the knob, and the fill ends in one too.
+            Look::Calm => Shape { track: PILL, knob: PILL - 4.0, pad: PILL / 2.0, over: PILL / 2.0, least: 0.0, dot: 3.0 },
+            Look::Slim => Shape { track: 6.0, knob: 20.0, pad: 10.0, over: 0.0, least: 6.0, dot: 4.0 },
+        }
+    }
+}
+
+/// What the part of the track that is not filled is: a well one step off the menu (`WELL`), or today's near-black well.
+const WELL: f32 = 0.08;
+fn well_of(theme: &Theme, look: Look) -> Hsla {
+    match look {
+        Look::Now => theme.sunken,
+        Look::Slim | Look::Calm => crate::theme::mix(theme.overlay, theme.text, WELL),
+    }
+}
+
+/// What the fill is at its far end, for a knob at `place`.
+const EASE: f32 = 1.0 / 3.0;
+fn end_of(theme: &Theme, place: f32, look: Look) -> Hsla {
+    match look {
+        Look::Now => fill_at(theme, place),
+        Look::Calm => crate::theme::mix(fill_at(theme, place), theme.pick, EASE),
+        Look::Slim => crate::theme::mix(theme.pick, glow_of(theme), if place >= 0.999 { 0.45 } else { 0.0 }),
+    }
+}
+
+/// The ink of the lit level's name, for a look.
+fn name_ink_of(theme: &Theme, place: f32, look: Look) -> Hsla {
+    crate::theme::readable(end_of(theme, place, look), theme.overlay, 4.5)
+}
+
+/// How far the knob's white is taken towards the text, as little as it takes to read three to one on what it lies on.
+const SEEN: f32 = 3.0;
+fn ring_of(theme: &Theme, look: Look) -> Hsla {
+    let on = [well_of(theme, look), theme.overlay];
+    let mut step = 0.0;
+    loop {
+        let ring = crate::theme::mix(theme.on_pick, theme.text, step);
+        if look == Look::Now || step >= 1.0 || on.iter().all(|ground| crate::theme::contrast(ring, *ground) >= SEEN + 0.05) {
+            return ring;
+        }
+        step += 0.02;
+    }
+}
+
+/// What lifts the knob: today's floating shadow, or a close soft one.
+fn shadow_of(theme: &Theme, look: Look) -> Vec<BoxShadow> {
+    if look == Look::Now {
+        return knob_shadow(theme);
+    }
+    let dark = theme.appearance == crate::theme::Appearance::Dark;
+    let black = |alpha: f32| gpui_kit::hsla(0.0, 0.0, 0.0, alpha);
+    let cast = |down: f32, blur: f32, alpha: f32| BoxShadow {
+        color: black(alpha),
+        offset: gpui_kit::point(px(0.0), px(down)),
+        blur_radius: px(blur),
+        spread_radius: px(0.0),
+        inset: false,
+    };
+    let mut shadow = if dark { vec![cast(1.0, 2.0, 0.40), cast(2.0, 6.0, 0.35)] } else { vec![cast(1.0, 2.0, 0.20), cast(2.0, 6.0, 0.16)] };
+    shadow.push(design::edge_ring(ring_of(theme, look)));
+    shadow
+}
+
+/// The ink of a stop's dot: on the fill (left of the knob) and on the well.
+const DOT_ON_FILL: f32 = 0.70;
+const DOT_ON_WELL: f32 = 0.35;
+fn dot_of(theme: &Theme, look: Look, on_fill: bool) -> Hsla {
+    match (look, on_fill) {
+        (Look::Now, true) => theme.on_pick.opacity(0.85),
+        (Look::Now, false) => theme.text_faint,
+        (_, true) => theme.on_pick.opacity(DOT_ON_FILL),
+        (_, false) => theme.text.opacity(DOT_ON_WELL),
+    }
+}
+
 // ---- the glow
 
 /// The colour the track glows with at its top stop: the scheme's own `pick` turned a little way round the colour wheel (blue towards
@@ -215,11 +331,14 @@ const STARS: [(f32, f32, f32, u64); 9] = [
     (0.86, 9.0, 2.5, 3400),
 ];
 
+/// The stars of the slim track, which is 6 points thick: a few, small, and along its middle.
+const STARS_SLIM: [(f32, f32, f32, u64); 5] = [(0.10, 1.0, 1.5, 2600), (0.28, 3.5, 1.5, 3300), (0.47, 1.5, 1.5, 2900), (0.66, 3.0, 1.5, 3700), (0.84, 1.0, 1.5, 3100)];
+
 /// A star: a small light dot, still unless motion is wanted, and then it dims and returns, slowly (`widgets::moves()` is false for
 /// reduced motion and in a scripted run, and a run that steps the clock by hand takes its pictures of the still one).
-fn star(ix: usize, theme: &Theme) -> AnyElement {
-    let (at, top, size, period) = STARS[ix];
-    let rest = 0.55 + 0.15 * (ix % 3) as f32;
+fn star(ix: usize, theme: &Theme, look: Look) -> AnyElement {
+    let (at, top, size, period) = if look == Look::Slim { STARS_SLIM[ix] } else { STARS[ix] };
+    let rest = (0.55 + 0.15 * (ix % 3) as f32) * if look == Look::Slim { 0.8 } else { 1.0 };
     let dot = widgets::dot(theme.on_pick.opacity(rest), size).absolute().left(relative(at)).top(px(top));
     if !widgets::moves() || widgets::step_mode() {
         return dot.into_any_element();
@@ -459,7 +578,7 @@ impl Render for LevelSlider {
                 .justify_center()
                 .text_size(px(16.0))
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(name_ink(&theme, place))
+                .text_color(name_ink_of(&theme, place, look()))
                 .whitespace_nowrap()
                 .overflow_hidden()
                 .text_ellipsis()
@@ -477,25 +596,37 @@ impl Render for LevelSlider {
         });
 
         // ---- the track
-        let pill = div().absolute().left_0().right_0().top(px((REEL - PILL) / 2.0)).h(px(PILL)).rounded_full().bg(theme.sunken);
+        let look = look();
+        let shape = look.shape();
+        let (track_h, knob_d, pad) = (shape.track, shape.knob, shape.pad);
+        let track_top = (REEL - track_h) / 2.0;
+        let pill = div().absolute().left_0().right_0().top(px(track_top)).h(px(track_h)).rounded_full().bg(well_of(&theme, look));
         let from = fill_at(&theme, 0.0);
-        // The fill runs from the pill's left end to the knob's middle, and is never shorter than the pill is high (`FILL_LEAST`), so that its
-        // end is the pill's own. At the first stop the knob covers all of that end and there is no fill: one drawn there has its edge under
-        // the knob's, and a hairline of it shows round the knob.
+        // The fill runs from the pill's left end to the knob's middle (and `over` points beyond it), and is never shorter than the pill is
+        // high (`FILL_LEAST`), so that its end is the pill's own. At the first stop the knob covers all of that end and there is no fill:
+        // one drawn there has its edge under the knob's, and a hairline of it shows round the knob.
         let fill = (!first).then(|| {
-            named(
-                div()
-                    .absolute()
-                    .left(px(-PAD))
-                    .right(relative(1.0 - place))
-                    .min_w(px(FILL_LEAST))
-                    .top(px((REEL - PILL) / 2.0))
-                    .h(px(PILL))
-                    .rounded_full()
-                    .bg(gpui_kit::linear_gradient(90.0, gpui_kit::linear_color_stop(from, 0.0), gpui_kit::linear_color_stop(fill_at(&theme, place), 1.0))),
-                || "chat-level-fill".to_string(),
-            )
-            .when(top, |fill| fill.children((0..STARS.len()).map(|ix| star(ix, &theme))))
+            div()
+                .absolute()
+                .left(px(-pad))
+                .right(relative(1.0 - place))
+                .min_w(px(shape.least))
+                .top(px(track_top))
+                .h(px(track_h))
+                .child(
+                    named(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .top_0()
+                            .h_full()
+                            .right(px(-shape.over))
+                            .rounded_full()
+                            .bg(gpui_kit::linear_gradient(90.0, gpui_kit::linear_color_stop(from, 0.0), gpui_kit::linear_color_stop(end_of(&theme, place, look), 1.0))),
+                        || "chat-level-fill".to_string(),
+                    )
+                    .when(top, |fill| fill.children((0..if look == Look::Slim { STARS_SLIM.len() } else { STARS.len() }).map(|ix| star(ix, &theme, look)))),
+                )
         });
         // A notch for each stop that is not under the knob: a dot, and for the agent's own choice a ring.
         let mut notches = Vec::new();
@@ -504,20 +635,21 @@ impl Render for LevelSlider {
                 continue;
             }
             let f = ix as f32 / last;
-            let ink = if f < place { theme.on_pick.opacity(0.85) } else { theme.text_faint };
-            let dot = div().absolute().top(px(REEL / 2.0 - 3.5)).left(relative(f)).ml(px(-3.5)).size(px(7.0)).rounded_full();
+            let ink = dot_of(&theme, look, f < place);
+            let size = if look == Look::Calm && is_own_choice(level) { 5.0 } else { shape.dot };
+            let dot = div().absolute().top(px(REEL / 2.0 - size / 2.0)).left(relative(f)).ml(px(-size / 2.0)).size(px(size)).rounded_full();
             notches.push(if is_own_choice(level) { dot.border_1().border_color(ink) } else { dot.bg(ink) });
         }
         let knob = named(
             div()
                 .absolute()
-                .top(px((REEL - KNOB) / 2.0))
+                .top(px((REEL - knob_d) / 2.0))
                 .left(relative(place))
-                .ml(px(-KNOB / 2.0))
-                .size(px(KNOB))
+                .ml(px(-knob_d / 2.0))
+                .size(px(knob_d))
                 .rounded_full()
                 .bg(theme.on_pick)
-                .shadow(knob_shadow(&theme)),
+                .shadow(shadow_of(&theme, look)),
             || "chat-level-knob".to_string(),
         );
         // The zones that a press is a stop in: the boxes that a script names are these, cut where the kit cuts them (halfway between two
@@ -527,11 +659,11 @@ impl Render for LevelSlider {
         for (ix, level) in control.levels.iter().enumerate() {
             let slug = crate::probe::slug(&level.value, || "value".to_string());
             let zone = div().absolute().top_0().h_full();
-            let zone = if ix == 0 { zone.left(px(-PAD)) } else { zone.left(relative(cuts[ix - 1])) };
-            let zone = if ix == stops - 1 { zone.right(px(-PAD)) } else { zone.right(relative(1.0 - cuts[ix])) };
+            let zone = if ix == 0 { zone.left(px(-pad)) } else { zone.left(relative(cuts[ix - 1])) };
+            let zone = if ix == stops - 1 { zone.right(px(-pad)) } else { zone.right(relative(1.0 - cuts[ix])) };
             zones.push(named(zone, move || format!("chat-level-stop-{slug}")));
         }
-        let way = SliderIndicator::new(&self.slider).absolute().left(px(PAD)).right(px(PAD)).top_0().h_full().children(fill).children(notches).child(knob).children(zones);
+        let way = SliderIndicator::new(&self.slider).absolute().left(px(pad)).right(px(pad)).top_0().h_full().children(fill).children(notches).child(knob).children(zones);
         let track = Behaviour::new(&self.slider).w_full().h(px(REEL)).child(
             named(SliderTrack::new(&self.slider).relative().w_full().h(px(REEL)).cursor_pointer().child(pill).child(way), || "chat-level-track".to_string()),
         );
