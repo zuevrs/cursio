@@ -31,6 +31,11 @@ pub(super) fn open(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Enti
     })
     .unwrap();
     cx.run_until_parked();
+    // The sheet fades in and rises a few points over `controls::FADE_SHEET` of the motion clock, and each read of a box is a new frame: a test
+    // that compares two boxes read a frame apart meets them a fraction of a point apart while the clock is inside that moment, and under load
+    // the frames are far enough apart for it to be more than the test allows. The first frame began the arrival; the clock runs past it
+    // (`widgets::arrive` is settled the same way in `settings_window`) and every later frame is the sheet at rest.
+    crate::widgets::advance_clock(std::time::Duration::from_millis(500));
     cx.update_window(handle, |_, window, cx| window.render_frame(cx)).unwrap();
 }
 
