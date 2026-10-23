@@ -694,6 +694,8 @@ pub fn foot_by(form: Form, profile: Option<&Path>, home: Option<&Path>, machine:
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;

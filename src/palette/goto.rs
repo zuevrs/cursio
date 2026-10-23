@@ -602,6 +602,8 @@ impl Recent {
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::testkit::mutate::thread_cpu_time;

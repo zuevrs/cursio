@@ -336,6 +336,8 @@ fn mark_seen_in(folder: &Path) {
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 

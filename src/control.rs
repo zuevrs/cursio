@@ -3068,6 +3068,8 @@ pub(crate) fn prompt_agent_with(
 mod roster_tests;
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::wire::PaneStatus;

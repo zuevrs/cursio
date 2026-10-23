@@ -27,6 +27,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 mod cli;
 pub(crate) mod codex;
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod codex_fixture;
 #[cfg(test)]
 mod digest_tests;

@@ -1258,3 +1258,6 @@ impl Render for HistoryRail {
         }
     }
 }
+
+#[cfg(test)]
+mod hostile_tests;

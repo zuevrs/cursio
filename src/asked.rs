@@ -992,6 +992,8 @@ pub fn clear_refusal(pane: u32) {
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::config::Config;

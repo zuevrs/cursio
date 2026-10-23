@@ -758,6 +758,8 @@ fn parse_saved(stdout: &str) -> Result<Saved, Error> {
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;

@@ -118,6 +118,8 @@ pub fn tip(words: &str) -> Option<String> {
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests {
     use super::super::context::kind_of_file;
     use super::*;

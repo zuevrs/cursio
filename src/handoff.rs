@@ -935,6 +935,8 @@ pub fn forked_name(name: &str) -> String {
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::chat::Tool;

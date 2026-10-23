@@ -672,6 +672,8 @@ pub(crate) fn merge_todo_phases(current: &[plan::Phase], incoming: Vec<plan::Pha
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::hooks::with_session;

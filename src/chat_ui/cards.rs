@@ -2181,3 +2181,6 @@ pub(super) fn bytes_shown(bytes: u64) -> String {
         _ => format!("{:.1} MB", bytes as f64 / 1_048_576.0),
     }
 }
+
+#[cfg(test)]
+mod hostile_tests;

@@ -666,6 +666,8 @@ impl Render for TabGhost {
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 

@@ -2563,6 +2563,8 @@ mod ask_tests;
 mod stop_tests;
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 

@@ -272,6 +272,8 @@ pub fn tip(now: SystemTime, left_out: &[String]) -> String {
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::time::Duration;

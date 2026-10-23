@@ -710,8 +710,8 @@ fn update_plugin_cmd(rest: &[String]) -> Result<i32, String> {
                     println!(
                         "{}: updated {} -> {}{}",
                         out.id,
-                        &out.old_rev[..out.old_rev.len().min(7)],
-                        &out.new_rev[..out.new_rev.len().min(7)],
+                        crate::plugin_proto::short_rev(&out.old_rev),
+                        crate::plugin_proto::short_rev(&out.new_rev),
                         if out.manifest_changed {
                             " (plugin.toml changed; needs approval)"
                         } else {
@@ -738,8 +738,8 @@ fn update_plugin_cmd(rest: &[String]) -> Result<i32, String> {
     println!(
         "{}: updated {} -> {}{}",
         out.id,
-        &out.old_rev[..out.old_rev.len().min(7)],
-        &out.new_rev[..out.new_rev.len().min(7)],
+        crate::plugin_proto::short_rev(&out.old_rev),
+        crate::plugin_proto::short_rev(&out.new_rev),
         if out.manifest_changed {
             " (plugin.toml changed; needs approval)"
         } else {
@@ -764,7 +764,7 @@ fn rollback_plugin_cmd(rest: &[String]) -> Result<i32, String> {
     println!(
         "{}: rolled back to {}",
         id,
-        &src.rev[..src.rev.len().min(7)]
+        crate::plugin_proto::short_rev(&src.rev)
     );
     if let Ok(mut line) = Line::open(false) {
         let _ = line.call(&Request::PluginReload { id: id.clone() });
@@ -808,11 +808,11 @@ fn outdated_plugin_cmd(rest: &[String]) -> Result<i32, String> {
         };
         rows.push(vec![
             e.id.clone(),
-            e.current_rev[..e.current_rev.len().min(7)].to_string(),
+            crate::plugin_proto::short_rev(&e.current_rev).to_string(),
             if e.remote_rev.is_empty() {
                 "-".to_string()
             } else {
-                e.remote_rev[..e.remote_rev.len().min(7)].to_string()
+                crate::plugin_proto::short_rev(&e.remote_rev).to_string()
             },
             status,
         ]);

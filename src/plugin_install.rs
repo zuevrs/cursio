@@ -1020,7 +1020,7 @@ fn short_rev(rev: &str) -> &str {
     if trimmed.is_empty() {
         "unknown"
     } else {
-        &trimmed[..trimmed.len().min(7)]
+        crate::plugin_proto::short_rev(trimmed)
     }
 }
 

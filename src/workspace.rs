@@ -63,6 +63,8 @@ mod file_beside;
 #[cfg(all(test, feature = "offscreen"))]
 mod kids_beside_omp_tests;
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod proc_rows_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod proc_card_window_tests;

@@ -1199,6 +1199,8 @@ pub fn ports_due(last: Option<Instant>, changed_at: Option<Instant>, now: Instan
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 

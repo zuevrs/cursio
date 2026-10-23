@@ -571,6 +571,8 @@ pub fn command(args: &[String]) -> i32 {
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 

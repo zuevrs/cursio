@@ -1424,6 +1424,8 @@ pub fn ask_access(missing: Access) -> Option<Need> {
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod access_tests {
     use super::*;
 

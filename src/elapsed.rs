@@ -100,6 +100,8 @@ pub fn ago_at(now: SystemTime, then: SystemTime) -> String {
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 

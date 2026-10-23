@@ -1694,6 +1694,8 @@ fn marker_track(ticks: &[Tick], theme: Theme) -> gpui_kit::Div {
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 
