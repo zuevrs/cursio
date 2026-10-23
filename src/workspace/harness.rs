@@ -356,8 +356,8 @@ impl Workspace {
                         if let Some(text) = self.panes.get(&id).and_then(|pane| pane.view.read(cx).composing().map(str::to_owned)) {
                             link.push_str(&format!(" [composing: {text:?}]"));
                         }
-                        if let Some(hint) = self.panes.get(&id).and_then(|pane| pane.view.read(cx).hint_now(cx)) {
-                            link.push_str(&format!(" [hint: {hint:?}]"));
+                        if let Some((hint, why)) = self.panes.get(&id).and_then(|pane| pane.view.read(cx).hint_now(cx)) {
+                            link.push_str(&format!(" [hint: {hint:?}] [hint from: {}]", crate::typeahead::words::origin(&why)));
                         }
                         if let Some(list) = self.panes.get(&id).and_then(|pane| pane.view.read(cx).offer_text()) {
                             link.push_str(&format!(" [tab menu: {list}]"));

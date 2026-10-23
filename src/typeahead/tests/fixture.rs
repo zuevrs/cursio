@@ -182,3 +182,27 @@ impl Study {
         crate::suggest::continuation(typed, &self.commands).map(str::to_string)
     }
 }
+
+/// The files of the study for a script that drives the window with them (`terminal_hints_gui.sh`): the shell's file as zsh writes it, and what
+/// the panes saw as lines of `DAYS-AGO TAB FOLDER TAB EXIT TAB LINE` (`here`, `home` and `elsewhere` for the three folders, `-` for a
+/// run whose end was not heard). A script that needs them writes them once, by hand (`CURSIO_STUDY_OUT=DIR cargo test ... --
+/// --ignored write_the_files_of_the_study`); they are not run with the suite, and what they write is what the study reads.
+#[test]
+#[ignore = "writes the files that terminal_hints_gui.sh reads; run by hand with CURSIO_STUDY_OUT=DIR"]
+fn write_the_files_of_the_study() {
+    let out = PathBuf::from(std::env::var_os("CURSIO_STUDY_OUT").expect("CURSIO_STUDY_OUT names the folder"));
+    std::fs::create_dir_all(&out).unwrap();
+    std::fs::write(out.join("zsh_history"), zsh_file()).unwrap();
+    let tag = |folder: &str| match folder {
+        HERE => "here",
+        HOME => "home",
+        _ => "elsewhere",
+    };
+    let mut rows = String::new();
+    for run in own_runs() {
+        let days = (NOW - run.at) / DAY;
+        let exit = run.exit.map_or("-".to_string(), |code| code.to_string());
+        rows.push_str(&format!("{days}\t{}\t{exit}\t{}\n", tag(&run.folder), run.line));
+    }
+    std::fs::write(out.join("runs.tsv"), rows).unwrap();
+}
