@@ -42,7 +42,8 @@
 //! history /tmp/h.txt  how many lines of history each terminal holds (a tab in the background lets go of most)
 //! selection /tmp/s.txt   the selected text
 //! clipboard /tmp/c.txt   the text on the clipboard; `clipboard set TEXT` puts
-//!                     some there, and `clipboard image /tmp/p.png` puts a
+//!                     some there, `clipboard file /tmp/t.txt` puts the text of a file there
+//!                     as it is (its line breaks stay), and `clipboard image /tmp/p.png` puts a
 //!                     picture there, as a screenshot is (an offscreen build
 //!                     only: the real clipboard is the user's)
 //! describe /tmp/s.txt    the tabs and panes, which one is focused
@@ -1741,6 +1742,16 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 }
                 "clipboard" => {
                     let rest = rest.trim();
+                    // The text of a file as it is, with its line breaks (`set` has no escape for one and a script line is one line): a
+                    // paste of megabytes, for the audit of what a very large input does to the window.
+                    #[cfg(feature = "offscreen")]
+                    if let Some(path) = rest.strip_prefix("file ") {
+                        match std::fs::read_to_string(path.trim()) {
+                            Ok(text) => cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text))),
+                            Err(error) => eprintln!("cursio: cannot read the text {}: {error}", path.trim()),
+                        }
+                        continue;
+                    }
                     #[cfg(feature = "offscreen")]
                     if let Some(text) = rest.strip_prefix("set ") {
                         let text = unescape(text);
@@ -2154,6 +2165,11 @@ struct BenchState {
     rss_before: u64,
     frames_ms: Vec<f64>,
     cpu_frames_ms: Vec<f64>,
+    /// When the last frame of the bench ended (its start until a frame is drawn), and the longest time between two of them: a stall
+    /// of the main thread outside any frame (a step that works for seconds, an event that is read slowly) is not a long frame, and
+    /// it is what makes a window look hung.
+    last_end: std::time::Instant,
+    max_gap_ms: f64,
 }
 
 #[cfg(feature = "offscreen")]
@@ -2184,6 +2200,9 @@ fn record_bench_frame(elapsed: Duration, cpu_ms: f64) {
     {
         state.frames_ms.push(elapsed.as_secs_f64() * 1000.0);
         state.cpu_frames_ms.push(cpu_ms);
+        let now = std::time::Instant::now();
+        state.max_gap_ms = state.max_gap_ms.max(now.duration_since(state.last_end).as_secs_f64() * 1000.0);
+        state.last_end = now;
     }
 }
 
@@ -2220,6 +2239,8 @@ async fn run_bench(
                     rss_before: current_rss_bytes(),
                     frames_ms: Vec::with_capacity(256),
                     cpu_frames_ms: Vec::with_capacity(256),
+                    last_end: std::time::Instant::now(),
+                    max_gap_ms: 0.0,
                 });
             }
         }
@@ -2540,8 +2561,10 @@ async fn run_bench(
                 let cpu_max = state.cpu_frames_ms.last().copied().unwrap_or(0.0);
                 let rss_mb = rss_after as f64 / (1024.0 * 1024.0);
                 let rss_delta_mb = (rss_after as f64 - state.rss_before as f64) / (1024.0 * 1024.0);
+                // The wait between the last frame and this report is a gap too (a step that works and draws nothing after it).
+                let max_gap_ms = state.max_gap_ms.max(state.last_end.elapsed().as_secs_f64() * 1000.0);
                 let line = format!(
-                    "{label}\titems={items}\tframes={frames}\twall_ms={wall_ms:.2}\tp50_ms={p50:.2}\tp95_ms={p95:.2}\tp99_ms={p99:.2}\tmax_ms={max:.2}\tcpu_p50_ms={cpu_p50:.2}\tcpu_p95_ms={cpu_p95:.2}\tcpu_max_ms={cpu_max:.2}\tbusy_ms={busy_ms:.2}\trss_mb={rss_mb:.2}\trss_delta_mb={rss_delta_mb:.2}\n"
+                    "{label}\titems={items}\tframes={frames}\twall_ms={wall_ms:.2}\tp50_ms={p50:.2}\tp95_ms={p95:.2}\tp99_ms={p99:.2}\tmax_ms={max:.2}\tcpu_p50_ms={cpu_p50:.2}\tcpu_p95_ms={cpu_p95:.2}\tcpu_max_ms={cpu_max:.2}\tbusy_ms={busy_ms:.2}\trss_mb={rss_mb:.2}\trss_delta_mb={rss_delta_mb:.2}\tmax_gap_ms={max_gap_ms:.2}\n"
                 );
                 if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
                     use std::io::Write;
