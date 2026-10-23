@@ -228,6 +228,17 @@ pub enum TerminalViewEvent {
 
 impl EventEmitter<TerminalViewEvent> for TerminalView {}
 
+/// Where the grey rest of a command was drawn by the last frame, and what it is.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct HintArea {
+    /// The grey text and what is drawn beside it (the key cap and its word), in the points of the window.
+    pub bounds: Bounds<Pixels>,
+    /// Where the text came from.
+    pub why: typeahead::Why,
+    /// What the text is.
+    pub text: String,
+}
+
 pub struct TerminalView {
     pub terminal: Entity<Terminal>,
     pub focus: FocusHandle,
@@ -252,6 +263,12 @@ pub struct TerminalView {
     pub history: Option<Arc<history::Cache>>,
     /// The line that is being typed at a prompt, and where it began.
     typing: Typing,
+    /// A command that was sent with Enter and whose end has not been heard yet: it is noted in Cursio's own record of what
+    /// ran (`typeahead::Log`) when the next line is begun.
+    sent: Option<typeahead::Sent>,
+    /// Where the grey rest of a command was drawn by the last frame and what it is: what the pointer rests on to be told
+    /// where it came from (`hint_rest`).
+    pub(crate) hint_area: Option<HintArea>,
     /// Whether Tab at a zsh prompt opens a list of what the line can be
     /// completed with.
     pub tab_menu: bool,
@@ -348,6 +365,8 @@ impl TerminalView {
             suggest: true,
             history: None,
             typing: Typing::default(),
+            sent: None,
+            hint_area: None,
             tab_menu: false,
             far: None,
             offer: None,
@@ -867,14 +886,19 @@ impl TerminalView {
         self.terminal.read(cx).term.lock().grid().cursor.point
     }
 
-    /// A key goes to the shell: what it does to the line that is being typed.
+    /// A key goes to the shell: what it does to the line that is being typed, and what is noted of the line that Enter runs.
     fn note_key(&mut self, keystroke: &gpui_kit::Keystroke, cx: &App) {
         if !self.suggest && !self.tab_menu {
             return;
         }
         let modifiers = &keystroke.modifiers;
         let effect = Effect::of(&keystroke.key, modifiers.control, modifiers.alt, modifiers.platform);
-        self.typing = if self.at_prompt(cx) { self.typing.key(effect, self.cursor(cx)) } else { Typing::Fresh };
+        let at_prompt = self.at_prompt(cx);
+        if self.suggest && at_prompt {
+            let plain = !modifiers.control && !modifiers.alt && !modifiers.platform && !modifiers.shift;
+            self.note_the_command(&keystroke.key, plain, effect, cx);
+        }
+        self.typing = if at_prompt { self.typing.key(effect, self.cursor(cx)) } else { Typing::Fresh };
     }
 
     /// Text goes to the shell, typed or pasted.
@@ -882,7 +906,11 @@ impl TerminalView {
         if !self.suggest && !self.tab_menu {
             return;
         }
-        self.typing = if !self.at_prompt(cx) {
+        let at_prompt = self.at_prompt(cx);
+        if self.suggest && at_prompt && self.typing == Typing::Fresh {
+            self.note_the_end_of_the_last_command(cx);
+        }
+        self.typing = if !at_prompt {
             Typing::Fresh
         } else if text.contains(['\n', '\r']) {
             // A paste of lines runs them.
@@ -890,6 +918,81 @@ impl TerminalView {
         } else {
             self.typing.typed(self.cursor(cx))
         };
+    }
+
+    // ---- what the hint learns -------------------------------------------------
+
+    /// What a key at a prompt means for Cursio's record of what ran: the first key of a line is when the end of the last
+    /// command is read (the shell has said how it ended by the time its next prompt is there to type at), and Enter on a
+    /// line that is followed from its first key is the line that was sent.
+    fn note_the_command(&mut self, key: &str, plain: bool, effect: Effect, cx: &App) {
+        if self.typing == Typing::Fresh && effect != Effect::Ends {
+            self.note_the_end_of_the_last_command(cx);
+        }
+        if key == "enter" && plain && effect == Effect::Ends && matches!(self.typing, Typing::From(_)) {
+            self.sent = self.command_being_sent(cx);
+        }
+    }
+
+    /// The line that Enter sends now, as it is on the screen between where it began and the cursor, with the folder it is
+    /// sent from and how many commands had ended; nothing for a line that is not whole (the cursor is not at its end), is
+    /// blank, or has no folder that is known.
+    fn command_being_sent(&self, cx: &App) -> Option<typeahead::Sent> {
+        let folder = self.folder(cx)?;
+        let terminal = self.terminal.read(cx);
+        let term = terminal.term.lock();
+        let (cursor, line) = suggest::typed_at(&term, self.typing)?;
+        suggest::room_after(&term, cursor)?;
+        if line.trim().is_empty() {
+            return None;
+        }
+        let ended_before = crate::marks::marks(&term).iter().filter(|mark| mark.ended.is_some()).count();
+        Some(typeahead::Sent { at: crate::marks::now(), folder, line, ended_before })
+    }
+
+    /// The command that was sent is put in the record with the way it ended, as far as the shell said one.
+    fn note_the_end_of_the_last_command(&mut self, cx: &App) {
+        let Some(sent) = self.sent.take() else {
+            return;
+        };
+        let Some(cache) = self.history.as_ref() else {
+            return;
+        };
+        let ended: Vec<Option<i32>> = {
+            let terminal = self.terminal.read(cx);
+            let term = terminal.term.lock();
+            crate::marks::marks(&term).into_iter().filter(|mark| mark.ended.is_some()).map(|mark| mark.exit).collect()
+        };
+        cache.own().note(sent.at, &sent.folder, &sent.line, sent.outcome(&ended));
+    }
+
+    // ---- what the pointer rests on --------------------------------------------
+
+    /// The grey rest of a command, and what is drawn beside it, as an element of no colour for the pointer to rest on: the
+    /// window's own tooltip then says where the text came from and which keys take it, `TIP_BESIDE` off it as every other
+    /// does (`widgets::tip_rows_of`). A text that is another one is another element, so that the card of the old one is not
+    /// left up for a text it is not about.
+    fn hint_rest(&self) -> Option<gpui_kit::AnyElement> {
+        use crate::widgets::TipBeside as _;
+        use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+        let area = self.hint_area.as_ref()?;
+        let bounds = area.bounds;
+        let origin = self.geometry.bounds.origin;
+        let rows = typeahead::words::card(&area.why)
+            .into_iter()
+            .map(|(words, key)| (SharedString::from(words), key.map(SharedString::from)))
+            .collect();
+        let mut id = DefaultHasher::new();
+        area.text.hash(&mut id);
+        let rest = div()
+            .id(("terminal-hint", id.finish() as usize))
+            .absolute()
+            .left(bounds.origin.x - origin.x)
+            .top(bounds.origin.y - origin.y)
+            .w(bounds.size.width)
+            .h(bounds.size.height)
+            .tip_beside(crate::widgets::tip_rows_of(rows, None, self.theme));
+        Some(probe::named(rest, || "terminal-hint".to_string()).into_any_element())
     }
 
     /// The rest of a command that could follow what is typed at the prompt of
@@ -2620,6 +2723,8 @@ impl Render for TerminalView {
             .vertical_scrollbar(&self.bar)
             // What Tab offers, below the word that is typed.
             .when_some(self.offer_view(cx), |this, list| this.child(list))
+            // The grey rest of a command, for the pointer to rest on and be told where it came from.
+            .when_some(self.hint_rest(), |this, rest| this.child(rest))
             // What the program asks, when it described its dialog and not printed it.
             .when_some(self.ask_view(cx), |this, card| this.child(card))
             // Multi-line paste confirmation when bracketed paste is off.

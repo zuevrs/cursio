@@ -14,6 +14,7 @@
 //! the shell's file. `rank` chooses from both, with the rules at its top; `secret` and `tail` are the two questions it
 //! asks of a line; `words` is what the hint says of itself.
 
+pub mod cap;
 mod log;
 mod rank;
 mod secret;
