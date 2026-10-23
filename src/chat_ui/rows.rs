@@ -999,13 +999,17 @@ pub(super) fn edit_row(ix: usize, item: &Item, editing: (Entity<TextareaState>, 
         })
         .collect();
     let chips = stand.cards.iter().map(|&at| {
-        let (on, show) = (view.clone(), view.clone());
+        let (on, show, pasted) = (view.clone(), view.clone(), pastes[at].is_some());
         let (size, lines) = kept_weight(&files[at]);
         let chip = file_card(&files[at], pastes[at].as_deref(), size, lines, ("msg-edit-file", ix * 100 + at), theme).on_remove(move |_: &ClickEvent, _, cx| {
+            // The x lies over the corner of the press of a pasted text (below), and is not that press too.
+            if pasted {
+                cx.stop_propagation();
+            }
             on.update(cx, |this, cx| this.edit_drop(at, cx)).ok();
         });
         // A text that was pasted comes back into the words of the box when it is pressed, as it does in the field.
-        let chip = if pastes[at].is_some() {
+        let chip = if pasted {
             chip.on_click(move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
                 show.update(cx, |this, cx| this.edit_show_paste(at, window, cx)).ok();
             })
