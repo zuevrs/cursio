@@ -105,7 +105,9 @@ pub(super) fn chip_of(items: &[chat::Setting], id: &str) -> usize {
 }
 
 /// Tells the chat which agent it has and what that agent says of its settings, opens the menu of the chip `at` (the menu that is open
-/// is closed first), and reads what the open menu draws.
+/// is closed first), and reads what the open menu draws. A chip of the model that has more than one thing to choose among opens the first
+/// menu (`Context`, `Effort`, `Model`), and the list that most of these tests read is the list of its `Model` row: it is opened too
+/// (`open_part` opens another one).
 pub(super) fn open_menu(window: &mut Window, cx: &mut App, terminal: &Entity<Terminal>, view: &Entity<ChatView>, who: &str, items: &[chat::Setting], at: usize) -> Boxes {
     close_menu(window, cx);
     terminal.update(cx, |terminal, cx| {
@@ -118,7 +120,17 @@ pub(super) fn open_menu(window: &mut Window, cx: &mut App, terminal: &Entity<Ter
     window.render_frame(cx);
     crate::probe::forget();
     window.render_frame(cx);
+    if boxes_drawn().contains_key("chat-model-row-model") {
+        return open_part(window, cx, "model");
+    }
     boxes_drawn()
+}
+
+/// Opens the list of a row of the first menu of the model's chip (`context`, `effort` or `model`) with a press on the row, and reads what
+/// is drawn.
+pub(super) fn open_part(window: &mut Window, cx: &mut App, part: &str) -> Boxes {
+    click_on(window, cx, &format!("chat-model-row-{part}"));
+    drawn_again(window, cx)
 }
 
 /// What the menu of the chip `at` draws, for a test that opens one menu after another. The menu that is open is closed in an update of
@@ -134,11 +146,16 @@ pub(super) fn menu_boxes(cx: &mut TestAppContext, handle: AnyWindowHandle, termi
     .unwrap()
 }
 
-/// Closes the menu that is open with Escape, as a hand does. Nothing is pressed when no menu is open: a row of a menu is known as
-/// `chat-setting-{id}-{value}`, and the chip that opens it as `chat-setting-{id}`, with one dash fewer.
+/// Closes the menu that is open with Escape, as a hand does: the list beside a row of the first menu first and the first menu next, so
+/// one press more for each. Nothing is pressed when no menu is open: a row of a menu is known as `chat-setting-{id}-{value}`, and the chip
+/// that opens it as `chat-setting-{id}`, with one dash fewer; the first menu of the model is `chat-model-menu`.
 pub(super) fn close_menu(window: &mut Window, cx: &mut App) {
-    let open = names_with(&drawn_again(window, cx), "chat-setting-").iter().any(|name| name.matches('-').count() >= 3);
-    if open {
+    for _ in 0..3 {
+        let boxes = drawn_again(window, cx);
+        let open = boxes.contains_key("chat-model-menu") || names_with(&boxes, "chat-setting-").iter().any(|name| name.matches('-').count() >= 3);
+        if !open {
+            return;
+        }
         window.press("escape", cx);
         window.render_frame(cx);
     }

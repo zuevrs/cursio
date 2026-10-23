@@ -104,8 +104,8 @@ fn list_items(mut menu: PopupMenu, part: Part, control: &chat_options::ModelCont
     use model_search::Line;
     let lines = match part {
         Part::Model => model_search::plan(control, query),
-        Part::Effort => control.levels.iter().map(Line::Level).chain(control.levels_note.as_deref().map(Line::Note)).collect(),
-        Part::Context => control.context.iter().flat_map(|context| context.rows.iter()).map(Line::Context).collect(),
+        Part::Effort => model_search::levels_plan(control),
+        Part::Context => model_search::context_plan(control),
     };
     let levels_id = control.levels_id.as_deref().unwrap_or("effort");
     let context_id = control.context.as_ref().map_or("context", |context| context.id.as_str());
