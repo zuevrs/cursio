@@ -916,7 +916,7 @@ mod tests {
         // more items scales by ~10x regardless of opt-level, whereas a quadratic scan scales by ~100x. Both are read on the thread's own
         // CPU clock and not on the wall's: when the machine has more to run than cores (the gate's ten processes beside a build) the
         // short run fits in one slice of the scheduler and the long one is cut into many, so their wall times are no longer in the
-        // ratio of their work (48x for a linear scan at a load of 50 on ten cores, on 2026-10-23).
+        // ratio of their work (48.5x and 54.7x for a linear scan at a load of 45 on ten cores).
         let paired_ratio = |small_work: &dyn Fn() -> usize, full_work: &dyn Fn() -> usize| -> (std::time::Duration, f64, usize) {
             let mut fastest = std::time::Duration::MAX;
             let mut best_ratio = f64::INFINITY;
