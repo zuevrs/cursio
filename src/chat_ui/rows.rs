@@ -911,10 +911,13 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
     });
     // What went along is above the words, at the same edge.
     let called = pasted_names(&files.iter().map(String::as_str).collect::<Vec<_>>(), &pasted_dir());
-    let cards = files
-        .iter()
-        .enumerate()
-        .map(|(at, path)| with_preview(file_card(path, called[at].as_deref(), None, None, ("user-file", ix * 100 + at), theme), path, ("user-file-chip", ix * 100 + at), theme));
+    let cards = files.iter().enumerate().map(|(at, path)| {
+        // What the window kept for the message (a mention, a picked element) weighs what it did in the field: read once (`kept_weight`), and not
+        // at each frame, which builds this row again.
+        let (size, lines) = kept_weight(path);
+        let card = with_preview(file_card(path, called[at].as_deref(), size, lines, ("user-file", ix * 100 + at), theme), path, ("user-file-chip", ix * 100 + at), theme);
+        named(card, move || format!("user-file-{}", ix * 100 + at))
+    });
     div()
         .w_full()
         .flex()
@@ -958,7 +961,8 @@ pub(super) fn edit_row(ix: usize, item: &Item, editing: (Entity<TextareaState>, 
     let called = pasted_names(&files.iter().map(String::as_str).collect::<Vec<_>>(), &pasted_dir());
     let chips = files.iter().enumerate().map(|(at, path)| {
         let on = view.clone();
-        let chip = file_card(path, called[at].as_deref(), None, None, ("msg-edit-file", ix * 100 + at), theme).on_remove(move |_: &ClickEvent, _, cx| {
+        let (size, lines) = kept_weight(path);
+        let chip = file_card(path, called[at].as_deref(), size, lines, ("msg-edit-file", ix * 100 + at), theme).on_remove(move |_: &ClickEvent, _, cx| {
             on.update(cx, |this, cx| this.edit_drop(at, cx)).ok();
         });
         named(with_preview(chip, path, ("msg-edit-file-chip", ix * 100 + at), theme), move || format!("msg-edit-file-{ix}-{at}")).into_any_element()
