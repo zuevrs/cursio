@@ -2866,14 +2866,15 @@ impl Engine {
     /// (init, commands, tools and CLI calls, a restart after a backoff, coalesced events, the turn of a panel, fences, opens and the 20-second
     /// watch), so that the supervisor can sleep until then and not look every 25 ms. A deadline that `tick` would let pass (the restart of
     /// a plugin that was turned off, the timeout of one that is not running) is not one here either, or it would wake the supervisor for
-    /// nothing, again and again. `now` stands for a document that waits for its turn and was never sent: it is due at once.
+    /// nothing, again and again. `now` is the turn of a panel's document that waits though nothing was sent for that panel before: at once.
     pub fn next_due(&self, now: Instant) -> Option<Instant> {
         let mut first: Option<Instant> = None;
         let mut note = |at: Instant| first = Some(first.map_or(at, |before| before.min(at)));
         for slot in self.slots.values() {
             if slot.run_id.is_some() {
                 slot.init_deadline.into_iter().for_each(&mut note);
-                for (_, _, deadline) in slot.pending_commands.values().chain(slot.pending_tools.values()).chain(slot.pending_cli.values()) {
+                let calls = slot.pending_commands.values().chain(slot.pending_tools.values()).chain(slot.pending_cli.values());
+                for (_, _, deadline) in calls {
                     note(*deadline);
                 }
                 for (due, _) in slot.coalesced_agent_state.values() {
