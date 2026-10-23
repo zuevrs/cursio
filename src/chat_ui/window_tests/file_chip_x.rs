@@ -2,6 +2,8 @@
 //! lies OVER the card, so its press reaches the press of the card too unless the x's handler says that the press was its own: a plain file's
 //! card and the pill of a mention that was read did not say it, and one press of the x took off the card and then whatever had come into
 //! its place. The paste chip's card is `paste_chip.rs` (its x says it) and the thumbnails' x is `media_row.rs` (a stop handle of its own).
+//! A double click is the same kind of fault from the other side: its second press lands on the card that came into the place of the first,
+//! so the second press of a gesture (`click_count` over 1) takes nothing off, on the card and on its x.
 //!
 //! What a card is called is read by the names of its parts as `chip_kind_once.rs` says: `chat-file-N` is a plain file's chip and
 //! `chat-context-N` the pill of a mention, N being the place among all the files that go along.
@@ -38,14 +40,21 @@ fn press_counted(window: &mut Window, cx: &mut App, at: (f32, f32), count: usize
     window.render_frame(cx);
 }
 
-/// The pointer rests on the card `name`, goes to its x (which is not shown until the card is rested on) and presses it, as a hand does.
-fn press_the_x_of(window: &mut Window, cx: &mut App, name: &str) {
+/// The pointer rests on the card `name` and goes to its x, which is not shown until the card is rested on, as a hand does. Where the middle
+/// of the x is, and so where the pointer is now.
+fn rest_on_the_x_of(window: &mut Window, cx: &mut App, name: &str) -> (f32, f32) {
     let drawn = frames_of(window, cx);
     let at = x_of(&drawn, name);
     move_to(window, cx, (drawn[name].0 + 20.0, at.1 + 6.0));
     let _ = frames_of(window, cx);
     move_to(window, cx, at);
     let _ = frames_of(window, cx);
+    at
+}
+
+/// The x of the card `name` is pressed, as a hand does.
+fn press_the_x_of(window: &mut Window, cx: &mut App, name: &str) {
+    let at = rest_on_the_x_of(window, cx, name);
     press_counted(window, cx, at, 1);
 }
 
@@ -147,6 +156,28 @@ fn a_double_click_on_a_card_takes_off_one_file_and_not_the_one_that_comes_into_i
         // A press after the gesture is over is a press again.
         let _ = frames_of(window, cx);
         press_counted(window, cx, middle, 1);
+        assert_eq!(view.read(cx).attached(), [before[2].clone()]);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_double_click_on_an_x_takes_off_one_file_too_and_not_the_one_that_comes_into_its_place(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        let before = three_cards(&view, "doublex", cx);
+        let at = rest_on_the_x_of(window, cx, "chat-file-0");
+        press_counted(window, cx, at, 1);
+        assert_eq!(view.read(cx).attached(), [before[1].clone(), before[2].clone()], "the first press took off the file under the x");
+        // The pill is under the pointer now, with its own x where that one was; the second press of the double click is on it.
+        let _ = frames_of(window, cx);
+        press_counted(window, cx, at, 2);
+        assert_eq!(view.read(cx).attached(), [before[1].clone(), before[2].clone()], "the second press of a double click took off nothing");
+        // A press after the gesture is over is a press again: the pill goes.
+        let _ = frames_of(window, cx);
+        press_counted(window, cx, at, 1);
         assert_eq!(view.read(cx).attached(), [before[2].clone()]);
     })
     .unwrap();
