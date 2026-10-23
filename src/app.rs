@@ -433,11 +433,6 @@ pub(crate) fn bind_keys(cx: &mut gpui_kit::App) {
     for keys in ["tab", "shift-tab"] {
         bindings.push(KeyBinding::new(keys, gpui_kit::NoAction, Some("Permit")));
     }
-    // The track of the thinking levels in the model chip's menu keeps Tab: the root would take the keyboard out of the open menu with it
-    // and leave the menu open behind, where Escape no longer reaches it (`chat_ui/level_slider.rs`).
-    for keys in ["tab", "shift-tab"] {
-        bindings.push(KeyBinding::new(keys, gpui_kit::NoAction, Some("LevelSlider")));
-    }
     // The open Usage card keeps Tab: nothing in it is a stop, and the root would take the keyboard out of it to the stops behind its scrim,
     // and the card goes with the keyboard (`workspace/card/usage_card.rs`).
     for keys in ["tab", "shift-tab"] {

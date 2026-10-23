@@ -207,6 +207,9 @@ pub(super) struct ModelMenu {
     side_bounds: Bounds<Pixels>,
     /// The pointer resting on a row, for as long as the list of that row is not open yet.
     _rest: Option<Task<()>>,
+    /// The list that the keys opened is waiting to have its first row lit: it is not drawn yet, and an action reaches only what has been
+    /// drawn, so the next draw (`render`) asks for it.
+    light_first: bool,
 }
 
 impl EventEmitter<DismissEvent> for ModelMenu {}
@@ -231,6 +234,7 @@ impl ModelMenu {
             bounds: Bounds::default(),
             side_bounds: Bounds::default(),
             _rest: None,
+            light_first: false,
         }
     }
 
@@ -253,16 +257,25 @@ impl ModelMenu {
         cx.notify();
     }
 
-    /// Takes the keyboard into the list that is open: a list that has a field to search in has it there, for what is typed.
+    /// The keyboard's place in the field that searches the list that is open, where that list has one.
+    fn search_focus(&self, cx: &App) -> Option<FocusHandle> {
+        let side = self.side.as_ref()?;
+        if self.rows[side.at].part != Part::Model || !self.control.searchable {
+            return None;
+        }
+        let field = self.view.upgrade()?.read(cx).model_search.clone()?.upgrade()?;
+        Some(field.read(cx).focus.clone())
+    }
+
+    /// Takes the keyboard into the list that is open: a list that has a field to search in has it there, for what is typed, and any other
+    /// list has its first row lit.
     fn take_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(side) = &self.side else { return };
-        let searched = self.rows[side.at].part == Part::Model && self.control.searchable;
-        let field = searched.then(|| self.view.upgrade().and_then(|view| view.read(cx).model_search.clone()).and_then(|field| field.upgrade())).flatten();
-        match field {
-            Some(field) => field.read(cx).focus.clone().focus(window, cx),
+        let Some(menu) = self.side.as_ref().map(|side| side.menu.clone()) else { return };
+        match self.search_focus(cx) {
+            Some(focus) => focus.focus(window, cx),
             None => {
-                side.menu.focus_handle(cx).focus(window, cx);
-                window.dispatch_action(Box::new(SelectDown), cx);
+                menu.focus_handle(cx).focus(window, cx);
+                self.light_first = true;
             }
         }
     }
@@ -301,9 +314,14 @@ impl ModelMenu {
         }));
     }
 
-    /// A press on row `at`, or Return on it: its list opens.
+    /// A press on row `at`, or Return on it: its list opens. A press on the row of a long list of models also puts the keyboard in the field
+    /// of that list, as the one menu of the models had it: what is typed next is searched. A press lights no row of the other lists, because
+    /// the pointer is where it is; a pointer that only rests leaves the keyboard where it was.
     fn press(&mut self, at: usize, keys: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.open_side(at, keys, window, cx);
+        if !keys && let Some(focus) = self.search_focus(cx) {
+            focus.focus(window, cx);
+        }
     }
 
     /// The list says it is done: a choice was made in it, or a press was made away from it. A press on the first menu itself only shuts the
@@ -420,6 +438,10 @@ fn bounds_mark(menu: Entity<ModelMenu>, side: bool) -> AnyElement {
 
 impl Render for ModelMenu {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if std::mem::take(&mut self.light_first) && self.side.is_some() {
+            // Dispatched from the draw, it is run when the draw is over, and the list that this draw has put on the screen is there to take it.
+            window.dispatch_action(Box::new(SelectDown), cx);
+        }
         let theme = self.live.get();
         // The rows have the corners and the wash of the library's own, so that this menu and the lists beside it read as one.
         let radius = cx.theme().radius.min(gpui_kit::px(8.0));
