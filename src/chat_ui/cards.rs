@@ -2137,8 +2137,8 @@ pub(super) fn kind_under(pill: &context::Pill) -> String {
 /// is nothing to say under the name, the card is that one line, in the middle of the height that every card has.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn attachment_card(name: String, tip: String, media: AttachmentMedia, kind: String, size: Option<u64>, lines: Option<usize>, id: (&'static str, usize), theme: Theme) -> Attachment {
-    // Known to a script by its card's name and `-weight-` and its place, and by the words of its name and of the small print under it
-    // (`-name-` and `-about-`, the words as `probe::slug` writes them; a line that is not drawn has no name).
+    // Known to a script by its card's name and `-weight-` and its place, and by the words that it says (as `probe::slug` writes them): `-name-`
+    // is the name with its badge, `-about-` the column of text and is there only where there is a small print under the name.
     let badge = weight_words(size, lines).map(|words| {
         named(
             div()

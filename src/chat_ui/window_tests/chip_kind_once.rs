@@ -3,9 +3,9 @@
 //! `Element`. Now the small print is what the file weighs that the badge beside the name does not say, read from the file once, and where
 //! the file cannot be read there is none and the card is as high as the others. The chip of the field, with the label of its own, is as it was.
 //!
-//! What a card says is read by the names of its parts (`probe::slug` writes the words): `user-file-name-N-WORDS` and `user-file-about-N-WORDS`
-//! for its name and its small print (the field's are `chat-context-` and `chat-file-` for a pill and a file, the box that edits a message
-//! has `msg-edit-file-`), `-weight-N` for the badge and `user-file-N` for the whole chip.
+//! What a card says is read by the names of its parts (`probe::slug` writes the words): `user-file-name-N-WORDS` is its name with its badge, and
+//! `user-file-about-N-WORDS` is its column of text, which is there only where a small print is (the field's are `chat-context-` and `chat-file-`
+//! for a pill and a file, the box that edits a message has `msg-edit-file-`), `-weight-N` is the badge and `user-file-N` the whole chip.
 use super::*;
 
 /// A file with a name of this test's own, in the folder that the window keeps what it made for messages in (a name that begins with the word
@@ -77,6 +77,12 @@ fn a_chip_that_was_sent_says_its_kind_once_then_what_it_weighs_and_nothing_where
         // A chip with nothing under its name is as high as the ones that have a line there: a row of them is not ragged.
         let heights: Vec<f32> = (0..4).map(|at| drawn[&format!("user-file-{at}")].3).collect();
         assert!(heights.iter().all(|height| (height - heights[0]).abs() <= 0.5 && *height > 20.0), "the four chips are as high as one another: {heights:?}");
+        // The one line of a chip with nothing under it is in the middle of the card; where there is a small print, the text is taller than its name.
+        let middle = |name: &str| drawn[name].1 + drawn[name].3 / 2.0;
+        let (alone, chip) = (middle("user-file-name-2-terminal"), middle("user-file-2"));
+        assert!((alone - chip).abs() <= 1.0, "the name of a chip with nothing under it is in the middle of it: {alone} against {chip}");
+        let (name, column) = (drawn["user-file-name-0-element"], drawn["user-file-about-0-77-b"]);
+        assert!(column.3 > name.3 + 8.0, "a small print makes the text of the chip taller than its name: {column:?} against {name:?}");
         // What the first frame read is not read again: with the files gone, the next frame says the same.
         std::fs::remove_file(&element).unwrap();
         std::fs::remove_file(&changes).unwrap();
