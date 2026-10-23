@@ -2120,13 +2120,21 @@ pub(super) fn context_card(pill: &context::Pill, path: &str, size: Option<u64>, 
     let media = AttachmentMedia::new().child(glyph(pill.kind.icon(), crate::controls::ICON, theme.text_dim));
     // Rested on, a pill says what it stands for where it knows (an element: the first lines of its words), and where its file is kept else.
     let tip = pill.tip.clone().unwrap_or_else(|| format!("{} \u{b7} {path}", pill.kind.title()));
-    attachment_card(pill.label.clone(), tip, media, pill.kind.title().to_string(), size, lines, id, theme)
+    attachment_card(pill.label.clone(), tip, media, kind_under(pill), size, lines, id, theme)
 }
 
-/// The card of anything that goes along with a message: its media, its name, and under it what kind it is and what it weighs.
+/// What the small print of a pill names first: its kind, unless the pill is called by its kind already. That is what a chip of a message
+/// that was sent is, since the label it had in the field is not kept in the message: `Element` over `Element` said it twice.
+pub(super) fn kind_under(pill: &context::Pill) -> String {
+    if pill.label == pill.kind.title() { String::new() } else { pill.kind.title().to_string() }
+}
+
+/// The card of anything that goes along with a message: its media, its name, and under it what kind it is and what it weighs. Where there
+/// is nothing to say under the name, the card is that one line, in the middle of the height that every card has.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn attachment_card(name: String, tip: String, media: AttachmentMedia, kind: String, size: Option<u64>, lines: Option<usize>, id: (&'static str, usize), theme: Theme) -> Attachment {
-    // Known to a script by its card's name and `-weight-` and its place.
+    // Known to a script by its card's name and `-weight-` and its place, and by the words of its name and of the small print under it
+    // (`-name-` and `-about-`, the words as `probe::slug` writes them; a line that is not drawn has no name).
     let badge = weight_words(size, lines).map(|words| {
         named(
             div()
@@ -2141,21 +2149,30 @@ pub(super) fn attachment_card(name: String, tip: String, media: AttachmentMedia,
             move || format!("{}-weight-{}", id.0, id.1),
         )
     });
-    let title = div().max_w_full().min_w_0().flex().items_center().gap(px(S1)).child(AttachmentTitle::new(SharedString::from(name))).children(badge);
+    let (name, about) = (SharedString::from(name), SharedString::from(about_words(&kind, size, lines)));
+    let said = name.clone();
+    let title = named(
+        div().max_w_full().min_w_0().flex().items_center().gap(px(S1)).child(AttachmentTitle::new(name)).children(badge),
+        move || format!("{}-name-{}-{}", id.0, id.1, crate::probe::slug(&said, || "card".to_string())),
+    );
+    let content = AttachmentContent::new().child(title);
+    let content = if about.is_empty() {
+        content
+    } else {
+        let said = about.clone();
+        named(content.description(AttachmentDescription::new(about)), move || format!("{}-about-{}-{}", id.0, id.1, crate::probe::slug(&said, || "card".to_string())))
+    };
     Attachment::new()
         .id(id)
         .with_size(Size::XSmall)
         .when(!tip.is_empty(), |card| card.tooltip(SharedString::from(tip)))
         .media(media)
-        .content(
-            AttachmentContent::new()
-                .child(title)
-                .description(AttachmentDescription::new(SharedString::from(about_words(&kind, size, lines)))),
-        )
+        .content(content)
 }
 
 /// What a file weighs in the message that it goes along with, as the badge beside its name says it: its lines, when they were counted
-/// (`140 lines`), else its size (`12 KB`); nothing when neither is known (a file that was sent a while ago is not looked at again).
+/// (`140 lines`), else its size (`12 KB`); nothing when neither is known (a file of the project that was sent a while ago is not looked
+/// at again; what the window kept for a message is, once: see `kept_weight`).
 pub(super) fn weight_words(size: Option<u64>, lines: Option<usize>) -> Option<String> {
     match (lines, size) {
         (Some(1), _) => Some("1 line".to_string()),
@@ -2165,12 +2182,56 @@ pub(super) fn weight_words(size: Option<u64>, lines: Option<usize>) -> Option<St
     }
 }
 
-/// The small print under the name of a file: what kind it is, and its size where the badge says its lines instead.
+/// The small print under the name of a file: what kind it is, and its size where the badge says its lines instead. A card whose name is
+/// its kind already gives no kind (`""`, see `kind_under`): what is left is the size, or nothing, which the card does not draw.
 pub(super) fn about_words(kind: &str, size: Option<u64>, lines: Option<usize>) -> String {
     match (size, lines) {
+        (Some(bytes), Some(_)) if kind.is_empty() => bytes_shown(bytes),
         (Some(bytes), Some(_)) => format!("{kind} \u{b7} {}", bytes_shown(bytes)),
         _ => kind.to_string(),
     }
+}
+
+std::thread_local! {
+    /// What the files that the window kept for a message weigh, by path (`kept_weight`): a list builds its rows again at every frame, so a
+    /// file is read on the first frame that draws its chip and never after. A file that could not be read is remembered as none. The
+    /// name of such a file is made of what it holds (`keep_file`), so what it weighed once is what it weighs.
+    static KEPT_WEIGHTS: std::cell::RefCell<std::collections::HashMap<String, Option<(u64, Option<usize>)>>> = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// How many weights are remembered: one past it, they are read again as the chips that need them are drawn.
+const MOST_KEPT_WEIGHTS: usize = 256;
+
+/// What the chip of a message that was SENT weighs, `(size, lines)`, as it did in the field (the same count, `lines_in`): of a file that
+/// the window kept for the message (a mention, a picked element: `context::kind_of_file`), read once. A file of the project is not
+/// looked at, and neither is one that cannot be read: those say nothing of their weight, as before.
+pub(super) fn kept_weight(path: &str) -> (Option<u64>, Option<usize>) {
+    if context::kind_of_file(path, &context_dir()).is_none() {
+        return (None, None);
+    }
+    let weight = KEPT_WEIGHTS.with(|seen| {
+        let mut seen = seen.borrow_mut();
+        if let Some(known) = seen.get(path) {
+            return *known;
+        }
+        let read = read_weight(Path::new(path));
+        if seen.len() >= MOST_KEPT_WEIGHTS {
+            seen.clear();
+        }
+        seen.insert(path.to_string(), read);
+        read
+    });
+    weight.map_or((None, None), |(size, lines)| (Some(size), lines))
+}
+
+/// The size of the file at `path` and, for a text that is not too long to count (`COUNT_LINES_UP_TO`), its lines; none when it cannot be read.
+fn read_weight(path: &Path) -> Option<(u64, Option<usize>)> {
+    let size = std::fs::metadata(path).ok().filter(|meta| meta.is_file())?.len();
+    if size > COUNT_LINES_UP_TO {
+        return Some((size, None));
+    }
+    let bytes = std::fs::read(path).ok()?;
+    Some((bytes.len() as u64, lines_in(&bytes)))
 }
 
 /// How big a file is, in the words of the one who looks at it.
@@ -2184,3 +2245,5 @@ pub(super) fn bytes_shown(bytes: u64) -> String {
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod chip_words_tests;
