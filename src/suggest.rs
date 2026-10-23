@@ -150,10 +150,26 @@ fn learned_flag() -> &'static std::sync::atomic::AtomicBool {
     LEARNED.get_or_init(|| std::sync::atomic::AtomicBool::new(learned_in(&crate::config::data_dir())))
 }
 
-/// Whether a suggestion was ever taken with a key. Until it was, a faint arrow
+/// Whether a suggestion was ever taken with a key. Until it was, a key cap with its word
 /// after the grey text says which key takes it.
 pub fn learned() -> bool {
+    #[cfg(test)]
+    if let Some(says) = LEARNED_HERE.with(std::cell::Cell::get) {
+        return says;
+    }
     learned_flag().load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// What a test says of it: a window test is one thread, and the flag of the process is the one of all of them.
+    static LEARNED_HERE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// A test says whether one was taken, for its own thread only.
+#[cfg(test)]
+pub fn learned_here(says: bool) {
+    LEARNED_HERE.with(|here| here.set(Some(says)));
 }
 
 /// Notes that one was taken, for good.
@@ -454,6 +470,22 @@ mod tests {
         // With room right after it, it is the end.
         let end = screen(40, 5, "~ % git status");
         assert_eq!(suggest(&end, Typing::From(at(0, 4)), today(&ran)).map(|found| found.text), Some(" --short".to_string()));
+    }
+
+    /// A shell that suggests for itself (zsh-autosuggestions, fish) draws its grey text AFTER the cursor, and the cursor stays
+    /// where the typing ends: that is a line with letters after the cursor, and Cursio draws nothing of its own over it.
+    #[test]
+    fn a_shells_own_grey_text_is_left_alone_and_no_second_one_is_drawn_over_it() {
+        let ran = history(&["git status --short"]);
+        // zsh-autosuggestions: the rest in grey right after the cursor, the cursor moved back to the end of what was typed.
+        let zsh = screen(60, 5, "~ % git st\x1b[90matus --short\x1b[0m\x1b[11D");
+        assert_eq!(suggest(&zsh, Typing::From(at(0, 4)), today(&ran)), None);
+        // fish: the same, with its own colour for the rest.
+        let fish = screen(60, 5, "~> git st\x1b[38;5;244matus --short\x1b[m\x1b[11D");
+        assert_eq!(suggest(&fish, Typing::From(at(0, 3)), today(&ran)), None);
+        // With nothing after the cursor, Cursio's is the only one there is.
+        let bare = screen(60, 5, "~ % git st");
+        assert_eq!(suggest(&bare, Typing::From(at(0, 4)), today(&ran)).map(|found| found.text), Some("atus --short".to_string()));
     }
 
     #[test]

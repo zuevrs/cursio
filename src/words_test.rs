@@ -47,6 +47,7 @@ const UI: &[&str] = &[
     "src/shell.rs",
     "src/shell/",
     "src/view.rs",
+    "src/typeahead/words.rs",
     "src/field.rs",
     "src/compose.rs",
     "src/sidebar.rs",
