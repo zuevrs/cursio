@@ -1122,7 +1122,7 @@ pub(super) fn words_on(theme: Theme) -> gpui_kit::Hsla {
     if contrast(dim(theme), ground) >= READABLE { dim(theme) } else { theme.text }
 }
 
-/// A tab that cannot be pressed (the agent has said nothing yet): the same pill as a tab, in the faint ink of what is off, and when it is rested
+/// A tab that cannot be pressed (the agent has said nothing yet): the same shape as a tab, in the faint ink of what is off, and when it is rested
 /// on it says why.
 fn dead_tab(label: &'static str, theme: Theme) -> gpui_kit::Stateful<Div> {
     div()

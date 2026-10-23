@@ -322,7 +322,7 @@ impl Workspace {
     }
 }
 
-/// The note as it is drawn: a floating pill of 28 points with the words and a Go button, at the foot of the middle of `area`, `lift`
+/// The note as it is drawn: a floating banner of 28 points (a control's corner, 10) with the words and a Go button, at the foot of the middle of `area`, `lift`
 /// points higher than that where the messages of plugins stand. It takes the pointer where it is (what is under it is not clicked
 /// through it) and no keyboard: nothing in it can be focused. It comes in over `widgets::FADE` where motion is wanted.
 fn note(

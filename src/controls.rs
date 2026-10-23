@@ -5,7 +5,7 @@
 //! the frame is spaced by another number; the one exception is `HAIR`, the 2 points a raised choice is inset in its track.
 //! Corners are 6 for what is small (`RADIUS`: an icon button, a chip, a key), 10 for what is clicked or typed in or lit in a
 //! list (`RADIUS_CARD`: a button, a row, a field, a menu), 14 for a panel or the sheet that comes down over the window
-//! (`RADIUS_SHEET`, `RADIUS_BIG`), and full for a pill. An icon button is 24 points with its picture 16; a control in a form is
+//! (`RADIUS_SHEET`, `RADIUS_BIG`), and full for a pill, which says a state or a count and holds no choice. An icon button is 24 points with its picture 16; a control in a form is
 //! 28; a row of a list is 32 and a row of a menu is 32 from the next (`MENU_PITCH`).
 //!
 //! The states. One fill for what is pointed at (`hover_fill`), one for what is pressed (`pressed_fill`), one for what is picked
@@ -373,9 +373,9 @@ pub fn card_lift(theme: &Theme) -> Vec<gpui_kit::BoxShadow> {
     design::shadow(theme, Tone::Raised)
 }
 
-/// `hit_box` for a control that is as wide as its words are and lower than `HIT` (a pill of words, 22 points): the box is `HIT` high at the least,
+/// `hit_box` for a control that is as wide as its words are and lower than `HIT` (a small button of words, 22 points): the box is `HIT` high at the least,
 /// as wide as what is in it, centred on the drawn control, with the margins that take the extra points back. Same rule, one side: the width
-/// of a pill is its words' and is not known here.
+/// of such a button is its words' and is not known here.
 pub fn hit_tall(id: impl Into<ElementId>, drawn_height: f32) -> Stateful<Div> {
     let down = (HIT - drawn_height).max(0.0);
     div().id(id).flex_none().flex().items_center().h(px(drawn_height + down)).my(px(-down / 2.0))

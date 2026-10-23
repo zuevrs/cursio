@@ -390,7 +390,7 @@ impl Workspace {
     }
 }
 
-/// The line as it is drawn: a floating pill of 28 points with the words, and the button when there is one, at the foot of the middle of
+/// The line as it is drawn: a floating banner of 28 points (a control's corner, 10) with the words, and the button when there is one, at the foot of the middle of
 /// `area`. It takes the pointer where it is (what is under it is not clicked through it) and no keyboard: nothing in it can be focused.
 /// The words are not selectable. It comes in over `widgets::FADE`, and a line that goes by itself fades out over `Motion::SLOW` before it
 /// does, where motion is wanted; where it is not, the line is there and then it is not. A line that has a button and goes by itself is told

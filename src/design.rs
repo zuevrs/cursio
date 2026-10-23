@@ -9,7 +9,8 @@
 //!
 //! The scale. Spacing is 4, 8, 12, 16 and 24 points and nothing in the frame is spaced by another number; corners are
 //! 6 for what is small (a chip, a tile, a key), 10 for what is clicked or typed in (a row, a button, a field, a menu), 14 for a
-//! panel or a card, and full for a pill. Controls re-export these (`controls::XS`, `controls::RADIUS`).
+//! panel or a card, and full for a pill, which says a state or a count and never holds a choice or a label that is a control (`look_rules/capsule_tests.rs`
+//! keeps the table of those that are left). Controls re-export these (`controls::XS`, `controls::RADIUS`).
 //!
 //! Strokes. Only four are allowed anywhere: the ring of the control that has the keyboard (`focus_ring`), a divider of one
 //! point between two groups of one surface when space cannot do it (`divider`), the line round the focused pane
@@ -38,7 +39,8 @@ pub const XL: f32 = 24.0;
 
 // The corners are four, and a shape takes the one of what it is and never a number of its own (`look_rules.rs` reads the sources and
 // fails on any other):
-//   a pill, and any shape under 8 points on its smaller side (a bar, a dot, an underline, a track and its fill): `rounded_full()`;
+//   a pill that says a state or a count, and any shape under 8 points on its smaller side (a bar, a dot, an underline, a track and its fill):
+//   `rounded_full()`; a choice, a button with words, a badge that names a kind and a banner are rectangles, never a pill;
 //   a chip, a key, a tile, and what sits inside a card or a menu (a row's own highlight, a field in a menu): `R_SMALL`, 6;
 //   what is clicked or typed in on its own, a card, a menu, a banner: `R_CONTROL`, 10;
 //   a panel, a tray that holds cards, a sheet, a window: `R_PANEL`, 14.
@@ -51,7 +53,7 @@ pub const R_SMALL: f32 = 6.0;
 pub const R_CONTROL: f32 = 10.0;
 /// The corners of a panel, a card, the sheet that comes down over the window.
 pub const R_PANEL: f32 = 14.0;
-/// The corners of a pill: more than half of any height there is.
+/// The corners of a pill: more than half of any height there is. A pill says a state or a count; it holds no choice and no label that is a control.
 pub const R_FULL: f32 = 999.0;
 
 // ---- the tones --------------------------------------------------------------------------------------------------------
