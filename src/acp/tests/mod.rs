@@ -21,6 +21,7 @@ mod turns;
 mod perf_thread;
 mod model_start;
 mod loaded_history;
+mod omp_config_files;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {

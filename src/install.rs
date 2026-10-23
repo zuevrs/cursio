@@ -232,7 +232,7 @@ pub fn rewrite(
     path: &Path,
     edit: impl FnOnce(Option<&str>) -> Result<Option<String>, String>,
 ) -> Result<Wrote, String> {
-    rewrite_with(path, edit, false)
+    rewrite_with(path, edit, Backup::Each)
 }
 
 /// The same, but a copy that is already beside the file stays: it is the file
@@ -242,7 +242,60 @@ pub fn rewrite_keeping_first(
     path: &Path,
     edit: impl FnOnce(Option<&str>) -> Result<Option<String>, String>,
 ) -> Result<Wrote, String> {
-    rewrite_with(path, edit, true)
+    rewrite_with(path, edit, Backup::First)
+}
+
+/// The same for a file that Cursio has never kept a copy of: omp's own `config.yml`, which its settings sheet writes at every click.
+pub(crate) fn rewrite_without_copy(
+    path: &Path,
+    edit: impl FnOnce(Option<&str>) -> Result<Option<String>, String>,
+) -> Result<Wrote, String> {
+    rewrite_with(path, edit, Backup::Never)
+}
+
+/// When a copy of a file as it was is kept beside it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Backup {
+    /// At every change.
+    Each,
+    /// At the first, and the copy that is there stays.
+    First,
+    /// Never.
+    Never,
+}
+
+/// How long a writer waits for another that is changing a file of the same folder before it goes on without its turn.
+const HOLD_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The turn to change the files of one folder, kept for as long as this lives. The lock is on the folder itself, so that nothing is
+/// made in an agent's folder for it, and it goes with the process that holds it, killed or not. It is the same for two threads of one
+/// Cursio and for two programs (two Cursios, or Cursio and `cursio hooks`): both would read a file as it is, and the one that writes
+/// second would write over what the first changed.
+pub(crate) struct Held(#[allow(dead_code)] Option<std::fs::File>);
+
+/// Waits for the turn to change the files in the folder of `file`: the file itself need not be there, nor the folder (then it is
+/// nobody's turn and the check in `rewrite_with` is all there is).
+pub(crate) fn hold(file: &Path) -> Held {
+    Held(file.parent().and_then(|folder| hold_within(folder, HOLD_WAIT)))
+}
+
+/// The turn, or nothing when `wait` has gone by and another still has it, or when the folder cannot be locked at all (some network
+/// disks): a writer that waits for ever on one that hung is worse than one that goes on.
+fn hold_within(folder: &Path, wait: std::time::Duration) -> Option<std::fs::File> {
+    use std::os::fd::AsRawFd as _;
+    let handle = std::fs::File::open(folder).ok()?;
+    let started = std::time::Instant::now();
+    loop {
+        // SAFETY: the descriptor is owned by `handle`, which is there for the whole call.
+        if unsafe { libc::flock(handle.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+            return Some(handle);
+        }
+        let busy = matches!(std::io::Error::last_os_error().raw_os_error(), Some(libc::EWOULDBLOCK | libc::EINTR));
+        if !busy || started.elapsed() >= wait {
+            return None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
 }
 
 /// A new, empty file for what `target` is to say next, made with the mode that `target` has from its first moment. One made with
@@ -268,9 +321,17 @@ pub(crate) fn staging_file(staging: &Path, target: &Path) -> std::io::Result<std
 fn rewrite_with(
     path: &Path,
     edit: impl FnOnce(Option<&str>) -> Result<Option<String>, String>,
-    keep_first: bool,
+    keep: Backup,
 ) -> Result<Wrote, String> {
-    let target = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let target = match path.canonicalize() {
+        Ok(resolved) => resolved,
+        // A link to nowhere is somebody's, and a file made in its place would end the link.
+        Err(_) if std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink()) => {
+            return Err(format!("{} is a link to a file that is not there, so nothing is written to it", path.display()));
+        }
+        Err(_) => path.to_path_buf(),
+    };
+    let _held = hold(&target);
     let before = match std::fs::read_to_string(&target) {
         Ok(text) => Some(text),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
@@ -283,16 +344,6 @@ fn rewrite_with(
     if let Some(folder) = target.parent() {
         std::fs::create_dir_all(folder).map_err(io)?;
     }
-    let backup = match &before {
-        Some(_) => {
-            let backup = backup_path(&target);
-            if !(keep_first && backup.exists()) {
-                std::fs::copy(&target, &backup).map_err(io)?;
-            }
-            Some(backup)
-        }
-        None => None,
-    };
     let mut name = target.file_name().unwrap_or_default().to_os_string();
     name.push(".cursio-new");
     let staging = target.with_file_name(name);
@@ -303,11 +354,36 @@ fn rewrite_with(
         file.write_all(after.as_bytes())?;
         file.sync_all()
     });
-    if let Err(error) = written.and_then(|()| std::fs::rename(&staging, &target)) {
+    let done = written
+        .map_err(io)
+        // What does not wait for its turn (the agent saving its own settings) may have written the file since it was read here: that
+        // is not written over, and the person says it again.
+        .and_then(|()| {
+            if std::fs::read_to_string(&target).ok() == before {
+                return Ok(());
+            }
+            Err(format!(
+                "{} was changed by something else while Cursio was working on it, so nothing was written; say it again",
+                path.display()
+            ))
+        })
+        // The copy is of the file as it is now, which is as it was read: after the check, so that a file that was not written
+        // over has no copy made of it.
+        .and_then(|()| match (&before, keep) {
+            (Some(_), Backup::Each | Backup::First) => {
+                let backup = backup_path(&target);
+                if keep == Backup::Each || !backup.exists() {
+                    std::fs::copy(&target, &backup).map_err(io)?;
+                }
+                Ok(Some(backup))
+            }
+            _ => Ok(None),
+        })
+        .and_then(|backup| std::fs::rename(&staging, &target).map(|()| backup).map_err(io));
+    if done.is_err() {
         let _ = std::fs::remove_file(&staging);
-        return Err(io(error));
     }
-    Ok(Wrote::Changed { backup })
+    done.map(|backup| Wrote::Changed { backup })
 }
 
 // ---- the commands ------------------------------------------------------------------------
@@ -845,6 +921,9 @@ fn usage_look_at(path: &Path) -> String {
     };
     format!("claude-limits\t{state}\t{}\n", shown(path))
 }
+
+#[cfg(test)]
+mod files_tests;
 
 #[cfg(test)]
 mod tests {

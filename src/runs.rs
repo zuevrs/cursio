@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::io::Write as _;
-use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+use std::os::unix::fs::{FileExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -148,7 +148,13 @@ fn append(path: &Path, run: &Run) -> std::io::Result<()> {
     }
     let mut line = serde_json::to_string(run).map_err(std::io::Error::other)?;
     line.push('\n');
-    let mut file = std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(path)?;
+    let mut file = std::fs::OpenOptions::new().create(true).read(true).append(true).mode(0o600).open(path)?;
+    // A write that was cut leaves half a line with no end, and this line would be read as the rest of it: both would be lost.
+    let size = file.metadata()?.len();
+    let mut last = [0u8; 1];
+    if size > 0 && file.read_at(&mut last, size - 1)? == 1 && last[0] != b'\n' {
+        line.insert(0, '\n');
+    }
     file.write_all(line.as_bytes())?;
     let size = file.metadata()?.len();
     drop(file);
@@ -277,6 +283,9 @@ pub fn with_read(history: &[Run], ids: &[u64]) -> Vec<Run> {
         })
         .collect()
 }
+
+#[cfg(test)]
+mod files_tests;
 
 #[cfg(test)]
 mod tests {

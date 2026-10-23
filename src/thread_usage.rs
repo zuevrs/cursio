@@ -104,12 +104,24 @@ fn load_in(dir: &Path) -> Store {
         .unwrap_or_default()
 }
 
+/// A file that is there and is not what a save writes (a crash cut it, or it is of another shape) would be replaced by a store that has
+/// only what is recorded now: it is kept once as `thread-usage.json.bad` first, and a copy that is there is replaced, so there is never
+/// a pile. A file with nothing in it has nothing to keep.
+fn keep_what_cannot_be_read(path: &Path) {
+    let Ok(bytes) = fs::read(path) else { return };
+    if bytes.iter().all(u8::is_ascii_whitespace) || serde_json::from_slice::<Store>(&bytes).is_ok() {
+        return;
+    }
+    let _ = fs::copy(path, path.with_extension("json.bad"));
+}
+
 fn save_in(dir: &Path, store: &Store) {
     let Ok(bytes) = serde_json::to_vec(store) else {
         return;
     };
     let _ = fs::create_dir_all(dir);
     let path = store_path(dir);
+    keep_what_cannot_be_read(&path);
     let tmp = path.with_extension(format!("json.tmp.{}", std::process::id()));
     if fs::write(&tmp, bytes).is_ok() && fs::rename(&tmp, &path).is_err() {
         let _ = fs::remove_file(&tmp);
@@ -180,6 +192,9 @@ pub fn record_in(
     if session.trim().is_empty() {
         return;
     }
+    // The Threads of one Cursio and the Cursios of one person all add to this file: each reads it whole and writes it whole, so the
+    // one that wrote second would erase what the first added. The folder is the turn (`install::hold`).
+    let _held = crate::install::hold(&store_path(dir));
     let mut store = load_in(dir);
     let (prev_usage, prev_cost) = prev.unwrap_or_else(|| {
         store
@@ -372,6 +387,9 @@ fn same_root(a: &Path, b: &Path) -> bool {
         _ => false,
     }
 }
+
+#[cfg(test)]
+mod files_tests;
 
 #[cfg(test)]
 mod tests {
