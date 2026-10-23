@@ -1295,12 +1295,8 @@ mod tests {
     fn programs_are_found_by_their_files() {
         let dir = std::env::temp_dir().join(format!("cursio-agents-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let tool = dir.join("a-tool");
-        std::fs::write(&tool, "#!/bin/sh\n").unwrap();
-        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let plain = dir.join("not-run");
-        std::fs::write(&plain, "text").unwrap();
-        std::fs::set_permissions(&plain, std::fs::Permissions::from_mode(0o644)).unwrap();
+        crate::testkit::stage::executable(&dir.join("a-tool"), "#!/bin/sh\n");
+        crate::testkit::stage::with_mode(&dir.join("not-run"), "text", 0o644);
 
         let found = installed(&["a-tool", "not-run", "missing", "../a-tool"], std::slice::from_ref(&dir));
         assert_eq!(found, HashSet::from(["a-tool".to_string()]));

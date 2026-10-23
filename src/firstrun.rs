@@ -407,7 +407,6 @@ pub fn install_lines() -> Vec<(Agent, &'static str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     fn temp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("cursio-firstrun-{name}-{}", std::process::id()));
@@ -416,20 +415,10 @@ mod tests {
         dir
     }
 
-    /// A program of this test's own: a shell script, never an agent. Written to a staging file, synced and closed before
-    /// it is moved into place, so a concurrent `fork` never inherits an open write descriptor on the executable path.
+    /// A program of this test's own: a shell script, never an agent. Staged by `testkit::stage`, which says how it is whole
+    /// under its name and why no other thread's `fork` holds it open for writing when this returns.
     fn stand_in(dir: &Path, name: &str, body: &str) -> PathBuf {
-        let path = dir.join(name);
-        let stage = dir.join(format!(".{name}.stage"));
-        {
-            use std::io::Write;
-            let mut file = std::fs::File::create(&stage).unwrap();
-            file.write_all(format!("#!/bin/sh\n{body}\n").as_bytes()).unwrap();
-            file.set_permissions(std::fs::Permissions::from_mode(0o755)).unwrap();
-            let _ = file.sync_all();
-        }
-        std::fs::rename(&stage, &path).unwrap();
-        path
+        crate::testkit::stage::executable(&dir.join(name), format!("#!/bin/sh\n{body}\n"))
     }
 
     fn answered(signed_in: Option<bool>) -> Probe {

@@ -520,9 +520,8 @@ mod tests {
             let _ = std::fs::remove_dir_all(&root);
             std::fs::create_dir_all(root.join("home/inbox")).unwrap();
             std::fs::create_dir_all(root.join("here")).unwrap();
-            let program = root.join("ssh");
-            std::fs::write(&program, format!("#!/bin/sh\nfor last; do :; done; HOME='{}' exec sh -c \"$last\"\n", root.join("home").display())).unwrap();
-            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let script = format!("#!/bin/sh\nfor last; do :; done; HOME='{}' exec sh -c \"$last\"\n", root.join("home").display());
+            let program = crate::testkit::stage::executable(&root.join("ssh"), script);
             World { root, program }
         }
 

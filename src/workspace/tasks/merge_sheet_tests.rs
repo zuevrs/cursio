@@ -12,7 +12,6 @@ use crate::workspace::popover_kit::window;
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 use std::cell::RefCell;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 use std::rc::Rc;
 
@@ -73,10 +72,7 @@ impl StandIn {
             "",
         ]
         .join("\n");
-        let tmp = dir.join("bin/.gh.tmp");
-        fs::write(&tmp, script).unwrap();
-        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755)).unwrap();
-        fs::rename(&tmp, dir.join("bin/gh")).unwrap();
+        crate::testkit::stage::executable(&dir.join("bin/gh"), script);
         gitops::use_gh_in_tests(Some(dir.join("bin/gh")));
         StandIn { dir }
     }

@@ -12,14 +12,7 @@ fn servers_for_session_includes_project_and_library_mcp_servers_after_cursio_mcp
     std::fs::create_dir_all(&bin_dir).unwrap();
 
     let make_exec = |path: &Path| {
-        std::fs::write(path, "#!/bin/sh\nexit 0\n").unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mut perms = std::fs::metadata(path).unwrap().permissions();
-            perms.set_mode(0o755);
-            std::fs::set_permissions(path, perms).unwrap();
-        }
+        crate::testkit::stage::executable(path, "#!/bin/sh\nexit 0\n");
     };
     let proj_bin = bin_dir.join("proj-mcp");
     let lib_bin = bin_dir.join("lib-mcp");
@@ -230,7 +223,7 @@ fn pi_extension_registers_cursio_tools_for_active_level_and_keeps_self_pane_refu
     // Stand-in `cursio` binary that speaks the exact `cursio mcp` JSON-RPC protocol for `tools/list` and `tools/call`,
     // including `Server`'s self-pane refusal when `CURSIO_PANE` matches `arguments.pane`.
     let fake_cursio = dir.join("fake-cursio.mjs");
-    std::fs::write(
+    crate::testkit::stage::executable(
         &fake_cursio,
         r#"#!/usr/bin/env node
 import { createInterface } from "node:readline";
@@ -268,15 +261,12 @@ rl.on("line", (line) => {
   }
 });
 "#,
-    )
-    .unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mut perms = std::fs::metadata(&fake_cursio).unwrap().permissions();
-        perms.set_mode(0o755);
-        std::fs::set_permissions(&fake_cursio, perms).unwrap();
-    }
+    );
+    // The extension waits 5 s at most for the first answer of this program and takes a later one for none. On macOS the first run
+    // of a program that has never run is held back by the system, one program at a time over the whole Mac, which in a gate may
+    // be longer than that (the `read` case below was the first to run it and got `[]`). So it runs once here with nothing to
+    // read, and ends at once, in the time of this test and not the extension's.
+    crate::testkit::stage::first_run(&fake_cursio);
 
     let runner = dir.join("run.mjs");
     std::fs::write(

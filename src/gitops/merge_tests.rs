@@ -7,7 +7,6 @@ use super::tests::Place;
 use super::*;
 use serde_json::Value;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 
 /// A check run of the pull request, in the shape that `gh pr view --json statusCheckRollup` prints.
 fn run_of(name: &str, status: &str, conclusion: &str) -> String {
@@ -37,7 +36,7 @@ fn ready(number: u64) -> String {
 /// `pr merge` says what `merge-err` has and ends as `merge-code` says (and makes `view-after`, when there is one, what `pr view` prints
 /// from then on: the pull request after it was merged), and anything else is refused. Every call is kept, as `Place::gh_args` reads
 /// them. It starts from the place's own stand-in (which is what makes `program()` find it) and replaces it by a rename, as `fake_gh`
-/// does, so that no one runs a half-written file.
+/// does (`testkit::stage`), so that no one runs a half-written file.
 fn verbs(place: &Place, view: &str, merge_err: &str, merge_code: i32) {
     place.fake_gh();
     let script = [
@@ -53,10 +52,7 @@ fn verbs(place: &Place, view: &str, merge_err: &str, merge_code: i32) {
         "",
     ]
     .join("\n");
-    let tmp = place.dir.join("bin/.gh.verbs.tmp");
-    fs::write(&tmp, script).unwrap();
-    fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755)).unwrap();
-    fs::rename(&tmp, place.dir.join("bin/gh")).unwrap();
+    crate::testkit::stage::executable(&place.dir.join("bin/gh"), script);
     says(place, view, merge_err, merge_code);
 }
 

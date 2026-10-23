@@ -764,7 +764,6 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::fs;
-    use std::os::unix::fs::PermissionsExt as _;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// A ~30-setting hand-cut fixture from `.par/ref/omp_config/list_clean.*` covering all ten
@@ -1112,13 +1111,7 @@ esac
                 env_file = remote::quote(&env_file.to_string_lossy()),
             );
 
-            let staging = dir.join("fake-omp.staging");
-            let bin = dir.join("fake-omp");
-            fs::write(&staging, script).expect("write stand-in");
-            let mut perms = fs::metadata(&staging).expect("meta").permissions();
-            perms.set_mode(0o755);
-            fs::set_permissions(&staging, perms).expect("chmod");
-            fs::rename(&staging, &bin).expect("atomic rename");
+            let bin = crate::testkit::stage::executable(&dir.join("fake-omp"), script);
             StandIn { dir, bin, env_file }
         }
     }
@@ -1181,13 +1174,7 @@ esac
     #[test]
     fn stand_in_omp_that_hangs_is_stopped_at_the_deadline() {
         let stand_in = StandIn::new("timeout");
-        let slow_stage = stand_in.dir.join("slow.staging");
-        let slow_bin = stand_in.dir.join("slow-omp");
-        fs::write(&slow_stage, "#!/bin/sh\nsleep 5\n").expect("write slow script");
-        let mut perms = fs::metadata(&slow_stage).expect("meta").permissions();
-        perms.set_mode(0o755);
-        fs::set_permissions(&slow_stage, perms).expect("chmod");
-        fs::rename(&slow_stage, &slow_bin).expect("atomic rename");
+        let slow_bin = crate::testkit::stage::executable(&stand_in.dir.join("slow-omp"), "#!/bin/sh\nsleep 5\n");
 
         let runner = Local::with_program(&slow_bin, Vec::new()).with_timeout(Duration::from_millis(80));
         let err = list(&runner).unwrap_err();

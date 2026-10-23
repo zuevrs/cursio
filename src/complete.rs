@@ -2335,15 +2335,7 @@ mod tests {
         std::fs::write(work.join("album one.txt"), "").unwrap();
         std::fs::write(work.join("it's.txt"), "").unwrap();
 
-        let fake_exec = bin.join("zylo-tool");
-        std::fs::write(&fake_exec, "#!/bin/sh\n").unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mut perms = std::fs::metadata(&fake_exec).unwrap().permissions();
-            perms.set_mode(0o755);
-            std::fs::set_permissions(&fake_exec, perms).unwrap();
-        }
+        crate::testkit::stage::executable(&bin.join("zylo-tool"), "#!/bin/sh\n");
 
         // Create a git repository with loose heads, remotes, tags, and packed-refs.
         let git_dir = work.join(".git");

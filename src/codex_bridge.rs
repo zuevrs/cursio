@@ -1519,7 +1519,6 @@ mod tests {
     /// run as `app-server proxy --sock PATH` it carries bytes between its input and output and that socket, as the real
     /// proxy does (it is written in perl, which every computer these tests run on has, with sockets in it).
     fn stand_in_codex(place: &Place) -> bool {
-        use std::os::unix::fs::PermissionsExt;
         let perl = "my $s = IO::Socket::UNIX->new(Peer => $ARGV[0]) or exit 3; binmode STDIN; binmode STDOUT; binmode $s; $| = 1; \
                     my $sel = IO::Select->new(\\*STDIN, $s); \
                     while (my @ready = $sel->can_read) { for my $fh (@ready) { my $n = sysread($fh, my $buf, 65536); exit 0 unless $n; \
@@ -1527,9 +1526,7 @@ mod tests {
         let script = "#!/bin/sh\necho \"$*\" >> DIR/started\necho $$ >> DIR/pids\n[ \"$1 $2 $3\" = \"app-server proxy --sock\" ] || exit 2\n\
                       exec perl -MIO::Socket::UNIX -MIO::Select -e 'PERL' \"$4\"\n";
         let script = script.replace("DIR", &place.0.display().to_string()).replace("PERL", perl);
-        let program = place.0.join("bin").join("codex");
-        std::fs::write(&program, script).unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::testkit::stage::executable(&place.0.join("bin").join("codex"), script);
         let works = Command::new("perl").args(["-MIO::Socket::UNIX", "-MIO::Select", "-e", "1"]).stderr(Stdio::null()).status().is_ok_and(|status| status.success());
         if !works {
             skipped("no perl with sockets here, to stand in for the proxy");

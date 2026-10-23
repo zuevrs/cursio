@@ -1,22 +1,9 @@
 use super::*;
 
-/// Stages an executable script in a hidden file, syncs and closes it, and renames it into place so
-/// concurrent `fork`+`exec` in the test process cannot see an open write descriptor (`ETXTBSY`).
+/// Stages an executable script with `testkit::stage`: it is whole under its name, and no other thread's `fork` holds it open for
+/// writing (`ETXTBSY`) when this returns.
 fn write_stand_in(dir: &std::path::Path, name: &str, body: &str) -> std::path::PathBuf {
-    use std::io::Write;
-    let stage = dir.join(format!(".{name}.stage"));
-    let path = dir.join(name);
-    let mut file = std::fs::File::create(&stage).unwrap();
-    file.write_all(body.as_bytes()).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        file.set_permissions(std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    file.sync_all().unwrap();
-    drop(file);
-    std::fs::rename(&stage, &path).unwrap();
-    path
+    crate::testkit::stage::executable(&dir.join(name), body)
 }
 
 #[test]

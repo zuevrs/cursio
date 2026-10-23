@@ -5874,21 +5874,10 @@ modelPresets:
                 .unwrap_or(0)
         ));
         std::fs::create_dir_all(&dir).unwrap();
-        let fake_cursio = dir.join("fake-cursio.sh");
-        {
-            use std::io::Write;
-            let mut f = std::fs::File::create(&fake_cursio).unwrap();
-            writeln!(
-                f,
-                "#!/bin/sh\nif [ \"$1\" = \"ps\" ]; then\n  printf '[{{\"id\":42,\"name\":\"worker\",\"cwd\":\"/tmp\"}}]\\n'\n  exit 0\nfi\nprintf '{{\"ok\":true}}\\n'\n"
-            )
-            .unwrap();
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                std::fs::set_permissions(&fake_cursio, std::fs::Permissions::from_mode(0o755)).unwrap();
-            }
-        }
+        let fake_cursio = crate::testkit::stage::executable(
+            &dir.join("fake-cursio.sh"),
+            "#!/bin/sh\nif [ \"$1\" = \"ps\" ]; then\n  printf '[{\"id\":42,\"name\":\"worker\",\"cwd\":\"/tmp\"}]\\n'\n  exit 0\nfi\nprintf '{\"ok\":true}\\n'\n",
+        );
 
         let mut bridge = OmpRpcBridge::new();
         let new_req = request(
