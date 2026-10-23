@@ -799,13 +799,14 @@ pub(crate) fn prose_style(theme: Theme) -> TextViewStyle {
         .table_head(StyleRefinement::default().text_color(dim(theme)))
 }
 
-/// How big a heading of this level is: a step for each level, as far as the words that it stands over (the prose is 14: the first three
-/// levels are 22, 18 and 16, and the others are the size of the words; they were 20, 17 and 15.5 over a prose of 13).
+/// How big a heading of this level is: a step for each level, as far as the words that it stands over (the prose is 15: the first three
+/// levels are 24, 19 and 16.5, Cursor's glass steps, and the others are the size of the words; they were 22, 18 and 16 over a prose of 14,
+/// and 20, 17 and 15.5 over one of 13).
 pub(super) fn heading_size(level: u8) -> f32 {
     match level {
-        1 => 22.0,
-        2 => 18.0,
-        3 => 16.0,
+        1 => 24.0,
+        2 => 19.0,
+        3 => 16.5,
         _ => PROSE,
     }
 }
