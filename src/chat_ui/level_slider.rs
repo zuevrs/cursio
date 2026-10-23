@@ -901,6 +901,47 @@ mod tests {
         }
     }
 
+    /// MOCK: prints what the pictures cannot say, for each look and each of the 16 schemes (`cargo test mock_numbers -- --nocapture`).
+    #[test]
+    fn mock_numbers_of_the_three_looks_for_the_report() {
+        use crate::theme::{contrast, mix, over};
+        for look in [Look::Now, Look::Slim, Look::Calm] {
+            println!("\nLOOK {look:?}\nscheme            well/menu  knob/well ring/well ring/menu knob/endTop knob/end.6 dot/well dotfill6 dotfillTop  name/menu");
+            let shape = look.shape();
+            for scheme in crate::theme::schemes::all() {
+                let theme = Theme::from_scheme(&scheme);
+                let well = well_of(&theme, look);
+                let ring = ring_of(&theme, look);
+                let knob = theme.on_pick;
+                let way = 220.0 - 2.0 * shape.pad;
+                // The worst colour under a dot on the fill, for a knob at `place`: the gradient is drawn over the fill's whole length.
+                let under = |place: f32, stops: usize| {
+                    let length = shape.pad + place * way + shape.over;
+                    let (from, to) = (fill_at(&theme, 0.0), end_of(&theme, place, look));
+                    (0..stops)
+                        .map(|ix| ix as f32 / (stops - 1) as f32)
+                        .filter(|f| *f < place - 0.01)
+                        .map(|f| contrast(over(dot_of(&theme, look, true), mix(from, to, ((shape.pad + f * way) / length).clamp(0.0, 1.0))), mix(from, to, ((shape.pad + f * way) / length).clamp(0.0, 1.0))))
+                        .fold(f32::MAX, f32::min)
+                };
+                println!(
+                    "{:<16} {:>9.2} {:>10.2} {:>8.2} {:>8.2} {:>11.2} {:>10.2} {:>7.2} {:>9.2} {:>12.2} {:>10.2}",
+                    scheme.id,
+                    contrast(well, theme.overlay),
+                    contrast(knob, well),
+                    contrast(ring, well),
+                    contrast(ring, theme.overlay),
+                    contrast(knob, end_of(&theme, 1.0, look)),
+                    contrast(knob, end_of(&theme, 0.6, look)),
+                    contrast(over(dot_of(&theme, look, false), well), well),
+                    under(0.6, 6),
+                    under(1.0, 6),
+                    contrast(name_ink_of(&theme, 0.6, look), theme.overlay),
+                );
+            }
+        }
+    }
+
     #[test]
     fn the_arrow_goes_back_to_the_agents_own_choice_or_to_where_the_thread_began_and_is_not_there_when_the_knob_is() {
         let claude = control("Claude", &fixtures::claude_code());
