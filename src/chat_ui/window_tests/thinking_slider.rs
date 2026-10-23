@@ -17,6 +17,11 @@ const FIVE: [(&str, &str, &str); 5] = [("default", "Default", ""), ("low", "Low"
 const SIX: [(&str, &str, &str); 6] =
     [("off", "Off", ""), ("minimal", "Minimal", ""), ("low", "Low", ""), ("medium", "Medium", ""), ("high", "High", ""), ("xhigh", "Xhigh", "")];
 
+/// How far the middle of the knob at an end stop is from the end of the pill: the pill's own radius, the knob standing inside the half-circle
+/// that ends it with a gap of 2 round it (build14_slider_calm mended the pins that said 16, the knob's radius, when the knob was 32 and stood
+/// proud of a pill of 28; the stops are where they were, 14 points further in from the ends of the pill than the pill's end is).
+const END_STOP: f32 = 14.0;
+
 /// The settings of an agent whose model has these levels, `current` lit.
 fn settings_with(list: &[(&str, &str, &str)], current: &str) -> Vec<chat::Setting> {
     vec![three_models(), levels_among("effort", list, current)]
@@ -177,7 +182,7 @@ fn right_takes_the_knob_one_stop_up_and_has_nowhere_to_go_from_the_last(cx: &mut
     let boxes = drawn(cx, handle);
     assert_eq!(said_so(), [set("effort", "high"), set("effort", "max")], "the next press is the next stop");
     let track = boxes["chat-level-track"];
-    assert!((knob_at(&boxes) - (track.0 + track.2 - 16.0)).abs() <= 1.5, "and the knob is at the last stop, a knob's radius from the end of the pill: {boxes:?}");
+    assert!((knob_at(&boxes) - (track.0 + track.2 - END_STOP)).abs() <= 1.5, "and the knob is at the last stop, the pill's radius from the end of the pill: {boxes:?}");
     key(cx, handle, "right");
     drawn(cx, handle);
     assert_eq!(said_so().len(), 2, "there is no stop after the last: nothing more is asked: {:?}", said_so());
@@ -197,7 +202,7 @@ fn left_takes_the_knob_one_stop_down_and_has_nowhere_to_go_from_the_first(cx: &m
     let boxes = drawn(cx, handle);
     assert_eq!(said_so(), [set("effort", "low"), set("effort", "default")], "the next press is the next stop, the agent's own choice at the end");
     let track = boxes["chat-level-track"];
-    assert!((knob_at(&boxes) - (track.0 + 16.0)).abs() <= 1.5, "the knob is at the first stop, a knob's radius from the end of the pill: {boxes:?}");
+    assert!((knob_at(&boxes) - (track.0 + END_STOP)).abs() <= 1.5, "the knob is at the first stop, the pill's radius from the end of the pill: {boxes:?}");
     key(cx, handle, "left");
     drawn(cx, handle);
     assert_eq!(said_so().len(), 2, "there is no stop before the first: nothing more is asked: {:?}", said_so());
@@ -212,7 +217,7 @@ fn home_goes_to_the_first_stop_and_end_to_the_last_in_one_press_each(cx: &mut Te
     key(cx, handle, "home");
     let boxes = drawn(cx, handle);
     assert_eq!(said_so(), [set("effort", "default")], "Home is the first stop, over the ones between");
-    assert!((knob_at(&boxes) - (boxes["chat-level-track"].0 + 16.0)).abs() <= 1.5, "and the knob is there: {boxes:?}");
+    assert!((knob_at(&boxes) - (boxes["chat-level-track"].0 + END_STOP)).abs() <= 1.5, "and the knob is there: {boxes:?}");
     key(cx, handle, "home");
     drawn(cx, handle);
     assert_eq!(said_so().len(), 1, "a second Home asks for nothing: the knob is there");
@@ -220,7 +225,7 @@ fn home_goes_to_the_first_stop_and_end_to_the_last_in_one_press_each(cx: &mut Te
     let boxes = drawn(cx, handle);
     assert_eq!(said_so(), [set("effort", "default"), set("effort", "max")], "End is the last stop, over all the ones between");
     let track = boxes["chat-level-track"];
-    assert!((knob_at(&boxes) - (track.0 + track.2 - 16.0)).abs() <= 1.5, "and the knob is there: {boxes:?}");
+    assert!((knob_at(&boxes) - (track.0 + track.2 - END_STOP)).abs() <= 1.5, "and the knob is there: {boxes:?}");
     key(cx, handle, "end");
     drawn(cx, handle);
     assert_eq!(said_so().len(), 2, "a second End asks for nothing");
@@ -415,7 +420,7 @@ fn a_drag_asks_nothing_while_the_hand_holds_the_knob_and_one_choice_where_it_let
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     let boxes = menu_over(cx, handle, &terminal, &view, &FIVE, "medium");
     let track = boxes["chat-level-track"];
-    let (y, ends) = (track.1 + track.3 / 2.0, (track.0 + 16.0, track.0 + track.2 - 16.0));
+    let (y, ends) = (track.1 + track.3 / 2.0, (track.0 + END_STOP, track.0 + track.2 - END_STOP));
     let on = |value: &str| stop_at(&boxes, value);
     cx.update_window(handle, |_, _, _| forget_told()).unwrap();
     // The hand takes the knob where it stands (a press on the stop that is lit asks for nothing: that is the letting go).
@@ -451,27 +456,27 @@ fn a_drag_asks_nothing_while_the_hand_holds_the_knob_and_one_choice_where_it_let
 
 #[gpui_kit::test]
 fn the_fill_has_the_pills_own_end_wherever_the_hand_leaves_the_knob_and_there_is_none_with_the_knob_on_the_first_stop(cx: &mut TestAppContext) {
-    // The fill runs from the pill's left end to the knob's middle and is never shorter than the pill is high (28), so that its end is the pill's
-    // own half-circle: a shorter box has smaller corners, which stood out round the knob at the first stop (a hairline of blue at its upper and
-    // lower left) and out of the pill a little way from it. With the knob on the first stop it covers all of that end and nothing is drawn.
+    // The fill runs from the pill's left end to 14 points past the knob's middle (the knob stands inside the end of it with the gap round it, as
+    // it stands in the pill's) and is never shorter than the pill is high (28), so that its end is the pill's own half-circle: a shorter box has
+    // smaller corners, which stood out of the pill. With the knob on the first stop it is in the pill's own end and nothing is drawn.
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     let boxes = menu_over(cx, handle, &terminal, &view, &FIVE, "default");
     assert!(!boxes.contains_key("chat-level-fill"), "the knob is on the first stop: no fill: {boxes:?}");
     let track = boxes["chat-level-track"];
-    let (y, first, way) = (track.1 + track.3 / 2.0, knob_at(&boxes), track.2 - 32.0);
+    let (y, first, way) = (track.1 + track.3 / 2.0, knob_at(&boxes), track.2 - 2.0 * END_STOP);
     cx.update_window(handle, |_, _, _| forget_told()).unwrap();
     cx.update_window(handle, |_, window, cx| mouse_down(window, cx, first, y)).unwrap();
     // The first move that goes past two points starts the drag; the ones after it carry the knob, and the fill is read at each place.
     cx.update_window(handle, |_, window, cx| mouse_drag_to(window, cx, first + 3.0, y)).unwrap();
-    for (travel, what) in [(4.0, "4 points"), (9.0, "5 percent of the way"), (12.0, "where the fill is as long as it is high"), (20.0, "past that"), (way, "the last stop")] {
+    for (travel, what) in [(4.0, "4 points"), (9.0, "5 percent of the way"), (12.0, "12 points"), (20.0, "20 points"), (way, "the last stop")] {
         cx.update_window(handle, |_, window, cx| mouse_drag_to(window, cx, first + travel, y)).unwrap();
         let now = drawn(cx, handle);
         let fill = *now.get("chat-level-fill").unwrap_or_else(|| panic!("the knob is {what} from the first stop and no fill is drawn: {now:?}"));
-        // From the pill's left end, as high as the pill, and as long as the knob's middle is from that end, but never shorter than it is high.
+        // From the pill's left end, as high as the pill, and as long as the knob's middle is from that end and 14 more, which is never shorter than it is high.
         assert!((fill.0 - track.0).abs() <= 1.01 && (fill.3 - 28.0).abs() <= 1.01, "{what}: the fill begins at the pill's end and is as high as the pill: {fill:?} in {track:?}");
         assert!(fill.2 >= 28.0 - 1.01, "{what}: the fill is {} long, and no shorter than the pill is high", fill.2);
-        let ends = track.0 + (knob_at(&now) - track.0).max(28.0);
-        assert!((fill.0 + fill.2 - ends).abs() <= 1.5, "{what}: it ends at the knob's middle, or 28 from the pill's end where that is nearer: {fill:?}, the knob at {}", knob_at(&now));
+        let ends = knob_at(&now) + END_STOP;
+        assert!((fill.0 + fill.2 - ends).abs() <= 1.5, "{what}: it ends 14 points past the knob's middle, the knob's radius and the gap round it: {fill:?}, the knob at {}", knob_at(&now));
     }
     // The hand comes back to the first stop and the fill goes; it lets go there, which is the level in use and asks for nothing.
     cx.update_window(handle, |_, window, cx| mouse_drag_to(window, cx, first, y)).unwrap();
@@ -513,11 +518,11 @@ fn a_level_that_the_agent_refuses_takes_the_knob_back_and_the_agents_words_stand
     .unwrap();
     let now = drawn(cx, handle);
     assert_eq!(said_so(), [set("effort", "max")], "the press asks for the top level");
-    assert!((knob_at(&now) - (track.0 + track.2 - 16.0)).abs() <= 1.5, "and the knob is there: {now:?}");
+    assert!((knob_at(&now) - (track.0 + track.2 - END_STOP)).abs() <= 1.5, "and the knob is there: {now:?}");
     // The engine takes it at once (it is optimistic), the knob stays and nothing is said.
     tell(cx, vec![Event::Settings { items: settings_with(&FIVE, "max") }]);
     let now = drawn(cx, handle);
-    assert!((knob_at(&now) - (track.0 + track.2 - 16.0)).abs() <= 1.5 && !now.contains_key("chat-level-refusal"), "taken at once: the knob stays: {now:?}");
+    assert!((knob_at(&now) - (track.0 + track.2 - END_STOP)).abs() <= 1.5 && !now.contains_key("chat-level-refusal"), "taken at once: the knob stays: {now:?}");
     // The agent says no: the settings go back, and the note of the engine comes after them.
     tell(cx, vec![Event::Settings { items: settings_with(&FIVE, "medium") }, refusal_of("max", "no such level")]);
     let now = drawn(cx, handle);
