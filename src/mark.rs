@@ -277,13 +277,25 @@ impl Status {
         marks.into_iter().flatten().min()
     }
 
-    /// The colour of its dot.
+    /// The colour of its DOT: `waiting` and `done` are made to be seen at 3 to 1 on what they lie on. Words that say the same are read at 4.5 to 1
+    /// and take `word_colour`; `look_rules` refuses this one to `text_color`.
     pub fn colour(self, theme: crate::theme::Theme) -> gpui_kit::Hsla {
         match self {
             Status::Needs => theme.waiting,
             Status::Failed => theme.danger,
             Status::Unseen => theme.done,
             Status::Working => theme.working(),
+        }
+    }
+
+    /// The colour of the WORDS that say how it stands (the second line of a tab): `warn` where the dot is `waiting` and `ok` where it is `done`,
+    /// the two that are made to be read at 4.5 to 1. The red of a failure and the colour of work are made to be read already, so they are the one
+    /// colour for a dot and for words. Every kind is named, so that a new one has to say what its words are in.
+    pub fn word_colour(self, theme: crate::theme::Theme) -> gpui_kit::Hsla {
+        match self {
+            Status::Needs => theme.warn,
+            Status::Unseen => theme.ok,
+            Status::Failed | Status::Working => self.colour(theme),
         }
     }
 }
@@ -740,3 +752,5 @@ mod tests {
 mod colours_tests;
 #[cfg(test)]
 mod painter_tests;
+#[cfg(test)]
+mod word_tests;

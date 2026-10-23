@@ -35,10 +35,33 @@ pub(super) fn row_ground(theme: &Theme) -> gpui_kit::Div {
     div().rounded(px(anatomy::CORNER_IN)).tone(theme, Tone::Sunken)
 }
 
+/// The small dot of a chip: a MARK, in the colour of the state's dot (`tone`, which is made to be seen at 3 to 1).
+fn state_dot(look: Look, theme: &Theme) -> gpui_kit::Div {
+    div().size(px(5.0)).rounded_full().bg(tone(look, theme))
+}
+
+/// The chip that says how a run stands: a small dot and the word. The word is READ, at 4.5 to 1, and takes `word_tone` and not the dot's colour (`tone`):
+/// `waiting` and `done` are made for a mark, and a word in them is hard to read. For a run that failed or that runs the two are the one colour.
+fn state_chip(look: Look, said: &'static str, theme: &Theme) -> gpui_kit::Div {
+    div()
+        .h(px(16.0))
+        .px(px(7.0))
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(4.0))
+        .rounded_full()
+        .selected_tone(theme, Tone::Sunken)
+        .text_size(px(10.0))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(word_tone(look, theme))
+        .child(state_dot(look, theme))
+        .child(said)
+}
+
 /// One run: its schedule and how it ended, the reason in a line, when, and what can be done with it.
 fn run_row(ix: usize, row: &Row, key: &Key, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Stateful<gpui_kit::Div> {
     let n = ix + 1;
-    let tone = tone(row.look(), &theme);
     let run = row.run;
     let open = named(small(("inbox-open", ix), assets::OPEN, "Open", theme), || format!("inbox-open-{n}")).on_click({
         let (pill, key) = (pill.clone(), key.clone());
@@ -95,22 +118,7 @@ fn run_row(ix: usize, row: &Row, key: &Key, pill: &Entity<RailState>, theme: The
                             .text_color(theme.text)
                             .child(SharedString::from(row.title.clone())),
                     )
-                    .child(
-                        div()
-                            .h(px(16.0))
-                            .px(px(7.0))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .gap(px(4.0))
-                            .rounded_full()
-                            .selected_tone(&theme, Tone::Sunken)
-                            .text_size(px(10.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(tone)
-                            .child(div().size(px(5.0)).rounded_full().bg(tone))
-                            .child(row.chip()),
-                    ),
+                    .child(state_chip(row.look(), row.chip(), &theme)),
             )
             .child(line(&row.reason, 11.5, 16.0, theme.text_dim))
             .child(line(&row.when, 10.5, 14.0, theme.text_faint)),
@@ -219,3 +227,7 @@ impl CardView {
             .into_any_element()
     }
 }
+
+#[cfg(test)]
+#[path = "run_chip_tests.rs"]
+mod chip_tests;

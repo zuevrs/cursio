@@ -987,22 +987,13 @@ const INK_TAKERS: &[(&str, usize)] = &[(".text_color(", 0), ("::sub(", 0), ("met
 
 /// Where a program still gives words the colour of a dot, and why: (file, how many places, why). A row that is a mark names it (an icon is an `svg()`
 /// that is given its colour through `text_color`); a row that begins `OWED` is a state still said in words in the colour of its dot, and the slice that
-/// mends its file takes the row away. A file that is not here has none, and a row that says more than its file has fails: the table only gets shorter.
+/// mends its file takes the row away (none is owed now: `fix30_words_warn_ok_rest` mended the chip of a run and the second line of a vertical tab, the
+/// last two). A file that is not here has none, and a row that says more than its file has fails: the table only gets shorter.
 const DOT_INK_AS_TEXT: &[(&str, usize, &str)] = &[
     (
         "src/palette.rs",
         1,
         "the picture of an urgent row is a mark in the colour of what waits, and an `svg()` is given its colour through `text_color`; the words of the row are in the text's own ink",
-    ),
-    (
-        "src/rail_ui/runs.rs",
-        1,
-        "OWED: the chip of a run in the Automations card says its state in the colour of its dot; it takes `word_tone` (`fix26_words_warn_ok` did not own this file)",
-    ),
-    (
-        "src/workspace/sidebar.rs",
-        1,
-        "OWED: the second line of a vertical tab says Needs you in `Status::colour`, the colour of its dot; it takes `theme.warn` (`fix26_words_warn_ok` did not own this file)",
     ),
 ];
 
