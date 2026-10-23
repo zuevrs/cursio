@@ -1,5 +1,10 @@
 use super::*;
 
+/// The key that the draft of the Thread in the pane `pane` of `machine` (`""` is this computer) is kept under, whatever session it is in.
+fn pane_draft_key(machine: &str, pane: u32) -> String {
+    format!("chat-pane:{machine}:{pane}")
+}
+
 impl ChatView {
     /// What the empty field says: whom it is that is written to. A question that can be answered in words has a field of its own in its
     /// card (see `ask_dock`): the field here is for what the user says to the agent, whatever is asked.
@@ -287,11 +292,35 @@ impl ChatView {
                 keys.push(session_key);
             }
         }
-        keys.push(format!("chat-pane:{machine}:{}", term.pane_id()));
+        keys.push(pane_draft_key(machine, term.pane_id()));
         if let Some(old) = term.revive {
-            keys.push(format!("chat-pane:{machine}:{old}"));
+            keys.push(pane_draft_key(machine, old));
         }
         keys
+    }
+
+    /// The words and the files that were in the field of the pane `from` go on to the pane `to`, which takes its place when its agent is switched
+    /// to its other form (`Workspace::replace_for_switch`). The pane that takes the place has an id of its own, and where the agent had written
+    /// nothing to go back to, the Thread that comes back is in a session of its own too: no key that the draft was saved under
+    /// (`current_draft_keys`) would be met again, and the field would come back empty. So what the pane had saved when it was let go of is put
+    /// under the key of the pane that follows, and taken from the old one: the Thread of that pane finds it there, once, and what it does with it
+    /// (sends it, empties the field) is what the key holds afterwards. A Thread that goes back to its session finds the same words under the
+    /// session as it did. What belongs to the conversation that is left (the edits of its messages, and the one that is open) is not carried: the
+    /// Thread that comes back is not that conversation, and the message that an edit is of is not in it.
+    pub(crate) fn carry_draft(machine: &str, from: u32, to: u32) {
+        let Some(state_dir) = crate::scrollsave::draft_state_dir() else {
+            return;
+        };
+        let (from, to) = ([pane_draft_key(machine, from)], [pane_draft_key(machine, to)]);
+        let Some(mut draft) = crate::scrollsave::read_chat_draft_in(&state_dir, &from) else {
+            return;
+        };
+        draft.edits.clear();
+        draft.open_edit = None;
+        // The old key is let go of only once the new one has it: a draft that could not be written is not lost.
+        if !draft.is_empty() && crate::scrollsave::write_chat_draft_in(&state_dir, &to, &draft).is_ok() {
+            crate::scrollsave::clear_draft_in(&state_dir, &from);
+        }
     }
 
     pub(super) fn draft_touch(&mut self, cx: &mut Context<Self>) {

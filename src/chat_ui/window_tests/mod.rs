@@ -123,6 +123,7 @@ mod permit_card;
 mod pinned_bar;
 mod timeline_and_rows;
 mod mentions_and_drafts;
+mod draft_carry;
 mod edit_and_revert;
 mod menus_and_slash;
 mod bars;

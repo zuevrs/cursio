@@ -416,8 +416,9 @@ impl Workspace {
     /// The way out of a pane whose other form is not up: the form it came from, in the place of the pane, which wears the same name and
     /// tile again while that one opens. It is what a press of the switch does while the card is up (`forms::press_of_switch`), and what
     /// the button of a pane that ended before the other form was up does. The form that was opening is let go of (`replace_pane` drops its
-    /// pane first, so the session is never in two agents at once). The form that opens again has no way back of its own: it was opened to
-    /// undo a press, and a press on it says that it is still opening, so that a hand that goes on pressing does not start one agent after
+    /// pane first, so the session is never in two agents at once), and the words and files that were in the field of the Thread that was
+    /// left go on to the Thread that comes back (`replace_for_switch`). The form that opens again has no way back of its own: it was opened
+    /// to undo a press, and a press on it says that it is still opening, so that a hand that goes on pressing does not start one agent after
     /// another.
     pub(super) fn switch_back(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(held) = self.panes.get(&id).and_then(|pane| pane.switching.as_ref()) else {
@@ -427,7 +428,7 @@ impl Workspace {
             return;
         };
         let again = Switching::new(held.to.other(), &held.agent, held.name.clone(), held.face.clone(), held.tint, Instant::now());
-        if let Some(new) = self.replace_pane(id, format!("{}\r", back.command), back.cwd, back.session, window, cx) {
+        if let Some(new) = self.replace_for_switch(id, format!("{}\r", back.command), back.cwd, back.session, window, cx) {
             self.begin_switching(new, again, cx);
         }
     }
