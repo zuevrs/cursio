@@ -1,6 +1,13 @@
 use super::*;
 use std::os::unix::fs::PermissionsExt;
 
+/// How long a stand-in is given to answer. A program that has never run before is looked at by the system's security software one
+/// at a time over the whole Mac (about 0.15 s each: thirty fresh scripts started together took 4.5 s for the last), and the gate runs
+/// hundreds of tests that start one, so the 3 s that a person's window waits is hit under load (`left: None, right: Some("claude 2.1.0")`).
+/// The test asks what the stand-ins say and not how soon they start: the time is one that load does not reach, and a stand-in that
+/// never answers still ends the test.
+const STAND_IN_WITHIN: Duration = Duration::from_secs(60);
+
 fn temp_roster_dir(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("cursio-roster-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -67,7 +74,7 @@ fn agent_roster_lists_all_nine_agents_with_version_form_sign_in_and_models() {
         ..Default::default()
     };
 
-    let roster = agent_roster_in(&config, std::slice::from_ref(&bin), Some(&home));
+    let roster = agent_roster_in(&config, std::slice::from_ref(&bin), Some(&home), STAND_IN_WITHIN);
     assert_eq!(roster.len(), 9);
     let ids: Vec<&str> = roster.iter().map(|entry| entry.id).collect();
     assert_eq!(
