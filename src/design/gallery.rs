@@ -8,7 +8,7 @@
 
 use crate::assets;
 use crate::controls::{self, FieldState, MenuLook, Phase, Room, State};
-use crate::design::{self, LG, MD, R_CONTROL, R_FULL, R_PANEL, R_SMALL, SM, Surface as _, Tone, XL, XS};
+use crate::design::{self, LG, MD, R_CONTROL, R_PANEL, R_SMALL, SM, Surface as _, Tone, XL, XS};
 use crate::probe;
 use crate::scale::px;
 use crate::sessions::Product;
@@ -141,7 +141,7 @@ fn tile(theme: &Theme, product: Product, size: f32, mark: Mark) -> Div {
 
 // ---- tabs -------------------------------------------------------------------------------------------------------------
 
-/// A tab of the bar: 32 high, a pill when it is the one in front, flat on the bar when it is not, the close in the room its
+/// A tab of the bar: 32 high, a rounded rectangle (10, as the bar's own) when it is the one in front, flat on the bar when it is not, the close in the room its
 /// padding leaves when it is pointed at.
 fn tab(theme: &Theme, id: usize, product: Product, title: &'static str, state: State, mark: Mark) -> Div {
     let front = state == State::Active;
@@ -154,7 +154,7 @@ fn tab(theme: &Theme, id: usize, product: Product, title: &'static str, state: S
         .flex_none()
         .items_center()
         .gap(px(SM))
-        .rounded(px(R_FULL))
+        .rounded(px(R_CONTROL))
         .when(front, |tab| tab.tone(theme, Tone::Raised))
         .when(state == State::Hover, |tab| tab.bg(design::hover(theme, Tone::Ground)))
         .child(tile(theme, product, 20.0, mark))
