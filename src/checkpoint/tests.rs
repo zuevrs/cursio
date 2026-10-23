@@ -254,6 +254,42 @@ fn a_repository_with_no_commit_gets_a_checkpoint_with_no_parent() {
     assert!(nothing.paths_of(&nothing.snap("s", "manual").commit).is_empty());
 }
 
+#[cfg(unix)]
+#[test]
+fn a_file_that_cannot_be_put_back_says_why_in_plain_words_and_is_left_as_it_is() {
+    use std::os::unix::fs::PermissionsExt;
+    // A super-user writes where it likes: there is no refusal to say.
+    if unsafe { libc::geteuid() } == 0 {
+        return;
+    }
+    let Some(p) = Project::new("unwritable") else { return };
+    p.write("sub/a.txt", "one\n");
+    p.commit_all("base");
+    let start = p.snap("s", "1-start");
+    p.write("sub/a.txt", "two\n");
+    let end = p.snap("s", "1-end");
+    // The folder takes no new file, so the old one cannot be put beside the new.
+    let folder = p.path("sub");
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let undone = undo(&p.dir, &start, &end, &[]);
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let report = undone.unwrap();
+    assert!(report.restored.is_empty(), "{:?}", report.restored);
+    assert_eq!(report.skipped, [Skipped { path: "sub/a.txt".into(), why: Why::Failed("permission was denied".into()) }]);
+    assert_eq!(report.skipped[0].why.words(), "could not be written: permission was denied");
+    assert_eq!(p.read("sub/a.txt"), "two\n", "a file that was not put back is as the agent left it");
+}
+
+#[test]
+fn a_store_that_cannot_be_made_says_why_in_plain_words() {
+    let Some(p) = Project::new("noshadow") else { return };
+    // A file where the folder of the stores should be.
+    let file = p.base.join("in-the-way");
+    std::fs::write(&file, "x").unwrap();
+    let said = Repo::open_shadow(&p.dir, &file, &Limits::default()).err().expect("no store can be made inside a file");
+    assert_eq!(said.to_string(), "git: shadow store: part of the path is not a folder");
+}
+
 #[test]
 fn a_detached_head_is_the_parent_and_stays_where_it_is() {
     let Some(p) = Project::new("detached") else { return };
