@@ -247,7 +247,7 @@ const UNSEEN_SIZE: Size = Size { cols: 110, rows: 32, cell_w: 8, cell_h: 17 };
 thread_local! {
     /// How many times the whole screen of a pane was read to tell what the pane waits for (`Pane::menu_on_screen`), on this thread: what the
     /// tests of the server's idle count, since reading screens is what an idle server with many panes spent its time on.
-    pub(crate) static SCREEN_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static SCREEN_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 struct Pane {
@@ -2399,7 +2399,7 @@ impl Server {
     /// Flushes any queued `[cursio]` parent reports for `parent_id` if it is an idle terminal parent.
     ///
     /// The watch of the panes comes by every pane every 0.7 s, and nothing waits for nearly all of them. What a pane is waiting for is read
-    /// off its whole screen, which cost a server with thirty idle panes sixteen times what the rest of its idle did, so the queues are looked
+    /// off its whole screen, which was about nine tenths of all the CPU a server with thirty idle panes used, so the two queues are looked
     /// at first and the pane is not asked anything while both are empty.
     pub(crate) fn flush_parent_inbox(&self, parent_id: u32, now: Instant) {
         let reports = self.reports_wait(parent_id);
