@@ -3165,6 +3165,8 @@ fn foot_hint(keys: &'static str, what: &'static str, theme: Theme) -> impl IntoE
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::theme::Appearance;

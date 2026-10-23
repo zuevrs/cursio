@@ -406,6 +406,8 @@ pub fn brief_words() -> String {
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 

@@ -1824,6 +1824,8 @@ fn one_line(text: &str) -> String {
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::acp::StepStatus;

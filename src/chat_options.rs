@@ -151,7 +151,8 @@ fn has_known_logo(kind: &str) -> bool {
 fn strip_level_prefix(text: &str) -> &str {
     let trimmed = text.trim();
     for prefix in ["thinking:", "effort:"] {
-        if trimmed.len() >= prefix.len() && trimmed[..prefix.len()].eq_ignore_ascii_case(prefix) {
+        // `get` is none where the prefix's length is inside a letter, as it is in a name of letters of two bytes.
+        if trimmed.get(..prefix.len()).is_some_and(|head| head.eq_ignore_ascii_case(prefix)) {
             return trimmed[prefix.len()..].trim();
         }
     }
@@ -1107,6 +1108,9 @@ pub(crate) mod fixtures {
 
 #[cfg(test)]
 mod cursor_pairs_tests;
+
+#[cfg(test)]
+mod hostile_tests;
 
 #[cfg(test)]
 mod tests {

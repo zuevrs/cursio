@@ -2980,7 +2980,7 @@ impl Engine {
             slot.restart_at = None;
             slot.update_watch = None;
         }
-        let short = &target_rev[..target_rev.len().min(7)];
+        let short = crate::plugin_proto::short_rev(target_rev);
         effects.push(EngineEffect::Log {
             id: id.to_string(),
             line: format!("[host] rolled back from {short}: {reason}"),
@@ -4262,6 +4262,8 @@ pub fn clear_rolled_back(data_dir: &Path, id: &str) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(test)]
+mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

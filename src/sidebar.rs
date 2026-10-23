@@ -329,6 +329,8 @@ pub fn anchor_of(rows: &[Row], sections: &[Section], at: usize) -> Option<(bool,
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::theme::{Appearance, Theme};

@@ -1042,6 +1042,8 @@ pub fn rank(state: Option<AgentState>, unseen: bool) -> u8 {
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::chat::Ask;

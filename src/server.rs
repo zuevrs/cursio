@@ -4178,7 +4178,7 @@ impl Server {
                     Ok(out) => {
                         let plugins = server.plugin_host().reload_after_update(&id, &out.new_rev);
                         server.tell_everyone(&Reply::Plugins { plugins });
-                        let short = &out.new_rev[..out.new_rev.len().min(7)];
+                        let short = crate::plugin_proto::short_rev(&out.new_rev);
                         client.reply(&Reply::PluginProgress {
                             what: format!("update:{id}"),
                             text: format!("Updated {id} to {short}"),
@@ -4230,7 +4230,7 @@ impl Server {
                         let _ = server.plugin_host().reload(&id);
                         let plugins = server.plugin_host().list();
                         server.tell_everyone(&Reply::Plugins { plugins });
-                        let short = &src.rev[..src.rev.len().min(7)];
+                        let short = crate::plugin_proto::short_rev(&src.rev);
                         client.reply(&Reply::PluginProgress {
                             what: format!("rollback:{id}"),
                             text: format!("Rolled back {id} to {short}"),

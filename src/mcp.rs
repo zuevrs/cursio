@@ -3176,6 +3176,8 @@ impl Runner for NoRunner {
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod fuzz;
 
 #[cfg(test)]

@@ -3,6 +3,8 @@
 //! it, which uses `mutate` in the same way.
 
 pub mod git;
+pub mod hostile;
 pub mod mutate;
 
 mod fuzz;
+mod fuzz_git;

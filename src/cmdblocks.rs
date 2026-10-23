@@ -1265,6 +1265,8 @@ fn is_plausible_branch_token(s: &str) -> bool {
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::osc::{self, Taps};

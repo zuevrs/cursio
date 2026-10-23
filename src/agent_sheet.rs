@@ -562,6 +562,8 @@ impl Facts {
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 pub(crate) mod test_home;
 #[cfg(test)]
 mod tests;

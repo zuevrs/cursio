@@ -921,6 +921,8 @@ fn fetch(url: &str) -> Result<Vec<u8>, String> {
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 

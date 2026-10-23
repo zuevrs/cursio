@@ -419,6 +419,8 @@ pub fn head_tile(badge: Option<&crate::workspace::Badge>, process: Option<&str>)
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 

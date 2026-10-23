@@ -1974,6 +1974,8 @@ fn sequence(lines: &[String], colors: &Colors) -> Result<Drawing, Failure> {
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 

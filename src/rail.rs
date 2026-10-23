@@ -561,6 +561,8 @@ pub fn retain_machine_slots(machine: Option<&str>, live: &std::collections::Hash
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod slot_prune_tests {
     use super::*;
 

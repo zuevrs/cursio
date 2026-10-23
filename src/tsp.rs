@@ -2175,6 +2175,8 @@ impl SessionEvent {
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 

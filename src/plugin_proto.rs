@@ -1409,6 +1409,12 @@ pub struct PluginSource {
     pub rolled_back: Option<String>,
 }
 
+/// The first seven letters of a revision, as git writes one short. A revision that git made is hex, but `source.json` is a file and
+/// says what it says: it is cut at a letter and never in the middle of one.
+pub fn short_rev(rev: &str) -> &str {
+    rev.char_indices().nth(7).map_or(rev, |(at, _)| &rev[..at])
+}
+
 impl PluginSource {
     /// Short human-readable provenance (`"owner/repo @ abc1234"`) shown on a plugin card.
     pub fn summary_label(&self) -> String {
@@ -1417,8 +1423,7 @@ impl PluginSource {
         if rev.is_empty() || rev == "folder" {
             origin
         } else {
-            let short = &rev[..rev.len().min(7)];
-            format!("{origin} @ {short}")
+            format!("{origin} @ {}", short_rev(rev))
         }
     }
 }
@@ -1482,6 +1487,9 @@ pub struct PluginListedTool {
     #[serde(default = "default_tool_timeout_ms")]
     pub timeout_ms: u64,
 }
+
+#[cfg(test)]
+mod hostile_tests;
 
 #[cfg(test)]
 mod tests {

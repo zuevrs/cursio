@@ -196,7 +196,7 @@ pub fn show(bytes: &[u8]) -> String {
 }
 
 /// Gives `each` the corpus as it is, each entry cut at every byte (a frame that stops where a connection did), and then mutations
-/// of its entries, until `count` inputs were given. A panic in `each`, or an input that takes it longer than `LIMIT` of thread CPU
+/// of its entries, the last quarter of them with text that is not ASCII put in, until `count` inputs were given. A panic in `each`, or an input that takes it longer than `LIMIT` of thread CPU
 /// time (or `WALL_LIMIT` of wall time), fails the test with the input in the message. Measured by the thread's CPU clock so waiting
 /// for the scheduler under load (a load of 100 gave 20.33 s of wall time on 2026-10-21) is not counted. What `each` asserts of the
 /// parser's answer is its own business. Says how many it gave.
@@ -248,10 +248,13 @@ fn run_within(
             give(&entry[..cut], "cut", &mut inputs);
         }
     }
+    // The last quarter has whole letters that are not ASCII spliced in (`hostile::spliced`): a byte mutation almost never makes valid
+    // text of a Russian name or a family of emoji, and that is what a slice of a `str` at a computed place cuts in two.
+    let plain = count - count / 4;
     while inputs < count {
         let base = &corpus[rng.below(corpus.len())];
-        let input = mutate(&mut rng, base, corpus);
-        give(&input, "mutated", &mut inputs);
+        let (input, how) = if inputs < plain { (mutate(&mut rng, base, corpus), "mutated") } else { (super::hostile::spliced(&mut rng, base), "hostile text") };
+        give(&input, how, &mut inputs);
     }
     eprintln!("fuzz {target}: {inputs} inputs, slowest {slowest:?}");
     inputs
@@ -317,6 +320,19 @@ mod tests {
         assert_eq!(inputs, 50);
         assert_eq!(&seen[..7], [&b"abcdef"[..], b"", b"a", b"ab", b"abc", b"abcd", b"abcde"]);
         assert_eq!(&seen[7..10], [&b"xy"[..], b"", b"x"]);
+    }
+
+    #[test]
+    fn a_run_puts_text_that_is_not_ascii_into_its_last_quarter_and_not_into_the_first() {
+        let corpus = vec![br#"{"name":"hello world","n":12}"#.to_vec()];
+        let mut seen = Vec::new();
+        let inputs = run("selftest", &corpus, 400, 5, |input| seen.push(input.to_vec()));
+        assert_eq!(inputs, 400);
+        let last = &seen[300..];
+        let not_ascii = last.iter().filter(|input| !input.is_ascii()).count();
+        let valid = last.iter().filter(|input| std::str::from_utf8(input).is_ok()).count();
+        assert!(not_ascii >= 60, "{not_ascii} of the last 100 are not ASCII");
+        assert!(valid >= 95, "{valid} of the last 100 are text: a piece is put where a letter ends");
     }
 
     #[test]
