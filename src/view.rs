@@ -1571,11 +1571,11 @@ impl TerminalView {
         )
     }
 
-    /// The rest of a command that is shown now in grey, for tests.
-    pub fn hint_now(&self, cx: &App) -> Option<String> {
+    /// The rest of a command that is shown now in grey and where it came from, for tests.
+    pub fn hint_now(&self, cx: &App) -> Option<(String, typeahead::Why)> {
         let terminal = self.terminal.read(cx);
         let term = terminal.term.lock();
-        self.suggestion_for(&term, cx).map(|found| found.text)
+        self.suggestion_for(&term, cx).map(|found| (found.text, found.why))
     }
 
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
