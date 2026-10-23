@@ -155,6 +155,9 @@ const PROSE_LINE_DRAWN: f32 = (PROSE * PROSE_LINE + 0.5) as i32 as f32;
 /// Cursor's `--conversation-block-gap`, 16 px (it was 10). The library sets it between the blocks that it sets itself (`prose_style`), and the
 /// rows that Cursio cuts an answer into stand this far apart, so that a long answer is the same whether it is one row or many.
 const BLOCK_GAP: f32 = 16.0;
+/// The room between the items of a list that Cursio draws itself (the top-level lists of an answer): Cursor's list item gap, 8 px, a step of
+/// the S scale. It was S1, a tight list: 4 on a line of 19.5, which on a line of 22 would read tighter than the paragraphs beside it do.
+const LIST_GAP: f32 = S2;
 /// How big code and what a tool printed are: in the mono font, one size with the title of a row (`THREAD_ROW`) so that a line that has both
 /// has one baseline, and a point under the prose.
 const CODE: f32 = 13.0;

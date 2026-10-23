@@ -20,6 +20,9 @@ const PLACES: usize = 12;
 const MOST_PLACES: usize = 400;
 /// How many calls of a child agent are set inside its row, and how many levels of children are set inside each other.
 const MOST_STEPS: usize = 40;
+/// The line that the words of a row of a tool are set on: the row's box is this and two points above and two below (24, `controls::HIT`), and
+/// the list takes 22 of it (Cursor's `ToolCallLine`). It is given because the words are 13 (`THREAD_ROW`), whose own line would be 21.
+const TOOL_LINE: f32 = 20.0;
 
 /// What a row is of: the call, and where it is among the items; `root` is the row of the list that is measured again when something in
 /// it opens (the call itself, or the call that starts the child that it is a step of).
@@ -407,7 +410,10 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
         .child(
             div()
                 .w_full()
-                .min_h(px(20.0))
+                .min_h(px(TOOL_LINE))
+                // The line is given, not left to the size of the words: a line of 13 point words would be 21 and the box 25, a point more than
+                // the 24 of the row (`controls::HIT`) that the list's room (S scale, `list_slots`) is made for.
+                .line_height(px(TOOL_LINE))
                 .flex()
                 .items_center()
                 .gap(px(S2))
