@@ -79,6 +79,17 @@ fn with_all_three() -> Vec<chat::Setting> {
     }))
 }
 
+/// A press and a release of the left button at a place, through the window's real input path.
+fn press_at(window: &mut Window, cx: &mut App, x: f32, y: f32) {
+    let position = gpui_kit::point(px(x), px(y));
+    let (down, up) = (
+        gpui_kit::MouseDownEvent { button: gpui_kit::MouseButton::Left, position, modifiers: gpui_kit::Modifiers::none(), click_count: 1, first_mouse: false },
+        gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Left, position, modifiers: gpui_kit::Modifiers::none(), click_count: 1 },
+    );
+    window.dispatch_event(gpui_kit::PlatformInput::MouseDown(down), cx);
+    window.dispatch_event(gpui_kit::PlatformInput::MouseUp(up), cx);
+}
+
 /// Whether `inner` is inside `outer`, to half a point.
 fn within(inner: (f32, f32, f32, f32), outer: (f32, f32, f32, f32)) -> bool {
     inner.0 >= outer.0 - 0.5 && inner.1 >= outer.1 - 0.5 && inner.0 + inner.2 <= outer.0 + outer.2 + 0.5 && inner.1 + inner.3 <= outer.1 + outer.3 + 0.5
@@ -315,12 +326,12 @@ fn the_arrows_walk_the_rows_and_right_opens_the_list_of_the_row_that_is_lit_and_
     assert_eq!(lit(&at_model), ["chat-model-row-model-lit"], "up goes round the other way");
     assert!(!at_model.contains_key("chat-model-side"), "walking opens nothing: the pointer's rest and a press do");
 
-    // Right opens the list of the lit row, and the keyboard is in it: down lights its first row, and Return chooses it.
+    // Right opens the list of the lit row, and the keyboard is in it: the list opens with its first row lit, so one Down is the second,
+    // and Return chooses it.
     press(cx, handle, "right");
     let open = seen(cx, handle);
     assert_eq!(names_with(&open, "chat-setting-model-").len(), 3, "the models: {:?}", names_with(&open, "chat-"));
     assert_eq!(lit(&open), ["chat-model-row-model-lit"], "the row of the open list stays lit");
-    press(cx, handle, "down");
     press(cx, handle, "down");
     forget_told();
     press(cx, handle, "enter");
@@ -474,51 +485,50 @@ fn a_press_away_from_the_menu_shuts_it_and_a_press_on_the_list_that_is_not_on_a_
     let open = seen(cx, handle);
     // On the edge of the list, between its rows and its frame, nothing is shut.
     let list = open["chat-model-side"];
-    step(cx, handle, |window, cx| {
-        let edge = gpui_kit::point(px(list.0 + list.2 - 2.0), px(list.1 + list.3 / 2.0));
-        let (down, up) = (
-            gpui_kit::MouseDownEvent { button: gpui_kit::MouseButton::Left, position: edge, modifiers: gpui_kit::Modifiers::none(), click_count: 1, first_mouse: false },
-            gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Left, position: edge, modifiers: gpui_kit::Modifiers::none(), click_count: 1 },
-        );
-        window.dispatch_event(gpui_kit::PlatformInput::MouseDown(down), cx);
-        window.dispatch_event(gpui_kit::PlatformInput::MouseUp(up), cx);
-    });
+    step(cx, handle, |window, cx| press_at(window, cx, list.0 + list.2 - 2.0, list.1 + list.3 / 2.0));
     assert!(seen(cx, handle).contains_key("chat-model-menu"), "a press on the edge of the list is not a press away");
-    // A press on the field is away from both: the whole menu is shut, and the agent is asked nothing.
+    // A press in the corner of the pane is away from both (the field is not: the list is over it): the whole menu is shut, and the agent
+    // is asked nothing.
     forget_told();
-    click(cx, handle, "chat-field");
+    step(cx, handle, |window, cx| press_at(window, cx, 20.0, 20.0));
     let after = seen(cx, handle);
     assert!(!after.contains_key("chat-model-menu") && !after.contains_key("chat-model-side"), "{:?}", names_with(&after, "chat-"));
     assert!(said_so().is_empty(), "{:?}", said_so());
 }
 
 #[gpui_kit::test]
-fn in_a_narrow_pane_the_menu_and_its_list_stay_inside_the_window_and_the_list_goes_to_the_left_where_there_is_no_room(cx: &mut TestAppContext) {
+fn in_a_narrow_pane_the_menu_and_its_list_stay_inside_the_window_and_the_list_goes_where_there_is_room(cx: &mut TestAppContext) {
     let items = with_all_three();
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     for width in [860.0f32, 520.0, 410.0, 350.0] {
-        shut(cx, handle);
         let window_box = (0.0, 0.0, width, 760.0);
-        let first = step(cx, handle, |window, cx| {
-            pane(window, cx, width);
-            tell(window, cx, &terminal, &view, "Claude", &items);
-            press_chip(window, cx, &items)
-        });
-        assert!(within(first["chat-model-menu"], window_box), "{width}: the first menu is inside the window: {:?}", first["chat-model-menu"]);
-        for part in ["context", "effort", "model"] {
-            click(cx, handle, &format!("chat-model-row-{part}"));
+        for (at, part) in ["context", "effort", "model"].into_iter().enumerate() {
+            shut(cx, handle);
+            let first = step(cx, handle, |window, cx| {
+                pane(window, cx, width);
+                tell(window, cx, &terminal, &view, "Claude", &items);
+                press_chip(window, cx, &items)
+            });
+            assert!(within(first["chat-model-menu"], window_box), "{width}: the first menu is inside the window: {:?}", first["chat-model-menu"]);
+            // The keys open the list: where it has no room beside the menu it covers the row, and a press at the row's middle (the pointer's
+            // own way) would be a press on its first line.
+            for _ in 0..=at {
+                press(cx, handle, "down");
+            }
+            press(cx, handle, "right");
             let open = seen(cx, handle);
             let (menu, list) = (open["chat-model-menu"], open["chat-model-side"]);
             assert!(within(list, window_box), "{width}: the list of {part} is inside the window: {list:?}");
             assert!(open.contains_key("chat-model-side-row-0"), "{width}: its rows are drawn");
-            // At the right of the menu where there is room, and at its left where there is none (and, where there is none either, over it).
-            let right = list.0 >= menu.0 + menu.2 - 0.5;
-            let left = list.0 + list.2 <= menu.0 + 0.5;
-            if width >= 860.0 {
-                assert!(right, "{width}: the list is at the right of the menu: {list:?} {menu:?}");
-            }
-            if !right && width >= 520.0 {
-                assert!(left, "{width}: the list is at the left of the menu where there is no room at the right: {list:?} {menu:?}");
+            // At the right of the menu where there is room for the list at its least width, at its left where there is room only there, and
+            // where there is none on either side the list is pushed in from the window's edge and may cover the menu.
+            let least = if part == "model" { 260.0 } else { 180.0 };
+            let (right, left) = (list.0 >= menu.0 + menu.2 - 0.5, list.0 + list.2 <= menu.0 + 0.5);
+            let (room_right, room_left) = (menu.0 + menu.2 + 2.0 + least + 4.0 <= width, menu.0 - 2.0 - least >= 4.0);
+            if room_right {
+                assert!(right, "{width}: the list of {part} is at the right of the menu: {list:?} {menu:?}");
+            } else if room_left {
+                assert!(left, "{width}: the list of {part} is at the left of the menu where there is no room at the right: {list:?} {menu:?}");
             }
         }
     }
@@ -541,7 +551,7 @@ fn an_agent_with_one_row_opens_its_list_at_once_with_the_keys_of_every_menu(cx: 
     assert!(names_with(&seen(cx, handle), "chat-setting-model-").is_empty(), "one Escape shuts it: there is no list behind it");
     step(cx, handle, |window, cx| press_chip(window, cx, &items));
     forget_told();
-    click(cx, handle, "chat-setting-model-g-m2");
+    click(cx, handle, "chat-setting-model-m2");
     assert_eq!(said_so(), [chat::Input::Set { id: "model".into(), value: "m2".into() }]);
     assert!(names_with(&seen(cx, handle), "chat-setting-model-").is_empty());
 }

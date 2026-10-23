@@ -91,6 +91,8 @@ pub(super) fn opens(rows: &[Row]) -> Opens {
 
 /// How wide a list of levels or of window sizes is at least: their words are short.
 const CHOICE_MENU_MIN: f32 = 180.0;
+/// How near the edge of the window a list may come: the margin that a menu is kept inside the window by.
+const EDGE: f32 = 4.0;
 /// How wide the first menu is, whatever the agent says in it: the value of a row (a model's name) is cut with an ellipsis at the end, so
 /// that the menu does not widen and narrow as the model is changed, and the lists beside it are always in the same place.
 const PANEL: f32 = 264.0;
@@ -148,6 +150,16 @@ fn side_item(view: &WeakEntity<ChatView>, id: &str, value: &str, title: &str, ti
         })
 }
 
+/// How wide the list of a part is at least. A list of models that is searched is as wide as it may be from the start, so that it does
+/// not narrow and widen as words are typed; the lists of levels and of window sizes are short.
+fn least_width(part: Part, control: &chat_options::ModelControl) -> f32 {
+    match part {
+        Part::Model if control.searchable => MODEL_MENU_MAX,
+        Part::Model => MODEL_MENU_MIN,
+        Part::Context | Part::Effort => CHOICE_MENU_MIN,
+    }
+}
+
 /// The list of one part as a library menu: a long list of models has a field at its head to search it with, and Fast mode is its first
 /// row (`model_search::plan`). It is the whole menu of a chip that has one row to show, and the list beside a row of the first menu.
 pub(super) fn list_menu(
@@ -160,12 +172,10 @@ pub(super) fn list_menu(
     let view = view.clone();
     move |menu, window, cx| {
         if part != Part::Model {
-            let menu = menu.min_w(px(CHOICE_MENU_MIN)).max_w(px(MODEL_MENU_MAX)).max_h(px(360.0)).scrollable(true);
+            let menu = menu.min_w(px(least_width(part, &control))).max_w(px(MODEL_MENU_MAX)).max_h(px(360.0)).scrollable(true);
             return list_items(menu, part, &control, "", &live, &view);
         }
-        // A menu that is searched is as wide as it may be from the start, so that it does not narrow and widen as words are typed.
-        let least = if control.searchable { MODEL_MENU_MAX } else { MODEL_MENU_MIN };
-        let menu = menu.min_w(px(least)).max_w(px(MODEL_MENU_MAX)).max_h(px(360.0)).scrollable(true);
+        let menu = menu.min_w(px(least_width(part, &control))).max_w(px(MODEL_MENU_MAX)).max_h(px(360.0)).scrollable(true);
         let fill = {
             let (control, live, view) = (control.clone(), live.clone(), view.clone());
             move |menu: PopupMenu, query: &str| list_items(menu, part, &control, query, &live, &view)
@@ -377,11 +387,15 @@ impl ModelMenu {
         self.close_side(window, cx);
     }
 
-    /// Where the list stands beside its row: to the right of the first menu, and to the left of it where the window has no room at its right
-    /// for the widest list. The offset is from the left edge of the row, which stands 4 points inside the menu.
-    fn side_place(&self, window: &Window) -> (Anchor, Pixels) {
-        let reach = self.bounds.origin.x + self.bounds.size.width + px(MODEL_MENU_MAX + GAP_SIDE);
-        if reach > window.bounds().size.width {
+    /// Where the list of a part stands beside its row: to the right of the first menu, and to the left of it where the window has no room
+    /// at its right for the list at its least width and has at its left. Where it has room on neither side the list is at the right, and
+    /// the window's margin pushes it back over the menu. The offset is from the left edge of the row, which stands 4 points inside the menu.
+    fn side_place(&self, part: Part, window: &Window) -> (Anchor, Pixels) {
+        let list = px(least_width(part, &self.control) + GAP_SIDE);
+        let (from, to) = (self.bounds.origin.x, self.bounds.origin.x + self.bounds.size.width);
+        let room_right = to + list + px(EDGE) <= window.bounds().size.width;
+        let room_left = from - list >= px(EDGE);
+        if room_left && !room_right {
             (Anchor::TopRight, px(-(4.0 + GAP_SIDE)))
         } else {
             (Anchor::TopLeft, self.bounds.size.width + px(GAP_SIDE - 4.0))
@@ -410,7 +424,10 @@ impl Render for ModelMenu {
         // The rows have the corners and the wash of the library's own, so that this menu and the lists beside it read as one.
         let radius = cx.theme().radius.min(gpui_kit::px(8.0));
         let wash = design::wash(&theme);
-        let (anchor, left) = self.side_place(window);
+        let (anchor, left) = match &self.side {
+            Some(side) => self.side_place(self.rows[side.at].part, window),
+            None => (Anchor::TopLeft, px(0.0)),
+        };
         let menu = cx.entity();
         let mut items: Vec<AnyElement> = Vec::with_capacity(self.rows.len() + 1);
         for (ix, row) in self.rows.iter().enumerate() {
@@ -464,7 +481,7 @@ impl Render for ModelMenu {
                                 anchored()
                                     .anchor(anchor)
                                     .child(named(div().id("chat-model-side").occlude().child(list).child(bounds_mark(menu.clone(), true)), || "chat-model-side".to_string()))
-                                    .snap_to_window_with_margin(Edges::all(gpui_kit::px(4.0))),
+                                    .snap_to_window_with_margin(Edges::all(gpui_kit::px(EDGE))),
                             )
                             .with_priority(POPUP_PRIORITY + 1),
                         ),
