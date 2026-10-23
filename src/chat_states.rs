@@ -144,6 +144,14 @@ fn said_nothing(log: &ChatLog) -> bool {
     log.items.iter().all(|item| matches!(item, Item::Note { .. }))
 }
 
+/// Whether nothing was said in the conversation and nothing went wrong in it: it has no item, or only quiet notes (`bad` is false). A
+/// plain start puts such notes into the log by itself, with no word from the person (an omp that fell back from its RPC to ACP, an MCP
+/// server that could not start, a notice of the agent's own); they say how the start went and end nothing. A note that says something
+/// failed or a press was refused (`bad`) is something that happened in the room, and ends it.
+fn untouched(log: &ChatLog) -> bool {
+    log.items.iter().all(|item| matches!(item, Item::Note { bad: false, .. }))
+}
+
 /// Whether the Thread was asked to go back to a session and could not come up: its program is over and it was never ready (a Thread that was
 /// up and then ended is another thing, which `ended` says). The card in the room is what says it (`State::Failed`), and what the pane round
 /// the card leaves to the card: the red note of the head, the band over the field, and the refusal of a press that would end the pane.
@@ -195,7 +203,7 @@ pub fn state_of(log: &ChatLog, content: Option<bool>, anew: bool) -> State {
             return State::Silent { only_resumed: !loaded };
         }
     }
-    if anew && log.ready && !log.over && log.items.is_empty() {
+    if anew && log.ready && !log.over && untouched(log) {
         return State::Anew;
     }
     State::Plain
@@ -400,9 +408,12 @@ impl Starter {
 }
 
 /// Whether the room above the field has nothing in it yet and nothing else is told of it: the conversation is up, and nothing was
-/// said in it. That is what `chat_ui` greets, and what `States` offers a start from in its place.
+/// said in it. That is what `chat_ui` greets, and what `States` offers a start from in its place. A quiet note that the start put there
+/// by itself is not something said (`untouched`): the field stands in the middle of the room, and a note that nobody asked for must not
+/// be what sends it down to the foot while no word was typed (a new Thread whose field went down by itself was reported on 2026-10-23).
+/// A note of a failure or of a refusal still ends the room.
 pub fn is_fresh(log: &ChatLog, state: &State) -> bool {
-    matches!(state, State::Plain | State::Anew) && log.ready && !log.over && log.items.is_empty()
+    matches!(state, State::Plain | State::Anew) && log.ready && !log.over && untouched(log)
 }
 
 /// What is said under the starters when one could not be sent, for the two reasons that the field (`chat_ui`) gives too. The
@@ -1772,9 +1783,11 @@ mod tests {
         let up = log(vec![hello(true, Some("new-1"))]);
         assert!(is_fresh(&up, &state_of(&up, None, false)));
         assert!(is_fresh(&up, &state_of(&up, None, true)), "a conversation that began anew is empty too");
-        // Not up yet, ended, or something said in it (a note is something): it is no empty room, and `chat_ui` greets in none of these.
+        // Not up yet, ended, or something said or gone wrong in it: it is no empty room, and `chat_ui` greets in none of these. A QUIET note
+        // is no longer one of them (it stood in this list until 2026-10-23, `note("starting", false)`: see
+        // `a_quiet_note_that_the_start_put_there_by_itself_does_not_end_the_empty_room`); a note of a failure still is.
         let user = Event::User { text: "hi".into(), queued: false, files: vec![] };
-        for events in [vec![hello(false, None)], vec![hello(true, None), Event::Over], vec![hello(true, None), note("starting", false)], vec![hello(true, None), user]] {
+        for events in [vec![hello(false, None)], vec![hello(true, None), Event::Over], vec![hello(true, None), note("it failed", true)], vec![hello(true, None), user]] {
             let room = log(events);
             assert!(!is_fresh(&room, &state_of(&room, None, false)), "{:?}", room.items);
         }
@@ -1784,6 +1797,56 @@ mod tests {
         assert!(!is_fresh(&up, &State::Loading { waiting: None }));
         // The state of an empty conversation stays plain, so that what is told of a state in a line (`describe`) is as it was.
         assert_eq!(describe(&state_of(&up, None, false), "A"), "plain");
+    }
+
+    #[test]
+    fn a_quiet_note_that_the_start_put_there_by_itself_does_not_end_the_empty_room() {
+        // What a plain start says by itself once the agent is up: an omp that fell back from its RPC to ACP, an MCP server that did not
+        // start. Neither is a word of the person, and neither says that something is wrong.
+        let by_itself = [
+            "omp --mode rpc ended before answering; running omp acp for this Thread.",
+            "MCP server cursio could not start and was left out.",
+        ];
+        for words in by_itself {
+            let room = log(vec![hello(true, Some("new-1")), note(words, false)]);
+            assert_eq!(room.items.len(), 1, "the note is in the log: it is told, not hidden");
+            assert!(is_fresh(&room, &state_of(&room, None, false)), "{words}");
+            // The same for a Thread that began anew: it keeps its line, and a note does not turn it into a plain one.
+            assert_eq!(state_of(&room, None, true), State::Anew, "{words}");
+            assert!(is_fresh(&room, &state_of(&room, None, true)), "{words}");
+        }
+        // Two of them, and a note that came before the agent was up and went with its hello, are the same.
+        let two = log(vec![hello(false, None), note("waiting", false), hello(true, Some("new-1")), note(by_itself[0], false), note(by_itself[1], false)]);
+        assert_eq!(two.items.len(), 2);
+        assert!(is_fresh(&two, &state_of(&two, None, false)));
+    }
+
+    #[test]
+    fn a_note_of_a_failure_or_a_refusal_and_everything_said_still_end_the_empty_room() {
+        let quiet = note("omp --mode rpc ended before answering; running omp acp for this Thread.", false);
+        let user = Event::User { text: "hi".into(), queued: false, files: vec![] };
+        // A failure, a press the window refused (`Terminal::resume_refusal`) and a note the window said of itself: all of them are `bad`,
+        // and a quiet note beside them does not take that away.
+        for events in [
+            vec![hello(true, Some("new-1")), note("it said no", true)],
+            vec![hello(true, Some("new-1")), note(NOT_SENT_NOT_OPEN, true)],
+            vec![hello(true, Some("new-1")), quiet.clone(), note("it said no", true)],
+            vec![hello(true, Some("new-1")), note("it said no", true), quiet.clone()],
+            vec![hello(true, Some("new-1")), quiet.clone(), user.clone()],
+            vec![hello(true, Some("new-1")), user, quiet],
+        ] {
+            let room = log(events);
+            assert!(!is_fresh(&room, &state_of(&room, None, false)), "{:?}", room.items);
+            assert!(!is_fresh(&room, &state_of(&room, None, true)), "{:?}", room.items);
+        }
+        // The window's own plain note (`say_plainly`: it is put there for the person, and stays) is quiet too: a Thread that has only
+        // that is untouched by words.
+        let mut said = log(vec![hello(true, Some("new-1"))]);
+        said.say_plainly("a note of the window's own");
+        assert!(is_fresh(&said, &state_of(&said, None, false)));
+        // But where the window or the program says something went wrong, it is not.
+        said.say_here("a press the window could not carry out");
+        assert!(!is_fresh(&said, &state_of(&said, None, false)));
     }
 
     #[test]

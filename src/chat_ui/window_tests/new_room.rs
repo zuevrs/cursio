@@ -24,6 +24,15 @@ fn drawn(window: &mut Window, cx: &mut App, width: f32, height: f32) -> Boxes {
     boxes_drawn()
 }
 
+/// `drawn`, and then again once the clock has gone past the glide of the field (`newroom::slide`, 200 ms): a stand that changed is drawn
+/// where the field was in the frames of the change and goes on from there over the time of the move, so the place that the field has been
+/// laid out at is read after it. A stand that did not change is the same place in both.
+fn settled(window: &mut Window, cx: &mut App, width: f32, height: f32) -> Boxes {
+    let _ = drawn(window, cx, width, height);
+    crate::widgets::advance_clock(std::time::Duration::from_millis(600));
+    drawn(window, cx, width, height)
+}
+
 /// What the agent says when it is up in `cwd`.
 fn hello(cwd: &str) -> Event {
     Event::Hello { who: "Claude Code".into(), cwd: cwd.into(), ready: true, session: Some("s1".into()) }
@@ -295,7 +304,7 @@ fn every_named_control_of_the_empty_room_is_24_points_each_way_to_hit_in_a_wide_
 
 #[gpui_kit::test]
 fn a_list_that_would_reach_over_the_head_brings_the_field_down_and_it_is_back_when_the_list_is_gone(cx: &mut TestAppContext) {
-    // Eight commands, so that the list is seven rows tall: 262 points, and 270 under the top of the pane to clear it.
+    // Eight commands, so that the list is tall: more than 300 points, and that and the 8 under it again under the top of the pane to clear it.
     let (_guard, handle, _terminal, view) = room_window(cx, "/w", vec![commands(8)]);
     cx.update_window(handle, |_, window, cx| {
         let _ = drawn(window, cx, 900.0, 520.0);
@@ -304,7 +313,10 @@ fn a_list_that_would_reach_over_the_head_brings_the_field_down_and_it_is_back_wh
     .unwrap();
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
-        let open = drawn(window, cx, 900.0, 520.0);
+        // The field goes down by a glide now (`new_room_glide` holds the way): the list is never over the head in the frames of it, and the
+        // field is at the foot where the time of the glide is gone, which is what `settled` reads. (It stood at the foot in the very frame of
+        // the change until 2026-10-23.)
+        let open = settled(window, cx, 900.0, 520.0);
         let list = at(&open, "chat-offers");
         assert!(list.1 >= -0.5, "the list stands inside the pane and does not reach over its head: {list:?}");
         assert!(!open.contains_key("chat-state-room"), "the field is not in the middle: {:?}", names_of(&open));
@@ -386,7 +398,8 @@ fn a_menu_of_the_footer_brings_the_field_down_in_a_pane_too_short_for_it_and_doe
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
         assert!(view.read(cx).placing.menu, "the menu is open and the Thread knows it");
-        let open = drawn(window, cx, 900.0, 520.0);
+        // At the foot where the glide of the field is over (`settled`), not in the frame of the change, as it was until 2026-10-23.
+        let open = settled(window, cx, 900.0, 520.0);
         assert!(!open.contains_key("chat-state-room"), "the field is at the foot while the menu is open: {:?}", names_of(&open));
         assert!(bottom(at(&open, "chat-field")) > 520.0 - 40.0);
         window.press("escape", cx);
@@ -436,26 +449,30 @@ fn the_chip_of_the_footer_is_where_the_menu_rule_says_it_is(cx: &mut TestAppCont
     .unwrap();
 }
 
+// This was `the_first_message_moves_the_field_to_the_foot_in_that_one_frame_...` until 2026-10-23: the field went to the foot in the frame
+// after the message. It glides there now (`newroom::slide`, held by `new_room_glide`): in that frame the Thread is laid out as it stays and the
+// field is drawn where it stood, and it is at the foot where the time of the glide is gone. The rest of the pin is as it was.
 #[gpui_kit::test]
-fn the_first_message_moves_the_field_to_the_foot_in_that_one_frame_and_leaves_the_thread_as_it_would_have_been(cx: &mut TestAppContext) {
+fn the_first_message_lays_the_thread_out_in_that_one_frame_and_the_field_glides_down_and_leaves_the_thread_as_it_would_have_been(cx: &mut TestAppContext) {
     for (width, height) in [(900.0f32, 600.0f32), (1320.0, 836.0)] {
         // The Thread that was empty, and gets its first message...
-        let (arrived, grown) = {
+        let (stood, arrived, grown) = {
             let (_guard, handle, terminal, view) = room_window(cx, "/w", Vec::new());
             cx.update_window(handle, |_, window, cx| {
                 let before = drawn(window, cx, width, height);
                 assert!(before.contains_key("chat-state-room"));
                 terminal.update(cx, |terminal, cx| terminal.hears(&first_message(), cx));
                 view.update(cx, |view, cx| view.sync(cx));
-                // ...one frame after it, nothing is in the middle: no row, no starters, and the field is at the foot.
+                // ...one frame after it, nothing is in the middle: no row, no starters, and the field is on its way to the foot.
                 crate::probe::forget();
                 window.render_frame(cx);
                 let one = boxes_drawn();
                 assert!(!one.contains_key("chat-state-room") && !one.contains_key("chat-new-folder") && CHIPS.iter().all(|name| !one.contains_key(*name)), "{width}x{height}: {:?}", names_of(&one));
-                // The message comes in with a short rise of its own (`motion`): it is over when the clock has gone past it.
+                // The message comes in with a short rise of its own (`motion`) and the field comes down: both are over when the clock has gone
+                // past them.
                 crate::widgets::advance_clock(std::time::Duration::from_millis(600));
                 let settled = drawn(window, cx, width, height);
-                (one, settled)
+                (before.get("chat-field").copied(), one, settled)
             })
             .unwrap()
         };
@@ -475,9 +492,11 @@ fn the_first_message_moves_the_field_to_the_foot_in_that_one_frame_and_leaves_th
                 _ => false,
             };
             assert!(near(b, c), "{width}x{height}: {name} settles at {b:?} and the Thread that began with the message has it at {c:?}");
-            // The frame after the message already has the field where it stays (a point of the message's arrival may still be on its way).
+            // The frame after the message draws the field where it stood, and is then on its way to where the Thread that began with the
+            // message has it (the glide starts at the instant of that frame, so it has not moved a point).
             if name == "chat-field" {
-                assert!(near(a, c), "{width}x{height}: the field is at the foot in the frame after the message: {a:?} and {c:?}");
+                assert!(near(a, stood.as_ref()), "{width}x{height}: the field is where it stood in the frame after the message: {a:?} and {stood:?}");
+                assert!(!near(a, c), "{width}x{height}: and that is not the foot: {a:?} and {c:?}");
             }
         }
     }
@@ -534,7 +553,9 @@ fn a_thread_with_something_in_it_and_the_states_that_are_not_the_plain_room_keep
         let (_guard, handle, terminal, _view) = room_window(cx, "/w", Vec::new());
         terminal.update(cx, |terminal, _| terminal.begins_anew());
         cx.update_window(handle, |_, window, cx| {
-            let boxes = drawn(window, cx, 900.0, 700.0);
+            // The window drew once before the Thread was told that it began anew, so the field came down from the middle by a glide and is at
+            // the foot where the time of it is gone (`settled`; it was at the foot in the first frame here until 2026-10-23).
+            let boxes = settled(window, cx, 900.0, 700.0);
             at_the_foot(&boxes, 700.0, "a Thread that began anew");
             assert!(boxes.contains_key("chat-state-anew") && boxes.contains_key("chat-state-room"), "its own room and its line: {:?}", names_of(&boxes));
         })

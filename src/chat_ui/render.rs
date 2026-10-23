@@ -548,18 +548,20 @@ impl Render for ChatView {
                 .children(family)
                 .children(suggest)
                 // What stands on the card, with the working line when it is over the strips: the list of offers is as wide as it is, and ends
-                // 8 points over the top of it.
+                // 8 points over the top of it. The glide of the field (`newroom::slide`) takes the place of the field from this box.
                 .child(
-                    div()
-                        .w_full()
-                        .min_w_0()
-                        .relative()
-                        .flex()
-                        .flex_col()
-                        .children(offers)
-                        .children(status_above)
-                        .child(div().w_full().min_w_0().relative().flex().flex_col().children(strip).children(queued).child(field).children(edge))
-                        .when(middle, |this| this.child(self.anchor_mark())),
+                    self.card_known(
+                        div()
+                            .w_full()
+                            .min_w_0()
+                            .relative()
+                            .flex()
+                            .flex_col()
+                            .children(offers)
+                            .children(status_above)
+                            .child(div().w_full().min_w_0().relative().flex().flex_col().children(strip).children(queued).child(field).children(edge))
+                            .when(middle, |this| this.child(self.anchor_mark())),
+                    ),
                 )
                 // Under the card, with no card of its own: where the session is, what it is given, how full its context is.
                 .children(footer),
@@ -580,7 +582,7 @@ impl Render for ChatView {
         } else {
             (starting && !covered && middle).then(|| starting_view(&who, self.terminal.read(cx).chat_command(), self.local, theme))
         };
-        let placed = if middle { self.in_the_middle(composer, hang, cx) } else { vec![composer.into_any_element()] };
+        let placed = self.field_placed(middle, composer, hang, lift, cx);
         named(
             div()
                 .size_full()
