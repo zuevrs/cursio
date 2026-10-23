@@ -338,7 +338,8 @@ mod tests {
         assert_eq!(b.span.start, at(0, 3));
     }
 
-    use std::time::{Duration, Instant};
+    use crate::testkit::mutate::thread_cpu_time;
+    use std::time::Duration;
 
     /// `trim_end` as it was, when every bracket that was cut counted the brackets of the whole address again: the reference that the
     /// one that counts them once must agree with, on every input.
@@ -369,17 +370,19 @@ mod tests {
             let line: Vec<char> = "see https://a".chars().chain(std::iter::repeat_n(closing, 200_000)).collect();
             // Compare trimming 200,000 closing brackets against scanning a 200,000-character plain address on the same thread.
             // A linear `trim_end` is within a small multiple of `plain`; the quadratic `trim_end_the_old_way` is ~100,000x slower.
+            // Both are read on the thread's own CPU clock: on a loaded machine the wall time of one of them takes the slices that the
+            // scheduler gave to others (a bound of 30x was passed at 40.9x for the linear trim, at a load of 20 on ten cores).
             let mut best_ratio = f64::INFINITY;
             let mut found = Vec::new();
             for _ in 0..3 {
-                let plain_began = Instant::now();
+                let plain_began = thread_cpu_time();
                 let plain_found = find_addresses(&plain);
-                let plain_took = plain_began.elapsed().max(Duration::from_nanos(1));
+                let plain_took = thread_cpu_time().saturating_sub(plain_began).max(Duration::from_nanos(1));
                 assert_eq!(plain_found.len(), 1);
 
-                let began = Instant::now();
+                let began = thread_cpu_time();
                 found = find_addresses(&line);
-                let took = began.elapsed();
+                let took = thread_cpu_time().saturating_sub(began);
                 best_ratio = best_ratio.min(took.as_secs_f64() / plain_took.as_secs_f64());
             }
             assert!(
