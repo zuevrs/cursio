@@ -30,8 +30,21 @@ fn a_chip_called_by_its_kind_names_no_kind_under_its_name_and_one_with_a_label_o
 }
 
 #[test]
+fn the_tooltip_of_a_chip_is_what_it_was_the_first_lines_of_an_element_or_its_kind_and_where_its_file_is() {
+    let path = "/tmp/cursio-context/element-3fa2b1c4d5e6.md";
+    // A chip that was sent has no tip of its own: it says its kind and where its file is kept, whatever it weighs.
+    for kind in context::Kind::ALL {
+        assert_eq!(context_tip(&pill(kind, kind.title()), path), format!("{} \u{b7} {path}", kind.title()), "{kind:?}");
+    }
+    assert_eq!(context_tip(&pill(context::Kind::Element, "Element"), path), format!("Element \u{b7} {path}"));
+    // The chip of the field that a pick made says the first lines of its words.
+    let picked = context::Pill { kind: context::Kind::Element, label: "textarea#text - ya.ru".to_string(), tip: Some("Selector: textarea#text".to_string()) };
+    assert_eq!(context_tip(&picked, path), "Selector: textarea#text");
+}
+
+#[test]
 fn the_small_print_says_the_kind_once_then_the_size_that_the_badge_does_not_and_is_empty_where_nothing_is_known() {
-    let table: [(&str, Option<u64>, Option<usize>, &str); 12] = [
+    let table = [
         // The field, with its own label over it: the kind, and the size where the badge beside the name says the lines.
         ("Element", Some(2048), Some(7), "Element \u{b7} 2 KB"),
         ("Element", Some(2048), None, "Element"),
