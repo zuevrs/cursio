@@ -858,15 +858,29 @@ impl ChatView {
         let cards = stand.cards.iter().map(|&at| {
             let file = &self.files[at];
             let (view, show) = (view.clone(), view.clone());
-            let remove = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+            // Takes the file of this card off, once: the second press of a double click lands on the card that has come into the place of the
+            // one that went, and it was never meant for that one.
+            let remove = move |event: &ClickEvent, _: &mut Window, cx: &mut App| {
+                if event.click_count() > 1 {
+                    return;
+                }
                 view.update(cx, |this, cx| this.detach(at, cx)).ok();
+            };
+            // The x of all three cards. It lies over the corner of the card's own press, and a press that is the x's is not the card's too: it
+            // would take the card away and then press the one that stands in its place.
+            let x = {
+                let remove = remove.clone();
+                move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
+                    cx.stop_propagation();
+                    remove(event, window, cx);
+                }
             };
             // What a mention read is a pill with its name; a file is a card.
             match &file.pill {
                 Some(pill) => {
                     let card = context_card(pill, &file.path, Some(file.size), file.lines, ("chat-context", at), theme)
-                        .on_click(remove.clone())
-                        .on_remove(remove);
+                        .on_click(remove)
+                        .on_remove(x);
                     named(div().flex_none().child(card), move || format!("chat-context-{at}")).into_any_element()
                 }
                 None => {
@@ -877,13 +891,8 @@ impl ChatView {
                             .on_click(move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
                                 show.update(cx, |this, cx| this.show_paste(at, window, cx)).ok();
                             })
-                            // The x lies over the corner of the card's own press, and a press that is the x's is not the card's too: it would
-                            // take the chip away and then show the one that stands in its place.
-                            .on_remove(move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
-                                cx.stop_propagation();
-                                remove(event, window, cx);
-                            }),
-                        None => file_card(&file.path, None, Some(file.size), file.lines, id, theme).on_click(remove.clone()).on_remove(remove),
+                            .on_remove(x),
+                        None => file_card(&file.path, None, Some(file.size), file.lines, id, theme).on_click(remove).on_remove(x),
                     };
                     named(file_chip(card, ("chat-file-chip", at)), move || format!("chat-file-{at}")).into_any_element()
                 }
