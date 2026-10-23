@@ -1682,7 +1682,7 @@ impl Config {
             Err(error) => {
                 return (
                     Config::default(),
-                    Some(format!("cannot read {}: {error}", path.display())),
+                    Some(crate::io_words::cannot("read", path.display(), &error)),
                 );
             }
         };

@@ -1371,7 +1371,7 @@ impl Shell {
         let text = match std::fs::read_to_string(&path) {
             Ok(text) => text,
             Err(error) => {
-                self.config_trouble(format!("cannot read config.toml: {error}"), cx);
+                self.config_trouble(format!("cannot read config.toml: {}; the settings in use stay", crate::io_words::why(&error)), cx);
                 return;
             }
         };

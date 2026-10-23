@@ -1053,7 +1053,7 @@ pub fn talk_within(launch: &Launch, within: Duration) -> Reply {
     }
     let mut child = match spawn_until(&mut command, deadline) {
         Ok(child) => child,
-        Err(error) => return Reply::Unstarted(format!("it could not be run: {error}")),
+        Err(error) => return Reply::Unstarted(format!("it could not be run: {}", crate::io_words::why(&error))),
     };
     let pid = child.id() as libc::pid_t;
     let (Some(mut stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {

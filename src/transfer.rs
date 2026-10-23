@@ -199,7 +199,7 @@ fn failed(host: &str, done: &Executed) -> String {
 /// that is not there is not made, and neither is anything that is not a file or a folder.
 pub fn prepare_send(ssh: &dyn Ssh, host: &str, local: &Path, typed: &str) -> Result<Plan, String> {
     let name = local.file_name().and_then(|name| name.to_str()).filter(|name| is_file_name(name)).ok_or("That is not a file that can be sent.")?;
-    let meta = std::fs::metadata(local).map_err(|error| format!("cannot read {}: {error}", local.display()))?;
+    let meta = std::fs::metadata(local).map_err(|error| crate::io_words::cannot("read", local.display(), &error))?;
     if !meta.is_file() {
         return Err(format!("{} is not a file: only files are sent.", local.display()));
     }
@@ -352,8 +352,8 @@ impl<T: Write> Write for Watching<'_, T> {
 
 /// Sends the file of `plan`. `tell` is given how many bytes have gone, now and then; `cancel` set ends it.
 pub fn send(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: &mut dyn FnMut(u64)) -> Result<(), Failure> {
-    let file = File::open(&plan.from).map_err(|error| Failure::Said(format!("cannot read {}: {error}", plan.from)))?;
-    let size = file.metadata().map_err(|error| Failure::Said(format!("cannot read {}: {error}", plan.from)))?.len();
+    let file = File::open(&plan.from).map_err(|error| Failure::Said(crate::io_words::cannot("read", &plan.from, &error)))?;
+    let size = file.metadata().map_err(|error| Failure::Said(crate::io_words::cannot("read", &plan.from, &error)))?.len();
     let mut body = Watching::new(file, cancel, tell);
     let done = ssh.put(&receive_script(&plan.to, size), &mut body);
     match done {
@@ -408,7 +408,7 @@ pub fn fetch(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: 
         .create_new(true)
         .mode(mode)
         .open(&part)
-        .map_err(|error| Failure::Said(format!("cannot write in {}: {error}", folder.display())))?;
+        .map_err(|error| Failure::Said(format!("cannot write in {}: {}", folder.display(), crate::io_words::why(&error))))?;
     let gone = |failure: Failure| {
         let _ = std::fs::remove_file(&part);
         failure
@@ -425,7 +425,7 @@ pub fn fetch(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: 
         Ok(_) => {}
     }
     if let Err(error) = flushed {
-        return Err(gone(Failure::Said(format!("cannot write {}: {error}", part.display()))));
+        return Err(gone(Failure::Said(crate::io_words::cannot("write", part.display(), &error))));
     }
     if written != plan.size {
         return Err(gone(Failure::Said(format!(
@@ -444,7 +444,7 @@ pub fn fetch(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: 
             ))));
         }
     }
-    std::fs::rename(&part, &target).map_err(|error| gone(Failure::Said(format!("cannot put {} in place: {error}", target.display()))))
+    std::fs::rename(&part, &target).map_err(|error| gone(Failure::Said(format!("cannot put {} in place: {}", target.display(), crate::io_words::why(&error)))))
 }
 
 // ---- the path that is typed, and what the far disk offers for it -------------------------------------------------------

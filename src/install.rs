@@ -57,7 +57,7 @@ pub(crate) fn parse_json(text: Option<&str>) -> Result<Map<String, Value>, Strin
     match serde_json::from_str::<Value>(text) {
         Ok(Value::Object(settings)) => Ok(settings),
         Ok(_) => Err("is not a JSON object".to_string()),
-        Err(error) => Err(format!("is not valid JSON ({error})")),
+        Err(error) => Err(format!("is not valid JSON ({})", crate::io_words::json_place(&error))),
     }
 }
 
@@ -335,12 +335,13 @@ fn rewrite_with(
     let before = match std::fs::read_to_string(&target) {
         Ok(text) => Some(text),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => return Err(format!("cannot read {}: {error}", path.display())),
+        Err(error) => return Err(crate::io_words::cannot("read", path.display(), &error)),
     };
     let Some(after) = edit(before.as_deref()).map_err(|problem| format!("{} {problem}", path.display()))? else {
         return Ok(Wrote::Nothing);
     };
-    let io = |error: std::io::Error| format!("cannot write {}: {error}", path.display());
+    // Whatever fails below, the file that was there is still as it was: the new one is made beside it and takes its place last.
+    let io = |error: std::io::Error| format!("{}; nothing was changed", crate::io_words::cannot("write", path.display(), &error));
     if let Some(folder) = target.parent() {
         std::fs::create_dir_all(folder).map_err(io)?;
     }
@@ -532,7 +533,7 @@ pub(crate) fn change(
         let before = match std::fs::read_to_string(path.canonicalize().unwrap_or_else(|_| path.to_path_buf())) {
             Ok(text) => Some(text),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-            Err(error) => return Err(format!("cannot read {}: {error}", path.display())),
+            Err(error) => return Err(crate::io_words::cannot("read", path.display(), &error)),
         };
         return Ok(Done::Would(
             edit(before.as_deref())
@@ -547,7 +548,7 @@ pub(crate) fn read_for_status(path: &Path) -> Result<Option<String>, String> {
     match std::fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(format!("cannot read {}: {error}", path.display())),
+        Err(error) => Err(crate::io_words::cannot("read", path.display(), &error)),
     }
 }
 
@@ -760,15 +761,17 @@ fn kept_line(original: &Path) -> Result<Option<Value>, String> {
     match std::fs::read_to_string(original) {
         Ok(text) => serde_json::from_str(&text)
             .map(Some)
-            .map_err(|error| format!("cannot put your status line back: what was set aside in {} is not valid JSON ({error})", shown(original))),
+            .map_err(|error| {
+                format!("cannot put your status line back: what was set aside in {} is not valid JSON ({})", shown(original), crate::io_words::json_place(&error))
+            }),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(format!("cannot read {}: {error}", shown(original))),
+        Err(error) => Err(crate::io_words::cannot("read", shown(original), &error)),
     }
 }
 
 /// Sets the status line of the user's aside (and no file at all when there is none, so that one from before is not run).
 fn keep_line(original: &Path, line: Option<&Value>) -> Result<(), String> {
-    let io = |error: std::io::Error| format!("cannot write {}: {error}", shown(original));
+    let io = |error: std::io::Error| crate::io_words::cannot("write", shown(original), &error);
     match line {
         Some(line) => limits::write_private(original, &format!("{}\n", serde_json::to_string_pretty(line).unwrap_or_default())).map_err(io),
         None => match std::fs::remove_file(original) {
@@ -872,7 +875,7 @@ fn usage_command_at(path: &Path, original: &Path, program: &str, verb: &str, dry
 fn usage_command(verb: &str, dry: bool) -> Told {
     let program = match std::env::current_exe() {
         Ok(program) => program.display().to_string(),
-        Err(error) if verb == "install" => return (Vec::new(), Some(format!("cannot tell where Cursio is: {error}"))),
+        Err(error) if verb == "install" => return (Vec::new(), Some(format!("cannot tell where Cursio is: {}", crate::io_words::why(&error)))),
         Err(_) => String::new(),
     };
     usage_command_at(&claude_path(), &limits::usage_dir().join(limits::ORIGINAL_FILE), &program, verb, dry)
@@ -924,6 +927,9 @@ fn usage_look_at(path: &Path) -> String {
 
 #[cfg(test)]
 mod files_tests;
+
+#[cfg(test)]
+mod words_tests;
 
 #[cfg(test)]
 mod tests {

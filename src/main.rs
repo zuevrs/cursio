@@ -52,6 +52,9 @@ mod history;
 mod hooks;
 mod import;
 mod install;
+mod io_words;
+#[cfg(test)]
+mod error_words_tests;
 mod library;
 mod library_cmd;
 mod library_import;

@@ -208,7 +208,7 @@ pub fn apply(plan: &Plan) -> Vec<Line> {
                     .and_then(|_| std::os::unix::fs::symlink(target, link));
                 out.push(match made {
                     Ok(()) => Line::said(format!("{title}: linked {} -> {}", shown(link), shown(target))),
-                    Err(error) => Line::failed(format!("{title}: {skill}: cannot link {}: {error}", shown(link))),
+                    Err(error) => Line::failed(format!("{title}: {skill}: {}", crate::io_words::cannot("link", shown(link), &error))),
                 });
             }
             Step::Unlink { skill, link } => {
@@ -217,7 +217,7 @@ pub fn apply(plan: &Plan) -> Vec<Line> {
                 } else {
                     match std::fs::remove_file(link) {
                         Ok(()) => Line::said(format!("{title}: took away the link {}", shown(link))),
-                        Err(error) => Line::failed(format!("{title}: {skill}: cannot take away {}: {error}", shown(link))),
+                        Err(error) => Line::failed(format!("{title}: {skill}: {}", crate::io_words::cannot("take away", shown(link), &error))),
                     }
                 });
             }

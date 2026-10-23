@@ -311,7 +311,7 @@ impl ChatView {
         let path = match keep_file(&bytes, word, snapshot.kind.extension(), &context_dir()) {
             Ok(path) => path,
             Err(why) => {
-                self.terminal.update(cx, |terminal, cx| terminal.note(&format!("{lead}: it could not be kept for the message: {why}"), cx));
+                self.terminal.update(cx, |terminal, cx| terminal.note(&format!("{lead}: it could not be kept for the message: {}", crate::io_words::why(&why)), cx));
                 return false;
             }
         };

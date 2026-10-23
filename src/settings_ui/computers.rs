@@ -580,7 +580,7 @@ impl SettingsView {
                             let helpers = remote::helper_dirs(&exe);
                             remote_update::update(&job, &remote_update::Platform::own(), &exe, &helpers, crate::BUILD, &mut tell)
                         }
-                        Err(error) => Err(format!("cannot tell where this program is: {error}")),
+                        Err(error) => Err(format!("cannot tell where this program is: {}", crate::io_words::why(&error))),
                     }
                 };
                 let _ = tx.unbounded_send(Progress::Done(done));

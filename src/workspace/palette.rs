@@ -184,7 +184,7 @@ impl Workspace {
                     }
                 },
             ),
-            Err(error) => (Vec::new(), format!("{shown} could not be read: {error}")),
+            Err(error) => (Vec::new(), format!("{shown} could not be read: {}", crate::io_words::why(&error))),
         }
     }
 

@@ -1326,7 +1326,8 @@ const MOST_LINE: usize = 84;
 
 /// Whether the words say nothing that a person could use: the program's own word for "it failed".
 fn says_nothing(lower: &str) -> bool {
-    matches!(lower.trim_end_matches('.'), "" | "error" | "failed" | "turn failed" | "unknown error" | "an error occurred" | "internal error")
+    // `it failed` is what the engine puts where an agent's error had no message (`acp::wire`): the same nothing.
+    matches!(lower.trim_end_matches('.'), "" | "error" | "failed" | "it failed" | "turn failed" | "unknown error" | "an error occurred" | "internal error")
 }
 
 /// The first sentence of what the program said, as one line: its own words, with a capital in front, and cut at a word where they run on.
@@ -1900,6 +1901,9 @@ mod tests {
             // Nothing that a person could use was said.
             ("", None, "Something went wrong", again.clone()),
             ("it failed:", None, "Something went wrong", again.clone()),
+            // An error that carried no message is `it failed` in the engine, and the turn's line is `it failed: it failed`.
+            ("it failed: it failed", None, "Something went wrong", again.clone()),
+            ("It failed.", None, "Something went wrong", again.clone()),
             ("error", None, "Something went wrong", again.clone()),
             // What is not known is its own first sentence, with a capital: no name of a kind in front of it, and no JSON.
             ("it failed: Error: the session file is locked\n  at open (adapter.js:12:3)", None, "The session file is locked", again.clone()),

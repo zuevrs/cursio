@@ -1,0 +1,79 @@
+//! What a person is told, at the places where the window and the commands tell of a failure of the disk or of a program: the cause in
+//! plain words after what was being done (`io_words` has the words themselves, and its own tests). Each failure is one that the test
+//! makes for itself in a folder of its own, and none of the lines may carry the system's `(os error N)`.
+
+use std::path::PathBuf;
+
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("cursio-error-words-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[cfg(feature = "gui")]
+#[test]
+fn an_editor_that_will_not_start_says_why_in_plain_words() {
+    use crate::editor::{Editor, failed};
+    assert_eq!(failed(Editor::Zed, &std::io::Error::from_raw_os_error(libc::EACCES)), "Zed did not start: permission was denied");
+    // What the launcher wrote for itself is kept.
+    assert_eq!(failed(Editor::VsCode, &std::io::Error::other("the launcher is not executable")), "VS Code did not start: the launcher is not executable");
+}
+
+#[test]
+fn a_report_that_cannot_be_made_names_the_folder_and_says_why() {
+    let dir = folder("report");
+    let file = dir.join("file");
+    std::fs::write(&file, "x").unwrap();
+    let out = file.join("reports");
+    let said = crate::report::make(Some(out.as_path())).err().expect("a report cannot be made inside a file");
+    assert_eq!(said, format!("{}: part of the path is not a folder", out.display()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_file_that_the_library_reads_and_cannot_says_why_and_a_file_that_is_not_text_says_so() {
+    let dir = folder("library");
+    let bytes = dir.join("skill.md");
+    std::fs::write(&bytes, [0xff, 0xfe, 0x00, 0x80]).unwrap();
+    let said = crate::library_import::read_regular_capped(&bytes, 1024).unwrap_err();
+    assert_eq!(said, format!("cannot read {}: it is not text that Cursio can read", bytes.display()));
+    let gone = dir.join("gone.md");
+    let said = crate::library_import::read_regular_capped(&gone, 1024).unwrap_err();
+    assert_eq!(said, format!("cannot read {}: it is not there", gone.display()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_file_of_the_import_that_cannot_be_read_says_why() {
+    let dir = folder("import");
+    let said = crate::import::read_limited(&dir, 1024).unwrap_err();
+    assert!(!said.contains("os error"), "{said}");
+    let gone = dir.join("gone.conf");
+    let said = crate::import::read_limited(&gone, 1024).unwrap_err();
+    assert_eq!(said, format!("cannot read {}: it is not there", gone.display()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_file_of_the_project_that_cannot_be_read_says_why_in_plain_words() {
+    let dir = folder("project");
+    let gone = dir.join("gone.txt");
+    assert_eq!(crate::disk::glance(&dir, "gone.txt", 1024, 10).err().as_deref(), Some("It cannot be read: it is not there."));
+    assert_eq!(crate::project::page(&gone, None, None, 1024).err().as_deref(), Some("it cannot be read: it is not there"));
+    let root = dir.join("gone-root");
+    assert_eq!(crate::project::inside(&root, "x.txt").err().as_deref(), Some("the project's folder cannot be read: it is not there"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(feature = "gui")]
+#[test]
+fn a_picture_of_the_screen_that_cannot_be_kept_says_why() {
+    let dir = folder("region");
+    let file = dir.join("file");
+    std::fs::write(&file, "x").unwrap();
+    let folder_asked = file.join("sub");
+    let said = crate::region::take((0, 0, 1, 1), &folder_asked.join("shot.png"), true).unwrap_err();
+    assert_eq!(said, format!("{} cannot be made: part of the path is not a folder", folder_asked.display()));
+    let _ = std::fs::remove_dir_all(&dir);
+}

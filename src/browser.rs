@@ -245,8 +245,8 @@ fn save_shot_to(out: Option<&str>, default_dir: &Path, uid: u32, stamp: u128, by
             .create_new(true)
             .mode(0o600)
             .open(&path)
-            .map_err(|error| format!("{}: {error}", path.display()))?;
-        file.write_all(bytes).map_err(|error| format!("{}: {error}", path.display()))?;
+            .map_err(|error| format!("{}: {}", path.display(), crate::io_words::why(&error)))?;
+        file.write_all(bytes).map_err(|error| format!("{}: {}", path.display(), crate::io_words::why(&error)))?;
         return Ok(path);
     }
 
@@ -255,8 +255,8 @@ fn save_shot_to(out: Option<&str>, default_dir: &Path, uid: u32, stamp: u128, by
         .recursive(true)
         .mode(0o700)
         .create(default_dir)
-        .map_err(|error| format!("{}: {error}", default_dir.display()))?;
-    let folder = std::fs::symlink_metadata(default_dir).map_err(|error| format!("{}: {error}", default_dir.display()))?;
+        .map_err(|error| format!("{}: {}", default_dir.display(), crate::io_words::why(&error)))?;
+    let folder = std::fs::symlink_metadata(default_dir).map_err(|error| format!("{}: {}", default_dir.display(), crate::io_words::why(&error)))?;
     if !folder.is_dir() || folder.uid() != uid || folder.mode() & 0o077 != 0 {
         return Err(format!("{}: the folder for browser pictures is not the user's alone", default_dir.display()));
     }
@@ -269,11 +269,11 @@ fn save_shot_to(out: Option<&str>, default_dir: &Path, uid: u32, stamp: u128, by
         let path = default_dir.join(name);
         match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path) {
             Ok(mut file) => {
-                file.write_all(bytes).map_err(|error| format!("{}: {error}", path.display()))?;
+                file.write_all(bytes).map_err(|error| format!("{}: {}", path.display(), crate::io_words::why(&error)))?;
                 return Ok(path);
             }
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(format!("{}: {error}", path.display())),
+            Err(error) => return Err(format!("{}: {}", path.display(), crate::io_words::why(&error))),
         }
     }
     Err(format!("{}: could not make a fresh screenshot file", default_dir.display()))
@@ -2278,7 +2278,7 @@ fn serve(profile: &str, headed: bool, idle: Duration) -> Result<(), String> {
 
     let path = socket_for(profile);
     let _ = std::fs::remove_file(&path);
-    let listener = UnixListener::bind(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let listener = UnixListener::bind(&path).map_err(|error| format!("{}: {}", path.display(), crate::io_words::why(&error)))?;
     let _ = std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600));
     listener.set_nonblocking(true).map_err(|error| error.to_string())?;
 

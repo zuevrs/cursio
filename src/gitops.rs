@@ -195,9 +195,10 @@ impl std::fmt::Display for Error {
             Error::Dirty { .. } => write!(f, "your changes would be overwritten: commit or discard them first"),
             Error::Auth { .. } => write!(f, "the remote did not accept who git is: check its credentials (ssh key or credential helper)"),
             Error::Offline { .. } => write!(f, "cannot reach the remote: is there a network?"),
-            Error::Timeout { secs } => write!(f, "it did not answer in {}", crate::elapsed::span(*secs)),
+            Error::Timeout { secs } => write!(f, "it did not answer in {}: try again", crate::elapsed::span(*secs)),
             Error::Stale => write!(f, "the file has changed since you looked at it: look again"),
             Error::NotConfirmed => write!(f, "that cannot be taken back, and was not confirmed"),
+            Error::Failed { output, .. } if output.trim().is_empty() => write!(f, "git failed without saying why"),
             Error::Failed { output, .. } => write!(f, "git said: {}", gist(output)),
             Error::GhMissing => write!(f, "gh is not installed"),
             Error::GhNotSignedIn => write!(f, "gh is not signed in: run gh auth login"),
@@ -205,6 +206,7 @@ impl std::fmt::Display for Error {
             Error::EmptyTitle => write!(f, "the pull request needs a title"),
             Error::NotPushed => write!(f, "the branch is not on the remote yet: push it first"),
             Error::PrExists { url } => write!(f, "this branch has a pull request already: {url}"),
+            Error::GhFailed { output, .. } if output.trim().is_empty() => write!(f, "gh failed without saying why"),
             Error::GhFailed { output, .. } => write!(f, "gh said: {}", gist(output)),
             Error::NothingToUndo => write!(f, "there is no earlier commit to go back to"),
             Error::MergeCommit => write!(f, "the last commit is a merge: take it back in a terminal, where its two sides can be told apart"),
@@ -2240,7 +2242,10 @@ mod tests {
         assert_eq!(hook.output(), Some("checking...\nlint failed: trailing space\n"));
         assert_eq!(Error::Failed { code: Some(128), output: "hint: x\nfatal: bad thing\n".into() }.to_string(), "git said: bad thing");
         assert!(Error::NoIdentity.to_string().contains("git config --global user.email"));
-        assert_eq!(Error::Timeout { secs: 15 }.to_string(), "it did not answer in 15s");
+        // Mended with the night's sweep of error words (2026-10-23): a timeout says the one thing to do, and a failure that said nothing says that.
+        assert_eq!(Error::Timeout { secs: 15 }.to_string(), "it did not answer in 15s: try again");
+        assert_eq!(Error::Failed { code: Some(1), output: "\n".into() }.to_string(), "git failed without saying why");
+        assert_eq!(Error::GhFailed { code: Some(1), output: String::new() }.to_string(), "gh failed without saying why");
         assert_eq!(Error::NoGit.output(), None);
         let json = serde_json::to_string(&hook).unwrap();
         assert_eq!(json, r#"{"kind":"hook","output":"checking...\nlint failed: trailing space\n"}"#);

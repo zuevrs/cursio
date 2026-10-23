@@ -80,7 +80,7 @@ fn read(top: &Path) -> Result<Option<String>, String> {
     let meta = match fs::symlink_metadata(&path) {
         Ok(meta) => meta,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(format!("{FILE} cannot be read: {error}")),
+        Err(error) => return Err(format!("{FILE} cannot be read: {}", crate::io_words::why(&error))),
     };
     // A link, a folder or a pipe is not opened: a pipe would be waited for for ever, and a link may lead out of the project.
     if !meta.is_file() {
@@ -92,7 +92,7 @@ fn read(top: &Path) -> Result<Option<String>, String> {
     let mut text = String::new();
     fs::File::open(&path)
         .and_then(|file| file.take(MOST_READ).read_to_string(&mut text))
-        .map_err(|error| format!("{FILE} cannot be read: {error}"))?;
+        .map_err(|error| format!("{FILE} cannot be read: {}", crate::io_words::why(&error)))?;
     Ok(Some(text))
 }
 

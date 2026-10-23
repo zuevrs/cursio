@@ -634,14 +634,14 @@ fn run_login_within(
     for (name, value) in env {
         run.env(name, value);
     }
-    let mut child = run.spawn().map_err(|error| format!("cannot run {program}: {error}"))?;
+    let mut child = run.spawn().map_err(|error| format!("cannot run {program}: {}", crate::io_words::why(&error)))?;
     LOGIN.store(child.id() as i32, Ordering::Relaxed);
     let status = wait_for_login(&mut child, within, typed);
     LOGIN.store(0, Ordering::Relaxed);
     match status {
         Some(Ok(status)) if status.success() => Ok(()),
         Some(Ok(status)) => Err(how_it_ended(status.code(), std::os::unix::process::ExitStatusExt::signal(&status))),
-        Some(Err(error)) => Err(format!("cannot wait for {program}: {error}")),
+        Some(Err(error)) => Err(format!("cannot wait for {program}: {}", crate::io_words::why(&error))),
         None => Err(no_sign_of_it(within)),
     }
 }
@@ -930,7 +930,7 @@ fn run(mut options: Options) -> i32 {
                             let _ = tx.send(ev);
                         }
                     }
-                    Err(error) => result = Err(format!("cannot run {}: {error}", command[0])),
+                    Err(error) => result = Err(format!("cannot run {}: {}", command[0], crate::io_words::why(&error))),
                 }
             }
             outs = engine.on(Ev::LoginDone(result), started.elapsed());
@@ -1047,6 +1047,8 @@ mod tests {
             panic!("it ran");
         };
         assert!(words_of_it.starts_with("cannot run /nonexistent/agent: "), "{words_of_it}");
+        // The cause is said in words, not as the system's `No such file or directory (os error 2)`.
+        assert_eq!(words_of_it, "cannot run /nonexistent/agent: it is not there");
         assert_eq!(run_login(&[], &here, &[], &[]), Err("there is no program to run".to_string()));
     }
 

@@ -755,7 +755,7 @@ pub fn measure_tree(root: &Path) -> Result<(usize, u64, Vec<PathBuf>), String> {
     let mut skipped: Vec<PathBuf> = Vec::new();
     let mut stack = vec![root.to_path_buf()];
     while let Some(folder) = stack.pop() {
-        let read = std::fs::read_dir(&folder).map_err(|error| format!("cannot read {}: {error}", folder.display()))?;
+        let read = std::fs::read_dir(&folder).map_err(|error| crate::io_words::cannot("read", folder.display(), &error))?;
         for entry in read.flatten() {
             let path = entry.path();
             let Ok(kind) = entry.file_type() else { continue };
@@ -787,8 +787,8 @@ pub fn measure_tree(root: &Path) -> Result<(usize, u64, Vec<PathBuf>), String> {
 }
 
 fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(to).map_err(|error| format!("cannot make {}: {error}", to.display()))?;
-    let read = std::fs::read_dir(from).map_err(|error| format!("cannot read {}: {error}", from.display()))?;
+    std::fs::create_dir_all(to).map_err(|error| crate::io_words::cannot("make", to.display(), &error))?;
+    let read = std::fs::read_dir(from).map_err(|error| crate::io_words::cannot("read", from.display(), &error))?;
     for entry in read.flatten() {
         let Ok(kind) = entry.file_type() else { continue };
         let name = entry.file_name();
@@ -796,7 +796,7 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
         if kind.is_dir() && name != ".git" {
             copy_tree(&entry.path(), &target)?;
         } else if kind.is_file() && name != ".DS_Store" {
-            std::fs::copy(entry.path(), &target).map_err(|error| format!("cannot copy {}: {error}", entry.path().display()))?;
+            std::fs::copy(entry.path(), &target).map_err(|error| crate::io_words::cannot("copy", entry.path().display(), &error))?;
         }
     }
     Ok(())
@@ -1000,7 +1000,7 @@ pub fn split_words(line: &str) -> Result<Vec<String>, String> {
 /// alone (0600) from the first byte. The folder is made if need be.
 pub fn write_atomic(path: &Path, bytes: &[u8], private: bool) -> Result<(), String> {
     use std::io::Write as _;
-    let io = |error: std::io::Error| format!("cannot write {}: {error}", path.display());
+    let io = |error: std::io::Error| crate::io_words::cannot("write", path.display(), &error);
     let folder = path.parent().ok_or_else(|| format!("{} has no folder", path.display()))?;
     std::fs::create_dir_all(folder).map_err(io)?;
     let mut name = path.file_name().unwrap_or_default().to_os_string();
@@ -1026,14 +1026,14 @@ pub fn write_atomic(path: &Path, bytes: &[u8], private: bool) -> Result<(), Stri
 
 /// What a file says, if it is a plain file and not too big to be read here.
 pub fn read_capped(path: &Path, most: u64) -> Result<String, String> {
-    let meta = std::fs::metadata(path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+    let meta = std::fs::metadata(path).map_err(|error| crate::io_words::cannot("read", path.display(), &error))?;
     if !meta.is_file() {
         return Err(format!("{} is not a plain file", path.display()));
     }
     if meta.len() > most {
         return Err(format!("{} is bigger than {} KB", path.display(), most / 1024));
     }
-    std::fs::read_to_string(path).map_err(|error| format!("cannot read {}: {error}", path.display()))
+    std::fs::read_to_string(path).map_err(|error| crate::io_words::cannot("read", path.display(), &error))
 }
 
 /// What is read of a folder: the good ones, and a line for each that was not.
@@ -1158,7 +1158,7 @@ impl Library {
 
     pub fn remove_prompt(&self, name: &str) -> Result<(), String> {
         check_name(name)?;
-        std::fs::remove_file(self.prompt_file(name)).map_err(|error| format!("cannot take away {name}: {error}"))
+        std::fs::remove_file(self.prompt_file(name)).map_err(|error| format!("cannot take away {name}: {}", crate::io_words::why(&error)))
     }
 
     /// The text of a prompt with its variables filled in from `vars`. No line end stays at the end of it: it is typed
@@ -1321,7 +1321,7 @@ impl Library {
     /// there is whole or not changed.
     fn place_skill(&self, name: &str, staged: &Path, replace: bool) -> Result<(), String> {
         let target = self.skill_dir(name);
-        let io = |error: std::io::Error| format!("cannot put {name} in the library: {error}");
+        let io = |error: std::io::Error| format!("cannot put {name} in the library: {}", crate::io_words::why(&error));
         if target.exists() {
             if !replace {
                 let _ = std::fs::remove_dir_all(staged);
@@ -1347,7 +1347,7 @@ impl Library {
     fn stage_skill(&self, name: &str) -> Result<PathBuf, String> {
         let staged = self.skills_dir().join(format!(".new-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&staged);
-        std::fs::create_dir_all(&staged).map_err(|error| format!("cannot make {}: {error}", staged.display()))?;
+        std::fs::create_dir_all(&staged).map_err(|error| crate::io_words::cannot("make", staged.display(), &error))?;
         Ok(staged)
     }
 
@@ -1445,7 +1445,7 @@ impl Library {
         if !folder.is_dir() {
             return Err(format!("there is no skill called {name}"));
         }
-        std::fs::remove_dir_all(&folder).map_err(|error| format!("cannot take away {name}: {error}"))
+        std::fs::remove_dir_all(&folder).map_err(|error| format!("cannot take away {name}: {}", crate::io_words::why(&error)))
     }
 
     // -- servers
@@ -1455,7 +1455,7 @@ impl Library {
         let text = match std::fs::read_to_string(&path) {
             Ok(text) => text,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(error) => return Err(format!("cannot read {}: {error}", path.display())),
+            Err(error) => return Err(crate::io_words::cannot("read", path.display(), &error)),
         };
         let mut file: ServerFile = toml::from_str(&text).map_err(|error| format!("{} is not valid ({})", path.display(), error.message()))?;
         file.servers.truncate(MAX_SERVERS);

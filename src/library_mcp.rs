@@ -163,7 +163,7 @@ pub fn read_entries(agent: Agent, text: Option<&str>) -> Result<Vec<(String, Val
             Some(_) => Err(format!("has an `{key}` that is not a table")),
         };
     }
-    let (root, _) = parse_lenient(text).map_err(|error| format!("is not valid JSON ({error})"))?;
+    let (root, _) = parse_lenient(text).map_err(|error| format!("is not valid JSON ({})", crate::io_words::json_place(&error)))?;
     let Some(object) = root.as_object() else { return Err("is not a JSON object".to_string()) };
     match object.get(key) {
         None => Ok(Vec::new()),
@@ -253,7 +253,7 @@ fn edit_text(agent: Agent, before: Option<&str>, changes: &[Change]) -> Result<S
                      put the entry in by hand, or leave it out"
                     .to_string());
             }
-            Err(error) => return Err(format!("is not valid JSON ({error})")),
+            Err(error) => return Err(format!("is not valid JSON ({})", crate::io_words::json_place(&error))),
         },
     };
     let Some(object) = root.as_object_mut() else { return Err("is not a JSON object".to_string()) };
@@ -280,11 +280,11 @@ fn edit_text(agent: Agent, before: Option<&str>, changes: &[Change]) -> Result<S
 fn read_agent_file(path: &Path) -> Result<Option<String>, String> {
     match std::fs::metadata(path) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(format!("cannot be read ({error})")),
+        Err(error) => return Err(format!("cannot be read ({})", crate::io_words::why(&error))),
         Ok(meta) if meta.len() > MOST => return Err(format!("is bigger than {} MB: left alone", MOST >> 20)),
         Ok(_) => {}
     }
-    std::fs::read_to_string(path).map(Some).map_err(|error| format!("cannot be read ({error})"))
+    std::fs::read_to_string(path).map(Some).map_err(|error| format!("cannot be read ({})", crate::io_words::why(&error)))
 }
 
 fn resolved(path: &Path) -> PathBuf {
@@ -293,7 +293,7 @@ fn resolved(path: &Path) -> PathBuf {
 
 /// Writes `bytes` over `target` whole or not at all, with `mode` from its first byte.
 fn replace_file(target: &Path, bytes: &[u8], mode: u32) -> Result<(), String> {
-    let io = |error: std::io::Error| format!("cannot write {}: {error}", shown(target));
+    let io = |error: std::io::Error| crate::io_words::cannot("write", shown(target), &error);
     if let Some(folder) = target.parent() {
         std::fs::create_dir_all(folder).map_err(io)?;
     }
@@ -374,7 +374,7 @@ fn load_ledger(library: &Library) -> Result<Ledger, String> {
             )
         }),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Ledger::default()),
-        Err(error) => Err(format!("cannot read {}: {error}", shown(&path))),
+        Err(error) => Err(crate::io_words::cannot("read", shown(&path), &error)),
     }
 }
 
@@ -384,7 +384,7 @@ fn save_ledger(library: &Library, ledger: &Ledger) -> Result<(), String> {
         return match std::fs::remove_file(&path) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(format!("cannot take away {}: {error}", shown(&path))),
+            Err(error) => Err(crate::io_words::cannot("take away", shown(&path), &error)),
         };
     }
     let text = toml::to_string(ledger).map_err(|error| format!("cannot write the ledger: {error}"))?;
@@ -713,7 +713,7 @@ fn write_plan(library: &Library, plan: &Plan) -> Result<(), String> {
 /// library is in it, the file may hold a token and is the person's alone.
 fn put_text(target: &Path, text: &str, backup: &Path, existed: bool) -> Result<(), String> {
     if existed && !backup.exists() {
-        std::fs::copy(target, backup).map_err(|error| format!("cannot keep {} as it is: {error}", shown(target)))?;
+        std::fs::copy(target, backup).map_err(|error| format!("cannot keep {} as it is: {}", shown(target), crate::io_words::why(&error)))?;
     }
     replace_file(target, text.as_bytes(), 0o600)
 }
@@ -721,7 +721,7 @@ fn put_text(target: &Path, text: &str, backup: &Path, existed: bool) -> Result<(
 fn put_back(target: &Path, backup: &Path, record: Option<&FileRec>) -> Result<(), String> {
     let Some(record) = record else { return Err("has no record of what the file was: left alone".to_string()) };
     if record.existed {
-        let bytes = std::fs::read(backup).map_err(|error| format!("cannot read {}: {error}", shown(backup)))?;
+        let bytes = std::fs::read(backup).map_err(|error| crate::io_words::cannot("read", shown(backup), &error))?;
         if sha256::hex(&bytes) != record.original {
             return Err(format!("{} is not the file as it was: left alone", shown(backup)));
         }
@@ -732,7 +732,7 @@ fn put_back(target: &Path, backup: &Path, record: Option<&FileRec>) -> Result<()
         }
         Ok(())
     } else {
-        std::fs::remove_file(target).map_err(|error| format!("cannot take away {}: {error}", shown(target)))
+        std::fs::remove_file(target).map_err(|error| crate::io_words::cannot("take away", shown(target), &error))
     }
 }
 
@@ -811,6 +811,20 @@ mod tests {
 
     fn names(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()
+    }
+
+    #[test]
+    fn an_agents_file_that_cannot_be_read_or_written_says_why_in_plain_words() {
+        let dir = home("why");
+        // A folder where the file should be.
+        assert_eq!(read_agent_file(&dir), Err("cannot be read (it is a folder, not a file)".to_string()));
+        // A file where a folder should be, for the writing.
+        let file = dir.join("file");
+        std::fs::write(&file, "x").unwrap();
+        let inside = file.join("sub").join("mcp.json");
+        let said = replace_file(&inside, b"{}", 0o600).unwrap_err();
+        assert_eq!(said, format!("cannot write {}: part of the path is not a folder", shown(&inside)));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     const TOKEN: &str = "sk-live-0123456789abcdef";

@@ -272,7 +272,7 @@ impl Runner for Local {
             if error.kind() == io::ErrorKind::NotFound {
                 Error::NoOmp(format!("omp was not found at {}: {error}", program.display()))
             } else {
-                Error::Failed(format!("cannot run {}: {error}", program.display()))
+                Error::Failed(format!("cannot run {}: {}", program.display(), crate::io_words::why(&error)))
             }
         })?;
 

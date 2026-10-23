@@ -257,14 +257,14 @@ fn supervise(run: &Run, program: &str, machine: &MachineConfig, unit: Duration) 
             Ok(child) => child,
             Err(error) if crate::catalogue::spawn_is_transient(&error) => {
                 failures += 1;
-                run.set(State::Lost(format!("cannot run {program}: {error}")));
+                run.set(State::Lost(format!("cannot run {program}: {}", crate::io_words::why(&error))));
                 if !run.wait(Some(pause(failures, unit))) {
                     break;
                 }
                 continue;
             }
             Err(error) => {
-                run.set(State::Failed(format!("cannot run {program}: {error}")));
+                run.set(State::Failed(format!("cannot run {program}: {}", crate::io_words::why(&error))));
                 if !run.wait(None) {
                     break;
                 }

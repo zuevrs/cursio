@@ -375,7 +375,7 @@ pub(crate) fn dsh_uninstall(patch: &Path, plugin: &Path, dry: bool) -> (Vec<Stri
         Ok(Some(_)) if dry => format!("would remove {} (nothing was removed)", shown(plugin)),
         Ok(Some(_)) => match std::fs::remove_file(plugin) {
             Ok(()) => format!("took Cursio's plugin out of {}: the file is gone", shown(plugin)),
-            Err(error) => return (vec![unpatched], Some(format!("cannot remove {}: {error}", plugin.display()))),
+            Err(error) => return (vec![unpatched], Some(crate::io_words::cannot("remove", plugin.display(), &error))),
         },
     };
     (vec![unpatched, unplugged], None)
@@ -398,7 +398,7 @@ fn dsh_unpatch(patch: &Path, dry: bool) -> Result<String, String> {
         let backup = backup_path(patch);
         std::fs::copy(patch, &backup)
             .and_then(|_| std::fs::remove_file(patch))
-            .map_err(|error| format!("cannot remove {}: {error}", patch.display()))?;
+            .map_err(|error| crate::io_words::cannot("remove", patch.display(), &error))?;
         return Ok(format!(
             "took Cursio's plugin out of {}: nothing else was in it, so the file is gone (as it was, it is kept in {})",
             shown(patch),

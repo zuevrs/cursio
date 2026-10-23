@@ -102,7 +102,7 @@ pub fn scan(agent: Agent, folders: &Folders, library: &Library) -> Offer {
 pub fn read_regular_capped(path: &Path, most: u64) -> Result<String, String> {
     use std::io::Read as _;
     use std::os::unix::fs::OpenOptionsExt as _;
-    let io = |error: std::io::Error| format!("cannot read {}: {error}", path.display());
+    let io = |error: std::io::Error| crate::io_words::cannot("read", path.display(), &error);
     let meta = std::fs::metadata(path).map_err(io)?;
     if !meta.is_file() {
         return Err(format!("{} is not a regular file", path.display()));
@@ -123,7 +123,7 @@ pub fn read_regular_capped(path: &Path, most: u64) -> Result<String, String> {
     if bytes.len() as u64 > most {
         return Err(format!("{} is too large (at most {} KB)", path.display(), most / 1024));
     }
-    String::from_utf8(bytes).map_err(|error| format!("cannot read {}: {error}", path.display()))
+    String::from_utf8(bytes).map_err(|_| format!("cannot read {}: {}", path.display(), crate::io_words::NOT_TEXT_WORDS))
 }
 
 fn scan_skills(offer: &mut Offer, folders: &Folders, library: &Library) {
@@ -316,13 +316,13 @@ pub fn servers_in(agent: Agent, text: &str) -> Result<(Vec<FoundServer>, Vec<Str
             }
         }
         McpConfigShape::StandardMcpServers { top_key } => {
-            let (root, _) = crate::mcp_setup::parse_lenient(text).map_err(|error| format!("is not valid JSON ({error})"))?;
+            let (root, _) = crate::mcp_setup::parse_lenient(text).map_err(|error| format!("is not valid JSON ({})", crate::io_words::json_place(&error)))?;
             if let Some(servers) = root.get(top_key).and_then(Value::as_object) {
                 entries.extend(servers.iter().map(|(name, entry)| (name.clone(), entry.clone())));
             }
         }
         McpConfigShape::OpenCodeMcp => {
-            let (root, _) = crate::mcp_setup::parse_lenient(text).map_err(|error| format!("is not valid JSON ({error})"))?;
+            let (root, _) = crate::mcp_setup::parse_lenient(text).map_err(|error| format!("is not valid JSON ({})", crate::io_words::json_place(&error)))?;
             if let Some(servers) = root.get(shape.top_key()).and_then(Value::as_object) {
                 entries.extend(servers.iter().map(|(name, entry)| (name.clone(), entry.clone())));
             }

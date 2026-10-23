@@ -648,7 +648,7 @@ fn open(target: &Target) -> Result<(Link, PathBuf), String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()
-        .map_err(|error| format!("cannot run {program}: {error}"))?;
+        .map_err(|error| format!("cannot run {program}: {}", crate::io_words::why(&error)))?;
     let (stdin, stdout) = (child.stdin.take(), child.stdout.take());
     let proxy = Proxy(Some(child));
     match (stdout, stdin) {

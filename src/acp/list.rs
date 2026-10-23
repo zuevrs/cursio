@@ -404,7 +404,7 @@ pub fn list_within(command: &[String], cwd: &Path, within: Duration) -> Result<V
             {
                 std::thread::sleep(Duration::from_millis(10));
             }
-            Err(error) => return Err(format!("cannot run {}: {error}", command[0])),
+            Err(error) => return Err(format!("cannot run {}: {}", command[0], crate::io_words::why(&error))),
         }
     };
     let rest = deadline.saturating_duration_since(Instant::now());
