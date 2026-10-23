@@ -114,15 +114,44 @@ pub fn process_args(pid: libc::pid_t) -> Option<Vec<String>> {
 /// The arguments a process was started with (`KERN_PROCARGS2`).
 #[cfg(target_os = "macos")]
 pub fn process_args(pid: libc::pid_t) -> Option<Vec<String>> {
+    read_args_again(|| args_buffer(pid))
+}
+
+/// How many times the arguments of a process are read when the kernel refuses for a moment.
+#[cfg(any(target_os = "macos", test))]
+const ARGS_TRIES: usize = 3;
+
+/// The kernel answers `EIO` (and now and then `EAGAIN`) to a read of the arguments of a process whose memory it is copying at that moment, as a
+/// `fork` in another thread of that process does: a program that reads its own arguments while another of its threads forks was refused once in
+/// about twenty thousand reads (`the_foreground_process_of_this_process_can_be_read`, once in twenty runs of the unit tests, beside tests that
+/// start programs), and the next read is answered. So a read that was refused for that is made again, a few times; any other refusal (`EINVAL`:
+/// the process is gone) is the answer at once.
+#[cfg(any(target_os = "macos", test))]
+fn read_args_again(mut read: impl FnMut() -> Result<Vec<u8>, i32>) -> Option<Vec<String>> {
+    for _ in 0..ARGS_TRIES {
+        match read() {
+            Ok(buffer) => return parse_args(&buffer),
+            Err(code) if code == libc::EIO || code == libc::EAGAIN || code == libc::EINTR => std::thread::yield_now(),
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
+/// What `KERN_PROCARGS2` gives for a process, or the `errno` of the call that was refused (`EINVAL` for an answer too short to be arguments).
+#[cfg(target_os = "macos")]
+fn args_buffer(pid: libc::pid_t) -> Result<Vec<u8>, i32> {
     let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
     let mut size: libc::size_t = 0;
+    let refused = || std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EINVAL);
     // SAFETY: the first call only asks for the size; the second fills a
     // buffer of that size. Both fail cleanly for a process that is gone.
     unsafe {
-        if libc::sysctl(mib.as_mut_ptr(), 3, std::ptr::null_mut(), &mut size, std::ptr::null_mut(), 0) != 0
-            || size < 8
-        {
-            return None;
+        if libc::sysctl(mib.as_mut_ptr(), 3, std::ptr::null_mut(), &mut size, std::ptr::null_mut(), 0) != 0 {
+            return Err(refused());
+        }
+        if size < 8 {
+            return Err(libc::EINVAL);
         }
         let mut buffer = vec![0_u8; size];
         if libc::sysctl(
@@ -134,10 +163,10 @@ pub fn process_args(pid: libc::pid_t) -> Option<Vec<String>> {
             0,
         ) != 0
         {
-            return None;
+            return Err(refused());
         }
         buffer.truncate(size);
-        parse_args(&buffer)
+        Ok(buffer)
     }
 }
 
@@ -472,6 +501,27 @@ mod tests {
         let mut buffer = 3_i32.to_ne_bytes().to_vec();
         buffer.extend_from_slice(b"/bin/echo\0\0\0echo\0a\0b\0HOME=/\0");
         assert_eq!(parse_args(&buffer).unwrap(), args(&["echo", "a", "b"]));
+    }
+
+    #[test]
+    fn a_read_of_arguments_that_the_kernel_refuses_for_a_moment_is_made_again_and_one_it_refuses_for_good_is_not() {
+        let mut buffer = 1_i32.to_ne_bytes().to_vec();
+        buffer.extend_from_slice(b"/bin/echo\0\0\0echo\0HOME=/\0");
+        // EIO twice and then the arguments: what the kernel said once in twenty thousand reads while another thread of the process forked.
+        let mut reads = 0;
+        let found = read_args_again(|| {
+            reads += 1;
+            if reads < ARGS_TRIES { Err(libc::EIO) } else { Ok(buffer.clone()) }
+        });
+        assert_eq!((found, reads), (Some(args(&["echo"])), ARGS_TRIES));
+        // The process is gone (EINVAL): that is the answer, and it is asked for once.
+        let mut reads = 0;
+        assert_eq!(read_args_again(|| { reads += 1; Err(libc::EINVAL) }), None);
+        assert_eq!(reads, 1);
+        // A refusal that does not end is given up on after a few reads and not waited out.
+        let mut reads = 0;
+        assert_eq!(read_args_again(|| { reads += 1; Err(libc::EAGAIN) }), None);
+        assert_eq!(reads, ARGS_TRIES);
     }
 
     #[test]
