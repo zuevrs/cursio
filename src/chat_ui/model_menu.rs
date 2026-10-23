@@ -1,0 +1,582 @@
+//! The menu that the chip of the model opens, in the shape of Cursor's: a short menu of rows (`Context`, `Effort`, `Model`), each with what
+//! is on now and a chevron, and beside the row that is lit the list of what it chooses among, as the library's own menus have it.
+//!
+//! `rows` is the plan as plain data (which rows an agent has, and what each says is on), so that every agent of `chat_options::fixtures` is
+//! tested without a window. `ModelMenu` is the first menu, which the library has no item for: its submenu is a plain label and a chevron,
+//! it cannot say what is on at the right of the row, and Escape closes the whole chain at once, where this closes the list first and the
+//! menu next. The lists are the library's `PopupMenu` (`list_menu`), the same rows, check, field and frame as the menu of every other setting.
+//! An agent that has ONE row to show has no menu of one row: its chip opens that list at once.
+
+use super::*;
+use gpui_kit::base::POPUP_PRIORITY;
+use gpui_kit::base::actions::{Cancel, Confirm, SelectDown, SelectLeft, SelectRight, SelectUp};
+use gpui_kit::component::popover::Popover;
+use gpui_kit::component::{ActiveTheme as _, ThemeStyled as _};
+use gpui_kit::{Bounds, DismissEvent, Edges, ElementId, Focusable, MouseDownEvent, Pixels, RenderOnce, Task, anchored, canvas, deferred};
+use std::rc::Rc;
+
+/// What the first menu has a row for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Part {
+    /// How big a window of what was said the model reads.
+    Context,
+    /// How much the model thinks.
+    Effort,
+    /// Which model, and Fast mode where the agent has one.
+    Model,
+}
+
+impl Part {
+    /// What the row says it is.
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Part::Context => "Context",
+            Part::Effort => "Effort",
+            Part::Model => "Model",
+        }
+    }
+
+    /// What a script knows the row by: `chat-model-row-{probe}`.
+    pub(super) fn probe(self) -> &'static str {
+        match self {
+            Part::Context => "context",
+            Part::Effort => "effort",
+            Part::Model => "model",
+        }
+    }
+}
+
+/// A row of the first menu, and what is on now in the words that the agent has for it (nothing, where none of its values is on).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Row {
+    pub(super) part: Part,
+    pub(super) value: String,
+}
+
+/// The rows of the first menu of an agent, from the top: the window where it has a choice of it (more than one value), how much the model
+/// thinks where it has levels, and the model, which is every agent that has a model to choose or a Fast mode to switch. None where the
+/// agent has nothing to choose, and then the chip is a label.
+pub(super) fn rows(control: &chat_options::ModelControl) -> Vec<Row> {
+    let mut rows = Vec::new();
+    if let Some(context) = control.context.as_ref().filter(|context| context.rows.len() > 1) {
+        let value = context.rows.iter().find(|row| row.current).map(|row| row.label.clone()).unwrap_or_default();
+        rows.push(Row { part: Part::Context, value });
+    }
+    if !control.levels.is_empty() {
+        let value = control.levels.iter().find(|level| level.current).map(|level| level.label.clone()).unwrap_or_default();
+        rows.push(Row { part: Part::Effort, value });
+    }
+    if !control.rows.is_empty() || control.fast.is_some() {
+        let value = control.rows.iter().find(|row| row.current).map_or_else(|| control.chip.clone(), |row| row.title.clone());
+        rows.push(Row { part: Part::Model, value });
+    }
+    rows
+}
+
+/// What the chip of the model opens, for the rows that `rows` says: nothing, one list at once, or the first menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Opens {
+    Nothing,
+    List(Part),
+    Menu,
+}
+
+pub(super) fn opens(rows: &[Row]) -> Opens {
+    match rows {
+        [] => Opens::Nothing,
+        [only] => Opens::List(only.part),
+        _ => Opens::Menu,
+    }
+}
+
+/// How wide a list of levels or of window sizes is at least: their words are short.
+const CHOICE_MENU_MIN: f32 = 180.0;
+/// How wide the first menu is at least and at most: the value of a row (a model's name) is cut with an ellipsis at the end.
+const PANEL_MIN: f32 = 240.0;
+const PANEL_MAX: f32 = MODEL_MENU_MAX;
+/// How long the pointer rests on a row before its list opens, where motion is wanted: a pointer that is on its way to the list that is open
+/// goes over the rows between and opens none of theirs. A press opens it at once.
+const REST: Duration = Duration::from_millis(140);
+
+/// What a list lists for what is typed in its field, as the rows of a library menu. The rows that are chosen are numbered from the first
+/// (`chat-model-side-row-N`), whatever is among them (a label of a group, Fast mode); a row is also `chat-setting-{id}-{value}`.
+fn list_items(mut menu: PopupMenu, part: Part, control: &chat_options::ModelControl, query: &str, live: &LiveTheme, view: &WeakEntity<ChatView>) -> PopupMenu {
+    use model_search::Line;
+    let lines = match part {
+        Part::Model => model_search::plan(control, query),
+        Part::Effort => control.levels.iter().map(Line::Level).chain(control.levels_note.as_deref().map(Line::Note)).collect(),
+        Part::Context => control.context.iter().flat_map(|context| context.rows.iter()).map(Line::Context).collect(),
+    };
+    let levels_id = control.levels_id.as_deref().unwrap_or("effort");
+    let context_id = control.context.as_ref().map_or("context", |context| context.id.as_str());
+    let mut place = 0;
+    let mut chosen = |id: &str, value: &str, title: &str, tip: Option<&str>, current: bool, thinks: bool| {
+        place += 1;
+        side_item(view, id, value, title, tip, current, thinks, live.clone(), place - 1)
+    };
+    for line in &lines {
+        let item = match line {
+            Line::Group(name) => quiet_label(name, format!("chat-model-group-{}", crate::probe::slug(name, || "group".to_string())), live.clone()),
+            Line::Model(row) => chosen(&control.id, &row.value, &row.title, row.tip.as_deref(), row.current, row.thinks),
+            Line::Rule => PopupMenuItem::separator(),
+            Line::Level(level) => chosen(levels_id, &level.value, &level.label, level.tip.as_deref(), level.current, false),
+            Line::Context(row) => chosen(context_id, &row.value, &row.label, row.tip.as_deref(), row.current, false),
+            Line::Note(note) => note_item(note, live.clone()),
+            // Fast mode is a plain on/off by the way `footer` picks it, so a row that is not one is only a guard: it is left out.
+            Line::Fast(fast) => match switch_row(view, fast, live.clone()) {
+                Some(row) => row,
+                None => continue,
+            },
+            Line::Nothing => quiet_label("No model matches", "chat-model-nothing".to_string(), live.clone()),
+        };
+        menu = menu.item(item);
+    }
+    menu
+}
+
+/// A value of a list: the row of a setting's menu (`choice_row_element`), also known as the `place`th row that is chosen in the list.
+#[allow(clippy::too_many_arguments)]
+fn side_item(view: &WeakEntity<ChatView>, id: &str, value: &str, title: &str, tip: Option<&str>, current: bool, thinks: bool, live: LiveTheme, place: usize) -> PopupMenuItem {
+    let (view, id, value) = (view.clone(), id.to_string(), value.to_string());
+    let elem = choice_row_element(&id, &value, title, tip, thinks, live);
+    PopupMenuItem::element(move |window, cx| named(elem(window, cx), move || format!("chat-model-side-row-{place}")))
+        .checked(current)
+        .on_click(move |_, _, cx| {
+            view.update(cx, |this, cx| this.set(id.clone(), value.clone(), cx)).ok();
+        })
+}
+
+/// The list of one part as a library menu: a long list of models has a field at its head to search it with, and Fast mode is its first
+/// row (`model_search::plan`). It is the whole menu of a chip that has one row to show, and the list beside a row of the first menu.
+pub(super) fn list_menu(
+    part: Part,
+    control: &chat_options::ModelControl,
+    live: LiveTheme,
+    view: &WeakEntity<ChatView>,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    let control = Arc::new(control.clone());
+    let view = view.clone();
+    move |menu, window, cx| {
+        if part != Part::Model {
+            let menu = menu.min_w(px(CHOICE_MENU_MIN)).max_w(px(MODEL_MENU_MAX)).max_h(px(360.0)).scrollable(true);
+            return list_items(menu, part, &control, "", &live, &view);
+        }
+        // A menu that is searched is as wide as it may be from the start, so that it does not narrow and widen as words are typed.
+        let least = if control.searchable { MODEL_MENU_MAX } else { MODEL_MENU_MIN };
+        let menu = menu.min_w(px(least)).max_w(px(MODEL_MENU_MAX)).max_h(px(360.0)).scrollable(true);
+        let fill = {
+            let (control, live, view) = (control.clone(), live.clone(), view.clone());
+            move |menu: PopupMenu, query: &str| list_items(menu, part, &control, query, &live, &view)
+        };
+        if control.searchable { model_search::with_field(menu, window, cx, live.clone(), view.clone(), fill) } else { fill(menu, "") }
+    }
+}
+
+/// The list that is open beside a row.
+struct Side {
+    /// Which row of the first menu it belongs to.
+    at: usize,
+    menu: Entity<PopupMenu>,
+    _dismissed: Subscription,
+}
+
+/// The first menu: its rows, which one is lit, and the list that is open beside it.
+pub(super) struct ModelMenu {
+    focus: FocusHandle,
+    control: Arc<chat_options::ModelControl>,
+    rows: Vec<Row>,
+    live: LiveTheme,
+    view: WeakEntity<ChatView>,
+    /// The row that the pointer or the arrows are on. The list that is open is always the lit row's.
+    lit: Option<usize>,
+    side: Option<Side>,
+    /// Where the rows were drawn last, and where the list was, for what a press that is outside of both means.
+    bounds: Bounds<Pixels>,
+    side_bounds: Bounds<Pixels>,
+    /// The pointer resting on a row, for as long as the list of that row is not open yet.
+    _rest: Option<Task<()>>,
+}
+
+impl EventEmitter<DismissEvent> for ModelMenu {}
+
+impl Focusable for ModelMenu {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl ModelMenu {
+    pub(super) fn new(control: Arc<chat_options::ModelControl>, live: LiveTheme, view: WeakEntity<ChatView>, cx: &mut Context<Self>) -> Self {
+        let rows = rows(&control);
+        ModelMenu {
+            focus: cx.focus_handle(),
+            control,
+            rows,
+            live,
+            view,
+            lit: None,
+            side: None,
+            bounds: Bounds::default(),
+            side_bounds: Bounds::default(),
+            _rest: None,
+        }
+    }
+
+    /// Which row's list is open, for a test.
+    #[cfg(test)]
+    pub(super) fn open_part(&self) -> Option<Part> {
+        self.side.as_ref().map(|side| self.rows[side.at].part)
+    }
+
+    /// Opens the list of row `at`, and shuts the one that was open. `keys` takes the keyboard into it (Right, Return), where a pointer
+    /// that rests on a row leaves the keyboard where it was.
+    fn open_side(&mut self, at: usize, keys: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self._rest = None;
+        self.lit = Some(at);
+        if self.side.as_ref().is_none_or(|side| side.at != at) {
+            let part = self.rows[at].part;
+            let build = list_menu(part, &self.control, self.live.clone(), &self.view);
+            let menu = PopupMenu::build(window, cx, move |menu, window, cx| build(menu, window, cx));
+            let dismissed = cx.subscribe_in(&menu, window, |this: &mut Self, _, _: &DismissEvent, window, cx| this.side_dismissed(window, cx));
+            self.side = Some(Side { at, menu, _dismissed: dismissed });
+            self.side_bounds = Bounds::default();
+        }
+        if keys {
+            self.take_keys(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Takes the keyboard into the list that is open: a list that has a field to search in has it there, for what is typed.
+    fn take_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(side) = &self.side else { return };
+        let searched = self.rows[side.at].part == Part::Model && self.control.searchable;
+        let field = searched.then(|| self.view.upgrade().and_then(|view| view.read(cx).model_search.clone()).and_then(|field| field.upgrade())).flatten();
+        match field {
+            Some(field) => field.read(cx).focus.clone().focus(window, cx),
+            None => {
+                side.menu.focus_handle(cx).focus(window, cx);
+                window.dispatch_action(Box::new(SelectDown), cx);
+            }
+        }
+    }
+
+    /// Shuts the list, and the keyboard is the first menu's again.
+    fn close_side(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.side.take().is_some() {
+            self.side_bounds = Bounds::default();
+            self.focus.focus(window, cx);
+            cx.notify();
+        }
+    }
+
+    /// The pointer is on row `at`: it is the lit one, and its list opens once the pointer has rested there (at once where no motion is wanted).
+    fn point_at(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.lit != Some(at) {
+            self.lit = Some(at);
+            self._rest = None;
+            cx.notify();
+        }
+        if self.side.as_ref().is_some_and(|side| side.at == at) {
+            return;
+        }
+        if !widgets::moves() {
+            self.open_side(at, false, window, cx);
+            return;
+        }
+        self._rest = Some(cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(REST).await;
+            this.update_in(cx, |this, window, cx| {
+                if this.lit == Some(at) {
+                    this.open_side(at, false, window, cx);
+                }
+            })
+            .ok();
+        }));
+    }
+
+    /// A press on row `at`, or Return on it: its list opens.
+    fn press(&mut self, at: usize, keys: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_side(at, keys, window, cx);
+    }
+
+    /// The list says it is done: a choice was made in it, or a press was made away from it. A press on the first menu itself only shuts the
+    /// list (the row that was pressed opens its own); anything else is the end of the whole menu. Escape and Left never get here: they
+    /// are taken before the list sees them (`cancel_side`, `left`).
+    fn side_dismissed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let at = window.mouse_position();
+        let pressed_here = !window.last_input_was_keyboard() && self.bounds.contains(&at) && !self.side_bounds.contains(&at);
+        if pressed_here {
+            self.close_side(window, cx);
+        } else {
+            cx.emit(DismissEvent);
+        }
+    }
+
+    /// A press that is on neither the menu nor its list ends it.
+    fn pressed_away(&mut self, event: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.side.is_some() && self.side_bounds.contains(&event.position) {
+            return;
+        }
+        cx.emit(DismissEvent);
+    }
+
+    /// Escape, before the list sees it: a list that is open is shut, and the menu stays.
+    fn cancel_side(&mut self, _: &Cancel, window: &mut Window, cx: &mut Context<Self>) {
+        if self.side.is_some() {
+            cx.stop_propagation();
+            self.close_side(window, cx);
+        }
+    }
+
+    /// Escape, where no list is open: the menu is shut.
+    fn cancel(&mut self, _: &Cancel, _: &mut Window, cx: &mut Context<Self>) {
+        cx.emit(DismissEvent);
+    }
+
+    /// The arrows up and down walk the rows and come round at the ends, as they do in every menu; a list that is open goes with the lit row.
+    fn walk(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let count = self.rows.len() as isize;
+        let next = match self.lit {
+            None if step > 0 => 0,
+            None => count - 1,
+            Some(at) => (at as isize + step).rem_euclid(count),
+        } as usize;
+        self.lit = Some(next);
+        if self.side.is_some() {
+            self.open_side(next, false, window, cx);
+        }
+        cx.notify();
+    }
+
+    fn select_down(&mut self, _: &SelectDown, window: &mut Window, cx: &mut Context<Self>) {
+        cx.stop_propagation();
+        self.walk(1, window, cx);
+    }
+
+    fn select_up(&mut self, _: &SelectUp, window: &mut Window, cx: &mut Context<Self>) {
+        cx.stop_propagation();
+        self.walk(-1, window, cx);
+    }
+
+    /// Right (or Return) opens the list of the lit row and takes the keyboard into it.
+    fn select_right(&mut self, _: &SelectRight, window: &mut Window, cx: &mut Context<Self>) {
+        cx.stop_propagation();
+        if let Some(at) = self.lit {
+            self.press(at, true, window, cx);
+        }
+    }
+
+    fn confirm(&mut self, _: &Confirm, window: &mut Window, cx: &mut Context<Self>) {
+        cx.stop_propagation();
+        if let Some(at) = self.lit {
+            self.press(at, true, window, cx);
+        }
+    }
+
+    /// Left shuts the list that is open and gives the keyboard back to the rows: from the list it comes here as it would in a menu that has
+    /// a parent.
+    fn left(&mut self, _: &SelectLeft, window: &mut Window, cx: &mut Context<Self>) {
+        cx.stop_propagation();
+        self.close_side(window, cx);
+    }
+
+    /// Where the list stands beside its row, as the library's submenu is placed: to the right, 4 points inside the edge of the menu, level
+    /// with the row, and to the left of the row where the window has no room at its right.
+    fn side_place(&self, window: &Window) -> (Anchor, Pixels) {
+        if gpui_kit::px(PANEL_MAX) + self.bounds.origin.x > window.bounds().size.width {
+            (Anchor::TopRight, -gpui_kit::px(16.0))
+        } else {
+            (Anchor::TopLeft, self.bounds.size.width - gpui_kit::px(8.0))
+        }
+    }
+}
+
+/// A mark with nothing to see, at the corner of what it is in and as big as it, that says where that is.
+fn bounds_mark(menu: Entity<ModelMenu>, side: bool) -> AnyElement {
+    canvas(
+        move |bounds, _, cx| {
+            menu.update(cx, |this, _| if side { this.side_bounds = bounds } else { this.bounds = bounds });
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+    .into_any_element()
+}
+
+impl Render for ModelMenu {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.live.get();
+        // The rows have the corners and the wash of the library's own, so that this menu and the lists beside it read as one.
+        let radius = cx.theme().radius.min(gpui_kit::px(8.0));
+        let wash = design::wash(&theme);
+        let (anchor, left) = self.side_place(window);
+        let menu = cx.entity();
+        let mut items: Vec<AnyElement> = Vec::with_capacity(self.rows.len() + 1);
+        for (ix, row) in self.rows.iter().enumerate() {
+            // The rule that sets the model apart from what is chosen about it.
+            if ix > 0 && row.part == Part::Model {
+                items.push(design::divider(&theme, Tone::Floating).my(gpui_kit::px(2.0)).into_any_element());
+            }
+            let key = format!("chat-model-row-{}", row.part.probe());
+            let open = self.side.as_ref().filter(|side| side.at == ix).map(|side| side.menu.clone());
+            let lit = self.lit == Some(ix);
+            let value = div().min_w_0().truncate().text_color(theme.text_dim).child(SharedString::from(row.value.clone()));
+            let tail = div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .justify_end()
+                .gap(px(S1))
+                .child(value)
+                .child(div().flex_none().child(glyph(assets::CHEVRON_RIGHT, crate::controls::ICON_SMALL, theme.text_faint)));
+            let line = div()
+                .id(SharedString::from(key.clone()))
+                .relative()
+                .w_full()
+                .h(px(MENU_ROW))
+                .px(gpui_kit::px(8.0))
+                .rounded(radius)
+                .flex()
+                .items_center()
+                .gap(px(S2))
+                .cursor_pointer()
+                .text_size(px(MENU_WORDS))
+                .text_color(theme.text)
+                .hover(move |this| this.bg(wash))
+                .when(lit, |this| this.bg(wash))
+                .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
+                    if *hovered {
+                        this.point_at(ix, window, cx);
+                    }
+                }))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.press(ix, false, window, cx)))
+                .child(div().flex_none().child(row.part.label()))
+                .child(tail)
+                .when_some(open, |this, list| {
+                    this.child(
+                        deferred(
+                            anchored()
+                                .anchor(anchor)
+                                .child(
+                                    named(
+                                        div().id("chat-model-side").occlude().top_neg_1().left(left).child(list).child(bounds_mark(menu.clone(), true)),
+                                        || "chat-model-side".to_string(),
+                                    ),
+                                )
+                                .snap_to_window_with_margin(Edges::all(gpui_kit::px(4.0))),
+                        )
+                        .with_priority(POPUP_PRIORITY + 1),
+                    )
+                });
+            items.push(named(line, move || key.clone()).into_any_element());
+        }
+        named(
+            div()
+                .id("chat-model-menu")
+                .flex()
+                .flex_col()
+                .key_context("PopupMenu")
+                .track_focus(&self.focus)
+                .capture_action(cx.listener(Self::cancel_side))
+                .on_action(cx.listener(Self::cancel))
+                .on_action(cx.listener(Self::select_up))
+                .on_action(cx.listener(Self::select_down))
+                .on_action(cx.listener(Self::left))
+                .on_action(cx.listener(Self::select_right))
+                .on_action(cx.listener(Self::confirm))
+                .on_mouse_down_out(cx.listener(Self::pressed_away))
+                .popover_style(cx)
+                .relative()
+                .occlude()
+                .child(
+                    div()
+                        .id("chat-model-items")
+                        .flex()
+                        .flex_col()
+                        .p(gpui_kit::px(4.0))
+                        .gap_y(gpui_kit::px(2.0))
+                        .min_w(px(PANEL_MIN))
+                        .max_w(px(PANEL_MAX))
+                        .children(items)
+                        .child(bounds_mark(menu.clone(), false)),
+                ),
+            || "chat-model-menu".to_string(),
+        )
+    }
+}
+
+/// The state of the chip that opens the first menu, kept while the chip is drawn: the menu that is open.
+#[derive(Default)]
+struct HostState {
+    menu: Option<Entity<ModelMenu>>,
+}
+
+/// A button that opens the first menu over itself, as the library's `dropdown_menu` does for a `PopupMenu`: the menu is made when it opens
+/// and again every time, so that it says what the agent says now, and it is let go of when it shuts.
+#[derive(IntoElement)]
+pub(super) struct ModelMenuButton {
+    id: ElementId,
+    button: Button,
+    anchor: Anchor,
+    control: Arc<chat_options::ModelControl>,
+    live: LiveTheme,
+    view: WeakEntity<ChatView>,
+    on_open_change: Option<Rc<dyn Fn(&bool, &mut Window, &mut App)>>,
+}
+
+impl ModelMenuButton {
+    pub(super) fn new(
+        id: impl Into<ElementId>,
+        button: Button,
+        anchor: Anchor,
+        control: &chat_options::ModelControl,
+        live: LiveTheme,
+        view: &WeakEntity<ChatView>,
+    ) -> Self {
+        ModelMenuButton { id: id.into(), button, anchor, control: Arc::new(control.clone()), live, view: view.clone(), on_open_change: None }
+    }
+
+    pub(super) fn on_open_change(mut self, callback: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Self {
+        self.on_open_change = Some(Rc::new(callback));
+        self
+    }
+}
+
+impl RenderOnce for ModelMenuButton {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let state = window.use_keyed_state(self.id.clone(), cx, |_, _| HostState::default());
+        let (control, live, view) = (self.control, self.live, self.view);
+        Popover::new(SharedString::from(format!("popover:{:?}", self.id)))
+            .appearance(false)
+            .overlay_closable(false)
+            .trigger(self.button)
+            .anchor(self.anchor)
+            .when_some(self.on_open_change, |this, callback| this.on_open_change(move |open, window, cx| callback(open, window, cx)))
+            .content(move |_, window, cx| {
+                // The content is asked for on every frame: the menu is made once, and again after it was dismissed.
+                if let Some(menu) = state.read(cx).menu.clone() {
+                    return menu;
+                }
+                let menu = cx.new(|cx| ModelMenu::new(control.clone(), live.clone(), view.clone(), cx));
+                state.update(cx, |state, _| state.menu = Some(menu.clone()));
+                menu.focus_handle(cx).focus(window, cx);
+                // Weak handles: the listener lives as long as the menu, which the state owns, and a strong one would close a cycle.
+                let popover = cx.entity().downgrade();
+                let held = state.downgrade();
+                window
+                    .subscribe(&menu, cx, move |_, _: &DismissEvent, window, cx| {
+                        if let Some(popover) = popover.upgrade() {
+                            popover.update(cx, |popover, cx| popover.dismiss(window, cx));
+                        }
+                        held.update(cx, |state, _| state.menu = None).ok();
+                    })
+                    .detach();
+                menu
+            })
+    }
+}

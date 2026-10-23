@@ -69,6 +69,18 @@ pub struct ModelControl {
     /// that is no longer a row of the list behind the three dots (`Footer::in_model_menu`). It is among `Footer::others` as well: the
     /// command `/fast` and the chip that the bar keeps while it is on read it there.
     pub fast: Option<OtherControl>,
+    /// How big a window of what was said the model reads, for an agent that has a choice of it: the first row of the model's menu. None
+    /// where the agent has no such choice (no agent of `fixtures` has one).
+    pub context: Option<ContextControl>,
+}
+
+/// The choice of the size of the window (`ModelControl::context`), from one of two things that an agent says: an option of its own for it
+/// (`context`, `context_window` ...), whose id is `id` and whose values are the rows, or a model that it lists twice, with its usual window
+/// and with the long one (`sonnet` and `sonnet[1m]`), where `id` is the model's own option and the values of the rows are the two ids.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContextControl {
+    pub id: String,
+    pub rows: Vec<LevelRow>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -369,10 +381,88 @@ fn twins_in(who: &str, model: &chat::Setting, has_own_levels: bool) -> Vec<Twins
         .collect()
 }
 
+/// Whether an option is the agent's own choice of the size of the window: it says `context` (alone, or with `window`, `size`, `length`) in
+/// its id, its name or its category, and has values to choose among that are not a plain on/off.
+fn is_context_option(setting: &chat::Setting) -> bool {
+    let says = |words: &str| {
+        words
+            .to_lowercase()
+            .split(|ch: char| !ch.is_alphanumeric())
+            .any(|word| matches!(word, "context" | "contextwindow" | "contextsize" | "contextlength"))
+    };
+    setting.choices.len() > 1 && switch_of(setting).is_none() && [&setting.id, &setting.name, &setting.category].into_iter().any(|words| says(words))
+}
+
+/// The marker that an id of a model carries for the long window, as Claude Code writes it (`sonnet[1m]`).
+const LONG_WINDOW: &str = "[1m]";
+
+/// The id without the marker of the long window: none for an id that does not end with it (in any case).
+fn without_long_window(id: &str) -> Option<&str> {
+    let cut = id.len().checked_sub(LONG_WINDOW.len())?;
+    (id.is_char_boundary(cut) && id[cut..].eq_ignore_ascii_case(LONG_WINDOW)).then(|| &id[..cut])
+}
+
+/// A model that the agent lists twice, with its usual window and with the long one (`sonnet` and `sonnet[1m]`): the places of the two ids
+/// in the list of its model option. The two are one model with a choice of the window.
+#[derive(Clone, Copy)]
+struct Windows {
+    usual: usize,
+    long: usize,
+}
+
+impl Windows {
+    /// Whether the model option is on one of the two ids.
+    fn in_use(&self, model: &chat::Setting) -> bool {
+        model.choices[self.usual].value == model.current || model.choices[self.long].value == model.current
+    }
+}
+
+/// The models that the agent lists twice, with the usual window and with the long one. An id that ends with the marker and whose model with
+/// the usual window is not in the list stays a model like the others.
+fn windows_in(model: &chat::Setting) -> Vec<Windows> {
+    model
+        .choices
+        .iter()
+        .enumerate()
+        .filter_map(|(long, choice)| {
+            let usual = model.choices.iter().position(|other| Some(other.value.as_str()) == without_long_window(&choice.value))?;
+            Some(Windows { usual, long })
+        })
+        .collect()
+}
+
+/// The choice of the window that the agent says it has: its own option for it where it has one, and else the model that is in use where the
+/// agent lists that model with the long window as well. The usual window has no size of its own in what the agent says, so it is called
+/// `Standard`; the long one is named by the marker of its id (`1M`).
+fn context_of(settings: &[chat::Setting], own: Option<usize>, model: Option<&chat::Setting>, window: Option<Windows>) -> Option<ContextControl> {
+    if let Some(setting) = own.map(|at| &settings[at]) {
+        let rows = setting
+            .choices
+            .iter()
+            .map(|choice| LevelRow {
+                value: choice.value.clone(),
+                label: Some(choice.name.trim()).filter(|name| !name.is_empty()).unwrap_or(&choice.value).to_string(),
+                tip: (!choice.note.is_empty()).then(|| choice.note.clone()),
+                current: choice.value == setting.current,
+            })
+            .collect();
+        return Some(ContextControl { id: setting.id.clone(), rows });
+    }
+    let (model, window) = (model?, window?);
+    let row = |place: usize, label: &str| {
+        let choice = &model.choices[place];
+        LevelRow { value: choice.value.clone(), label: label.to_string(), tip: None, current: choice.value == model.current }
+    };
+    let long = LONG_WINDOW[1..LONG_WINDOW.len() - 1].to_uppercase();
+    Some(ContextControl { id: model.id.clone(), rows: vec![row(window.usual, "Standard"), row(window.long, &long)] })
+}
+
 /// Builds the pure model of the composer footer controls from the agent's name (`who`) and session `settings`.
 pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
     let at_of = |cat: &str| settings.iter().position(|s| s.category == cat || s.id == cat);
     let (mode_at, model_at, effort_at) = (at_of("mode"), at_of("model"), at_of("thought_level"));
+    // The agent's own option for the size of the window, if it has one: it is a row of the menu of the model and not a chip of the bar.
+    let context_at = settings.iter().enumerate().position(|(at, s)| Some(at) != mode_at && Some(at) != model_at && Some(at) != effort_at && is_context_option(s));
 
     let effort_setting = effort_at.map(|at| &settings[at]);
     let has_multi_levels = effort_setting.is_some_and(|e| e.choices.len() > 2);
@@ -382,6 +472,10 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
     // id that the Thread runs on says which of the two is on (so a Thread that is gone back to shows the level that it was on).
     let twins = model_at.map_or_else(Vec::new, |at| twins_in(who, &settings[at], effort_at.is_some()));
     let pair = model_at.and_then(|at| twins.iter().find(|twins| twins.in_use(&settings[at])).map(|twins| (*twins, at)));
+    // A model that the agent lists with a long window as well is ONE row, and the window is the first row of its menu (an option of the
+    // agent's own for it says it better, and then there is no pairing).
+    let windows = if context_at.is_none() { model_at.map_or_else(Vec::new, |at| windows_in(&settings[at])) } else { Vec::new() };
+    let window = model_at.and_then(|at| windows.iter().find(|windows| windows.in_use(&settings[at])).copied());
 
     let (level, levels_id, levels_title, levels, levels_note) = match (effort_setting, pair) {
         (None, Some((pair, at))) => {
@@ -426,6 +520,7 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
             Some(*at) != mode_at
                 && Some(*at) != model_at
                 && Some(*at) != effort_at
+                && Some(*at) != context_at
                 && !matches!(s.category.as_str(), "mode" | "model" | "thought_level")
                 && !matches!(s.id.as_str(), "mode" | "model" | "thought_level")
         })
@@ -441,22 +536,25 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
     let model = if let Some(at) = model_at {
         let setting = &settings[at];
         // The chip and the mark of a model that is listed twice are the model's own, with thinking on or off: the two ids are one model.
-        let (name, value) = match pair {
-            Some((pair, _)) => (setting.choices[pair.off].name.as_str(), setting.choices[pair.off].value.as_str()),
-            None => (setting.current_name(), setting.current.as_str()),
+        let (name, value) = match (pair, window) {
+            (Some((pair, _)), _) => (setting.choices[pair.off].name.as_str(), setting.choices[pair.off].value.as_str()),
+            (None, Some(window)) => (setting.choices[window.usual].name.as_str(), setting.choices[window.usual].value.as_str()),
+            (None, None) => (setting.current_name(), setting.current.as_str()),
         };
         let mark = [name, value].into_iter().find(|words| has_known_logo(words)).unwrap_or(who).to_string();
         let rows: Vec<ModelRow> = setting
             .choices
             .iter()
             .enumerate()
-            .filter(|(at, _)| !twins.iter().any(|twins| twins.on == *at))
+            .filter(|(at, _)| !twins.iter().any(|twins| twins.on == *at) && !windows.iter().any(|windows| windows.long == *at))
             .map(|(at, choice)| {
                 // The row of a model that is listed twice is lit for either id and says the id in use, so that a press on the row that is lit
                 // asks the agent for nothing it does not have already (and not for thinking off); where it is not lit, a press asks for the
                 // model with thinking off, as a press on any model does. The agent has a thinking id for it, so it is one that thinks.
                 let twin = twins.iter().find(|twins| twins.off == at).map(|twins| &setting.choices[twins.on]);
-                let is_current = choice.value == setting.current || twin.is_some_and(|twin| twin.value == setting.current);
+                let long = windows.iter().find(|windows| windows.usual == at).map(|windows| &setting.choices[windows.long]);
+                let is_current =
+                    choice.value == setting.current || twin.is_some_and(|twin| twin.value == setting.current) || long.is_some_and(|long| long.value == setting.current);
                 let tip = (!choice.note.is_empty() && choice.note != choice.name && choice.note != choice.value)
                     .then(|| choice.note.clone());
                 ModelRow {
@@ -482,6 +580,7 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
             levels,
             levels_note,
             fast,
+            context: context_of(settings, context_at, Some(setting), window),
         })
     } else if !who.is_empty() {
         Some(ModelControl {
@@ -496,6 +595,7 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
             levels,
             levels_note,
             fast,
+            context: context_of(settings, context_at, None, None),
         })
     } else {
         None
@@ -1107,6 +1207,9 @@ pub(crate) mod fixtures {
 }
 
 #[cfg(test)]
+mod context_tests;
+
+#[cfg(test)]
 mod cursor_pairs_tests;
 
 #[cfg(test)]
@@ -1241,6 +1344,7 @@ mod tests {
                     ],
                     levels_note: Some("This model has no thinking levels".into()),
                     fast: None,
+                    context: None,
                 }),
                 mode: Some(ModeControl {
                     id: "mode".into(),
@@ -1388,6 +1492,7 @@ mod tests {
                     levels: vec![],
                     levels_note: None,
                     fast: None,
+                    context: None,
                 }),
                 mode: None,
                 others: vec![],

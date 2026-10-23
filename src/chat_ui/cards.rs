@@ -754,65 +754,6 @@ pub(super) fn switch_look(on: bool, theme: Theme) -> Div {
     }
 }
 
-/// The menu of the chip of the model, which is the menu of how much it thinks as well. It has no title: the chip says what it is. A
-/// model is ONE line (its name, and a brain after the name where the agent says that it thinks), in groups where the agent has them,
-/// each told by a quiet label; what the agent says of a model is the tooltip of its row and never a line under it. Then, set apart,
-/// the levels of how much it thinks (and the agent's note where it has none to choose), and under them Fast mode where the agent has one: a
-/// plain on/off row (`ModelControl::fast`) that the list behind the three dots does not have. A part that the agent has nothing for is not
-/// there. A list of more than eight models has a field at its head to search it with (`model_search`). A value is named
-/// `chat-setting-{id}-{value}`, as it is in every menu of a setting. (Going on with another agent is the door of the head's name.)
-pub(super) fn model_menu(
-    control: &chat_options::ModelControl,
-    live: LiveTheme,
-    view: &WeakEntity<ChatView>,
-) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
-    let control = Arc::new(control.clone());
-    let view = view.clone();
-    move |menu, window, cx| {
-        // A menu that is searched is as wide as it may be from the start, so that it does not narrow and widen as words are typed.
-        let least = if control.searchable { MODEL_MENU_MAX } else { MODEL_MENU_MIN };
-        let menu = menu.min_w(px(least)).max_w(px(MODEL_MENU_MAX)).max_h(px(360.0)).scrollable(true);
-        let fill = {
-            let (control, live, view) = (control.clone(), live.clone(), view.clone());
-            move |menu: PopupMenu, query: &str| model_items(menu, &control, query, &live, &view)
-        };
-        if control.searchable { model_search::with_field(menu, window, cx, live.clone(), view.clone(), fill) } else { fill(menu, "") }
-    }
-}
-
-/// What the menu of the model lists for what is typed in its field (`model_search::plan` says what that is), as the rows of the menu.
-pub(super) fn model_items(
-    mut menu: PopupMenu,
-    control: &chat_options::ModelControl,
-    query: &str,
-    live: &LiveTheme,
-    view: &WeakEntity<ChatView>,
-) -> PopupMenu {
-    use model_search::Line;
-    let lines = model_search::plan(control, query);
-    let levels_id = control.levels_id.as_deref().unwrap_or("effort");
-    for line in &lines {
-        let item = match line {
-            Line::Group(name) => quiet_label(name, format!("chat-model-group-{}", crate::probe::slug(name, || "group".to_string())), live.clone()),
-            Line::Model(row) => choice_item(view, &control.id, &row.value, &row.title, row.tip.as_deref(), row.current, row.thinks, live.clone()),
-            Line::Rule => PopupMenuItem::separator(),
-            Line::Thinking => quiet_label("Thinking", "chat-model-thinking".to_string(), live.clone()),
-            Line::Level(level) => choice_item(view, levels_id, &level.value, &level.label, level.tip.as_deref(), level.current, false, live.clone()),
-            Line::Slider => level_slider::slider_item(view, control, live.clone()),
-            Line::Switch => level_slider::switch_item(view, control, live.clone()),
-            Line::Note(note) => note_item(note, live.clone()),
-            // Fast mode is a plain on/off by the way `footer` picks it, so a row that is not one is only a guard: it is left out.
-            Line::Fast(fast) => match switch_row(view, fast, live.clone()) {
-                Some(row) => row,
-                None => continue,
-            },
-            Line::Nothing => quiet_label("No model matches", "chat-model-nothing".to_string(), live.clone()),
-        };
-        menu = menu.item(item);
-    }
-    menu
-}
-
 /// The menu of the mode. Each value is the dot of its kind's colour (`ModeTone`) and its name on one line, and under the name, as far
 /// as the agent has words for it, what it means, in small print on as many lines as it takes, which are two for the longest of the notes
 /// that the agents have: the menu is as wide as that takes (`MODE_MENU_MIN` to `MODE_MENU_MAX`) and a note is never cut with an ellipsis.
@@ -933,32 +874,11 @@ pub(super) fn value_item(view: &WeakEntity<ChatView>, id: &str, value: &str, tit
     })
 }
 
-/// A value in the menu of the model or of how much it thinks, on ONE line: its name at 12.5, a brain after it where the model thinks
-/// (the agent's own say, `ModelRow::thinks`), a check where it is the one in use, and what the agent says it means as the tooltip of the
-/// row, never a second line. The row is as high as every row of a menu is, whatever is said of it. Named `chat-setting-{id}-{value}`, and
-/// its parts `chat-menu-{id}-{value}-title` and `-brain` (forgotten with the menu: see `mode_item`), for a script to choose it by. A click
-/// asks the agent to change the setting `id` to it.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn choice_item(
-    view: &WeakEntity<ChatView>,
-    id: &str,
-    value: &str,
-    title: &str,
-    tip: Option<&str>,
-    current: bool,
-    thinks: bool,
-    live: LiveTheme,
-) -> PopupMenuItem {
-    let (view, id, value) = (view.clone(), id.to_string(), value.to_string());
-    let elem = choice_row_element(&id, &value, title, tip, thinks, live);
-    PopupMenuItem::element(elem)
-        .checked(current)
-        .on_click(move |_, _, cx| {
-            view.update(cx, |this, cx| this.set(id.clone(), value.clone(), cx)).ok();
-        })
-}
-
-/// The element closure of a model or thinking-level choice row, drawn in `live` on every frame.
+/// A value in the list of the model, of how much it thinks or of the window, on ONE line: its name at 12.5, a brain after it where the
+/// model thinks (the agent's own say, `ModelRow::thinks`), and what the agent says it means as the tooltip of the row, never a second
+/// line. The row is as high as every row of a menu is, whatever is said of it. Named `chat-setting-{id}-{value}`, and its parts
+/// `chat-menu-{id}-{value}-title` and `-brain` (forgotten with the menu: see `mode_item`), for a script to choose it by. It is drawn in
+/// `live` on every frame.
 pub(super) fn choice_row_element(
     id: &str,
     value: &str,
@@ -1231,7 +1151,7 @@ pub(super) fn turn_error_line(
                             let chip = error_button(Button::new(("chat-error-model", ix)).label(label), theme, cx)
                                 .key_context(crate::controls::stop_context("chat-error-model"))
                                 .dropdown_caret(true)
-                                .dropdown_menu_with_anchor(Anchor::BottomLeft, model_menu(&control, live, view));
+                                .dropdown_menu_with_anchor(Anchor::BottomLeft, model_menu::list_menu(model_menu::Part::Model, &control, live, view));
                             action_els.push(named(div().flex_none().child(chip), || "chat-error-model".to_string()).into_any_element());
                         }
                         None => action_els.push(retry_button(theme, view, cx)),

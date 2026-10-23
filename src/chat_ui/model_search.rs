@@ -16,24 +16,21 @@ use std::rc::Rc;
 /// How high the well of the field is. Its corners are the small ones of the ladder, as every field inside a menu's own corner of 10.
 const FIELD: f32 = 28.0;
 
-/// One line of the menu of the model, in the order it is drawn.
+/// One line of a list of the menu of the model, in the order it is drawn.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Line<'a> {
     /// The name of a group of models, before the first of its rows.
     Group(&'a str),
     Model(&'a chat_options::ModelRow),
-    /// The rule between the models and how much the model thinks.
+    /// The rule between Fast mode and the models.
     Rule,
-    /// The label of the part about how much the model thinks, over the rows of its levels (`level_slider::Form::Rows`).
-    Thinking,
+    /// A level of how much the model thinks, in the list of `Effort`.
     Level(&'a chat_options::LevelRow),
-    /// How much the model thinks as a track with a stop for each level, which has its own label (`level_slider::Form::Slider`).
-    Slider,
-    /// How much the model thinks as one row with a switch, for a model that has two levels, one of them off (`level_slider::Form::Switch`).
-    Switch,
+    /// A size of the window, in the list of `Context`.
+    Context(&'a chat_options::LevelRow),
     /// What the agent cannot say with a level, in small print: it cannot be chosen.
     Note(&'a str),
-    /// Fast mode as one row with a switch, the last part of the menu, under how much the model thinks (`ModelControl::fast`).
+    /// Fast mode as one row with a switch, the first row of the list of models, where Cursor has its `MAX Mode` (`ModelControl::fast`).
     Fast(&'a chat_options::OtherControl),
     /// What a query that no model has says.
     Nothing,
@@ -56,14 +53,20 @@ fn matches(row: &chat_options::ModelRow, words: &[String]) -> bool {
     words.iter().all(|word| hay.contains(word.as_str()))
 }
 
-/// What the menu lists for `query`: the models that stay, in the order the agent has them (a group is told once, before the first of
-/// its rows that stay, and told again when the agent lists its rows apart: the label is for the rows under it), then, set apart, the
-/// levels of how much the model thinks and the note under them, and under those Fast mode where the agent has one. While a query is typed
-/// the levels and Fast mode are not listed: they are not what is searched for, and a menu that is narrowed has the rows that match and
-/// nothing else. A part that the agent has nothing for is not there.
+/// What the list of models lists for `query`: Fast mode where the agent has one, set apart by a rule, and then the models that stay, in the
+/// order the agent has them (a group is told once, before the first of its rows that stay, and told again when the agent lists its rows
+/// apart: the label is for the rows under it). While a query is typed Fast mode is not listed: it is not what is searched for, and a list
+/// that is narrowed has the rows that match and nothing else. A part that the agent has nothing for is not there.
 pub(super) fn plan<'a>(control: &'a chat_options::ModelControl, query: &str) -> Vec<Line<'a>> {
     let words = words_of(query);
-    let mut out = Vec::with_capacity(control.rows.len() + control.levels.len() + 6);
+    let mut out = Vec::with_capacity(control.rows.len() + 4);
+    if let (true, Some(fast)) = (words.is_empty(), &control.fast) {
+        out.push(Line::Fast(fast));
+        if !control.rows.is_empty() {
+            out.push(Line::Rule);
+        }
+    }
+    let first = out.len();
     let mut under = "";
     for row in control.rows.iter().filter(|row| matches(row, &words)) {
         if row.group != under && !row.group.is_empty() {
@@ -72,31 +75,8 @@ pub(super) fn plan<'a>(control: &'a chat_options::ModelControl, query: &str) -> 
         under = &row.group;
         out.push(Line::Model(row));
     }
-    if !words.is_empty() {
-        if out.is_empty() {
-            out.push(Line::Nothing);
-        }
-        return out;
-    }
-    let thinks = control.levels_id.is_some() && (!control.levels.is_empty() || control.levels_note.is_some());
-    if (thinks || control.fast.is_some()) && !out.is_empty() {
-        out.push(Line::Rule);
-    }
-    if thinks {
-        match level_slider::form_of(control) {
-            level_slider::Form::Slider => out.push(Line::Slider),
-            level_slider::Form::Switch { .. } => out.push(Line::Switch),
-            level_slider::Form::Rows => {
-                out.push(Line::Thinking);
-                out.extend(control.levels.iter().map(Line::Level));
-            }
-        }
-        if let Some(note) = &control.levels_note {
-            out.push(Line::Note(note));
-        }
-    }
-    if let Some(fast) = &control.fast {
-        out.push(Line::Fast(fast));
+    if !words.is_empty() && out.len() == first {
+        out.push(Line::Nothing);
     }
     out
 }

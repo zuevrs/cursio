@@ -14,7 +14,7 @@ impl ChatView {
     // ---- what can be changed
 
     /// The chips of the settings, as the controls of the bar under the field (see `slots`), in the order that the bar draws them: the
-    /// model, which is ONE chip with how much it thinks inside it (`Claude Sonnet 4.5 · High`) and one menu for both, then how much of
+    /// model, which is ONE chip with how much it thinks inside it (`Claude Sonnet 4.5 High`, the last word dimmer) and one menu for both, then how much of
     /// the agent's plan is left where it has told (`left_entry`, which is no setting and opens nothing: the bar drops it first where the
     /// room is short), how freely the agent acts, which is there only when the agent has modes, and then any other setting that is not as
     /// it is by default, one chip each: the bar tells what differs, not everything, and the rest are only in the list behind the three
@@ -30,41 +30,20 @@ impl ChatView {
         let live = self.card_theme.clone();
         let (who, settings) = (log.who.clone(), log.settings.clone());
         let footer = chat_options::footer(&who, &settings);
-        // The first level that the agent says for how much it thinks is the one that the Thread opened with (the track's arrow goes back to it).
-        if let Some(control) = &footer.model
-            && let (Some(id), Some(level)) = (&control.levels_id, control.levels.iter().find(|level| level.current))
-        {
-            self.opened_levels.borrow_mut().entry(id.clone()).or_insert_with(|| level.value.clone());
-        }
         let view = cx.entity().downgrade();
         let bare = theme.pill_hover.opacity(0.0);
         // What a chip is known by to the window is the place of its setting among the others, told by the id that the agent gave it.
         let at_of = |id: &str| settings.iter().position(|setting| setting.id == id).unwrap_or(settings.len());
         let mut entries = Vec::new();
         if let Some(control) = &footer.model {
-            // An agent that says nothing of its models has itself to show in this chip: it is named as the model all the same.
-            let id = if control.id.is_empty() { "model" } else { control.id.as_str() };
-            let name = chip_words(control.chip.clone()).text_color(theme.text);
-            let mut parts = vec![
-                widgets::disc(14.0, crate::mark::auto_rgb(&control.mark), agent_face(&control.mark), None, theme).into_any_element(),
-                named(name, || "chat-model-name".to_string()).into_any_element(),
-            ];
-            if let Some(level) = level_words(control) {
-                // Where the chip is wider than its row it is the name that is cut, never how much the model thinks.
-                let level = div().flex_none().text_color(theme.text_faint).child(SharedString::from(format!("\u{b7} {level}")));
-                parts.push(named(level, || "chat-model-level".to_string()).into_any_element());
+            // The chip says the model and, after it and dimmer, how much it thinks. Where the room is short that word goes first and then the
+            // name is cut (`slots::plan_with_bare`), so the chip is made twice: as it is, and without the word.
+            let full = self.model_chip(cx, control, at_of(&control.id), true, &live, &view);
+            let mut entry = slots::Entry::new(slots::Slot::Model, full);
+            if level_words(control).is_some() {
+                entry = entry.without_effort(self.model_chip(cx, control, at_of(&control.id), false, &live, &view));
             }
-            let chip = if control.rows.is_empty() && control.levels.is_empty() && control.fast.is_none() {
-                // Nothing to choose from (Fast mode is a row of this menu too): the name of the agent is a label, with no caret and no menu (to
-                // go on with another agent is the door at its name in the head).
-                self.badge_chip(cx, at_of(&control.id), id, parts)
-            } else {
-                let menu = model_menu(control, live.clone(), &view);
-                self.setting_chip(cx, at_of(&control.id), id, parts, bare, theme.pill_hover, menu)
-            };
-            // The model is also the picker of the model: the name that the card's control has in words that do not depend on how an agent
-            // calls its settings.
-            entries.push(slots::Entry::new(slots::Slot::Model, named(chip, || "chat-model-picker".to_string()).into_any_element()));
+            entries.push(entry);
         }
         // How much of the plan is left, after the model, where the agent has told (what the rail and the card read last: nothing is read for
         // this) and is on this computer, whose limits those are.
@@ -121,6 +100,81 @@ impl ChatView {
         Some(entries)
     }
 
+    /// The chip of the model: the agent's mark, the model's name and, after it and dimmer, with no dot between, how much it thinks
+    /// (`with_effort`; the bar asks for the chip without that word where the room is short). What it opens is for `model_menu::opens` to
+    /// say: nothing (a label), the one list that the agent has to show, or the first menu with a row for each of the parts.
+    fn model_chip(
+        &self,
+        cx: &mut Context<Self>,
+        control: &chat_options::ModelControl,
+        at: usize,
+        with_effort: bool,
+        live: &LiveTheme,
+        view: &WeakEntity<ChatView>,
+    ) -> AnyElement {
+        let theme = self.theme;
+        let bare = theme.pill_hover.opacity(0.0);
+        // An agent that says nothing of its models has itself to show in this chip: it is named as the model all the same.
+        let id = if control.id.is_empty() { "model" } else { control.id.as_str() };
+        let name = chip_words(control.chip.clone()).text_color(theme.text);
+        let mut parts = vec![
+            widgets::disc(14.0, crate::mark::auto_rgb(&control.mark), agent_face(&control.mark), None, theme).into_any_element(),
+            named(name, || "chat-model-name".to_string()).into_any_element(),
+        ];
+        if let Some(level) = level_words(control).filter(|_| with_effort) {
+            let level = div().flex_none().text_color(theme.text_dim).child(SharedString::from(level));
+            parts.push(named(level, || "chat-model-level".to_string()).into_any_element());
+        }
+        let rows = model_menu::rows(control);
+        let chip = match model_menu::opens(&rows) {
+            // Nothing to choose from: the name of the agent is a label, with no caret and no menu (to go on with another agent is the door
+            // at its name in the head).
+            model_menu::Opens::Nothing => self.badge_chip(cx, at, id, parts),
+            model_menu::Opens::List(part) => {
+                self.setting_chip(cx, at, id, parts, bare, theme.pill_hover, model_menu::list_menu(part, control, live.clone(), view))
+            }
+            model_menu::Opens::Menu => {
+                let button = self.chip_button(cx, at, id, parts, bare, theme.pill_hover);
+                let told = view.clone();
+                let menu = model_menu::ModelMenuButton::new(("model-menu", at), button, Anchor::BottomLeft, control, live.clone(), view).on_open_change(
+                    move |open, _, cx| {
+                        told.update(cx, |this, cx| this.menu_changed(*open, cx)).ok();
+                    },
+                );
+                self.chip_frame(id, menu)
+            }
+        };
+        // The model is also the picker of the model: the name that the card's control has in words that do not depend on how an agent
+        // calls its settings.
+        named(chip, || "chat-model-picker".to_string()).into_any_element()
+    }
+
+    /// The button of a chip of a setting: what it shows (`parts`), in the fill it has and the fill it has when it is pointed at. It has a
+    /// caret always: that is what says it is a menu. No tip on it: it would be drawn over the menu, which has the name of the setting at
+    /// its head.
+    fn chip_button(&self, cx: &mut Context<Self>, at: usize, id: &str, parts: Vec<AnyElement>, fill: gpui_kit::Hsla, hover: gpui_kit::Hsla) -> Button {
+        let theme = self.theme;
+        let look = ButtonCustomVariant::new(cx).color(fill).foreground(dim(theme)).hover(hover).active(crate::design::press(&theme));
+        Button::new(("setting", at))
+            .custom(look)
+            .compact()
+            .with_size(Size::XSmall)
+            .h(px(slots::HEIGHT))
+            .px(px(S2))
+            .rounded_full()
+            .text_size(px(META))
+            .dropdown_caret(true)
+            .tab_stop(true)
+            .key_context(crate::controls::stop_context(format!("chat-setting-{id}")))
+            .children(parts)
+    }
+
+    /// What every chip of a setting is wrapped in: as wide as what it shows, known as `chat-setting-{id}`.
+    fn chip_frame(&self, id: &str, chip: impl IntoElement) -> Div {
+        let id = id.to_string();
+        named(div().flex_none().max_w_full().child(chip), move || format!("chat-setting-{id}"))
+    }
+
     /// A chip of a setting: what it shows (`parts`), in the fill it has and the fill it has when it is pointed at, that opens `menu` and is
     /// known as `chat-setting-{id}`. It has a caret always: that is what says it is a menu. No tip on it: it would be drawn over the menu,
     /// which has the name of the setting at its head. The chip is as wide as what it shows, whatever the pane: it is never made narrower
@@ -138,28 +192,14 @@ impl ChatView {
         hover: gpui_kit::Hsla,
         menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
     ) -> Div {
-        let theme = self.theme;
-        let look = ButtonCustomVariant::new(cx).color(fill).foreground(dim(theme)).hover(hover).active(crate::design::press(&theme));
-        let button = Button::new(("setting", at))
-            .custom(look)
-            .compact()
-            .with_size(Size::XSmall)
-            .h(px(slots::HEIGHT))
-            .px(px(S2))
-            .rounded_full()
-            .text_size(px(META))
-            .dropdown_caret(true)
-            .tab_stop(true)
-            .key_context(crate::controls::stop_context(format!("chat-setting-{id}")))
-            .children(parts);
-        let id = id.to_string();
+        let button = self.chip_button(cx, at, id, parts, fill, hover);
         // The field of an empty Thread stands in the middle of the pane, and an open menu is told to it (`newroom`): a tall menu over a chip
         // in the middle of a short pane would reach over the head.
         let view = cx.entity().downgrade();
         let chip = button.dropdown_menu_with_anchor(Anchor::BottomLeft, menu).on_open_change(move |open, _, cx| {
             view.update(cx, |this, cx| this.menu_changed(*open, cx)).ok();
         });
-        named(div().flex_none().max_w_full().child(chip), move || format!("chat-setting-{id}"))
+        self.chip_frame(id, chip)
     }
 
     /// The chip after the model that says how much of the plan is left, for the agent `who` that has told `said`: its words only (no caret
