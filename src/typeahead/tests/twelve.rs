@@ -142,7 +142,7 @@ fn the_history_is_a_few_hundred_lines_with_what_the_study_says_it_has() {
 fn only_the_shells_file_is_still_a_better_choice_than_the_latest_line() {
     // No pane has run anything yet (a first window, or a computer): the counts and the one-off rule are all there is.
     let study = Study::shell_only();
-    let offer = |typed: &str| study.says(typed, HERE).map(|(rest, why)| (rest, why));
+    let offer = |typed: &str| study.says(typed, HERE);
     assert_eq!(offer("g"), Some(("it status".to_string(), Why::History)));
     assert_eq!(offer("git s"), Some(("tatus".to_string(), Why::History)));
     assert_eq!(offer("omp"), None);
