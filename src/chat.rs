@@ -1051,13 +1051,35 @@ pub struct ChatLog {
     pub(crate) scans: Scans,
 }
 
-/// What `tool_mut` has looked through, so that a conversation that is told again from its beginning is not read from its top for every tool it
-/// tells of.
+/// What `tool_mut` has looked through, so that a conversation that is told again from its beginning (a session that was gone back to has no
+/// `Footer` in it and tens of thousands of items) is not read from its top for every tool it tells of. Both are right only as far as `touch`
+/// says that the items are as they were.
 #[derive(Default)]
 pub(crate) struct Scans {
+    /// The items before this one were looked through for a `Footer`, and `after_footer` is the place after the last of them (0 when none).
+    footers_to: usize,
+    after_footer: usize,
+    /// None of the items before this one is a tool that is at work.
+    calm_to: usize,
     /// How many items were looked at, for a test to count (the work is not done again for every tool).
     #[cfg(test)]
     looked: std::cell::Cell<u64>,
+}
+
+impl Scans {
+    /// The items from `from` on may not be what was looked through. Of the footers only the place of the last one is kept, so what is known of
+    /// the items before `from` is known only while that footer is before them.
+    fn forget(&mut self, from: usize) {
+        if from < self.footers_to {
+            if self.after_footer > from {
+                self.footers_to = 0;
+                self.after_footer = 0;
+            } else {
+                self.footers_to = from;
+            }
+        }
+        self.calm_to = self.calm_to.min(from);
+    }
 }
 
 /// Two lists of item numbers that a reader of the whole Thread makes of its items (the strip: the messages of the person and the answers of
@@ -1106,6 +1128,7 @@ impl ChatLog {
     fn touch(&mut self, from: usize) {
         let lists = self.listed.get_mut();
         lists.held = lists.held.min(from);
+        self.scans.forget(from);
     }
 
     /// An item that is being looked at, counted for a test (see `Scans::looked`).
@@ -1638,24 +1661,61 @@ impl ChatLog {
     /// running, `turn_start()` moves past that steered message, so a running tool after the last turn footer is also
     /// part of the live turn.
     fn tool_mut(&mut self, id: &str) -> Option<&mut Tool> {
-        let turn = self.turn_start();
-        let after_footer = self.items.iter().rposition(|item| matches!(self.seen(item), Item::Footer { .. })).map_or(0, |at| at + 1);
-        let idx = self.items[turn..]
-            .iter()
-            .rposition(|item| matches!(self.seen(item), Item::Tool(tool) if tool.id == id))
-            .map(|pos| turn + pos)
-            .or_else(|| {
-                (after_footer < turn).then(|| {
-                    self.items[after_footer..turn]
-                        .iter()
-                        .rposition(|item| matches!(self.seen(item), Item::Tool(tool) if tool.id == id && tool.state == ToolState::Running))
-                        .map(|pos| after_footer + pos)
-                })?
-            });
+        let idx = self.tool_at(id);
+        // A tool that is given out may be set to work again (`Event::Subagents`), and what was found calm before it is calm no more.
+        if let Some(at) = idx {
+            self.scans.calm_to = self.scans.calm_to.min(at);
+        }
         match idx.and_then(|at| self.items.get_mut(at)) {
             Some(Item::Tool(tool)) => Some(tool),
             _ => None,
         }
+    }
+
+    /// The place of the tool that `tool_mut` gives out.
+    fn tool_at(&mut self, id: &str) -> Option<usize> {
+        let turn = self.turn_start();
+        self.items[turn..]
+            .iter()
+            .rposition(|item| matches!(self.seen(item), Item::Tool(tool) if tool.id == id))
+            .map(|pos| turn + pos)
+            .or_else(|| self.running_before(turn, id))
+    }
+
+    /// The last tool called `id` that is still at work and began before `turn` (a message was steered into the turn after it) and after the last
+    /// footer. Where the items hold no tool at work, nothing is looked through: a replay has none in all its length.
+    fn running_before(&mut self, turn: usize, id: &str) -> Option<usize> {
+        let after_footer = self.after_footer();
+        if after_footer >= turn || self.scans.calm_to >= turn {
+            return None;
+        }
+        let mut calm = self.scans.calm_to;
+        while calm < turn && !matches!(self.seen(&self.items[calm]), Item::Tool(tool) if tool.state == ToolState::Running) {
+            calm += 1;
+        }
+        self.scans.calm_to = calm;
+        let from = calm.max(after_footer);
+        self.items[from..turn]
+            .iter()
+            .rposition(|item| matches!(self.seen(item), Item::Tool(tool) if tool.id == id && tool.state == ToolState::Running))
+            .map(|pos| from + pos)
+    }
+
+    /// The place after the last `Footer`: where the turn that goes on begins as far as the footers say (0 when no turn has ended). What
+    /// was looked through before is not looked through again.
+    fn after_footer(&mut self) -> usize {
+        let len = self.items.len();
+        if self.scans.footers_to > len {
+            self.scans.footers_to = 0;
+            self.scans.after_footer = 0;
+        }
+        for at in self.scans.footers_to..len {
+            if matches!(self.seen(&self.items[at]), Item::Footer { .. }) {
+                self.scans.after_footer = at + 1;
+            }
+        }
+        self.scans.footers_to = len;
+        self.scans.after_footer
     }
 
     fn ask_mut(&mut self, id: u64) -> Option<&mut Ask> {
