@@ -130,6 +130,8 @@ pub fn cells_of(laid: &Laid, range: Range<usize>) -> (usize, usize, usize) {
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 

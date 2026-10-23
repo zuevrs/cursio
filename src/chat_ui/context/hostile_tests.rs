@@ -18,3 +18,16 @@ fn a_patch_is_clipped_at_the_end_of_a_line_before_so_many_bytes_whatever_it_is_w
         }
     });
 }
+
+#[test]
+fn a_page_with_words_in_any_script_is_its_text_and_never_a_panic() {
+    let page = "<html><head><title>Title</title><meta name=\"description\" content=\"About it\"></head><body><h1>Heading</h1><p>One &amp; two &#1087; <a href=\"/x?a=b\">link</a></p><ul><li>item</li></ul><script>var a = '<b>';</script><!-- note --></body></html>";
+    hostile::each_splice(page, |html| {
+        let _ = page_text(html);
+    });
+    hostile::each_cut(0, |text, _| {
+        for html in [text.to_string(), format!("<p>{text}</p>"), format!("<title>{text}</title><meta name=description content=\"{text}\">"), format!("<a href=\"{text}\">{text}")] {
+            let _ = page_text(&html);
+        }
+    });
+}

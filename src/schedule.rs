@@ -464,6 +464,8 @@ pub fn glob_folder(glob: &str) -> &str {
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::zone::{DAY, days_from_civil};

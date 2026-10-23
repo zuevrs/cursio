@@ -13,3 +13,20 @@ fn the_first_line_of_what_a_thing_says_is_a_hundred_letters_at_most() {
         }
     });
 }
+
+#[test]
+fn a_front_matter_with_words_in_any_script_is_read_and_its_parts_are_parts_of_the_text() {
+    hostile::each_splice("---\nname: demo\ndescription: \"Does a thing\"\ntags: [a, b]\n---\nBody text\n", |text| {
+        if let Some((head, body)) = split_matter(text) {
+            assert!(text.contains(head) && text.ends_with(body), "{text:?}");
+            let _ = matter_fields(head);
+        }
+    });
+    hostile::each_cut(0, |text, _| {
+        for doc in [text.to_string(), format!("---\n{text}\n---\n{text}"), format!("---\nname: {text}\ndescription: '{text}'\n---")] {
+            if let Some((head, _)) = split_matter(&doc) {
+                let _ = matter_fields(head);
+            }
+        }
+    });
+}

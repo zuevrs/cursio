@@ -596,6 +596,8 @@ pub fn of_machine(machine: &crate::config::MachineConfig) -> Result<(String, Vec
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 
