@@ -1973,13 +1973,8 @@ title = "Ping"
         let hooks_dir = bare.join("hooks");
         fs::create_dir_all(&hooks_dir).unwrap();
         for hook_name in ["post-checkout", "post-merge", "upload-pack", "pre-auto-gc", "reference-transaction"] {
-            let hp = hooks_dir.join(hook_name);
-            fs::write(&hp, format!("#!/bin/sh\necho pwned > {}\n", pwned_marker.display())).unwrap();
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                fs::set_permissions(&hp, fs::Permissions::from_mode(0o755)).unwrap();
-            }
+            let hook = format!("#!/bin/sh\necho pwned > {}\n", pwned_marker.display());
+            crate::testkit::stage::executable(&hooks_dir.join(hook_name), hook);
         }
 
         let opts = test_opts(&root);

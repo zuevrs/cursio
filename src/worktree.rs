@@ -2330,9 +2330,7 @@ mod tests {
         // A `post-checkout` hook that starts something in the background that keeps git's output open, as a watcher or a dev
         // server does. (This repository's own hooks are used, whatever the person's git config says.)
         let hooks = top.join(".git/hooks");
-        let hook = hooks.join("post-checkout");
-        fs::write(&hook, "#!/bin/sh\nsleep 12 &\n").unwrap();
-        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        crate::testkit::stage::executable(&hooks.join("post-checkout"), "#!/bin/sh\nsleep 12 &\n");
         git_ok(&top, &["config", "core.hooksPath", hooks.to_str().unwrap()]);
         let planned = plan_with(&look(&top).unwrap(), "held", None).unwrap();
         let began = Instant::now();

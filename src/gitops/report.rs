@@ -604,7 +604,6 @@ mod tests {
     use super::super::tests::Place;
     use super::*;
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
 
     fn pull() -> Pull {
@@ -924,9 +923,7 @@ mod tests {
             "",
         ]
         .join("\n");
-        let path = place.dir.join("bin/gh");
-        fs::write(&path, script).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        crate::testkit::stage::executable(&place.dir.join("bin/gh"), script);
         place.gh_says("", "", 0);
         Some((place, repo))
     }

@@ -1,5 +1,4 @@
 use super::*;
-use std::os::unix::fs::PermissionsExt;
 
 /// How long a stand-in is given to answer. A program that has never run before is looked at by the system's security software one
 /// at a time over the whole Mac (about 0.15 s each: thirty fresh scripts started together took 4.5 s for the last), and the gate runs
@@ -16,17 +15,7 @@ fn temp_roster_dir(name: &str) -> PathBuf {
 }
 
 fn write_exec(dir: &Path, name: &str, body: &str) -> PathBuf {
-    let stage = dir.join(format!(".{name}.stage"));
-    let final_path = dir.join(name);
-    {
-        use std::io::Write;
-        let mut file = std::fs::File::create(&stage).unwrap();
-        file.write_all(format!("#!/bin/sh\n{body}\n").as_bytes()).unwrap();
-        file.set_permissions(std::fs::Permissions::from_mode(0o755)).unwrap();
-        file.sync_all().unwrap();
-    }
-    std::fs::rename(&stage, &final_path).unwrap();
-    final_path
+    crate::testkit::stage::executable(&dir.join(name), format!("#!/bin/sh\n{body}\n"))
 }
 
 #[test]

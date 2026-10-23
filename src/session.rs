@@ -2802,9 +2802,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("cursio-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let program = dir.join("cursio");
-        std::fs::write(&program, body).unwrap();
-        std::fs::set_permissions(&program, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let program = crate::testkit::stage::executable(&dir.join("cursio"), body);
         (dir, program)
     }
 

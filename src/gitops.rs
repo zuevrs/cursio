@@ -1881,9 +1881,6 @@ mod tests {
     use std::cell::{Cell, RefCell};
     use std::fs;
     use std::path::PathBuf;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
 
     thread_local! {
         /// What the programs that a test of this thread runs are told in their environment (`None`: not told at all),
@@ -1995,12 +1992,7 @@ mod tests {
 
         /// A hook of the person's, for every project.
         pub(super) fn hook(&self, name: &str, script: &str) {
-            let hooks = self.dir.join("hooks");
-            let path = hooks.join(name);
-            let tmp = hooks.join(format!(".{name}.tmp.{}", NEXT.fetch_add(1, Ordering::Relaxed)));
-            fs::write(&tmp, format!("#!/bin/sh\n{script}\n")).unwrap();
-            fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755)).unwrap();
-            fs::rename(&tmp, &path).unwrap();
+            crate::testkit::stage::executable(&self.dir.join("hooks").join(name), format!("#!/bin/sh\n{script}\n"));
         }
 
         pub(super) fn raw(&self, dir: &Path, args: &[&str]) -> std::process::Output {
@@ -2043,8 +2035,6 @@ mod tests {
         pub(super) fn fake_gh(&self) {
             let bin = self.dir.join("bin");
             fs::create_dir_all(&bin).unwrap();
-            let path = bin.join("gh");
-            let tmp = bin.join(format!(".gh.tmp.{}", NEXT.fetch_add(1, Ordering::Relaxed)));
             let script = [
                 "#!/bin/sh",
                 "D=\"$(dirname \"$0\")/..\"",
@@ -2056,9 +2046,7 @@ mod tests {
                 "",
             ]
             .join("\n");
-            fs::write(&tmp, script).unwrap();
-            fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755)).unwrap();
-            fs::rename(&tmp, &path).unwrap();
+            let path = crate::testkit::stage::executable(&bin.join("gh"), script);
             GH.with(|gh| *gh.borrow_mut() = Some(Some(path)));
         }
 

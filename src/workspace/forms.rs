@@ -1260,7 +1260,6 @@ mod tests {
     ) {
         use crate::wire::PaneInfo;
         use crate::workspace::popover_kit;
-        use std::os::unix::fs::PermissionsExt;
 
         let unique = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -1277,9 +1276,7 @@ mod tests {
         let root_str = root.to_str().unwrap().to_string();
         let empty_root_str = empty_root.to_str().unwrap().to_string();
 
-        // Atomic staging of the stand-in script so concurrent fork+exec never hits ETXTBSY.
-        let stand_in = dir.join("standin-acp.sh");
-        let part = dir.join("standin-acp.sh.part");
+        // Staged by `testkit::stage`, so that a concurrent fork+exec never meets it half written or still open for writing.
         let body = format!(
             "#!/bin/sh\n\
              PREFIX=\"$1\"\n\
@@ -1298,9 +1295,7 @@ mod tests {
                esac\n\
              done\n"
         );
-        std::fs::write(&part, body).unwrap();
-        std::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o755)).unwrap();
-        std::fs::rename(&part, &stand_in).unwrap();
+        let stand_in = crate::testkit::stage::executable(&dir.join("standin-acp.sh"), body);
         let stand_in_str = stand_in.to_str().unwrap().to_string();
 
         let ( root_for_ws, empty_for_ws, stand_in_for_ws ) = (root_str.clone(), empty_root_str.clone(), stand_in_str.clone());

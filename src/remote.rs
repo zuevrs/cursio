@@ -1175,10 +1175,7 @@ mod tests {
         fn new(name: &str, script: &str) -> Fake {
             let dir = std::env::temp_dir().join(format!("cursio-remote-test-{}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
-            let path = dir.join(name);
-            std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-            Fake(path)
+            Fake(crate::testkit::stage::executable(&dir.join(name), format!("#!/bin/sh\n{script}\n")))
         }
 
         fn program(&self) -> &str {
@@ -1534,9 +1531,7 @@ mod tests {
             let root = std::env::temp_dir().join(format!("cursio-install-test-{}-{name}", std::process::id()));
             let _ = std::fs::remove_dir_all(&root);
             std::fs::create_dir_all(&root).unwrap();
-            let exe = root.join("program");
-            std::fs::write(&exe, format!("#!/bin/sh\necho '{says}'\n")).unwrap();
-            std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let exe = crate::testkit::stage::executable(&root.join("program"), format!("#!/bin/sh\necho '{says}'\n"));
             Place { root, exe }
         }
 
@@ -1637,8 +1632,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         for kind in ["linux-x86_64", "linux-aarch64"] {
             let file = dir.join(format!("cursio-{kind}"));
-            std::fs::write(&file, format!("#!/bin/sh\n# for {kind}\necho 'cursio 9.9.9'\n")).unwrap();
-            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+            crate::testkit::stage::executable(&file, format!("#!/bin/sh\n# for {kind}\necho 'cursio 9.9.9'\n"));
         }
         dir
     }

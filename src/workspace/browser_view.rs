@@ -3119,12 +3119,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("cursio-bview-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let ssh = dir.join("ssh");
-        std::fs::write(&ssh, "#!/bin/sh\nexec sleep 600\n").unwrap();
-        {
-            use std::os::unix::fs::PermissionsExt as _;
-            std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        let ssh = crate::testkit::stage::executable(&dir.join("ssh"), "#!/bin/sh\nexec sleep 600\n");
         let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
         let free_local = listener.local_addr().unwrap().port();
         drop(listener);

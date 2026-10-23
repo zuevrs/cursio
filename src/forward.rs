@@ -726,7 +726,6 @@ pub fn describe(machine: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt as _;
 
     fn machine(name: &str) -> MachineConfig {
         MachineConfig { name: name.into(), host: "me@devbox.example.com".into(), command: None, ssh_args: Vec::new(), watch: false }
@@ -753,8 +752,7 @@ mod tests {
     }
 
     /// A stand-in for ssh, in a folder of its own. It writes how many times it was started to `count`.
-    /// Written to a staging file, synced and closed before it is moved into place so a concurrent `fork`
-    /// never sees a half-written script.
+    /// Staged by `testkit::stage`, so a concurrent `fork` never sees a half-written script.
     struct Standin {
         dir: std::path::PathBuf,
         program: String,
@@ -765,17 +763,8 @@ mod tests {
             let dir = std::env::temp_dir().join(format!("cursio-forward-test-{}-{name}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
-            let program = dir.join("ssh");
-            let stage = dir.join(".ssh.stage");
             let script = format!("#!/bin/sh\necho \"$@\" > '{d}/args'\necho \"$$\" > '{d}/pid'\necho x >> '{d}/count'\n{body}\n", d = dir.display());
-            {
-                use std::io::Write as _;
-                let mut file = std::fs::File::create(&stage).unwrap();
-                file.write_all(script.as_bytes()).unwrap();
-                file.set_permissions(std::fs::Permissions::from_mode(0o755)).unwrap();
-                let _ = file.sync_all();
-            }
-            std::fs::rename(&stage, &program).unwrap();
+            let program = crate::testkit::stage::executable(&dir.join("ssh"), script);
             Standin { program: program.to_string_lossy().into_owned(), dir }
         }
 

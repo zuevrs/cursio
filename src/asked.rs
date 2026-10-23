@@ -792,14 +792,12 @@ pub fn resume_command(chat: &str, id: &str) -> Option<String> {
 /// `command_for` gives, and says `script`.
 #[cfg(test)]
 pub fn stand_in_cursio(name: &str, script: &str) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let dir = std::env::temp_dir().join(format!("cursio-asked-place-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("cursio");
-    std::fs::write(&path, format!("#!/bin/sh\n[ -n \"$CURSIO_WARM\" ] && exit 0\n{script}\n")).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    // A program that was just written is refused ("text file busy") while another thread forks: it is run once, to no
-    // effect, until it runs.
+    let path = crate::testkit::stage::executable(&dir.join("cursio"), format!("#!/bin/sh\n[ -n \"$CURSIO_WARM\" ] && exit 0\n{script}\n"));
+    // It is run once, to no effect, until it runs: the first run of a program that was never run is held back by the system on
+    // macOS (about 0.2 s, one program at a time over the whole Mac), and this is where a test pays it, and not the first
+    // question that has a time of its own. A spawn that is refused ("text file busy") is tried again.
     for _ in 0..200 {
         match Command::new(&path).env("CURSIO_WARM", "1").output() {
             Err(error) if error.raw_os_error() == Some(libc::ETXTBSY) => std::thread::sleep(Duration::from_millis(10)),

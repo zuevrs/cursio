@@ -838,16 +838,13 @@ mod tests {
 
     #[test]
     fn a_program_is_the_first_on_the_path_that_can_be_run() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("cursio-gitops-find-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         for folder in ["first", "second", "extra", "plain"] {
             fs::create_dir_all(dir.join(folder)).unwrap();
         }
         for folder in ["first", "second", "extra"] {
-            let path = dir.join(folder).join("gh");
-            fs::write(&path, "#!/bin/sh\n").unwrap();
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            crate::testkit::stage::executable(&dir.join(folder).join("gh"), "#!/bin/sh\n");
         }
         // A file that is not to be run is not the program.
         fs::write(dir.join("plain/gh"), "text").unwrap();

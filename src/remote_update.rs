@@ -719,14 +719,7 @@ mod tests {
     }
 
     fn write_executable(path: &Path, body: &str) {
-        use std::io::Write as _;
-        let staged = path.with_extension("new");
-        let mut file = std::fs::File::create(&staged).unwrap();
-        file.write_all(body.as_bytes()).unwrap();
-        file.sync_all().unwrap();
-        drop(file);
-        std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).unwrap();
-        std::fs::rename(&staged, path).unwrap();
+        crate::testkit::stage::executable(path, body);
     }
 
     fn program(name: &str, body: &str) -> PathBuf {

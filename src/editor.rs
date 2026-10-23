@@ -521,7 +521,6 @@ fn spawn(program: &Path, args: &[OsString]) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     fn args(list: &[&str]) -> Vec<OsString> {
         list.iter().map(OsString::from).collect()
@@ -549,9 +548,7 @@ mod tests {
     /// A file where a launcher would be: it is never run.
     fn stand_in(path: &Path, mode: u32) -> PathBuf {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, "#!/bin/sh\n").unwrap();
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
-        path.to_path_buf()
+        crate::testkit::stage::with_mode(path, "#!/bin/sh\n", mode)
     }
 
     fn have(list: &[Editor]) -> Vec<Found> {
