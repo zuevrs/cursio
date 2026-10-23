@@ -2118,9 +2118,13 @@ pub(super) fn file_card(path: &str, called: Option<&str>, size: Option<u64>, lin
 /// picture of its kind, its name, and what it weighs. It is the file that was written for it that goes along.
 pub(super) fn context_card(pill: &context::Pill, path: &str, size: Option<u64>, lines: Option<usize>, id: (&'static str, usize), theme: Theme) -> Attachment {
     let media = AttachmentMedia::new().child(glyph(pill.kind.icon(), crate::controls::ICON, theme.text_dim));
-    // Rested on, a pill says what it stands for where it knows (an element: the first lines of its words), and where its file is kept else.
-    let tip = pill.tip.clone().unwrap_or_else(|| format!("{} \u{b7} {path}", pill.kind.title()));
-    attachment_card(pill.label.clone(), tip, media, kind_under(pill), size, lines, id, theme)
+    attachment_card(pill.label.clone(), context_tip(pill, path), media, kind_under(pill), size, lines, id, theme)
+}
+
+/// What a pill says when it is rested on: what it stands for where it knows (an element: the first lines of its words), and where its file
+/// is kept else. A chip that was sent is called by its kind and says `Element · PATH`.
+pub(super) fn context_tip(pill: &context::Pill, path: &str) -> String {
+    pill.tip.clone().unwrap_or_else(|| format!("{} \u{b7} {path}", pill.kind.title()))
 }
 
 /// What the small print of a pill names first: its kind, unless the pill is called by its kind already. That is what a chip of a message
@@ -2192,11 +2196,14 @@ pub(super) fn about_words(kind: &str, size: Option<u64>, lines: Option<usize>) -
     }
 }
 
+/// What a file that the window kept weighs: its size, and its lines where they could be counted.
+type KeptWeight = (u64, Option<usize>);
+
 std::thread_local! {
     /// What the files that the window kept for a message weigh, by path (`kept_weight`): a list builds its rows again at every frame, so a
     /// file is read on the first frame that draws its chip and never after. A file that could not be read is remembered as none. The
     /// name of such a file is made of what it holds (`keep_file`), so what it weighed once is what it weighs.
-    static KEPT_WEIGHTS: std::cell::RefCell<std::collections::HashMap<String, Option<(u64, Option<usize>)>>> = std::cell::RefCell::new(std::collections::HashMap::new());
+    static KEPT_WEIGHTS: RefCell<HashMap<String, Option<KeptWeight>>> = RefCell::new(HashMap::new());
 }
 
 /// How many weights are remembered: one past it, they are read again as the chips that need them are drawn.
@@ -2225,7 +2232,7 @@ pub(super) fn kept_weight(path: &str) -> (Option<u64>, Option<usize>) {
 }
 
 /// The size of the file at `path` and, for a text that is not too long to count (`COUNT_LINES_UP_TO`), its lines; none when it cannot be read.
-fn read_weight(path: &Path) -> Option<(u64, Option<usize>)> {
+fn read_weight(path: &Path) -> Option<KeptWeight> {
     let size = std::fs::metadata(path).ok().filter(|meta| meta.is_file())?.len();
     if size > COUNT_LINES_UP_TO {
         return Some((size, None));

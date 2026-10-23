@@ -30,32 +30,29 @@ fn words_under(boxes: &Boxes, prefix: &str) -> Vec<String> {
     names_with(boxes, prefix).into_iter().map(|name| name[prefix.len()..].to_string()).collect()
 }
 
-/// The chips of one message: an element and the changes that were kept for it, a terminal whose file is gone, and a file of the project.
-/// What `say` tells of them for a card `at`: its name, its small print, and whether it has a badge.
-fn card_says(boxes: &Boxes, lead: &str, at: usize) -> (Vec<String>, Vec<String>, bool) {
+/// What one card says: the words of its name, the words of its small print (none where it has none), and whether it has a badge.
+type Says = (Vec<String>, Vec<String>, bool);
+
+/// What the card `at` of the kind that `lead` names (`user-file`, `chat-context`, `msg-edit-file`) says in the frame `boxes`.
+fn card_says(boxes: &Boxes, lead: &str, at: usize) -> Says {
     (words_under(boxes, &format!("{lead}-name-{at}-")), words_under(boxes, &format!("{lead}-about-{at}-")), boxes.contains_key(&format!("{lead}-weight-{at}")))
 }
 
-/// What the four cards of the message say, in the order of its files, as `(name, small print, badge)`, for the cards that `lead` names.
-fn four_cards(boxes: &Boxes, lead: &str, first: usize) -> Vec<(Vec<String>, Vec<String>, bool)> {
-    (first..first + 4).map(|at| card_says(boxes, lead, at)).collect()
-}
-
-fn the_words_of_the_four(boxes: &Boxes, lead: &str, first: usize) -> Vec<(Vec<String>, Vec<String>, bool)> {
-    let (element, changes) = (said("Element"), said("Changes"));
-    let want = vec![
+/// The four chips of the message of the first test, as the cards that `lead` names say them, from the one at `first`: an element and the
+/// changes that were kept for it, a terminal whose file is gone, and a file of the project.
+fn the_four_say_what_they_should(boxes: &Boxes, lead: &str, first: usize) {
+    let want: Vec<Says> = vec![
         // The element: its kind is its name, and the badge says its 7 lines, so what is under it is the 77 bytes.
-        (vec![element], vec![said("77 B")], true),
+        (vec![said("Element")], vec![said("77 B")], true),
         // The changes: the same, 32 lines and 2 KB.
-        (vec![changes], vec![said("2 KB")], true),
+        (vec![said("Changes")], vec![said("2 KB")], true),
         // The terminal whose file is gone before anything read it: its name, and nothing under it, no badge.
         (vec![said("Terminal")], vec![], false),
         // A file of the project is what it was: its name over its kind, no weight.
         (vec![said("notes.txt")], vec![said("TXT")], false),
     ];
-    let got = four_cards(boxes, lead, first);
+    let got: Vec<Says> = (first..first + 4).map(|at| card_says(boxes, lead, at)).collect();
     assert_eq!(got, want, "what the cards of {lead} say: {:?}", names_with(boxes, lead));
-    got
 }
 
 #[gpui_kit::test]
@@ -76,7 +73,7 @@ fn a_chip_that_was_sent_says_its_kind_once_then_what_it_weighs_and_nothing_where
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
         window.bounds_changed(cx);
         let drawn = frames_of(window, cx);
-        the_words_of_the_four(&drawn, "user-file", 0);
+        the_four_say_what_they_should(&drawn, "user-file", 0);
         // A chip with nothing under its name is as high as the ones that have a line there: a row of them is not ragged.
         let heights: Vec<f32> = (0..4).map(|at| drawn[&format!("user-file-{at}")].3).collect();
         assert!(heights.iter().all(|height| (height - heights[0]).abs() <= 0.5 && *height > 20.0), "the four chips are as high as one another: {heights:?}");
@@ -84,11 +81,11 @@ fn a_chip_that_was_sent_says_its_kind_once_then_what_it_weighs_and_nothing_where
         std::fs::remove_file(&element).unwrap();
         std::fs::remove_file(&changes).unwrap();
         let again = frames_of(window, cx);
-        the_words_of_the_four(&again, "user-file", 0);
+        the_four_say_what_they_should(&again, "user-file", 0);
         // The box that edits the message has the same chips, and says the same of them.
         click_named(window, cx, "msg-box-0");
         let editing = frames_of(window, cx);
-        the_words_of_the_four(&editing, "msg-edit-file", 0);
+        the_four_say_what_they_should(&editing, "msg-edit-file", 0);
         let heights: Vec<f32> = (0..4).map(|at| editing[&format!("msg-edit-file-0-{at}")].3).collect();
         assert!(heights.iter().all(|height| (height - heights[0]).abs() <= 0.5), "the chips of the box are as high as one another: {heights:?}");
     })
