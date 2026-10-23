@@ -2253,6 +2253,10 @@ mod empty_sessions_tests;
 mod session_archive_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
+#[path = "session_untitled_note_tests.rs"]
+mod session_untitled_note_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
 #[path = "session_undo_tests.rs"]
 mod session_undo_tests;
 
