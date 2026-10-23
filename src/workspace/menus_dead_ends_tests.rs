@@ -623,6 +623,20 @@ fn an_omp_thread_has_the_settings_gear_in_its_footer_and_no_other_agent_does(cx:
     })
     .unwrap();
     cx.run_until_parked();
+    // Mended to the glass numbers (`build15_thread_type_b`): the first message sends the field from the middle to the foot in 200 ms
+    // (`fix32_new_thread_glide`), and the gear was read while the field was still on its way: it stood outside the sheet's card by the
+    // luck of where the middle put it, and a half point of type moved it under the card. The clock goes past the glide first, so that the
+    // gear is read where it stands at rest, in the footer.
+    cx.update_window(handle, |_, window, cx| {
+        for _ in 0..3 {
+            window.render_frame(cx);
+        }
+        crate::widgets::advance_clock(std::time::Duration::from_millis(600));
+        for _ in 0..3 {
+            window.render_frame(cx);
+        }
+    })
+    .unwrap();
 
     let spots = super::popover_kit::spots(cx, handle, "chat-");
     let gear = spots.get("chat-omp-settings").copied().expect("omp Thread at 860 has chat-omp-settings in the footer bar");
