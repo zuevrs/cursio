@@ -1047,6 +1047,17 @@ pub struct ChatLog {
     pub can_steer_subagents: bool,
     /// What the Thread has off, one word each in its footer, in the order of `QuietKey` (see `Event::Quiet`).
     pub quiet: Vec<(QuietKey, Quiet)>,
+    /// What `tool_mut` has looked through (see `Scans`).
+    pub(crate) scans: Scans,
+}
+
+/// What `tool_mut` has looked through, so that a conversation that is told again from its beginning is not read from its top for every tool it
+/// tells of.
+#[derive(Default)]
+pub(crate) struct Scans {
+    /// How many items were looked at, for a test to count (the work is not done again for every tool).
+    #[cfg(test)]
+    looked: std::cell::Cell<u64>,
 }
 
 /// Two lists of item numbers that a reader of the whole Thread makes of its items (the strip: the messages of the person and the answers of
@@ -1095,6 +1106,13 @@ impl ChatLog {
     fn touch(&mut self, from: usize) {
         let lists = self.listed.get_mut();
         lists.held = lists.held.min(from);
+    }
+
+    /// An item that is being looked at, counted for a test (see `Scans::looked`).
+    fn seen<'a>(&self, item: &'a Item) -> &'a Item {
+        #[cfg(test)]
+        self.scans.looked.set(self.scans.looked.get() + 1);
+        item
     }
 
     /// The quiet state of `key`, when the Thread has it.
@@ -1603,7 +1621,7 @@ impl ChatLog {
     /// Where the turn that is going on began: after what the user said that it answers. What was said while it
     /// goes on (and waits) is not what it answers.
     pub(crate) fn turn_start(&self) -> usize {
-        self.items.iter().rposition(|item| matches!(item, Item::User { queued: false, .. })).map_or(0, |at| at + 1)
+        self.items.iter().rposition(|item| matches!(self.seen(item), Item::User { queued: false, .. })).map_or(0, |at| at + 1)
     }
 
     /// What the user said at the row `at`, and what went along with it, to be said again as a turn of its own: nothing for a row that is no
@@ -1621,16 +1639,16 @@ impl ChatLog {
     /// part of the live turn.
     fn tool_mut(&mut self, id: &str) -> Option<&mut Tool> {
         let turn = self.turn_start();
-        let after_footer = self.items.iter().rposition(|item| matches!(item, Item::Footer { .. })).map_or(0, |at| at + 1);
+        let after_footer = self.items.iter().rposition(|item| matches!(self.seen(item), Item::Footer { .. })).map_or(0, |at| at + 1);
         let idx = self.items[turn..]
             .iter()
-            .rposition(|item| matches!(item, Item::Tool(tool) if tool.id == id))
+            .rposition(|item| matches!(self.seen(item), Item::Tool(tool) if tool.id == id))
             .map(|pos| turn + pos)
             .or_else(|| {
                 (after_footer < turn).then(|| {
                     self.items[after_footer..turn]
                         .iter()
-                        .rposition(|item| matches!(item, Item::Tool(tool) if tool.id == id && tool.state == ToolState::Running))
+                        .rposition(|item| matches!(self.seen(item), Item::Tool(tool) if tool.id == id && tool.state == ToolState::Running))
                         .map(|pos| after_footer + pos)
                 })?
             });
@@ -1825,6 +1843,10 @@ fn one_line(text: &str) -> String {
 
 #[cfg(test)]
 mod hostile_tests;
+
+#[cfg(test)]
+mod replay_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
