@@ -11,7 +11,7 @@ fn corpus(texts: &[&str]) -> Vec<Vec<u8>> {
 #[test]
 fn the_status_of_git_is_read_whatever_the_paths_are_written_in() {
     let said = corpus(&[
-        "# branch.oid 0123456789abcdef0123456789abcdef01234567\0# branch.head main\0# branch.upstream origin/main\0# branch.ab +1 -2\01 .M N... 100644 100644 100644 aaaa bbbb src/main.rs\0? new file.txt\0",
+        "# branch.oid 0123456789abcdef0123456789abcdef01234567\0# branch.head main\0# branch.upstream origin/main\0# branch.ab +1 -2\x001 .M N... 100644 100644 100644 aaaa bbbb src/main.rs\0? new file.txt\0",
         "2 R. N... 100644 100644 100644 aaaa bbbb R100 \u{43d}\u{43e}\u{432}\u{43e}\u{435} \u{438}\u{43c}\u{44f}.rs\0\u{441}\u{442}\u{430}\u{440}\u{43e}\u{435} \u{438}\u{43c}\u{44f}.rs\0u UU N... 100644 100644 100644 100644 a b c conflict.rs\0? \u{65e5}\u{672c}\u{8a9e}/\u{30d5}\u{30a1}\u{30a4}\u{30eb}.txt\0",
         "# branch.head \u{43d}\u{43e}\u{432}\u{430}\u{44f}-\u{432}\u{435}\u{442}\u{43a}\u{430}\0# branch.ab +0 -0\0? \u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}.txt\0",
     ]);
