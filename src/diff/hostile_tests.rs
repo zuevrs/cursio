@@ -18,3 +18,16 @@ fn a_line_of_a_diff_that_is_long_is_cut_between_letters_and_says_so() {
         assert_eq!(cut_line(text), text);
     });
 }
+
+#[test]
+fn a_hunk_that_starts_at_the_largest_number_does_not_begin_again_from_nothing() {
+    let max = usize::MAX;
+    let diff = parse(&format!("@@ -{max} +{max} @@\n context\n-gone\n+new\n context\n"));
+    let lines = &diff.hunks[0].lines;
+    assert_eq!(lines.len(), 4);
+    for line in lines {
+        for number in [line.old, line.new].into_iter().flatten() {
+            assert_eq!(number, max, "{line:?}");
+        }
+    }
+}

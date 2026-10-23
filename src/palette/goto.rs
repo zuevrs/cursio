@@ -602,6 +602,9 @@ impl Recent {
 }
 
 #[cfg(test)]
+// A path, because the headless build includes this file from `plugin_install.rs` by `#[path]`, and a module named by its
+// name alone is then looked for beside `palette.rs`, where the tests of the window's palette are.
+#[path = "goto/hostile_tests.rs"]
 mod hostile_tests;
 #[cfg(test)]
 mod tests {

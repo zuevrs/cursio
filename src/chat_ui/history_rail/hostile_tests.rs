@@ -36,3 +36,29 @@ fn the_dashes_of_the_strip_are_thinned_to_the_room_whatever_the_numbers_are() {
         let _ = fit_most(height);
     }
 }
+
+#[test]
+fn what_the_row_of_a_message_says_is_one_line_in_so_many_letters_whatever_the_markdown_is_made_of() {
+    hostile::each_cut(0, |text, _| {
+        for markdown in [
+            text.to_string(),
+            format!("# {text}\n\n{text}"),
+            format!("```\n{text}\n```\n{text}"),
+            format!("{text}\n\n```rust\n{text}"),
+            format!("- {text}\n- {text}"),
+            format!("12. {text}\n13) {text}"),
+            format!("> {text}"),
+            format!("**{text}** and _{text}_ and `{text}`"),
+            format!("[{text}]({text}) ![{text}]({text})"),
+            format!("| {text} | {text} |\n|---|---|\n| {text} | {text} |"),
+            text.repeat(200),
+        ] {
+            for out in [answer_words(&markdown), your_words(&markdown, &[])] {
+                assert!(out.chars().count() <= WORDS && !out.contains('\n'), "{} letters in {out:?}", out.chars().count());
+            }
+        }
+        let files = [format!("/tmp/{text}.png"), format!("/tmp/{text}.txt")];
+        assert!(your_words("", &files).chars().count() <= WORDS);
+    });
+    assert_eq!(your_words("", &["/tmp/снимок.png".to_string()]), "Image");
+}
