@@ -81,6 +81,7 @@ fn nine_pictures_wrap_into_the_rows_the_width_allows() {
 }
 
 #[test]
+#[allow(clippy::assertions_on_constants)] // facts about the numbers of the row: a test, so that a change of a number says which fact it broke
 fn the_box_of_the_x_is_on_the_corner_and_not_over_the_middle_of_the_picture_or_the_thumbnail_beside_it() {
     let hit = crate::controls::HIT;
     // Across, the box spans THUMB + HANG - HIT to THUMB + HANG; down, it spans -HANG to HIT - HANG; the middle of a picture is (THUMB / 2, THUMB / 2).

@@ -350,6 +350,7 @@ mod tests {
 
     /// The most threads, up to `want`, that the limit of open files lets stage and run at once (four descriptors each and 512 for
     /// the rest of the binary), after the limit is raised as far as it may go: a shell may open 256 files at most.
+    #[allow(clippy::unnecessary_cast)] // `rlim_t` is `u64` on the platforms that are built, and a narrower integer on some that are not: the casts stay for those
     fn threads_that_fit(want: usize) -> usize {
         let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
         // SAFETY: both calls are given a limit that lives here.
