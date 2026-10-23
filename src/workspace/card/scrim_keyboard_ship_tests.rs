@@ -26,6 +26,11 @@ fn open_the_sheet(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &
     .expect("the window is open");
     cx.run_until_parked();
     drawn(cx, handle);
+    // The panel comes in from the edge over 200 ms of the motion clock (`dock-width-files`) and its box clips the sheet while it does: a button of
+    // the sheet that is clicked before the panel is all there is not under the pointer. A shard of the unit tests is slow enough for the panel to
+    // be there by then and a lone run is not (it failed every time), so the clock is run past the slide and the window drawn again.
+    crate::widgets::advance_clock(std::time::Duration::from_millis(500));
+    drawn(cx, handle);
     let held = cx.update(|cx| vec![workspace.read(cx).files.card.ship.sheet.as_ref().expect("the sheet of a pull request is open").focus.clone()]);
     let layer = Layer { held, stands: |ws| ws.files.card.ship.sheet.is_some() };
     layer.has_the_keyboard(cx, handle, workspace, "the sheet of a pull request");
