@@ -1174,12 +1174,12 @@ impl Workspace {
             )
             .children(counts_text(Some(&diff::Count { added, removed, binary: false }), theme).map(|counts| counts.font_family(mono.clone()).text_size(px(SECOND))))
             .children(self.ship_hunk_buttons(ix, window, cx))
-            // The pill has a fill, so the ring of the key is laid over it (`card_stop_over`).
+            // The button has a fill, so the ring of the key is laid over it (`card_stop_over`).
             .child(
                 self.card_stop_over(
                     &format!("peek-send-{ix}"),
                     probe::named(button, move || format!("peek-send-{ix}")),
-                    999.0,
+                    controls::RADIUS,
                     window,
                     cx,
                     move |this, window, cx| this.send_hunk(ix, window, cx),

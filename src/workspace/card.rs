@@ -2285,6 +2285,8 @@ impl Workspace {
             .clone()
     }
 
+    /// A stop of the Tab key round `element`. `radius` is the corner of that element, because the ring of the key follows it:
+    /// `controls::RADIUS` for a segment or a small button, 999 for a round icon button.
     pub(super) fn card_stop<F>(
         &self,
         name: &str,
@@ -2393,7 +2395,7 @@ impl Workspace {
             self.card_stop(
                 &stop_name,
                 seg,
-                999.0,
+                controls::RADIUS,
                 window,
                 cx,
                 move |this, window, cx| this.card_show(view, window, cx),
