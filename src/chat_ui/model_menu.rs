@@ -98,7 +98,7 @@ const PANEL: f32 = 264.0;
 const GAP_SIDE: f32 = 2.0;
 /// How long the pointer rests on a row before its list opens, where motion is wanted: a pointer that is on its way to the list that is open
 /// goes over the rows between and opens none of theirs. A press opens it at once.
-const REST: Duration = Duration::from_millis(140);
+pub(super) const REST: Duration = Duration::from_millis(140);
 
 /// What a list lists for what is typed in its field, as the rows of a library menu. The rows that are chosen are numbered from the first
 /// (`chat-model-side-row-N`), whatever is among them (a label of a group, Fast mode); a row is also `chat-setting-{id}-{value}`.
@@ -222,12 +222,6 @@ impl ModelMenu {
             side_bounds: Bounds::default(),
             _rest: None,
         }
-    }
-
-    /// Which row's list is open, for a test.
-    #[cfg(test)]
-    pub(super) fn open_part(&self) -> Option<Part> {
-        self.side.as_ref().map(|side| self.rows[side.at].part)
     }
 
     /// Opens the list of row `at`, and shuts the one that was open. `keys` takes the keyboard into it (Right, Return), where a pointer
@@ -461,26 +455,27 @@ impl Render for ModelMenu {
                 .child(div().flex_none().child(row.part.label()))
                 .child(tail)
                 .when_some(open, |this, list| {
-                    // A zero-sized box at the corner of the row holds the list: the row centres what is in it, a child that has no place
-                    // of its own, and the list would stand level with the middle of its row and not with its top.
+                    // A zero-sized box holds the list: the row centres what is in it, a child that has no place of its own, and the list would
+                    // stand level with the middle of its row and not with its top. The box is where the list's corner is to be (the row's top,
+                    // beside the menu), so that where the window has no room the list is moved to fit by what the window knows of it.
                     this.child(
-                        div().absolute().top_0().left_0().size_0().child(
+                        div().absolute().top(px(-4.0)).left(left).size_0().child(
                             deferred(
                                 anchored()
                                     .anchor(anchor)
-                                    .child(
-                                        named(
-                                            div().id("chat-model-side").occlude().top(px(-4.0)).left(left).child(list).child(bounds_mark(menu.clone(), true)),
-                                            || "chat-model-side".to_string(),
-                                        ),
-                                    )
+                                    .child(named(div().id("chat-model-side").occlude().child(list).child(bounds_mark(menu.clone(), true)), || "chat-model-side".to_string()))
                                     .snap_to_window_with_margin(Edges::all(gpui_kit::px(4.0))),
                             )
                             .with_priority(POPUP_PRIORITY + 1),
                         ),
                     )
                 });
-            items.push(named(line, move || key.clone()).into_any_element());
+            // The row that is lit is also known as `chat-model-row-{part}-lit`: the lit row is the one whose list is open, and a script reads that.
+            let line = named(line, {
+                let key = key.clone();
+                move || key
+            });
+            items.push(if lit { named(line, move || format!("{key}-lit")) } else { line }.into_any_element());
         }
         named(
             div()
