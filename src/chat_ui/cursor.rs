@@ -62,10 +62,20 @@ pub(super) fn file_badge(kind: Kind, theme: Theme, card: gpui_kit::Hsla) -> Div 
         .child(kind.letters)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times a bare name was taken out of a path by `dirs_shown`, for a test to count: the work is not done once for each pair of files.
+    pub(super) static BARE_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// What stands before the bare name of each changed file: nothing, unless another changed file has the same name, and then its folder,
 /// so that the two can be told apart. (The tip of every row has the whole path.)
 pub(super) fn dirs_shown(paths: &[&str]) -> Vec<String> {
-    let bare = |path: &str| path.rsplit('/').next().unwrap_or(path).to_string();
+    let bare = |path: &str| {
+        #[cfg(test)]
+        BARE_CALLS.with(|calls| calls.set(calls.get() + 1));
+        path.rsplit('/').next().unwrap_or(path).to_string()
+    };
     paths
         .iter()
         .map(|path| {
