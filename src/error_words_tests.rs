@@ -26,11 +26,11 @@ fn a_report_that_cannot_be_made_names_the_folder_and_says_why() {
     let file = dir.join("file");
     std::fs::write(&file, "x").unwrap();
     let out = file.join("reports");
-    let said = crate::report::make(Some(out.as_path())).err().expect("a report cannot be made inside a file");
+    let said = crate::report::make(Some(out.as_path())).expect_err("a report cannot be made inside a file");
     assert_eq!(said, format!("{}: part of the path is not a folder", out.display()));
     // The files of the report are written in a folder of its own: the same words where that folder cannot be made.
     let parts = crate::report::Parts { files: vec![("a.txt".to_string(), "x".to_string())] };
-    let said = crate::report::write(&file, "report", &parts, false).err().expect("a report cannot be written inside a file");
+    let said = crate::report::write(&file, "report", &parts, false).expect_err("a report cannot be written inside a file");
     assert_eq!(said, format!("{}: part of the path is not a folder", file.join("report").display()));
     let _ = std::fs::remove_dir_all(&dir);
 }
