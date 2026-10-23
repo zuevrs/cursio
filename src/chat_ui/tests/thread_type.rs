@@ -21,16 +21,16 @@ fn a_block_of_what_is_said_is_a_block_gap_from_the_next_whoever_sets_the_room() 
     let style = code_blocks::prose_style(Theme::new(Appearance::Dark));
     assert_eq!(style.paragraph_gap, gpui_kit::rems(BLOCK_GAP / 16.0), "the library's gap is the block gap");
     // A list that Cursio draws itself keeps its items a step of the S scale apart, and no further than a block is from the next.
-    assert!(LIST_GAP >= S1 && LIST_GAP < BLOCK_GAP, "a list is tighter than the blocks round it");
+    const { assert!(LIST_GAP >= S1 && LIST_GAP < BLOCK_GAP, "a list is tighter than the blocks round it") };
 }
 
 #[test]
 fn code_and_the_title_of_a_row_are_one_size_and_the_small_print_is_under_them() {
     // A line that has a verb and a path in the mono font has one baseline only if the two are one size.
     assert_eq!(CODE, THREAD_ROW);
-    assert!(THREAD_META < THREAD_ROW && THREAD_ROW < PROSE, "small print, the row, the prose: each a step over the one before");
+    const { assert!(THREAD_META < THREAD_ROW && THREAD_ROW < PROSE, "small print, the row, the prose: each a step over the one before") };
     // What is not the Thread's alone was not moved: the new Thread's room, the menus, the chips and the strips docked on the field read these.
-    assert!(META <= THREAD_META && ROW <= THREAD_ROW, "the Thread's own sizes are never under the shared ones");
+    const { assert!(META <= THREAD_META && ROW <= THREAD_ROW, "the Thread's own sizes are never under the shared ones") };
     assert_eq!((ROW, META), (12.0, 11.0), "the shared sizes are what they were");
 }
 
@@ -38,7 +38,7 @@ fn code_and_the_title_of_a_row_are_one_size_and_the_small_print_is_under_them() 
 fn the_row_of_a_tool_keeps_its_24_point_box_whatever_the_size_of_its_words() {
     // The words are 13 (`THREAD_ROW`) and their own line would be 21; the row is given the line that makes its box the 24 of a control.
     assert_eq!(rich::TOOL_LINE + 4.0, crate::controls::HIT);
-    assert!(THREAD_ROW <= rich::TOOL_LINE, "the words fit the line they are set on");
+    const { assert!(THREAD_ROW <= rich::TOOL_LINE, "the words fit the line they are set on") };
 }
 
 #[test]
