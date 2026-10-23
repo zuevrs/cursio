@@ -18,9 +18,9 @@ pub const LIMIT: Duration = Duration::from_secs(5);
 pub const WALL_LIMIT: Duration = Duration::from_secs(60);
 
 /// The current thread's cumulative CPU time (`CLOCK_THREAD_CPUTIME_ID`), so waiting for the OS scheduler under load is not
-/// counted against a parser's per-input bound.
+/// counted against a parser's per-input bound (or against the ratio of two timings: `palette::goto`).
 #[cfg(unix)]
-fn thread_cpu_time() -> Duration {
+pub fn thread_cpu_time() -> Duration {
     // SAFETY: `ts` is zero-initialized and `clock_gettime(CLOCK_THREAD_CPUTIME_ID)` writes it in place.
     unsafe {
         let mut ts: libc::timespec = std::mem::zeroed();
@@ -30,7 +30,7 @@ fn thread_cpu_time() -> Duration {
 }
 
 #[cfg(not(unix))]
-fn thread_cpu_time() -> Duration {
+pub fn thread_cpu_time() -> Duration {
     Duration::ZERO
 }
 
