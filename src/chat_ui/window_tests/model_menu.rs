@@ -433,6 +433,27 @@ fn typing_in_the_list_of_models_goes_to_the_search_and_narrows_it(cx: &mut TestA
 }
 
 #[gpui_kit::test]
+fn a_press_on_the_row_of_a_long_list_of_models_puts_the_keyboard_in_its_field(cx: &mut TestAppContext) {
+    let items = vec![thirty_models(), levels_of("medium")];
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    step(cx, handle, |window, cx| {
+        pane(window, cx, 860.0);
+        tell(window, cx, &terminal, &view, "omp", &items);
+        press_chip(window, cx, &items);
+    });
+    click(cx, handle, "chat-model-row-model");
+    let open = seen(cx, handle);
+    assert!(open.contains_key("chat-model-search"), "thirty models have a field: {:?}", names_with(&open, "chat-model-"));
+    assert!(names_with(&open, "chat-setting-model-").len() > 3);
+    // What is typed after the press is searched, with no arrow and no Right before it.
+    step(cx, handle, |window, cx| window.input("flash", cx));
+    let left = names_with(&seen(cx, handle), "chat-setting-model-");
+    assert_eq!(left.len(), 3, "three models have the word: {left:?}");
+    shut(cx, handle);
+    shut(cx, handle);
+}
+
+#[gpui_kit::test]
 fn a_choice_sends_what_it_always_sent_the_chip_says_it_and_the_menu_is_shut(cx: &mut TestAppContext) {
     let items = fixtures::learned(&fixtures::claude_code());
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
