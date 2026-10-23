@@ -838,7 +838,9 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
     let pointed = user_box::pointed(&theme);
     // What went along: the pictures are ONE row of small squares at the top of the box, above its words (and in a box of their own where there are
     // no words); the other files are cards above the box, at the same edge.
-    let called = pasted_names(&files.iter().map(String::as_str).collect::<Vec<_>>(), &pasted_dir());
+    let paths: Vec<&str> = files.iter().map(String::as_str).collect();
+    let called = pasted_names(&paths, &pasted_dir());
+    let pastes = paste_chip::names(&paths);
     let stand = media_row::places(files.iter().map(|path| media_row::look_of(path, false)));
     let thumbs_row = (!stand.thumbs.is_empty()).then(|| {
         let thumbs = stand.thumbs.iter().map(|&at| {
@@ -928,7 +930,8 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
     let cards = stand.cards.iter().map(|&at| {
         let name = format!("user-file-{}", ix * 100 + at);
         let (size, lines) = kept_weight(&files[at]);
-        named(file_chip(file_card(&files[at], size, lines, ("user-file", ix * 100 + at), theme), ("user-file-chip", ix * 100 + at)), move || name)
+        let card = file_card(&files[at], pastes[at].as_deref(), size, lines, ("user-file", ix * 100 + at), theme);
+        named(file_chip(card, ("user-file-chip", ix * 100 + at)), move || name)
     });
     // A picture that stands alone, with no words, has a box of its own: the row and the padding of a box, and nothing to press (a box of words is
     // pressed to be edited, and there are no words to edit).
@@ -977,7 +980,9 @@ pub(super) fn edit_row(ix: usize, item: &Item, editing: (Entity<TextareaState>, 
     let (field, files, keyed, has_words) = editing;
     let facts = strip_facts(ix, item, view, cx);
     let questions = facts.as_ref().and_then(|facts| revert_questions(ix, facts.confirm.clone(), facts.asking.clone(), facts.then, theme, view));
-    let called = pasted_names(&files.iter().map(String::as_str).collect::<Vec<_>>(), &pasted_dir());
+    let paths: Vec<&str> = files.iter().map(String::as_str).collect();
+    let called = pasted_names(&paths, &pasted_dir());
+    let pastes = paste_chip::names(&paths);
     let stand = media_row::places(files.iter().map(|path| media_row::look_of(path, false)));
     // The pictures are one row of small squares, each with the x on its corner that takes it off; the other files are cards, each with its own x, under it.
     let thumbs: Vec<AnyElement> = stand
@@ -994,11 +999,19 @@ pub(super) fn edit_row(ix: usize, item: &Item, editing: (Entity<TextareaState>, 
         })
         .collect();
     let chips = stand.cards.iter().map(|&at| {
-        let on = view.clone();
+        let (on, show) = (view.clone(), view.clone());
         let (size, lines) = kept_weight(&files[at]);
-        let chip = file_card(&files[at], size, lines, ("msg-edit-file", ix * 100 + at), theme).on_remove(move |_: &ClickEvent, _, cx| {
+        let chip = file_card(&files[at], pastes[at].as_deref(), size, lines, ("msg-edit-file", ix * 100 + at), theme).on_remove(move |_: &ClickEvent, _, cx| {
             on.update(cx, |this, cx| this.edit_drop(at, cx)).ok();
         });
+        // A text that was pasted comes back into the words of the box when it is pressed, as it does in the field.
+        let chip = if pastes[at].is_some() {
+            chip.on_click(move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                show.update(cx, |this, cx| this.edit_show_paste(at, window, cx)).ok();
+            })
+        } else {
+            chip
+        };
         named(file_chip(chip, ("msg-edit-file-chip", ix * 100 + at)), move || format!("msg-edit-file-{ix}-{at}")).into_any_element()
     });
     // A press on a button of the box does not take the keyboard from the words, nor begin a selection.
@@ -1064,7 +1077,7 @@ pub(super) fn edit_row(ix: usize, item: &Item, editing: (Entity<TextareaState>, 
             move || format!("msg-edit-send-{ix}"),
         )
     };
-    let on_escape = view.clone();
+    let (on_escape, on_paste, on_paste_as_text) = (view.clone(), view.clone(), view.clone());
     let card = div()
         .id(("msg-edit", ix))
         .relative()
@@ -1083,6 +1096,17 @@ pub(super) fn edit_row(ix: usize, item: &Item, editing: (Entity<TextareaState>, 
         .capture_action(move |_: &Escape, window, cx| {
             on_escape.update(cx, |this, cx| this.close_edit(Some(window), cx)).ok();
             cx.stop_propagation();
+        })
+        // A long paste is a chip here only where the box holds chips of files already (`paste_chip`), and ⇧⌘V is always text. The flag of
+        // ⇧⌘V is taken first, so that it never waits for another paste.
+        .capture_action(move |_: &Paste, window, cx| {
+            let as_text = paste_chip::taken_as_text();
+            if !as_text && on_paste.update(cx, |this, cx| this.paste_chip_in_edit(window, cx)).unwrap_or(false) {
+                cx.stop_propagation();
+            }
+        })
+        .on_action(move |_: &crate::actions::PasteAsText, window, cx| {
+            on_paste_as_text.update(cx, |this, cx| this.paste_as_text(window, cx)).ok();
         })
         .when(!thumbs.is_empty(), |this| {
             this.child(named(div().w_full().flex().flex_wrap().gap(px(media_row::GAP)).children(thumbs), move || format!("msg-edit-file-row-{ix}")))

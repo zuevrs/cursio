@@ -1,0 +1,295 @@
+//! A long text that is pasted into the field of a Thread is not put in the field: it is ONE chip over it, as Claude Code and Codex fold
+//! theirs (`build15_paste_chip`; the owner, 2026-10-23, asked what a paste of 20 MB in one line should do, since the field's text area
+//! costs a quarter of a second a frame and most of a second a key at that size, and a message of more than 128 KB cannot be sent at all).
+//! The text is kept ONCE in a private file (`keep_file`, as the words of an `@` mention are) and the chip stands for it: the file goes along
+//! with the message as an attached file does, and the agent opens it as it opens any file. Nothing deletes it; it lives in the temporary
+//! folder, which the system clears, as the file of an element does.
+//!
+//! What is decided (when a paste is long, what the chip is called and what it says, what it shows when it is rested on) is a plain function
+//! with a test, at the top; the window's side is under it: `ChatView::paste_chip` (the key), `show_paste` (a press on the chip) and the
+//! same two for the box that edits an earlier message.
+
+use super::context::Kind;
+use super::*;
+
+/// A paste is folded when it is MORE than this many characters (Codex's own limit). Characters and not bytes: 600 letters of three bytes each
+/// are 600 characters, and stay text.
+pub(super) const MOST_CHARS: usize = 1_000;
+
+/// Whether a text is long enough to be folded. It counts no further than the one character past the limit, so that a text of 20 MB is
+/// told as quickly as one of 2 KB.
+pub(super) fn is_long(words: &str) -> bool {
+    words.chars().nth(MOST_CHARS).is_some()
+}
+
+/// What the chip of the `number`th pasted text of a message is called, counting from 1: `Pasted text`, `Pasted text 2`, `Pasted text 3`;
+/// pictures say `Pasted image 2` the same way.
+pub(super) fn name_of(number: usize) -> String {
+    if number <= 1 { Kind::Paste.title().to_string() } else { format!("{} {number}", Kind::Paste.title()) }
+}
+
+/// What each of the files of one message is called on its card where it is a text that was pasted, by its place among them: the first is
+/// `Pasted text`, the next `Pasted text 2`. Every other file is none. The names follow the files that are there: when the first is taken
+/// off, the second is the first.
+pub(super) fn names(paths: &[&str]) -> Vec<Option<String>> {
+    let dir = context_dir();
+    let mut seen = 0;
+    paths
+        .iter()
+        .map(|path| {
+            (context::kind_of_file(path, &dir) == Some(Kind::Paste)).then(|| {
+                seen += 1;
+                name_of(seen)
+            })
+        })
+        .collect()
+}
+
+/// What the chip says under its name, `312 lines · 14 KB`, in the words of the other chips (`weight_words` says `1 line` for one line and
+/// `bytes_shown` says the size): only what is known. The lines are not counted for a file that is read back from the disk when it is over
+/// `COUNT_LINES_UP_TO`, and then the size is all there is.
+pub(super) fn about(size: Option<u64>, lines: Option<usize>) -> String {
+    let lines = lines.and_then(|lines| weight_words(None, Some(lines)));
+    [lines, size.map(bytes_shown)].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ")
+}
+
+/// How many lines of the text the chip shows when it is rested on, and how wide each of them may be: what the chip of an element shows.
+const TIP_LINES: usize = 8;
+const TIP_WIDTH: usize = 100;
+/// How much of the text is looked at for those lines: a paste of 20 MB in one line must not be read for eight lines of a hundred characters.
+const TIP_READ: usize = 16 << 10;
+
+/// A text of at most `most` characters: longer is cut, with an ellipsis for the last of them, between characters and never in the middle
+/// of one. It counts no further than `most`, so a line of 20 MB costs no more than one of a hundred characters.
+fn cut(text: &str, most: usize) -> String {
+    if text.chars().nth(most).is_none() {
+        return text.to_string();
+    }
+    let mut kept: String = text.chars().take(most.saturating_sub(1)).collect();
+    kept.push('\u{2026}');
+    kept
+}
+
+/// The first lines of the text, each cut, up to eight of them with a line of an ellipsis after them where there are more: what the person
+/// sees when the pointer rests on the chip, so that two chips are told apart. Blank lines are left out and the indent of a line is kept.
+/// It looks at the first `TIP_READ` bytes of the text and no more. None where there is nothing to show.
+pub(super) fn tip(words: &str) -> Option<String> {
+    let mut end = words.len().min(TIP_READ);
+    while !words.is_char_boundary(end) {
+        end -= 1;
+    }
+    let mut lines: Vec<String> = Vec::new();
+    for line in words[..end].lines().map(str::trim_end).filter(|line| !line.is_empty()) {
+        if lines.len() == TIP_LINES {
+            lines.push("\u{2026}".to_string());
+            break;
+        }
+        lines.push(cut(line, TIP_WIDTH));
+    }
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+/// What the last line of the chip's tooltip says in the field: what a press does, and the key that pastes the same words as text, for the
+/// paste with that key is never folded. The keys are said as the menus say them (`⇧⌘V`).
+pub(super) const HINT: &str = "Show in field \u{b7} \u{21e7}\u{2318}V pastes as text";
+
+/// What the chip says when it is rested on in the field: the first lines of its words, where they are known, and then the hint.
+pub(super) fn tip_in_field(path: &str) -> String {
+    match preview(path) {
+        Some(lines) => format!("{lines}\n{HINT}"),
+        None => HINT.to_string(),
+    }
+}
+
+/// How many previews are remembered: one past it, they are read again as the chips that need them are drawn.
+const MOST_PREVIEWS: usize = 64;
+
+std::thread_local! {
+    /// The first lines of a pasted text, by the path of its file (`preview`): a list draws its chips again at every frame, so the file is
+    /// read on the first frame that needs its lines and never after, and the paste itself gives them at once.
+    static PREVIEWS: RefCell<HashMap<String, Option<String>>> = RefCell::new(HashMap::new());
+}
+
+/// The first lines of the text that the file at `path` holds (`tip`), for the chip of a paste that was kept before (a draft that was
+/// brought back) or that was sent. It reads the first `TIP_READ` bytes of the file, once.
+pub(super) fn preview(path: &str) -> Option<String> {
+    if let Some(known) = PREVIEWS.with(|seen| seen.borrow().get(path).cloned()) {
+        return known;
+    }
+    let read = std::fs::File::open(path).ok().and_then(|file| {
+        use std::io::Read as _;
+        let mut head = Vec::new();
+        file.take(TIP_READ as u64).read_to_end(&mut head).ok()?;
+        tip(&String::from_utf8_lossy(&head))
+    });
+    note_preview(path, read.clone());
+    read
+}
+
+fn note_preview(path: &str, lines: Option<String>) {
+    PREVIEWS.with(|seen| {
+        let mut seen = seen.borrow_mut();
+        if seen.len() >= MOST_PREVIEWS {
+            seen.clear();
+        }
+        seen.insert(path.to_string(), lines);
+    });
+}
+
+/// The chip of a text that was pasted: the glyph of a text, its name (`Pasted text`, `Pasted text 2`: `names`) and under it what is known
+/// of its weight (`about`). No badge stands beside the name: the lines and the size are said once, in the line under it.
+pub(super) fn paste_card(name: &str, tip: String, size: Option<u64>, lines: Option<usize>, id: (&'static str, usize), theme: Theme) -> Attachment {
+    let media = AttachmentMedia::new().child(glyph(Kind::Paste.icon(), crate::controls::ICON, theme.text_dim));
+    attachment_card(name.to_string(), tip, media, about(size, lines), None, None, id, theme)
+}
+
+/// What a folded paste is, once it is a file: where it is and what is known of it.
+pub(super) struct Kept {
+    pub path: PathBuf,
+    pub size: u64,
+    pub lines: Option<usize>,
+}
+
+/// The text as the private file that goes along with the message: written whole or not at all (`keep_file`), and the same text again is the
+/// same file. What the chip says of it (its first lines, its weight) is remembered with the path, so that drawing it reads nothing.
+pub(super) fn keep(words: String, dir: &Path) -> std::io::Result<Kept> {
+    let first_lines = tip(&words);
+    let bytes = words.into_bytes();
+    let path = keep_file(&bytes, Kind::Paste.word(), Kind::Paste.extension(), dir)?;
+    let (size, lines) = (bytes.len() as u64, lines_in(&bytes));
+    if let Some(name) = path.to_str() {
+        note_preview(name, first_lines);
+        note_weight(name, size, lines);
+    }
+    Ok(Kept { path, size, lines })
+}
+
+std::thread_local! {
+    /// Whether the next paste is to be taken as it is, whatever its length: ⇧⌘V says so and then asks for the paste that the keyboard has
+    /// (`ChatView::paste_as_text`), which takes it back first (`taken_as_text`). A window is one thread, so one flag for each app.
+    static AS_TEXT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the paste that is being handled was asked for with ⇧⌘V (it is text, never a chip). Read once: it never waits for a later paste.
+pub(super) fn taken_as_text() -> bool {
+    AS_TEXT.with(|flag| flag.replace(false))
+}
+
+impl ChatView {
+    /// ⇧⌘V: the paste that is never a chip, which is the key that Cursor has for a paste of the words as they are. It says so and pastes as
+    /// ⌘V does, and the words go into the field, or into the box that edits a message, whatever their number. The paste is asked for as an
+    /// action and runs after this one (the window hands an action over once the key is done), so the flag stands until it is there.
+    pub(super) fn paste_as_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        AS_TEXT.with(|flag| flag.set(true));
+        window.dispatch_action(Box::new(Paste), cx);
+    }
+
+    /// ⌘V with words on the clipboard that are long (`is_long`) while the field has the keyboard: they are not put in the field but kept as
+    /// a file, under a chip over it, and the field stays as it was. Whether the key was the chip's; shorter words are the field's, and so
+    /// are the words of a Thread that is on another computer, which cannot be given a file of this one.
+    pub(super) fn paste_chip(&mut self, item: Option<&ClipboardItem>, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.local || !self.focus.is_focused(window) {
+            return false;
+        }
+        let Some(words) = item.and_then(ClipboardItem::text).filter(|words| is_long(words)) else { return false };
+        let held: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
+        if let Some(kept) = self.fold(words, &held, cx)
+            && let Some(path) = kept.path.to_str().map(str::to_string)
+        {
+            self.files.push(Attached { path, size: kept.size, lines: kept.lines, pill: None });
+            self.draft_edited = true;
+            self.draft_save_now(cx);
+        }
+        cx.notify();
+        true
+    }
+
+    /// ⌘V in the box that edits an earlier message: a chip where the box holds chips of files already (`msg-edit-file-N-M`), and text where
+    /// it does not (the box is words, and a paste into it was always words). Whether the key was the chip's.
+    pub(super) fn paste_chip_in_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.local {
+            return false;
+        }
+        let Some((ix, field, held)) = self.editing.as_ref().map(|edit| (edit.ix, edit.field.clone(), edit.files.clone())) else { return false };
+        if held.is_empty() || !gpui_kit::Focusable::focus_handle(&field, cx).is_focused(window) {
+            return false;
+        }
+        let item = cx.read_from_clipboard();
+        let Some(words) = item.as_ref().and_then(ClipboardItem::text).filter(|words| is_long(words)) else { return false };
+        if let Some(kept) = self.fold(words, &held, cx)
+            && let Some(path) = kept.path.to_str().map(str::to_string)
+            && let Some(edit) = self.editing.as_mut().filter(|edit| edit.ix == ix)
+        {
+            edit.files.push(path);
+            self.sync_open_edit_draft(cx);
+            self.draft_save_now(cx);
+            self.remeasure_message(ix, cx);
+        }
+        cx.notify();
+        true
+    }
+
+    /// What a long paste is kept as: the file, or none where nothing is to be added: the text is larger than any message takes, it could not
+    /// be kept, the message has all the files it takes (a line says which, as it does for an attached file and for a mention), or the same
+    /// words are among `held` already (the same words are the one file, as the same picture is).
+    fn fold(&mut self, words: String, held: &[String], cx: &mut Context<Self>) -> Option<Kept> {
+        let lead = Kind::Paste.lead();
+        if let Some(said) = refusal_words(&lead, words.len() as u64, false, "") {
+            self.terminal.update(cx, |terminal, cx| terminal.note(&said, cx));
+            return None;
+        }
+        let kept = match keep(words, &context_dir()) {
+            Ok(kept) => kept,
+            Err(why) => {
+                self.terminal.update(cx, |terminal, cx| terminal.note(&format!("{lead}: it could not be kept for the message: {why}"), cx));
+                return None;
+            }
+        };
+        if kept.path.to_str().is_some_and(|path| held.iter().any(|held| held == path)) {
+            return None;
+        }
+        if held.len() >= MOST_FILES {
+            self.terminal.update(cx, |terminal, cx| terminal.note(&format!("{lead}: {MOST_FILES} files are the most that go along with a message"), cx));
+            return None;
+        }
+        Some(kept)
+    }
+
+    /// The words of a kept paste, as they were pasted. None, with a line, where the file cannot be read any more.
+    fn read_paste(&mut self, path: &str, cx: &mut Context<Self>) -> Option<String> {
+        match std::fs::read_to_string(path) {
+            Ok(words) => Some(words),
+            Err(why) => {
+                let lead = Kind::Paste.lead();
+                self.terminal.update(cx, |terminal, cx| terminal.note(&format!("{lead} is not there to show: {why}"), cx));
+                None
+            }
+        }
+    }
+
+    /// A press on the chip in the field: the words come back into the field at the caret, byte for byte (the last newline too), the caret is
+    /// after them, and the chip goes. Where the file is gone a line says so and the chip stays for the x to take away.
+    pub(super) fn show_paste(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(path) = self.files.get(at).map(|file| file.path.clone()) else { return };
+        let Some(words) = self.read_paste(&path, cx) else { return };
+        self.composer.update(cx, |input, cx| {
+            input.insert(words, window, cx);
+            input.focus(window, cx);
+        });
+        self.detach(at, cx);
+    }
+
+    /// The same press on a chip of the box that edits an earlier message: the words go into that box.
+    pub(super) fn edit_show_paste(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((field, path)) = self.editing.as_ref().and_then(|edit| edit.files.get(at).map(|path| (edit.field.clone(), path.clone()))) else { return };
+        let Some(words) = self.read_paste(&path, cx) else { return };
+        field.update(cx, |input, cx| {
+            input.insert(words, window, cx);
+            input.focus(window, cx);
+        });
+        self.edit_drop(at, cx);
+    }
+}
+
+#[cfg(test)]
+mod tests;

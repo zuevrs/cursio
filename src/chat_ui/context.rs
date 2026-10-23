@@ -24,14 +24,16 @@ pub enum Kind {
     Symbol,
     /// An element that was picked on a page in the browser (`element_chip`): it is not asked for with an `@`, the browser puts it there.
     Element,
+    /// A long text that was pasted into the field (`paste_chip`): it is not asked for with an `@` either, the paste puts it there.
+    Paste,
 }
 
 impl Kind {
     /// Every kind: where the kinds are listed, so that a new one is not missed in one of the lists.
-    pub const ALL: [Kind; 6] = [Kind::Diff, Kind::Terminal, Kind::Folder, Kind::Url, Kind::Symbol, Kind::Element];
+    pub const ALL: [Kind; 7] = [Kind::Diff, Kind::Terminal, Kind::Folder, Kind::Url, Kind::Symbol, Kind::Element, Kind::Paste];
 
-    /// The word after the `@` that names it (and the first word of the name of the file that it is kept in: an element has no `@`, the
-    /// browser puts it there, so its word is only that).
+    /// The word after the `@` that names it (and the first word of the name of the file that it is kept in: an element and a paste have
+    /// no `@`, the browser and the paste put them there, so their word is only that).
     pub fn word(self) -> &'static str {
         match self {
             Kind::Diff => "diff",
@@ -40,14 +42,16 @@ impl Kind {
             Kind::Url => "url",
             Kind::Symbol => "symbol",
             Kind::Element => "element",
+            Kind::Paste => "paste",
         }
     }
 
     /// How a line of the Thread names it when it could not be kept or does not fit: by its `@` where an `@` names it (`@diff`), and by what
-    /// it is where it has none (`The element`).
+    /// it is where it has none (`The element`, `The pasted text`).
     pub fn lead(self) -> String {
         match self {
             Kind::Element => "The element".to_string(),
+            Kind::Paste => "The pasted text".to_string(),
             Kind::Diff | Kind::Terminal | Kind::Folder | Kind::Url | Kind::Symbol => format!("@{}", self.word()),
         }
     }
@@ -61,6 +65,7 @@ impl Kind {
             Kind::Url => "Page",
             Kind::Symbol => "Symbol",
             Kind::Element => "Element",
+            Kind::Paste => "Pasted text",
         }
     }
 
@@ -73,6 +78,8 @@ impl Kind {
             Kind::Symbol => assets::FILE_CODE,
             // The glyph that the Inspect button wears in the card of the browser: the chip is what that button picked.
             Kind::Element => assets::SCAN,
+            // A page with lines of text on it: what a long paste is, and no file of code.
+            Kind::Paste => assets::FILE_TEXT,
         }
     }
 
@@ -81,7 +88,7 @@ impl Kind {
         match self {
             Kind::Diff => "diff",
             Kind::Url | Kind::Element => "md",
-            Kind::Terminal | Kind::Folder | Kind::Symbol => "txt",
+            Kind::Terminal | Kind::Folder | Kind::Symbol | Kind::Paste => "txt",
         }
     }
 
@@ -90,6 +97,7 @@ impl Kind {
     pub fn tip(self, words: &str) -> Option<String> {
         match self {
             Kind::Element => super::element_chip::tip(words),
+            Kind::Paste => super::paste_chip::tip(words),
             Kind::Diff | Kind::Terminal | Kind::Folder | Kind::Url | Kind::Symbol => None,
         }
     }

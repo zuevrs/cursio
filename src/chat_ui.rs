@@ -87,6 +87,8 @@ pub(crate) use omp_settings::Door as OmpDoor;
 #[cfg(test)]
 pub(crate) use omp_settings::stand_in_for_omp;
 mod page;
+// A long text that is pasted into the field is one chip over it (`build15_paste_chip`), and not a page of words in it.
+mod paste_chip;
 mod pictures;
 mod rest;
 mod rich;
@@ -598,8 +600,23 @@ fn keep_file(bytes: &[u8], stem: &str, extension: &str, dir: &Path) -> std::io::
     if std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file() && meta.len() == bytes.len() as u64) {
         return Ok(path);
     }
-    let _ = std::fs::remove_file(&path);
-    std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path)?.write_all(bytes)?;
+    // Whole or not at all, as `install::rewrite` writes a file: the bytes go to a file of their own beside it, which takes the name by a
+    // rename, so that a write that is cut short (a full disk, a crash) leaves no half of a file under the name that a chip stands for.
+    // What is under the name already (the half that an older write left, a link) is replaced by the rename and not followed. Not synced to
+    // the disk: it is a temporary file, which the system clears in time, and a sync of 20 MB is what a paste would wait for.
+    static MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let staging = dir.join(format!(".{stem}-{}-{}.part", std::process::id(), MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let written = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&staging)
+        .and_then(|mut file| file.write_all(bytes))
+        .and_then(|()| std::fs::rename(&staging, &path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&staging);
+    }
+    written?;
     Ok(path)
 }
 

@@ -2090,11 +2090,19 @@ pub(super) fn file_chip(card: Attachment, id: (&'static str, usize)) -> gpui_kit
 
 /// A file, as a card: what kind it is, and where it is when it is rested on. What it weighs in the message that it goes along with is a
 /// badge beside its name (see `weight_words`), so that the weight is seen before the message is sent. A picture is not a card but a
-/// thumbnail with no words (`media_row::look_of` tells which, and `media_row::thumbnail` draws it): it is never given here.
-pub(super) fn file_card(path: &str, size: Option<u64>, lines: Option<usize>, id: (&'static str, usize), theme: Theme) -> Attachment {
+/// thumbnail with no words (`media_row::look_of` tells which, and `media_row::thumbnail` draws it): it is never given here. `called` is
+/// what a text that was pasted is named by its place among the files of the message (`paste_chip::names`); another file is not named by it.
+pub(super) fn file_card(path: &str, called: Option<&str>, size: Option<u64>, lines: Option<usize>, id: (&'static str, usize), theme: Theme) -> Attachment {
     // What a mention read for a message that was sent is still a pill of its kind, under the message, and not a file with a made-up name.
     if let Some(kind) = context::kind_of_file(path, &context_dir()) {
-        return context_card(&context::Pill { kind, label: kind.title().to_string(), tip: None }, path, size, lines, id, theme);
+        let pill = context::Pill { kind, label: kind.title().to_string(), tip: None };
+        // A text that was pasted says its first lines when it is rested on (a path of the temporary folder says nothing to a person), and
+        // under its name its lines and its size.
+        if kind == context::Kind::Paste {
+            let tip = paste_chip::preview(path).unwrap_or_else(|| context_tip(&pill, path));
+            return paste_chip::paste_card(called.unwrap_or(kind.title()), tip, size, lines, id, theme);
+        }
+        return context_card(&pill, path, size, lines, id, theme);
     }
     let name = media_row::name_on_chip(path, None);
     let extension = Path::new(path).extension().map(|extension| extension.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
@@ -2218,6 +2226,19 @@ pub(super) fn kept_weight(path: &str) -> (Option<u64>, Option<usize>) {
         read
     });
     weight.map_or((None, None), |(size, lines)| (Some(size), lines))
+}
+
+/// What a file that the window has just made weighs, said by the one who made it (a pasted text: it has the words in hand, and its lines
+/// are counted however long it is), so that its chip in the message says the same without the file being read again, which for a text of
+/// 20 MB is a read that a frame would wait for.
+pub(super) fn note_weight(path: &str, size: u64, lines: Option<usize>) {
+    KEPT_WEIGHTS.with(|seen| {
+        let mut seen = seen.borrow_mut();
+        if seen.len() >= MOST_KEPT_WEIGHTS {
+            seen.clear();
+        }
+        seen.insert(path.to_string(), Some((size, lines)));
+    });
 }
 
 /// The size of the file at `path` and, for a text that is not too long to count (`COUNT_LINES_UP_TO`), its lines; none when it cannot be read.
