@@ -190,6 +190,11 @@ fn a_message_that_was_sent_has_its_pictures_in_a_row_at_the_top_of_its_box_and_i
         let notes_card = boxes["user-file-4"];
         assert!(notes_card.1 + notes_card.3 <= card.1 + 0.5, "the file is above the box: {notes_card:?} {card:?}");
         assert!(boxes.get("user-file-weight-0").is_none(), "no badge for a picture");
+        // A press on a picture is not a press on the box of words that it stands in: that one opens the box that edits the words.
+        click_named(window, cx, "user-file-0");
+        assert!(!frames_of(window, cx).contains_key("msg-edit-box-0"), "a press on a picture is no edit");
+        click_named(window, cx, "msg-box-0");
+        assert!(frames_of(window, cx).contains_key("msg-edit-box-0"), "a press on the words is, so the press on the picture was held back and not lost");
     })
     .unwrap();
 }
