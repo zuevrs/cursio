@@ -1700,3 +1700,6 @@ pub(super) fn plan_row(steps: &[Step], ix: usize, theme: Theme, view: &WeakEntit
         })
         .into_any_element()
 }
+
+#[cfg(test)]
+mod hostile_tests;

@@ -1354,3 +1354,6 @@ pub(super) fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &
     named(card, move || format!("chat-code-{id}")).into_any_element()
 }
 
+
+#[cfg(test)]
+mod hostile_tests;
