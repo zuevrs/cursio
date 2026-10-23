@@ -230,21 +230,30 @@ impl Look {
 
 /// What the part of the track that is not filled is: a well one step off the menu (`WELL`), or today's near-black well.
 const WELL: f32 = 0.08;
+/// The slim track is 6 points thick and its well one step more, so that a thin line is still a line on a paper scheme.
+const WELL_SLIM: f32 = 0.12;
 fn well_of(theme: &Theme, look: Look) -> Hsla {
     match look {
         Look::Now => theme.sunken,
-        Look::Slim | Look::Calm => crate::theme::mix(theme.overlay, theme.text, WELL),
+        Look::Slim => crate::theme::mix(theme.overlay, theme.text, WELL_SLIM),
+        Look::Calm => crate::theme::mix(theme.overlay, theme.text, WELL),
     }
 }
 
-/// What the fill is at its far end, for a knob at `place`.
+/// The least that a mark on the track reads on what it lies on, as the web counts contrast (WCAG 1.4.11, the contrast audit's `MARK`),
+/// and the little more that keeps a rounded colour over it.
+const SEEN: f32 = 3.0;
+const SLACK: f32 = 0.05;
+
+/// What the fill is at its far end, for a knob at `place`: and never lighter than the white of the knob can be seen on.
 const EASE: f32 = 1.0 / 3.0;
 fn end_of(theme: &Theme, place: f32, look: Look) -> Hsla {
-    match look {
-        Look::Now => fill_at(theme, place),
+    let raw = match look {
+        Look::Now => return fill_at(theme, place),
         Look::Calm => crate::theme::mix(fill_at(theme, place), theme.pick, EASE),
         Look::Slim => crate::theme::mix(theme.pick, glow_of(theme), if place >= 0.999 { 0.45 } else { 0.0 }),
-    }
+    };
+    crate::theme::readable(raw, theme.on_pick, SEEN + SLACK)
 }
 
 /// The ink of the lit level's name, for a look.
@@ -253,13 +262,12 @@ fn name_ink_of(theme: &Theme, place: f32, look: Look) -> Hsla {
 }
 
 /// How far the knob's white is taken towards the text, as little as it takes to read three to one on what it lies on.
-const SEEN: f32 = 3.0;
 fn ring_of(theme: &Theme, look: Look) -> Hsla {
     let on = [well_of(theme, look), theme.overlay];
     let mut step = 0.0;
     loop {
         let ring = crate::theme::mix(theme.on_pick, theme.text, step);
-        if look == Look::Now || step >= 1.0 || on.iter().all(|ground| crate::theme::contrast(ring, *ground) >= SEEN + 0.05) {
+        if look == Look::Now || step >= 1.0 || on.iter().all(|ground| crate::theme::contrast(ring, *ground) >= SEEN + SLACK) {
             return ring;
         }
         step += 0.02;
@@ -285,15 +293,23 @@ fn shadow_of(theme: &Theme, look: Look) -> Vec<BoxShadow> {
     shadow
 }
 
-/// The ink of a stop's dot: on the fill (left of the knob) and on the well.
+/// The ink of a stop's dot: on the fill (left of the knob) and on the well. It starts at the amounts of the design (white at 70 per cent
+/// on the fill, the text at 35 per cent on the well) and is made stronger, two points at a time, only as far as it takes to read `SEEN`.
 const DOT_ON_FILL: f32 = 0.70;
 const DOT_ON_WELL: f32 = 0.35;
+fn firmed(ink: Hsla, first: f32, ground: Hsla) -> Hsla {
+    let mut alpha = first;
+    while alpha < 1.0 && crate::theme::contrast(crate::theme::over(Hsla { a: alpha, ..ink }, ground), ground) < SEEN + SLACK {
+        alpha = (alpha + 0.02).min(1.0);
+    }
+    Hsla { a: alpha, ..ink }
+}
 fn dot_of(theme: &Theme, look: Look, on_fill: bool) -> Hsla {
     match (look, on_fill) {
         (Look::Now, true) => theme.on_pick.opacity(0.85),
         (Look::Now, false) => theme.text_faint,
-        (_, true) => theme.on_pick.opacity(DOT_ON_FILL),
-        (_, false) => theme.text.opacity(DOT_ON_WELL),
+        (_, true) => firmed(theme.on_pick, DOT_ON_FILL, end_of(theme, 1.0, look)),
+        (_, false) => firmed(theme.text, DOT_ON_WELL, well_of(theme, look)),
     }
 }
 
@@ -338,6 +354,8 @@ const STARS_SLIM: [(f32, f32, f32, u64); 5] = [(0.10, 1.0, 1.5, 2600), (0.28, 3.
 /// reduced motion and in a scripted run, and a run that steps the clock by hand takes its pictures of the still one).
 fn star(ix: usize, theme: &Theme, look: Look) -> AnyElement {
     let (at, top, size, period) = if look == Look::Slim { STARS_SLIM[ix] } else { STARS[ix] };
+    // The stops are 3 points now and a star is to stay smaller than a stop, or the two are the same dots.
+    let size = if look == Look::Calm { size * 0.75 } else { size };
     let rest = (0.55 + 0.15 * (ix % 3) as f32) * if look == Look::Slim { 0.8 } else { 1.0 };
     let dot = widgets::dot(theme.on_pick.opacity(rest), size).absolute().left(relative(at)).top(px(top));
     if !widgets::moves() || widgets::step_mode() {
@@ -906,7 +924,7 @@ mod tests {
     fn mock_numbers_of_the_three_looks_for_the_report() {
         use crate::theme::{contrast, mix, over};
         for look in [Look::Now, Look::Slim, Look::Calm] {
-            println!("\nLOOK {look:?}\nscheme            well/menu  knob/well ring/well ring/menu knob/endTop knob/end.6 dot/well dotfill6 dotfillTop  name/menu");
+            println!("\nLOOK {look:?}\nscheme            well/menu  knob/well ring/well ring/menu knob/endTop knob/end.6 dot/well dotfill6 dotfillTop  name/menu  a(well) a(fill)");
             let shape = look.shape();
             for scheme in crate::theme::schemes::all() {
                 let theme = Theme::from_scheme(&scheme);
@@ -925,7 +943,7 @@ mod tests {
                         .fold(f32::MAX, f32::min)
                 };
                 println!(
-                    "{:<16} {:>9.2} {:>10.2} {:>8.2} {:>8.2} {:>11.2} {:>10.2} {:>7.2} {:>9.2} {:>12.2} {:>10.2}",
+                    "{:<16} {:>9.2} {:>10.2} {:>8.2} {:>8.2} {:>11.2} {:>10.2} {:>7.2} {:>9.2} {:>12.2} {:>10.2} {:>8.2} {:>8.2}",
                     scheme.id,
                     contrast(well, theme.overlay),
                     contrast(knob, well),
@@ -937,6 +955,8 @@ mod tests {
                     under(0.6, 6),
                     under(1.0, 6),
                     contrast(name_ink_of(&theme, 0.6, look), theme.overlay),
+                    dot_of(&theme, look, false).a,
+                    dot_of(&theme, look, true).a,
                 );
             }
         }
