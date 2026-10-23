@@ -3276,3 +3276,6 @@ mod tests {
         });
     }
 }
+
+#[cfg(all(test, feature = "offscreen"))]
+mod hint_window_tests;
