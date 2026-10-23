@@ -27,7 +27,7 @@ fn step<R>(cx: &mut TestAppContext, handle: AnyWindowHandle, what: impl FnOnce(&
 
 /// What the window draws now, in a step of its own.
 fn seen(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Boxes {
-    step(cx, handle, |window, cx| drawn_again(window, cx))
+    step(cx, handle, drawn_again)
 }
 
 /// Presses a key in a step of its own.
@@ -42,7 +42,7 @@ fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
 
 /// Shuts what is open with Escape, so that the next step begins with nothing open.
 fn shut(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    step(cx, handle, |window, cx| close_menu(window, cx));
+    step(cx, handle, close_menu);
 }
 
 /// A pane that is `width` wide, tall enough for a menu.

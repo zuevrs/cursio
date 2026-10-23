@@ -556,6 +556,9 @@ struct HostState {
     menu: Option<Entity<ModelMenu>>,
 }
 
+/// What is told when the menu opens or shuts: whether it is open now.
+type OpenChange = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
+
 /// A button that opens the first menu over itself, as the library's `dropdown_menu` does for a `PopupMenu`: the menu is made when it opens
 /// and again every time, so that it says what the agent says now, and it is let go of when it shuts.
 #[derive(IntoElement)]
@@ -566,7 +569,7 @@ pub(super) struct ModelMenuButton {
     control: Arc<chat_options::ModelControl>,
     live: LiveTheme,
     view: WeakEntity<ChatView>,
-    on_open_change: Option<Rc<dyn Fn(&bool, &mut Window, &mut App)>>,
+    on_open_change: Option<OpenChange>,
 }
 
 impl ModelMenuButton {
