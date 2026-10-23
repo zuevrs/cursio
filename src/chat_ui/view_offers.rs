@@ -568,20 +568,29 @@ impl ChatView {
 
     /// What the cards of the pictures that were pasted say, for a test to read: a line for the field and one for each message that has
     /// some (`field: ["Pasted image"]`, `message 3: ["Pasted image", "Pasted image 2"]`). A file that is no pasted picture is not told.
+    /// The cards of the texts that were pasted are told the same way after them, under `text` (`text field: ["Pasted text"]`).
     pub fn pasted_lines(&self, cx: &App) -> Vec<String> {
         let dir = pasted_dir();
         let called = |paths: Vec<&str>| pasted_names(&paths, &dir).into_iter().flatten().collect::<Vec<_>>();
+        let said = |paths: Vec<&str>| paste_chip::names(&paths).into_iter().flatten().collect::<Vec<_>>();
         let mut lines = Vec::new();
-        let field = called(self.files.iter().map(|file| file.path.as_str()).collect());
+        let in_field: Vec<&str> = self.files.iter().map(|file| file.path.as_str()).collect();
+        let (field, texts) = (called(in_field.clone()), said(in_field));
         if !field.is_empty() {
             lines.push(format!("field: {field:?}"));
+        }
+        if !texts.is_empty() {
+            lines.push(format!("text field: {texts:?}"));
         }
         if let Some(log) = self.terminal.read(cx).chat() {
             for (ix, item) in log.items.iter().enumerate() {
                 if let Item::User { files, .. } = item {
-                    let sent = called(files.iter().map(String::as_str).collect());
+                    let (sent, texts) = (called(files.iter().map(String::as_str).collect()), said(files.iter().map(String::as_str).collect()));
                     if !sent.is_empty() {
                         lines.push(format!("message {ix}: {sent:?}"));
+                    }
+                    if !texts.is_empty() {
+                        lines.push(format!("text message {ix}: {texts:?}"));
                     }
                 }
             }
