@@ -268,8 +268,17 @@ const KEEP: usize = 5000;
 /// found again by a few letters.
 const LONGEST: usize = 600;
 
+/// How many times each command is in what was read of a shell's file.
+pub type Counts = HashMap<String, u32>;
+
 /// The commands in the file of a shell, the latest first, each one once.
 pub fn load(kind: Kind, path: &Path) -> std::io::Result<Vec<String>> {
+    load_counted(kind, path).map(|(commands, _)| commands)
+}
+
+/// The same, and how often each of them was run in all that was read: the line that is run every day is not the one that
+/// happened to be run last, and a suggestion is chosen by the first.
+pub fn load_counted(kind: Kind, path: &Path) -> std::io::Result<(Vec<String>, Counts)> {
     let mut file = std::fs::File::open(path)?;
     let length = file.metadata()?.len();
     let mut bytes = Vec::new();
@@ -283,7 +292,23 @@ pub fn load(kind: Kind, path: &Path) -> std::io::Result<Vec<String>> {
     } else {
         file.read_to_end(&mut bytes)?;
     }
-    Ok(latest_first(parse(kind, &bytes)))
+    Ok(counted(parse(kind, &bytes)))
+}
+
+/// The commands newest first, each once, and how many times each was in all of `commands`.
+fn counted(commands: Vec<String>) -> (Vec<String>, Counts) {
+    let mut all: Counts = HashMap::new();
+    for command in &commands {
+        match all.get_mut(command.as_str()) {
+            Some(times) => *times += 1,
+            None => {
+                all.insert(command.clone(), 1);
+            }
+        }
+    }
+    let kept = latest_first(commands);
+    let counts = kept.iter().map(|command| (command.clone(), all.get(command.as_str()).copied().unwrap_or(1))).collect();
+    (kept, counts)
 }
 
 /// The commands of a file as the shell wrote it, the oldest first, and as
@@ -402,15 +427,13 @@ fn unescape_fish(text: &str) -> Option<String> {
 /// Takes out what is nothing to look for: an empty line, a paste of a page,
 /// and the commands that only leave.
 fn clean(commands: Vec<String>) -> Vec<String> {
-    commands
-        .into_iter()
-        .map(|command| command.trim().to_string())
-        .filter(|command| {
-            !command.is_empty()
-                && command.chars().count() <= LONGEST
-                && !matches!(command.as_str(), "exit" | "logout" | "clear")
-        })
-        .collect()
+    commands.into_iter().map(|command| command.trim().to_string()).filter(|command| worth_looking_for(command)).collect()
+}
+
+/// Whether a command (with no blanks round it) is one to look for: not empty, not a paste of a page, not one that only
+/// leaves. The commands that Cursio keeps of its own (`typeahead::Log`) are held to the same.
+pub fn worth_looking_for(command: &str) -> bool {
+    !command.is_empty() && command.chars().count() <= LONGEST && !matches!(command, "exit" | "logout" | "clear")
 }
 
 /// The commands newest first, each only as it was last run.
@@ -461,11 +484,23 @@ pub struct Cache {
     slots: Mutex<HashMap<Option<Kind>, Slot>>,
     /// How long what was looked at is believed.
     recheck: Duration,
+    /// What was run in the panes of this Mac, in Cursio's own file; and, for a computer that is not this one, what was run
+    /// in this session of the window, which is not written anywhere (its folders are not this Mac's).
+    own: Arc<crate::typeahead::Log>,
+    elsewhere: Mutex<Arc<crate::typeahead::Log>>,
+}
+
+/// What a shell's file said when it was last read: the commands, the latest first, and how many times each was run.
+#[derive(Clone, Default)]
+pub struct Past {
+    pub commands: Arc<Vec<String>>,
+    pub counts: Arc<Counts>,
 }
 
 #[derive(Default)]
 struct Slot {
     commands: Arc<Vec<String>>,
+    counts: Arc<Counts>,
     /// What the file was like when it was read.
     stamp: Option<(SystemTime, u64)>,
     checked: Option<Instant>,
@@ -485,7 +520,21 @@ impl Cache {
     }
 
     fn checking_every(place: Place, recheck: Duration) -> Arc<Cache> {
-        Arc::new(Cache { place: Mutex::new(place), slots: Mutex::new(HashMap::new()), recheck })
+        Arc::new(Cache {
+            place: Mutex::new(place),
+            slots: Mutex::new(HashMap::new()),
+            recheck,
+            own: Arc::new(own_log()),
+            elsewhere: Mutex::new(Arc::new(crate::typeahead::Log::in_memory())),
+        })
+    }
+
+    /// What Cursio has seen run in its panes, for the place the commands are of.
+    pub fn own(&self) -> Arc<crate::typeahead::Log> {
+        match *self.place.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) {
+            Place::Here(_) => self.own.clone(),
+            Place::There(_) | Place::Nowhere => self.elsewhere.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone(),
+        }
     }
 
     /// Whether the commands are those of another computer.
@@ -499,12 +548,18 @@ impl Cache {
         if *current != place {
             *current = place;
             self.slots.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
+            *self.elsewhere.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Arc::new(crate::typeahead::Log::in_memory());
         }
     }
 
     /// The commands of a shell, the latest first: what was read last, which is
     /// nothing until the first reading is over.
     pub fn commands(self: &Arc<Self>, kind: Kind) -> Arc<Vec<String>> {
+        self.past(kind).commands
+    }
+
+    /// The same, with how many times each command was run: what a suggestion is chosen from.
+    pub fn past(self: &Arc<Self>, kind: Kind) -> Past {
         let place = self.place.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
         // The commands of another computer are the ones of the shell that it
         // has, whichever this is.
@@ -517,7 +572,7 @@ impl Cache {
         let first = slot.checked.is_none();
         let due = slot.checked.is_none_or(|at| at.elapsed() >= self.recheck);
         if slot.loading || !due {
-            return slot.commands.clone();
+            return slot.past();
         }
         slot.checked = Some(Instant::now());
         match place {
@@ -527,7 +582,7 @@ impl Cache {
                     slot.located = Some(Instant::now());
                 }
                 let Some(path) = slot.path.clone() else {
-                    return slot.commands.clone();
+                    return slot.past();
                 };
                 let stamp = std::fs::metadata(&path)
                     .ok()
@@ -536,8 +591,8 @@ impl Cache {
                     slot.loading = true;
                     let this = Arc::clone(self);
                     self.read_on_a_thread(move || {
-                        let commands = load(kind, &path).unwrap_or_default();
-                        this.finish(Some(kind), commands, stamp);
+                        let (commands, counts) = load_counted(kind, &path).unwrap_or_default();
+                        this.finish(Some(kind), commands, counts, stamp);
                     });
                 }
             }
@@ -547,29 +602,45 @@ impl Cache {
                 slot.loading = true;
                 let this = Arc::clone(self);
                 self.read_on_a_thread(move || {
-                    let commands = of_machine(&machine).map(|(_, commands)| commands).unwrap_or_default();
-                    this.finish(None, commands, None);
+                    let (commands, counts) =
+                        of_machine_counted(&machine).map(|(_, commands, counts)| (commands, counts)).unwrap_or_default();
+                    this.finish(None, commands, counts, None);
                 });
             }
             Place::There(_) | Place::Nowhere => {}
         }
-        slot.commands.clone()
+        slot.past()
     }
 
     fn read_on_a_thread(&self, work: impl FnOnce() + Send + 'static) {
         let _ = std::thread::Builder::new().name("history".to_string()).spawn(work);
     }
 
-    fn finish(&self, key: Option<Kind>, commands: Vec<String>, stamp: Option<(SystemTime, u64)>) {
+    fn finish(&self, key: Option<Kind>, commands: Vec<String>, counts: Counts, stamp: Option<(SystemTime, u64)>) {
         let mut slots = self.slots.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(slot) = slots.get_mut(&key) {
             slot.loading = false;
             slot.stamp = stamp;
             if !commands.is_empty() || slot.commands.is_empty() {
                 slot.commands = Arc::new(commands);
+                slot.counts = Arc::new(counts);
             }
         }
     }
+}
+
+impl Slot {
+    fn past(&self) -> Past {
+        Past { commands: self.commands.clone(), counts: self.counts.clone() }
+    }
+}
+
+/// Cursio's own record of what ran in its panes: its file in the data folder. A test leaves nothing in the user's folders.
+fn own_log() -> crate::typeahead::Log {
+    if cfg!(test) {
+        return crate::typeahead::Log::in_memory();
+    }
+    crate::typeahead::Log::open(crate::config::data_dir().join(crate::typeahead::FILE), crate::marks::now())
 }
 
 /// How much of the end of the file on another computer is asked for.
@@ -578,8 +649,13 @@ pub const THERE_TAIL: u64 = TAIL;
 /// The commands of the shell on another computer, the latest first, and the
 /// name of that shell; or what went wrong in asking.
 pub fn of_machine(machine: &crate::config::MachineConfig) -> Result<(String, Vec<String>), String> {
+    of_machine_counted(machine).map(|(shell, commands, _)| (shell, commands))
+}
+
+/// The same, with how often each command was run, which is what a suggestion is chosen by.
+pub fn of_machine_counted(machine: &crate::config::MachineConfig) -> Result<(String, Vec<String>, Counts), String> {
     let (shell, bytes) = crate::remote::history_of(machine, THERE_TAIL)?;
-    let commands = match Kind::of(&shell) {
+    let (commands, counts) = match Kind::of(&shell) {
         Some(kind) => {
             // The first line of a file that was cut is not whole.
             let mut bytes = bytes.as_slice();
@@ -588,11 +664,11 @@ pub fn of_machine(machine: &crate::config::MachineConfig) -> Result<(String, Vec
             {
                 bytes = &bytes[at + 1..];
             }
-            latest_first(parse(kind, bytes))
+            counted(parse(kind, bytes))
         }
-        None => Vec::new(),
+        None => (Vec::new(), Counts::new()),
     };
-    Ok((shell, commands))
+    Ok((shell, commands, counts))
 }
 
 #[cfg(test)]

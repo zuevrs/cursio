@@ -24,6 +24,7 @@ use crate::session::Proxy;
 use crate::suggest::{self, Effect, Suggestion, Typing};
 use crate::terminal::Terminal;
 use crate::theme::{Theme, contrast, mix, over};
+use crate::typeahead;
 use crate::widgets;
 use alacritty_terminal::grid::{Dimensions as _, Scroll};
 use alacritty_terminal::index::{Column, Line, Point as GridPoint, Side};
@@ -907,7 +908,26 @@ impl TerminalView {
         // The shell that is there: its own commands are the ones that count.
         let name = self.terminal.read(cx).process.clone().unwrap_or_else(crate::pty::shell_name);
         let kind = history::Kind::of(&name).or_else(|| cache.is_there().then_some(history::Kind::Zsh))?;
-        suggest::suggest(term, self.typing, &cache.commands(kind))
+        let past = cache.past(kind);
+        let own = cache.own().runs();
+        let folder = self.folder(cx);
+        let now = crate::marks::now();
+        suggest::suggest(term, self.typing, |typed| {
+            let evidence = typeahead::Evidence {
+                shell: &past.commands,
+                counts: &past.counts,
+                runs: &own,
+                folder: folder.as_deref(),
+                now,
+            };
+            typeahead::pick(typed, &evidence)
+        })
+    }
+
+    /// The folder the shell in this pane is in, when it said: where a command that is run now is run, and so where the
+    /// commands that were run before are looked for first.
+    fn folder(&self, cx: &App) -> Option<String> {
+        self.terminal.read(cx).cwd.as_ref().map(|folder| folder.to_string_lossy().into_owned())
     }
 
     // ---- what Tab offers -----------------------------------------------------
