@@ -405,7 +405,8 @@ pub fn parse(text: &str) -> Diff {
             // Not a line of a hunk at all.
             Some(_) => continue,
         };
-        at = Some((old + usize::from(was.is_some()), new + usize::from(now.is_some())));
+        // A hunk that git says starts at the largest number has no line after it that is numbered again from 0: the numbers stay at the end.
+        at = Some((old.saturating_add(usize::from(was.is_some())), new.saturating_add(usize::from(now.is_some()))));
         hunk.lines.push(Line { side, text: cut_line(text).into_owned(), old: was, new: now });
     }
     diff
