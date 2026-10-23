@@ -649,16 +649,18 @@ impl ChatView {
     }
 
     /// Copy's key while a bar is up: the words that the bar holds go on the clipboard, and the bar and the selection stay (the button is
-    /// what lets go of them, as the system's copy lets go of nothing). Whether it was the bar's: a field that has the keyboard and a
-    /// selection of its own (the one that writes the reply, the one that edits his message) copies that, as it always did. Without this the
-    /// key would reach nothing of the words on the bar: a field with the keyboard and nothing selected takes Copy and does nothing with
-    /// it, and his own words are not the window's selection that the window's Copy reads.
+    /// what lets go of them, as the system's copy lets go of nothing). Whether it was the bar's: a field that has the keyboard copies what is
+    /// selected in it, as it always did. The bar takes the key from the two fields that write in the Thread (the one for the reply, the one
+    /// that edits his message) only while nothing is selected in them; any other field (the box of the find, the answer to a question, the
+    /// search of a menu) keeps Copy whole. Without this the key would reach nothing of the words on the bar: a field with the keyboard and
+    /// nothing selected takes Copy and does nothing with it, and his own words are not the window's selection that the window's Copy reads.
     pub(super) fn copy_by_key(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(words) = self.bar_words() else {
             return false;
         };
-        let has_its_own = |field: &Entity<TextareaState>| gpui_kit::Focusable::focus_handle(field, cx).is_focused(window) && field.read(cx).is_copyable();
-        if has_its_own(&self.composer) || self.editing.as_ref().is_some_and(|edit| has_its_own(&edit.field)) {
+        let in_a_field = window.context_stack().iter().any(|context| context.contains("Input"));
+        let nothing_selected = |field: &Entity<TextareaState>| gpui_kit::Focusable::focus_handle(field, cx).is_focused(window) && !field.read(cx).is_copyable();
+        if in_a_field && !(nothing_selected(&self.composer) || self.editing.as_ref().is_some_and(|edit| nothing_selected(&edit.field))) {
             return false;
         }
         self.run_bar_action(selection::BarAction::Copy, words, window, cx);
