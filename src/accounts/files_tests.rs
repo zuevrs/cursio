@@ -1,0 +1,41 @@
+//! The accounts store (`accounts.json`: which profile is active, whether to rotate, what each profile's quota says): one that cannot be
+//! read is kept beside the one that replaces it, and one that can is not copied.
+
+use super::*;
+
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("cursio-accounts-files-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn a_store_that_cannot_be_read_is_kept_beside_the_one_that_replaces_it() {
+    for (name, unread) in [
+        ("cut", "{\"products\": {\"codex\": {\"active\": \"alpha\", \"profiles\": {\"alpha\": {\"status\": "),
+        ("shape", "[1, 2]"),
+        ("text", "not json"),
+    ] {
+        let base = folder(name);
+        std::fs::write(base.join(STATE_FILE), unread).unwrap();
+        add_in(&base, Product::Codex, "beta", 1_760_000_000).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(base.join("accounts.json.bad")).unwrap_or_default(),
+            unread,
+            "{name}: what could not be read was thrown away"
+        );
+        let kept = std::fs::read_to_string(base.join(STATE_FILE)).unwrap();
+        assert!(kept.contains("beta"), "{name}: {kept}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}
+
+#[test]
+fn a_store_that_can_be_read_is_not_copied() {
+    let base = folder("whole");
+    add_in(&base, Product::Codex, "alpha", 1_760_000_000).unwrap();
+    add_in(&base, Product::Codex, "beta", 1_760_000_000).unwrap();
+    assert!(!base.join("accounts.json.bad").exists());
+    let _ = std::fs::remove_dir_all(&base);
+}
