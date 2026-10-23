@@ -132,6 +132,10 @@ pub(super) fn thumbnail(path: &str, called: Option<&str>, size: Option<u64>, id:
         .rounded(px(design::R_SMALL))
         .bg(well)
         .tooltip(picture_tip(PathBuf::from(path), Some(caption(&name_on_chip(path, called), size)), theme))
+        // A press on a picture does nothing, and does not go on to the box of words that the thumbnail may stand in (a press there edits them);
+        // the larger picture where the pointer rests is how a picture is looked at.
+        .cursor_default()
+        .on_click(|_, _, cx| cx.stop_propagation())
         .child(picture)
         .child(rim)
         .children(remove)
