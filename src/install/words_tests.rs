@@ -47,13 +47,13 @@ fn a_list_of_servers_that_is_not_json_says_where_it_stops_for_both_shapes_of_fil
 fn a_settings_file_that_cannot_be_read_says_why_in_plain_words() {
     let dir = folder("read");
     // A folder where the file should be.
-    let said = rewrite_with(&dir, |_| Ok(Some("{}".to_string())), Backup::Never).err().expect("a folder is not a settings file");
+    let said = rewrite_with(&dir, |_| Ok(Some("{}".to_string())), Backup::Never).expect_err("a folder is not a settings file");
     assert_eq!(said, format!("cannot read {}: it is a folder, not a file", dir.display()));
     // A file where a folder should be.
     let file = dir.join("not-a-folder");
     std::fs::write(&file, "x").unwrap();
     let inside = file.join("settings.json");
-    let said = rewrite_with(&inside, |_| Ok(Some("{}".to_string())), Backup::Never).err().expect("nothing is inside a file");
+    let said = rewrite_with(&inside, |_| Ok(Some("{}".to_string())), Backup::Never).expect_err("nothing is inside a file");
     assert_eq!(said, format!("cannot read {}: part of the path is not a folder", inside.display()));
     // The look that changes nothing and the look at how it stands say the same.
     let said = change(&inside, true, |_| Ok(None)).err().expect("a dry look cannot read it either");
@@ -75,7 +75,7 @@ fn a_settings_file_that_cannot_be_written_says_why_and_that_it_was_left_as_it_wa
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
     let said = rewrite_with(&path, |_| Ok(Some("{\"a\": 1}\n".to_string())), Backup::Never);
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let said = said.err().expect("a folder that nobody may write in is not written in");
+    let said = said.expect_err("a folder that nobody may write in is not written in");
     assert_eq!(said, format!("cannot write {}: permission was denied; nothing was changed", path.display()));
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "{}\n", "the file is as it was");
     let _ = std::fs::remove_dir_all(&dir);

@@ -286,7 +286,7 @@ fn a_store_that_cannot_be_made_says_why_in_plain_words() {
     // A file where the folder of the stores should be.
     let file = p.base.join("in-the-way");
     std::fs::write(&file, "x").unwrap();
-    let said = Repo::open_shadow(&p.dir, &file, &Limits::default()).err().expect("no store can be made inside a file");
+    let said = Repo::open_shadow(&p.dir, &file, &Limits::default()).expect_err("no store can be made inside a file");
     assert_eq!(said.to_string(), "git: shadow store: part of the path is not a folder");
 }
 
