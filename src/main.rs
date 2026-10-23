@@ -97,6 +97,7 @@ mod snapshot;
 mod stdio;
 mod stop_watch;
 mod suggest;
+mod typeahead;
 mod term_images;
 #[cfg(test)]
 mod testkit;

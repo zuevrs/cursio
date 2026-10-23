@@ -15,6 +15,8 @@ use alacritty_terminal::index::{Column, Line, Point};
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::{Term, TermMode};
 
+use crate::typeahead::{Hint, Why};
+
 /// What is known of the line that is being typed at a prompt.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Typing {
@@ -105,6 +107,8 @@ pub struct Suggestion {
     pub text: String,
     /// The cell the text begins at: the one the cursor is on.
     pub at: Point,
+    /// Where it comes from, which the hint tells when the pointer rests on it.
+    pub why: Why,
 }
 
 /// How many cells a character takes.
@@ -218,9 +222,13 @@ pub fn room_after<T: EventListener>(term: &Term<T>, cursor: Point) -> Option<usi
     Some(room)
 }
 
-/// The rest of the most recent command that begins with what is typed, if
-/// there is a place for it after the cursor.
-pub fn suggest<T: EventListener>(term: &Term<T>, typing: Typing, history: &[String]) -> Option<Suggestion> {
+/// The rest of the command that `choose` gives for what is typed (`typeahead::pick` in the window), if there is a place
+/// for it after the cursor. The place is looked at first: a screen where nothing could be drawn asks nobody.
+pub fn suggest<T: EventListener>(
+    term: &Term<T>,
+    typing: Typing,
+    choose: impl FnOnce(&str) -> Option<Hint>,
+) -> Option<Suggestion> {
     let (cursor, typed) = typed_at(term, typing)?;
     let room = room_after(term, cursor)?;
     // The last cell of a row is left alone: a letter there would wrap.
@@ -228,21 +236,23 @@ pub fn suggest<T: EventListener>(term: &Term<T>, typing: Typing, history: &[Stri
     if room == 0 {
         return None;
     }
-    let rest = continuation(&typed, history)?;
+    let hint = choose(&typed)?;
     let mut used = 0;
-    let text: String = rest
+    let text: String = hint
+        .rest
         .chars()
         .take_while(|&ch| {
             used += width(ch);
             used <= room
         })
         .collect();
-    (!text.is_empty()).then_some(Suggestion { text, at: cursor })
+    (!text.is_empty()).then_some(Suggestion { text, at: cursor, why: hint.why })
 }
 
-/// What follows `typed` in the latest of the commands that begin with it and
-/// have more. A command with a control character in it is not one to be typed
-/// out for someone.
+/// What follows `typed` in the latest of the commands that begin with it and have more: what the window offered before it
+/// chose by folder, count and outcome (`typeahead`). It is kept for the pictures of the screen that these tests draw, which
+/// are about where the grey text goes and not about which text it is, and for the column of the study that says what it was.
+#[cfg(test)]
 pub fn continuation<'a>(typed: &str, history: &'a [String]) -> Option<&'a str> {
     if typed.is_empty() {
         return None;
@@ -308,6 +318,11 @@ mod tests {
 
     fn history(commands: &[&str]) -> Vec<String> {
         commands.iter().map(|command| command.to_string()).collect()
+    }
+
+    /// The chooser of the days before `typeahead`: the latest line that begins with what is typed.
+    fn today<'a>(ran: &'a [String]) -> impl FnOnce(&str) -> Option<Hint> + 'a {
+        move |typed| continuation(typed, ran).map(|rest| Hint { rest: rest.to_string(), why: Why::History })
     }
 
     fn at(line: i32, column: usize) -> Point {
@@ -395,35 +410,35 @@ mod tests {
         let ran = history(&["git push origin main", "git status"]);
         // The prompt, and "git pu" typed after it; the line began at column 7.
         let term = screen(40, 5, "~ % git pu");
-        let found = suggest(&term, Typing::From(at(0, 4)), &ran).expect("a suggestion");
-        assert_eq!(found, Suggestion { text: "sh origin main".to_string(), at: at(0, 10) });
+        let found = suggest(&term, Typing::From(at(0, 4)), today(&ran)).expect("a suggestion");
+        assert_eq!(found, Suggestion { text: "sh origin main".to_string(), at: at(0, 10), why: Why::History });
         // Typed from another place, the text is another text.
-        assert_eq!(suggest(&term, Typing::From(at(0, 8)), &ran), None, "'pu' begins no command");
+        assert_eq!(suggest(&term, Typing::From(at(0, 8)), today(&ran)), None, "'pu' begins no command");
     }
 
     #[test]
     fn nothing_is_shown_unless_it_is_a_line_that_is_followed_at_a_screen_that_is_a_prompt() {
         let ran = history(&["git status"]);
         let term = screen(40, 5, "~ % git ");
-        assert!(suggest(&term, Typing::From(at(0, 4)), &ran).is_some());
+        assert!(suggest(&term, Typing::From(at(0, 4)), today(&ran)).is_some());
         // The line was not followed from its start.
-        assert_eq!(suggest(&term, Typing::Fresh, &ran), None);
-        assert_eq!(suggest(&term, Typing::Unknown, &ran), None);
+        assert_eq!(suggest(&term, Typing::Fresh, today(&ran)), None);
+        assert_eq!(suggest(&term, Typing::Unknown, today(&ran)), None);
         // Nothing typed yet.
         let empty = screen(40, 5, "~ % ");
-        assert_eq!(suggest(&empty, Typing::From(at(0, 4)), &ran), None);
+        assert_eq!(suggest(&empty, Typing::From(at(0, 4)), today(&ran)), None);
         // Another row than the line that began: output came, the screen moved.
         let moved = screen(40, 5, "~ % git \r\nmore");
-        assert_eq!(suggest(&moved, Typing::From(at(0, 4)), &ran), None);
+        assert_eq!(suggest(&moved, Typing::From(at(0, 4)), today(&ran)), None);
         // A program with a screen of its own is not a prompt.
         let program = screen(40, 5, "\x1b[?1049h~ % git ");
-        assert_eq!(suggest(&program, Typing::From(at(0, 4)), &ran), None);
+        assert_eq!(suggest(&program, Typing::From(at(0, 4)), today(&ran)), None);
         // A cursor that is hidden is not at a prompt.
         let hidden = screen(40, 5, "~ % git \x1b[?25l");
-        assert_eq!(suggest(&hidden, Typing::From(at(0, 4)), &ran), None);
+        assert_eq!(suggest(&hidden, Typing::From(at(0, 4)), today(&ran)), None);
         // The cursor behind where the line began: the line was cleared.
         let cleared = screen(40, 5, "~ % ");
-        assert_eq!(suggest(&cleared, Typing::From(at(0, 9)), &ran), None);
+        assert_eq!(suggest(&cleared, Typing::From(at(0, 9)), today(&ran)), None);
     }
 
     #[test]
@@ -431,10 +446,10 @@ mod tests {
         let ran = history(&["git status --short"]);
         // "git s|tatus": the cursor was moved left, with letters after it.
         let middle = screen(40, 5, "~ % git status\x1b[5D");
-        assert_eq!(suggest(&middle, Typing::From(at(0, 4)), &ran), None);
+        assert_eq!(suggest(&middle, Typing::From(at(0, 4)), today(&ran)), None);
         // With room right after it, it is the end.
         let end = screen(40, 5, "~ % git status");
-        assert_eq!(suggest(&end, Typing::From(at(0, 4)), &ran).map(|found| found.text), Some(" --short".to_string()));
+        assert_eq!(suggest(&end, Typing::From(at(0, 4)), today(&ran)).map(|found| found.text), Some(" --short".to_string()));
     }
 
     #[test]
@@ -442,29 +457,29 @@ mod tests {
         let ran = history(&["git status --short --branch"]);
         // A prompt of 12 cells at the right edge of 40: "[main]" at column 34.
         let term = screen(40, 5, "~ % git status\x1b[35G[main]\x1b[1;15H");
-        let found = suggest(&term, Typing::From(at(0, 4)), &ran).expect("it fits in part");
+        let found = suggest(&term, Typing::From(at(0, 4)), today(&ran)).expect("it fits in part");
         // From column 14 to the one before 34: 20 cells, less one.
         assert_eq!(found.text, " --short --branch");
         let narrow = screen(30, 5, "~ % git status\x1b[22G[main]\x1b[1;15H");
-        let found = suggest(&narrow, Typing::From(at(0, 4)), &ran).expect("a part of it");
+        let found = suggest(&narrow, Typing::From(at(0, 4)), today(&ran)).expect("a part of it");
         assert_eq!(found.text.chars().count(), 21 - 14 - 1);
         // With less than a gap between, nothing.
         let close = screen(30, 5, "~ % git status\x1b[17G[main]\x1b[1;15H");
-        assert_eq!(suggest(&close, Typing::From(at(0, 4)), &ran), None);
+        assert_eq!(suggest(&close, Typing::From(at(0, 4)), today(&ran)), None);
     }
 
     #[test]
     fn the_text_is_cut_at_the_edge_and_wide_characters_take_two_cells() {
         let ran = history(&["echo 0123456789abcdef"]);
         let term = screen(16, 5, "~ % echo");
-        let found = suggest(&term, Typing::From(at(0, 4)), &ran).unwrap();
+        let found = suggest(&term, Typing::From(at(0, 4)), today(&ran)).unwrap();
         // 16 cells, the cursor on the 9th: 8 cells left, less the last one.
         assert_eq!(found.text, " 012345");
         assert_eq!(width('a'), 1);
         assert_eq!(width('ж'), 1);
         assert_eq!(width('漢'), 2);
         let wide = history(&["echo 漢漢漢漢漢漢"]);
-        let found = suggest(&term, Typing::From(at(0, 4)), &wide).unwrap();
+        let found = suggest(&term, Typing::From(at(0, 4)), today(&wide)).unwrap();
         // Seven cells: a space and three of them.
         assert_eq!(found.text, " 漢漢漢");
     }
@@ -473,7 +488,7 @@ mod tests {
     fn a_line_that_was_typed_with_wide_characters_is_read_as_it_was() {
         let ran = history(&["echo 漢字 done"]);
         let term = screen(40, 5, "~ % echo 漢字");
-        let found = suggest(&term, Typing::From(at(0, 4)), &ran).unwrap();
+        let found = suggest(&term, Typing::From(at(0, 4)), today(&ran)).unwrap();
         assert_eq!(found.text, " done");
     }
 }
