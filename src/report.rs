@@ -589,9 +589,9 @@ pub fn write(out: &Path, stem: &str, parts: &Parts, use_zip: bool) -> Result<Rep
     for (name, text) in &parts.files {
         let path = folder.join(name);
         if let Some(dir) = path.parent() {
-            private_dir(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+            private_dir(dir).map_err(|error| format!("{}: {}", dir.display(), crate::io_words::why(&error)))?;
         }
-        write_private(&path, &redact(text)).map_err(|error| format!("{}: {error}", path.display()))?;
+        write_private(&path, &redact(text)).map_err(|error| format!("{}: {}", path.display(), crate::io_words::why(&error)))?;
         names.push(name.clone());
     }
     let archive = out.join(format!("{stem}.zip"));

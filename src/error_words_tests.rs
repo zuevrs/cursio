@@ -28,6 +28,22 @@ fn a_report_that_cannot_be_made_names_the_folder_and_says_why() {
     let out = file.join("reports");
     let said = crate::report::make(Some(out.as_path())).err().expect("a report cannot be made inside a file");
     assert_eq!(said, format!("{}: part of the path is not a folder", out.display()));
+    // The files of the report are written in a folder of its own: the same words where that folder cannot be made.
+    let parts = crate::report::Parts { files: vec![("a.txt".to_string(), "x".to_string())] };
+    let said = crate::report::write(&file, "report", &parts, false).err().expect("a report cannot be written inside a file");
+    assert_eq!(said, format!("{}: part of the path is not a folder", file.join("report").display()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(feature = "gui")]
+#[test]
+fn a_hunk_that_cannot_be_put_back_says_which_file_and_why_in_plain_words() {
+    use crate::chat_tools::{ToolHunk, apply_hunk};
+    let dir = folder("hunk");
+    let hunk = |path: &str| ToolHunk { index: 0, path: Some(path.to_string()), skipped_before: None, added: 0, removed: 0, lines: Vec::new() };
+    assert_eq!(apply_hunk(&dir, None, &hunk("gone.rs"), true), Err("Reading gone.rs failed: it is not there".to_string()));
+    std::fs::create_dir_all(dir.join("a_folder")).unwrap();
+    assert_eq!(apply_hunk(&dir, None, &hunk("a_folder"), true), Err("Reading a_folder failed: it is a folder, not a file".to_string()));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

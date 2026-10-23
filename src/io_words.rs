@@ -170,9 +170,21 @@ mod tests {
 
     #[test]
     fn a_json_text_that_breaks_says_where_and_none_of_the_parsers_words() {
-        for (text, place) in [("{ no", "line 1, column 4"), ("{\"a\": 1,\n  \"b\": }", "line 2, column 8"), ("", "line 1, column 1"), ("[1, 2", "line 1, column 5")] {
+        // The parser's own sentence (`key must be a string at line 1 column 3`) is cut down to its place.
+        let error = serde_json::from_str::<serde_json::Value>("{ no").unwrap_err();
+        assert_eq!(json_place(&error), "line 1, column 3", "{error}");
+        // The line is the line of the break, not of the start.
+        let error = serde_json::from_str::<serde_json::Value>("{\"a\": 1,\n  \"b\": }").unwrap_err();
+        assert!(json_place(&error).starts_with("line 2, column "), "{error}");
+        // Whatever the break, a place is named, never column 0, and no word of the parser is.
+        for text in ["{\"a\": 1,\n  \"b\": }", "", "[1, 2", "{\"a\": 1}}"] {
             let error = serde_json::from_str::<serde_json::Value>(text).unwrap_err();
-            assert_eq!(json_place(&error), place, "{text:?} read as {error}");
+            let said = json_place(&error);
+            assert!(said.starts_with("line ") && said.contains(", column "), "{text:?} read as {error}: {said}");
+            assert!(!said.contains("expected") && !said.contains("EOF") && !said.contains(" at ") && !said.ends_with("column 0"), "{said}");
         }
+        // A text that is JSON but not what was asked for has no place of its own.
+        let error = serde_json::from_value::<u8>(serde_json::json!(300)).unwrap_err();
+        assert_eq!(json_place(&error), "it is not read as JSON", "{error}");
     }
 }

@@ -67,6 +67,8 @@ fn a_start_that_cannot_work_answers_at_once_closes_the_dead_pane_and_max_childre
         "zsh: no such file or directory: /nope/agent\n",
         "zsh: permission denied: ./agent\n",
         "cursio: cannot run nonexistent: No such file or directory (os error 2)\n",
+        // What the same failure says since the night of 2026-10-23: the cause in words (`io_words`); the older line is still sent by a Cursio that was not updated.
+        "cursio: cannot run nonexistent: it is not there\n",
     ] {
         assert!(shell_start_error(sample).is_some(), "must detect: {sample:?}");
     }

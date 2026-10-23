@@ -477,7 +477,7 @@ fn save_store(base: &Path, store: &Store) -> Result<(), String> {
     ensure_private_dir(base)?;
     keep_what_cannot_be_read(&state_file(base));
     let text = serde_json::to_string_pretty(store).map_err(|e| e.to_string())?;
-    limits::write_private(&state_file(base), &format!("{text}\n")).map_err(|e| e.to_string())
+    limits::write_private(&state_file(base), &format!("{text}\n")).map_err(|e| crate::io_words::cannot("write", state_file(base).display(), &e))
 }
 
 struct StoreLock {
@@ -509,7 +509,7 @@ fn lock_store(base: &Path) -> Result<StoreLock, String> {
             .write(true)
             .mode(0o600)
             .open(&lock_path)
-            .map_err(|e| format!("{}: {e}", lock_path.display()))?;
+            .map_err(|e| format!("{}: {}", lock_path.display(), crate::io_words::why(&e)))?;
         loop {
             let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
             if rc == 0 {
@@ -517,7 +517,7 @@ fn lock_store(base: &Path) -> Result<StoreLock, String> {
             }
             let err = std::io::Error::last_os_error();
             if err.kind() != std::io::ErrorKind::Interrupted {
-                return Err(format!("{}: {err}", lock_path.display()));
+                return Err(format!("{}: {}", lock_path.display(), crate::io_words::why(&err)));
             }
         }
         Ok(StoreLock { file })
@@ -529,7 +529,7 @@ fn lock_store(base: &Path) -> Result<StoreLock, String> {
 }
 
 fn ensure_private_dir(dir: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {}", dir.display(), crate::io_words::why(&e)))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -1700,6 +1700,31 @@ mod tests {
         record_error_in(&base, Product::Claude, "work", "rate limit exceeded", 1_760_000_000).unwrap();
         let mode = std::fs::metadata(&base).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o700);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_folder_of_the_accounts_that_cannot_be_made_or_locked_says_why_in_plain_words() {
+        let root = temp_dir("why");
+        // A file where the folder should be: the way to it is not a way.
+        let file = root.join("in-the-way");
+        std::fs::write(&file, "x").unwrap();
+        let base = file.join("accounts");
+        let said = format!("{}: part of the path is not a folder", base.display());
+        assert_eq!(save_store(&base, &Store::default()), Err(said.clone()));
+        assert_eq!(lock_store(&base).err(), Some(said));
+        // A folder where the lock should be.
+        #[cfg(unix)]
+        {
+            let base = root.join("accounts");
+            std::fs::create_dir_all(base.join("accounts.lock")).unwrap();
+            let lock = base.join("accounts.lock");
+            assert_eq!(lock_store(&base).err(), Some(format!("{}: it is a folder, not a file", lock.display())));
+        }
+        // A folder where the file of the accounts should be.
+        let base = root.join("kept");
+        std::fs::create_dir_all(state_file(&base)).unwrap();
+        assert_eq!(save_store(&base, &Store::default()), Err(format!("cannot write {}: it is a folder, not a file", state_file(&base).display())));
         let _ = std::fs::remove_dir_all(&root);
     }
 
