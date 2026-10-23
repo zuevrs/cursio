@@ -23,9 +23,15 @@
 //! The fifth is the colour of a state said in words. `waiting` and `done` are the colours of a dot (seen at 3 to 1); words are read at 4.5 to 1
 //! and say the same with `warn` and `ok`. A file may give `text_color` (and the few calls that set words' ink) the colour of a dot only as many
 //! times as `DOT_INK_AS_TEXT` says and with the reason, and a row that says more than its file has fails too.
+//!
+//! The sixth is what a pill may hold (`capsule_tests.rs`). A pill says a state or a count; a choice, a label that is a control and a badge that names
+//! a kind are rectangles of the ladder. Every place that still draws a capsule is in a table with its kind and its reason, and a new one fails there.
 
 use std::fs;
 use std::path::{Path, PathBuf};
+
+#[path = "look_rules/capsule_tests.rs"]
+mod capsule_tests;
 
 const ICON_ALLOW_CAP: usize = 5;
 const STOP_ALLOW_CAP: usize = 5;
