@@ -195,7 +195,7 @@ fn a_press_on_the_chip_puts_the_text_back_at_the_caret_byte_for_byte_and_takes_t
 #[gpui_kit::test]
 fn the_x_of_a_chip_takes_away_that_chip_and_none_other_and_the_names_follow_the_chips_that_are_left(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
-    let (a, b, c) = (words("one", 20), words("two", 21), words("three", 22));
+    let (a, b, c) = (words("one", 30), words("two", 31), words("three", 32));
     let notes = a_file("paste-notes.txt");
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
@@ -221,6 +221,7 @@ fn the_x_of_a_chip_takes_away_that_chip_and_none_other_and_the_names_follow_the_
         press_at(window, cx, at);
         let left = kept_names(&view, cx);
         assert_eq!(left.len(), 3, "one was taken off: {left:?}");
+        assert_eq!(view.read(cx).draft(cx), "", "the press was the x's alone: no text of another chip came into the field");
         assert_eq!(left, [kept[0].clone(), kept[1].clone(), kept[3].clone()], "the one under the x, and no other");
         assert!(std::fs::metadata(view.read(cx).files[0].path.clone()).is_ok(), "what is left is as it was");
         // The third is the second now, and says so.
@@ -242,7 +243,7 @@ fn dir_file(name: &str) -> PathBuf {
 fn the_attachments_go_in_the_order_they_were_put_in_whatever_they_are(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![Event::Takes { image: true }]);
     let (picture, notes) = (a_picture("paste-order.png"), a_file("paste-order.txt"));
-    let (one, two) = (words("first", 25), words("second", 26));
+    let (one, two) = (words("first", 30), words("second", 31));
     forget_told();
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
@@ -276,7 +277,8 @@ fn the_attachments_go_in_the_order_they_were_put_in_whatever_they_are(cx: &mut T
 #[gpui_kit::test]
 fn a_chip_in_the_sent_message_is_drawn_from_its_file_with_its_name_and_its_weight_and_the_files_go_whole(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
-    let (one, two) = (words("sent-one", 90), words("sent-two", 5));
+    // Five lines of 250 characters: the second is no more than a few lines, and still a paste that is long.
+    let (one, two) = (words("sent-one", 90), format!("{}\n", "w".repeat(250)).repeat(5));
     forget_told();
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(760.0)));

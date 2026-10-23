@@ -868,7 +868,12 @@ impl ChatView {
                             .on_click(move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
                                 show.update(cx, |this, cx| this.show_paste(at, window, cx)).ok();
                             })
-                            .on_remove(remove),
+                            // The x lies over the corner of the card's own press, and a press that is the x's is not the card's too: it would
+                            // take the chip away and then show the one that stands in its place.
+                            .on_remove(move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
+                                cx.stop_propagation();
+                                remove(event, window, cx);
+                            }),
                         None => file_card(&file.path, None, Some(file.size), file.lines, id, theme).on_click(remove.clone()).on_remove(remove),
                     };
                     named(file_chip(card, ("chat-file-chip", at)), move || format!("chat-file-{at}")).into_any_element()
