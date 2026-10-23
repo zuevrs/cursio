@@ -26,7 +26,7 @@ fn a_run_is_kept_in_memory_and_in_a_file_that_reads_back_the_same() {
     let (folder, file) = scratch();
     let log = Log::open(file.clone(), NOW);
     assert!(log.runs().is_empty());
-    assert!(log.note(NOW - 5, "/work/app", "  cargo test", Some(101)) == false, "a line with a space before it is not kept");
+    assert!(!log.note(NOW - 5, "/work/app", "  cargo test", Some(101)), "a line with a space before it is not kept");
     assert!(log.note(NOW - 4, "/work/app", "cargo test  ", Some(101)), "blanks after it are not part of it");
     assert!(log.note(NOW - 3, "/work/app", "git status", Some(0)));
     assert!(log.note(NOW - 2, "/work/app", "make", None));
@@ -145,7 +145,7 @@ fn the_file_is_bounded_at_what_is_kept_and_is_made_smaller_when_it_passes_it() {
     assert_eq!(rows(&file).len(), MAX_RUNS);
     assert!(std::fs::metadata(&file).unwrap().len() < 1 << 20);
     // Only so many days are believed.
-    assert!(KEEP_DAYS >= 90, "the ranking looks back 90 days, and the file has to hold at least that");
+    const { assert!(KEEP_DAYS >= 90, "the ranking looks back 90 days, and the file has to hold at least that") };
     let _ = std::fs::remove_dir_all(folder);
 }
 

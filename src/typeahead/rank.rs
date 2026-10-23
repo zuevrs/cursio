@@ -227,7 +227,10 @@ pub fn pick(typed: &str, evidence: &Evidence<'_>) -> Option<Hint> {
         }
     }
 
-    found.retain(|cand| !cand.has_failed() && !(few && cand.times() < OFTEN));
+    found.retain(|cand| {
+        let too_rare_for_so_short_a_start = few && cand.times() < OFTEN;
+        !(cand.has_failed() || too_rare_for_so_short_a_start)
+    });
     found.sort_by(|a, b| b.score().cmp(&a.score()));
     // The questions that cost a look at every word of a line are asked of the best first, and of no more than it takes.
     let best = found.iter().find(|cand| {
