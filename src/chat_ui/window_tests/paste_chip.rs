@@ -461,7 +461,7 @@ fn the_box_that_edits_a_message_takes_a_long_paste_as_a_chip_only_where_it_holds
         // A press on it brings the words into the box and takes the chip away, as in the field.
         click_named(window, cx, "msg-edit-file-0-1");
         let edit = view.read(cx).editing.as_ref().unwrap();
-        assert_eq!(edit.files, [notes.clone()]);
+        assert_eq!(edit.files, std::slice::from_ref(&notes));
         assert_eq!(edit.field.read(cx).value().to_string(), format!("with a file{text}"));
     })
     .unwrap();
