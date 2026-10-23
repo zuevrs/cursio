@@ -604,7 +604,7 @@ impl Recent {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Instant;
+    use crate::testkit::mutate::thread_cpu_time;
 
     /// The titles of the commands that the two tests below are about, as the window gives them: this file knows no command.
     /// `Thread` has its capital (`fix6_thread_capital`).
@@ -913,19 +913,22 @@ mod tests {
         let lines: Vec<String> = (0..5_000).map(|n| format!("cargo test --release --features offscreen palette_{n} && git status")).collect();
         let small_lines = &lines[..500];
         // Measure each 10x larger corpus against its 1/10th baseline in paired runs on the same thread. A linear scan over 10x
-        // more items scales by ~10x regardless of opt-level or machine load, whereas a quadratic scan scales by ~100x.
+        // more items scales by ~10x regardless of opt-level, whereas a quadratic scan scales by ~100x. Both are read on the thread's own
+        // CPU clock and not on the wall's: when the machine has more to run than cores (the gate's ten processes beside a build) the
+        // short run fits in one slice of the scheduler and the long one is cut into many, so their wall times are no longer in the
+        // ratio of their work (48x for a linear scan at a load of 50 on ten cores, on 2026-10-23).
         let paired_ratio = |small_work: &dyn Fn() -> usize, full_work: &dyn Fn() -> usize| -> (std::time::Duration, f64, usize) {
             let mut fastest = std::time::Duration::MAX;
             let mut best_ratio = f64::INFINITY;
             let mut total = 0;
             for _ in 0..3 {
-                let small_start = Instant::now();
+                let small_start = thread_cpu_time();
                 let _ = std::hint::black_box(small_work());
-                let small_took = small_start.elapsed().max(std::time::Duration::from_nanos(1));
+                let small_took = thread_cpu_time().saturating_sub(small_start).max(std::time::Duration::from_nanos(1));
 
-                let start = Instant::now();
+                let start = thread_cpu_time();
                 total = full_work();
-                let took = start.elapsed();
+                let took = thread_cpu_time().saturating_sub(start);
                 fastest = fastest.min(took);
                 best_ratio = best_ratio.min(took.as_secs_f64() / small_took.as_secs_f64());
             }
