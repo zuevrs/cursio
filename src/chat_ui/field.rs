@@ -2,7 +2,7 @@
 //! the test of the layout read the same ones; nothing in this file draws.
 //!
 //! The field is thin, as the one in Cursor is: nothing is reserved above what is written, so an empty one is a single line of text over
-//! the row of controls (75 points with the 19-point line), and it grows by a line for each row that is written, to ten. It has no frame
+//! the row of controls (78 points with the 22-point line), and it grows by a line for each row that is written, to ten. It has no frame
 //! at rest: its fill is its edge, and a ring of one point is put over that edge only while the keyboard has the field.
 
 use super::S1;
@@ -10,9 +10,11 @@ use super::S1;
 /// How many rows of text the field has when nothing is written, and the most that it grows to; past that the text scrolls inside.
 pub(super) const REST_ROWS: usize = 1;
 pub(super) const MAX_ROWS: usize = 10;
-/// A row of the text. GPUI draws a line at a whole number of points: the 19.5 of the prose (13 at 1.5) would be drawn as 20, and five
-/// rows of 20 make a card of 156 where Cursor's, with its 19.5, is 154. 19 is the line that keeps the card inside Cursor's numbers.
-pub(super) const LINE: f32 = 19.0;
+/// A row of the text: the line of the prose as GPUI draws it. GPUI draws a line at a whole number of points, so the 22.4 of the prose (14
+/// at 1.6) is drawn as 22, and the field says 22 itself so that the card is as tall as its rows are (the field's text is the Thread's
+/// size, `PROSE`, and its line the prose's: what is written is set as it will be read). It was 19 when the prose was 13 at 1.5 (19.5, which
+/// would have been drawn as 20); the card was kept inside Cursor's numbers of that time, and it is the same card at Cursor's new ones.
+pub(super) const LINE: f32 = super::PROSE_LINE_DRAWN;
 /// The room above the text, between the text and the controls, and under the controls.
 pub(super) const TOP: f32 = 12.0;
 pub(super) const GAP: f32 = 8.0;
@@ -51,6 +53,7 @@ pub(super) fn ring_shown(focused: bool, keyboard: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chat_ui::{PROSE, PROSE_LINE};
 
     #[test]
     fn an_empty_field_is_a_row_of_text_over_a_row_of_controls() {
@@ -77,8 +80,13 @@ mod tests {
     #[test]
     fn the_line_is_a_whole_number_of_points_and_keeps_the_card_inside_the_numbers_of_cursor() {
         assert_eq!(LINE.fract(), 0.0, "GPUI rounds a line to whole points, so a fraction would be drawn as another number");
-        assert!(height(REST_ROWS, 1, LINE) <= 76.5, "an empty card is {} high", height(REST_ROWS, 1, LINE));
-        assert!(height(5, 1, LINE) <= 154.5, "a card of five rows is {} high", height(5, 1, LINE));
+        // Mended to the new type (build14_thread_type): the card was held to 76.5 and 154.5, the numbers of Cursor's 19.5 line. The line is
+        // Cursor's new 22.4 (the prose: 14 at 1.6), so the card is held to what that line would make, unrounded, and the rounding to
+        // whole points may only make it smaller.
+        let cursor_line = PROSE * PROSE_LINE;
+        assert!(height(REST_ROWS, 1, LINE) <= height(REST_ROWS, 1, cursor_line), "an empty card is {} high", height(REST_ROWS, 1, LINE));
+        assert!(height(5, 1, LINE) <= height(5, 1, cursor_line), "a card of five rows is {} high", height(5, 1, LINE));
+        assert_eq!(LINE, 22.0, "the line of 14 points at 1.6 is drawn as 22");
     }
 
     #[test]

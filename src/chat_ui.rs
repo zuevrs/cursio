@@ -142,12 +142,28 @@ const S5: f32 = 24.0;
 /// The widest the column of the conversation is (Cursor's 780): a pane that is wider than this keeps the column in its middle instead
 /// of stretching the lines. A pane that is narrower has all of it.
 const COLUMN: f32 = 780.0;
-/// How big what is said is, and how far apart its lines are (a multiple of its size): Cursor's 13 points and 1.5.
-const PROSE: f32 = 13.0;
-const PROSE_LINE: f32 = 1.5;
-/// How big code and what a tool printed are: in the mono font, a little under the prose.
-const CODE: f32 = 12.0;
-/// How big the title of a row of what the agent did is, and the small print under and beside the rows.
+/// How big what is said is, and how far apart its lines are (a multiple of its size). These are Cursor's own numbers, read from its CSS
+/// (`workbench.desktop.main.css`, 2026-10-22): the conversation's text is `--cursor-font-size-lg`, 14 px, on a line of 22.4 px (1.6). (The
+/// 13 points and 1.5 that stood here were of an older Cursor.) This is the Thread's alone: the prose, what the user said, a thought's words
+/// and the field are set in it, and nothing outside the Thread reads it. GPUI draws a line at a whole number of points, so the line that is
+/// really drawn is `PROSE_LINE_DRAWN`.
+const PROSE: f32 = 14.0;
+const PROSE_LINE: f32 = 1.6;
+/// The line of the prose as it is drawn: 22.4 is 22 (`field::LINE` and the places that need a whole number read it).
+const PROSE_LINE_DRAWN: f32 = (PROSE * PROSE_LINE + 0.5) as i32 as f32;
+/// The room between the blocks of what is said (a paragraph, a list, a heading's section, a code block) and between the paragraphs of a thought:
+/// Cursor's `--conversation-block-gap`, 16 px (it was 10). The library sets it between the blocks that it sets itself (`prose_style`), and the
+/// rows that Cursio cuts an answer into stand this far apart, so that a long answer is the same whether it is one row or many.
+const BLOCK_GAP: f32 = 16.0;
+/// How big code and what a tool printed are: in the mono font, one size with the title of a row (`THREAD_ROW`) so that a line that has both
+/// has one baseline, and a point under the prose.
+const CODE: f32 = 13.0;
+/// How big the title of a row of what the agent did is, and the small print under and beside the rows, in the Thread. Cursor's tool rows are
+/// its `lg` size too; they are 13 here (a row is 22 high, as Cursor's `ToolCallLine`, and a 14 point title on it would touch its edges).
+/// `ROW` and `META` below are NOT the Thread's alone (the new Thread's room, the lists of offers, the menus, the chips under the field, the
+/// strip of the history, the cards and the tips read them) and are not changed: a size that only the Thread needs has a name of its own.
+const THREAD_ROW: f32 = 13.0;
+const THREAD_META: f32 = 12.0;
 const ROW: f32 = 12.0;
 const META: f32 = 11.0;
 /// The radius of every card (a tool's lines, a plan, a question, a bubble, the field), and the height of the pill, which is the one

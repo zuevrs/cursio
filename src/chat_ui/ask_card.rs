@@ -949,7 +949,7 @@ fn row_of(frame: Frame, inside: impl IntoElement) -> AnyElement {
         .px(px(design::SM))
         .py(px(5.0))
         .rounded(px(R_CONTROL))
-        .text_size(px(ROW))
+        .text_size(px(THREAD_ROW))
         .when(!letter, |this| this.bg(lit(theme, HOVER_STEP)))
         .when(!off, |this| {
             this.cursor_pointer()
@@ -998,10 +998,10 @@ fn choice_row(spec: &Spec, draft: &Draft, at: usize, choice: &Choice, look: &Loo
                 .gap(px(design::SM))
                 .text_color(theme.text)
                 .child(div().min_w_0().child(SharedString::from(choice.label.clone())))
-                .when(choice.best, |this| this.child(div().flex_none().text_size(px(META)).text_color(dim(theme)).child("Recommended"))),
+                .when(choice.best, |this| this.child(div().flex_none().text_size(px(THREAD_META)).text_color(dim(theme)).child("Recommended"))),
         )
         .when_some(choice.note.clone(), |this, note| {
-            this.child(div().text_size(px(META)).line_height(relative(1.4)).text_color(dim(theme)).child(SharedString::from(note)))
+            this.child(div().text_size(px(THREAD_META)).line_height(relative(1.4)).text_color(dim(theme)).child(SharedString::from(note)))
         });
     row_of(frame, inside)
 }
@@ -1088,7 +1088,7 @@ fn pager_group(spec: &Spec, draft: &Draft, words: &str, theme: Theme, on: &On) -
     let (at, of) = spec.pager()?;
     let pages = draft.pages(spec, words)?;
     let id = spec.id;
-    let place = div().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(format!("{} of {of}", at + 1)));
+    let place = div().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(format!("{} of {of}", at + 1)));
     Some(
         div()
             .flex_none()
@@ -1164,7 +1164,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
     let cut_question = long && !draft.whole_question;
     // The label the agent put over the question is the card's quiet title, read first.
     let title = spec.title.clone().map(|title| {
-        div().text_size(px(META)).line_height(relative(1.4)).font_weight(FontWeight::MEDIUM).text_color(dim(theme)).child(SharedString::from(title))
+        div().text_size(px(THREAD_META)).line_height(relative(1.4)).font_weight(FontWeight::MEDIUM).text_color(dim(theme)).child(SharedString::from(title))
     });
     // The question is the name of the card: the head of the anatomy, `HEAD` over `HEAD_LINE` and medium, cut after a few of its lines.
     let question = div()
@@ -1191,7 +1191,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
                     .id(("ask-more", id as usize))
                     .w_full()
                     .cursor_pointer()
-                    .text_size(px(META))
+                    .text_size(px(THREAD_META))
                     .text_color(dim(theme))
                     .child(if whole { "less" } else { "more" })
                     .on_click(move |_: &ClickEvent, window, cx| on(Act::WholeQuestion(!whole), window, cx)),
@@ -1241,7 +1241,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
                         .w_full()
                         .cursor_pointer()
                         .px(px(design::SM))
-                        .text_size(px(META))
+                        .text_size(px(THREAD_META))
                         .text_color(dim(theme))
                         .child(SharedString::from(if whole { "show less".to_string() } else { format!("show all {total} lines") }))
                         .on_click(move |_: &ClickEvent, window, cx| on(Act::WholeCode(!whole), window, cx)),
@@ -1271,13 +1271,13 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
     });
     let list = list.map(|list| paged(list, spec, draft));
     // The foot: where in a set it is, what is said once if the answer could not go, and the buttons.
-    let note = draft.failed.map(|why| div().text_size(px(META)).text_color(red(theme)).child(why));
+    let note = draft.failed.map(|why| div().text_size(px(THREAD_META)).text_color(red(theme)).child(why));
     // Where it is in a set of questions is said in words, between the two arrows that go back and on where the program keeps the answers
     // (`pager_group`); the fields of a form are asked one after the other, and have the words alone.
     let steps = pager_group(spec, draft, words, theme, &on).or_else(|| {
-        spec.step.map(|(at, of)| div().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(format!("{} of {of}", at + 1))).into_any_element())
+        spec.step.map(|(at, of)| div().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(format!("{} of {of}", at + 1))).into_any_element())
     });
-    let pending = (spec.behind > 0).then(|| div().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(format!("{} pending", spec.pending()))));
+    let pending = (spec.behind > 0).then(|| div().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(format!("{} pending", spec.pending()))));
     let buttons = match &spec.foot {
         Foot::Pick => {
             let (skip, send) = (on.clone(), on.clone());
@@ -1439,7 +1439,7 @@ pub(crate) fn line(ask: &Ask, answer: &chat::Answer, kind: &str, from: Option<St
                 .gap(px(design::SM))
                 .px(px(design::SM))
                 .py(px(design::XS))
-                .text_size(px(ROW))
+                .text_size(px(THREAD_ROW))
                 .text_color(dim(theme))
                 .child(div().flex_none().child(SharedString::from(skipped)))
                 .when(!cmd.is_empty(), |this| this.child(div().min_w_0().truncate().child(SharedString::from(cmd)))),
@@ -1458,7 +1458,7 @@ pub(crate) fn line(ask: &Ask, answer: &chat::Answer, kind: &str, from: Option<St
             .gap(px(design::SM))
             .px(px(design::SM))
             .py(px(design::XS))
-            .text_size(px(ROW))
+            .text_size(px(THREAD_ROW))
             .child(div().min_w_0().truncate().text_color(dim(theme)).child(SharedString::from(question)))
             .child(div().flex_none().text_color(theme.text).child(SharedString::from(said))),
         move || format!("chat-answered-{id}"),

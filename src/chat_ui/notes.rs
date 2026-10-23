@@ -4,7 +4,7 @@
 
 use super::*;
 
-/// How many letters of a note stand on one line of a pane that is 360 points wide, in `META` size, with the room that `Details` takes:
+/// How many letters of a note stand on one line of a pane that is 360 points wide, in `THREAD_META` size, with the room that `Details` takes:
 /// the line is about 265 points there, and a letter of a font that is wide for its size is 6.6, so that 36 are a line in any font. It is
 /// what a note is cut by until the list has said how wide it is (the first frame), and in the tests of the cut.
 pub(super) const ONE_LINE: usize = 36;
@@ -204,7 +204,7 @@ pub(super) fn row(ix: usize, text: &str, bad: bool, theme: Theme, view: &WeakEnt
         div()
             .w_full()
             .min_w_0()
-            .text_size(px(META))
+            .text_size(px(THREAD_META))
             .text_color(ink)
             .line_height(relative(1.5))
             .child(prose_view_inked(("chat-note", part_id(ix, at)), SharedString::from(markdown_of(said)), theme, Some(ink)))
@@ -226,10 +226,10 @@ fn ink_of(bad: bool, theme: Theme) -> gpui_kit::Hsla {
     if bad { red(theme) } else { dim(theme) }
 }
 
-/// How wide some words are in a line of a note: set in the window's own font, in `META` size.
+/// How wide some words are in a line of a note: set in the window's own font, in `THREAD_META` size.
 fn measured(window: &Window, words: &str) -> f32 {
     let run = window.text_style().to_run(words.len());
-    f32::from(window.text_system().shape_line(SharedString::from(words.to_string()), px(META), &[run], None).width)
+    f32::from(window.text_system().shape_line(SharedString::from(words.to_string()), px(THREAD_META), &[run], None).width)
 }
 
 /// A mark at the corner of a note's row, with nothing to see, that says how wide the row is, so that the next frame cuts its line to that.
@@ -273,7 +273,7 @@ fn details_toggle(ix: usize, expanded: bool, theme: Theme, view: &WeakEntity<Cha
         .justify_center()
         .cursor_pointer()
         .rounded(px(crate::design::R_SMALL))
-        .text_size(px(META))
+        .text_size(px(THREAD_META))
         .text_color(dim(theme))
         .hover(move |style| style.text_color(theme.text))
         .child(if expanded { HIDE } else { DETAILS })

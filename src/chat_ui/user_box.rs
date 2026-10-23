@@ -3,7 +3,7 @@
 //! takes from the last line of the words, and whether the corner is there for good. (A conversation that is taken back lets go of the
 //! boxes that were opened, as it does of every disclosure: the list takes it for one that began again, see `ChatView::sync`.)
 
-use super::{PROSE, PROSE_LINE, READABLE, S4, STRIP, dim};
+use super::{COLUMN, PROSE, PROSE_LINE_DRAWN, READABLE, S3, S4, STRIP, dim};
 use crate::chat::Item;
 use crate::design::{self, Tone};
 use crate::theme::{Appearance, HOVER_STEP, Theme, contrast, mix, over};
@@ -13,8 +13,9 @@ use gpui_kit::Hsla;
 /// is what says that there is more.
 pub(super) const CUT_LINES: f32 = 3.5;
 
-/// How high his words are while the box is cut: 68 points.
-pub(super) const CUT_HEIGHT: f32 = PROSE * PROSE_LINE * CUT_LINES;
+/// How high his words are while the box is cut: three and a half lines as they are drawn (GPUI draws a line at whole points: 22 for the
+/// prose's 22.4), 77 points. It was 68 for the 13-point prose.
+pub(super) const CUT_HEIGHT: f32 = PROSE_LINE_DRAWN * CUT_LINES;
 
 /// How high the fade is, in the words, above the place where they are cut. The box's own padding below it is the same tone, whole.
 pub(super) const FADE: f32 = 24.0;
@@ -31,9 +32,10 @@ pub(super) const INSET: f32 = 2.0 * S4;
 pub(super) const CORNER_ROOM: f32 = 40.0 + 3.0 * STRIP + 2.0 * 2.0;
 
 /// The most characters of the prose that a line of the box holds, in the widest column there is: `COLUMN` less the inset and the box's
-/// padding of `S3` on each side is 724 points, and the narrowest characters of the prose font (an `i`, a `t`, a space) are 5.2 points at
-/// 13. See `user_fold`.
-const LINE_CHARS: usize = 140;
+/// padding of `S3` on each side is 724 points, and the narrowest characters of the prose font (an `i`, a `t`, a space) are 0.4 of the size
+/// (5.2 points at 13, 5.6 at 14), so no line holds more than 724 / 5.6 = 129.3: 130, a character more than it can hold, so that the count
+/// of lines that `user_fold` makes is never more than the lines that are drawn. It was 140 for the 13-point prose. See `user_fold`.
+const LINE_CHARS: usize = ((COLUMN - INSET - 2.0 * S3) / (0.4 * PROSE)) as usize + 1;
 
 /// What the corner's room is spent in at the end of the words: an em space is as wide as the type is high, in any font that has it, and
 /// the library wraps a line between one such character and the next (it breaks a line before any character that is no letter and no
@@ -147,7 +149,7 @@ pub(super) fn corner_theme(theme: Theme) -> Theme {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{COLUMN, S2};
+    use super::super::{COLUMN, PROSE_LINE, S2};
     use super::*;
     use crate::chat::How;
     use crate::theme::SELECTED_STEP;
@@ -186,9 +188,11 @@ mod tests {
     }
 
     #[test]
-    fn the_cut_is_three_and_a_half_lines_of_the_prose_which_is_68_points() {
+    fn the_cut_is_three_and_a_half_lines_of_the_prose_which_is_77_points() {
         assert_eq!(CUT_LINES, 3.5);
-        assert!((CUT_HEIGHT - 68.25).abs() < 1e-4, "{CUT_HEIGHT}");
+        // Mended to the new type (build14_thread_type): it was 68.25, the 13 points at 1.5 that were. A line of 14 at 1.6 is drawn as 22.
+        assert!((CUT_HEIGHT - 77.0).abs() < 1e-4, "{CUT_HEIGHT}");
+        assert_eq!(LINE_CHARS, 130, "a line of the widest column holds at most 129.3 of the narrowest letters of the 14-point prose");
         const { assert!(FADE < CUT_HEIGHT && FADE > PROSE * PROSE_LINE, "the fade takes most of the last line and not the lines above it") };
     }
 

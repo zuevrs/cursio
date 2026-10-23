@@ -644,7 +644,7 @@ pub(super) fn drift_banner(ix: usize, strays: &Strays, theme: Theme, mono: &Shar
                     .flex()
                     .items_center()
                     .gap(px(S2))
-                    .text_size(px(META))
+                    .text_size(px(THREAD_META))
                     .text_color(dim)
                     .child(glyph(assets::CHECK, 12.0, theme.ok))
                     .child(SharedString::from(format!("{} accepted into the plan", files_words(strays.accepted)))),
@@ -656,7 +656,7 @@ pub(super) fn drift_banner(ix: usize, strays: &Strays, theme: Theme, mono: &Shar
     let tone = theme.warn;
     let (accept, open, files) = (view.clone(), view.clone(), strays.pending.clone());
     let button = |id: &'static str, label: &'static str, tip: &'static str| {
-        Button::new((id, ix)).label(label).outline().compact().with_size(Size::XSmall).h(px(PILL)).px(px(S3)).rounded_full().text_size(px(META)).text_color(theme.text).tab_stop(true).key_context(crate::controls::stop_context(format!("chat-{id}-{ix}"))).tooltip(tip)
+        Button::new((id, ix)).label(label).outline().compact().with_size(Size::XSmall).h(px(PILL)).px(px(S3)).rounded_full().text_size(px(THREAD_META)).text_color(theme.text).tab_stop(true).key_context(crate::controls::stop_context(format!("chat-{id}-{ix}"))).tooltip(tip)
     };
     Some(
         named(
@@ -684,7 +684,7 @@ pub(super) fn drift_banner(ix: usize, strays: &Strays, theme: Theme, mono: &Shar
                         .gap(px(1.0))
                         .child(
                             div()
-                                .text_size(px(ROW))
+                                .text_size(px(THREAD_ROW))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme.text)
                                 .child(SharedString::from(format!("Spec drift: {} outside the plan", files_words(strays.pending.len())))),
@@ -694,7 +694,7 @@ pub(super) fn drift_banner(ix: usize, strays: &Strays, theme: Theme, mono: &Shar
                                 .min_w_0()
                                 .truncate()
                                 .font_family(mono.clone())
-                                .text_size(px(META))
+                                .text_size(px(THREAD_META))
                                 .text_color(dim)
                                 .child(SharedString::from(names_shown(&strays.pending, &strays.cwd))),
                         ),

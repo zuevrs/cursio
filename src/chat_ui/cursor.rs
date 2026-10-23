@@ -109,7 +109,7 @@ pub(super) fn finished_line(ix: usize, words: String, theme: Theme) -> AnyElemen
             .flex()
             .items_center()
             .gap(px(S2))
-            .text_size(px(META))
+            .text_size(px(THREAD_META))
             .text_color(dim(theme))
             .child(glyph(assets::CHECK, 12.0, legible_on(theme.ok, pane(theme), theme)))
             .child(div().min_w_0().child(SharedString::from(words))),

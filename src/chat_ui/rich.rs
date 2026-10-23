@@ -109,12 +109,12 @@ fn mark(look: &Look) -> AnyElement {
     }
 }
 
-/// A word beside the title: the result of the row, in a line. It is of the size of the title (`ROW`) and is told from it by its quiet
+/// A word beside the title: the result of the row, in a line. It is of the size of the title (`THREAD_ROW`) and is told from it by its quiet
 /// ink: a smaller one would stand on a baseline of its own.
 fn chip(words: impl Into<String>, color: gpui_kit::Hsla, mono: Option<&SharedString>) -> AnyElement {
     div()
         .flex_none()
-        .text_size(px(ROW))
+        .text_size(px(THREAD_ROW))
         .text_color(color)
         .when_some(mono.cloned(), |this, mono| this.font_family(mono))
         .child(SharedString::from(words.into()))
@@ -124,7 +124,7 @@ fn chip(words: impl Into<String>, color: gpui_kit::Hsla, mono: Option<&SharedStr
 /// `+3 −2` at the end of the row of a tool, of the size of the row. (`counts_chip` is the smaller one, for the heads of cards, where every
 /// word is of that size.)
 fn row_counts(counts: (usize, usize), theme: Theme, mono: &SharedString) -> Div {
-    counts_chip(counts, theme, mono).text_size(px(ROW))
+    counts_chip(counts, theme, mono).text_size(px(THREAD_ROW))
 }
 
 /// What the verb of a row says in place of its own when the call failed, as Cursor says it: `Read attempted` of a read that did not come
@@ -140,7 +140,7 @@ pub(super) fn attempted_words(kind: &str, state: ToolState) -> Option<&'static s
 
 /// A name: the server and the tool of a call of a tool of a server, as words in the font of code (the first of them, `strong`, in the
 /// colour of the text and the other in the quiet one). It was a pill with a frame and a tint of the accent; the words say it as well.
-/// It is as large as the verb before it (`CODE` and `ROW` are one size), so that the line has one baseline.
+/// It is as large as the verb before it (`CODE` and `THREAD_ROW` are one size), so that the line has one baseline.
 fn name_el(words: &str, strong: bool, theme: Theme, mono: &SharedString) -> Div {
     div()
         .flex_none()
@@ -161,7 +161,7 @@ fn path_el(path: &str, theme: Theme) -> AnyElement {
         .flex()
         .items_center()
         .overflow_hidden()
-        .text_size(px(ROW))
+        .text_size(px(THREAD_ROW))
         .child(
             div()
                 .min_w_0()
@@ -245,13 +245,13 @@ pub(super) fn object_of(said: &str, file: Option<&str>) -> Object {
 }
 
 /// The object of a row as an element. A path is `path_link` with what is said after it in the same size and the quiet ink; words are one
-/// run. Every piece of the line of a row (the verb, the object, what follows it, the chips and the time) is of the one size `ROW`: the
+/// run. Every piece of the line of a row (the verb, the object, what follows it, the chips and the time) is of the one size `THREAD_ROW`: the
 /// quiet ink, the medium weight of a name and the font of code tell them apart, and not a size, because pieces of two sizes in a flex row
 /// stand on two baselines (the smaller one higher when the row is not centred, a point off when it is).
 fn object_el(object: &Object, look: &Look) -> AnyElement {
     let (theme, ix) = (look.theme, look.ix);
     match object {
-        Object::Words(words) => div().min_w_0().truncate().text_size(px(ROW)).text_color(theme.text).child(SharedString::from(words.clone())).into_any_element(),
+        Object::Words(words) => div().min_w_0().truncate().text_size(px(THREAD_ROW)).text_color(theme.text).child(SharedString::from(words.clone())).into_any_element(),
         Object::Path { path, note } => div()
             .min_w_0()
             .flex()
@@ -259,7 +259,7 @@ fn object_el(object: &Object, look: &Look) -> AnyElement {
             .gap(px(S1))
             .child(path_link(path, look))
             .when(!note.is_empty(), |this| {
-                let words = div().min_w_0().truncate().text_size(px(ROW)).text_color(dim(theme)).child(SharedString::from(note.clone()));
+                let words = div().min_w_0().truncate().text_size(px(THREAD_ROW)).text_color(dim(theme)).child(SharedString::from(note.clone()));
                 this.child(named(words, move || format!("chat-line-note-{ix}")))
             })
             .into_any_element(),
@@ -326,7 +326,7 @@ pub(super) fn verb_el(verb: String, state: ToolState, ix: usize, theme: Theme) -
     let running = state == ToolState::Running;
     let moves = widgets::moves();
     let ink = if running && !moves { theme.text } else { dim(theme) };
-    let word = div().flex_none().text_size(px(ROW)).text_color(ink);
+    let word = div().flex_none().text_size(px(THREAD_ROW)).text_color(ink);
     if running && moves {
         word.child(ShimmerText::new(verb).id(("tool-shimmer", ix)).duration(widgets::Dur::SHIMMER).spread(widgets::SHIMMER_SPREAD)).into_any_element()
     } else {
@@ -376,7 +376,7 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
         .map(|(at, chip)| named(div().flex_none().flex().child(chip), move || format!("chat-line-chip-{ix}-{at}")).into_any_element())
         .collect();
     said.extend(time.map(|time| {
-        named(div().flex_none().text_size(px(ROW)).text_color(dim).child(SharedString::from(time)), move || format!("chat-line-time-{ix}")).into_any_element()
+        named(div().flex_none().text_size(px(THREAD_ROW)).text_color(dim).child(SharedString::from(time)), move || format!("chat-line-time-{ix}")).into_any_element()
     }));
     let more = usual.is_some();
     let toggle = look.view.clone();
@@ -645,7 +645,7 @@ fn hunk_cards(
                     .h(px(24.0))
                     .px(px(S2))
                     .rounded(px(design::R_SMALL))
-                    .text_size(px(META))
+                    .text_size(px(THREAD_META))
                     .text_color(if accept_active { green(theme) } else { theme.text })
                     .tab_stop(true)
                     .key_context(crate::controls::stop_context(format!("hunk-accept-{id_prefix}-{h}")))
@@ -663,7 +663,7 @@ fn hunk_cards(
                     .h(px(24.0))
                     .px(px(S2))
                     .rounded(px(design::R_SMALL))
-                    .text_size(px(META))
+                    .text_size(px(THREAD_META))
                     .text_color(if reject_active { red(theme) } else { dim })
                     .tab_stop(true)
                     .key_context(crate::controls::stop_context(format!("hunk-reject-{id_prefix}-{h}")))
@@ -680,7 +680,7 @@ fn hunk_cards(
                 .items_center()
                 .gap(px(S2))
                 .bg(bar_fill)
-                .text_size(px(META))
+                .text_size(px(THREAD_META))
                 .text_color(dim)
                 .child(glyph(assets::FILE_CODE, 12.0, dim))
                 .child(div().flex_1().min_w_0().truncate().font_family(mono.clone()).child(SharedString::from(head_label)))
@@ -692,7 +692,7 @@ fn hunk_cards(
                             .py(px(1.0))
                             .rounded(px(design::R_SMALL))
                             .bg(bg)
-                            .text_size(px(META))
+                            .text_size(px(THREAD_META))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(fg)
                             .child(words),
@@ -745,7 +745,7 @@ fn search(look: &Look, cx: &App) -> AnyElement {
                 .flex_wrap()
                 .gap(px(S1))
                 .children(found.iter().take(most).map(|hit| place_chip(hit, theme, &mono)));
-            let words = others.iter().take(3).map(|line| div().w_full().min_w_0().truncate().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(line.clone())));
+            let words = others.iter().take(3).map(|line| div().w_full().min_w_0().truncate().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(line.clone())));
             let hidden = found.len().saturating_sub(most);
             Some(
                 div()
@@ -755,7 +755,7 @@ fn search(look: &Look, cx: &App) -> AnyElement {
                     .gap(px(S1))
                     .child(places)
                     .children(words)
-                    .when(hidden > 0, |this| this.child(div().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(format!("\u{2026} {hidden} more places")))))
+                    .when(hidden > 0, |this| this.child(div().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(format!("\u{2026} {hidden} more places")))))
                     .into_any_element(),
             )
         },
@@ -778,7 +778,7 @@ fn place_chip(hit: &tools::Hit, theme: Theme, mono: &SharedString) -> Div {
         .rounded(px(design::R_SMALL))
         .bg(well_ground(theme))
         .font_family(mono.clone())
-        .text_size(px(META))
+        .text_size(px(THREAD_META))
         .when(!folder.is_empty(), |this| this.child(div().min_w_0().truncate().text_color(dim(theme)).child(SharedString::from(folder.to_string()))))
         .child(div().flex_none().text_color(theme.text).child(SharedString::from(name.to_string())))
         .when_some(hit.line, |this, line| this.child(div().flex_none().text_color(dim(theme)).child(SharedString::from(format!(":{line}")))))
@@ -800,7 +800,7 @@ fn fetch(look: &Look, cx: &App) -> AnyElement {
             .min_w_0()
             .flex()
             .overflow_hidden()
-            .text_size(px(ROW))
+            .text_size(px(THREAD_ROW))
             .child(div().flex_none().max_w(px(260.0)).truncate().text_color(theme.text).font_weight(FontWeight::MEDIUM).child(SharedString::from(page.host.clone())))
             .child(div().min_w_0().truncate().text_color(dim(theme)).child(SharedString::from(page.path.clone())))
             .into_any_element(),
@@ -836,7 +836,7 @@ fn fetch(look: &Look, cx: &App) -> AnyElement {
                     .py(px(S1))
                     .rounded(px(crate::design::R_SMALL))
                     .cursor_pointer()
-                    .text_size(px(META))
+                    .text_size(px(THREAD_META))
                     // accent: press — the link of a tool to a place
                     .text_color(legible(theme.accent, theme))
                     .hover(|style| style.bg(theme.pill_hover))
@@ -850,7 +850,7 @@ fn fetch(look: &Look, cx: &App) -> AnyElement {
                     .flex()
                     .flex_col()
                     .gap(px(S1))
-                    .when_some(heading, |this, heading| this.child(div().px(px(S2)).text_size(px(ROW)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(heading))))
+                    .when_some(heading, |this, heading| this.child(div().px(px(S2)).text_size(px(THREAD_ROW)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(heading))))
                     .child(lit(&source, if all_open { usize::MAX } else { HEAD }, look, None))
                     .children(link)
                     .into_any_element(),
@@ -870,7 +870,7 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
     let lines = lines_of(&tool.details);
     let ix = look.ix;
     // What it was given, after its names, in the size of the line (the quiet ink tells it from them, not a smaller size).
-    let args = |args: String| named(div().min_w_0().truncate().text_size(px(ROW)).text_color(dim(theme)).child(SharedString::from(args)), move || format!("chat-line-args-{ix}"));
+    let args = |args: String| named(div().min_w_0().truncate().text_size(px(THREAD_ROW)).text_color(dim(theme)).child(SharedString::from(args)), move || format!("chat-line-args-{ix}"));
     let (verb, object) = match tools::server_of(&tool.title) {
         Some((server, name)) => (
             if look.state == ToolState::Running { "Calling" } else { "Called" }.to_string(),
@@ -891,7 +891,7 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
                 .flex()
                 .items_center()
                 .gap(px(S1))
-                .child(div().flex_none().text_size(px(ROW)).text_color(theme.text).child(SharedString::from(tool.title.clone())))
+                .child(div().flex_none().text_size(px(THREAD_ROW)).text_color(theme.text).child(SharedString::from(tool.title.clone())))
                 .when_some(tool.args.clone(), |this, words| this.child(args(words)))
                 .into_any_element(),
         ),
@@ -951,7 +951,7 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
     let said = turn::status_line(None, eff_state, aborted, calls, family.running, Some(told.as_str()));
     let mut chips: Vec<AnyElement> = Vec::new();
     if let Some(kind) = words.chip.clone() {
-        let chip = div().flex_none().px(px(S1)).py(px(1.0)).rounded(px(crate::design::R_SMALL)).bg(design::hover(&theme, Tone::Raised)).text_size(px(META)).text_color(dim).child(SharedString::from(kind));
+        let chip = div().flex_none().px(px(S1)).py(px(1.0)).rounded(px(crate::design::R_SMALL)).bg(design::hover(&theme, Tone::Raised)).text_size(px(THREAD_META)).text_color(dim).child(SharedString::from(kind));
         chips.push(named(chip, move || format!("chat-subagent-kind-{ix}")).into_any_element());
     }
     // The one thing of the row that is done and not said: a child that runs can be stopped from here, where the agent takes the stop
@@ -970,7 +970,7 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
                     .py(px(1.0))
                     .rounded(px(crate::design::R_SMALL))
                     .cursor_pointer()
-                    .text_size(px(ROW))
+                    .text_size(px(THREAD_ROW))
                     .text_color(dim)
                     .hover(|s| s.bg(theme.pill_hover).text_color(theme.text))
                     .on_click(move |_: &ClickEvent, _, cx| {
@@ -988,7 +988,7 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
     if look.state == ToolState::Running {
         let took = look.view.read_with(cx, |this, _| this.took.get(&ix).copied()).ok().flatten();
         if let Some(time) = child_time_words(ToolState::Running, took.map(|took| took.how_long())) {
-            let at = div().flex_none().text_size(px(ROW)).text_color(dim).child(SharedString::from(time));
+            let at = div().flex_none().text_size(px(THREAD_ROW)).text_color(dim).child(SharedString::from(time));
             chips.push(named(at, move || format!("chat-subagent-time-{ix}")).into_any_element());
         }
     }
@@ -998,7 +998,7 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
         div()
             .min_w_0()
             .truncate()
-            .text_size(px(ROW))
+            .text_size(px(THREAD_ROW))
             .text_color(if failed { red(theme) } else { theme.text })
             .child(SharedString::from(words.object.clone())),
         move || format!("chat-subagent-object-{ix}-{said_name}"),
@@ -1008,7 +1008,7 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
     // was sent to do keep the room of the header in a narrow pane). The verb says that it is at work, and the line does not say it again.
     // The line rolls to a new status (held for 1200 ms, then 300 ms up), so that a child that makes calls in quick turns reads as one line
     // that goes on, and not as words that flicker.
-    let line = (!said.is_empty()).then(|| motion::Rolling::new(("chat-subagent-line", ix), said, META, dim).into_any_element());
+    let line = (!said.is_empty()).then(|| motion::Rolling::new(("chat-subagent-line", ix), said, THREAD_META, dim).into_any_element());
     let (view, mono, root) = (look.view.clone(), look.mono.clone(), look.root);
     let lines = lines_of(&tool.details).to_vec();
     let has_body = !steps.is_empty() || !lines.is_empty() || family.calls > 0 || look.state == ToolState::Running;
@@ -1041,9 +1041,9 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
                     .gap(px(S1))
                     .ml(px(S3))
                     .pl(px(S2))
-                    .when(waiting, |this| this.child(div().px(px(S2)).text_size(px(META)).text_color(dim).child("Working\u{2026}")))
+                    .when(waiting, |this| this.child(div().px(px(S2)).text_size(px(THREAD_META)).text_color(dim).child("Working\u{2026}")))
                     .children(rows)
-                    .when(more > 0, |this| this.child(div().px(px(S2)).text_size(px(META)).text_color(dim).child(SharedString::from(format!("\u{2026} and {more} more calls")))))
+                    .when(more > 0, |this| this.child(div().px(px(S2)).text_size(px(THREAD_META)).text_color(dim).child(SharedString::from(format!("\u{2026} and {more} more calls")))))
                     .children((!lines.is_empty()).then(|| div().w_full().child(details_lit(&plain(&lines), MOST_DETAIL, theme, &mono, None)).into_any_element()))
                     .into_any_element(),
             )
@@ -1185,7 +1185,7 @@ pub(super) fn goal_row(words: &strip::GoalWords, theme: Theme, mono: &SharedStri
         .items_center()
         .gap_x(px(S2))
         .gap_y(px(S1))
-        .text_size(px(META))
+        .text_size(px(THREAD_META))
         .child(glyph(assets::ZAP, 12.0, mark))
         .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(head).child(SharedString::from(words.head.clone())))
         .child(div().flex_1().min_w(px(110.0)).truncate().text_color(dim).child(SharedString::from(words.objective.clone())))
@@ -1231,10 +1231,10 @@ fn plan_lines(plan: PlanParts<'_>, theme: Theme, mono: &SharedString, view: &Wea
             toggle.update(cx, |this, cx| this.toggle_strip(cx)).ok();
         })
         .child(widgets::ring(percent, 14.0, if blocked > 0 { theme.warn } else { theme.text_dim }))
-        .child(div().flex_none().text_size(px(META)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(strip.words())))
+        .child(div().flex_none().text_size(px(THREAD_META)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(strip.words())))
         .children((blocked > 0).then(|| blocked_chip(blocked, theme)))
         .when_some(strip.doing.clone(), |this, doing| {
-            this.child(div().min_w_0().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(format!("\u{b7} {doing}"))))
+            this.child(div().min_w_0().truncate().text_size(px(THREAD_META)).text_color(dim).child(SharedString::from(format!("\u{b7} {doing}"))))
         })
         .child(div().flex_1())
         .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_UP }, 12.0, theme.text_faint));
@@ -1273,7 +1273,7 @@ fn plan_lines(plan: PlanParts<'_>, theme: Theme, mono: &SharedString, view: &Wea
                 .flex()
                 .items_start()
                 .gap(px(S2))
-                .text_size(px(ROW))
+                .text_size(px(THREAD_ROW))
                 .text_color(color)
                 .when(step.status == StepStatus::Doing, |this| this.font_weight(FontWeight::MEDIUM))
                 .child(div().w(px(16.0)).h(px(20.0)).flex_none().flex().items_center().justify_center().child(mark))
@@ -1285,7 +1285,7 @@ fn plan_lines(plan: PlanParts<'_>, theme: Theme, mono: &SharedString, view: &Wea
         .px(px(S3))
         .pb(px(S2))
         .cursor_pointer()
-        .text_size(px(META))
+        .text_size(px(THREAD_META))
         // accent: press — the word button that goes to the plan in the Thread
         .text_color(legible(theme.accent, theme))
         .child("Go to the plan in the Thread")
@@ -1341,7 +1341,7 @@ fn phase_rows(phases: &[crate::acp::plan::Phase], theme: Theme, mono: &SharedStr
                     .items_center()
                     .justify_between()
                     .gap(px(S2))
-                    .text_size(px(META))
+                    .text_size(px(THREAD_META))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.text)
                     .child(div().min_w_0().truncate().child(SharedString::from(format!("{} {p_done}/{p_total}", phase.name))))
@@ -1375,7 +1375,7 @@ fn phase_rows(phases: &[crate::acp::plan::Phase], theme: Theme, mono: &SharedStr
                         .py(px(1.0))
                         .rounded(px(crate::design::R_SMALL))
                         .bg(mix(card_ground(theme), theme.danger, 0.16))
-                        .text_size(px(META))
+                        .text_size(px(THREAD_META))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(warn_fg)
                         .child(SharedString::from(label))
@@ -1383,14 +1383,14 @@ fn phase_rows(phases: &[crate::acp::plan::Phase], theme: Theme, mono: &SharedStr
                 let notes = task.notes.iter().map(|note| {
                     div()
                         .pl(px(26.0))
-                        .text_size(px(META))
+                        .text_size(px(THREAD_META))
                         .text_color(dim)
                         .child(SharedString::from(format!("note: {note}")))
                 });
                 let detail = task.details.as_ref().filter(|d| !d.trim().is_empty()).map(|d| {
                     div()
                         .pl(px(26.0))
-                        .text_size(px(META))
+                        .text_size(px(THREAD_META))
                         .text_color(theme.text_faint)
                         .child(SharedString::from(d.clone()))
                 });
@@ -1405,14 +1405,14 @@ fn phase_rows(phases: &[crate::acp::plan::Phase], theme: Theme, mono: &SharedStr
                             .flex()
                             .items_center()
                             .gap(px(S2))
-                            .text_size(px(ROW))
+                            .text_size(px(THREAD_ROW))
                             .text_color(text_color)
                             .when(matches!(task.status, TodoStatus::InProgress | TodoStatus::Blocked), |s| s.font_weight(FontWeight::MEDIUM))
                             .child(
                                 div()
                                     .flex_none()
                                     .font_family(mono_tasks.clone())
-                                    .text_size(px(META))
+                                    .text_size(px(THREAD_META))
                                     .text_color(glyph_color)
                                     .child(glyph_str),
                             )
@@ -1443,7 +1443,7 @@ fn blocked_chip(blocked: usize, theme: Theme) -> Div {
         .py(px(1.0))
         .rounded(px(crate::design::R_SMALL))
         .bg(mix(card_ground(theme), theme.danger, 0.14))
-        .text_size(px(META))
+        .text_size(px(THREAD_META))
         .font_weight(FontWeight::MEDIUM)
         .text_color(legible(theme.warn, theme))
         .child(SharedString::from(format!("[!] {blocked} blocked")))
@@ -1495,7 +1495,7 @@ pub(super) fn todos_drawer(
         .child(
             div()
                 .flex_none()
-                .text_size(px(META))
+                .text_size(px(THREAD_META))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(theme.text)
                 .child(SharedString::from(format!("{} of {} To-dos Completed", counts.done, counts.total))),
@@ -1506,7 +1506,7 @@ pub(super) fn todos_drawer(
                 div()
                     .min_w_0()
                     .truncate()
-                    .text_size(px(META))
+                    .text_size(px(THREAD_META))
                     .text_color(dim)
                     .child(SharedString::from(format!("\u{b7} {doing}"))),
             )
@@ -1597,7 +1597,7 @@ pub(super) fn subagents_roster(
         .child(
             div()
                 .flex_none()
-                .text_size(px(META))
+                .text_size(px(THREAD_META))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(theme.text)
                 .child(SharedString::from(format!("Subagents {running_count}/{total} running"))),
@@ -1607,7 +1607,7 @@ pub(super) fn subagents_roster(
                 div()
                     .min_w_0()
                     .truncate()
-                    .text_size(px(META))
+                    .text_size(px(THREAD_META))
                     .text_color(dim)
                     .child(SharedString::from(format!("\u{b7} {}#{}: {}", sub.agent, sub.id, sub.description))),
             )
@@ -1661,7 +1661,7 @@ pub(super) fn subagents_roster(
                         // accent: owed — the tint behind the tool that a sub-agent runs now (B6)
                         .bg(mix(field_ground(theme), theme.accent, 0.12))
                         .font_family(mono_font.clone())
-                        .text_size(px(META))
+                        .text_size(px(THREAD_META))
                         .text_color(accent)
                         .child(SharedString::from(format!("at {now}")))
                 });
@@ -1687,7 +1687,7 @@ pub(super) fn subagents_roster(
                             .border_color(theme.card_border)
                             .cursor_pointer()
                             .hover(move |s| s.bg(theme.pill_hover))
-                            .text_size(px(META))
+                            .text_size(px(THREAD_META))
                             .text_color(accent)
                             .child("Steer")
                             .on_click(move |_: &ClickEvent, window, cx| {
@@ -1708,7 +1708,7 @@ pub(super) fn subagents_roster(
                             .border_color(theme.card_border)
                             .cursor_pointer()
                             .hover(move |s| s.bg(theme.pill_hover))
-                            .text_size(px(META))
+                            .text_size(px(THREAD_META))
                             .text_color(legible(theme.danger, theme))
                             .child("Cancel")
                             .on_click(move |_: &ClickEvent, _, cx| {
@@ -1725,7 +1725,7 @@ pub(super) fn subagents_roster(
                     .flex()
                     .items_center()
                     .gap(px(S2))
-                    .text_size(px(META))
+                    .text_size(px(THREAD_META))
                     .child(div().w(px(14.0)).flex_none().flex().items_center().justify_center().child(status_dot))
                     .child(
                         div()
