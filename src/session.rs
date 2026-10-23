@@ -1254,6 +1254,31 @@ impl Session {
     }
 }
 
+/// A session that is closed when it is dropped, unless whoever was waiting for it took it first (`take`). A session has no end
+/// of its own: its threads, its socket and the ssh behind it go on until `close` is called, and a far one that loses the link
+/// goes on looking for the computer for ever. A window that is made a session in the background and lets go of the computer
+/// before it is made drops the task that waited, and with it what the task was to be given: that session must not be left running.
+pub struct Held(Option<Session>);
+
+impl Held {
+    pub fn new(session: Session) -> Held {
+        Held(Some(session))
+    }
+
+    /// The session, now the taker's to close.
+    pub fn take(mut self) -> Session {
+        self.0.take().expect("a held session is there until it is taken")
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        if let Some(session) = self.0.take() {
+            session.close();
+        }
+    }
+}
+
 /// Cuts the socket in use. The thread that reads from it finds out, and goes looking for the server again.
 fn cut(shared: &Shared) {
     if let Some(stream) = lock(&shared.stream).as_ref() {
@@ -2469,6 +2494,48 @@ mod tests {
         session.close();
         // The thread that was waiting ends, and tells its panes so.
         assert_eq!(next(&mut pane), Some("lost"));
+    }
+
+    /// Everything that holds a session's state: the handles, and each thread that works for it.
+    fn holders(session: &Session) -> usize {
+        Arc::strong_count(&session.shared)
+    }
+
+    /// Waits for the threads of a closed session to end: what is left is then the handles that are kept.
+    fn ended_within(session: &Session, handles: usize, wait: Duration) -> bool {
+        let until = Instant::now() + wait;
+        while holders(session) > handles && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        holders(session) <= handles
+    }
+
+    #[test]
+    fn a_session_made_for_a_computer_that_was_let_go_of_meanwhile_is_closed_when_it_is_dropped() {
+        let server = fake(7);
+        // One that is only dropped runs on, with the threads that read and that watch, for as long as the process lives: this is
+        // what a window left behind each time it let go of a computer that it was still reaching.
+        let dropped = server.far_session(Duration::from_millis(200), Duration::from_millis(300));
+        let seen = dropped.clone();
+        drop(dropped);
+        assert!(!ended_within(&seen, 1, Duration::from_millis(600)), "a dropped session ends on its own: {} holders", holders(&seen));
+        seen.close();
+        assert!(ended_within(&seen, 1, Duration::from_secs(5)), "{} holders after close", holders(&seen));
+
+        // One that nobody took is closed by the drop, and its threads end.
+        let held = Held::new(server.far_session(Duration::from_millis(200), Duration::from_millis(300)));
+        let seen = held.0.clone().expect("a held session");
+        assert!(holders(&seen) > 1);
+        drop(held);
+        assert!(ended_within(&seen, 1, Duration::from_secs(5)), "{} holders after the drop", holders(&seen));
+
+        // One that was taken is the taker's, and goes on.
+        let taken = Held::new(server.far_session(Duration::from_millis(200), Duration::from_millis(300))).take();
+        std::thread::sleep(Duration::from_millis(600));
+        assert_eq!(taken.condition(), Condition::Up);
+        assert!(holders(&taken) > 1, "a session that was taken was closed");
+        taken.close();
+        assert!(ended_within(&taken, 1, Duration::from_secs(5)));
     }
 
     #[test]
