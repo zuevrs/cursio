@@ -1,10 +1,13 @@
 //! How much the model thinks, as a track that the menu of the model's chip holds under the models (design7: the owner chose A, and the
-//! look of Codex's slider at its top level: a thick pill, a white knob, the lit level's name big over it, a glow at the top stop). It
-//! reads the LIVE settings of the agent each frame, so what is drawn is what the engine believes: a change is optimistic at once, and a
-//! level that the agent refuses snaps back with the agent's own words under the track.
+//! shape of Codex's slider at its top level: a thick pill, a white knob, the lit level's name big over it, a glow at the top stop; the
+//! look was made calmer by build14_slider_calm, the owner having found it not stylish: the pill's empty part is a well one step off the
+//! menu, the knob stands inside the pill with a gap round it, the stops are small dots of one ink and the fill is eased back from the
+//! glow, which is kept for the top stop). It reads the LIVE settings of the agent each frame, so what is drawn is what the engine
+//! believes: a change is optimistic at once, and a level that the agent refuses snaps back with the agent's own words under the track.
 //!
 //! The kit's slider is only the behaviour here (its track is what is pressed, its indicator the length the knob runs over, and what it
-//! says is the stop under the hand): everything that is seen is drawn by this file from the theme's colours.
+//! says is the stop under the hand): everything that is seen is drawn by this file from the theme's colours, and every colour that is
+//! drawn is made of the theme's own (`mix`, `pick`, `overlay`, `text`), none is a token of its own.
 
 use super::*;
 use crate::controls;
@@ -131,20 +134,27 @@ pub(super) fn switch_item(view: &WeakEntity<ChatView>, control: &chat_options::M
 
 // ---- where the stops are pressed
 
-/// The knob is 32 points across and the pill it runs in 28 tall: the knob stands a little proud of the pill, as Codex's does.
-const KNOB: f32 = 32.0;
+/// The pill that the knob runs in is 28 points tall, as Codex's is.
 const PILL: f32 = 28.0;
-/// The height of the strip that the pill and the knob lie in, and of every stop's pressed zone: a little air round the knob for its shadow.
+/// The room round the knob inside the pill, on every side of it: what shows through it is the well at the first stop and the fill after.
+/// The knob used to stand 4 points proud of the pill, half in the fill and half over the dark, and was the heaviest thing in the menu
+/// (build14_slider_calm, the owner, 2026-10-22: "не очень стильный ползунок"); it is inside the pill now, with this gap round it.
+const GAP: f32 = 2.0;
+/// The knob is as high as the pill less the gap on both sides of it: 24 points.
+const KNOB: f32 = PILL - 2.0 * GAP;
+/// The height of the strip that the pill and the knob lie in, and of every stop's pressed zone: a little air round the pill for the knob's shadow.
 const REEL: f32 = 36.0;
-/// How far the pill and the pressed strip reach beyond the first stop and the last: the knob's radius, so that the knob at an end is
-/// inside the pill, and an end stop is pressed by 16 points of its own as well as by half a step (six stops over the least menu would
-/// leave an end zone of 17 points without it, and a finger is 24).
-const PAD: f32 = KNOB / 2.0;
-/// The least the fill is drawn: as long as the pill is high, so that its left end is the half-circle that the pill's own end is. The kit
-/// rounds a box's corners by at most half of its shorter side, so a fill of `PAD` (the first stop) had corners of 8 against the pill's 14:
-/// they stood out round the knob there, and a little way from it (while the fill was shorter than the pill is high, the first 12 points
-/// of the way) they stood out of the pill.
-const FILL_LEAST: f32 = PILL;
+/// How far the pill and the pressed strip reach beyond the first stop and the last: the pill's own radius, so that the first stop is the middle
+/// of the half-circle that ends the pill and the knob there is as far from the end of it as from its top, the gap all round. An end stop
+/// is pressed by 14 points of its own as well as by half a step (six stops over the least menu would leave an end zone of 19 points without
+/// it, and a finger is 24).
+const PAD: f32 = PILL / 2.0;
+/// How far the fill is drawn beyond the knob's middle: the knob's radius and the gap, which is the pill's radius again, so that the end of the
+/// fill goes round the knob as the pill's end goes round it at the first stop. The fill is `PAD + OVER` long at the least, as long as the pill
+/// is high, so that its left end is the half-circle that the pill's own end is wherever the knob is: the kit rounds a box's corners by at
+/// most half of its shorter side, and a shorter fill had smaller corners than the pill's, which stood out of it. At the top stop the fill
+/// reaches the pill's end and nothing of the well is left.
+const OVER: f32 = KNOB / 2.0 + GAP;
 
 /// Where the zone of a stop ends and the next one begins, as a fraction of the way between the first stop and the last: halfway between
 /// the two. A press is the stop whose zone it is in (the kit rounds the place of the pointer to the nearest stop), so these are the real
@@ -168,10 +178,10 @@ fn zones(stops: usize, way: f32) -> Vec<(f32, f32)> {
 }
 
 /// How long the fill is drawn for a knob at `place` (0 to 1) of a way of `way` points between the first stop and the last: from the pill's
-/// left end to the knob's middle, and no less than `FILL_LEAST`.
+/// left end to `OVER` past the knob's middle, which is as long as the pill is high at the least.
 #[cfg(test)]
 fn fill_width(place: f32, way: f32) -> f32 {
-    (PAD + place * way).max(FILL_LEAST)
+    PAD + place * way + OVER
 }
 
 /// The radius of the two left corners of a fill this long: `rounded_full` asks for a corner of any size and the kit cuts it to half of the
@@ -181,136 +191,72 @@ fn fill_corner(length: f32) -> f32 {
     length.min(PILL) / 2.0
 }
 
-// ---- MOCK (design13_slider_calm): three looks of the track, drawn for the owner; one is built clean when he has chosen
+// ---- the colours of the track
 
-/// Which look the track has: today's, A (slim) or B (calm pill). `CURSIO_MOCK_LEVEL=a|b` says it; none is today's, so the app is today's
-/// app unless the pictures ask. Nothing of this stays: the look that is chosen is built into the constants above and this goes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Look {
-    Now,
-    Slim,
-    Calm,
-}
-
-fn look() -> Look {
-    match std::env::var("CURSIO_MOCK_LEVEL").as_deref() {
-        Ok("a") => Look::Slim,
-        Ok("b") => Look::Calm,
-        _ => Look::Now,
-    }
-}
-
-/// What one look is made of, in points.
-struct Shape {
-    /// How thick the track is.
-    track: f32,
-    /// How big the knob is.
-    knob: f32,
-    /// How far the track and the pressed strip reach beyond the first stop and the last.
-    pad: f32,
-    /// How far the fill is drawn past the knob's middle.
-    over: f32,
-    /// The least the fill is long.
-    least: f32,
-    /// How big a stop's dot is.
-    dot: f32,
-}
-
-impl Look {
-    fn shape(self) -> Shape {
-        match self {
-            Look::Now => Shape { track: PILL, knob: KNOB, pad: PAD, over: 0.0, least: FILL_LEAST, dot: 7.0 },
-            // The pill of today, and a knob that is inside it with a gap of two points all round it: the stops end where the pill's end
-            // is a half-circle round the knob, and the fill ends in one too.
-            Look::Calm => Shape { track: PILL, knob: PILL - 4.0, pad: PILL / 2.0, over: PILL / 2.0, least: 0.0, dot: 3.0 },
-            Look::Slim => Shape { track: 6.0, knob: 20.0, pad: 10.0, over: 0.0, least: 6.0, dot: 4.0 },
-        }
-    }
-}
-
-/// What the part of the track that is not filled is: a well one step off the menu (`WELL`), or today's near-black well.
+/// How far the part of the track that is not filled is taken from the menu's own colour towards the text: one step, a well, and not the
+/// hole that the scheme's darkest tone made (near black on a dark menu, and with an edge as hard as the fill's).
 const WELL: f32 = 0.08;
-/// The slim track is 6 points thick and its well one step more, so that a thin line is still a line on a paper scheme.
-const WELL_SLIM: f32 = 0.12;
-fn well_of(theme: &Theme, look: Look) -> Hsla {
-    match look {
-        Look::Now => theme.sunken,
-        Look::Slim => crate::theme::mix(theme.overlay, theme.text, WELL_SLIM),
-        Look::Calm => crate::theme::mix(theme.overlay, theme.text, WELL),
-    }
+
+/// What the part of the track that is not filled is.
+fn well_of(theme: &Theme) -> Hsla {
+    crate::theme::mix(theme.overlay, theme.text, WELL)
 }
 
-/// The least that a mark on the track reads on what it lies on, as the web counts contrast (WCAG 1.4.11, the contrast audit's `MARK`),
-/// and the little more that keeps a rounded colour over it.
+/// The least that a mark of the track (a stop's dot, the white knob on the fill, the ring round the knob on the well) reads on what it lies
+/// on, as the web counts contrast (WCAG 1.4.11, the contrast audit's own 3 : 1), and the little more that keeps a rounded colour above it.
 const SEEN: f32 = 3.0;
-const SLACK: f32 = 0.05;
+const SEEN_SLACK: f32 = 0.05;
 
-/// What the fill is at its far end, for a knob at `place`: and never lighter than the white of the knob can be seen on.
+/// How far the end of the fill is taken back from the glow to the scheme's own pick: a third of the way. The fill went from the pick to the
+/// whole glow, which is a light colour turned towards violet, and was the loudest thing in the menu at a level that is only `High`.
 const EASE: f32 = 1.0 / 3.0;
-fn end_of(theme: &Theme, place: f32, look: Look) -> Hsla {
-    let raw = match look {
-        Look::Now => return fill_at(theme, place),
-        Look::Calm => crate::theme::mix(fill_at(theme, place), theme.pick, EASE),
-        Look::Slim => crate::theme::mix(theme.pick, glow_of(theme), if place >= 0.999 { 0.45 } else { 0.0 }),
-    };
-    crate::theme::readable(raw, theme.on_pick, SEEN + SLACK)
+
+/// What the fill is at its far end, under the knob, for a knob at `place`: the glow eased back (`EASE`), and never lighter than the white
+/// of the knob can be seen on (`SEEN`). The glow of a few schemes is light enough that the knob on it read 2 : 1 (Gruvbox Dark 1.97,
+/// Everforest 2.36 at the top stop), and there the end is made a little deeper, as far as it takes and no further (`theme::readable`).
+fn fill_end(theme: &Theme, place: f32) -> Hsla {
+    crate::theme::readable(crate::theme::mix(fill_at(theme, place), theme.pick, EASE), theme.on_pick, SEEN + SEEN_SLACK)
 }
 
-/// The ink of the lit level's name, for a look.
-fn name_ink_of(theme: &Theme, place: f32, look: Look) -> Hsla {
-    crate::theme::readable(end_of(theme, place, look), theme.overlay, 4.5)
-}
+/// How big a stop's dot is: 3 points, and 5 for a ring (the agent's own choice, `Default` or `Auto`), which has no middle to be seen at 3.
+const DOT: f32 = 3.0;
+const DOT_RING: f32 = 5.0;
 
-/// How far the knob's white is taken towards the text, as little as it takes to read three to one on what it lies on.
-fn ring_of(theme: &Theme, look: Look) -> Hsla {
-    let on = [well_of(theme, look), theme.overlay];
-    let mut step = 0.0;
-    loop {
-        let ring = crate::theme::mix(theme.on_pick, theme.text, step);
-        if look == Look::Now || step >= 1.0 || on.iter().all(|ground| crate::theme::contrast(ring, *ground) >= SEEN + SLACK) {
-            return ring;
-        }
-        step += 0.02;
-    }
-}
-
-/// What lifts the knob: today's floating shadow, or a close soft one.
-fn shadow_of(theme: &Theme, look: Look) -> Vec<BoxShadow> {
-    if look == Look::Now {
-        return knob_shadow(theme);
-    }
-    let dark = theme.appearance == crate::theme::Appearance::Dark;
-    let black = |alpha: f32| gpui_kit::hsla(0.0, 0.0, 0.0, alpha);
-    let cast = |down: f32, blur: f32, alpha: f32| BoxShadow {
-        color: black(alpha),
-        offset: gpui_kit::point(px(0.0), px(down)),
-        blur_radius: px(blur),
-        spread_radius: px(0.0),
-        inset: false,
-    };
-    let mut shadow = if dark { vec![cast(1.0, 2.0, 0.40), cast(2.0, 6.0, 0.35)] } else { vec![cast(1.0, 2.0, 0.20), cast(2.0, 6.0, 0.16)] };
-    shadow.push(design::edge_ring(ring_of(theme, look)));
-    shadow
-}
-
-/// The ink of a stop's dot: on the fill (left of the knob) and on the well. It starts at the amounts of the design (white at 70 per cent
-/// on the fill, the text at 35 per cent on the well) and is made stronger, two points at a time, only as far as it takes to read `SEEN`.
+/// What a stop's ink starts at, as the alpha of its colour laid over what it lies on: white at 70 per cent over the fill, the text at
+/// 35 per cent over the well. Neither of them reads 3 : 1 on every scheme (the text at 35 per cent is 2.0 to 2.9 on a well), so `dot_ink`
+/// makes it stronger where it has to be.
 const DOT_ON_FILL: f32 = 0.70;
 const DOT_ON_WELL: f32 = 0.35;
+
+/// `ink` over `ground` with `first` of itself, made more of itself two points of alpha at a time, only as far as it takes to read `SEEN`
+/// on it: the way the ring of the keyboard is made (`theme::firm`), so that a mark is as quiet as its scheme lets it be.
 fn firmed(ink: Hsla, first: f32, ground: Hsla) -> Hsla {
     let mut alpha = first;
-    while alpha < 1.0 && crate::theme::contrast(crate::theme::over(Hsla { a: alpha, ..ink }, ground), ground) < SEEN + SLACK {
+    while alpha < 1.0 && crate::theme::contrast(crate::theme::over(Hsla { a: alpha, ..ink }, ground), ground) < SEEN + SEEN_SLACK {
         alpha = (alpha + 0.02).min(1.0);
     }
     Hsla { a: alpha, ..ink }
 }
-fn dot_of(theme: &Theme, look: Look, on_fill: bool) -> Hsla {
-    match (look, on_fill) {
-        (Look::Now, true) => theme.on_pick.opacity(0.85),
-        (Look::Now, false) => theme.text_faint,
-        (_, true) => firmed(theme.on_pick, DOT_ON_FILL, end_of(theme, 1.0, look)),
-        (_, false) => firmed(theme.text, DOT_ON_WELL, well_of(theme, look)),
+
+/// The ink of a stop's dot, one for all the stops on the fill and one for the ones on the well. The fill is lightest at its end at the top
+/// stop, which is where the white dots are asked to be seen.
+fn dot_ink(theme: &Theme, on_fill: bool) -> Hsla {
+    if on_fill {
+        firmed(theme.on_pick, DOT_ON_FILL, fill_end(theme, 1.0))
+    } else {
+        firmed(theme.text, DOT_ON_WELL, well_of(theme))
     }
+}
+
+/// The colour of the one line round the knob: the knob's own white where that is seen on the well (a dark scheme), and where it is not
+/// (a paper scheme: a white knob on a pale well is 1.2 : 1 and only a shadow told it) the white taken towards the text, two points at a
+/// time, as little as it takes to read `SEEN` on the well. On the fill the knob is told by its white, which is read on every end of it.
+fn knob_ring(theme: &Theme) -> Hsla {
+    let well = well_of(theme);
+    (0..=50)
+        .map(|step| crate::theme::mix(theme.on_pick, theme.text, step as f32 * 0.02))
+        .find(|ring| crate::theme::contrast(*ring, well) >= SEEN + SEEN_SLACK)
+        .unwrap_or(theme.text)
 }
 
 // ---- the glow
@@ -327,9 +273,9 @@ fn fill_at(theme: &Theme, place: f32) -> Hsla {
     crate::theme::mix(theme.pick, glow_of(theme), place.clamp(0.0, 1.0).powi(2))
 }
 
-/// The ink of the lit level's name: the colour of the fill at its place, moved only as far as it takes to be read on the menu.
+/// The ink of the lit level's name: the colour that the fill ends in at its place, moved only as far as it takes to be read on the menu.
 fn name_ink(theme: &Theme, place: f32) -> Hsla {
-    crate::theme::readable(fill_at(theme, place), theme.overlay, 4.5)
+    crate::theme::readable(fill_end(theme, place), theme.overlay, 4.5)
 }
 
 /// Where the stars of the glow stand: their place along the fill (a fraction of its length, none near the knob that covers its end), how
@@ -347,17 +293,17 @@ const STARS: [(f32, f32, f32, u64); 9] = [
     (0.86, 9.0, 2.5, 3400),
 ];
 
-/// The stars of the slim track, which is 6 points thick: a few, small, and along its middle.
-const STARS_SLIM: [(f32, f32, f32, u64); 5] = [(0.10, 1.0, 1.5, 2600), (0.28, 3.5, 1.5, 3300), (0.47, 1.5, 1.5, 2900), (0.66, 3.0, 1.5, 3700), (0.84, 1.0, 1.5, 3100)];
+/// How big a star is against the size in `STARS`: those sizes were drawn beside stops of 7 points, and a star of 2.5 beside a stop of 3 is the
+/// same dot (the stops and the stars were told apart on the fill of the top stop by their size). Three quarters keeps every star smaller
+/// than a stop, and where they stand and how many they are is as it was.
+const STAR_SIZE: f32 = 0.75;
 
 /// A star: a small light dot, still unless motion is wanted, and then it dims and returns, slowly (`widgets::moves()` is false for
 /// reduced motion and in a scripted run, and a run that steps the clock by hand takes its pictures of the still one).
-fn star(ix: usize, theme: &Theme, look: Look) -> AnyElement {
-    let (at, top, size, period) = if look == Look::Slim { STARS_SLIM[ix] } else { STARS[ix] };
-    // The stops are 3 points now and a star is to stay smaller than a stop, or the two are the same dots.
-    let size = if look == Look::Calm { size * 0.75 } else { size };
-    let rest = (0.55 + 0.15 * (ix % 3) as f32) * if look == Look::Slim { 0.8 } else { 1.0 };
-    let dot = widgets::dot(theme.on_pick.opacity(rest), size).absolute().left(relative(at)).top(px(top));
+fn star(ix: usize, theme: &Theme) -> AnyElement {
+    let (at, top, size, period) = STARS[ix];
+    let rest = 0.55 + 0.15 * (ix % 3) as f32;
+    let dot = widgets::dot(theme.on_pick.opacity(rest), size * STAR_SIZE).absolute().left(relative(at)).top(px(top));
     if !widgets::moves() || widgets::step_mode() {
         return dot.into_any_element();
     }
@@ -367,11 +313,27 @@ fn star(ix: usize, theme: &Theme, look: Look) -> AnyElement {
     .into_any_element()
 }
 
-/// What lifts the knob off the track: what a floating thing casts, and the one line that a box has (`design::edge_ring`), so that a white
-/// knob on a pale well is seen on a paper scheme too, where the shadow alone is faint.
+/// What the knob casts: a close shadow and a longer one, each as (points below it, blur, alpha of black), the knob being a small thing that is
+/// lifted a point or two and not what a menu is (`Tone::Floating` casts 10 points below over 28 of blur, which was a haze under the knob
+/// that stood out of the pill). A paper scheme takes half the alpha of a dark one, where black is hardly seen.
+const KNOB_CASTS_DARK: [(f32, f32, f32); 2] = [(1.0, 2.0, 0.40), (2.0, 6.0, 0.35)];
+const KNOB_CASTS_PAPER: [(f32, f32, f32); 2] = [(1.0, 2.0, 0.20), (2.0, 6.0, 0.16)];
+
+/// What lifts the knob off the track: its two shadows, and the one line round it that a box has (`design::edge_ring`, in `knob_ring`'s colour),
+/// so that a white knob on a pale well is seen on a paper scheme too, where the shadow alone is faint.
 fn knob_shadow(theme: &Theme) -> Vec<BoxShadow> {
-    let mut shadow = design::shadow(theme, design::Tone::Floating);
-    shadow.push(design::edge_ring(design::edge_on(theme, theme.on_pick)));
+    let casts = if theme.appearance == crate::theme::Appearance::Dark { KNOB_CASTS_DARK } else { KNOB_CASTS_PAPER };
+    let mut shadow: Vec<BoxShadow> = casts
+        .iter()
+        .map(|&(down, blur, alpha)| BoxShadow {
+            color: gpui_kit::hsla(0.0, 0.0, 0.0, alpha),
+            offset: gpui_kit::point(px(0.0), px(down)),
+            blur_radius: px(blur),
+            spread_radius: px(0.0),
+            inset: false,
+        })
+        .collect();
+    shadow.push(design::edge_ring(knob_ring(theme)));
     shadow
 }
 
@@ -596,7 +558,7 @@ impl Render for LevelSlider {
                 .justify_center()
                 .text_size(px(16.0))
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(name_ink_of(&theme, place, look()))
+                .text_color(name_ink(&theme, place))
                 .whitespace_nowrap()
                 .overflow_hidden()
                 .text_ellipsis()
@@ -614,23 +576,20 @@ impl Render for LevelSlider {
         });
 
         // ---- the track
-        let look = look();
-        let shape = look.shape();
-        let (track_h, knob_d, pad) = (shape.track, shape.knob, shape.pad);
-        let track_top = (REEL - track_h) / 2.0;
-        let pill = div().absolute().left_0().right_0().top(px(track_top)).h(px(track_h)).rounded_full().bg(well_of(&theme, look));
-        let from = fill_at(&theme, 0.0);
-        // The fill runs from the pill's left end to the knob's middle (and `over` points beyond it), and is never shorter than the pill is
-        // high (`FILL_LEAST`), so that its end is the pill's own. At the first stop the knob covers all of that end and there is no fill:
-        // one drawn there has its edge under the knob's, and a hairline of it shows round the knob.
+        let (from, to) = (fill_at(&theme, 0.0), fill_end(&theme, place));
+        let pill = div().absolute().left_0().right_0().top(px((REEL - PILL) / 2.0)).h(px(PILL)).rounded_full().bg(well_of(&theme));
+        // The fill runs from the pill's left end to `OVER` past the knob's middle, so that the knob stands inside the end of it as it stands in the
+        // pill's, the gap round it; it is never shorter than the pill is high, so that its end is the pill's own half-circle (see `OVER`).
+        // The box that a script reads as the fill is the one that is seen, the whole of it; the box round it only says where it begins and
+        // where the knob's middle is. At the first stop the knob is in the pill's own end and there is no fill: one drawn there would show as a
+        // ring of it round the knob, and the knob is not on the fill yet.
         let fill = (!first).then(|| {
             div()
                 .absolute()
-                .left(px(-pad))
+                .left(px(-PAD))
                 .right(relative(1.0 - place))
-                .min_w(px(shape.least))
-                .top(px(track_top))
-                .h(px(track_h))
+                .top(px((REEL - PILL) / 2.0))
+                .h(px(PILL))
                 .child(
                     named(
                         div()
@@ -638,12 +597,12 @@ impl Render for LevelSlider {
                             .left_0()
                             .top_0()
                             .h_full()
-                            .right(px(-shape.over))
+                            .right(px(-OVER))
                             .rounded_full()
-                            .bg(gpui_kit::linear_gradient(90.0, gpui_kit::linear_color_stop(from, 0.0), gpui_kit::linear_color_stop(end_of(&theme, place, look), 1.0))),
+                            .bg(gpui_kit::linear_gradient(90.0, gpui_kit::linear_color_stop(from, 0.0), gpui_kit::linear_color_stop(to, 1.0))),
                         || "chat-level-fill".to_string(),
                     )
-                    .when(top, |fill| fill.children((0..if look == Look::Slim { STARS_SLIM.len() } else { STARS.len() }).map(|ix| star(ix, &theme, look)))),
+                    .when(top, |fill| fill.children((0..STARS.len()).map(|ix| star(ix, &theme)))),
                 )
         });
         // A notch for each stop that is not under the knob: a dot, and for the agent's own choice a ring.
@@ -653,21 +612,21 @@ impl Render for LevelSlider {
                 continue;
             }
             let f = ix as f32 / last;
-            let ink = dot_of(&theme, look, f < place);
-            let size = if look == Look::Calm && is_own_choice(level) { 5.0 } else { shape.dot };
+            let ink = dot_ink(&theme, f < place);
+            let size = if is_own_choice(level) { DOT_RING } else { DOT };
             let dot = div().absolute().top(px(REEL / 2.0 - size / 2.0)).left(relative(f)).ml(px(-size / 2.0)).size(px(size)).rounded_full();
             notches.push(if is_own_choice(level) { dot.border_1().border_color(ink) } else { dot.bg(ink) });
         }
         let knob = named(
             div()
                 .absolute()
-                .top(px((REEL - knob_d) / 2.0))
+                .top(px((REEL - KNOB) / 2.0))
                 .left(relative(place))
-                .ml(px(-knob_d / 2.0))
-                .size(px(knob_d))
+                .ml(px(-KNOB / 2.0))
+                .size(px(KNOB))
                 .rounded_full()
                 .bg(theme.on_pick)
-                .shadow(shadow_of(&theme, look)),
+                .shadow(knob_shadow(&theme)),
             || "chat-level-knob".to_string(),
         );
         // The zones that a press is a stop in: the boxes that a script names are these, cut where the kit cuts them (halfway between two
@@ -677,11 +636,11 @@ impl Render for LevelSlider {
         for (ix, level) in control.levels.iter().enumerate() {
             let slug = crate::probe::slug(&level.value, || "value".to_string());
             let zone = div().absolute().top_0().h_full();
-            let zone = if ix == 0 { zone.left(px(-pad)) } else { zone.left(relative(cuts[ix - 1])) };
-            let zone = if ix == stops - 1 { zone.right(px(-pad)) } else { zone.right(relative(1.0 - cuts[ix])) };
+            let zone = if ix == 0 { zone.left(px(-PAD)) } else { zone.left(relative(cuts[ix - 1])) };
+            let zone = if ix == stops - 1 { zone.right(px(-PAD)) } else { zone.right(relative(1.0 - cuts[ix])) };
             zones.push(named(zone, move || format!("chat-level-stop-{slug}")));
         }
-        let way = SliderIndicator::new(&self.slider).absolute().left(px(pad)).right(px(pad)).top_0().h_full().children(fill).children(notches).child(knob).children(zones);
+        let way = SliderIndicator::new(&self.slider).absolute().left(px(PAD)).right(px(PAD)).top_0().h_full().children(fill).children(notches).child(knob).children(zones);
         let track = Behaviour::new(&self.slider).w_full().h(px(REEL)).child(
             named(SliderTrack::new(&self.slider).relative().w_full().h(px(REEL)).cursor_pointer().child(pill).child(way), || "chat-level-track".to_string()),
         );
@@ -872,30 +831,30 @@ mod tests {
     }
 
     #[test]
-    fn the_fill_keeps_the_pills_own_end_so_that_no_corner_of_it_leaves_the_knob_at_the_first_stop_or_the_pill_after_it() {
-        // At the first stop the knob's middle is `PAD` from the pill's end. A fill that ran to it was `PAD` long and `PILL` high, and the kit cuts
-        // the corners of a box like that to 8 (half of its shorter side) where the pill ends in a half-circle of 14: the arc of a corner reached
-        // 18 points from the knob's middle, 2 beyond the knob's radius, and showed as a hairline of blue round the knob.
-        let knob_middle = (PAD, REEL / 2.0);
-        // How far from the knob's middle the farthest point of the fill's upper left corner is: the corner's middle, and its radius more.
-        let reach = |length: f32| {
-            let corner = fill_corner(length);
-            let middle = (corner, (REEL - PILL) / 2.0 + corner);
-            (knob_middle.0 - middle.0).hypot(knob_middle.1 - middle.1) + corner
-        };
-        assert_eq!(fill_corner(PAD), 8.0, "a fill as long as the knob's radius has the small corners of a box");
-        assert!((reach(PAD) - 18.0).abs() < 1e-4 && reach(PAD) > KNOB / 2.0, "and its corner is 2 points outside the knob: {}", reach(PAD));
-        assert_eq!(fill_corner(FILL_LEAST), PILL / 2.0, "one as long as the pill is high has the half-circle that the pill ends in");
-        assert!(reach(FILL_LEAST) <= KNOB / 2.0 + 1e-4, "and its end is inside the knob's circle at the first stop: {}", reach(FILL_LEAST));
-        // At every place of the knob, on every width of menu that has a track (the pill is the row of the menu, 220 at the least): the end is the
-        // pill's own, and a fill that is longer than the least ends at the knob's middle (so the stars, which stand at fractions of it, stay).
-        for way in [188.0, 220.0, 300.0, 600.0] {
-            for place in [0.0, 0.001, 0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1.0] {
+    fn the_knob_stands_inside_the_pill_with_the_same_gap_all_round_and_the_fill_goes_round_it_as_the_pills_end_does() {
+        // Build14_slider_calm mended this test to the new fact: the knob is no longer 32 over a pill of 28 with the fill ending at its middle (a
+        // fill as long as the knob's radius had corners of 8 against the pill's 14, and showed as a hairline round the knob); it is 24 inside
+        // the pill, and the fill ends `OVER` past its middle, which is as long as the pill is high at the least.
+        assert_eq!((PILL, GAP, KNOB, REEL), (28.0, 2.0, 24.0, 36.0));
+        assert_eq!(KNOB + 2.0 * GAP, PILL, "the knob is as high as the pill less the gap above it and below it");
+        assert!(REEL >= PILL + 2.0 * GAP, "the strip has the air round the pill that the knob's shadow needs");
+        // At the first stop the knob's middle is the middle of the half-circle that ends the pill, so the gap is the same at the end as at the top.
+        assert_eq!(PAD, PILL / 2.0);
+        assert_eq!(KNOB / 2.0 + GAP, PAD, "the knob's radius and the gap are the pill's radius: the gap is the same all round at the first stop");
+        assert_eq!(OVER, PAD, "the fill goes as far beyond the knob's middle as the pill's end does at the first stop");
+        // At every place of the knob, on every width of menu that has a track (the pill is the row of the menu, 220 at the least): the end of the
+        // fill is the pill's half-circle and stands the gap away from the knob.
+        for pill in [220.0, 260.0, 300.0, 600.0] {
+            let way = pill - 2.0 * PAD;
+            for place in [0.0, 0.001, 0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 0.9, 1.0] {
                 let length = fill_width(place, way);
-                assert_eq!(fill_corner(length), PILL / 2.0, "the end of the fill is the pill's at {place} of a way of {way}: it is {length} long");
+                assert!(length >= PILL, "the fill is {length} long at {place} of a way of {way}, and the pill is {PILL} high");
+                assert_eq!(fill_corner(length), PILL / 2.0, "the end of the fill is the pill's half-circle at {place} of a way of {way}");
+                let knob_right = PAD + place * way + KNOB / 2.0;
+                assert!((PAD + place * way + OVER - (knob_right + GAP)).abs() < 1e-3, "the end of the fill stands the gap from the knob at {place}");
             }
-            assert_eq!(fill_width(1.0, way), PAD + way, "at the top stop the fill still runs to the knob's middle");
-            assert_eq!(fill_width(0.0, way), FILL_LEAST, "and where it is short it is the least");
+            assert_eq!(fill_width(1.0, way), pill, "at the top stop the fill is the whole pill: no well is left on the right of the knob");
+            assert_eq!(fill_width(0.0, way), PILL, "and where it is shortest it is as long as the pill is high");
         }
     }
 
@@ -919,47 +878,86 @@ mod tests {
         }
     }
 
-    /// MOCK: prints what the pictures cannot say, for each look and each of the 16 schemes (`cargo test mock_numbers -- --nocapture`).
     #[test]
-    fn mock_numbers_of_the_three_looks_for_the_report() {
+    fn on_every_scheme_the_knob_and_the_dots_are_seen_on_the_well_and_on_the_fill_and_the_well_is_a_step_off_the_menu() {
         use crate::theme::{contrast, mix, over};
-        for look in [Look::Now, Look::Slim, Look::Calm] {
-            println!("\nLOOK {look:?}\nscheme            well/menu  knob/well ring/well ring/menu knob/endTop knob/end.6 dot/well dotfill6 dotfillTop  name/menu  a(well) a(fill)");
-            let shape = look.shape();
-            for scheme in crate::theme::schemes::all() {
-                let theme = Theme::from_scheme(&scheme);
-                let well = well_of(&theme, look);
-                let ring = ring_of(&theme, look);
-                let knob = theme.on_pick;
-                let way = 220.0 - 2.0 * shape.pad;
-                // The worst colour under a dot on the fill, for a knob at `place`: the gradient is drawn over the fill's whole length.
-                let under = |place: f32, stops: usize| {
-                    let length = shape.pad + place * way + shape.over;
-                    let (from, to) = (fill_at(&theme, 0.0), end_of(&theme, place, look));
-                    (0..stops)
-                        .map(|ix| ix as f32 / (stops - 1) as f32)
-                        .filter(|f| *f < place - 0.01)
-                        .map(|f| contrast(over(dot_of(&theme, look, true), mix(from, to, ((shape.pad + f * way) / length).clamp(0.0, 1.0))), mix(from, to, ((shape.pad + f * way) / length).clamp(0.0, 1.0))))
-                        .fold(f32::MAX, f32::min)
-                };
-                println!(
-                    "{:<16} {:>9.2} {:>10.2} {:>8.2} {:>8.2} {:>11.2} {:>10.2} {:>7.2} {:>9.2} {:>12.2} {:>10.2} {:>8.2} {:>8.2}",
-                    scheme.id,
-                    contrast(well, theme.overlay),
-                    contrast(knob, well),
-                    contrast(ring, well),
-                    contrast(ring, theme.overlay),
-                    contrast(knob, end_of(&theme, 1.0, look)),
-                    contrast(knob, end_of(&theme, 0.6, look)),
-                    contrast(over(dot_of(&theme, look, false), well), well),
-                    under(0.6, 6),
-                    under(1.0, 6),
-                    contrast(name_ink_of(&theme, 0.6, look), theme.overlay),
-                    dot_of(&theme, look, false).a,
-                    dot_of(&theme, look, true).a,
-                );
+        // The 16 schemes, as numbers (`cargo test on_every_scheme -- --nocapture` prints them): the least a mark of the track reads on what it lies on
+        // is `SEEN` (3 : 1, WCAG 1.4.11, the contrast audit's), the name of the lit level reads 4.5 on the menu, and the well is a step off the menu.
+        println!("scheme            well/menu  ring/well knob/end(top) dot/well (alpha)  dot/fill (alpha)  name/menu");
+        for scheme in crate::theme::schemes::all() {
+            let theme = Theme::from_scheme(&scheme);
+            let (well, ring, knob) = (well_of(&theme), knob_ring(&theme), theme.on_pick);
+            // The well is no hole: it stands a step from the menu, closer than the dark tone that it was (1.17 to 1.71 on the menu) and not lost.
+            let step = contrast(well, theme.overlay);
+            assert!((1.10..=1.35).contains(&step), "{}: the well is {step:.2} : 1 off the menu", scheme.id);
+            // The knob on the well: its white where that reads, else the line round it (a paper scheme's white knob is 1.2 : 1 on its well).
+            let on_well = contrast(knob, well).max(contrast(ring, well));
+            assert!(contrast(ring, well) >= SEEN || contrast(knob, well) >= SEEN, "{}: the knob is {on_well:.2} : 1 on the well", scheme.id);
+            assert!(on_well >= SEEN, "{}: the knob is {on_well:.2} : 1 on the well", scheme.id);
+            // The knob on the fill, at every place it can stand: the white of it on the colour that the fill ends in there, and on the pick it starts as.
+            let mut worst = f32::MAX;
+            for place in [0.0, 0.2, 0.4, 0.6, 0.8, 1.0] {
+                worst = worst.min(contrast(knob, fill_end(&theme, place)));
             }
+            assert!(worst >= SEEN, "{}: the knob is {worst:.2} : 1 on the fill", scheme.id);
+            assert!(contrast(knob, fill_at(&theme, 0.0)) >= SEEN, "{}: the knob is seen on the pick", scheme.id);
+            // The dots: on the well, and on every colour of the fill under them (the gradient goes from the pick to its end, which is lightest at the top).
+            let (on_well_ink, on_fill_ink) = (dot_ink(&theme, false), dot_ink(&theme, true));
+            let dot_on_well = contrast(over(on_well_ink, well), well);
+            assert!(dot_on_well >= SEEN, "{}: a dot is {dot_on_well:.2} : 1 on the well", scheme.id);
+            let (from, to) = (fill_at(&theme, 0.0), fill_end(&theme, 1.0));
+            let mut dot_on_fill = f32::MAX;
+            for part in [0.0, 0.25, 0.5, 0.75, 1.0] {
+                let ground = mix(from, to, part);
+                dot_on_fill = dot_on_fill.min(contrast(over(on_fill_ink, ground), ground));
+            }
+            assert!(dot_on_fill >= SEEN, "{}: a dot is {dot_on_fill:.2} : 1 on the fill", scheme.id);
+            assert!(on_well_ink.a >= DOT_ON_WELL && on_fill_ink.a >= DOT_ON_FILL, "{}: the ink starts at the amounts of the design and is only made stronger", scheme.id);
+            let name = contrast(name_ink(&theme, 0.6), theme.overlay);
+            assert!(name >= 4.4, "{}: the name is {name:.2} : 1 on the menu", scheme.id);
+            println!(
+                "{:<16} {:>9.2} {:>9.2} {:>13.2} {:>9.2} ({:.2}) {:>9.2} ({:.2}) {:>10.2}",
+                scheme.id,
+                step,
+                contrast(ring, well),
+                contrast(knob, fill_end(&theme, 1.0)),
+                dot_on_well,
+                on_well_ink.a,
+                dot_on_fill,
+                on_fill_ink.a,
+                name
+            );
         }
+    }
+
+    #[test]
+    fn the_end_of_the_fill_is_eased_back_from_the_glow_and_made_deeper_only_where_the_white_knob_would_not_be_seen_on_it() {
+        use crate::theme::{contrast, mix};
+        let (mut moved, mut kept) = (0, 0);
+        for scheme in crate::theme::schemes::all() {
+            let theme = Theme::from_scheme(&scheme);
+            let eased = mix(fill_at(&theme, 1.0), theme.pick, EASE);
+            // A third of the way back to the pick: nearer the pick than the glow is, and the glow is not the pick.
+            assert!(contrast(eased, theme.pick) < contrast(fill_at(&theme, 1.0), theme.pick), "{}: the end is nearer the pick than the glow", scheme.id);
+            if contrast(theme.on_pick, eased) >= SEEN + SEEN_SLACK {
+                assert_eq!(fill_end(&theme, 1.0), eased, "{}: where the knob is seen on it already, the end is not touched", scheme.id);
+                kept += 1;
+            } else {
+                assert_ne!(fill_end(&theme, 1.0), eased, "{}: the knob is not seen on the eased end: it is made deeper", scheme.id);
+                assert!(contrast(theme.on_pick, fill_end(&theme, 1.0)) >= SEEN + SEEN_SLACK - 0.01, "{}: and now it is seen", scheme.id);
+                moved += 1;
+            }
+            // The low stops are the pick, which the scheme made to read white on it (4.5): the knob is seen there as it was.
+            assert_eq!(fill_end(&theme, 0.0), mix(fill_at(&theme, 0.0), theme.pick, EASE), "{}: at the first stop the end is the pick", scheme.id);
+        }
+        assert!(kept > 0 && moved > 0, "some schemes keep the eased end ({kept}) and some are made deeper ({moved}): both ways are tried");
+    }
+
+    #[test]
+    fn a_star_stays_smaller_than_a_stops_dot_and_the_ring_of_the_agents_own_choice_has_a_middle() {
+        assert!(STARS.iter().all(|&(_, _, size, _)| size * STAR_SIZE < DOT), "a star is smaller than a dot of 3 points, or the two are the same dots on the fill of the top stop");
+        assert!(DOT_RING >= 5.0 && DOT_RING > DOT, "a ring of the agent's own choice is more than 3 points across: it has a middle to be seen");
+        assert!(DOT < KNOB / 2.0 && DOT_RING < KNOB / 2.0, "the dots are small beside the knob");
     }
 
     #[test]
