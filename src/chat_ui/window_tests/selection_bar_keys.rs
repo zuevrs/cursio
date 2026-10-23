@@ -1,7 +1,8 @@
 //! The keys of the bar over a selection of the Thread (build16_selection_bar, the owner's lift of 2026-10-23): each action of the bar draws its key
-//! as small key caps, and the keys are real. Copy is the system's Command-C, which the bar answers while it is up and no field with the keyboard has a
-//! selection of its own. Quote is Command-L, bound ONLY in the key context that the Thread has while a bar is up, so that with no bar the key goes where
-//! it always went and takes nothing from the field or from a terminal.
+//! as small key caps, and the keys are real. Copy is the system's Command-C, which the bar answers while it is up, unless a field has the keyboard
+//! and something of its own to copy (and any field but the two that write in the Thread keeps Copy whole). Quote is Command-L, bound ONLY in the key
+//! context that the Thread has while a bar is up, so that with no bar the key goes where it always went and takes nothing from the field or from a
+//! terminal.
 
 use super::*;
 use crate::chat_ui::{BAR_CONTEXT, QuoteSelection};
@@ -18,11 +19,19 @@ fn an_answer() -> Vec<Event> {
 
 /// A window of the app's own keys, and a drag along the first words of the answer. The release is judged in the next turn of the window.
 fn dragged_over_the_answer(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<ChatView>) {
+    dragged_over_the_answer_with_the_find(cx, false)
+}
+
+/// The same, with the bar of the find open first (opening it moves the rows, which takes a bar away: so it is open before the words are selected).
+fn dragged_over_the_answer_with_the_find(cx: &mut TestAppContext, find: bool) -> (WindowGuard, AnyWindowHandle, Entity<ChatView>) {
     let (guard, handle, _terminal, view) = chat_window(cx, true, an_answer());
     cx.update(crate::app::bind_keys);
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(700.0)));
         window.bounds_changed(cx);
+        if find {
+            view.update(cx, |view, cx| view.open_find(window, cx));
+        }
         let _ = frames_of(window, cx);
         let (_, line) = crate::probe::centre("chat-said-1").expect("the answer is drawn");
         window.drag(gpui_kit::point(px(46.0), px(line)), gpui_kit::point(px(160.0), px(line)), cx);
@@ -240,6 +249,32 @@ fn copy_is_the_fields_own_when_the_field_has_the_keyboard_and_a_selection_of_its
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".to_string()));
         window.press("cmd-c", cx);
         assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("my own words"), "the field copies what is selected in it");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn copy_is_left_whole_to_any_other_field_that_has_the_keyboard_the_box_of_the_find_among_them(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = dragged_over_the_answer_with_the_find(cx, true);
+    let _ = the_bar_is_up(&view, handle, cx);
+    cx.update_window(handle, |_, window, cx| {
+        // The keyboard goes to the box of the find after the words were selected, as a click in it takes it; the bar is up over them still.
+        let focus = view.read(cx).find_field.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        let _ = frames_of(window, cx);
+        assert!(focus.is_focused(window), "the keyboard is in the box of the find");
+        assert!(path_of(window).contains("Input"), "a field's path says so: {}", path_of(window));
+        assert!(view.read(cx).picked.is_some(), "and the bar is up over the words still");
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".to_string()));
+        window.press("cmd-c", cx);
+        assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("before"), "the box has the key and nothing selected: the bar's words are not copied over it");
+        // With something selected in the box it is the box's own copy, as it was before the bar had a key.
+        view.update(cx, |view, cx| view.find_field.update(cx, |field, cx| field.type_text("forty", window, cx)));
+        view.update(cx, |view, cx| view.find_field.update(cx, |field, cx| field.select_all(window, cx)));
+        let _ = frames_of(window, cx);
+        assert!(view.read(cx).picked.is_some(), "the bar is up still");
+        window.press("cmd-c", cx);
+        assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("forty"), "the box copies what is selected in it");
     })
     .unwrap();
 }
