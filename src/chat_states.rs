@@ -1132,9 +1132,9 @@ impl States {
         named(line, move || format!("chat-state-starter-{name}")).into_any_element()
     }
 
-    /// A starter as a chip under the field of the new room (`chat_ui::newroom`): a chip (a small rectangle, as a label that is a control is) in the tone of the chips of the strip, with no line
-    /// round it, so that it is a thing to press and no louder than the field over it. The words, the name for a script and the click are
-    /// those of `starter`.
+    /// A starter as a chip under the field of the new room (`chat_ui::newroom`): a small rectangle, as a label that is a control is, in the
+    /// tone of the chips of the strip, with no line round it, so that it is a thing to press and no louder than the field over it. The
+    /// words, the name for a script and the click are those of `starter`.
     fn starter_chip(&self, ix: usize, starter: &Starter, cx: &mut Context<Self>) -> AnyElement {
         let Look { theme, dim, .. } = self.look;
         let name = starter.name;
