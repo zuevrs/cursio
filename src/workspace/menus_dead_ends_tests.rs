@@ -623,10 +623,10 @@ fn an_omp_thread_has_the_settings_gear_in_its_footer_and_no_other_agent_does(cx:
     })
     .unwrap();
     cx.run_until_parked();
-    // Mended to the glass numbers (`build15_thread_type_b`): the first message sends the field from the middle to the foot in 200 ms
-    // (`fix32_new_thread_glide`), and the gear was read while the field was still on its way: it stood outside the sheet's card by the
-    // luck of where the middle put it, and a half point of type moved it under the card. The clock goes past the glide first, so that the
-    // gear is read where it stands at rest, in the footer.
+    // Mended in `build15_thread_type_b`: the first message sends the field from the middle to the foot in 200 ms (`fix32_new_thread_glide`),
+    // and the gear was read while the field was still on its way, so the second click could land on the sheet's card and not on its scrim.
+    // The test was red before this step on the classic numbers too (10 of 10 runs alone on e6dc59ec); with the clock gone past the glide
+    // first, so that the gear is read where it stands at rest in the footer, it is green 10 of 10 on both the classic and the glass numbers.
     cx.update_window(handle, |_, window, cx| {
         for _ in 0..3 {
             window.render_frame(cx);
