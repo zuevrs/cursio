@@ -24,7 +24,7 @@ pub(super) const RING: f32 = 18.0;
 pub(super) const MORE: f32 = HEIGHT;
 /// The least that the chip of the model is cut to where the room is short: its disc, the first letters of its name with an ellipsis,
 /// and the caret. A bar that cannot give it this much has a second row.
-const MODEL_LEAST: f32 = 96.0;
+pub(super) const MODEL_LEAST: f32 = 96.0;
 /// What a width is let go over by, so that a sum of fractions that comes to the width does not tip a control out of its row.
 const EPS: f32 = 0.01;
 /// Where the buttons of plugins begin in the order of keeping: after any setting that an agent has (a place is a handful at most).

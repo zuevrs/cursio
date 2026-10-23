@@ -50,17 +50,6 @@ pub(super) fn levels_of(current: &str) -> chat::Setting {
     chat::Setting { id: "effort".into(), name: "Effort".into(), category: "thought_level".into(), current: current.into(), choices, note: String::new() }
 }
 
-/// How much it thinks, as the stand-in says it, with the levels that it is given (`(value, name, note)`) and the one in use: the setting
-/// that a stand-in agent of `FAKE_LEVEL_SET` makes. Three to six that go from less to more are a track in the menu of the model, and
-/// what does not is the rows of before.
-pub(super) fn levels_among(id: &str, list: &[(&str, &str, &str)], current: &str) -> chat::Setting {
-    let choices = list
-        .iter()
-        .map(|(value, name, note)| chat::Choose { value: (*value).into(), name: (*name).into(), note: (*note).into(), group: String::new() })
-        .collect();
-    chat::Setting { id: id.into(), name: "Effort".into(), category: "thought_level".into(), current: current.into(), choices, note: String::new() }
-}
-
 /// The thirty models of a gateway, in groups, as the stand-in of the scripts lists them (`FAKE_MODELS=30`): a few say what they are for.
 pub(super) fn thirty_models() -> chat::Setting {
     let list = [
