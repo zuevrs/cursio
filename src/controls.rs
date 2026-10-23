@@ -1234,6 +1234,9 @@ pub fn key_stop(element: Stateful<Div>, handle: &gpui_kit::FocusHandle, name: im
 }
 
 #[cfg(test)]
+#[path = "controls/corner_tests.rs"]
+mod corner_tests;
+#[cfg(test)]
 #[path = "controls/keys_tests.rs"]
 mod keys_tests;
 #[cfg(test)]

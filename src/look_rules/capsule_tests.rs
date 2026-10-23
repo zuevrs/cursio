@@ -1,0 +1,203 @@
+//! What a capsule may be (build16_pills, the owner's word of 2026-10-23 17:50, and Cursor's way: a pill says a STATE or a COUNT, "N Working",
+//! "Jump to unread"; a choice, a label that is a control and a badge that names a kind are rectangles of the ladder).
+//!
+//! The survey found 137 places that draw a fully round corner (`rounded_full()` or `design::R_FULL`) and turned the 23 that hold a choice or a
+//! label that is a control into rectangles (6 up to 26 points tall, 10 from 28: `controls::segmented`, `controls::segment`, `widgets::pill` and 20
+//! more by hand). Each of the 114 that are left has a row below with its KIND and the reason it stays round:
+//!
+//! - words: `state` says how something stands, `count` says a number or a figure that is read and not pressed, `decided` is a pill the owner kept
+//!   (the rail's chip and the horizontal tab chip: `design7_rail_shape`), `later` is a label that is a control in a file that another worker holds,
+//!   which becomes a rectangle when that worker has landed (the number of them only goes down);
+//! - no words: `dot` (under 8 points on its smaller side), `bar` (a track or a bar), `disc` (a disc or a ring of a mark), `icon` (a round button
+//!   with an icon and no word on it), `switch` and `slider` (an on/off track, a slider's well and knob).
+//!
+//! A new capsule fails here until its file has a row that says what it is, and a row that says more than its file has fails too: the table
+//! only gets shorter. `src/design.rs` is the ladder itself (it defines `R_FULL`), and the unit tests of a file are not read (`programs`).
+
+use super::*;
+
+/// The kinds a capsule that stays may be of.
+const KINDS: &[&str] = &["state", "count", "decided", "later", "dot", "bar", "disc", "icon", "switch", "slider"];
+
+/// The most places that wait for the workers that hold their files (`later`). Every landing takes some off; none is put on.
+const LATER_CAP: usize = 10;
+
+/// The files that hold a `later` place: the composer's bar and the selection bar (`cursor.rs`, `cards.rs`) and the chips of the composer's bar that
+/// the model's menu rewrites (`view_hunks.rs`).
+const LATER_FILES: &[&str] = &["src/chat_ui/cards.rs", "src/chat_ui/cursor.rs", "src/chat_ui/view_hunks.rs"];
+
+/// The pills the owner decided to keep, by file: the rail's chip (`design7_rail_shape`) and the tab chip of the gallery, which shows it.
+const DECIDED_FILES: &[&str] = &["src/rail_ui.rs", "src/design/gallery.rs"];
+
+/// Every file that draws a capsule: its path, how many of each kind ("dot 7, bar 4"), and why they stay round (or wait).
+const CAPSULES: &[(&str, &str, &str)] = &[
+    ("src/chat_states.rs", "bar 2", "the bars of the loading skeleton and the end of their shimmer ramp"),
+    ("src/chat_ui/cards.rs", "switch 1, icon 4, later 1", "a switch's track and round icon-only buttons; the Send now word button waits for the workers that hold this file"),
+    ("src/chat_ui/cursor.rs", "icon 1, bar 1, dot 4, later 7", "a round revert arrow, the usage bar and the dots of a to-do; the selection bar and the chips of the composer's bar wait for the workers that hold this file"),
+    ("src/chat_ui/govern.rs", "state 1", "the footer chip that says what is allowed for this session"),
+    ("src/chat_ui/history_rail.rs", "dot 1", "a dash of the rail, under 8 points"),
+    ("src/chat_ui/level_slider.rs", "slider 4", "the slider's well, stop, dot and thumb, which the owner kept as the calm pill"),
+    ("src/chat_ui/media_row.rs", "icon 2", "the round remove button of a thumbnail and its hit box, icon only"),
+    ("src/chat_ui/render.rs", "state 1, icon 1", "the jump pill (Back to the latest, N new) says a state, and the Send button is round with an icon only"),
+    ("src/chat_ui/rich.rs", "dot 1", "the ring of a pending step, 7 points"),
+    ("src/chat_ui/rows.rs", "dot 1", "the ring of a pending step, 7 points"),
+    ("src/chat_ui/slots.rs", "icon 1", "the round overflow button of the composer's bar, icon only"),
+    ("src/chat_ui/view_draft.rs", "icon 1", "the round Stop button, icon only"),
+    ("src/chat_ui/view_hunks.rs", "later 2, count 1", "the plan-left figure is a count; the two chips of the composer's bar wait for the worker that rewrites this file"),
+    ("src/chat_ui/view_strips.rs", "state 2", "the pill on the top edge of the field and the chip of what the Thread has off say a state"),
+    ("src/design/gallery.rs", "decided 1", "the tab chip of the gallery, decided in design7_rail_shape"),
+    ("src/files_list.rs", "dot 1", "the change dot of a row, 6 points"),
+    ("src/findbar.rs", "icon 1", "the round buttons of the find bar, icon only"),
+    ("src/machines.rs", "dot 1", "the status dot of a computer, 7 points"),
+    ("src/palette.rs", "dot 1", "the dots of a colour scheme's swatch, 5 points"),
+    ("src/quick_entry_ui.rs", "icon 2", "the round Send button and the remove cross of a file chip, icon only"),
+    ("src/rail_ui.rs", "decided 1, count 2, dot 7, bar 4", "the chip of a rail tile is decided in design7_rail_shape; the number badge and the cost say a count; the rest are dots and bars"),
+    ("src/rail_ui/runs.rs", "state 1, dot 1", "the chip that says how a run stands, and its dot"),
+    ("src/region_ui.rs", "count 1", "the size of the frame (W x H) is a figure that is read and not pressed"),
+    ("src/settings_ui/computers.rs", "bar 4, disc 1", "the transfer bar, the load meter and the disc of a step badge"),
+    ("src/settings_ui/plugins_page.rs", "state 1", "the plugin status pill says a state"),
+    ("src/settings_ui/presets.rs", "disc 1", "the discs of colour in the swatch of a scheme"),
+    ("src/settings_ui/tools_page.rs", "disc 1", "the radio ring of a level"),
+    ("src/shell.rs", "dot 1", "the breathing dot of a computer that is connecting"),
+    ("src/tsp_cards.rs", "dot 1", "a gutter tick of a node card, 4 points wide"),
+    ("src/tsp_view.rs", "bar 2", "the progress track and its fill, 4 points"),
+    ("src/view.rs", "dot 1", "a gutter mark of a command block, 4 points wide"),
+    ("src/widgets.rs", "icon 1, dot 2", "round_button is round with an icon only, and the dot and the dot matrix are dots"),
+    ("src/workspace.rs", "dot 1", "the handle of a split divider, 3 points"),
+    ("src/workspace/browser_view.rs", "disc 1", "the ring of a click ripple over the page"),
+    ("src/workspace/card/session_rows.rs", "dot 1", "the dot of a pile of rows"),
+    ("src/workspace/card/usage_card.rs", "dot 2", "the 5 point dots of the usage card"),
+    ("src/workspace/card/usage_foot.rs", "bar 2", "the usage bar and its fill"),
+    ("src/workspace/file_beside.rs", "dot 1", "a hairline to resize by, 1 point"),
+    ("src/workspace/files_view.rs", "dot 1", "a hairline to resize by, 1 point"),
+    ("src/workspace/overview.rs", "state 1, icon 1", "the chip that says a card's state, and the round close face with an icon only"),
+    ("src/workspace/overview/timeline.rs", "dot 3, state 1", "the lane chip says a state; the rest are dots and the live edge, under 8 points"),
+    ("src/workspace/overview/trays.rs", "count 1, dot 1", "the count of the cards of a tray, and a dot"),
+    ("src/workspace/pane_view.rs", "state 6, count 1", "the chips of a pane's head say a state or how many are running"),
+    ("src/workspace/peek.rs", "dot 1", "the marker track along a change, 4 points"),
+    ("src/workspace/peek/kit.rs", "icon 1", "the round remove cross of a diff comment, icon only"),
+    ("src/workspace/rail_menus.rs", "disc 2", "the colour swatch of a tab's mark and its disc"),
+    ("src/workspace/sidebar.rs", "dot 3", "the split line, the news dot and the resize edge, dots or under 8 points"),
+    ("src/workspace/tab_hook.rs", "dot 1", "the drop line, 2 points"),
+    ("src/workspace/zoom.rs", "state 1, dot 1", "the Zoomed chip says a state, and its dot"),
+];
+
+/// The words of a row's kinds as pairs: "icon 4, later 1" is `[("icon", 4), ("later", 1)]`. A word that is no kind, or a number that is not
+/// one, gives `Err` with what was read.
+fn kinds_of(row: &str) -> Result<Vec<(&str, usize)>, String> {
+    row.split(',')
+        .map(|part| {
+            let (kind, number) = part.trim().split_once(' ').ok_or_else(|| format!("`{part}` is not `kind number`"))?;
+            let number = number.trim().parse::<usize>().map_err(|_| format!("`{number}` is not a number"))?;
+            match (KINDS.contains(&kind), number) {
+                (true, 1..) => Ok((kind, number)),
+                _ => Err(format!("`{kind} {number}` is no kind of a capsule that stays, or none of it")),
+            }
+        })
+        .collect()
+}
+
+/// Whether the byte before or after a name makes it a longer name (`MANAGER_FULL` is no `R_FULL`).
+fn is_name_byte(byte: Option<&u8>) -> bool {
+    byte.is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
+}
+
+/// How many capsules a program draws: each `.rounded_full()` and each `R_FULL` as a whole name, in a line that is not a comment or a `use`.
+fn capsules_in(text: &str) -> usize {
+    text.lines()
+        .map(str::trim_start)
+        .filter(|line| !line.starts_with("//") && !line.starts_with("use ") && !line.starts_with("pub use "))
+        .map(|line| {
+            let bytes = line.as_bytes();
+            let names = line
+                .match_indices("R_FULL")
+                .filter(|(at, name)| {
+                    !(at.checked_sub(1).is_some_and(|before| is_name_byte(bytes.get(before))) || is_name_byte(bytes.get(at + name.len())))
+                })
+                .count();
+            line.matches(".rounded_full()").count() + names
+        })
+        .sum()
+}
+
+#[test]
+fn every_capsule_of_the_program_is_in_the_table_with_its_kind_and_a_reason_and_no_row_says_more_than_its_file_has() {
+    let mut found = std::collections::BTreeMap::new();
+    for (path, text) in programs() {
+        // The ladder defines the pill.
+        let drawn = if path == "src/design.rs" { 0 } else { capsules_in(&text) };
+        if drawn > 0 {
+            found.insert(path, drawn);
+        }
+    }
+    let mut faults = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for (path, row, reason) in CAPSULES {
+        if !seen.insert(*path) {
+            faults.push(format!("{path} has two rows"));
+        }
+        if reason.split_whitespace().count() < 5 {
+            faults.push(format!("{path}: the reason is not in words: {reason:?}"));
+        }
+        let drawn = found.get(*path).copied().unwrap_or(0);
+        match kinds_of(row) {
+            Err(why) => faults.push(format!("{path}: {why}")),
+            Ok(kinds) => {
+                let said: usize = kinds.iter().map(|(_, number)| number).sum();
+                if said > drawn {
+                    faults.push(format!("{path}: the row says {said} capsules and the file draws {drawn}: mend the table down"));
+                }
+                if said < drawn {
+                    faults.push(format!("{path}: the file draws {drawn} capsules and the row says {said}: a capsule is a state or a count, or round by nature; say which"));
+                }
+            }
+        }
+    }
+    for (path, drawn) in &found {
+        if !seen.contains(path.as_str()) {
+            faults.push(format!(
+                "{path} draws {drawn} capsule(s) that no row says: a pill holds a state or a count, and a choice or a label that is a control is a rectangle (`controls::RADIUS`, `RADIUS_CARD`)"
+            ));
+        }
+    }
+    assert!(faults.is_empty(), "the capsules of the program are not as the table says:\n{}", faults.join("\n"));
+}
+
+#[test]
+fn the_places_that_wait_for_other_workers_and_the_pills_that_were_decided_are_where_they_were_and_only_get_fewer() {
+    let (mut later, mut decided) = (0, 0);
+    for (path, row, _) in CAPSULES {
+        for (kind, number) in kinds_of(row).unwrap_or_default() {
+            match kind {
+                "later" => {
+                    later += number;
+                    assert!(LATER_FILES.contains(path), "{path} has a place that waits, and no worker holds it: it becomes a rectangle");
+                }
+                "decided" => {
+                    decided += number;
+                    assert!(DECIDED_FILES.contains(path), "{path} keeps a pill the owner did not decide on");
+                }
+                _ => {}
+            }
+        }
+    }
+    assert!(later <= LATER_CAP, "{later} places wait and the cap is {LATER_CAP}: a place that waits is taken off when its worker has landed, none is put on");
+    assert_eq!(decided, 2, "the rail's chip and the tab chip of the gallery are the two pills that were decided");
+}
+
+#[test]
+fn the_grep_for_capsules_reads_a_call_and_a_radius_of_a_pill_and_leaves_a_comment_a_use_and_a_longer_name() {
+    let sample = "\
+div().rounded_full().bg(fill);
+    // div().rounded_full() is said here in words
+use crate::design::{R_FULL, SM};
+let end = px(design::R_FULL);
+const MANAGER_FULL: f32 = 1.0;
+const R_FULLER: f32 = 2.0;
+div().rounded(px(R_FULL)).child(a).rounded_full();
+";
+    assert_eq!(capsules_in(sample), 4, "two calls, a radius in a call and a radius in a let; not the comment, the use or the longer names");
+    assert_eq!(capsules_in(""), 0);
+    assert_eq!(kinds_of("dot 7, bar 4"), Ok(vec![("dot", 7), ("bar", 4)]));
+    assert!(kinds_of("dots 7").is_err() && kinds_of("dot 0").is_err() && kinds_of("dot").is_err() && kinds_of("dot x").is_err());
+}
