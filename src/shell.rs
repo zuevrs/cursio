@@ -16,7 +16,7 @@ use crate::rail_ui::{Host, RailEvent};
 use crate::region::{self, Rect};
 use crate::region_ui::{Mode as RegionMode, RegionEvent, RegionView};
 use crate::notify::{self, Notifier};
-use crate::session::Session;
+use crate::session::{Held, Session};
 use crate::settings_ui::{SettingsEvent, SettingsView};
 use crate::widgets::{self, Kind};
 use crate::summon::{self, Command, Frame};
@@ -506,13 +506,14 @@ impl Shell {
         }
     }
 
-    /// Asks for the connection without holding up the window.
+    /// Asks for the connection without holding up the window. The session is made in the background and may be made after the
+    /// computer was let go of (which drops this task, not the thread that is still reaching it): `Held` closes it then.
     fn connect(&mut self, spec: MachineConfig, window: &Window, cx: &mut Context<Self>) -> Task<()> {
         let name = spec.name.clone();
         cx.spawn_in(window, async move |this, cx| {
             let outcome = cx
                 .background_executor()
-                .spawn(async move { Session::remote(&spec) })
+                .spawn(async move { Session::remote(&spec).map(Held::new) })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| this.connected(&name, outcome, window, cx));
         })
@@ -521,19 +522,17 @@ impl Shell {
     fn connected(
         &mut self,
         name: &str,
-        outcome: std::io::Result<Session>,
+        outcome: std::io::Result<Held>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(ix) = self.list.iter().position(|machine| machine.name == name) else {
-            // Closed while it was being reached.
-            if let Ok(session) = outcome {
-                session.close();
-            }
+            // Closed while it was being reached: what was reached is closed as it is dropped.
             return;
         };
         match outcome {
             Ok(session) => {
+                let session = session.take();
                 let (scheme, font_size) = {
                     let local = self.local();
                     let local = local.read(cx);
