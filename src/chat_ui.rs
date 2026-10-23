@@ -150,9 +150,10 @@ const COLUMN: f32 = 780.0;
 /// owner chose over its classic ones on 2026-10-23 (`.par/ref/build14_thread_type/`, way B): the conversation's text is 15 points on a line of
 /// 24 (1.6). (The classic window's 14 on 22.4 stood here from r62, and the 13 on 1.5 before it.) Cursor sets its letters 0.24 points closer
 /// than GPUI can, so a line holds a few characters fewer here than in Cursor: that is not made up for. This is the Thread's alone: the prose,
-/// what the user said, a thought's words and the field are set in it, and nothing outside the Thread reads it. GPUI draws a line at a whole
+/// what the user said, a thought's words, the field and what the Thread shows while it loads, fails or is empty (`chat_states`, which reads
+/// this size and the two below and keeps none of its own) are set in it, and nothing outside the Thread reads it. GPUI draws a line at a whole
 /// number of points, so the line that is really drawn is `PROSE_LINE_DRAWN` (which is 24 and the line itself at these numbers).
-const PROSE: f32 = 15.0;
+pub(crate) const PROSE: f32 = 15.0;
 const PROSE_LINE: f32 = 1.6;
 /// The line of the prose as it is drawn, in whole points (`field::LINE` and the places that need a whole number read it). At 15 on 1.6 it is
 /// the line itself, 24; the rounding stays so that a size whose line has a fraction is still told as GPUI draws it.
@@ -175,8 +176,8 @@ const CODE: f32 = 14.0;
 /// strips docked on the field (the plan, the goal, the queued lines, the agents, the working line), the strip of the history, the cards and
 /// the tips read them) and are not changed: a size that only the Thread needs has a name of its own. What is docked on the field keeps the
 /// field's small print, so that a stack of strips has one size.
-const THREAD_ROW: f32 = 14.0;
-const THREAD_META: f32 = 12.5;
+pub(crate) const THREAD_ROW: f32 = 14.0;
+pub(crate) const THREAD_META: f32 = 12.5;
 const ROW: f32 = 12.0;
 const META: f32 = 11.0;
 /// The radius of every card (a tool's lines, a plan, a question, a bubble, the field), and the height of the pill, which is the one

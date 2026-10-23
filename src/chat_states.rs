@@ -41,9 +41,12 @@ const S2: f32 = 8.0;
 const S3: f32 = 12.0;
 const S4: f32 = 16.0;
 const S5: f32 = 24.0;
-const META: f32 = 12.0;
-const ROW: f32 = 13.0;
-const PROSE: f32 = 14.0;
+// The Thread's own type, read from its table and not copied (`build15_thread_type_b`: they were 12, 13 and 14 here, a copy of the classic
+// numbers that stood right by chance): what the Thread shows while it loads, fails or is empty is set in the size of the conversation it
+// takes the place of, whatever that is.
+const META: f32 = crate::chat_ui::THREAD_META;
+const ROW: f32 = crate::chat_ui::THREAD_ROW;
+const PROSE: f32 = crate::chat_ui::PROSE;
 /// How many lines of what the program printed the fold of a failure holds.
 const MOST_DETAILS: usize = 8;
 /// How long a line of it is, in characters.

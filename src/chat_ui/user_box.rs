@@ -190,11 +190,13 @@ mod tests {
     }
 
     #[test]
-    fn the_cut_is_three_and_a_half_lines_of_the_prose_which_is_77_points() {
+    fn the_cut_is_three_and_a_half_lines_of_the_prose_which_is_84_points() {
         assert_eq!(CUT_LINES, 3.5);
-        // Mended to the new type (build14_thread_type): it was 68.25, the 13 points at 1.5 that were. A line of 14 at 1.6 is drawn as 22.
-        assert!((CUT_HEIGHT - 77.0).abs() < 1e-4, "{CUT_HEIGHT}");
-        assert_eq!(LINE_CHARS, 130, "a line of the widest column holds at most 129.3 of the narrowest letters of the 14-point prose");
+        // Mended to the new type (build15_thread_type_b): it was 77 (a line of 22), and 68.25 before that, the 13 points at 1.5. A line of 15
+        // at 1.6 is 24, and three and a half of them are 84.
+        assert!((CUT_HEIGHT - 84.0).abs() < 1e-4, "{CUT_HEIGHT}");
+        assert_eq!(LINE_CHARS, 121, "a line of the widest column holds at most 120.7 of the narrowest letters of the 15-point prose");
+        assert_eq!(FADE, 26.0, "a line of the prose and two points (it was 24 over a line of 22)");
         const { assert!(FADE < CUT_HEIGHT && FADE > PROSE * PROSE_LINE, "the fade takes most of the last line and not the lines above it") };
     }
 

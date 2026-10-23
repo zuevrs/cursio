@@ -178,10 +178,12 @@ fn a_turn_that_ran_two_commands_has_its_fold_and_the_commands_in_it(cx: &mut Tes
 
 // ---- Gaps (A) ----
 
-// Cursor's way (fix7_thread_look): a row of a call is 22 points of the list's room and 24 to press, calls are 26 apart, the answer is 14
-// under the last call, and what the user said is 14 over what comes after it. Measured at both widths of the pictures of the study.
+// Cursor's way (fix7_thread_look): a row of a call is one line of the prose of the list's room and `TOOL_BOX` to press, calls are a step of the
+// S scale more than that apart, the answer is 14 under the last call, and what the user said is 14 over what comes after it. Measured at both
+// widths of the pictures of the study. (Mended to the glass numbers, `build15_thread_type_b`: the row is 26 to press and takes 24, a call is
+// 28 from the next; it was 24, 22 and 26 at the classic ones. A row is never under the 24 that a hand finds, `controls::HIT`.)
 #[gpui_kit::test]
-fn the_rows_of_a_turn_stand_the_way_cursor_puts_them_and_every_row_is_still_twenty_four_points_to_press(cx: &mut TestAppContext) {
+fn the_rows_of_a_turn_stand_the_way_cursor_puts_them_and_every_row_is_twenty_six_points_to_press(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, commands(3));
     for width in [860.0f32, 600.0] {
         cx.update_window(handle, |_, window, cx| {
@@ -204,13 +206,15 @@ fn the_rows_of_a_turn_stand_the_way_cursor_puts_them_and_every_row_is_still_twen
             // The boxes of the dump are whole points (the probe prints them rounded), so a difference of two of them is told to a point.
             let near = |got: f32, want: f32, what: &str| assert!((got - want).abs() <= 1.0, "{what}: {got} against {want} at {width}px: {boxes:?}");
             let (fold, first, second, third, answer) = (at("chat-fold-1"), at("chat-tool-1"), at("chat-tool-2"), at("chat-tool-3"), at("chat-said-4"));
+            let (press, takes) = (rich::TOOL_BOX, rich::TOOL_BOX - 2.0);
+            assert_eq!((press, takes), (26.0, 24.0), "a row is 26 to press and takes 24 of the list's room, a line of the prose");
             for (ix, row) in [(1, first), (2, second), (3, third)] {
-                assert!(row.3 >= 24.0 - 0.01, "the row {ix} is 24 points to press at {width}px: {row:?}");
+                assert!(row.3 >= press - 0.01 && row.3 >= crate::controls::HIT, "the row {ix} is {press} points to press at {width}px: {row:?}");
             }
-            near(second.1 - first.1, 26.0, "calls are 26 apart");
-            near(third.1 - second.1, 26.0, "calls are 26 apart, all of them");
-            // The box of a row is 24 high and takes 22 of the room: one point of it is over the neighbour's room on each side.
-            near(first.1 + 1.0 - (fold.1 + fold.3 - 1.0), 4.0, "the first call is 4 under the line of its run, as the calls are from each other");
+            near(second.1 - first.1, takes + S1, "calls are 28 apart");
+            near(third.1 - second.1, takes + S1, "calls are 28 apart, all of them");
+            // The box of a row is 26 high and takes 24 of the room: one point of it is over the neighbour's room on each side.
+            near(first.1 + 1.0 - (fold.1 + fold.3 - 1.0), S1, "the first call is 4 under the line of its run, as the calls are from each other");
             near(answer.1 - (third.1 + third.3 - 1.0), 14.0, "the answer is 14 under the last call");
         })
         .unwrap();
@@ -223,7 +227,7 @@ fn the_answer_is_fourteen_points_under_a_call_that_is_no_run(cx: &mut TestAppCon
     cx.update_window(handle, |_, window, cx| {
         let boxes = drawn_at(window, cx, 860.0);
         let (call, answer) = (boxes["chat-tool-1"], boxes["chat-said-2"]);
-        assert!(call.3 >= 24.0 - 0.01, "the row is 24 points to press: {call:?}");
+        assert!(call.3 >= rich::TOOL_BOX - 0.01, "the row is {} points to press: {call:?}", rich::TOOL_BOX);
         // The probe prints whole points: a difference of two of its boxes is told to a point.
         assert!((answer.1 - (call.1 + call.3 - 1.0) - 14.0).abs() <= 1.0, "the answer is 14 under the call: {call:?} {answer:?} {boxes:?}");
     })

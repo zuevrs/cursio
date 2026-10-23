@@ -1238,7 +1238,10 @@ mod in_a_window {
                 let (badge, badge_other) = (at("chat-ask-9-0-badge"), at("chat-ask-9-other-badge"));
                 assert!((badge[2] - badge_other[2]).abs() <= 0.5 && (badge[3] - badge_other[3]).abs() <= 0.5, "one size of letter: {badge:?} {badge_other:?}");
                 assert!(((badge[0] - first[0]) - (badge_other[0] - other[0])).abs() <= 0.5, "one place across at {width}");
-                assert!(((badge[1] - first[1]) - (badge_other[1] - other[1])).abs() <= 0.5, "one place down at {width}");
+                // Told to a point and not to half of one (mended to the glass numbers, `build15_thread_type_b`): the small print is 12.5 on a
+                // line of 1.4, so a note of three lines is 52.5 high and the rows under it stand on a half point. The dump prints whole points,
+                // half to even, and two of its numbers then differ by one where the true ones do not (395.5 prints as 396 and 400.5 as 400).
+                assert!(((badge[1] - first[1]) - (badge_other[1] - other[1])).abs() <= 1.0, "one place down at {width}: {first:?} {badge:?} {other:?} {badge_other:?}");
                 // The field stands in the row, after its letter, with room on each side and as tall as a line: no box of its own.
                 let field = at("chat-ask-9-field");
                 assert!(field[0] >= badge_other[0] + badge_other[2] + 4.0, "the field is after the letter at {width}: {field:?} {badge_other:?}");

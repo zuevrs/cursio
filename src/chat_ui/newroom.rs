@@ -57,8 +57,9 @@ pub(super) fn list_height(rows: usize, heads: usize) -> f32 {
 const MENU_HIGH: f32 = 360.0;
 
 /// How far under the top of the field's card the chips of its foot stand: the model and the mode (a window test holds it to the drawn card).
-/// It was 40 on the field's line of 19 points; the line is 22 now (`field::LINE`, the prose's) and the chips stand two points lower.
-pub(super) const CHIP_UNDER_CARD: f32 = 42.0;
+/// It was 40 on the field's line of 19 points and 42 on 22; the line is 24 now (`field::LINE`, the prose's) and the chips stand two points
+/// lower again.
+pub(super) const CHIP_UNDER_CARD: f32 = 44.0;
 
 /// How far over its chip a menu of the footer ends.
 pub(super) const MENU_OVER_CHIP: f32 = 4.0;
