@@ -353,6 +353,9 @@ fn save(path: &Path, marks: &Marks) -> std::io::Result<()> {
 /// copied first (see `keep_unread`); when it cannot be kept, nothing is written and `None` is returned so the caller keeps
 /// the marks it already has in memory.
 pub(super) fn edit(path: &Path, key: &str, edit: &Edit, now: u64) -> (Option<Marks>, std::io::Result<()>) {
+    // Each window reads the file whole and writes it whole: the turn is taken for the length of that, so that the one that writes
+    // second does not write over what the first changed (`install::hold`).
+    let _held = crate::install::hold(path);
     let found = read(path);
     if let Err(why) = keep_before_writing(path, matches!(found, Found::Unread)) {
         return (None, Err(why));
@@ -369,6 +372,7 @@ pub(super) fn edit(path: &Path, key: &str, edit: &Edit, now: u64) -> (Option<Mar
 /// (`Marks::stamp_unstamped`, as of `now`), and writes the file when anything came of either. The marks as they are, and whether
 /// what was in the layout is now safe in the file (nothing to take is safe as well).
 pub(super) fn import(path: &Path, names: &BTreeMap<String, String>, now: u64) -> (Marks, bool) {
+    let _held = crate::install::hold(path);
     let found = read(path);
     let unread = matches!(found, Found::Unread);
     let mut marks = found.marks();
@@ -385,6 +389,9 @@ pub(super) fn import(path: &Path, names: &BTreeMap<String, String>, now: u64) ->
 pub(super) fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| u64::try_from(since.as_millis()).unwrap_or(u64::MAX))
 }
+
+#[cfg(test)]
+mod files_tests;
 
 #[cfg(test)]
 mod tests {
