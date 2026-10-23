@@ -1,12 +1,14 @@
 //! The empty Thread's room. While a Thread has nothing in it the field stands in the middle of the pane, as in Cursor's new chat: one quiet
 //! row over it says where the Thread works (the folder and the branch), where it runs (this Mac or a Computer) and who it is with (the
 //! agent, which is the one door in it, the hand-off door of the pane's head), and the starters hang under it as chips. With the first
-//! message the field is at the foot, where it is in every Thread, in that one frame (nothing glides). While the agent is starting the
-//! field is already in the middle, so that it does not jump when the agent is up, and one quiet line stands under it.
+//! message the field is at the foot, where it is in every Thread: it is laid out there in that one frame, and drawn gliding there from
+//! where it stood (`slide`). While the agent is starting the field is already in the middle, so that it does not jump when the agent is
+//! up, and one quiet line stands under it.
 //!
 //! The field comes down to the foot in one case more: a list of offers (`/`, `@`) is open and, with the field where it is, would reach up
 //! over the head of the pane. The list is not made smaller or cut; the field is under it, as in every Thread, and goes back to the middle
-//! when the list is gone (`stand`: the one condition, in one place). A tall window never needs it.
+//! when the list is gone (`stand`: the one condition, in one place), each way gliding as it does for the first message. A tall window
+//! never needs it.
 //!
 //! A settings sheet that is up over the Thread (omp's, or the one that reads another agent's files) is modal, and its card is narrower than
 //! the field (760 and 600 points, the field is the column's 780), so a room painted behind it showed at both sides of the card: the field's
@@ -17,8 +19,12 @@
 //! of `chat_states`, and the screen they all sit in is `render.rs`.
 
 use super::*;
-use std::cell::Cell;
+use gpui_kit::LayoutId;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+
+/// The glide of the field between its two stands: the move, the element that draws it and the state that it keeps.
+pub(super) mod slide;
 
 /// Whether the pane's head has a hand-off door for this Thread's agent, asked of the window at each frame (it knows the panes and which
 /// agents there are to hand a session to; the Thread does not).
@@ -139,6 +145,10 @@ pub(super) struct Placing {
     /// A menu of the footer (the model, the mode, another setting) is open: it stands over its chip, and is as tall as `MENU_HIGH` for all
     /// that is known of it.
     pub(super) menu: bool,
+    /// Where the card was drawn in the last frame and the move that it is on, when it is on one (see `slide`); a window test reads it.
+    pub(super) slide: Rc<RefCell<slide::State>>,
+    /// The box of the card in the layout of the frame that is being drawn, as the card said it (`slide::seen`).
+    card: Rc<Cell<Option<LayoutId>>>,
 }
 
 /// What the last frame in which the field stood in the middle said of where things were, in real points from the top of the window; none
@@ -155,6 +165,10 @@ struct Marks {
     anchor: Cell<Option<f32>>,
     /// The bottom left of the agent's door: where the hand-off door opens from, for the mouse and for the keyboard alike.
     door: Cell<Option<gpui_kit::Point<gpui_kit::Pixels>>>,
+    /// How far from its laid-out place the card of the field is drawn in the frame that is being drawn (`slide`): what is measured in the
+    /// card (`anchor`, `door`) says where it is laid out and not where the move has got to, so that the stand of the field is decided by
+    /// the place the card is going to, and not by one that it passes.
+    slid: Cell<f32>,
 }
 
 /// A mark with nothing to see, at the corner of what it is in and as big as it, that says where that is (see `rest::pane_mark`).
@@ -232,10 +246,32 @@ impl ChatView {
         })
     }
 
-    /// A mark in what the list of offers stands on, for a frame in which the field stands in the middle to say where that begins.
+    /// A mark in what the list of offers stands on, for a frame in which the field stands in the middle to say where that begins: where it is
+    /// laid out, which is where it is drawn but for the move of the field that is on its way (`Marks::slid`).
     pub(super) fn anchor_mark(&self) -> AnyElement {
         let marks = self.placing.marks.clone();
-        corner_mark(move |bounds| marks.anchor.set(Some(f32::from(bounds.top()))))
+        corner_mark(move |bounds| marks.anchor.set(Some(f32::from(bounds.top()) - marks.slid.get())))
+    }
+
+    /// `card` (what the list of offers stands on and the field is in) made known to the glide of the field by its box, where motion is wanted.
+    pub(super) fn card_known(&self, card: Div) -> AnyElement {
+        if widgets::moves() { slide::seen(card, &self.placing) } else { card.into_any_element() }
+    }
+
+    /// What the root holds for the field in this frame, where it stands in the middle (`middle`) or at the foot: the block of the room with
+    /// its spacer, or the composer alone. Where motion is wanted the field comes drawn from where it was drawn last (`slide`), with the
+    /// list of offers or the menu that is open over it kept under the head while it moves; where it is not, the field is where it stands.
+    pub(super) fn field_placed(&self, middle: bool, composer: Div, hang: Option<AnyElement>, lift: f32, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let mut placed = if middle { self.in_the_middle(composer, hang, cx) } else { vec![composer.into_any_element()] };
+        if !widgets::moves() {
+            self.placing.slide.borrow_mut().forget();
+            self.placing.marks.slid.set(0.0);
+            return placed;
+        }
+        let keep = self.open_list_height().or(self.placing.menu.then(menu_list)).map(|list| crate::scale::lens(S2 + lift + list));
+        let field = placed.remove(0);
+        placed.insert(0, slide::wrap(field, if middle { Stand::Middle } else { Stand::Foot }, keep, &self.placing));
+        placed
     }
 
     /// What the row says of this Thread.
@@ -363,7 +399,11 @@ impl ChatView {
     }
 }
 
-/// The mark in the agent's door that says where its bottom left is.
+/// The mark in the agent's door that says where its bottom left is, where it is laid out: a door that is pressed while the field glides
+/// opens the hand-off where the door is going to be, and the move meets it there (`Marks::slid`).
 fn mark_of_door(marks: Rc<Marks>) -> AnyElement {
-    corner_mark(move |bounds| marks.door.set(Some(bounds.bottom_left() + gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(2.0)))))
+    corner_mark(move |bounds| {
+        let at = bounds.bottom_left() + gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(2.0 - marks.slid.get()));
+        marks.door.set(Some(at));
+    })
 }

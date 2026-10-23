@@ -131,6 +131,7 @@ mod fold_failures;
 mod loaded_runs;
 mod keyboard;
 mod new_room;
+mod new_room_glide;
 mod silent_start;
 mod undo_turns;
 mod edits_card_undo;
