@@ -1426,6 +1426,70 @@ pub fn session_update_notice(session_id: &str, update: Value) -> Message {
     }
 }
 
+/// What omp tells when the provider made a request fail and it waits to ask again (`auto_retry_start`): the try that comes next and how
+/// many it may make, how long it waits, and the provider's own reason, which may run over several lines. The bridge words it as a note
+/// (`Retrying (1/10) in 30000ms: reason`, see `translate_event_to_chat`) and, in brackets as a thought, to the engine (see
+/// `translate_event_to_acp`, which wraps every note so). A Thread reads it back from either (`retry_notice`, `retry_words`) and says
+/// `line` where the words would have been a thought (`ChatLog::retry`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RetryNotice {
+    pub attempt: u64,
+    pub of: u64,
+    pub delay_ms: u64,
+    pub reason: String,
+}
+
+/// The longest notice that is read: words of more than this are what they were, whatever they begin with.
+const RETRY_NOTICE_MOST: usize = 4096;
+/// How many characters of the provider's first line of reason are kept for the tooltip of the line.
+const RETRY_WHY_CHARS: usize = 160;
+
+/// The notice that a whole chunk of thought is, or None: the chunk is `[Retrying (1/10) in 30000ms: reason]` with the newlines round it
+/// that `translate_event_to_acp` puts, and nothing besides. A thought that only speaks of a retry, or that goes on after the notice, is a
+/// thought. A chunk of notices only is the last of them: a window that comes late is told the thoughts that were kept as one chunk
+/// (`Telling::keep_one` joins them), and the wait that is on is the last.
+pub fn retry_notice(chunk: &str) -> Option<RetryNotice> {
+    let inner = chunk.trim().strip_prefix('[')?.strip_suffix(']')?;
+    let mut last = None;
+    for words in inner.split("]\n\n[") {
+        last = Some(retry_words(words)?);
+    }
+    last
+}
+
+/// The notice from the words of the note itself, with no brackets round them (`translate_event_to_chat` says them so).
+pub fn retry_words(words: &str) -> Option<RetryNotice> {
+    if words.len() > RETRY_NOTICE_MOST {
+        return None;
+    }
+    let (counts, rest) = words.strip_prefix("Retrying (")?.split_once(") in ")?;
+    let (attempt, of) = counts.split_once('/')?;
+    let (delay, reason) = rest.split_once("ms:")?;
+    Some(RetryNotice { attempt: attempt.parse().ok()?, of: of.parse().ok()?, delay_ms: delay.parse().ok()?, reason: reason.trim().to_string() })
+}
+
+impl RetryNotice {
+    /// The provider says that it limits the requests (a 429, or one of the other ways to say so), against its failing or not answering.
+    pub fn limited(&self) -> bool {
+        crate::accounts::is_rate_limit_error(&self.reason)
+    }
+
+    /// What the working line of a Thread says while omp waits: the seconds are the delay rounded, and nothing counts them down.
+    pub fn line(&self) -> String {
+        let secs = (self.delay_ms / 1000 + u64::from(self.delay_ms % 1000 >= 500)).max(1);
+        let what = if self.limited() { "The provider is limiting requests." } else { "The provider did not answer." };
+        format!("{what} Trying again in {secs} s ({} of {}).", self.attempt, self.of)
+    }
+
+    /// The first line of the provider's reason, for the tooltip of the line; none when it gave no words.
+    pub fn why(&self) -> Option<String> {
+        let first = self.reason.lines().map(str::trim).find(|line| !line.is_empty())?;
+        let mut chars = first.chars();
+        let kept: String = chars.by_ref().take(RETRY_WHY_CHARS).collect();
+        Some(if chars.next().is_some() { format!("{kept}\u{2026}") } else { kept })
+    }
+}
+
 /// Pure translator from an `RpcEvent` to ACP `Message` frames (`session/update` notifications and `elicitation/create` requests).
 pub fn translate_event_to_acp(session_id: &str, event: &RpcEvent, elicit_id: u64) -> Vec<Message> {
     match event {

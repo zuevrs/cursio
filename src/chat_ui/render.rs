@@ -77,6 +77,7 @@ impl Render for ChatView {
         // The track of how much it thinks in the menu of the model's chip (`level_slider`): its stops, its knob and its words.
         forget_named("chat-level-");
         forget_named("chat-reconnecting-line");
+        forget_named("chat-retry-line");
         forget_named("chat-new-line");
         // The row over the field of the empty Thread (`newroom`): its words and its door are drawn only while the field stands in the middle.
         for name in ["chat-new-agent", "chat-new-folder", "chat-new-where", "chat-starting"] {

@@ -26,6 +26,7 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("chat-stop-mark", "the square inside the Stop button (chat-stop, 28 across), which takes the press"),
     ("chat-stopping-mark", "the square inside the Stop button while it is Stopping: the button takes a press and ignores it"),
     ("chat-edge-time", "the time inside the working pill (chat-edge): text to read"),
+    ("chat-retry-line", "the sentence inside the working pill (chat-edge) while omp waits to ask the provider again: text to read, with a tooltip"),
 ];
 
 /// A press and a let-go at a point of the window.
