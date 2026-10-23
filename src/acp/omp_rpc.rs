@@ -4527,16 +4527,6 @@ fn update_yaml_model_roles(existing: &str, updates: &[(&str, &str)]) -> String {
     }
 }
 
-fn write_config_atomically(dir: &std::path::Path, content: &str) -> std::io::Result<()> {
-    static TMP_SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
-    std::fs::create_dir_all(dir)?;
-    let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let tmp_path = dir.join(format!(".config.yml.tmp.{}.{seq}", std::process::id()));
-    let final_path = dir.join("config.yml");
-    std::fs::write(&tmp_path, content)?;
-    std::fs::rename(&tmp_path, &final_path)
-}
-
 impl OmpModelConfig {
     pub fn parse(yaml: &str) -> Self {
         let mut cfg = Self::default();
@@ -4714,35 +4704,44 @@ impl OmpModelConfig {
         Some(self.presets[0].name.as_str())
     }
 
+    /// A config that is not there is made; one that cannot be read is not replaced by one that says only the role. It is written the
+    /// way an agent's settings are (`install::rewrite_without_copy`): whole or not at all, with its mode, through a link, and not
+    /// over what omp saved since it was read.
     pub fn set_role_in_dir(dir: &std::path::Path, role: &str, model: &str) -> std::io::Result<Self> {
-        let path = dir.join("config.yml");
-        let existing = std::fs::read_to_string(&path).unwrap_or_default();
-        let updated = update_yaml_model_roles(&existing, &[(role, model)]);
-        write_config_atomically(dir, &updated)?;
+        let mut updated = String::new();
+        crate::install::rewrite_without_copy(&dir.join("config.yml"), |existing| {
+            updated = update_yaml_model_roles(existing.unwrap_or_default(), &[(role, model)]);
+            Ok(Some(updated.clone()))
+        })
+        .map_err(std::io::Error::other)?;
         Ok(Self::parse(&updated))
     }
 
     pub fn apply_preset_in_dir(dir: &std::path::Path, name: &str) -> std::io::Result<Option<OmpModelPreset>> {
-        let path = dir.join("config.yml");
-        let existing = std::fs::read_to_string(&path).unwrap_or_default();
-        let cfg = Self::parse(&existing);
-        let Some(preset) = cfg.preset(name).cloned() else {
-            return Ok(None);
-        };
-        let mut updates: Vec<(&str, &str)> = Vec::with_capacity(preset.roles.len());
-        for &canon in CANONICAL_OMP_ROLES {
-            if let Some(val) = preset.roles.get(canon) {
-                updates.push((canon, val.as_str()));
+        let mut applied = None;
+        crate::install::rewrite_without_copy(&dir.join("config.yml"), |existing| {
+            let existing = existing.unwrap_or_default();
+            let cfg = Self::parse(existing);
+            let Some(preset) = cfg.preset(name).cloned() else {
+                return Ok(None);
+            };
+            let mut updates: Vec<(&str, &str)> = Vec::with_capacity(preset.roles.len());
+            for &canon in CANONICAL_OMP_ROLES {
+                if let Some(val) = preset.roles.get(canon) {
+                    updates.push((canon, val.as_str()));
+                }
             }
-        }
-        for (k, val) in &preset.roles {
-            if !CANONICAL_OMP_ROLES.contains(&k.as_str()) {
-                updates.push((k.as_str(), val.as_str()));
+            for (k, val) in &preset.roles {
+                if !CANONICAL_OMP_ROLES.contains(&k.as_str()) {
+                    updates.push((k.as_str(), val.as_str()));
+                }
             }
-        }
-        let updated = update_yaml_model_roles(&existing, &updates);
-        write_config_atomically(dir, &updated)?;
-        Ok(Some(preset))
+            let updated = update_yaml_model_roles(existing, &updates);
+            applied = Some(preset);
+            Ok(Some(updated))
+        })
+        .map_err(std::io::Error::other)?;
+        Ok(applied)
     }
 
     pub fn set_role(role: &str, model: &str) -> std::io::Result<Self> {

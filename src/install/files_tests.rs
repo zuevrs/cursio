@@ -1,0 +1,375 @@
+//! The files that Cursio changes for the agents (their hook settings) and its own `config.toml`, all of which go through
+//! `install::rewrite`: what comes of one that was cut half way, of one of another shape, of a link that points nowhere, and of two
+//! writers at once (two Cursios, or Cursio and the agent itself). Every file is in a folder of the test's own: nothing of the person
+//! who runs the tests is looked at.
+
+use super::*;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+const ALL_AGENTS: [&str; 6] = ["claude", "codex", "gemini", "cursor", "grok", "dsh"];
+
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("cursio-files-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn read(path: &Path) -> String {
+    std::fs::read_to_string(path).unwrap()
+}
+
+/// Every file under `dir`, as the way from `dir`, in order.
+fn files_in(dir: &Path) -> Vec<PathBuf> {
+    fn walk(dir: &Path, base: &Path, out: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, base, out);
+            } else {
+                out.push(path.strip_prefix(base).unwrap().to_path_buf());
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, dir, &mut out);
+    out.sort();
+    out
+}
+
+/// What an edit says for a settings file that gets one more key of its own.
+fn with_key(text: Option<&str>, key: &str) -> Result<Option<String>, String> {
+    let mut settings = parse_json(text)?;
+    settings.insert(key.to_string(), json!(true));
+    Ok(Some(pretty(settings)))
+}
+
+fn keys_of(text: &str) -> Vec<String> {
+    parse_json(Some(text)).unwrap().keys().cloned().collect()
+}
+
+// ---- two writers ---------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_second_writer_waits_for_the_first_and_neither_change_is_lost() {
+    let dir = folder("two-writers");
+    let path = dir.join("settings.json");
+    std::fs::write(&path, "{\n  \"model\": \"opus\"\n}\n").unwrap();
+    let first = {
+        let path = path.clone();
+        std::thread::spawn(move || {
+            rewrite(&path, |text| {
+                // It has read the file, and is slow to say what the file should be.
+                std::thread::sleep(Duration::from_millis(400));
+                with_key(text, "first")
+            })
+        })
+    };
+    std::thread::sleep(Duration::from_millis(100));
+    let second = rewrite(&path, |text| with_key(text, "second"));
+    let first = first.join().unwrap();
+    assert!(first.is_ok() && second.is_ok(), "{first:?} {second:?}");
+    assert_eq!(keys_of(&read(&path)), ["model", "first", "second"], "the one that was slower erased the other's key");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_file_that_something_else_wrote_meanwhile_is_not_written_over() {
+    let dir = folder("changed-meanwhile");
+    let path = dir.join("settings.json");
+    std::fs::write(&path, "{\n  \"model\": \"opus\"\n}\n").unwrap();
+    let theirs = "{\n  \"model\": \"opus\",\n  \"theme\": \"dark\"\n}\n";
+    // The agent saves its own settings while Cursio is working out what to put in them: it does not wait for anybody.
+    let error = rewrite(&path, |text| {
+        std::fs::write(&path, theirs).unwrap();
+        with_key(text, "cursio")
+    })
+    .unwrap_err();
+    assert!(error.contains("settings.json") && error.contains("changed"), "{error}");
+    assert_eq!(read(&path), theirs, "what the agent wrote is still there");
+    let names: Vec<String> = files_in(&dir).iter().map(|rel| rel.display().to_string()).collect();
+    assert_eq!(names, ["settings.json"], "nothing is left beside it, not a staging file and not a copy");
+    // Said again, it is what it was: the file is changed once it is read as it is now.
+    rewrite(&path, |text| with_key(text, "cursio")).unwrap();
+    assert_eq!(keys_of(&read(&path)), ["model", "theme", "cursio"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn writers_that_change_one_file_all_the_time_lose_nothing_and_no_reader_sees_it_half() {
+    let dir = folder("many-writers");
+    let path = dir.join("settings.json");
+    std::fs::write(&path, "{}\n").unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let reader = {
+        let (path, stop) = (path.clone(), Arc::clone(&stop));
+        std::thread::spawn(move || {
+            while !stop.load(Ordering::Relaxed) {
+                // An agent that starts reads the file whole, whenever it starts.
+                let text = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("a reader found no file: {error}"));
+                assert!(!text.trim().is_empty() && parse_json(Some(&text)).is_ok(), "a reader found: {text:?}");
+            }
+        })
+    };
+    let writers: Vec<_> = (0..3)
+        .map(|who| {
+            let path = path.clone();
+            std::thread::spawn(move || {
+                for round in 0..8 {
+                    rewrite(&path, |text| with_key(text, &format!("w{who}r{round}"))).unwrap();
+                }
+            })
+        })
+        .collect();
+    for writer in writers {
+        writer.join().unwrap();
+    }
+    stop.store(true, Ordering::Relaxed);
+    reader.join().unwrap();
+    assert_eq!(keys_of(&read(&path)).len(), 24, "{:?}", keys_of(&read(&path)));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_writer_that_is_kept_waiting_for_too_long_goes_on_without_the_turn() {
+    let dir = folder("turn");
+    let first = hold_within(&dir, Duration::from_secs(1)).expect("the first one has the turn");
+    let started = std::time::Instant::now();
+    assert!(hold_within(&dir, Duration::from_millis(150)).is_none(), "the second one had the turn too");
+    let waited = started.elapsed();
+    assert!(waited >= Duration::from_millis(150) && waited < Duration::from_secs(3), "{waited:?}");
+    drop(first);
+    assert!(hold_within(&dir, Duration::from_millis(150)).is_some(), "the turn was not given back");
+    // A folder that is not there is nobody's turn, and nothing waits for it.
+    let started = std::time::Instant::now();
+    assert!(hold_within(&dir.join("nowhere"), Duration::from_secs(5)).is_none());
+    assert!(started.elapsed() < Duration::from_secs(1));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn two_windows_that_change_the_config_at_once_both_keep_what_they_changed() {
+    let dir = folder("config-two");
+    let path = dir.join("config.toml");
+    std::fs::write(&path, CONFIG).unwrap();
+    let writers: Vec<_> = [["alpha", "bravo", "charlie"], ["delta", "echo", "foxtrot"]]
+        .into_iter()
+        .map(|mine| {
+            let path = path.clone();
+            std::thread::spawn(move || {
+                for id in mine {
+                    crate::config_edit::set_plugin_enabled_in(&path, id, true).unwrap();
+                }
+            })
+        })
+        .collect();
+    for writer in writers {
+        writer.join().unwrap();
+    }
+    let table: toml::Table = toml::from_str(&read(&path)).unwrap();
+    let enabled: Vec<&str> = table["plugins"]["enabled"].as_array().unwrap().iter().filter_map(|id| id.as_str()).collect();
+    for id in ["a", "b", "alpha", "bravo", "charlie", "delta", "echo", "foxtrot"] {
+        assert!(enabled.contains(&id), "{id} is not in {enabled:?}");
+    }
+    assert!(read(&path).contains("# mine"), "and the person's comment is where it was");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ---- a link ----------------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_link_that_points_nowhere_is_not_replaced_by_a_file() {
+    let dir = folder("dangling");
+    let link = dir.join("settings.json");
+    let target = dir.join("dotfiles/settings.json");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let error = rewrite(&link, |text| with_key(text, "cursio")).unwrap_err();
+    assert!(error.contains("settings.json") && error.contains("link"), "{error}");
+    assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the link is still a link");
+    assert!(!target.exists() && !dir.join("dotfiles").exists(), "and nothing was made where it points");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ---- a file cut half way ---------------------------------------------------------------------------------------------------
+
+/// Whether `text` is a whole file of its kind, for the kinds of file that hooks are kept in; `None` for what is not one.
+fn is_whole(rel: &Path, text: &str) -> Option<bool> {
+    match rel.extension().and_then(|extension| extension.to_str()) {
+        Some("json") => Some(parse_json(Some(text)).is_ok()),
+        Some("toml") => Some(toml::from_str::<toml::Table>(text).is_ok()),
+        Some("yml") => Some(crate::plugins::dsh::has(Some(text)).is_ok()),
+        _ => None,
+    }
+}
+
+#[test]
+fn a_file_that_was_cut_half_way_is_never_written_over_by_the_hooks_of_any_agent() {
+    for agent in ALL_AGENTS {
+        let dir = folder(&format!("cut-{agent}"));
+        let (_, problem) = change_in_folder("install", agent, &dir);
+        assert_eq!(problem, None, "{agent}");
+        let mut tried = 0;
+        for rel in files_in(&dir) {
+            let path = dir.join(&rel);
+            let whole = read(&path);
+            if is_whole(&rel, &whole).is_none() {
+                continue;
+            }
+            for cut in (0..whole.len()).filter(|cut| whole.is_char_boundary(*cut)) {
+                let torn = &whole[..cut];
+                // A cut that leaves a file that can be understood (nothing at all, or all there is) is a file like any other.
+                if is_whole(&rel, torn) != Some(false) {
+                    continue;
+                }
+                std::fs::write(&path, torn).unwrap();
+                for verb in ["install", "uninstall"] {
+                    let told = change_in_folder(verb, agent, &dir);
+                    assert_eq!(read(&path), torn, "{agent} {verb}: {} cut at {cut} was written over ({told:?})", rel.display());
+                }
+                tried += 1;
+            }
+            std::fs::write(&path, whole).unwrap();
+        }
+        assert!(tried > 0, "{agent}: no cut was tried");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+// ---- a file of another shape -------------------------------------------------------------------------------------------------
+
+#[test]
+fn settings_of_another_shape_are_left_alone_by_the_hooks_of_every_agent() {
+    let shapes = [
+        "\u{feff}{}",
+        "[]",
+        "null",
+        "42",
+        "\"text\"",
+        "{\"hooks\": []}",
+        "{\"hooks\": \"x\"}",
+        // JSON with comments and with a comma left at the end, as some agents' settings may be written by hand.
+        "// mine\n{}",
+        "{\n  // mine\n  \"model\": \"opus\"\n}",
+        "{\"model\": \"opus\",}",
+    ];
+    for agent in ["claude", "codex", "gemini", "cursor", "grok"] {
+        let dir = folder(&format!("shape-{agent}"));
+        let (_, problem) = change_in_folder("install", agent, &dir);
+        assert_eq!(problem, None, "{agent}");
+        for rel in files_in(&dir).into_iter().filter(|rel| rel.extension().is_some_and(|extension| extension == "json")) {
+            let path = dir.join(&rel);
+            for shape in shapes {
+                std::fs::write(&path, shape).unwrap();
+                for verb in ["install", "uninstall"] {
+                    let told = change_in_folder(verb, agent, &dir);
+                    assert_eq!(read(&path), shape, "{agent} {verb}: {} of the shape {shape:?} was written over ({told:?})", rel.display());
+                    if verb == "install" {
+                        assert!(told.1.is_some(), "{agent}: {shape:?} was taken for settings and nothing was said");
+                    }
+                }
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn what_is_in_an_agents_settings_that_cursio_does_not_know_is_kept_in_value_and_in_place() {
+    let own = r#"{"zeta": {"deep": [1, 2.5, {"k": null}], "text": "caf\u00e9 \"q\""}, "alpha": true, "theme": "dark"}"#;
+    let before: Value = serde_json::from_str(own).unwrap();
+    for (agent, file) in [("claude", "settings.json"), ("codex", "hooks.json"), ("gemini", "settings.json"), ("cursor", "hooks.json")] {
+        let dir = folder(&format!("own-{agent}"));
+        std::fs::write(dir.join(file), own).unwrap();
+        let (_, problem) = change_in_folder("install", agent, &dir);
+        assert_eq!(problem, None, "{agent}");
+        let between: Value = serde_json::from_str(&read(&dir.join(file))).unwrap();
+        for key in ["zeta", "alpha", "theme"] {
+            assert_eq!(between[key], before[key], "{agent}: {key}");
+        }
+        assert_eq!(keys_of(&read(&dir.join(file)))[..3], ["zeta", "alpha", "theme"], "{agent}: the owner's keys stay first, in their order");
+        let (_, problem) = change_in_folder("uninstall", agent, &dir);
+        assert_eq!(problem, None, "{agent}");
+        let after: Value = serde_json::from_str(&read(&dir.join(file))).unwrap();
+        for key in ["zeta", "alpha", "theme"] {
+            assert_eq!(after[key], before[key], "{agent}: {key} after it is taken out");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn the_comments_and_the_rest_of_codexs_config_stay_when_it_is_told_to_trust_the_hooks() {
+    let own = "# my note\nmodel = \"o3\" # the cheap one\n\n[profiles.fast]\neffort = \"low\"\n";
+    let dir = folder("codex-toml");
+    let config = dir.join("config.toml");
+    std::fs::write(&config, own).unwrap();
+    let (_, problem) = change_in_folder("install", "codex", &dir);
+    assert_eq!(problem, None);
+    let between = read(&config);
+    assert!(between.starts_with(own) && between.contains("trusted_hash"), "{between}");
+    let (_, problem) = change_in_folder("uninstall", "codex", &dir);
+    assert_eq!(problem, None);
+    assert_eq!(read(&config), own, "taking the hooks out leaves the config as it was, comments and all");
+    // The same file with the line ends of Windows: every value stays (the line ends are Cursio's to choose, and are said in the report).
+    let crlf = own.replace('\n', "\r\n");
+    std::fs::write(&config, &crlf).unwrap();
+    let (_, problem) = change_in_folder("install", "codex", &dir);
+    assert_eq!(problem, None);
+    let table: toml::Table = toml::from_str(&read(&config)).unwrap();
+    assert_eq!(table["model"].as_str(), Some("o3"));
+    assert_eq!(table["profiles"]["fast"]["effort"].as_str(), Some("low"));
+    assert!(read(&config).contains("# my note") && read(&config).contains("# the cheap one"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ---- Cursio's own config ----------------------------------------------------------------------------------------------------
+
+const CONFIG: &str = "# Cursio settings.\n# theme = \"auto\"\n\ntheme = \"dark\" # mine\n\n[plugins]\nenabled = [\"a\", \"b\"]\n";
+
+#[test]
+fn a_config_that_was_cut_half_way_is_not_written_over_and_one_that_was_not_keeps_its_comments() {
+    let dir = folder("config-cut");
+    let path = dir.join("config.toml");
+    let mut tried = 0;
+    for cut in (0..CONFIG.len()).filter(|cut| CONFIG.is_char_boundary(*cut)) {
+        let torn = &CONFIG[..cut];
+        if toml::from_str::<toml::Table>(torn).is_ok() {
+            continue;
+        }
+        std::fs::write(&path, torn).unwrap();
+        let error = crate::config_edit::set_plugin_enabled_in(&path, "c", true).unwrap_err();
+        assert!(error.contains("config.toml"), "{error}");
+        assert_eq!(read(&path), torn, "cut at {cut}");
+        tried += 1;
+    }
+    assert!(tried > 10, "{tried}");
+    // The whole one: what is asked is written, and the comments (the person's, and the template's) are where they were.
+    std::fs::write(&path, CONFIG).unwrap();
+    crate::config_edit::set_plugin_enabled_in(&path, "c", true).unwrap();
+    let after = read(&path);
+    assert!(after.contains("# Cursio settings.") && after.contains("# mine") && after.contains("\"c\""), "{after}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_config_that_is_a_byte_order_mark_or_a_line_ending_away_from_plain_is_kept_whole() {
+    let dir = folder("config-odd");
+    let path = dir.join("config.toml");
+    for text in [format!("\u{feff}{CONFIG}"), CONFIG.replace('\n', "\r\n")] {
+        std::fs::write(&path, &text).unwrap();
+        match crate::config_edit::set_plugin_enabled_in(&path, "c", true) {
+            // Refused: it is as it was.
+            Err(_) => assert_eq!(read(&path), text),
+            // Done: what it said before is there, and what was asked.
+            Ok(_) => {
+                let after = read(&path);
+                assert!(after.contains("# mine") && after.contains("\"c\""), "{after:?}");
+                let table: toml::Table = toml::from_str(after.trim_start_matches('\u{feff}')).unwrap();
+                assert_eq!(table["theme"].as_str(), Some("dark"));
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
