@@ -1278,7 +1278,7 @@ fn a_chip_of_the_model_that_is_wider_than_the_row_gives_up_how_much_it_thinks_fi
             .unwrap();
         }
         // Narrowing only takes away: no level comes back after it went, and no name is whole again after it was cut.
-        assert!(seen.windows(2).all(|pair| !(pair[1].1 && !pair[0].1) && !(pair[0].2 && !pair[1].2)), "{name}: the chip says less as the pane narrows, never more: {seen:?}");
+        assert!(seen.windows(2).all(|pair| (pair[1].2 || !pair[0].2) && (pair[0].1 || !pair[1].1)), "{name}: the chip says less as the pane narrows, never more: {seen:?}");
         assert!(seen.iter().any(|&(_, level, cut)| !level && !cut), "{name}: there is a width where the level has gone and the name is still whole: {seen:?}");
     }
 }

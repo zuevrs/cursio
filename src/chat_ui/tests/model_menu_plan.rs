@@ -20,11 +20,14 @@ fn row(part: Part, value: &str) -> (Part, String) {
     (part, value.to_string())
 }
 
+/// An agent of the fixtures: its name, what it says of itself, and the rows its first menu is wanted to have.
+type Agent = (&'static str, Value, Vec<(Part, String)>);
+
 #[test]
 fn every_agent_of_the_fixtures_has_the_rows_that_it_has_something_to_choose_for_and_none_has_context() {
     // What each says of itself: how much it thinks where it has levels, and always its model. The window of what it reads is the first row
     // where the agent says it has a choice of it (below), and none of these says so.
-    let agents: Vec<(&str, Value, Vec<(Part, String)>)> = vec![
+    let agents: Vec<Agent> = vec![
         ("omp", fixtures::omp_non_reasoning(), vec![row(Part::Effort, "Off"), row(Part::Model, "DeepSeek-V4.1-Flash (auto, off-peak)")]),
         ("omp", fixtures::omp_reasoning(), vec![row(Part::Effort, "High"), row(Part::Model, "GLM-5.3-FlashX (llm-router)")]),
         ("Claude Code", fixtures::claude_code(), vec![row(Part::Effort, "Default"), row(Part::Model, "Default (recommended)")]),
@@ -179,9 +182,9 @@ fn narrowing_the_bar_only_takes_away_never_brings_back_the_word_or_a_control() {
         let plan = slots::plan_with_bare(width as f32, &items, Some(187.0));
         let now = (plan.bare, plan.shown().len(), plan.model.is_some());
         if let Some((bare, shown, cut)) = before {
-            assert!(!(bare && !now.0), "the word came back at {width}: {plan:?}");
+            assert!(!bare || now.0, "the word came back at {width}: {plan:?}");
             assert!(now.1 <= shown, "a control came back at {width}: {plan:?}");
-            assert!(!(cut && !now.2), "the name was whole again at {width}: {plan:?}");
+            assert!(!cut || now.2, "the name was whole again at {width}: {plan:?}");
         }
         before = Some(now);
     }
