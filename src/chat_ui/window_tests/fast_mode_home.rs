@@ -1,7 +1,7 @@
-//! Where Fast mode is chosen (`fix14_fast_mode_home`): one row of the menu of the model's chip, under how much the model thinks, and no
-//! longer one of the rows behind the three dots. The owner's words: "Fast mode into the model's menu, not under the more dots". No agent
-//! runs: the settings are what `learn_settings` made of the real payloads of Codex 2.2.2, Cursor Agent and Claude Code, and what the
-//! window said to the agent is read from `said_so`.
+//! Where Fast mode is chosen (`fix14_fast_mode_home`): one row of the list of models in the model's chip, at the top of it, where Cursor has its
+//! `MAX Mode`, and no longer one of the rows behind the three dots. The owner's words: "Fast mode into the model's menu, not under the more
+//! dots". No agent runs: the settings are what `learn_settings` made of the real payloads of Codex 2.2.2, Cursor Agent and Claude Code, and
+//! what the window said to the agent is read from `said_so`.
 
 use super::*;
 use crate::chat_options::fixtures;
@@ -83,12 +83,13 @@ fn codex_has_fast_mode_in_the_menu_of_the_model_under_how_much_it_thinks_and_not
         names_with(&dots, "chat-")
     );
 
-    // The menu of the model: its models, then how much it thinks (Codex's four levels are a track), and under the track ONE row for Fast
-    // mode, a switch with no On and no Off, and what it is for in the adapter's own words, said once.
+    // The first menu of the model has Effort (Codex's four levels) and Model; the list of models has ONE row for Fast mode at its top, a
+    // switch with no On and no Off, and what it is for in the adapter's own words, said once, and under it the models.
     let open = menu_boxes(cx, handle, &terminal, &view, who, &items, chip_of(&items, "model"));
     let name = |at: &str| *open.get(at).unwrap_or_else(|| panic!("{at} is in the menu of the model: {:?}", names_with(&open, "chat-")));
-    let (track, fast, title, note) = (name("chat-level-track"), name("chat-setting-fast-mode-switch"), name("chat-menu-fast-mode-switch-title"), name("chat-menu-fast-mode-switch-note"));
-    assert!(track.1 + track.3 <= fast.1, "Fast mode is under the track of how much it thinks: {track:?} {fast:?}");
+    let (effort, model_row) = (name("chat-model-row-effort"), name("chat-model-row-model"));
+    assert!(effort.1 < model_row.1, "Effort is the row over Model: {effort:?} {model_row:?}");
+    let (fast, title, note) = (name("chat-setting-fast-mode-switch"), name("chat-menu-fast-mode-switch-title"), name("chat-menu-fast-mode-switch-note"));
     assert!(fast.1 <= title.1 && title.1 + title.3 <= note.1 && note.1 + note.3 <= fast.1 + fast.3 + 0.5, "its name, then what it is for, inside its row: {title:?} {note:?} {fast:?}");
     assert!(
         !open.contains_key("chat-setting-fast-mode-true") && !open.contains_key("chat-setting-fast-mode-false"),
@@ -97,8 +98,9 @@ fn codex_has_fast_mode_in_the_menu_of_the_model_under_how_much_it_thinks_and_not
     );
     assert_eq!(names_with(&open, "chat-menu-fast-mode-switch-note"), ["chat-menu-fast-mode-switch-note"], "what Fast mode is for is said once");
     let models = names_with(&open, "chat-setting-model-");
-    assert_eq!(models.len(), 2, "the two models are the first rows, as they were: {:?}", names_with(&open, "chat-"));
-    assert!(open[&models[1]].1 + open[&models[1]].3 <= track.1, "and the track is under them: {:?}", names_with(&open, "chat-"));
+    assert_eq!(models.len(), 2, "the two models are the rows after it: {:?}", names_with(&open, "chat-"));
+    assert!(fast.1 + fast.3 <= open[&models[0]].1, "and Fast mode is over them, at the top of the list: {fast:?} {:?}", open[&models[0]]);
+    assert!(names_with(&open, "chat-level-").is_empty() && names_with(&open, "chat-setting-effort-").is_empty(), "the levels are the list of Effort, not of this one: {:?}", names_with(&open, "chat-"));
     assert!(!open.contains_key("chat-setting-collaboration_mode-default"), "the Collaboration mode is not a row of the model's menu: {:?}", names_with(&open, "chat-"));
 
     // A press on the row asks the agent for the other value of the option, and shuts the menu.
@@ -137,12 +139,13 @@ fn cursor_has_fast_mode_under_its_thinking_switch_and_no_three_dots_for_nothing(
     assert!(!bar.contains_key("chat-more"), "nothing is left for the three dots: {:?}", names_with(&bar, "chat-"));
     assert!(!bar.contains_key("chat-setting-fast_mode"), "Fast Mode is off: not in the bar: {:?}", names_with(&bar, "chat-"));
 
-    // Its menu of the model: Thinking is a switch there (two levels, one of them off), and Fast Mode is the next row, a switch as well, with
-    // no words under its name: Cursor says none, and none is made up.
+    // Its menu of the model: Thinking is the two rows of Effort there (two levels, one of them off), and Fast Mode is the first row of the
+    // list of models, a switch as well, with no words under its name: Cursor says none, and none is made up.
     let open = menu_boxes(cx, handle, &terminal, &view, who, &items, chip_of(&items, "model"));
-    let (thinking, fast) = (open.get("chat-setting-thinking-switch").copied(), open.get("chat-setting-fast_mode-switch").copied());
-    let (thinking, fast) = (thinking.unwrap_or_else(|| panic!("a row for Thinking: {:?}", names_with(&open, "chat-"))), fast.unwrap_or_else(|| panic!("a row for Fast Mode: {:?}", names_with(&open, "chat-"))));
-    assert!(thinking.1 + thinking.3 <= fast.1, "Fast Mode is under Thinking: {thinking:?} {fast:?}");
+    assert!(open.contains_key("chat-model-row-effort") && !open.contains_key("chat-setting-thinking-switch"), "Thinking is a row of the menu, not a switch in it: {:?}", names_with(&open, "chat-"));
+    let fast = open.get("chat-setting-fast_mode-switch").copied().unwrap_or_else(|| panic!("a row for Fast Mode: {:?}", names_with(&open, "chat-")));
+    let first_model = names_with(&open, "chat-setting-model-").first().map(|name| open[name]).expect("the models are rows");
+    assert!(fast.1 + fast.3 <= first_model.1, "Fast Mode is over the models: {fast:?} {first_model:?}");
     assert!(open.contains_key("chat-menu-fast_mode-switch-title"), "the row says its name: {:?}", names_with(&open, "chat-"));
     assert!(!open.contains_key("chat-menu-fast_mode-switch-note"), "and nothing under it: {:?}", names_with(&open, "chat-"));
     assert_eq!(press_fast(cx, handle, "chat-setting-fast_mode-switch"), [set("fast_mode", "true")], "the row sends the other value of the switch");

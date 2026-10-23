@@ -91,9 +91,11 @@ pub(super) fn opens(rows: &[Row]) -> Opens {
 
 /// How wide a list of levels or of window sizes is at least: their words are short.
 const CHOICE_MENU_MIN: f32 = 180.0;
-/// How wide the first menu is at least and at most: the value of a row (a model's name) is cut with an ellipsis at the end.
-const PANEL_MIN: f32 = 240.0;
-const PANEL_MAX: f32 = MODEL_MENU_MAX;
+/// How wide the first menu is, whatever the agent says in it: the value of a row (a model's name) is cut with an ellipsis at the end, so
+/// that the menu does not widen and narrow as the model is changed, and the lists beside it are always in the same place.
+const PANEL: f32 = 264.0;
+/// How far a list stands from the first menu, and how far it reaches over the corner of its row so that its first line is level with it.
+const GAP_SIDE: f32 = 2.0;
 /// How long the pointer rests on a row before its list opens, where motion is wanted: a pointer that is on its way to the list that is open
 /// goes over the rows between and opens none of theirs. A press opens it at once.
 const REST: Duration = Duration::from_millis(140);
@@ -381,13 +383,14 @@ impl ModelMenu {
         self.close_side(window, cx);
     }
 
-    /// Where the list stands beside its row, as the library's submenu is placed: to the right, 4 points inside the edge of the menu, level
-    /// with the row, and to the left of the row where the window has no room at its right.
+    /// Where the list stands beside its row: to the right of the first menu, and to the left of it where the window has no room at its right
+    /// for the widest list. The offset is from the left edge of the row, which stands 4 points inside the menu.
     fn side_place(&self, window: &Window) -> (Anchor, Pixels) {
-        if gpui_kit::px(PANEL_MAX) + self.bounds.origin.x > window.bounds().size.width {
-            (Anchor::TopRight, -gpui_kit::px(16.0))
+        let reach = self.bounds.origin.x + self.bounds.size.width + px(MODEL_MENU_MAX + GAP_SIDE);
+        if reach > window.bounds().size.width {
+            (Anchor::TopRight, px(-(4.0 + GAP_SIDE)))
         } else {
-            (Anchor::TopLeft, self.bounds.size.width - gpui_kit::px(8.0))
+            (Anchor::TopLeft, self.bounds.size.width + px(GAP_SIDE - 4.0))
         }
     }
 }
@@ -458,19 +461,23 @@ impl Render for ModelMenu {
                 .child(div().flex_none().child(row.part.label()))
                 .child(tail)
                 .when_some(open, |this, list| {
+                    // A zero-sized box at the corner of the row holds the list: the row centres what is in it, a child that has no place
+                    // of its own, and the list would stand level with the middle of its row and not with its top.
                     this.child(
-                        deferred(
-                            anchored()
-                                .anchor(anchor)
-                                .child(
-                                    named(
-                                        div().id("chat-model-side").occlude().top_neg_1().left(left).child(list).child(bounds_mark(menu.clone(), true)),
-                                        || "chat-model-side".to_string(),
-                                    ),
-                                )
-                                .snap_to_window_with_margin(Edges::all(gpui_kit::px(4.0))),
-                        )
-                        .with_priority(POPUP_PRIORITY + 1),
+                        div().absolute().top_0().left_0().size_0().child(
+                            deferred(
+                                anchored()
+                                    .anchor(anchor)
+                                    .child(
+                                        named(
+                                            div().id("chat-model-side").occlude().top(px(-4.0)).left(left).child(list).child(bounds_mark(menu.clone(), true)),
+                                            || "chat-model-side".to_string(),
+                                        ),
+                                    )
+                                    .snap_to_window_with_margin(Edges::all(gpui_kit::px(4.0))),
+                            )
+                            .with_priority(POPUP_PRIORITY + 1),
+                        ),
                     )
                 });
             items.push(named(line, move || key.clone()).into_any_element());
@@ -500,8 +507,7 @@ impl Render for ModelMenu {
                         .flex_col()
                         .p(gpui_kit::px(4.0))
                         .gap_y(gpui_kit::px(2.0))
-                        .min_w(px(PANEL_MIN))
-                        .max_w(px(PANEL_MAX))
+                        .w(px(PANEL))
                         .children(items)
                         .child(bounds_mark(menu.clone(), false)),
                 ),

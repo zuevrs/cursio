@@ -411,125 +411,6 @@ fn the_tooltip_of_the_dots_does_not_come_back_as_their_list_closes_under_a_point
 }
 
 #[gpui_kit::test]
-fn how_much_it_thinks_is_a_part_of_the_menu_of_the_model_as_a_track_a_switch_or_rows_and_the_note_of_omp_under_it(cx: &mut TestAppContext) {
-    use crate::chat_options::fixtures;
-    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
-    // Claude Code: five levels that go from less to more, none of them needing a note: ONE track, with its label over it, under the models.
-    let items = fixtures::learned(&fixtures::claude_code());
-    let boxes = menu_boxes(cx, handle, &terminal, &view, "Claude", &items, chip_of(&items, "model"));
-    let top = |name: &str| boxes.get(name).unwrap_or_else(|| panic!("no {name} in {boxes:?}")).1;
-    let stops = names_with(&boxes, "chat-level-stop-");
-    assert!(
-        top("chat-setting-model-haiku") < top("chat-level-slider") && top("chat-level-slider") <= top("chat-model-thinking") && top("chat-model-thinking") < top(&stops[0]),
-        "the models, then the block of the track that has its label at its head and the stops under it"
-    );
-    assert_eq!(stops.len(), 5, "a stop for each level the agent has: {stops:?}");
-    assert!(names_with(&boxes, "chat-setting-effort-").is_empty(), "and no row for a level: {boxes:?}");
-    assert!(names_with(&boxes, "chat-setting-agent-").is_empty(), "the agents are not in this menu: the name of the agent is the door to them: {boxes:?}");
-    assert!(!boxes.contains_key("chat-model-levels-note"), "an agent that has levels to choose among says nothing of them");
-    assert!(boxes["chat-model-thinking"].3 <= LINE_ROW + 0.5, "the label is a line: {:?}", boxes["chat-model-thinking"]);
-    // omp with a model that does not reason: an Off and an Auto are one row with a switch (it says Thinking itself, and has no label over
-    // it), and under it the note, small, on at most two lines.
-    let items = fixtures::learned(&fixtures::omp_non_reasoning());
-    let boxes = menu_boxes(cx, handle, &terminal, &view, "omp", &items, chip_of(&items, "model"));
-    let top = |name: &str| boxes.get(name).unwrap_or_else(|| panic!("no {name} in {boxes:?}")).1;
-    assert!(!boxes.contains_key("chat-model-thinking") && !boxes.contains_key("chat-level-slider"), "a switch has no label and no track over it: {boxes:?}");
-    assert!((boxes["chat-setting-thinking-switch"].3 - LINE_ROW).abs() <= 0.5, "the switch is one row: {:?}", boxes["chat-setting-thinking-switch"]);
-    assert!(top("chat-setting-thinking-switch") < top("chat-model-levels-note"), "the note is under the switch");
-    let note = boxes["chat-model-levels-note"];
-    assert!(note.3 <= 2.0 * NOTE_LINE + 0.5 && note.3 >= NOTE_LINE - 0.5, "the note is one or two lines of small print, none cut: {note:?}");
-    // Levels that do not go from less to more, or that are more than a track holds, are the rows of before: a label and a row each.
-    for (what, list) in [
-        ("seven levels", vec![("a", "Low", ""), ("b", "Medium", ""), ("c", "High", ""), ("d", "Max", ""), ("e", "Ultra", ""), ("f", "Extreme", ""), ("g", "Insane", "")]),
-        ("levels of no order", vec![("slow", "Slow", ""), ("fast", "Fast", ""), ("faster", "Faster", "")]),
-    ] {
-        let items = vec![models_of(&[("", "a", "Alpha", ""), ("", "b", "Beta", "")], "a"), levels_among("effort", &list, list[0].0)];
-        let boxes = menu_boxes(cx, handle, &terminal, &view, "Claude", &items, 0);
-        assert!(!boxes.contains_key("chat-level-slider") && names_with(&boxes, "chat-level-stop-").is_empty(), "{what}: no track: {boxes:?}");
-        let rows = names_with(&boxes, "chat-setting-effort-");
-        assert_eq!(rows, list.iter().map(|(value, _, _)| format!("chat-setting-effort-{value}")).collect::<Vec<_>>(), "{what}: a row for each level, in the agent's order");
-        assert!(rows.iter().all(|row| (boxes[row].3 - LINE_ROW).abs() <= 0.5), "{what}: every level is one line");
-        assert!(boxes["chat-setting-model-b"].1 < boxes["chat-model-thinking"].1 && boxes["chat-model-thinking"].1 < boxes[&rows[0]].1, "{what}: the models, a label, the levels");
-    }
-    // An agent with no setting for how much it thinks has no such part: no label, no track, no level, no note.
-    let items = vec![models_of(&[("", "a", "Alpha", ""), ("", "b", "Beta", "")], "a")];
-    let boxes = menu_boxes(cx, handle, &terminal, &view, "omp", &items, 0);
-    assert!(boxes.contains_key("chat-setting-model-a") && boxes.contains_key("chat-setting-model-b"), "its models are there: {boxes:?}");
-    assert!(!boxes.contains_key("chat-model-thinking") && !boxes.contains_key("chat-model-levels-note") && !boxes.contains_key("chat-level-slider"), "and no part for how much it thinks: {boxes:?}");
-    assert!(names_with(&boxes, "chat-setting-effort-").is_empty() && names_with(&boxes, "chat-setting-thinking-").is_empty(), "no level: {boxes:?}");
-    cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
-}
-
-#[gpui_kit::test]
-fn the_label_and_the_note_among_the_levels_cannot_be_chosen_and_a_level_can(cx: &mut TestAppContext) {
-    use crate::chat_options::fixtures;
-    // The link is down, so that a choice that was made shows as a note of the window that it did not go; a click on the label of the
-    // levels or on the note under them is no choice and leaves the menu as it was. The switch of omp is one row, a press on it is a choice
-    // and shuts the menu as every row does; a stop of the track is a choice too, and the menu stays open (the knob may be moved again);
-    // and a row of the levels that are not a track shuts it.
-    let omp = fixtures::learned(&fixtures::omp_non_reasoning());
-    let (_guard, handle, terminal, view) = chat_window(cx, false, vec![]);
-    // Each step is an update of the window: a menu is closed after the update that chose in it.
-    cx.update_window(handle, |_, window, cx| {
-        window.resize(gpui_kit::size(px(860.0), px(760.0)));
-        window.bounds_changed(cx);
-        open_menu(window, cx, &terminal, &view, "omp", &omp, chip_of(&omp, "model"));
-        click_on(window, cx, "chat-model-levels-note");
-    })
-    .unwrap();
-    cx.update_window(handle, |_, window, cx| {
-        let boxes = drawn_again(window, cx);
-        assert!(boxes.contains_key("chat-setting-thinking-switch"), "the menu is still open after a click on the note: {boxes:?}");
-        assert!(notes(&terminal, cx).is_empty(), "and nothing was asked of the agent: {:?}", notes(&terminal, cx));
-        click_on(window, cx, "chat-setting-thinking-switch");
-    })
-    .unwrap();
-    cx.update_window(handle, |_, window, cx| {
-        assert_eq!(notes(&terminal, cx), [NOT_SENT_RECONNECTING], "the switch is a choice: the agent is asked");
-        let boxes = drawn_again(window, cx);
-        assert!(!boxes.contains_key("chat-setting-thinking-switch"), "and the menu is closed by it: {boxes:?}");
-    })
-    .unwrap();
-    // The track: the label is no choice, a stop is.
-    let claude = fixtures::learned(&fixtures::claude_code());
-    cx.update_window(handle, |_, window, cx| {
-        open_menu(window, cx, &terminal, &view, "Claude", &claude, chip_of(&claude, "model"));
-        click_on(window, cx, "chat-model-thinking");
-    })
-    .unwrap();
-    cx.update_window(handle, |_, window, cx| {
-        let boxes = drawn_again(window, cx);
-        assert!(boxes.contains_key("chat-level-slider"), "the menu is still open after a click on the label of the track: {boxes:?}");
-        forget_told();
-        click_on(window, cx, "chat-level-stop-max");
-    })
-    .unwrap();
-    cx.update_window(handle, |_, window, cx| {
-        assert_eq!(said_so(), [chat::Input::Set { id: "effort".into(), value: "max".into() }], "a stop is a choice: the agent is asked, once");
-        assert!(drawn_again(window, cx).contains_key("chat-level-slider"), "and the menu stays open");
-    })
-    .unwrap();
-    // The rows of levels that are no track.
-    let items = vec![models_of(&[("", "a", "Alpha", ""), ("", "b", "Beta", "")], "a"), levels_among("effort", &[("slow", "Slow", ""), ("fast", "Fast", ""), ("faster", "Faster", "")], "slow")];
-    cx.update_window(handle, |_, window, cx| {
-        open_menu(window, cx, &terminal, &view, "Claude", &items, 0);
-        click_on(window, cx, "chat-model-thinking");
-    })
-    .unwrap();
-    cx.update_window(handle, |_, window, cx| {
-        assert!(drawn_again(window, cx).contains_key("chat-setting-effort-fast"), "the menu is still open after a click on the label of the rows");
-        forget_told();
-        click_on(window, cx, "chat-setting-effort-fast");
-    })
-    .unwrap();
-    cx.update_window(handle, |_, window, cx| {
-        assert_eq!(said_so(), [chat::Input::Set { id: "effort".into(), value: "fast".into() }], "a row is a choice");
-        assert!(!drawn_again(window, cx).contains_key("chat-setting-effort-fast"), "and the menu is closed by it");
-    })
-    .unwrap();
-}
-
-#[gpui_kit::test]
 fn the_search_is_there_with_thirty_models_and_not_with_three_and_the_rest_of_the_menu_looks_the_same(cx: &mut TestAppContext) {
     use crate::chat_options::fixtures;
     // Each step is a window update of its own: what the menu does when it opens and when a word is typed (the keyboard goes to the
@@ -545,11 +426,14 @@ fn the_search_is_there_with_thirty_models_and_not_with_three_and_the_rest_of_the
     let field = *many.get("chat-model-search").unwrap_or_else(|| panic!("thirty models have a field to search in: {many:?}"));
     let first = "chat-model-group-anthropic";
     assert!(field.1 + field.3 <= many[first].1 + 1.0, "the field is at the head, above the first label: {field:?} {:?}", many[first]);
-    // The same rows: as high, and in the same place from the left; the same labels; the same part for how much it thinks.
+    // The same rows: as high, and in the same place from the left (the list stands beside the same row of the first menu); the first menu
+    // is the same too, and neither list has the levels: those are the list of the row above.
     let (a, b) = (few["chat-setting-model-llm-router-deepseek"], many["chat-setting-model-anthropic-claude-opus-4-5"]);
     assert!((a.3 - b.3).abs() <= 0.5 && (a.0 - b.0).abs() <= 0.5, "a row of three and a row of thirty look the same: {a:?} {b:?}");
-    assert!(many["chat-model-thinking"].3 <= LINE_ROW + 0.5, "the label of the part for thinking is a line, as it is where there are three models");
-    assert!((many["chat-level-slider"].2 - b.2).abs() <= 0.5 && many["chat-level-stop-low"].3 >= crate::controls::HIT, "and the track is as wide as the rows, with stops that are pressed: {:?} {b:?} {:?}", many["chat-level-slider"], many["chat-level-stop-low"]);
+    assert_eq!(few["chat-model-menu"].2, many["chat-model-menu"].2, "the first menu is as wide whatever the models are: {:?} {:?}", few["chat-model-menu"], many["chat-model-menu"]);
+    for boxes in [&few, &many] {
+        assert!(names_with(boxes, "chat-level-").is_empty() && names_with(boxes, "chat-setting-effort-").is_empty() && !boxes.contains_key("chat-model-thinking"), "the levels are the list of Effort: {boxes:?}");
+    }
     assert!((field.3 - 28.0).abs() <= 0.5 && field.0 >= b.0 - 1.0, "the field is a line like the rest, in the column of the rows: {field:?} {b:?}");
     // The keyboard is in the field when the menu has opened: what is typed is what is searched for.
     cx.update_window(handle, |_, window, cx| window.input("gemini", cx)).unwrap();
@@ -560,10 +444,7 @@ fn the_search_is_there_with_thirty_models_and_not_with_three_and_the_rest_of_the
     assert_eq!(names_with(&narrowed, "chat-model-group-"), ["chat-model-group-google"], "a group that has no row left has no label, and one that has keeps it");
     assert!(narrowed.contains_key("chat-model-search"), "the field stays: {narrowed:?}");
     // A menu that is narrowed has the rows that match and nothing else: Enter takes a model, and nothing that is not one can be lit.
-    assert!(
-        !narrowed.contains_key("chat-model-thinking") && !narrowed.contains_key("chat-level-slider") && names_with(&narrowed, "chat-level-stop-").is_empty(),
-        "no levels while words are typed: {narrowed:?}"
-    );
+    assert!(!narrowed.contains_key("chat-setting-fast-mode-switch"), "no Fast mode while words are typed: {narrowed:?}");
     // What is left is as high and as wide as a row is, and no row has moved from its column, though the row that was checked is gone
     // from the list (the menu keeps the place of the check, and is as wide as it was).
     assert!(
@@ -576,7 +457,7 @@ fn the_search_is_there_with_thirty_models_and_not_with_three_and_the_rest_of_the
     let nothing = cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap();
     assert!(names_with(&nothing, "chat-setting-model-").is_empty() && nothing.contains_key("chat-model-nothing"), "a query that nothing has: {nothing:?}");
     assert!(names_with(&nothing, "chat-setting-").iter().all(|name| name.matches('-').count() < 3), "and nothing to choose: {nothing:?}");
-    // The words taken back, the whole menu is back: thirty models and the levels.
+    // The words taken back, the whole list is back: thirty models, with the first menu beside it.
     cx.update_window(handle, |_, window, cx| {
         for _ in 0.."gemini zzz".len() {
             window.press("backspace", cx);
@@ -585,7 +466,7 @@ fn the_search_is_there_with_thirty_models_and_not_with_three_and_the_rest_of_the
     .unwrap();
     let back = cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap();
     assert_eq!(names_with(&back, "chat-setting-model-").len(), 30, "every model is back: {back:?}");
-    assert!(back.contains_key("chat-model-thinking") && names_with(&back, "chat-level-stop-").len() == 3, "and so is the rest of the menu: {back:?}");
+    assert!(back.contains_key("chat-model-row-effort") && back.contains_key("chat-model-row-model"), "and the first menu is still there: {back:?}");
     cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
 }
 
@@ -737,7 +618,15 @@ fn a_menu_that_is_shut_leaves_no_box_of_its_rows_to_be_found_by_a_script(cx: &mu
     for (agent, who, items, setting) in [("Claude Code's model and its levels", "Claude", &claude, "model"), ("Claude Code's mode", "Claude", &claude, "mode"), ("omp's mode", "omp", &omp, "mode")] {
         let open = menu_boxes(cx, handle, &terminal, &view, who, items, chip_of(items, setting));
         assert!(!parts(&open).is_empty(), "{agent}: the open menu has the parts of its rows: {open:?}");
-        cx.update_window(handle, |_, window, cx| window.press("escape", cx)).unwrap();
+        // The menu of the model is two (the list beside the first menu, and the first menu), and Escape shuts one of them at a time.
+        cx.update_window(handle, |_, window, cx| {
+            window.press("escape", cx);
+            if setting == "model" {
+                window.render_frame(cx);
+                window.press("escape", cx);
+            }
+        })
+        .unwrap();
         // The menu is gone after the update that pressed Escape; the chat is drawn again after it, as it is after anything it is told.
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |_, cx| cx.notify());
@@ -748,6 +637,10 @@ fn a_menu_that_is_shut_leaves_no_box_of_its_rows_to_be_found_by_a_script(cx: &mu
         let shut = boxes_drawn();
         assert!(names_with(&shut, "chat-setting-").iter().all(|name| name.matches('-').count() < 3), "{agent}: no row of the shut menu is left: {shut:?}");
         assert!(parts(&shut).is_empty(), "{agent}: the shut menu leaves the parts of its rows: {:?}", parts(&shut));
+        assert!(
+            names_with(&shut, "chat-model-").iter().all(|name| !["chat-model-menu", "chat-model-row-", "chat-model-side"].iter().any(|part| name.starts_with(part))),
+            "{agent}: nor the first menu of the model, its rows or its list: {shut:?}"
+        );
     }
 }
 
