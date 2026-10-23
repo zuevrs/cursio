@@ -2083,35 +2083,24 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
     )
     .into_any_element()
 }
-/// The chip of a file in a box that is no wider than it: a picture's chip shows the picture, larger, where the pointer rests on it.
-pub(super) fn with_preview(card: Attachment, path: &str, id: (&'static str, usize), theme: Theme) -> gpui_kit::Stateful<Div> {
-    let chip = div().id(id).flex_none().child(card);
-    // A picture that was pasted is called by what it is on its chip, and its tooltip says the name that its file has.
-    let caption = is_pasted(path, &pasted_dir()).then(|| Path::new(path).file_name().map(|name| name.to_string_lossy().into_owned())).flatten();
-    if is_picture(Path::new(path)) { chip.tooltip(picture_tip(PathBuf::from(path), caption, theme)) } else { chip }
+/// The chip of a file that is a card: the card in a box of its own, known by `id`. A picture has no card (`media_row::thumbnail` is its chip).
+pub(super) fn file_chip(card: Attachment, id: (&'static str, usize)) -> gpui_kit::Stateful<Div> {
+    div().id(id).flex_none().child(card)
 }
 
-/// A file, as a card: a picture of it when it is one, else what kind it is. What it weighs in the message that it goes along with is a
-/// badge beside its name (see `weight_words`), so that the weight is seen before the message is sent.
-pub(super) fn file_card(path: &str, called: Option<&str>, size: Option<u64>, lines: Option<usize>, id: (&'static str, usize), theme: Theme) -> Attachment {
+/// A file, as a card: what kind it is, and where it is when it is rested on. What it weighs in the message that it goes along with is a
+/// badge beside its name (see `weight_words`), so that the weight is seen before the message is sent. A picture is not a card but a
+/// thumbnail with no words (`media_row::look_of` tells which, and `media_row::thumbnail` draws it): it is never given here.
+pub(super) fn file_card(path: &str, size: Option<u64>, lines: Option<usize>, id: (&'static str, usize), theme: Theme) -> Attachment {
     // What a mention read for a message that was sent is still a pill of its kind, under the message, and not a file with a made-up name.
     if let Some(kind) = context::kind_of_file(path, &context_dir()) {
         return context_card(&context::Pill { kind, label: kind.title().to_string(), tip: None }, path, size, lines, id, theme);
     }
-    // A pasted picture is called by what it is (`pasted_names`) and not by the name that the window made for its file.
-    let name = called
-        .map(str::to_string)
-        .unwrap_or_else(|| Path::new(path).file_name().map_or_else(|| path.to_string(), |name| name.to_string_lossy().into_owned()));
+    let name = media_row::name_on_chip(path, None);
     let extension = Path::new(path).extension().map(|extension| extension.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
-    let image = matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp");
-    let media = if image {
-        AttachmentMedia::new().src(PathBuf::from(path))
-    } else {
-        AttachmentMedia::new().child(glyph(assets::FILE, crate::controls::ICON, theme.text_dim))
-    };
+    let media = AttachmentMedia::new().child(glyph(assets::FILE, crate::controls::ICON, theme.text_dim));
     let kind = if extension.is_empty() { "File".to_string() } else { extension.to_ascii_uppercase() };
-    // A picture shows itself where it is rested on (see `with_preview`), instead of saying where it is.
-    attachment_card(name, if image { String::new() } else { path.to_string() }, media, kind, size, lines, id, theme)
+    attachment_card(name, path.to_string(), media, kind, size, lines, id, theme)
 }
 
 /// What an `@` mention read for the message (the changes, the terminal, a folder, a page, a symbol), as a card like a file's: the

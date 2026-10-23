@@ -187,6 +187,7 @@ mod ask_card_short;
 mod bare_table_rows;
 mod element_chip;
 mod chip_kind_once;
+mod media_row;
 use composer_and_bar::*;
 use mentions_and_drafts::*;
 use edit_and_revert::*;

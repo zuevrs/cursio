@@ -104,6 +104,8 @@ mod rows;
 use rows::*;
 mod cards;
 use cards::*;
+// The pictures that go along with a message: one row of small square thumbnails, and which attachment is which.
+mod media_row;
 mod code_blocks;
 pub(crate) use code_blocks::{in_pieces, prose_style};
 use code_blocks::*;
@@ -565,7 +567,7 @@ fn is_pasted(path: &str, dir: &Path) -> bool {
 /// What each file of one message is called on its card where it is a picture that was pasted. The window made its name from what the
 /// picture is made of (`pasted-49bc0fdce6a1.png`), which says nothing to the one who pasted it: the card says `Pasted image`, and
 /// `Pasted image 2`, `Pasted image 3` for the ones after the first, in the order they stand, so that the first keeps its name when
-/// another comes. Every other file is none: it is called by the name it has. The tooltip of the picture says the real one (`with_preview`).
+/// another comes. Every other file is none: it is called by the name it has. The tooltip of the picture says the real one (`media_row::caption`).
 fn pasted_names(paths: &[&str], dir: &Path) -> Vec<Option<String>> {
     let mut seen = 0;
     paths

@@ -836,6 +836,19 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
     let ground = user_box::ground(&theme);
     let (fade_from, fade_to) = user_box::fade(&theme);
     let pointed = user_box::pointed(&theme);
+    // What went along: the pictures are ONE row of small squares at the top of the box, above its words (and in a box of their own where there are
+    // no words); the other files are cards above the box, at the same edge.
+    let called = pasted_names(&files.iter().map(String::as_str).collect::<Vec<_>>(), &pasted_dir());
+    let stand = media_row::places(files.iter().map(|path| media_row::look_of(path, false)));
+    let thumbs_row = (!stand.thumbs.is_empty()).then(|| {
+        let thumbs = stand.thumbs.iter().map(|&at| {
+            let name = format!("user-file-{}", ix * 100 + at);
+            let thumb = media_row::thumbnail(&files[at], called[at].as_deref(), None, ("user-file-chip", ix * 100 + at), &name, None, theme);
+            named(thumb, move || name)
+        });
+        named(div().w_full().flex().flex_wrap().gap(px(media_row::GAP)).children(thumbs), move || format!("user-file-row-{ix}"))
+    });
+    let (words_row, alone_row) = if has_words { (thumbs_row, None) } else { (None, thumbs_row) };
     let card = has_words.then(|| {
         let words = if in_card.is_some() { user_box::with_corner_room(text) } else { text.to_string() };
         let spoken = div()
@@ -864,6 +877,7 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
             .rounded(px(design::R_CONTROL))
             .bg(ground)
             .edged(user_box::edge(&theme))
+            .children(words_row.map(|row| row.pb(px(S2))))
             .child(spoken)
             .when(shut, |this| this.child(fade))
             .children(in_card.map(|corner| div().absolute().right(px(CORNER_RIGHT)).bottom(px(CORNER_BOTTOM)).child(corner)));
@@ -909,14 +923,18 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
             .pl(px(user_box::INSET))
             .child(named(named(card, move || format!("msg-row-{ix}")), move || format!("msg-box-{ix}")))
     });
-    // What went along is above the words, at the same edge.
-    let called = pasted_names(&files.iter().map(String::as_str).collect::<Vec<_>>(), &pasted_dir());
-    let cards = files.iter().enumerate().map(|(at, path)| {
-        // What the window kept for the message (a mention, a picked element) weighs what it did in the field: read once (`kept_weight`), and not
-        // at each frame, which builds this row again.
-        let (size, lines) = kept_weight(path);
-        let card = with_preview(file_card(path, called[at].as_deref(), size, lines, ("user-file", ix * 100 + at), theme), path, ("user-file-chip", ix * 100 + at), theme);
-        named(card, move || format!("user-file-{}", ix * 100 + at))
+    // The files that are cards are above the words, at the same edge. What the window kept for the message (a mention, a picked element)
+    // weighs what it did in the field: read once (`kept_weight`), and not at each frame, which builds this row again.
+    let cards = stand.cards.iter().map(|&at| {
+        let name = format!("user-file-{}", ix * 100 + at);
+        let (size, lines) = kept_weight(&files[at]);
+        named(file_chip(file_card(&files[at], size, lines, ("user-file", ix * 100 + at), theme), ("user-file-chip", ix * 100 + at)), move || name)
+    });
+    // A picture that stands alone, with no words, has a box of its own: the row and the padding of a box, and nothing to press (a box of words is
+    // pressed to be edited, and there are no words to edit).
+    let alone = alone_row.map(|row| {
+        let pictures = div().id(("msg-pictures", ix)).w_full().px(px(S3)).py(px(S2)).rounded(px(design::R_CONTROL)).bg(ground).edged(user_box::edge(&theme)).child(row);
+        div().w_full().pl(px(user_box::INSET)).child(named(pictures, move || format!("msg-pictures-{ix}")))
     });
     div()
         .w_full()
@@ -924,8 +942,9 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
         .flex_col()
         .items_end()
         .gap(px(S2))
-        .when(!files.is_empty(), |this| this.child(div().w_full().pl(px(user_box::INSET)).flex().flex_wrap().justify_end().gap(px(S2)).children(cards)))
+        .when(!stand.cards.is_empty(), |this| this.child(div().w_full().pl(px(user_box::INSET)).flex().flex_wrap().justify_end().gap(px(S2)).children(cards)))
         .children(card)
+        .children(alone)
         .children(under)
         .children(questions.map(|questions| div().w_full().child(questions)))
         .into_any_element()
@@ -959,13 +978,28 @@ pub(super) fn edit_row(ix: usize, item: &Item, editing: (Entity<TextareaState>, 
     let facts = strip_facts(ix, item, view, cx);
     let questions = facts.as_ref().and_then(|facts| revert_questions(ix, facts.confirm.clone(), facts.asking.clone(), facts.then, theme, view));
     let called = pasted_names(&files.iter().map(String::as_str).collect::<Vec<_>>(), &pasted_dir());
-    let chips = files.iter().enumerate().map(|(at, path)| {
+    let stand = media_row::places(files.iter().map(|path| media_row::look_of(path, false)));
+    // The pictures are one row of small squares, each with the x on its corner that takes it off; the other files are cards, each with its own x, under it.
+    let thumbs: Vec<AnyElement> = stand
+        .thumbs
+        .iter()
+        .map(|&at| {
+            let (on, name) = (view.clone(), format!("msg-edit-file-{ix}-{at}"));
+            let stop = view.read_with(cx, |this, cx| this.stop_handle(&format!("{name}-remove"), cx)).unwrap_or_else(|_| cx.focus_handle());
+            let removal = media_row::Removal::new(stop, move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                on.update(cx, |this, cx| this.edit_drop(at, cx)).ok();
+            });
+            let thumb = media_row::thumbnail(&files[at], called[at].as_deref(), None, ("msg-edit-file-chip", ix * 100 + at), &name, Some(removal), theme);
+            named(thumb, move || name).into_any_element()
+        })
+        .collect();
+    let chips = stand.cards.iter().map(|&at| {
         let on = view.clone();
-        let (size, lines) = kept_weight(path);
-        let chip = file_card(path, called[at].as_deref(), size, lines, ("msg-edit-file", ix * 100 + at), theme).on_remove(move |_: &ClickEvent, _, cx| {
+        let (size, lines) = kept_weight(&files[at]);
+        let chip = file_card(&files[at], size, lines, ("msg-edit-file", ix * 100 + at), theme).on_remove(move |_: &ClickEvent, _, cx| {
             on.update(cx, |this, cx| this.edit_drop(at, cx)).ok();
         });
-        named(with_preview(chip, path, ("msg-edit-file-chip", ix * 100 + at), theme), move || format!("msg-edit-file-{ix}-{at}")).into_any_element()
+        named(file_chip(chip, ("msg-edit-file-chip", ix * 100 + at)), move || format!("msg-edit-file-{ix}-{at}")).into_any_element()
     });
     // A press on a button of the box does not take the keyboard from the words, nor begin a selection.
     let keep_words = |_: &gpui_kit::MouseDownEvent, window: &mut Window, cx: &mut App| {
@@ -1050,7 +1084,10 @@ pub(super) fn edit_row(ix: usize, item: &Item, editing: (Entity<TextareaState>, 
             on_escape.update(cx, |this, cx| this.close_edit(Some(window), cx)).ok();
             cx.stop_propagation();
         })
-        .when(!files.is_empty(), |this| this.child(div().w_full().flex().flex_wrap().gap(px(S2)).children(chips)))
+        .when(!thumbs.is_empty(), |this| {
+            this.child(named(div().w_full().flex().flex_wrap().gap(px(media_row::GAP)).children(thumbs), move || format!("msg-edit-file-row-{ix}")))
+        })
+        .when(!stand.cards.is_empty(), |this| this.child(div().w_full().flex().flex_wrap().gap(px(S2)).children(chips)))
         // The text area keeps a padding of its own around its words (`Size::Medium`: 10 across and 8 down); it is let out over the box's padding
         // by as much, so that the words stand where they stood in the card and do not move when the box opens.
         .child(div().min_w_0().mx(px(-EDIT_PAD_X)).my(px(-EDIT_PAD_Y)).child(Textarea::new(&field).appearance(false).bordered(false).text_size(px(PROSE))))
