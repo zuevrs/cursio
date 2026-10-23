@@ -418,7 +418,7 @@ fn item(
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_full()
+                .rounded(px(crate::controls::RADIUS))
                 .bg(theme.text_dim)
                 .text_size(px(8.0))
                 .line_height(px(10.0))

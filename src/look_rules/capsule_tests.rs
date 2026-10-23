@@ -1,13 +1,12 @@
 //! What a capsule may be (build16_pills, the owner's word of 2026-10-23 17:50, and Cursor's way: a pill says a STATE or a COUNT, "N Working",
 //! "Jump to unread"; a choice, a label that is a control and a badge that names a kind are rectangles of the ladder).
 //!
-//! The survey found 137 places that draw a fully round corner (`rounded_full()` or `design::R_FULL`) and turned the 23 that hold a choice or a
-//! label that is a control into rectangles (6 up to 26 points tall, 10 from 28: `controls::segmented`, `controls::segment`, `widgets::pill` and 20
-//! more by hand). Each of the 114 that are left has a row below with its KIND and the reason it stays round:
+//! The survey found 137 places that draw a fully round corner (`rounded_full()` or `design::R_FULL`) and turned the 25 that hold a choice, a label that
+//! is a control or a badge that names a kind into rectangles (6 up to 26 points tall, 10 from 28: `controls::segmented`, `controls::segment`,
+//! `widgets::pill` and 22 more by hand). Each of the 112 that are left has a row below with its KIND and the reason it stays round:
 //!
-//! - words: `state` says how something stands, `count` says a number or a figure that is read and not pressed, `decided` is a pill the owner kept
-//!   (the rail's chip and the horizontal tab chip: `design7_rail_shape`), `later` is a label that is a control in a file that another worker holds,
-//!   which becomes a rectangle when that worker has landed (the number of them only goes down);
+//! - words: `state` says how something stands, `count` says a number or a figure that is read and not pressed, `later` is a label that is a control
+//!   in a file that another worker holds, which becomes a rectangle when that worker has landed (the number of them only goes down);
 //! - no words: `dot` (under 8 points on its smaller side), `bar` (a track or a bar), `disc` (a disc or a ring of a mark), `icon` (a round button
 //!   with an icon and no word on it), `switch` and `slider` (an on/off track, a slider's well and knob).
 //!
@@ -17,7 +16,7 @@
 use super::*;
 
 /// The kinds a capsule that stays may be of.
-const KINDS: &[&str] = &["state", "count", "decided", "later", "dot", "bar", "disc", "icon", "switch", "slider"];
+const KINDS: &[&str] = &["state", "count", "later", "dot", "bar", "disc", "icon", "switch", "slider"];
 
 /// The most places that wait for the workers that hold their files (`later`). Every landing takes some off; none is put on.
 const LATER_CAP: usize = 10;
@@ -25,9 +24,6 @@ const LATER_CAP: usize = 10;
 /// The files that hold a `later` place: the composer's bar and the selection bar (`cursor.rs`, `cards.rs`) and the chips of the composer's bar that
 /// the model's menu rewrites (`view_hunks.rs`).
 const LATER_FILES: &[&str] = &["src/chat_ui/cards.rs", "src/chat_ui/cursor.rs", "src/chat_ui/view_hunks.rs"];
-
-/// The pills the owner decided to keep, by file: the rail's chip (`design7_rail_shape`) and the tab chip of the gallery, which shows it.
-const DECIDED_FILES: &[&str] = &["src/rail_ui.rs", "src/design/gallery.rs"];
 
 /// Every file that draws a capsule: its path, how many of each kind ("dot 7, bar 4"), and why they stay round (or wait).
 const CAPSULES: &[(&str, &str, &str)] = &[
@@ -45,13 +41,12 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/chat_ui/view_draft.rs", "icon 1", "the round Stop button, icon only"),
     ("src/chat_ui/view_hunks.rs", "later 2, count 1", "the plan-left figure is a count; the two chips of the composer's bar wait for the worker that rewrites this file"),
     ("src/chat_ui/view_strips.rs", "state 2", "the pill on the top edge of the field and the chip of what the Thread has off say a state"),
-    ("src/design/gallery.rs", "decided 1", "the tab chip of the gallery, decided in design7_rail_shape"),
     ("src/files_list.rs", "dot 1", "the change dot of a row, 6 points"),
     ("src/findbar.rs", "icon 1", "the round buttons of the find bar, icon only"),
     ("src/machines.rs", "dot 1", "the status dot of a computer, 7 points"),
     ("src/palette.rs", "dot 1", "the dots of a colour scheme's swatch, 5 points"),
     ("src/quick_entry_ui.rs", "icon 2", "the round Send button and the remove cross of a file chip, icon only"),
-    ("src/rail_ui.rs", "decided 1, count 2, dot 7, bar 4", "the chip of a rail tile is decided in design7_rail_shape; the number badge and the cost say a count; the rest are dots and bars"),
+    ("src/rail_ui.rs", "count 2, dot 7, bar 4", "the number badge and the cost say a count; the rest are dots and bars"),
     ("src/rail_ui/runs.rs", "state 1, dot 1", "the chip that says how a run stands, and its dot"),
     ("src/region_ui.rs", "count 1", "the size of the frame (W x H) is a figure that is read and not pressed"),
     ("src/settings_ui/computers.rs", "bar 4, disc 1", "the transfer bar, the load meter and the disc of a step badge"),
@@ -164,8 +159,8 @@ fn every_capsule_of_the_program_is_in_the_table_with_its_kind_and_a_reason_and_n
 }
 
 #[test]
-fn the_places_that_wait_for_other_workers_and_the_pills_that_were_decided_are_where_they_were_and_only_get_fewer() {
-    let (mut later, mut decided) = (0, 0);
+fn the_places_that_wait_for_other_workers_are_where_they_were_and_only_get_fewer() {
+    let mut later = 0;
     for (path, row, _) in CAPSULES {
         for (kind, number) in kinds_of(row).unwrap_or_default() {
             match kind {
@@ -173,16 +168,11 @@ fn the_places_that_wait_for_other_workers_and_the_pills_that_were_decided_are_wh
                     later += number;
                     assert!(LATER_FILES.contains(path), "{path} has a place that waits, and no worker holds it: it becomes a rectangle");
                 }
-                "decided" => {
-                    decided += number;
-                    assert!(DECIDED_FILES.contains(path), "{path} keeps a pill the owner did not decide on");
-                }
                 _ => {}
             }
         }
     }
     assert!(later <= LATER_CAP, "{later} places wait and the cap is {LATER_CAP}: a place that waits is taken off when its worker has landed, none is put on");
-    assert_eq!(decided, 2, "the rail's chip and the tab chip of the gallery are the two pills that were decided");
 }
 
 #[test]
