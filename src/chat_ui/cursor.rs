@@ -71,18 +71,19 @@ thread_local! {
 /// What stands before the bare name of each changed file: nothing, unless another changed file has the same name, and then its folder,
 /// so that the two can be told apart. (The tip of every row has the whole path.)
 pub(super) fn dirs_shown(paths: &[&str]) -> Vec<String> {
-    let bare = |path: &str| {
+    fn bare(path: &str) -> &str {
         #[cfg(test)]
         BARE_CALLS.with(|calls| calls.set(calls.get() + 1));
-        path.rsplit('/').next().unwrap_or(path).to_string()
-    };
-    paths
-        .iter()
-        .map(|path| {
-            let name = bare(path);
-            if paths.iter().filter(|other| bare(other) == name).count() > 1 { path[..path.len() - name.len()].to_string() } else { String::new() }
-        })
-        .collect()
+        path.rsplit('/').next().unwrap_or(path)
+    }
+    let names: Vec<&str> = paths.iter().map(|path| bare(path)).collect();
+    // How many files have each bare name, counted once for all of them: a turn can change thousands of files, and a name compared with every
+    // other made this card slow at every frame it was in sight.
+    let mut count: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    for name in &names {
+        *count.entry(name).or_insert(0) += 1;
+    }
+    paths.iter().zip(&names).map(|(path, name)| if count[*name] > 1 { path[..path.len() - name.len()].to_string() } else { String::new() }).collect()
 }
 
 /// `+3 −2` for a row of a list, with a little more between the two than the head of a card has: it is `rows::counts_line`, the one that
