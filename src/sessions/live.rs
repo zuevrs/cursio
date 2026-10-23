@@ -121,14 +121,69 @@ pub fn live_here(product: Product, cwd: &Path, since: SystemTime, not: &[String]
     live_of(product, Homes::here().as_ref(), &crate::config::data_dir(), cwd, since, not)
 }
 
+/// Whether the session `id`, which a pane of `product` was in at `cwd`, is one that its agent can be sent back to: the agent has
+/// written it, with something asked in it. An agent that keeps its sessions in files writes one only with the first message (omp's
+/// `--mode rpc` and the adapters of Claude Code and Codex hand out an id at once), so a Thread that has said nothing yet knows an id
+/// that its agent's own screen does not: `omp --resume <id>` says it has no such session and ends.
+///
+/// True wherever the files cannot say, so that what was done before is still done there: an agent that keeps no files here (Cursor
+/// Agent and OpenCode are asked what they have, by `asked`), no home of the agents to look in, and pi where it has one folder with
+/// omp (whose is which cannot be said). False only where the files were looked into and the session is not in them.
+pub fn written_of(product: Product, homes: Option<&Homes>, cwd: &Path, id: &str) -> bool {
+    if !product.keeps_files() {
+        return true;
+    }
+    let Some(homes) = homes else {
+        return true;
+    };
+    if product == Product::Pi && homes.pi == homes.omp {
+        return true;
+    }
+    has_content(product, homes, cwd, id)
+}
+
+/// The same, among the agents of this computer.
+pub fn written_here(product: Product, cwd: &Path, id: &str) -> bool {
+    #[cfg(test)]
+    let homes = TEST_HOMES.with(|homes| homes.borrow().clone());
+    #[cfg(not(test))]
+    let homes = Homes::here();
+    written_of(product, homes.as_ref(), cwd, id)
+}
+
+#[cfg(test)]
+std::thread_local! {
+    /// Where a window test says that the agents keep their files. A test that says nothing has no home to look in, and so no look at the
+    /// files of the person who runs it (see `written_of`).
+    static TEST_HOMES: std::cell::RefCell<Option<Homes>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Puts the agents' homes of this test thread where `homes` says until the guard is dropped.
+#[cfg(test)]
+pub(crate) fn homes_for_test(homes: Homes) -> TestHomes {
+    TestHomes(TEST_HOMES.with(|slot| slot.replace(Some(homes))))
+}
+
+#[cfg(test)]
+pub(crate) struct TestHomes(Option<Homes>);
+
+#[cfg(test)]
+impl Drop for TestHomes {
+    fn drop(&mut self) {
+        let before = self.0.take();
+        TEST_HOMES.with(|slot| *slot.borrow_mut() = before);
+    }
+}
+
 /// What the other form of an agent goes back to when a pane is switched to it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Back {
-    /// The session the pane is in: the agent said so, or it was started to go back to it.
+    /// The session the pane is in: the agent said so, or it was started to go back to it, and it has written it (`written_of`).
     Known(String),
     /// Nobody said, and the files of the agent tell one: the newest it wrote in the folder since it began.
     Found(String),
-    /// Neither: the other form begins a conversation that is new, and says that it does and why.
+    /// Neither, or the one that the pane knows was never written (nothing was said in it): the other form begins a conversation that is
+    /// new, and says that it does and why.
     New,
 }
 
@@ -142,11 +197,13 @@ impl Back {
     }
 }
 
-/// Which conversation a switch goes on from: the session that is known, else (only then is it looked for) the one that the
-/// files tell, else none.
-pub fn back_to(known: Option<&str>, found: impl FnOnce() -> Option<Past>) -> Back {
+/// Which conversation a switch goes on from: the session that is known when the agent has written it (`written`, asked of that one id),
+/// else (only when nothing is known is it looked for) the one that the files tell, else none. A session that is known and was never
+/// written is no one that the agent can go back to, and the newest one that it did write in the folder is not this one either (it may
+/// be a program of the person's in another tab): the other form begins a new conversation.
+pub fn back_to(known: Option<&str>, written: impl FnOnce(&str) -> bool, found: impl FnOnce() -> Option<Past>) -> Back {
     if let Some(id) = known {
-        return Back::Known(id.to_string());
+        return if written(id) { Back::Known(id.to_string()) } else { Back::New };
     }
     match found() {
         Some(past) => Back::Found(past.id),
@@ -438,19 +495,134 @@ mod tests {
             archived: false,
             named: false,
         };
-        // Known: the files are not looked into at all.
+        // Known, and written: the files are not looked into for another.
         let asked = std::cell::Cell::new(false);
-        let back = back_to(Some("known-1"), || {
+        let back = back_to(Some("known-1"), |_| true, || {
             asked.set(true);
             Some(past("other"))
         });
         assert_eq!((back.clone(), back.session(), asked.get()), (Back::Known("known-1".into()), Some("known-1"), false));
         // Not known: the files say.
-        let back = back_to(None, || Some(past("found-1")));
+        let back = back_to(None, |_| unreachable!("there is no id to ask of"), || Some(past("found-1")));
         assert_eq!((back.clone(), back.session()), (Back::Found("found-1".into()), Some("found-1")));
         // Neither: a new conversation, with no session to be gone back to by.
-        let back = back_to(None, || None);
+        let back = back_to(None, |_| unreachable!("there is no id to ask of"), || None);
         assert_eq!((back.clone(), back.session()), (Back::New, None));
+    }
+
+    #[test]
+    fn a_session_that_is_known_and_was_never_written_is_not_gone_back_to_and_no_other_is_taken_for_it() {
+        let past = Past {
+            product: Product::Omp,
+            id: "somebody-elses".to_string(),
+            title: "t".into(),
+            cwd: PathBuf::from("/w"),
+            at: SystemTime::now(),
+            file: None,
+            archived: false,
+            named: false,
+        };
+        let (asked_of, looked) = (std::cell::RefCell::new(Vec::new()), std::cell::Cell::new(false));
+        let back = back_to(
+            Some("never-written"),
+            |id| {
+                asked_of.borrow_mut().push(id.to_string());
+                false
+            },
+            || {
+                looked.set(true);
+                Some(past.clone())
+            },
+        );
+        // A new conversation, though a newer session of the folder is there: it may be the person's own, in another tab.
+        assert_eq!((back.clone(), back.session()), (Back::New, None));
+        assert_eq!((asked_of.into_inner(), looked.get()), (vec!["never-written".to_string()], false));
+    }
+
+    /// A session of each of the four agents whose files are read, written as that agent writes one (with `asked` in it), or as only a header.
+    fn seed(homes: &Homes, root: &Path, product: Product, id: &str, asked: bool, now: SystemTime) {
+        let cwd = root.to_str().unwrap();
+        match (product, asked) {
+            (Product::Claude, true) => claude_file(homes, root, id, cwd, "something was asked", 3600, now),
+            (Product::Claude, false) => {
+                let header = format!(r#"{{"type":"summary","cwd":"{cwd}"}}"#);
+                write(&homes.claude.join("projects").join(claude_folder(root)).join(format!("{id}.jsonl")), &[header], 3600, now);
+            }
+            (Product::Codex, asked) => {
+                let mut lines = vec![format!(r#"{{"type":"session_meta","payload":{{"id":"{id}","cwd":"{cwd}"}}}}"#)];
+                if asked {
+                    lines.push(r#"{"type":"event_msg","payload":{"type":"user_message","message":"something was asked"}}"#.to_string());
+                }
+                write(&homes.codex.join(format!("sessions/2026/10/12/rollout-2026-10-12T10-00-00-{id}.jsonl")), &lines, 3600, now);
+            }
+            (Product::Omp, true) => omp_file(homes, root, id, cwd, "something was asked", 3600, now),
+            (Product::Pi, true) => {
+                let lines = [
+                    format!(r#"{{"type":"session","version":3,"id":"{id}","timestamp":"2026-09-20T10:00:00Z","cwd":"{cwd}"}}"#),
+                    r#"{"type":"message","id":"m1","message":{"role":"user","content":[{"type":"text","text":"something was asked"}]}}"#.to_string(),
+                ];
+                write(&homes.pi.join("sessions").join(omp_folder(root)).join(format!("2026-10-12T10-00-00-000Z_{id}.jsonl")), &lines, 3600, now);
+            }
+            (Product::Omp | Product::Pi, false) => {
+                let home = if product == Product::Omp { &homes.omp } else { &homes.pi };
+                let header = format!(r#"{{"type":"session","version":3,"id":"{id}","timestamp":"2026-09-20T10:00:00Z","cwd":"{cwd}"}}"#);
+                write(&home.join("sessions").join(omp_folder(root)).join(format!("2026-10-12T10-00-00-000Z_{id}.jsonl")), &[header], 3600, now);
+            }
+            (other, _) => panic!("{other:?} keeps no files"),
+        }
+    }
+
+    #[test]
+    fn the_four_agents_that_keep_files_have_written_a_session_when_something_was_asked_in_it() {
+        let dir = folder("written");
+        let (now, root) = (SystemTime::now(), dir.join("proj"));
+        std::fs::create_dir_all(&root).unwrap();
+        let homes = homes_in(&dir);
+        for product in [Product::Claude, Product::Codex, Product::Omp, Product::Pi] {
+            let name = product.key();
+            seed(&homes, &root, product, &format!("{name}-said"), true, now);
+            seed(&homes, &root, product, &format!("{name}-header"), false, now);
+            let written = |id: &str, homes: Option<&Homes>, cwd: &Path| written_of(product, homes, cwd, id);
+            assert!(written(&format!("{name}-said"), Some(&homes), &root), "{product:?}: one message was exchanged");
+            assert!(!written(&format!("{name}-header"), Some(&homes), &root), "{product:?}: begun, and nothing asked");
+            assert!(!written(&format!("{name}-new"), Some(&homes), &root), "{product:?}: no message was sent, and there is no file");
+            assert!(!written(&format!("{name}-said"), Some(&homes), &dir.join("elsewhere")), "{product:?}: a session of another folder");
+            // The decision, as the window takes it, for the three cases of an agent.
+            let said = format!("{name}-said");
+            let back = |id: &str| back_to(Some(id), |id| written(id, Some(&homes), &root), || None);
+            assert_eq!(back(&said), Back::Known(said.clone()), "{product:?}");
+            assert_eq!(back(&format!("{name}-new")), Back::New, "{product:?}");
+            assert_eq!(back(&format!("{name}-header")), Back::New, "{product:?}");
+            // Where the files cannot say there is no news in their saying nothing: the pane goes back as it did.
+            assert!(written(&format!("{name}-new"), None, &root), "{product:?}: no home to look in");
+        }
+        // pi, and omp's own, in one folder that both are told: whose is which cannot be said.
+        let same = Homes { pi: homes.omp.clone(), ..homes.clone() };
+        assert!(written_of(Product::Pi, Some(&same), &root, "pi-new"), "pi in omp's folder");
+        assert!(!written_of(Product::Omp, Some(&same), &root, "omp-new"), "omp in its own folder is looked into as before");
+        // Cursor Agent and OpenCode say what they have when asked, and what they have is not read from files here.
+        for product in [Product::Cursor, Product::OpenCode, Product::Gemini, Product::Dsh] {
+            assert!(written_of(product, Some(&homes), &root, "never-written"), "{product:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_test_that_names_no_home_has_no_look_at_the_files_of_the_person_who_runs_it() {
+        // The window's question, with no home given: as it was before, true for any id.
+        assert!(written_here(Product::Omp, Path::new("/tmp"), "never-written-anywhere"));
+        let dir = folder("test-homes");
+        let (now, root) = (SystemTime::now(), dir.join("proj"));
+        std::fs::create_dir_all(&root).unwrap();
+        let homes = homes_in(&dir);
+        seed(&homes, &root, Product::Omp, "said-in-omp", true, now);
+        {
+            let _homes = homes_for_test(homes);
+            assert!(written_here(Product::Omp, &root, "said-in-omp"));
+            assert!(!written_here(Product::Omp, &root, "never-written-anywhere"));
+        }
+        assert!(written_here(Product::Omp, &root, "never-written-anywhere"), "the guard gave the homes back");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -668,17 +840,17 @@ mod tests {
         let empty_homes = homes_in(&dir.join("empty-homes"));
         for (product, expected_id) in products {
             // 1. Known: returns Back::Known without needing the store.
-            let known = back_to(Some("already-known"), || {
+            let known = back_to(Some("already-known"), |_| true, || {
                 live_of(product, Some(&homes), &data, &root, since, &[])
             });
             assert_eq!(known, Back::Known("already-known".to_string()), "{product:?} known");
 
             // 2. Found: returns Back::Found(expected_id) when the store has a newer session in `root`.
-            let found = back_to(None, || live_of(product, Some(&homes), &data, &root, since, &[]));
+            let found = back_to(None, |_| true, || live_of(product, Some(&homes), &data, &root, since, &[]));
             assert_eq!(found, Back::Found(expected_id.to_string()), "{product:?} found");
 
             // 3. New: returns Back::New when the store has no newer session in `root`.
-            let new = back_to(None, || {
+            let new = back_to(None, |_| true, || {
                 live_of(product, Some(&empty_homes), &empty_dir, &root, since, &[])
             });
             assert_eq!(new, Back::New, "{product:?} new");

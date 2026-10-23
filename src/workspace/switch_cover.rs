@@ -54,6 +54,10 @@ pub(super) struct Switching {
     pub(super) wearing: bool,
     /// What opens the form it came from: the way out when the other one does not come up.
     pub(super) back: Option<WayBack>,
+    /// What the pane says once the other form has drawn, said once: that the agent began a new session because the one the form came
+    /// from had nothing written to go back to. Said then, and not at the press, because the card is what the pane shows until that
+    /// moment, and a form that never comes up has its own words (`failure`).
+    pub(super) then_says: Option<String>,
 }
 
 /// What it takes to open a form again: the command, and where and at which session.
@@ -66,7 +70,7 @@ pub(super) struct WayBack {
 
 impl Switching {
     pub(super) fn new(to: Form, agent: &str, name: String, face: widgets::Face, tint: widgets::Tint, since: Instant) -> Switching {
-        Switching { to, since, agent: agent.to_string(), name, face, tint, left: None, wearing: true, back: None }
+        Switching { to, since, agent: agent.to_string(), name, face, tint, left: None, wearing: true, back: None, then_says: None }
     }
 
     /// What the card says while the other form is on its way.
@@ -156,6 +160,15 @@ const SCREEN_WAIT: Duration = Duration::from_secs(2);
 pub(super) fn screen_is_up(alt_screen: bool, cursor_hidden: bool, process: Option<&str>, ran: Duration) -> bool {
     let program = process.is_some_and(|name| !is_shell(name));
     alt_screen || (program && (cursor_hidden || ran >= SCREEN_WAIT))
+}
+
+/// Whether a pane that is switched to `to` ended before that form was up: its program is gone (`exited`), or the agent's own screen was
+/// asked for and what the pane tells is an ended Thread. The pane keeps the command of the Thread it came from, and a program that is
+/// started in it and stops at once (`omp` that does not know the session it was asked to go on from) is told as an ended Thread
+/// (`Terminal::thread_ended`): a Thread that nobody asked for, drawn over a pane whose switch says `Show Thread`. It is a start that
+/// failed, and the card says so and offers the way back, as it does for a program that is gone.
+pub(super) fn ended_before_up(to: Form, exited: bool, thread_ended: bool) -> bool {
+    exited || (to == Form::Terminal && thread_ended)
 }
 
 /// Whether the card has been in long enough to go out: a form that is up before the card has come in (a conversation, which a warm
@@ -279,7 +292,8 @@ impl Workspace {
                 screen_is_up(mode.contains(TermMode::ALT_SCREEN), !mode.contains(TermMode::SHOW_CURSOR), terminal.process.as_deref(), ran)
             }
         };
-        (drawn && card_has_come_in(held.since, Instant::now(), widgets::moves()), terminal.exited.is_some())
+        let ended = ended_before_up(held.to, terminal.exited.is_some(), terminal.ended().is_some());
+        (drawn && card_has_come_in(held.since, Instant::now(), widgets::moves()), ended)
     }
 
     /// Whether the pane says by itself what it is: a program that is no shell is in front (or the conversation is up) and its tile is no
@@ -297,7 +311,7 @@ impl Workspace {
     /// One look at a pane that is switched, and whether it still is: the card goes out once the other form has drawn (or the wait is
     /// given up, which the pane says in a quiet note), and the pane lets go of the name and the tile it kept when it says by itself what
     /// it is, and of the switch when both have been done.
-    fn watch_switch(&mut self, id: PaneId, cx: &mut Context<Self>) -> bool {
+    pub(super) fn watch_switch(&mut self, id: PaneId, cx: &mut Context<Self>) -> bool {
         let now = Instant::now();
         let (drawn, failed) = self.switch_seen(id, cx);
         let agent = self.says_agent(id, cx);
@@ -319,23 +333,28 @@ impl Workspace {
                 true
             }
             Cover::None => {
-                let mut changed = held.left.is_none();
+                let first = held.left.is_none();
+                let mut changed = first;
                 let at = *held.left.get_or_insert(now);
                 if held.wearing && wear_ends(agent, now.saturating_duration_since(at)) {
                     held.wearing = false;
                     changed = true;
                 }
+                // What the form has to say of how it began is said as the card goes out, once.
+                let says = if first { held.then_says.take() } else { None };
                 // The card is gone once it has gone out (where nothing moves it is gone with the look that found the form drawn), and the
                 // switch with it, but not before the pane has let go of the name and the tile: they are what it is shown by.
-                if !held.wearing && (now.saturating_duration_since(at) >= GOES_OUT + WATCH || !widgets::moves()) {
+                let over = !held.wearing && (now.saturating_duration_since(at) >= GOES_OUT + WATCH || !widgets::moves());
+                if over {
                     pane.switching = None;
-                    cx.notify();
-                    return false;
                 }
-                if changed {
+                if let Some(words) = says {
+                    self.say_for(id, words, false, NOTE_LASTS, cx);
+                }
+                if changed || over {
                     cx.notify();
                 }
-                true
+                !over
             }
         }
     }
@@ -511,6 +530,37 @@ mod tests {
         assert!(matches!(switch_cover(Some(&screen), false, true, began + Duration::from_secs(60)), Cover::Failed { .. }));
         assert_eq!(screen.way_back_label(), "Back to Thread");
         assert_eq!(held(Form::Chat, began).way_back_label(), "Back to Terminal");
+    }
+
+    #[test]
+    fn a_screen_that_was_asked_for_and_came_up_as_an_ended_thread_is_a_start_that_failed() {
+        // The program is gone: a start that failed, whichever form was asked for.
+        assert!(ended_before_up(Form::Terminal, true, false));
+        assert!(ended_before_up(Form::Chat, true, false));
+        assert!(ended_before_up(Form::Terminal, true, true));
+        // The screen was asked for and the pane tells an ended Thread (the command of the Thread it came from stopped at once): nobody
+        // asked for that Thread, and the card says that the screen did not open.
+        assert!(ended_before_up(Form::Terminal, false, true));
+        // A Thread that was asked for and came up ended is what it is: its band says so, and the card has gone to it, as it did.
+        assert!(!ended_before_up(Form::Chat, false, true));
+        // And nothing has failed where nothing has ended.
+        assert!(!ended_before_up(Form::Terminal, false, false));
+        assert!(!ended_before_up(Form::Chat, false, false));
+        // The card of such a start says the screen, with the way back to the Thread (`Switching::way_back_label`).
+        let began = Instant::now();
+        let screen = held(Form::Terminal, began);
+        let failed = ended_before_up(screen.to, false, true);
+        assert_eq!(switch_cover(Some(&screen), false, failed, began), Cover::Failed { why: "omp did not open in Terminal".to_string() });
+    }
+
+    #[test]
+    fn what_a_form_has_to_say_of_how_it_began_is_kept_for_when_it_is_up() {
+        let mut switching = held(Form::Terminal, Instant::now());
+        assert_eq!(switching.then_says, None, "a switch says nothing of its own beginning unless it was given words");
+        switching.then_says = Some("omp began a new session".to_string());
+        // The card is what is shown until the form has drawn, and the words are not in it.
+        assert_eq!(switch_cover(Some(&switching), false, false, Instant::now()), Cover::Card { words: "Opening omp in Terminal...".to_string() });
+        assert_eq!(switching.then_says.as_deref(), Some("omp began a new session"));
     }
 
     #[test]

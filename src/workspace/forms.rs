@@ -50,7 +50,7 @@ impl Workspace {
                 ChatEvent::OpenTerminal => this.open_in_terminal(id, window, cx),
                 ChatEvent::NewChat => this.new_chat_here(id, window, cx),
                 // A conversation whose program ended is started again in this pane's place, going back to its session (see `chat_states::ended`).
-                ChatEvent::ResumeThread(session) => this.resume_thread_here(id, session.clone(), window, cx),
+                ChatEvent::ResumeThread(session) => this.resume_ended_thread(id, session.clone(), window, cx),
                 ChatEvent::ForkThread(session) => this.fork_thread_here(id, session.clone(), window, cx),
                 // The agent's name in the row over the field of the empty Thread opens the door that the name in the head opens, under itself.
                 ChatEvent::HandOff(at) => this.open_hand_off_door(id, *at, window, cx),
@@ -259,7 +259,14 @@ impl Workspace {
             Form::Terminal => switch.product.terminal(session.as_deref()),
         }
         .map(|command| switch_cover::WayBack { command, cwd: switch.cwd.clone(), session: session.clone() });
-        let held = self.hold_for_switch(id, &switch, way_back, cx);
+        let mut held = self.hold_for_switch(id, &switch, way_back, cx);
+        // A Thread that has nothing written to go back to begins the agent's screen anew, and the pane says so once that screen is up.
+        if back == sessions::Back::New
+            && switch.from == Form::Chat
+            && let Some(held) = held.as_mut()
+        {
+            held.then_says = Some(Self::begins_anew_words(switch.product.name()));
+        }
         // Where the Thread is being read goes with its session to the agent's own screen, and the Thread that comes back to the session takes it
         // (`chat_ui::reading_place`); a Thread that is read at its end keeps nothing, and lets go of what an earlier trip kept.
         if switch.from == Form::Chat
@@ -298,36 +305,99 @@ impl Workspace {
     /// A conversation with the same agent, new, in the folder and the place of this one: the way out of one that could not go back
     /// to its session. The session it could not go back to is let go of, and kept by the agent as it was.
     fn new_chat_here(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(switch) = self.switch_of(id, cx) else {
+        self.new_chat_in_place(id, window, cx);
+    }
+
+    /// `new_chat_here`, and the pane that took the place of `id`.
+    fn new_chat_in_place(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId> {
+        let switch = self.switch_of(id, cx)?;
+        let recorded = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat_command().map(str::to_string));
+        let command = self.chat_command_for(switch.product, recorded.as_deref(), None)?;
+        self.replace_pane(id, format!("{command}\r"), switch.cwd, None, window, cx)
+    }
+
+    /// `Resume Thread` in the band of a Thread whose program ended: it goes on from the session that the Thread was in (`carry_on`'s
+    /// `resume_thread_here`), unless the agent never wrote that session. A Thread that ended before anything was said in it has none to go
+    /// on from, and an agent asked for it would say that it does not know it and stop, which is what the Thread ended of. The agent begins
+    /// a new Thread in the place and the Thread says so (`Terminal::begins_anew`), as the switch to a Thread does for a session it cannot find.
+    fn resume_ended_thread(&mut self, id: PaneId, session: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.ended_with_nothing_written(id, session.as_deref(), cx) {
+            return self.resume_thread_here(id, session, window, cx);
+        }
+        let Some(terminal) = self.panes.get(&id).map(|pane| pane.terminal.clone()) else {
             return;
         };
-        let recorded = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat_command().map(str::to_string));
-        if let Some(command) = self.chat_command_for(switch.product, recorded.as_deref(), None) {
-            self.replace_pane(id, format!("{command}\r"), switch.cwd, None, window, cx);
+        // The same refusals as a resume: a shell with something else to do, or one that cannot be reached, is not ended for it.
+        if let Some(words) = terminal.read(cx).resume_refusal() {
+            return terminal.update(cx, |terminal, cx| terminal.note(words, cx));
+        }
+        if let Some(new) = self.new_chat_in_place(id, window, cx)
+            && let Some(pane) = self.panes.get(&new)
+        {
+            pane.terminal.update(cx, |terminal, _| terminal.begins_anew());
         }
     }
 
-    /// What a switch goes back to: the session of the pane, else the newest that the agent wrote in its folder since it began (not
-    /// one that another pane of this window is in). A computer far away keeps its own files, which are not looked into from here.
+    /// Whether the Thread of the pane `id` is over (not one that did not open, which has its own way out) and its session, the one the band
+    /// names or else the pane's, is known and was never written by its agent.
+    fn ended_with_nothing_written(&self, id: PaneId, session: Option<&str>, cx: &gpui_kit::App) -> bool {
+        let Some(pane) = self.panes.get(&id) else {
+            return false;
+        };
+        let terminal = pane.terminal.read(cx);
+        let over = terminal.ended().is_some() && terminal.chat().is_some_and(|log| !crate::chat_states::did_not_open(log));
+        if !over {
+            return false;
+        }
+        let Some(switch) = self.switch_of(id, cx) else {
+            return false;
+        };
+        session.or(switch.session.as_deref()).is_some_and(|session| !self.session_written(&switch, session))
+    }
+
+    /// What a switch goes back to: the session of the pane when its agent has written it, else the newest that the agent wrote in its
+    /// folder since it began (not one that another pane of this window is in). A Thread's session that was never written (nothing was said
+    /// in it) is gone back to by no one, and the agent's own screen begins a new one. A computer far away keeps its own files, which are not
+    /// looked into from here.
     fn back_of(&self, id: PaneId, switch: &Switch, cx: &gpui_kit::App) -> sessions::Back {
-        sessions::back_to(switch.session.as_deref(), || {
-            let cwd = switch.cwd.as_deref().filter(|_| self.machine.is_none())?;
-            let program_began = self.panes.get(&id)?.terminal.read(cx).program_began();
-            if switch.product.spec().asked_sessions.is_some()
-                && crate::asked::older_than_pane(&crate::config::data_dir(), switch.product.name(), cwd, program_began)
-            {
-                return None;
-            }
-            // The agent began a moment before the pane noticed it, and a file is written as it begins.
-            let since = program_began.checked_sub(SWITCH_FOUND_SLACK)?;
-            let held: Vec<String> = self
-                .panes
-                .iter()
-                .filter(|(other, _)| **other != id)
-                .filter_map(|(_, pane)| pane.terminal.read(cx).session().map(str::to_string))
-                .collect();
-            sessions::live_here(switch.product, cwd, since, &held)
-        })
+        sessions::back_to(
+            switch.session.as_deref(),
+            |session| self.session_written(switch, session),
+            || {
+                let cwd = switch.cwd.as_deref().filter(|_| self.machine.is_none())?;
+                let program_began = self.panes.get(&id)?.terminal.read(cx).program_began();
+                if switch.product.spec().asked_sessions.is_some()
+                    && crate::asked::older_than_pane(&crate::config::data_dir(), switch.product.name(), cwd, program_began)
+                {
+                    return None;
+                }
+                // The agent began a moment before the pane noticed it, and a file is written as it begins.
+                let since = program_began.checked_sub(SWITCH_FOUND_SLACK)?;
+                let held: Vec<String> = self
+                    .panes
+                    .iter()
+                    .filter(|(other, _)| **other != id)
+                    .filter_map(|(_, pane)| pane.terminal.read(cx).session().map(str::to_string))
+                    .collect();
+                sessions::live_here(switch.product, cwd, since, &held)
+            },
+        )
+    }
+
+    /// Whether the agent of a Thread has written `session`, so that its own screen can go on from it (`sessions::written_of`). Only the
+    /// Thread's way out is asked: a Terminal's session is what the agent said itself, or what it was started to go back to, and a
+    /// computer far away keeps its own files, which are not looked into from here. Where there is no folder to look in, as before.
+    fn session_written(&self, switch: &Switch, session: &str) -> bool {
+        match switch.cwd.as_deref() {
+            Some(cwd) if self.machine.is_none() && switch.from == Form::Chat => sessions::written_here(switch.product, cwd, session),
+            _ => true,
+        }
+    }
+
+    /// What the pane `new`, which was just switched to the agent's own screen as a new session, says once that screen is up: that the
+    /// Thread had nothing written to go back to. It is the word of the other direction (`chat_states::anew_line`) for the other form.
+    fn begins_anew_words(agent: &str) -> String {
+        format!("{agent} began a new session: the Thread had nothing written yet to go back to.")
     }
 
     /// The agent that was just started in this pane goes back to `session`: the pane knows it from the first moment (see
@@ -722,6 +792,10 @@ pub(super) fn switch_button(shows_chat: bool) -> SwitchButton {
 #[cfg(test)]
 #[path = "forms_dsh_tests.rs"]
 mod forms_dsh_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_unwritten_tests.rs"]
+mod switch_unwritten_tests;
 
 #[cfg(test)]
 mod tests {
