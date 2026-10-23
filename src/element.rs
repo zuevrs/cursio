@@ -80,6 +80,8 @@ pub struct Layout {
     /// The rest of a command that could follow what is typed, in pieces that
     /// are put where they go.
     hint: Vec<(Point<Pixels>, ShapedLine)>,
+    /// The key cap that names the key, behind the arrow that is one of the pieces of `hint`.
+    hint_cap: Option<(Bounds<Pixels>, Hsla)>,
     /// The text an input method is composing, a piece for each row it runs over (see `compose`).
     marked: Vec<(Bounds<Pixels>, ShapedLine)>,
 }
@@ -868,6 +870,8 @@ impl Element for TerminalElement {
         // cursor its first letter is in the colour of the text of the cursor,
         // which is what can be read there.
         let mut hint = Vec::new();
+        let mut hint_cap = None;
+        let mut hint_area = None;
         if let Some(found) = suggestion {
             let row = (found.at.line.0 + shown_offset).max(0) as usize;
             let col = found.at.column.0;
@@ -897,14 +901,53 @@ impl Element for TerminalElement {
                 }
                 _ => piece(&found.text, grey, col),
             }
-            // Until one was taken with a key, a faint arrow says which key does it.
-            if !crate::suggest::learned() {
-                let end = col + found.text.chars().map(crate::suggest::width).sum::<usize>();
-                if end + 3 <= cols {
-                    piece("\u{2192}", to_hsla(palette.fg).opacity(0.24), end + 2);
+            // Until one was taken with a key, a key cap with its word says which key does it, drawn as the window draws
+            // keys elsewhere: a cap of its own tone, the faintest ink. It is drawn only where there is room for it.
+            let end = col + found.text.chars().map(crate::suggest::width).sum::<usize>();
+            let mut last = end;
+            if !crate::suggest::learned()
+                && let Some(cap) = crate::typeahead::cap::place(end, found.limit.min(cols))
+            {
+                let height = (cell_h - 2.0).clamp(10.0, crate::controls::CAP);
+                let x = cell_at(row, cap.col);
+                let top = x.y + px((cell_h - height) / 2.0);
+                let cap_cells = crate::typeahead::cap::CAP_CELLS as f32;
+                hint_cap = Some((
+                    Bounds::new(point(x.x, top), size(px(cell_w * cap_cells), px(height))),
+                    crate::design::hover_over(&theme, to_hsla(palette.bg)),
+                ));
+                if let Some(word) = cap.word {
+                    piece(crate::typeahead::words::ACCEPT, theme.text_faint, word);
                 }
+                // The arrow stands in the middle of the cap, in the ink that a key cap has.
+                let arrow = crate::typeahead::words::KEYS[0].0;
+                let run = TextRun {
+                    len: arrow.len(),
+                    font: regular.clone(),
+                    color: theme.text_faint,
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                };
+                let line = text_system.shape_line(SharedString::from(arrow), font_size, &[run], Some(px(cell_w)));
+                hint.push((point(x.x + px(cell_w * (cap_cells - 1.0) / 2.0), x.y), line));
+                last = cap.end();
             }
+            // What the pointer rests on to be told where the text came from: the text and what is drawn beside it.
+            hint_area = Some(crate::view::HintArea {
+                bounds: Bounds::new(cell_at(row, col), size(px((last - col) as f32 * cell_w), px(cell_h))),
+                why: found.why.clone(),
+                text: found.text.clone(),
+            });
         }
+        // The view lays the tooltip's place out from where this frame drew the text: it is told when that is not where it was
+        // (and only then, so that a frame that draws the same does not ask for another).
+        self.view.update(cx, |view, cx| {
+            if view.hint_area != hint_area {
+                view.hint_area = hint_area;
+                cx.notify();
+            }
+        });
 
         // Text being composed by an input method, drawn over the grid from the cursor on, a piece for each row it runs
         // over, with the underline that says it is not the program's yet.
@@ -953,6 +996,7 @@ impl Element for TerminalElement {
             blocks: blocks_out,
             cursor,
             hint,
+            hint_cap,
             marked,
         }
     }
@@ -1037,6 +1081,16 @@ impl Element for TerminalElement {
             }
             for (cell, ch, color) in &layout.blocks {
                 blocks::paint(window, *cell, *ch, *color);
+            }
+            if let Some((cap, color)) = &layout.hint_cap {
+                window.paint_quad(quad(
+                    *cap,
+                    px(crate::design::R_SMALL),
+                    *color,
+                    0.0,
+                    gpui_kit::transparent_black(),
+                    BorderStyle::Solid,
+                ));
             }
             for (origin, line) in &layout.hint {
                 let _ = line.paint(*origin, layout.cell_h, TextAlign::Left, None, window, cx);

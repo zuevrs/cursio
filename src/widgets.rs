@@ -1086,6 +1086,27 @@ pub fn tip_rows(
     tip_card(rows, None, theme)
 }
 
+/// What a control says when its words are made as it is drawn (the count in "From this folder, 12 times"), which `tip_rows` cannot say:
+/// the same card, with a row for each of `rows` (the first of them is the label) and a line under them when `hint` is some.
+pub fn tip_rows_of(
+    rows: Vec<TipRow>,
+    hint: Option<SharedString>,
+    theme: Theme,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    move |_, cx| {
+        let mut rows = rows.iter().cloned();
+        let (label, key) = rows.next().unwrap_or_else(|| (SharedString::from(""), None));
+        let more: Vec<TipRow> = rows.collect();
+        let hint = hint.clone();
+        cx.new(|_| {
+            let mut tip = Tip::new(label, hint, key, theme, false);
+            tip.more = more;
+            tip
+        })
+        .into()
+    }
+}
+
 /// The tooltip of the rows `rows` (the first of them is the label), and a line under them when `hint` is some.
 fn tip_card(
     rows: Vec<(&'static str, Option<String>)>,

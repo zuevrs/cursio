@@ -109,6 +109,9 @@ pub struct Suggestion {
     pub at: Point,
     /// Where it comes from, which the hint tells when the pointer rests on it.
     pub why: Why,
+    /// The column that the free room after the cursor ends at (the first cell that something else is in, or the width of the
+    /// row): what is drawn beside the text, the key cap that names the key, has to end before it as well.
+    pub limit: usize,
 }
 
 /// How many cells a character takes.
@@ -231,6 +234,7 @@ pub fn suggest<T: EventListener>(
 ) -> Option<Suggestion> {
     let (cursor, typed) = typed_at(term, typing)?;
     let room = room_after(term, cursor)?;
+    let limit = cursor.column.0 + room;
     // The last cell of a row is left alone: a letter there would wrap.
     let room = room.saturating_sub(1);
     if room == 0 {
@@ -246,7 +250,7 @@ pub fn suggest<T: EventListener>(
             used <= room
         })
         .collect();
-    (!text.is_empty()).then_some(Suggestion { text, at: cursor, why: hint.why })
+    (!text.is_empty()).then_some(Suggestion { text, at: cursor, why: hint.why, limit })
 }
 
 /// What follows `typed` in the latest of the commands that begin with it and have more: what the window offered before it
@@ -411,7 +415,7 @@ mod tests {
         // The prompt, and "git pu" typed after it; the line began at column 7.
         let term = screen(40, 5, "~ % git pu");
         let found = suggest(&term, Typing::From(at(0, 4)), today(&ran)).expect("a suggestion");
-        assert_eq!(found, Suggestion { text: "sh origin main".to_string(), at: at(0, 10), why: Why::History });
+        assert_eq!(found, Suggestion { text: "sh origin main".to_string(), at: at(0, 10), why: Why::History, limit: 40 });
         // Typed from another place, the text is another text.
         assert_eq!(suggest(&term, Typing::From(at(0, 8)), today(&ran)), None, "'pu' begins no command");
     }
