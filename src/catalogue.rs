@@ -1476,12 +1476,15 @@ fn signed_in_for_roster(
 pub fn agent_roster(config: &Config) -> Vec<RosterEntry> {
     let dirs = crate::agents::search_dirs();
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    agent_roster_in(config, &dirs, home.as_deref())
+    agent_roster_in(config, &dirs, home.as_deref(), VERSION_WITHIN)
 }
 
-/// The nine known coding agents, probed in `dirs` and `home`.
-pub fn agent_roster_in(config: &Config, dirs: &[PathBuf], home: Option<&Path>) -> Vec<RosterEntry> {
-    const PROBE_WITHIN: Duration = VERSION_WITHIN;
+/// The nine known coding agents, probed in `dirs` and `home`, each program given `within` to say its version and whether it is
+/// signed in (what does not answer in time is shown as unknown). A person's window waits `VERSION_WITHIN`; a test hands a long time,
+/// for a program that has never run before is looked at by the system's security software one at a time over the whole Mac, so
+/// when many tests start such programs at once the last of them waits for seconds, and a test asks what a program says and not how
+/// soon it starts.
+pub fn agent_roster_in(config: &Config, dirs: &[PathBuf], home: Option<&Path>, within: Duration) -> Vec<RosterEntry> {
     let candidates = crate::agents::candidates(config);
     let mut programs: Vec<&str> = candidates.iter().flat_map(crate::agents::Agent::programs).collect();
     for vendor in crate::vendors::VendorId::ALL {
@@ -1503,7 +1506,7 @@ pub fn agent_roster_in(config: &Config, dirs: &[PathBuf], home: Option<&Path>) -
                     let installed = binary_path.is_some();
                     let version = binary_path
                         .as_deref()
-                        .and_then(|path| version_of_binary_within(path, &["--version"], PROBE_WITHIN));
+                        .and_then(|path| version_of_binary_within(path, &["--version"], within));
                     let words = [spec.tui_binary.to_string()];
                     let opens = if installed {
                         match crate::agents::start_line(&words, config, found) {
@@ -1524,7 +1527,7 @@ pub fn agent_roster_in(config: &Config, dirs: &[PathBuf], home: Option<&Path>) -
                         binary_path.as_deref(),
                         version.is_some(),
                         home,
-                        PROBE_WITHIN,
+                        within,
                     );
                     let models = known_models_for(vendor, home);
                     RosterEntry {
