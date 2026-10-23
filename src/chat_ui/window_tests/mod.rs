@@ -191,6 +191,8 @@ mod chip_kind_once;
 mod media_row;
 mod paste_chip;
 mod retry_line;
+mod selection_bar_keys;
+mod selection_bar_look;
 use composer_and_bar::*;
 use mentions_and_drafts::*;
 use edit_and_revert::*;

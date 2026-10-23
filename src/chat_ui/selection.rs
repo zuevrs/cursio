@@ -1,5 +1,5 @@
-//! The bar that comes up over a selection of the conversation: which rows give one, what it offers, which words it works on, and what makes
-//! his own words something that can be selected.
+//! The bar that comes up over a selection of the conversation: which rows give one, what it offers, which keys do the same, how much room it
+//! takes in a pane, which words it works on, and what makes his own words something that can be selected.
 //!
 //! What decides is a plain function with a test; what is drawn is `ChatView::selection_menu` (`cursor.rs`), which only asks it.
 
@@ -7,10 +7,18 @@ use super::ChatView;
 use crate::chat::Item;
 use gpui_kit::base::GlobalState;
 use gpui_kit::{
-    App, BorderStyle, Bounds, Context, Corners, Edges, Element, ElementId, GlobalElementId, Hitbox, HitboxBehavior, Hsla, InspectorElementId, IntoElement, LayoutId,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, SharedString, StyledText, TextLayout, WeakEntity, Window, transparent_black,
+    App, BorderStyle, Bounds, Context, Corners, Edges, Element, ElementId, FontWeight, GlobalElementId, Hitbox, HitboxBehavior, Hsla, InspectorElementId, IntoElement, LayoutId,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, SharedString, StyledText, TextLayout, WeakEntity, Window, actions, transparent_black,
 };
 use std::ops::Range;
+
+actions!(
+    cursio,
+    [
+        // Quote the words that a bar over a selection of the Thread holds (`BAR_CONTEXT`).
+        QuoteSelection,
+    ]
+);
 
 /// One thing the bar over a selection does, in the order of its buttons.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,6 +45,88 @@ impl BarAction {
             BarAction::Copy => "Copy",
         }
     }
+
+    /// The key that does the same from the keyboard, written as the key caps of the window draw a chord (`controls::key_caps`): none where no
+    /// key is bound, and a key that is not bound is never drawn on the bar.
+    pub(super) fn keys(self) -> Option<&'static str> {
+        match self {
+            BarAction::Quote => Some(QUOTE_KEYS),
+            BarAction::Copy => Some(COPY_KEYS),
+        }
+    }
+}
+
+/// What the Thread's key context has in it while a bar is up. Quote's key (`QuoteSelection`, `QUOTE_KEYS`) is bound for this context and for
+/// nothing else (`app.rs`), so with no bar up the key goes where it always went and nothing of the field's or of a terminal's is taken.
+pub(crate) const BAR_CONTEXT: &str = "SelectionBar";
+
+/// Quote's key: free in the whole window (the keymap, the field and the terminal have no Command-L, and every other pane lets it through) and
+/// the one that Cursor gives to the same thing. It is not Cursor's Shift-Command-S: that is this window's Sessions.
+pub(super) const QUOTE_KEYS: &str = "\u{2318}L";
+
+/// Copy's key: the system's own. What it copies while a bar is up is the words that the bar holds (`ChatView::copy_by_key`), unless the field
+/// has a selection of its own, which is the field's.
+pub(super) const COPY_KEYS: &str = "\u{2318}C";
+
+/// The Thread's key context: `base` as it always was, and the bar's (`BAR_CONTEXT`) in it while a bar is up.
+pub(super) fn key_context(base: &str, bar_up: bool) -> gpui_kit::KeyContext {
+    let mut context = gpui_kit::KeyContext::parse(base).unwrap_or_default();
+    if bar_up {
+        context.add(BAR_CONTEXT);
+    }
+    context
+}
+
+// ---- the room of the bar ------------------------------------------------------------------------------------------------------
+
+/// The measures of the bar, in design points: it is a card of the ladder (`R_CONTROL` corners) with `BAR_PAD` round its actions; an action is
+/// a box `ACTION_H` high with `ACTION_PAD` on both sides of what it says (its word, then `ACTION_GAP`, then its key caps `CAPS_GAP` apart); between
+/// two actions stands a hairline `HAIR_H` high with `HAIR_GAP` on both sides. `LIFT` is how far over the place where the pointer was let go
+/// the bottom of the bar is. The words come first: what a narrow pane takes away is the caps.
+pub(super) const BAR_PAD: f32 = super::S1;
+pub(super) const ACTION_H: f32 = 24.0;
+pub(super) const ACTION_PAD: f32 = super::S2;
+pub(super) const ACTION_GAP: f32 = super::S2;
+pub(super) const CAPS_GAP: f32 = 2.0;
+pub(super) const HAIR_H: f32 = 16.0;
+pub(super) const HAIR_GAP: f32 = super::S1;
+pub(super) const LIFT: f32 = 16.0;
+
+/// How wide the bar is, in design points, when the word of each action is as wide as `parts` says (`(its width, how many key caps it has)`),
+/// with the key caps or without them.
+pub(super) fn bar_width(parts: &[(f32, usize)], caps: bool) -> f32 {
+    let actions: f32 = parts
+        .iter()
+        .map(|&(word, keys)| {
+            let keys = if caps && keys > 0 { ACTION_GAP + keys as f32 * crate::controls::CAP + (keys - 1) as f32 * CAPS_GAP } else { 0.0 };
+            2.0 * ACTION_PAD + word + keys
+        })
+        .sum();
+    let hairlines = parts.len().saturating_sub(1) as f32 * (1.0 + 2.0 * HAIR_GAP);
+    2.0 * BAR_PAD + actions + hairlines
+}
+
+/// Whether the bar keeps its key caps in a pane that has `room` design points for it (none where the pane is not known yet): they are given
+/// up before the bar is cut.
+pub(super) fn keys_fit(parts: &[(f32, usize)], room: Option<f32>) -> bool {
+    room.is_none_or(|room| bar_width(parts, true) <= room)
+}
+
+/// Where the left edge of a bar `width` wide goes, in the window's points: at the place where the pointer was let go, kept `margin` inside the
+/// pane `(left, right)` that the words are in (none where that is not known yet). A bar wider than the room has its left edge at the pane's.
+pub(super) fn left_edge(at: f32, width: f32, pane: Option<(f32, f32)>, margin: f32) -> f32 {
+    match pane.filter(|(left, right)| right > left) {
+        Some((left, right)) => at.min(right - margin - width).max(left + margin),
+        None => at,
+    }
+}
+
+/// How wide `text` is set on one line in the window's own font at `size` design points and `weight`, in the window's real points.
+pub(super) fn measure(window: &Window, text: &str, size: f32, weight: FontWeight) -> f32 {
+    let mut style = window.text_style();
+    style.font_weight = weight;
+    let run = style.to_run(text.len());
+    f32::from(window.text_system().shape_line(SharedString::from(text.to_string()), crate::scale::px(size), &[run], None).width)
 }
 
 /// What the bar offers over a selection that was let go in the row of this item: nothing, where it gives no bar. A drag over several rows
@@ -372,17 +462,83 @@ mod tests {
         assert_eq!(words("\n forty-two \u{2003}\u{2003}").as_deref(), Some("forty-two"));
     }
 
-    /// The bar is read in its source, as the words of a state are (`controls.rs`): what a window shows of a line round it is a picture, and a
-    /// picture is only looked at; the law that it has none is kept here.
+    /// The bar is read in its source, as the words of a state are (`controls.rs`): what a window shows of the edge round it is a picture, and a
+    /// picture is only looked at; the law of what it is made of is kept here. Mended to the new fact on 2026-10-23 (the owner's lift: "in Cursor
+    /// it is better"): this said that the bar has no line round it, as the pill of two chips had none; it is now ONE card of the ladder, with
+    /// the edge that the window's other floating cards have (`Surface::edge`, a ring that takes no room, still no border) and a corner of the ladder.
     #[test]
-    fn the_bar_is_the_tone_and_the_shadow_of_what_floats_and_has_no_line_round_it() {
+    fn the_bar_is_one_card_of_the_ladder_with_the_tone_the_shadow_and_the_edge_of_what_floats() {
         let source = include_str!("cursor.rs");
         let from = source.find("pub(super) fn selection_menu").expect("the bar is drawn in cursor.rs");
         let drawn = &source[from..];
         let drawn = &drawn[..drawn.find("\n// ----").unwrap_or(drawn.len())];
-        assert!(!drawn.contains(".border") && !drawn.contains("card_border"), "a bar has a tone and a shadow and no line");
         assert!(drawn.contains("Tone::Floating"), "it is what floats: the tone and the shadow that the menus have");
+        assert!(drawn.contains(".edge(&theme, Tone::Floating)"), "and the edge that the window's other floating cards have");
+        assert!(!drawn.contains(".border") && !drawn.contains("card_border"), "the edge is the ring of the ladder and takes no room: no border box");
+        assert!(drawn.contains("design::R_CONTROL"), "a card of the ladder");
+        assert!(!drawn.contains("R_FULL") && !drawn.contains("rounded_full"), "not a pill, and its actions are not chips");
         assert!(!drawn.contains("chat-selection-ask") && !drawn.contains("Explain this"), "the agent is not asked on the user's behalf");
+    }
+
+    #[test]
+    fn each_action_has_the_key_that_is_bound_for_it_and_the_caps_draw_a_modifier_and_a_letter() {
+        assert_eq!(BarAction::Copy.keys(), Some("\u{2318}C"), "Copy is the system's own");
+        assert_eq!(BarAction::Quote.keys(), Some("\u{2318}L"), "Quote's is Command-L");
+        assert_eq!(QUOTE_KEYS, "\u{2318}L");
+        assert_ne!(QUOTE_KEYS, "\u{21e7}\u{2318}S", "Cursor's key for its side chat is this window's Sessions");
+        for action in [BarAction::Quote, BarAction::Copy] {
+            let caps = crate::controls::key_caps(action.keys().expect("an action of the bar has a key"));
+            assert_eq!(caps.len(), 2, "{action:?}: the Command cap and one for the letter");
+            assert_eq!(caps[0], "\u{2318}");
+        }
+        assert_ne!(BarAction::Quote.keys(), BarAction::Copy.keys(), "no key does two things");
+    }
+
+    #[test]
+    fn the_keys_context_has_the_bars_name_only_while_a_bar_is_up() {
+        for base in ["Chat", "Chat Permit"] {
+            let (up, down) = (key_context(base, true), key_context(base, false));
+            for name in base.split(' ') {
+                assert!(up.contains(name) && down.contains(name), "{name} is in the context either way");
+            }
+            assert!(up.contains(BAR_CONTEXT), "the bar's name is in it with a bar up");
+            assert!(!down.contains(BAR_CONTEXT), "and not without one: Quote's key is bound for nothing else");
+        }
+    }
+
+    #[test]
+    fn the_bar_is_as_wide_as_its_padding_its_actions_and_its_hairline_say() {
+        let cap = crate::controls::CAP;
+        let (quote, copy) = ((40.0, 2), (32.0, 2));
+        let action = |word: f32, keys: f32| 2.0 * ACTION_PAD + word + keys;
+        let caps = ACTION_GAP + 2.0 * cap + CAPS_GAP;
+        let hairline = 1.0 + 2.0 * HAIR_GAP;
+        assert_eq!(bar_width(&[quote, copy], true), 2.0 * BAR_PAD + action(40.0, caps) + action(32.0, caps) + hairline);
+        assert_eq!(bar_width(&[quote, copy], false), 2.0 * BAR_PAD + action(40.0, 0.0) + action(32.0, 0.0) + hairline, "the words alone");
+        assert_eq!(bar_width(&[(40.0, 0)], true), bar_width(&[(40.0, 0)], false), "an action with no key has no caps and no gap for them");
+        assert_eq!(bar_width(&[], true), 2.0 * BAR_PAD);
+        assert!(2.0 * BAR_PAD + ACTION_H > 0.0 && ACTION_H >= crate::controls::CAP + 2.0, "the caps stand inside an action");
+    }
+
+    #[test]
+    fn the_caps_are_given_up_before_the_bar_is_cut() {
+        let parts = [(36.0, 2), (30.0, 2)];
+        let with = bar_width(&parts, true);
+        assert!(keys_fit(&parts, None), "a pane that is not known yet cuts nothing");
+        assert!(keys_fit(&parts, Some(with)), "just the room that they take");
+        assert!(!keys_fit(&parts, Some(with - 0.5)), "a hair less: they are given up");
+        assert!(bar_width(&parts, false) < with, "and the bar is narrower for it");
+    }
+
+    #[test]
+    fn the_bar_stands_where_the_pointer_was_let_go_and_is_kept_inside_its_pane() {
+        let pane = Some((100.0, 700.0));
+        assert_eq!(left_edge(300.0, 200.0, pane, 8.0), 300.0, "with room it is where the pointer was let go");
+        assert_eq!(left_edge(650.0, 200.0, pane, 8.0), 700.0 - 8.0 - 200.0, "at the right edge it is pulled back, a margin inside");
+        assert_eq!(left_edge(90.0, 200.0, pane, 8.0), 108.0, "at the left edge it is pushed in");
+        assert_eq!(left_edge(300.0, 800.0, pane, 8.0), 108.0, "wider than the room it begins at the pane's own left");
+        assert_eq!(left_edge(650.0, 200.0, None, 8.0), 650.0, "with no pane known there is nothing to keep it inside");
+        assert_eq!(left_edge(650.0, 200.0, Some((50.0, 50.0)), 8.0), 650.0, "and a pane with no width is none");
     }
 
     fn pick(text: &str, anchor: usize, cursor: usize) -> HisPick {
