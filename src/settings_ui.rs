@@ -2975,7 +2975,7 @@ impl SettingsView {
                     .px(px(controls::SM))
                     .flex()
                     .items_center()
-                    .rounded_full()
+                    .rounded(px(crate::controls::RADIUS))
                     .tone(&theme, Tone::Sunken)
                     .text_size(px(11.5))
                     .text_color(theme.text)

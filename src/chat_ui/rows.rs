@@ -326,7 +326,7 @@ pub(super) fn earlier_row(earlier: Option<chat_msgs::Earlier>, theme: Theme, vie
                 .flex_none()
                 .flex()
                 .items_center()
-                .rounded_full()
+                .rounded(px(crate::controls::RADIUS))
                 .bg(fill)
                 .cursor_pointer()
                 .hover(move |style| style.bg(theme.pill_hover))

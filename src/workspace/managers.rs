@@ -390,7 +390,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap(px(4.0))
-                .rounded_full()
+                .rounded(px(crate::controls::RADIUS))
                 .bg(quiet.fill)
                 .text_size(px(11.0))
                 .text_color(theme.text_dim)

@@ -364,7 +364,7 @@ impl SettingsView {
                     .px(px(controls::SM))
                     .flex()
                     .items_center()
-                    .rounded_full()
+                    .rounded(px(crate::controls::RADIUS))
                     .tone(&theme, Tone::Sunken)
                     .cursor_pointer()
                     .hover_tone(&theme, Tone::Sunken)

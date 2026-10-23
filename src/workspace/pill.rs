@@ -344,7 +344,7 @@ fn note(
         .flex()
         .items_center()
         .gap(px(design::SM))
-        .rounded_full()
+        .rounded(px(crate::controls::RADIUS_CARD))
         .tone(&theme, Tone::Floating)
         .text_size(px(12.0))
         .text_color(theme.text)

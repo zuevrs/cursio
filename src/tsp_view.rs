@@ -1408,7 +1408,7 @@ impl Ctx<'_> {
             .flex_none()
             .flex()
             .items_center()
-            .rounded_full()
+            .rounded(px(crate::controls::RADIUS))
             .text_size(px(11.5))
             .font_weight(FontWeight::MEDIUM);
         let look = if button.primary {
@@ -2346,7 +2346,7 @@ impl Render for TspView {
                         .bottom(px(88.0))
                         .flex()
                         .justify_center()
-                        .child(div().px(px(MD)).py(px(SM)).rounded(px(R_FULL)).tone(&theme, Tone::Floating).children(toast)),
+                        .child(div().px(px(MD)).py(px(SM)).rounded(px(crate::controls::RADIUS_CARD)).tone(&theme, Tone::Floating).children(toast)),
                 )
             })
             .when_some(ask, |page, ask| page.child(self.ask_card(&ask, cx)))
