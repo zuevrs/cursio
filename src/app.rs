@@ -480,6 +480,9 @@ fn field_keys() -> Vec<KeyBinding> {
         KeyBinding::new("ctrl-h", Backspace, IN),
         KeyBinding::new("ctrl-b", MoveLeft, IN),
         KeyBinding::new("ctrl-f", MoveRight, IN),
+        // Cursor's key for a paste of the words as they are. In the Thread's field and in the box that edits a message it is the paste that
+        // a long text does not fold into a chip; a field that has no use for it takes no action, and the key does nothing there.
+        KeyBinding::new("cmd-shift-v", crate::actions::PasteAsText, IN),
         // The chat composer is the one editor with more than a line: in it
         // the arrows and the pages move between its lines again. The more
         // specific context and the later place win over the unbinding above.

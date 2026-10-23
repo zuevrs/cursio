@@ -87,6 +87,8 @@ actions!(
         FocusFiles,
         FocusChanges,
         ContextMenu,
+        // The paste of the Thread's field that is never a chip: Shift and Command and V.
+        PasteAsText,
     ]
 );
 

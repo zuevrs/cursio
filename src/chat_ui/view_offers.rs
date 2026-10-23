@@ -12,10 +12,13 @@ fn chip_place(place: usize) -> String {
 impl ChatView {
     /// ⌘V with a picture on the clipboard (a screenshot) and no words: the picture goes along with the next message, as a
     /// file that is written for it, as a dropped picture does. Whether the key was the picture's; with words on the
-    /// clipboard it is the field's. Only where the files are the agent's too.
+    /// clipboard it is the field's, unless they are long: a paste of more than `paste_chip::MOST_CHARS` characters is a chip over the field
+    /// (`paste_chip`), except where ⇧⌘V asked for the words as they are. Only where the files are the agent's too.
     ///
     /// Files that were copied in the Finder (and folders) paste as their paths, where the person would otherwise get their names alone.
     pub(super) fn paste_picture(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // Read first and at once, so that the flag of ⇧⌘V never waits for a paste that is not this one.
+        let as_text = paste_chip::taken_as_text();
         if !self.local {
             return false;
         }
@@ -23,6 +26,9 @@ impl ChatView {
         if let Some(paths) = item.as_ref().and_then(paths_on) {
             let words = path_words(&paths);
             self.composer.update(cx, |input, cx| input.insert(words, window, cx));
+            return true;
+        }
+        if !as_text && self.paste_chip(item.as_ref(), window, cx) {
             return true;
         }
         let Some(picture) = item.as_ref().and_then(picture_on) else { return false };
@@ -820,7 +826,9 @@ impl ChatView {
         let theme = self.theme;
         let dim = dim(theme);
         let view = cx.entity().downgrade();
-        let called = pasted_names(&self.files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>(), &pasted_dir());
+        let paths: Vec<&str> = self.files.iter().map(|file| file.path.as_str()).collect();
+        let called = pasted_names(&paths, &pasted_dir());
+        let pastes = paste_chip::names(&paths);
         let stand = media_row::places(self.files.iter().map(|file| media_row::look_of(&file.path, file.pill.is_some())));
         // A picture is a thumbnail, in one row of its own with the others, and the x on its corner takes it back: a press on the picture takes
         // nothing back, for it may be meant to look at it. The place of a thumbnail is its place among all the files, so that its x takes off
@@ -840,7 +848,7 @@ impl ChatView {
             .collect();
         let cards = stand.cards.iter().map(|&at| {
             let file = &self.files[at];
-            let view = view.clone();
+            let (view, show) = (view.clone(), view.clone());
             let remove = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
                 view.update(cx, |this, cx| this.detach(at, cx)).ok();
             };
@@ -853,7 +861,16 @@ impl ChatView {
                     named(div().flex_none().child(card), move || format!("chat-context-{at}")).into_any_element()
                 }
                 None => {
-                    let card = file_card(&file.path, Some(file.size), file.lines, ("chat-file", at), theme).on_click(remove.clone()).on_remove(remove);
+                    let id = ("chat-file", at);
+                    let card = match pastes[at].as_deref() {
+                        // A text that was pasted: a press shows it in the field again (and the chip goes), and the x takes it away for good.
+                        Some(name) => paste_chip::paste_card(name, paste_chip::tip_in_field(&file.path), Some(file.size), file.lines, id, theme)
+                            .on_click(move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                                show.update(cx, |this, cx| this.show_paste(at, window, cx)).ok();
+                            })
+                            .on_remove(remove),
+                        None => file_card(&file.path, None, Some(file.size), file.lines, id, theme).on_click(remove.clone()).on_remove(remove),
+                    };
                     named(file_chip(card, ("chat-file-chip", at)), move || format!("chat-file-{at}")).into_any_element()
                 }
             }
