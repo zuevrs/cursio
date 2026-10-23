@@ -1050,7 +1050,7 @@ pub(super) fn shared_list_view(bullets: &[SharedBullet], id: usize, theme: Theme
         .w_full()
         .flex()
         .flex_col()
-        .gap(px(S1))
+        .gap(px(LIST_GAP))
         .children(bullets.iter().enumerate().map(|(at, bullet)| {
             div()
                 .w_full()

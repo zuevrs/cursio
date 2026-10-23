@@ -117,7 +117,8 @@ const CAPTION_ROOM: f32 = 20.0;
 /// points between them. A line of a command, and the room of its block, as far as the card shows it.
 const ROWS_KEPT: usize = 4;
 const ROW_GAP: f32 = 2.0;
-const CODE_LINE: f32 = 18.0;
+/// A line of the card's block of a command: `CODE` (13) on a line of 1.45, which is 18.85 (it was 18 when `CODE` was 12 and the line 17.4).
+const CODE_LINE: f32 = 19.0;
 const CODE_ROOM: f32 = 16.0;
 /// The least a picture is given of its height: a thumbnail that one page can still be told from another by.
 const LEAST_HEIGHT: f32 = 72.0;
