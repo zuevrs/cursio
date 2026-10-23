@@ -993,6 +993,9 @@ fn choice_row(spec: &Spec, draft: &Draft, at: usize, choice: &Choice, look: &Loo
         .child(
             div()
                 .min_h(px(LINE_HEIGHT))
+                // The line is given, not left to the size of the words: the words are 14 (`THREAD_ROW`), whose own line would be 22 or 23 by
+                // the font's reckoning, and a row a fraction over `ROW_HEIGHT` is a pitch that `pictures::kept` does not count.
+                .line_height(px(LINE_HEIGHT))
                 .flex()
                 .items_center()
                 .gap(px(design::SM))
@@ -1885,13 +1888,14 @@ mod tests {
         assert_eq!(room_of(700.0), 450.0);
         assert_eq!(room_of(600.0), 350.0);
         // A window shorter than that gives the card what the pane leaves it with the field under it (the least window of the app, 360 high,
-        // leaves 162: the 240 that stood here for it pushed the field out of the window, `fix23_ask_card_short`), and no less than its
-        // words and its buttons need, which only a window under 335 points is given: the 240 that stood here for 300 and for 0 is what the
-        // field could not afford, and 137 is what `window_tests/ask_card_keeps.rs` measured of the card's own parts. A tall window stops at
-        // a screen of rows. (Mended to the field's line of 22, `build14_thread_type`: the field is 78 high and not 75, so 162, 335 and 438
-        // are 165, 331 and 435 less the three points; they are read from the field and the card, not pasted.)
+        // leaves 160: the 240 that stood here for it pushed the field out of the window, `fix23_ask_card_short`), and no less than its
+        // words and its buttons need, which only a window under 337 points is given: the 240 that stood here for 300 and for 0 is what the
+        // field could not afford, and 137 is what `window_tests/ask_card_keeps.rs` measured of the card's own parts. A tall window stops at a
+        // screen of rows. (Mended to the field's line of 24, `build15_thread_type_b`: the field is 80 high and not 78, so 160 and 337 are 162
+        // and 335 less and plus two points; they are read from the field and the card, not pasted. The same was done for the line of 22 in
+        // `build14_thread_type`.)
         let below = field::height(field::REST_ROWS, 1, field::LINE) + 2.0 * S2;
-        assert_eq!(room_of(360.0), 162.0);
+        assert_eq!(room_of(360.0), 160.0);
         assert_eq!(room_of(360.0), 360.0 - OVER - UNDER - below);
         assert_eq!(room_of(300.0), pictures::CARD_KEEPS);
         assert_eq!(room_of(0.0), pictures::CARD_KEEPS);
@@ -1906,16 +1910,16 @@ mod tests {
 
     #[test]
     fn any_card_is_given_what_the_pane_leaves_it_with_the_field_under_it_and_a_card_with_pictures_never_more() {
-        // The least window of the app, 560 x 360: the bars and the padding take 104 of it, the field and its two gaps 94 (91 while the field's
-        // line was 19 and the field 75; `build14_thread_type`).
+        // The least window of the app, 560 x 360: the bars and the padding take 104 of it, the field and its two gaps 96 (94 while the field's
+        // line was 22 and the field 78, and 91 on a line of 19 and a field of 75; `build14_thread_type`, `build15_thread_type_b`).
         let below = field::height(field::REST_ROWS, 1, field::LINE) + 2.0 * S2;
-        assert_eq!(below, 94.0);
-        assert_eq!(cap_of(360.0), 162.0);
-        assert_eq!(cap_of(700.0), 502.0);
+        assert_eq!(below, 96.0);
+        assert_eq!(cap_of(360.0), 160.0);
+        assert_eq!(cap_of(700.0), 500.0);
         // Never less than the words and the buttons of a card need, however short the window.
         assert_eq!(cap_of(0.0), pictures::CARD_KEEPS);
         let least = OVER + UNDER + below + pictures::CARD_KEEPS;
-        assert_eq!(least, 335.0);
+        assert_eq!(least, 337.0);
         assert_eq!(cap_of(least), pictures::CARD_KEEPS);
         assert_eq!(cap_of(least + 1.0), pictures::CARD_KEEPS + 1.0);
         // One point of window is one point of card.

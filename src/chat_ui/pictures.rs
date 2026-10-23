@@ -107,9 +107,10 @@ fn unavailable(name: String, dim: gpui_kit::Hsla) -> AnyElement {
 /// gaps between them. Measured, not worked out from a picture: `window_tests/ask_card_keeps.rs` draws the card of the golden
 /// `golden_ask_pictures_one` (a quiet title over a question of one line and a note, one picture with its words, three choices and the row
 /// for words of the user's own, a foot of one button) and takes the box of its pictures and the box of its rows from the card's height:
-/// 137 points (it was 135.4 while the card's words were 12 points; they are 13 now, `THREAD_ROW`, and the card is a point taller). This is
-/// that, up to the point: a card that is given exactly its room must not scroll for a fraction of one. A question of a second line is 22
-/// points more than this (it was 20), and the card's own scroll keeps its buttons where they are for them.
+/// 137 points (it was 135.4 while the card's words were 12 points; they are 14 now, `THREAD_ROW`, on lines that the card gives them, and the
+/// same test still measures 137). This is that, up to the point: a card that is given exactly its room must not scroll for a fraction of
+/// one. A question of a second line is 22 points more than this (it was 20), and the card's own scroll keeps its buttons where they are
+/// for them.
 pub(super) const CARD_KEEPS: f32 = 137.0;
 /// What the well of the pictures keeps of its own: the room round them, and a line for a caption when one of them has words.
 const WELL_ROOM: f32 = 16.0;
@@ -118,8 +119,9 @@ const CAPTION_ROOM: f32 = 20.0;
 /// points between them. A line of a command, and the room of its block, as far as the card shows it.
 const ROWS_KEPT: usize = 4;
 const ROW_GAP: f32 = 2.0;
-/// A line of the card's block of a command: `CODE` (13) on a line of 1.45, which is 18.85 (it was 18 when `CODE` was 12 and the line 17.4).
-const CODE_LINE: f32 = 19.0;
+/// A line of the card's block of a command: `CODE` (14) on a line of 1.45, which is 20.3, kept up to the point as the number before it was
+/// (it was 19 for 18.85 when `CODE` was 13, and 18 when it was 12 and the line 17.4).
+const CODE_LINE: f32 = 21.0;
 const CODE_ROOM: f32 = 16.0;
 /// The least a picture is given of its height: a thumbnail that one page can still be told from another by.
 const LEAST_HEIGHT: f32 = 72.0;
