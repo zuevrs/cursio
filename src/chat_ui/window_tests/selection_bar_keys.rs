@@ -6,7 +6,7 @@
 use super::*;
 use crate::chat_ui::{BAR_CONTEXT, QuoteSelection};
 use gpui_kit::KeyContext;
-use gpui_kit::component::input::{Copy as CopyKey, SelectAll};
+use gpui_kit::component::input::Copy as CopyKey;
 
 fn an_answer() -> Vec<Event> {
     vec![
@@ -233,7 +233,10 @@ fn copy_is_the_fields_own_when_the_field_has_the_keyboard_and_a_selection_of_its
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| view.composer.update(cx, |input, cx| input.set_value("my own words", window, cx)));
         keyboard_in_the_field(&view, window, cx);
-        window.dispatch_action(Box::new(SelectAll), cx);
+        let field = view.read(cx).composer.clone();
+        field.update(cx, |input, cx| input.select_all(window, cx));
+        assert!(gpui_kit::Focusable::focus_handle(&field, cx).is_focused(window), "the keyboard is in the field");
+        assert!(field.read(cx).is_copyable(), "and the field has a selection of its own");
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".to_string()));
         window.press("cmd-c", cx);
         assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("my own words"), "the field copies what is selected in it");
