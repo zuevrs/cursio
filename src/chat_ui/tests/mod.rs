@@ -32,5 +32,6 @@ mod new_room_glide;
 mod agent_sheet_names;
 mod thread_type;
 mod big_turn;
+mod media_row;
 use rows_and_slots::*;
 use code_and_blocks::*;

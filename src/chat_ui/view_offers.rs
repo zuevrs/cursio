@@ -821,7 +821,25 @@ impl ChatView {
         let dim = dim(theme);
         let view = cx.entity().downgrade();
         let called = pasted_names(&self.files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>(), &pasted_dir());
-        let cards = self.files.iter().enumerate().map(|(at, file)| {
+        let stand = media_row::places(self.files.iter().map(|file| media_row::look_of(&file.path, file.pill.is_some())));
+        // A picture is a thumbnail, in one row of its own with the others, and the x on its corner takes it back: a press on the picture takes
+        // nothing back, for it may be meant to look at it. The place of a thumbnail is its place among all the files, so that its x takes off
+        // the file that is under it whatever stands before it in the row.
+        let thumbs: Vec<AnyElement> = stand
+            .thumbs
+            .iter()
+            .map(|&at| {
+                let file = &self.files[at];
+                let (on, name) = (view.clone(), format!("chat-file-{at}"));
+                let removal = media_row::Removal::new(self.stop_handle(&format!("{name}-remove"), cx), move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                    on.update(cx, |this, cx| this.detach(at, cx)).ok();
+                });
+                let thumb = media_row::thumbnail(&file.path, called[at].as_deref(), Some(file.size), ("chat-file-chip", at), &name, Some(removal), theme);
+                named(thumb, move || name).into_any_element()
+            })
+            .collect();
+        let cards = stand.cards.iter().map(|&at| {
+            let file = &self.files[at];
             let view = view.clone();
             let remove = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
                 view.update(cx, |this, cx| this.detach(at, cx)).ok();
@@ -835,10 +853,8 @@ impl ChatView {
                     named(div().flex_none().child(card), move || format!("chat-context-{at}")).into_any_element()
                 }
                 None => {
-                    let card = file_card(&file.path, called[at].as_deref(), Some(file.size), file.lines, ("chat-file", at), theme)
-                        .on_click(remove.clone())
-                        .on_remove(remove);
-                    named(with_preview(card, &file.path, ("chat-file-chip", at), theme), move || format!("chat-file-{at}")).into_any_element()
+                    let card = file_card(&file.path, Some(file.size), file.lines, ("chat-file", at), theme).on_click(remove.clone()).on_remove(remove);
+                    named(file_chip(card, ("chat-file-chip", at)), move || format!("chat-file-{at}")).into_any_element()
                 }
             }
         });
@@ -894,18 +910,21 @@ impl ChatView {
             )
             .into_any_element()
         });
+        // The thumbnails stand in a row of their own, and the cards, with what is being read and what is offered, in the row under it: a row
+        // that has nothing in it is not drawn, and the row of cards alone is where it always was.
+        let rest: Vec<AnyElement> = cards.chain(reading).chain(path_offers).collect();
         Some(
             div()
                 .flex()
-                .flex_wrap()
-                .items_center()
+                .flex_col()
                 .gap(px(8.0))
                 .pt(px(4.0))
                 .pb(px(8.0))
                 .pr(px(6.0))
-                .children(cards)
-                .children(reading)
-                .children(path_offers)
+                .when(!thumbs.is_empty(), |this| {
+                    this.child(named(div().flex().flex_wrap().gap(px(media_row::GAP)).children(thumbs), || "chat-file-row".to_string()))
+                })
+                .when(!rest.is_empty(), |this| this.child(div().flex().flex_wrap().items_center().gap(px(8.0)).children(rest)))
                 .into_any_element(),
         )
     }
