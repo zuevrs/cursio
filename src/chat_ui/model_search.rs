@@ -1,14 +1,15 @@
-//! What the menu of the model lists for a query, and the field that a long list has at its head.
+//! What the list of models lists for a query, and the field that a long list has at its head.
 //!
-//! `plan` is the whole of the list (the models, then the part for how much the model thinks) as plain data, so that what a query leaves
-//! of it is tested without a window; `model_menu` in `chat_ui.rs` turns each line of it into a row.
+//! `plan` is the whole of the list (Fast mode, where the agent has one, and then the models) as plain data, so that what a query leaves
+//! of it is tested without a window; `levels_plan` and `context_plan` are the two shorter lists beside it. `model_menu` turns each line
+//! of them into a row.
 //!
 //! The search is a field that is a ROW of the same menu that lists the models (`with_field`), not a `Popover` that holds the library's
 //! `Command`. One menu draws the models with three and with thirty and the field is all that differs: the rows, the check, the hover and
-//! the frame are the menu of the mode's and of every other setting's, "Switch agent" at the end of it stays the plain items it is, and
-//! Escape closes it as it closes every menu, where a `Command` has rows, a check at the other end and a frame of its own, and clears its
-//! query before it closes. The price is that the field scrolls with the rows (a menu has no head that stays) and that a menu cannot be told
-//! which row to light: `highlight` says how that is done without.
+//! the frame are the menu of the mode's and of every other setting's, and Escape closes it as it closes every menu, where a `Command`
+//! has rows, a check at the other end and a frame of its own, and clears its query before it closes. The price is that the field scrolls
+//! with the rows (a menu has no head that stays) and that a menu cannot be told which row to light: `highlight` says how that is done
+//! without.
 
 use super::*;
 use std::rc::Rc;
@@ -79,6 +80,17 @@ pub(super) fn plan<'a>(control: &'a chat_options::ModelControl, query: &str) -> 
         out.push(Line::Nothing);
     }
     out
+}
+
+/// What the list of `Effort` lists: the levels the agent has for how much the model thinks, in its own order, and under them in small
+/// print what the agent says of them where it says something (omp, of a model that has no levels of its own to choose).
+pub(super) fn levels_plan(control: &chat_options::ModelControl) -> Vec<Line<'_>> {
+    control.levels.iter().map(Line::Level).chain(control.levels_note.as_deref().map(Line::Note)).collect()
+}
+
+/// What the list of `Context` lists: the sizes of the window that the model has, as the agent has them.
+pub(super) fn context_plan(control: &chat_options::ModelControl) -> Vec<Line<'_>> {
+    control.context.iter().flat_map(|context| context.rows.iter()).map(Line::Context).collect()
 }
 
 /// A menu that begins with a field to search in. `fill` puts the rest of the menu in for what is typed so far (nothing, when it opens);
@@ -190,6 +202,7 @@ mod tests {
             levels,
             levels_note: note.map(str::to_string),
             fast: None,
+            context: None,
         }
     }
 
@@ -217,9 +230,8 @@ mod tests {
         ]
     }
 
-    /// The plan in words: `[Group]` for a label, the title of a model, `-` for the rule, `(Thinking)` for the label of the levels, `>level`
-    /// for a level, `(slider)` and `(switch)` for the two forms that take the place of that label and its levels, `"note"` for the note,
-    /// `(fast)` for the row of Fast mode, `<none>` for what is said when nothing matches.
+    /// The plan in words: `[Group]` for a label, the title of a model, `-` for the rule, `>level` for a level, `#size` for a size of the
+    /// window, `"note"` for the note, `(fast)` for the row of Fast mode, `<none>` for what is said when nothing matches.
     fn told(lines: &[Line]) -> Vec<String> {
         lines
             .iter()
@@ -227,10 +239,8 @@ mod tests {
                 Line::Group(name) => format!("[{name}]"),
                 Line::Model(row) => row.title.clone(),
                 Line::Rule => "-".to_string(),
-                Line::Thinking => "(Thinking)".to_string(),
                 Line::Level(level) => format!(">{}", level.value),
-                Line::Slider => "(slider)".to_string(),
-                Line::Switch => "(switch)".to_string(),
+                Line::Context(size) => format!("#{}", size.value),
                 Line::Note(note) => format!("\"{note}\""),
                 Line::Fast(_) => "(fast)".to_string(),
                 Line::Nothing => "<none>".to_string(),
@@ -272,90 +282,55 @@ mod tests {
     }
 
     #[test]
-    fn how_much_it_thinks_follows_the_models_set_apart_by_a_rule_and_a_note_ends_it() {
-        // Two levels, one of them off, are one row with a switch; with the note of omp under it. Three that go from less to more are a track.
-        let two = levels(&["off", "auto"], 0);
-        let omp = control(vec![row("a", "A", ""), row("b", "B", "")], two.clone(), Some("not a reasoning model"));
-        assert_eq!(told(&plan(&omp, "")), ["A", "B", "-", "(switch)", "\"not a reasoning model\""]);
-        let cursor = control(vec![row("a", "A", "")], two, None);
-        assert_eq!(told(&plan(&cursor, "")), ["A", "-", "(switch)"], "no note where the agent says none");
+    fn the_list_of_models_has_nothing_of_how_much_it_thinks_that_is_the_list_of_effort() {
+        // Before the first menu, the levels and the note of omp stood under the models, set apart by a rule: now they have a list of their own.
+        let omp = control(vec![row("a", "A", ""), row("b", "B", "")], levels(&["off", "auto"], 0), Some("not a reasoning model"));
+        assert_eq!(told(&plan(&omp, "")), ["A", "B"]);
+        assert_eq!(told(&levels_plan(&omp)), [">off", ">auto", "\"not a reasoning model\""], "the note ends the list and is no row to choose");
         let claude = control(vec![row("a", "A", "")], levels(&["default", "low", "medium", "high", "max"], 3), None);
-        assert_eq!(told(&plan(&claude, "")), ["A", "-", "(slider)"], "the track is one line: it has its own label and no row for a level");
+        assert_eq!(told(&plan(&claude, "")), ["A"]);
+        assert_eq!(told(&levels_plan(&claude)), [">default", ">low", ">medium", ">high", ">max"], "every level is a row, whatever their number or their order");
+        let odd = control(vec![row("a", "A", "")], levels(&["high", "low", "medium", "slow"], 0), None);
+        assert_eq!(told(&levels_plan(&odd)), [">high", ">low", ">medium", ">slow"], "the agent's own order, nothing made up or put in another");
+        assert!(levels_plan(&control(vec![row("a", "A", "")], Vec::new(), None)).is_empty(), "no levels, no list");
     }
 
     #[test]
-    fn levels_that_a_track_cannot_say_are_the_rows_of_before_with_their_label() {
-        let more = |words: &[&str]| told(&plan(&control(vec![row("a", "A", "")], levels(words, 0), None), ""));
-        assert_eq!(more(&["low", "medium", "high", "max", "ultra", "extreme", "insane"]), ["A", "-", "(Thinking)", ">low", ">medium", ">high", ">max", ">ultra", ">extreme", ">insane"], "seven levels are more than a track holds");
-        assert_eq!(more(&["slow", "fast", "faster"]), ["A", "-", "(Thinking)", ">slow", ">fast", ">faster"], "words that say no order are not put along a track");
-        assert_eq!(more(&["high", "low", "medium"]), ["A", "-", "(Thinking)", ">high", ">low", ">medium"], "nor are levels that the agent lists from more to less");
-        assert_eq!(more(&["low", "high"]), ["A", "-", "(Thinking)", ">low", ">high"], "two levels that are not an on and an off stay rows");
-        assert_eq!(more(&["default", "auto", "high"]), ["A", "-", "(Thinking)", ">default", ">auto", ">high"], "one level with a place on the scale is no scale");
-        assert_eq!(more(&["low"]), ["A", "-", "(Thinking)", ">low"], "a list of one is a row");
-        let none_lit = control(vec![row("a", "A", "")], vec![level("low"), level("medium"), level("high")], None);
-        assert_eq!(told(&plan(&none_lit, "")), ["A", "-", "(Thinking)", ">low", ">medium", ">high"], "a track needs a level that is on to put its knob at");
+    fn the_list_of_context_is_the_sizes_the_agent_has_and_nothing_where_it_has_none() {
+        let size = |value: &str, current: bool| LevelRow { current, ..level(value) };
+        let mut with = control(vec![row("a", "A", "")], Vec::new(), None);
+        assert!(context_plan(&with).is_empty());
+        with.context = Some(chat_options::ContextControl { id: "context".into(), rows: vec![size("standard", true), size("1m", false)] });
+        assert_eq!(told(&context_plan(&with)), ["#standard", "#1m"]);
+        assert_eq!(told(&plan(&with, "")), ["A"], "the sizes are not among the models");
     }
 
     #[test]
-    fn a_track_is_for_what_has_three_to_six_levels_in_order_and_the_agents_own_choice_is_no_stop_on_the_scale() {
-        let track = |words: &[&str]| told(&plan(&control(vec![row("a", "A", "")], levels(words, 1), None), ""));
-        for words in [
-            &["low", "medium", "high"][..],
-            &["default", "low", "medium", "high", "max"],
-            &["provider default", "low", "medium", "high"],
-            &["off", "auto", "minimal", "low", "medium", "high"],
-            &["off", "minimal", "low", "medium", "high", "xhigh"],
-            &["low", "medium", "high", "xhigh"],
-            &["off", "low", "high", "max"],
-        ] {
-            assert_eq!(track(words), ["A", "-", "(slider)"], "{words:?}");
-        }
-    }
-
-    #[test]
-    fn a_part_for_thinking_that_has_only_the_note_is_there_and_so_is_one_with_no_models_before_it() {
-        let only_note = control(vec![row("a", "A", "")], Vec::new(), Some("only a note"));
-        assert_eq!(told(&plan(&only_note, "")), ["A", "-", "(Thinking)", "\"only a note\""], "the note alone is a part of the menu");
-        let no_models = control(Vec::new(), vec![level("low"), level("high")], None);
-        assert_eq!(told(&plan(&no_models, "")), ["(Thinking)", ">low", ">high"], "no rule stands above what is first");
-    }
-
-    #[test]
-    fn an_agent_with_nothing_to_choose_has_an_empty_plan_and_a_query_leaves_no_part_for_thinking() {
-        assert!(plan(&control(Vec::new(), Vec::new(), None), "").is_empty(), "no models and no levels: nothing is listed");
-        let both = control(models(), vec![level("low"), level("high")], Some("a note"));
-        assert!(told(&plan(&both, "")).contains(&"(Thinking)".to_string()));
-        assert!(!told(&plan(&both, "gpt")).iter().any(|line| line == "(Thinking)" || line.starts_with('>') || line == "-"), "a narrowed menu has the rows that match");
-        assert_eq!(told(&plan(&control(Vec::new(), vec![level("low")], None), "low")), ["<none>"], "levels are not searched");
-    }
-
-    #[test]
-    fn fast_mode_is_the_last_part_of_the_menu_under_how_much_it_thinks_and_no_rule_stands_above_what_is_first() {
-        let two = levels(&["off", "auto"], 0);
+    fn fast_mode_is_the_first_row_of_the_list_set_apart_from_the_models_by_a_rule() {
         let models = || vec![row("a", "A", ""), row("b", "B", "")];
-        // Under the track, the switch and the rows of the levels, and under the note that ends them: it is the last of the menu.
-        let track = with_fast(control(models(), levels(&["low", "medium", "high"], 1), None));
-        assert_eq!(told(&plan(&track, "")), ["A", "B", "-", "(slider)", "(fast)"]);
-        let switch = with_fast(control(models(), two.clone(), Some("not a reasoning model")));
-        assert_eq!(told(&plan(&switch, "")), ["A", "B", "-", "(switch)", "\"not a reasoning model\"", "(fast)"], "under the note too");
-        let rows = with_fast(control(models(), levels(&["low", "high"], 0), None));
-        assert_eq!(told(&plan(&rows, "")), ["A", "B", "-", "(Thinking)", ">low", ">high", "(fast)"]);
-        // An agent that says nothing of how much it thinks has the rule between the models and Fast mode: the one rule of the menu.
-        let none = with_fast(control(models(), Vec::new(), None));
-        assert_eq!(told(&plan(&none, "")), ["A", "B", "-", "(fast)"]);
-        // With no model to list it is the first and the only row, and nothing is above it.
+        let fast = with_fast(control(models(), levels(&["low", "high"], 0), None));
+        assert_eq!(told(&plan(&fast, "")), ["(fast)", "-", "A", "B"], "where Cursor has its MAX Mode: at the top, and the levels are not in this list");
+        // With no model to list it is the only row, and no rule stands under it.
         assert_eq!(told(&plan(&with_fast(control(Vec::new(), Vec::new(), None)), "")), ["(fast)"]);
-        assert_eq!(told(&plan(&with_fast(control(Vec::new(), levels(&["low", "high"], 0), None)), "")), ["(Thinking)", ">low", ">high", "(fast)"]);
         // The agent that has none has no such row, whatever else the menu has.
-        assert!(!told(&plan(&control(models(), two, None), "")).contains(&"(fast)".to_string()));
+        assert!(!told(&plan(&control(models(), levels(&["off", "auto"], 0), None), "")).contains(&"(fast)".to_string()));
+        // Groups come after the rule: the rule is the only thing between Fast mode and the first label.
+        let grouped = with_fast(control(vec![row("a", "A", "One"), row("b", "B", "Two")], Vec::new(), None));
+        assert_eq!(told(&plan(&grouped, "")), ["(fast)", "-", "[One]", "A", "[Two]", "B"]);
     }
 
     #[test]
     fn fast_mode_is_not_listed_while_a_query_is_typed_it_is_not_what_is_searched_for() {
         let fast = with_fast(control(models(), levels(&["low", "medium", "high"], 1), None));
-        assert_eq!(told(&plan(&fast, "sonnet")), ["[Anthropic]", "Claude Sonnet 4.5"]);
+        assert_eq!(told(&plan(&fast, "sonnet")), ["[Anthropic]", "Claude Sonnet 4.5"], "a narrowed list has the rows that match and nothing else");
         assert_eq!(told(&plan(&fast, "fast")), ["<none>"], "no model has these words: Fast mode is not found by searching the models");
         assert_eq!(told(&plan(&with_fast(control(Vec::new(), Vec::new(), None)), "fast")), ["<none>"]);
+    }
+
+    #[test]
+    fn an_agent_with_nothing_to_choose_has_an_empty_plan() {
+        assert!(plan(&control(Vec::new(), Vec::new(), None), "").is_empty(), "no models and no Fast mode: nothing is listed");
+        assert_eq!(told(&plan(&control(Vec::new(), levels(&["low"], 0), None), "low")), ["<none>"], "levels are not searched");
     }
 
     #[test]

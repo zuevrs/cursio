@@ -29,6 +29,13 @@ fn set(value: &str) -> chat::Input {
     chat::Input::Set { id: "model".into(), value: value.into() }
 }
 
+/// The pair as the list of `Effort` has it, Off first and On second: whether On is the one that is lit, and the value that a press on the
+/// other of the two asks for.
+fn pair_of(model: &crate::chat_options::ModelControl) -> (bool, String) {
+    let on = model.levels[1].current;
+    (on, model.levels[usize::from(!on)].value.clone())
+}
+
 /// What the window reads of the settings that the pane holds now, as the chip and the menu are drawn from them.
 fn model_now(terminal: &Entity<Terminal>, cx: &mut TestAppContext) -> crate::chat_options::ModelControl {
     cx.update(|cx| {
@@ -93,7 +100,7 @@ fn the_switch_asks_for_the_other_id_and_for_nothing_else_both_ways_and_shuts_the
         assert!(boxes.contains_key("chat-setting-model-switch"), "{lit}: {boxes:?}");
         let model = model_now(&terminal, cx);
         assert_eq!(model.level.as_deref(), Some(if lit == TWIN { "Thinking on" } else { "Thinking off" }), "{lit}");
-        let (_, on, next) = crate::chat_ui::level_slider::option_of(&model).expect("a switch");
+        let (on, next) = pair_of(&model);
         assert_eq!((on, next.as_str()), (lit == TWIN, other), "{lit}: what the row says and what its press asks for");
         cx.update_window(handle, |_, window, cx| {
             forget_told();
@@ -157,7 +164,7 @@ fn a_thinking_that_the_agent_refuses_takes_the_switch_back_and_the_agents_words_
     tell(cx, vec![Event::Settings { items: vec![cursor_models(BASE)] }, Event::Note { text: words.clone(), bad: true }]);
     let model = model_now(&terminal, cx);
     assert_eq!((model.chip.as_str(), model.level.as_deref()), ("Claude 4.5 Sonnet", Some("Thinking off")), "the Thread keeps the model it had");
-    let (_, on, next) = crate::chat_ui::level_slider::option_of(&model).expect("a switch");
+    let (on, next) = pair_of(&model);
     assert_eq!((on, next.as_str()), (false, TWIN), "the switch is off again, and another press asks again");
     assert_eq!(cx.update(|cx| notes(&terminal, cx)), [words], "the agent's words are in the Thread, once");
     // The window draws the chip and the menu of that: no words of a track, and the models are the rows they were.
@@ -213,7 +220,7 @@ fn a_thread_that_is_gone_back_to_shows_the_pair_with_the_level_it_was_on(cx: &mu
     let model = model_now(&terminal, cx);
     assert_eq!((model.chip.as_str(), model.level.as_deref()), ("Claude 4.5 Sonnet", Some("Thinking on")));
     assert_eq!(model.rows.len(), 2, "the model and the one that is not listed twice");
-    let (_, on, next) = crate::chat_ui::level_slider::option_of(&model).expect("a switch");
+    let (on, next) = pair_of(&model);
     assert_eq!((on, next.as_str()), (true, BASE));
     // The menu, opened from the chip, has the same: one row for the model, lit, and the switch that asks for the model's own id.
     cx.update_window(handle, |_, window, cx| {
