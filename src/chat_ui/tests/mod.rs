@@ -29,5 +29,6 @@ mod page_switch;
 mod row_look;
 mod new_room;
 mod agent_sheet_names;
+mod thread_type;
 use rows_and_slots::*;
 use code_and_blocks::*;
