@@ -93,11 +93,14 @@ pub(super) fn caption(name: &str, size: Option<u64>) -> String {
     }
 }
 
+/// What a press on the stop of a thumbnail does: the pointer's click, or Enter or Space on it.
+type TakeOff = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
 /// What takes a thumbnail off: its place in the walk of the Tab key (`ChatView::stop_handle`, kept from one frame to the next so that the
 /// keyboard stays on it) and what it does, for a press of the pointer and for Enter or Space on the stop alike.
 pub(super) struct Removal {
     stop: FocusHandle,
-    take_off: Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>,
+    take_off: TakeOff,
 }
 
 impl Removal {
