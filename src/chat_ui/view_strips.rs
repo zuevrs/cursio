@@ -366,9 +366,12 @@ impl ChatView {
         #[cfg(not(feature = "offscreen"))]
         let secs = working.for_how_long().as_secs();
         // One thing shimmers at a time: the verb of what it is doing, when it says one (`Reading`, `Searching`, `Editing`), else the word
-        // that it is at work.
-        let verb = working.doing.as_deref().map(doing_parts).filter(|(verb, _)| !verb.is_empty());
-        let label = if widgets::moves() && verb.is_none() {
+        // that it is at work. While omp waits to ask the provider again it says that in a line of its own, and neither of them (`retry_line`).
+        let retry = log.retry.as_ref();
+        let verb = working.doing.as_deref().map(doing_parts).filter(|(verb, _)| !verb.is_empty() && retry.is_none());
+        let label = if let Some(notice) = retry {
+            retry_line(notice, theme)
+        } else if widgets::moves() && verb.is_none() {
             ShimmerText::new("Working").id("chat-working").duration(widgets::Dur::SHIMMER).spread(widgets::SHIMMER_SPREAD).font_weight(FontWeight::MEDIUM).into_any_element()
         } else {
             div().font_weight(FontWeight::MEDIUM).text_color(theme.text).child("Working").into_any_element()
@@ -407,6 +410,17 @@ impl ChatView {
                 ))
                 .into_any_element(),
         )
+    }
+}
+
+/// What the working pill says in the place of its word while omp waits to ask the provider again (`ChatLog::retry`): one sentence in the
+/// pill's own colour, no warning and no count down, that is cut with an ellipsis where the pane is narrow. The provider's first line of
+/// reason is its tooltip. The dots beside it go on turning: the turn is alive, and waiting.
+fn retry_line(notice: &crate::acp::omp_rpc::RetryNotice, theme: Theme) -> AnyElement {
+    let line = named(div().id("chat-retry-line"), || "chat-retry-line".to_string()).min_w_0().truncate().child(SharedString::from(notice.line()));
+    match notice.why() {
+        Some(why) => line.tooltip(widgets::tip_of(why, None, theme)).into_any_element(),
+        None => line.into_any_element(),
     }
 }
 

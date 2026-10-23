@@ -1047,6 +1047,9 @@ pub struct ChatLog {
     pub can_steer_subagents: bool,
     /// What the Thread has off, one word each in its footer, in the order of `QuietKey` (see `Event::Quiet`).
     pub quiet: Vec<(QuietKey, Quiet)>,
+    /// The provider made a request fail and omp waits to ask again (`omp_rpc::RetryNotice`): the working line says so while this is some.
+    /// The notice itself comes as a thought (or as a note) and is never kept as one; the next thing the agent says or does clears it.
+    pub retry: Option<crate::acp::omp_rpc::RetryNotice>,
     /// What `tool_mut` has looked through (see `Scans`).
     pub(crate) scans: Scans,
 }
@@ -1204,6 +1207,29 @@ impl ChatLog {
             return;
         }
         self.told += 1;
+        // The wait that the provider asked for is over when the agent goes on, by a word, a tool, a question or the end of the turn; a
+        // notice of another wait sets it again below. What only says how things are (a count of tokens, the clock, a setting) is no news of it.
+        if self.retry.is_some()
+            && matches!(
+                event,
+                Event::User { queued: false, .. }
+                    | Event::Said { .. }
+                    | Event::Thought { .. }
+                    | Event::ToolBegan { .. }
+                    | Event::ToolEnded { .. }
+                    | Event::Plan { .. }
+                    | Event::Ask { .. }
+                    | Event::Started
+                    | Event::Done { .. }
+                    | Event::Note { .. }
+                    | Event::Over
+                    | Event::Output { .. }
+                    | Event::Checkpoint { .. }
+                    | Event::Truncated { .. }
+            )
+        {
+            self.retry = None;
+        }
         match event {
             Event::Reset => {
                 // What the agent can do is not part of what was said, and is not told again with it.
@@ -1290,9 +1316,13 @@ impl ChatLog {
                 Some(Item::Said(said)) if !fresh => said.push_str(&text),
                 _ => self.add(Item::Said(text)),
             },
-            Event::Thought { text } => match self.last_mut() {
-                Some(Item::Thought(thought)) => thought.push_str(&text),
-                _ => self.add(Item::Thought(text)),
+            // omp's notice that it waits to ask the provider again is not a thought of the agent: the working line says it (`retry`).
+            Event::Thought { text } => match crate::acp::omp_rpc::retry_notice(&text) {
+                Some(notice) => self.retry = Some(notice),
+                None => match self.last_mut() {
+                    Some(Item::Thought(thought)) => thought.push_str(&text),
+                    _ => self.add(Item::Thought(text)),
+                },
             },
             Event::ToolBegan { id, title, kind, parent, agent, args } => {
                 match self.tool_mut(&id) {
@@ -1435,7 +1465,11 @@ impl ChatLog {
                 }
                 self.add(Item::Footer { how, words, secs });
             }
-            Event::Note { text, bad } => self.add(Item::Note { text, bad }),
+            // The same notice, as `translate_event_to_chat` words it (a note with no brackets), reads the same.
+            Event::Note { text, bad } => match crate::acp::omp_rpc::retry_words(&text).filter(|_| !bad) {
+                Some(notice) => self.retry = Some(notice),
+                None => self.add(Item::Note { text, bad }),
+            },
             Event::Checkpoint { turn, scope, root, files } => self.add(Item::Checkpoint { turn, scope, root, files }),
             Event::Over => {
                 self.over = true;
@@ -1881,6 +1915,9 @@ impl ChatLog {
         if let Some(working) = &self.working {
             lines.push(format!("working: {}", working.doing.as_deref().unwrap_or("-")));
         }
+        if let Some(notice) = &self.retry {
+            lines.push(format!("retry: {}", notice.line()));
+        }
         if self.login {
             lines.push("signing in at the terminal".to_string());
         }
@@ -1906,6 +1943,9 @@ mod hostile_tests;
 
 #[cfg(test)]
 mod replay_tests;
+
+#[cfg(test)]
+mod retry_tests;
 
 #[cfg(test)]
 mod tests {
