@@ -243,6 +243,13 @@ const KEY_GAP: Duration = Duration::from_millis(70);
 /// How large a pane that no window looks at is.
 const UNSEEN_SIZE: Size = Size { cols: 110, rows: 32, cell_w: 8, cell_h: 17 };
 
+#[cfg(test)]
+thread_local! {
+    /// How many times the whole screen of a pane was read to tell what the pane waits for (`Pane::menu_on_screen`), on this thread: what the
+    /// tests of the server's idle count, since reading screens is what an idle server with many panes spent its time on.
+    pub(crate) static SCREEN_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 struct Pane {
     id: u32,
     pid: u32,
@@ -916,7 +923,15 @@ impl Pane {
         if inner.ask.is_some() {
             return false;
         }
-        menu::find(&snapshot::text_marked(&inner.term, 0)).is_none()
+        !Self::menu_on_screen(inner)
+    }
+
+    /// Whether the screen of the pane shows a menu that waits for the person to choose. It reads the whole screen, so it is the last
+    /// thing asked of a pane, and the server asks it only when something waits to be told or typed to the pane (see `inputs_wait`).
+    fn menu_on_screen(inner: &PaneInner) -> bool {
+        #[cfg(test)]
+        SCREEN_READS.with(|reads| reads.set(reads.get() + 1));
+        menu::find(&snapshot::text_marked(&inner.term, 0)).is_some()
     }
 
     /// Classifies this pane's state for the server's typing guard.
@@ -932,7 +947,7 @@ impl Pane {
         if own == Some(AgentState::Waiting) {
             return TargetInputState::WaitingForPerson;
         }
-        if menu::find(&snapshot::text_marked(&inner.term, 0)).is_some() {
+        if Self::menu_on_screen(inner) {
             return TargetInputState::WaitingForPerson;
         }
         if own == Some(AgentState::Working) {
@@ -2355,7 +2370,8 @@ impl Server {
         if parent.chat.is_some() || parent_inner.exited.is_some() {
             return;
         }
-        let parent_idle = parent.is_own_agent_idle(parent_inner);
+        // Whether the pane is idle is read off its screen: not asked when there is no report to tell it.
+        let parent_idle = self.reports_wait(parent.id) && parent.is_own_agent_idle(parent_inner);
         let last_human = parent_inner.last_human_key_at;
         let ready = lock(&self.parent_reports)
             .get_mut(&parent.id)
@@ -2370,8 +2386,26 @@ impl Server {
         self.flush_held_inputs_locked(parent, parent_inner, now);
     }
 
+    /// Whether a report of a helper of this pane waits to be told to it (`ParentReportBox`).
+    fn reports_wait(&self, pane_id: u32) -> bool {
+        lock(&self.parent_reports).get(&pane_id).is_some_and(|inbox| !inbox.pending.is_empty())
+    }
+
+    /// Whether an input waits to be typed into this pane once it is idle (`--when idle`, `held_inputs`).
+    fn inputs_wait(&self, pane_id: u32) -> bool {
+        lock(&self.held_inputs).get(&pane_id).is_some_and(|queue| !queue.is_empty())
+    }
+
     /// Flushes any queued `[cursio]` parent reports for `parent_id` if it is an idle terminal parent.
+    ///
+    /// The watch of the panes comes by every pane every 0.7 s, and nothing waits for nearly all of them. What a pane is waiting for is read
+    /// off its whole screen, which cost a server with thirty idle panes sixteen times what the rest of its idle did, so the queues are looked
+    /// at first and the pane is not asked anything while both are empty.
     pub(crate) fn flush_parent_inbox(&self, parent_id: u32, now: Instant) {
+        let reports = self.reports_wait(parent_id);
+        if !reports && !self.inputs_wait(parent_id) {
+            return;
+        }
         let Some(parent) = self.pane(parent_id) else {
             return;
         };
@@ -2380,7 +2414,7 @@ impl Server {
         }
         let (exited, parent_idle, last_human) = {
             let inner = lock(&parent.inner);
-            (inner.exited.is_some(), parent.is_own_agent_idle(&inner), inner.last_human_key_at)
+            (inner.exited.is_some(), reports && parent.is_own_agent_idle(&inner), inner.last_human_key_at)
         };
         if exited {
             return;
@@ -2444,7 +2478,7 @@ impl Server {
     }
 
     fn flush_held_inputs_locked(&self, pane: &Pane, inner: &PaneInner, now: Instant) {
-        if inner.exited.is_some() {
+        if inner.exited.is_some() || !self.inputs_wait(pane.id) {
             return;
         }
         let recent = inner
@@ -2474,7 +2508,12 @@ impl Server {
         }
     }
 
+    /// Types the inputs that were held for the pane (`--when idle`) once it is idle and its person has not typed lately. Nothing held, nothing
+    /// is asked of the pane: its state is read off its screen.
     pub(crate) fn flush_held_inputs(&self, pane_id: u32, now: Instant) {
+        if !self.inputs_wait(pane_id) {
+            return;
+        }
         let Some(pane) = self.pane(pane_id) else {
             return;
         };
@@ -5068,6 +5107,11 @@ mod connect_tests;
 #[cfg(test)]
 #[path = "server_stop_presses_tests.rs"]
 mod stop_presses_tests;
+
+/// What an idle server asks of its panes: nothing, while nothing waits for them (`flush_parent_inbox`, `flush_held_inputs`).
+#[cfg(test)]
+#[path = "server_idle_tests.rs"]
+mod idle_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
