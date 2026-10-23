@@ -262,10 +262,11 @@ rl.on("line", (line) => {
 });
 "#,
     );
-    // The extension waits 5 s at most for the first answer of this program and takes a later one for none. On macOS the first run
-    // of a program that has never run is held back by the system, one program at a time over the whole Mac, which in a gate may
-    // be longer than that (the `read` case below was the first to run it and got `[]`). So it runs once here with nothing to
-    // read, and ends at once, in the time of this test and not the extension's.
+    // The extension waits 5 s at most for the first answer of this program and takes a later one for none (`[]`). On macOS the
+    // first run of a program that has never run is held back by the system, one program at a time over the whole Mac, and in a gate
+    // (hundreds of tests that start a stand-in they have just written) that can be more than 5 s: the `read` case below, the first
+    // to run it, then saw no tools (r66: `left: []`, `right: ["pane_list"]`). So it runs once here with nothing to read, and ends
+    // at once, where the wait is this test's own and not the extension's.
     crate::testkit::stage::first_run(&fake_cursio);
 
     let runner = dir.join("run.mjs");

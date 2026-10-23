@@ -3,7 +3,7 @@
 //! of the writing is left under another name.
 //!
 //! The way: the text goes to a name of its own in the same folder (`.NAME.PID.N.stage`, made with `create_new`, so no one
-//! else's), the mode is set, the bytes are synced, the file is closed, and only then does `rename` put it under its name. A
+//! else's), the bytes are synced, the mode is set, the file is closed, and only then does `rename` put it under its name. A
 //! reader that sees the name sees all of it, and a name that was there before is replaced whole (a program that is running from
 //! it goes on).
 //!
@@ -35,8 +35,9 @@ use std::time::{Duration, Instant};
 pub const PROGRAM: u32 = 0o755;
 
 /// How long the wait for a child that holds the file may go on before the helper stops waiting and returns: the program is then
-/// as it would have been with no wait at all (a run of it may be refused).
-const LET_GO_WITHIN: Duration = Duration::from_secs(30);
+/// as it would have been with no wait at all (a run of it may be refused). A child holds it from its `fork` to its `exec`, which
+/// is milliseconds; a child that forks and goes on without an `exec` would hold it for good.
+const LET_GO_WITHIN: Duration = Duration::from_secs(10);
 
 /// How long `first_run` gives a program to end: the first run of a program is held back by the system's look at it, one program
 /// at a time over the whole Mac.
@@ -110,15 +111,15 @@ fn write_and_close(staged: &Path, text: &[u8], mode: u32, while_open: impl FnOnc
     // the wait at the end is then not made (see `unheld`).
     let _ = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
     file.write_all(text)?;
-    file.set_permissions(Permissions::from_mode(mode))?;
     file.sync_all()?;
+    file.set_permissions(Permissions::from_mode(mode))?;
     while_open(&file);
     Ok(())
 }
 
 /// Whether no descriptor of a writer of the file is open any more anywhere: the lock that `write_and_close` took is kept by
 /// the open file description of the writer and goes when the last descriptor of it is closed, a copy in a child that has not
-/// yet run `exec` included. None when the file cannot be opened or its place knows no locks: then there is nothing to wait for.
+/// yet run `exec` included. None when its place knows no locks: then there is nothing to wait for.
 fn unheld(probe: &File) -> Option<bool> {
     // SAFETY: as in `write_and_close`.
     if unsafe { libc::flock(probe.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) } == 0 {
@@ -131,19 +132,28 @@ fn unheld(probe: &File) -> Option<bool> {
     }
 }
 
-/// Waits until `unheld`, for `LET_GO_WITHIN` at most. Says whether the file was found free.
+/// Waits until `unheld`, for `LET_GO_WITHIN` at most. Says whether the file was found free. A child's lock goes a few microseconds
+/// before its descriptor does (the kernel drops the lock first, then the write count that `exec` reads), so after a wait that was
+/// needed there is a short settle.
 fn wait_until_unheld(path: &Path) -> bool {
     let Ok(probe) = File::open(path) else { return true };
     let deadline = Instant::now() + LET_GO_WITHIN;
     let mut nap = Duration::from_micros(100);
+    let mut waited = false;
     loop {
         match unheld(&probe) {
             Some(false) if Instant::now() < deadline => {
+                waited = true;
                 std::thread::sleep(nap);
                 nap = (nap * 2).min(Duration::from_millis(10));
             }
             Some(false) => return false,
-            _ => return true,
+            _ => {
+                if waited {
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                return true;
+            }
         }
     }
 }
@@ -211,6 +221,23 @@ mod tests {
     }
 
     #[test]
+    fn the_name_is_untouched_until_the_whole_file_is_in_place_and_only_a_hidden_name_is_there_before() {
+        // The reader above can only be sure to see what is whole by luck of timing; here the file is held open on purpose.
+        let dir = folder("untouched");
+        let path = dir.join("prog");
+        stage(&path, b"first", PROGRAM, false, |_| {
+            let seen = names(&dir);
+            assert!(seen.len() == 1 && seen[0].starts_with(".prog.") && seen[0].ends_with(".stage"), "{seen:?}");
+        })
+        .unwrap();
+        // A name that is there already has the old program, whole, until the new one takes its place.
+        stage(&path, b"second", PROGRAM, false, |_| assert_eq!(std::fs::read(&path).unwrap(), b"first")).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"second");
+        assert_eq!(names(&dir), ["prog"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_staging_that_fails_leaves_nothing_under_any_name() {
         let dir = folder("failed");
         let nowhere = stage(&dir.join("missing/prog"), b"x", PROGRAM, false, |_| {}).unwrap_err();
@@ -259,29 +286,35 @@ mod tests {
     #[test]
     fn the_helper_comes_back_only_after_a_copy_of_the_open_file_that_something_else_holds_is_closed() {
         let dir = folder("copy");
-        let released = Arc::new(AtomicBool::new(false));
         let path = dir.join("prog");
         // A copy of the descriptor is what a child that was forked while the file was open has: the same open file description.
-        let hold = |released: Arc<AtomicBool>| {
-            move |file: &File| {
-                let copy = file.try_clone().unwrap();
-                std::thread::spawn(move || {
-                    std::thread::sleep(Duration::from_millis(300));
-                    released.store(true, Ordering::SeqCst);
-                    drop(copy);
-                });
-            }
-        };
-        stage(&path, b"x", PROGRAM, true, hold(released.clone())).unwrap();
+        let released = Arc::new(AtomicBool::new(false));
+        let after_a_while = released.clone();
+        stage(&path, b"x", PROGRAM, true, move |file| {
+            let copy = file.try_clone().unwrap();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(300));
+                after_a_while.store(true, Ordering::SeqCst);
+                drop(copy);
+            });
+        })
+        .unwrap();
         assert!(released.load(Ordering::SeqCst), "the helper came back while a copy of the open file was still held");
         assert_eq!(unheld(&File::open(&path).unwrap()), Some(true));
         // What is tried is the wait and not the copy: with no wait the same copy is still there when the helper is back.
-        released.store(false, Ordering::SeqCst);
+        let (let_go, told) = std::sync::mpsc::channel::<()>();
         let hurried = dir.join("hurried");
-        stage(&hurried, b"x", PROGRAM, false, hold(released.clone())).unwrap();
+        stage(&hurried, b"x", PROGRAM, false, move |file| {
+            let copy = file.try_clone().unwrap();
+            std::thread::spawn(move || {
+                let _ = told.recv();
+                drop(copy);
+            });
+        })
+        .unwrap();
         assert_eq!(unheld(&File::open(&hurried).unwrap()), Some(false), "the copy was held");
-        assert!(wait_until_unheld(&hurried));
-        assert!(released.load(Ordering::SeqCst));
+        let_go.send(()).unwrap();
+        assert!(wait_until_unheld(&hurried), "and it is let go of when the copy is closed");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -375,7 +408,8 @@ mod tests {
     fn a_first_run_runs_the_program_once_with_nothing_to_read_and_returns_when_it_has_ended() {
         let dir = folder("first");
         let marker = dir.join("ran");
-        let path = executable(&dir.join("prog"), format!("#!/bin/sh\nwhile read line; do :; done\necho x >> '{}'\n", marker.display()));
+        let text = format!("#!/bin/sh\nwhile read line; do :; done\necho x >> '{}'\n", marker.display());
+        let path = executable(&dir.join("prog"), text);
         first_run(&path);
         assert_eq!(std::fs::read_to_string(&marker).unwrap(), "x\n", "it ran, once, and had ended when the call came back");
         first_run(&dir.join("not-there"));
