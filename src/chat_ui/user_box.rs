@@ -13,12 +13,13 @@ use gpui_kit::Hsla;
 /// is what says that there is more.
 pub(super) const CUT_LINES: f32 = 3.5;
 
-/// How high his words are while the box is cut: three and a half lines as they are drawn (GPUI draws a line at whole points: 22 for the
-/// prose's 22.4), 77 points. It was 68 for the 13-point prose.
+/// How high his words are while the box is cut: three and a half lines as they are drawn (GPUI draws a line at whole points: 24 for the
+/// prose's 24), 84 points. It was 77 for the 14-point prose and 68 for the 13-point one.
 pub(super) const CUT_HEIGHT: f32 = PROSE_LINE_DRAWN * CUT_LINES;
 
-/// How high the fade is, in the words, above the place where they are cut. The box's own padding below it is the same tone, whole.
-pub(super) const FADE: f32 = 24.0;
+/// How high the fade is, in the words, above the place where they are cut: a line of the prose and two points, 26 (it was 24 over a line of
+/// 22, the same share of a line). The box's own padding below it is the same tone, whole.
+pub(super) const FADE: f32 = PROSE_LINE_DRAWN + 2.0;
 
 /// The room that the box leaves at its left, so that it is as wide as the column but for this. It is the column's own margin (`S4`: each
 /// row of the list is set in by it) once on each side, 32 points, which is also the least that Cursor keeps (`max(32px, ...)`). The box
@@ -33,8 +34,9 @@ pub(super) const CORNER_ROOM: f32 = 40.0 + 3.0 * STRIP + 2.0 * 2.0;
 
 /// The most characters of the prose that a line of the box holds, in the widest column there is: `COLUMN` less the inset and the box's
 /// padding of `S3` on each side is 724 points, and the narrowest characters of the prose font (an `i`, a `t`, a space) are 0.4 of the size
-/// (5.2 points at 13, 5.6 at 14), so no line holds more than 724 / 5.6 = 129.3: 130, a character more than it can hold, so that the count
-/// of lines that `user_fold` makes is never more than the lines that are drawn. It was 140 for the 13-point prose. See `user_fold`.
+/// (5.2 points at 13, 5.6 at 14, 6 at 15), so no line holds more than 724 / 6 = 120.7: 121, a character more than it can hold, so that the
+/// count of lines that `user_fold` makes is never more than the lines that are drawn. It was 130 for the 14-point prose and 140 for the
+/// 13-point one. See `user_fold`.
 const LINE_CHARS: usize = ((COLUMN - INSET - 2.0 * S3) / (0.4 * PROSE)) as usize + 1;
 
 /// What the corner's room is spent in at the end of the words: an em space is as wide as the type is high, in any font that has it, and

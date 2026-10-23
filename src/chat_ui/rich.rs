@@ -20,9 +20,17 @@ const PLACES: usize = 12;
 const MOST_PLACES: usize = 400;
 /// How many calls of a child agent are set inside its row, and how many levels of children are set inside each other.
 const MOST_STEPS: usize = 40;
-/// The line that the words of a row of a tool are set on: the row's box is this and two points above and two below (24, `controls::HIT`), and
-/// the list takes 22 of it (Cursor's `ToolCallLine`). It is given because the words are 13 (`THREAD_ROW`), whose own line would be 21.
-pub(super) const TOOL_LINE: f32 = 20.0;
+/// The line that the words of a row of a tool are set on: the row's box is this and two points above and two below (`TOOL_BOX`, 26), and the
+/// list takes 24 of it, one line of the prose. It is given because the words are 14 (`THREAD_ROW`), whose own line would be 22 or 23 by the
+/// font's reckoning, and a box that is a fraction off is a row that is a fraction off the list's room (S scale, `list_slots`).
+pub(super) const TOOL_LINE: f32 = 22.0;
+/// The box of a row that is pressed to open: a row of a tool, a thought's line and the line of a fold (`rows.rs`): `TOOL_LINE` and two points of
+/// padding above and below, 26. The classic numbers had it 24, the `controls::HIT` that a hand finds at the least, on a line of 20; the title is 14
+/// now, a 14 title on a line of 20 would touch the edges of the box, and the line grows by two. `HIT` is the least a pressed box is and not a size,
+/// so it stays (it is every control's) and the box is its own number. The margins of -1 stay: the list takes 24 of the 26, a line of the prose
+/// (`PROSE_LINE_DRAWN`), as it took the 22 of the classic window's line, so the pitch of the rows (24 and the S1 between them) is 28, two over
+/// what it was, as the line of the prose is.
+pub(super) const TOOL_BOX: f32 = TOOL_LINE + 4.0;
 
 /// What a row is of: the call, and where it is among the items; `root` is the row of the list that is measured again when something in
 /// it opens (the call itself, or the call that starts the child that it is a step of).
@@ -392,7 +400,8 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
         .flex_col()
         .gap(px(1.0))
         .px(px(S2))
-        // The box that is pressed is 24 high (`controls::HIT`) and the row takes 22 of the list's room: Cursor's row (`fix7_thread_look`).
+        // The box that is pressed is `TOOL_BOX` high (the line and these two points above and below it) and the row takes 24 of the list's
+        // room, a line of the prose: Cursor's row (`fix7_thread_look`).
         .py(px(2.0))
         .my(px(-1.0))
         .rounded(px(design::R_SMALL))
@@ -411,8 +420,8 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
             div()
                 .w_full()
                 .min_h(px(TOOL_LINE))
-                // The line is given, not left to the size of the words: a line of 13 point words would be 21 and the box 25, a point more than
-                // the 24 of the row (`controls::HIT`) that the list's room (S scale, `list_slots`) is made for.
+                // The line is given, not left to the size of the words: a line of 14 point words would be 22 or 23 by the font's reckoning and
+                // the box 26 or 27, a point more than the `TOOL_BOX` that the list's room (S scale, `list_slots`) is made for.
                 .line_height(px(TOOL_LINE))
                 .flex()
                 .items_center()
