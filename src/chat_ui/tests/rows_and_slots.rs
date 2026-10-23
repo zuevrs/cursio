@@ -1,4 +1,5 @@
 use super::*;
+use crate::testkit::mutate::thread_cpu_time;
 
     #[test]
     fn a_row_that_is_different_is_not_the_same_row() {
@@ -914,24 +915,26 @@ use super::*;
         let huge = chat::ChatLog { items: a_day_of_work(&[30_000, 1]), ..Default::default() };
         assert!(huge.items.len() > 100_000);
         // Compare the linear `slots` + `signatures` pass over all 100,000+ items against the same pass over a 5,000-item prefix
-        // (1/20th of the items) across three paired runs. A linear pass scales by ~20x regardless of opt-level or CPU load, whereas
-        // the old quadratic rescan of 30,000 runs scales by ~400x.
+        // (1/20th of the items) across three paired runs. A linear pass scales by ~20x regardless of opt-level, whereas the old
+        // quadratic rescan of 30,000 runs scales by ~400x. Both are read on the thread's own CPU clock and not on the wall's: with
+        // more to run than cores the short pass fits in one slice of the scheduler and the long one is cut into many, and the wall
+        // times read 147x for the linear pass (546 ms for 100,008 rows, at a load of 20 on ten cores).
         let prefix_len = huge.items.len() / 20;
         let small = chat::ChatLog { items: huge.items[..prefix_len].to_vec(), ..Default::default() };
         let mut best_ratio = f64::INFINITY;
         let mut last_took = Duration::ZERO;
         let mut told = Vec::new();
         for _ in 0..3 {
-            let small_began = Instant::now();
+            let small_began = thread_cpu_time();
             let small_slotted = slots(&small.items, &[0]);
             let small_told = signatures(&small, &small_slotted);
-            let small_took = small_began.elapsed().max(Duration::from_nanos(1));
+            let small_took = thread_cpu_time().saturating_sub(small_began).max(Duration::from_nanos(1));
             assert_eq!(small_told.len(), small.items.len());
 
-            let began = Instant::now();
+            let began = thread_cpu_time();
             let slotted = slots(&huge.items, &[0]);
             told = signatures(&huge, &slotted);
-            last_took = began.elapsed();
+            last_took = thread_cpu_time().saturating_sub(began);
             best_ratio = best_ratio.min(last_took.as_secs_f64() / small_took.as_secs_f64());
         }
         eprintln!(
