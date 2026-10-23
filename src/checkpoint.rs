@@ -589,7 +589,7 @@ impl Repo {
         let fresh = !git_dir.join("HEAD").is_file() || !git_dir.join("objects").is_dir();
         if fresh {
             let _ = prune_shadows_in(shadows);
-            std::fs::create_dir_all(&git_dir).map_err(|error| Error::Git(format!("shadow store: {error}")))?;
+            std::fs::create_dir_all(&git_dir).map_err(|error| Error::Git(format!("shadow store: {}", crate::io_words::why(&error))))?;
             Git::new(&git_dir, limits.timeout).ask(&["init", "--bare", "--quiet", "."])?;
             let _ = Git::new(&git_dir, limits.timeout).say(&["config", "core.autocrlf", "false"], None);
         }
@@ -1071,7 +1071,7 @@ fn newly_ignored_between(repo: &Repo, a: &str, b: &str) -> Result<Vec<Vec<u8>>> 
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     let _ = std::fs::remove_dir_all(&scratch);
-    std::fs::create_dir_all(&scratch).map_err(|error| Error::Git(format!("ignore worktree: {error}")))?;
+    std::fs::create_dir_all(&scratch).map_err(|error| Error::Git(format!("ignore worktree: {}", crate::io_words::why(&error))))?;
     struct Clean(PathBuf);
     impl Drop for Clean {
         fn drop(&mut self) {
@@ -1579,7 +1579,7 @@ pub fn undo_with(root: &Path, start: &Checkpoint, end: &Checkpoint, force: &[Str
         match (done, act) {
             (Ok(()), Act::Put(_)) => report.restored.push(path),
             (Ok(()), Act::Remove) => report.deleted.push(path),
-            (Err(error), _) => report.skipped.push(Skipped { path, why: Why::Failed(error.to_string()) }),
+            (Err(error), _) => report.skipped.push(Skipped { path, why: Why::Failed(crate::io_words::why(&error)) }),
         }
     }
     report.restored.sort();
