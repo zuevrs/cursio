@@ -164,6 +164,35 @@ fn command_shift_v_pastes_the_words_as_they_are_and_the_next_command_v_is_a_chip
 }
 
 #[gpui_kit::test]
+fn the_key_for_text_leaves_nothing_behind_where_no_field_of_the_thread_took_the_paste(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    let text = words("delta", 40);
+    cx.update_window(handle, |_, window, cx| {
+        crate::app::bind_keys(cx);
+        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+        // The keyboard is in no field of the Thread (an answer of the ask dock is the kit's own field, and takes the paste for itself): the key
+        // asked for a paste as text and nobody here took it.
+        window.blur(cx);
+        view.update(cx, |view, cx| view.paste_as_text(window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        assert!(!crate::chat_ui::paste_chip::taken_as_text(), "the key asked for one paste and it is over: nothing waits for the next");
+        assert!(view.read(cx).files.is_empty() && view.read(cx).draft(cx).is_empty(), "no field took it");
+        view.update(cx, |view, cx| window.focus(&view.focus, cx));
+        window.press("cmd-v", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, _, cx| {
+        assert_eq!(view.read(cx).files.len(), 1, "the next Command and V in the field is the chip's, not the text's");
+        assert_eq!(view.read(cx).draft(cx), "");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn a_press_on_the_chip_puts_the_text_back_at_the_caret_byte_for_byte_and_takes_the_chip_away(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
     // Both kinds of line end, a character of four bytes, and the last newline: what comes back is what went in.

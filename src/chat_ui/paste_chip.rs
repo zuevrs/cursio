@@ -182,6 +182,9 @@ impl ChatView {
     pub(super) fn paste_as_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         AS_TEXT.with(|flag| flag.set(true));
         window.dispatch_action(Box::new(Paste), cx);
+        // The next effect after that paste: where no field of the Thread took it (the keyboard was in an answer of the ask dock, which is
+        // the kit's own field), the flag is cleared here, so that it never waits for the next ⌘V of the Thread's field.
+        window.defer(cx, |_, _| AS_TEXT.with(|flag| flag.set(false)));
     }
 
     /// ⌘V with words on the clipboard that are long (`is_long`) while the field has the keyboard: they are not put in the field but kept as
