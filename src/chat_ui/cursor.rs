@@ -616,8 +616,8 @@ impl ChatView {
         true
     }
 
-    /// What a button of the bar does with the words that it holds: quote them in the field and put the keyboard there, or put them on the
-    /// clipboard. The button, and the key of each (`quote_by_key`, `copy_by_key`), say it here.
+    /// What an action of the bar does with the words that it holds: quote them in the field and put the keyboard there, or put them on the
+    /// clipboard. The buttons and the keys (`quote_by_key`, `copy_by_key`) all go through here, so that a key puts the words where its button does.
     fn run_bar_action(&mut self, action: selection::BarAction, text: String, window: &mut Window, cx: &mut Context<Self>) {
         match action {
             selection::BarAction::Quote => {

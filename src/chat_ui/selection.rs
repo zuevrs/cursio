@@ -517,7 +517,7 @@ mod tests {
         assert_eq!(bar_width(&[quote, copy], false), 2.0 * BAR_PAD + action(40.0, 0.0) + action(32.0, 0.0) + hairline, "the words alone");
         assert_eq!(bar_width(&[(40.0, 0)], true), bar_width(&[(40.0, 0)], false), "an action with no key has no caps and no gap for them");
         assert_eq!(bar_width(&[], true), 2.0 * BAR_PAD);
-        assert!(2.0 * BAR_PAD + ACTION_H > 0.0 && ACTION_H >= crate::controls::CAP + 2.0, "the caps stand inside an action");
+        const { assert!(ACTION_H >= crate::controls::CAP + 2.0, "the caps stand inside an action") };
     }
 
     #[test]
