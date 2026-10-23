@@ -1103,10 +1103,15 @@ fn converse(
     reaped: &mut bool,
 ) -> Reply {
     let deadline = Instant::now() + within;
-    if writeln!(stdin, "{}", request(1, "initialize", initialize_params())).and_then(|()| stdin.flush()).is_err() {
-        return ended(heard, child, pid, reaped);
-    }
     let mut printed = String::new();
+    if writeln!(stdin, "{}", request(1, "initialize", initialize_params())).and_then(|()| stdin.flush()).is_err() {
+        // It has gone, or has shut its input, before it was told anything. It will not answer, but it may have printed what it is
+        // (a program that prints its usage and ends needs a few milliseconds, and this thread may not run for as long). So it is
+        // ended first, which closes the pipe, and what it printed is read before it is said to have ended without a word.
+        let end = ended(heard, child, pid, reaped);
+        read_rest(heard, 1, Instant::now() + crate::gitops::GRACE, &mut printed);
+        return if printed.is_empty() { end } else { Reply::NotAcp(printed) };
+    }
     let answer = match wait_for_answer(heard, 1, deadline, &mut printed, pid) {
         Wait::Answer(answer) => answer,
         Wait::Closed => return if printed.is_empty() { ended(heard, child, pid, reaped) } else { Reply::NotAcp(printed) },
@@ -1163,17 +1168,10 @@ fn wait_for_answer(heard: &Heard, id: u64, deadline: Instant, printed: &mut Stri
                     unsafe {
                         libc::kill(-pid, libc::SIGKILL);
                     }
-                    while let Some(rem) = deadline.checked_duration_since(Instant::now()) {
-                        match heard.out.recv_timeout(rem.min(Duration::from_millis(200))) {
-                            Ok(Some(line)) => match read_line(&line, id) {
-                                Said::Answer(answer) => return Wait::Answer(answer),
-                                Said::Printed(text) if printed.is_empty() => *printed = text,
-                                _ => {}
-                            },
-                            Ok(None) | Err(mpsc::RecvTimeoutError::Disconnected) | Err(mpsc::RecvTimeoutError::Timeout) => break,
-                        }
-                    }
-                    return Wait::Closed;
+                    return match read_rest(heard, id, deadline.min(Instant::now() + crate::gitops::GRACE), printed) {
+                        Some(answer) => Wait::Answer(answer),
+                        None => Wait::Closed,
+                    };
                 }
                 if has_exited_unreaped(pid) {
                     saw_exit = true;
@@ -1181,6 +1179,25 @@ fn wait_for_answer(heard: &Heard, id: u64, deadline: Instant, printed: &mut Stri
             }
         }
     }
+}
+
+/// What the thread that reads the program's output still has to give once the program has gone and its group has been ended: every
+/// line up to the end of the output, and no longer than `until` in all. The end comes as soon as that thread has run (nothing holds
+/// the pipe open any more), so this waits for the thread and not for a clock: a program that prints one line and exits is told by
+/// the line however late the thread is, and only what holds the pipe from a session of its own is waited out and given up on.
+/// Gives the answer to request `id` when it was among the lines; the first line that is no message is kept in `printed`.
+fn read_rest(heard: &Heard, id: u64, until: Instant, printed: &mut String) -> Option<Result<Value, (i64, String)>> {
+    while let Some(left) = until.checked_duration_since(Instant::now()) {
+        match heard.out.recv_timeout(left) {
+            Ok(Some(line)) => match read_line(&line, id) {
+                Said::Answer(answer) => return Some(answer),
+                Said::Printed(text) if printed.is_empty() => *printed = text,
+                _ => {}
+            },
+            Ok(None) | Err(_) => break,
+        }
+    }
+    None
 }
 
 /// The agent ended before it answered: how, and what it printed on its error output (given a moment to arrive).
@@ -1550,6 +1567,10 @@ pub fn agent_roster_in(config: &Config, dirs: &[PathBuf], home: Option<&Path>, w
 #[cfg(test)]
 #[path = "catalogue_roster_tests.rs"]
 mod roster_tests;
+
+#[cfg(test)]
+#[path = "catalogue_talk_tests.rs"]
+mod talk_tests;
 
 #[cfg(test)]
 mod tests {
