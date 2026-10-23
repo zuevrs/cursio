@@ -837,7 +837,7 @@ mod tests {
         // the pill, and the fill ends `OVER` past its middle, which is as long as the pill is high at the least.
         assert_eq!((PILL, GAP, KNOB, REEL), (28.0, 2.0, 24.0, 36.0));
         assert_eq!(KNOB + 2.0 * GAP, PILL, "the knob is as high as the pill less the gap above it and below it");
-        assert!(REEL >= PILL + 2.0 * GAP, "the strip has the air round the pill that the knob's shadow needs");
+        const { assert!(REEL >= PILL + 2.0 * GAP, "the strip has the air round the pill that the knob's shadow needs") };
         // At the first stop the knob's middle is the middle of the half-circle that ends the pill, so the gap is the same at the end as at the top.
         assert_eq!(PAD, PILL / 2.0);
         assert_eq!(KNOB / 2.0 + GAP, PAD, "the knob's radius and the gap are the pill's radius: the gap is the same all round at the first stop");
@@ -885,7 +885,7 @@ mod tests {
         // is `SEEN` (3 : 1, WCAG 1.4.11, the contrast audit's), the name of the lit level reads 4.5 on the menu, and the well is a step off the menu.
         println!("scheme            well/menu  ring/well knob/end(top) dot/well (alpha)  dot/fill (alpha)  name/menu");
         for scheme in crate::theme::schemes::all() {
-            let theme = Theme::from_scheme(&scheme);
+            let theme = Theme::from_scheme(scheme);
             let (well, ring, knob) = (well_of(&theme), knob_ring(&theme), theme.on_pick);
             // The well is no hole: it stands a step from the menu, closer than the dark tone that it was (1.17 to 1.71 on the menu) and not lost.
             let step = contrast(well, theme.overlay);
@@ -935,7 +935,7 @@ mod tests {
         use crate::theme::{contrast, mix};
         let (mut moved, mut kept) = (0, 0);
         for scheme in crate::theme::schemes::all() {
-            let theme = Theme::from_scheme(&scheme);
+            let theme = Theme::from_scheme(scheme);
             let eased = mix(fill_at(&theme, 1.0), theme.pick, EASE);
             // A third of the way back to the pick: nearer the pick than the glow is, and the glow is not the pick.
             assert!(contrast(eased, theme.pick) < contrast(fill_at(&theme, 1.0), theme.pick), "{}: the end is nearer the pick than the glow", scheme.id);
@@ -956,8 +956,8 @@ mod tests {
     #[test]
     fn a_star_stays_smaller_than_a_stops_dot_and_the_ring_of_the_agents_own_choice_has_a_middle() {
         assert!(STARS.iter().all(|&(_, _, size, _)| size * STAR_SIZE < DOT), "a star is smaller than a dot of 3 points, or the two are the same dots on the fill of the top stop");
-        assert!(DOT_RING >= 5.0 && DOT_RING > DOT, "a ring of the agent's own choice is more than 3 points across: it has a middle to be seen");
-        assert!(DOT < KNOB / 2.0 && DOT_RING < KNOB / 2.0, "the dots are small beside the knob");
+        const { assert!(DOT_RING >= 5.0 && DOT_RING > DOT, "a ring of the agent's own choice is more than 3 points across: it has a middle to be seen") };
+        const { assert!(DOT < KNOB / 2.0 && DOT_RING < KNOB / 2.0, "the dots are small beside the knob") };
     }
 
     #[test]
