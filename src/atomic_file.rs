@@ -13,6 +13,9 @@
 //! A file that is there and cannot be read is not the same as no file: the write that comes next would take it away with whatever it
 //! held, and what it held is what the person could not get again. `set_aside` keeps it beside itself as `NAME.bad` first, the one way
 //! that every writer of Cursio's own files does it.
+//!
+//! A file of the person's that a writer is about to replace or take away (an agent's settings, the patch file of dsh) is kept first in
+//! the same way: `keep_copy` makes the copy, with the mode that the file has and on the disk, and the writer goes on only when it returns.
 
 use std::fs::{DirBuilder, File, OpenOptions, Permissions};
 use std::io::{Error, ErrorKind, Read as _, Result, Write as _};
@@ -27,6 +30,8 @@ mod tests;
 mod aside_tests;
 #[cfg(test)]
 mod piece_tests;
+#[cfg(test)]
+mod copy_tests;
 
 /// Who may use a file that is made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,6 +79,19 @@ pub fn write(path: &Path, bytes: &[u8], mode: Mode) -> Result<()> {
 /// on the window's own thread or many times a second, or that is made again by whatever comes next.
 pub fn write_quick(path: &Path, bytes: &[u8], mode: Mode) -> Result<()> {
     put(path, mode, false, |file| file.write_all(bytes))
+}
+
+/// The copy of a file that is kept at `copy` before `file` is replaced or taken away. `bytes` is what `file` holds, as the caller read
+/// it (and found still there: the copy is of these, not of what a second read would say). The copy has the mode that `file` has (what a
+/// link at `file` points at has) from its first byte, as the file may hold a token and a copy made with the usual mode is readable by
+/// others for as long as the writing takes. It is made by `write`, not `write_quick`, so it is whole or not at all AND on the disk when
+/// this returns: it is the one whole copy of what the person had, the step that follows is what takes the file away, and a copy that a
+/// crash cut short would stand for the file for good, or a power cut after that step would leave no whole copy of it. The wait (a flush,
+/// tens of milliseconds) is once for a change that a person asked for. A copy that is there from an earlier change is replaced by the
+/// whole new one, a link at `copy` stays a link, and a file that is not there is an error with nothing made.
+pub fn keep_copy(file: &Path, copy: &Path, bytes: &[u8]) -> Result<()> {
+    let mode = std::fs::metadata(file)?.permissions().mode() & 0o7777;
+    write(copy, bytes, Mode::Exact(mode))
 }
 
 /// `fill` puts what the file is to hold into the new file, which is not at `path` until it has all of it: a copy of a big file is

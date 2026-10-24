@@ -721,23 +721,16 @@ fn write_plan(library: &Library, plan: &Plan) -> Result<(), String> {
 
 /// The first change to a file keeps it beside itself; later ones leave that copy as it is. While a server of the
 /// library is in it, the file may hold a token and is the person's alone. `before` is what the file holds now (None when it is not
-/// there), which `write_plan` has read under the turn and found as the plan saw it.
+/// there), which `write_plan` has read under the turn and found as the plan saw it. The copy is made of that very text
+/// (`atomic_file::keep_copy`: whole, with the mode of the file and on the disk before the file is replaced, because a copy that a crash
+/// cut short would stand for the file for good, a copy that is there not being made again), which is the text that the ledger's
+/// fingerprint of "the file as it was" was taken from, so that putting the file back from it finds the fingerprint right.
 fn put_text(target: &Path, text: &str, backup: &Path, before: Option<&str>) -> Result<(), String> {
     if let Some(before) = before.filter(|_| !backup.exists()) {
-        keep_first_copy(target, backup, before)
+        crate::atomic_file::keep_copy(target, backup, before.as_bytes())
             .map_err(|error| format!("cannot keep {} as it is: {}", shown(target), crate::io_words::why(&error)))?;
     }
     replace_file(target, text.as_bytes(), 0o600)
-}
-
-/// The file as it was, kept beside it: whole or not at all, with the mode that the file has, and on the disk before the file is
-/// replaced (`atomic_file::write`, as `install::keep_copy` does for the files of the hooks). A copy that a crash cut short would stand
-/// for the file for good, because a copy that is there is not made again, and a power cut after the rename would leave no whole copy of
-/// what the person had. It is made of the text that the ledger's fingerprint of "the file as it was" was taken from, so that putting
-/// the file back from it finds the fingerprint right.
-fn keep_first_copy(target: &Path, backup: &Path, before: &str) -> std::io::Result<()> {
-    let mode = std::fs::metadata(target)?.permissions().mode() & 0o7777;
-    crate::atomic_file::write(backup, before.as_bytes(), crate::atomic_file::Mode::Exact(mode))
 }
 
 fn put_back(target: &Path, backup: &Path, record: Option<&FileRec>) -> Result<(), String> {

@@ -396,7 +396,10 @@ fn dsh_unpatch(patch: &Path, dry: bool) -> Result<String, String> {
             ));
         }
         let backup = backup_path(patch);
-        keep_before_removing(patch, &backup)
+        // The file as it is now is kept whole and on the disk before it is removed (`atomic_file::keep_copy`), so that the removal can
+        // never take the only whole copy of the person's file; a copy that is there from an earlier change is replaced by it.
+        std::fs::read(patch)
+            .and_then(|bytes| crate::atomic_file::keep_copy(patch, &backup, &bytes))
             .and_then(|()| std::fs::remove_file(patch))
             .map_err(|error| crate::io_words::cannot("remove", patch.display(), &error))?;
         return Ok(format!(
@@ -409,17 +412,6 @@ fn dsh_unpatch(patch: &Path, dry: bool) -> Result<String, String> {
         plugins::dsh::remove(text).map(|after| after.map(|after| if after.trim().is_empty() { "[]\n".to_string() } else { after }))
     })?;
     Ok(done.says(patch, "took Cursio's plugin out of", "has none of Cursio's plugin"))
-}
-
-/// The file as it is, kept beside itself before it is removed: whole or not at all, with the mode that the file has, and on the disk when
-/// this returns (`atomic_file::write`, as `install::keep_copy` does for the files of the hooks), so that the removal that follows can never
-/// take the only whole copy of the person's file: with a plain copy it could follow one that was not on the disk. A copy that is there
-/// from an earlier change is replaced by it, as it was.
-fn keep_before_removing(patch: &Path, backup: &Path) -> std::io::Result<()> {
-    use std::os::unix::fs::PermissionsExt as _;
-    let bytes = std::fs::read(patch)?;
-    let mode = std::fs::metadata(patch)?.permissions().mode() & 0o7777;
-    crate::atomic_file::write(backup, &bytes, crate::atomic_file::Mode::Exact(mode))
 }
 
 // ---- what dsh keeps ----------------------------------------------------------------------------------
