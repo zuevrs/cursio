@@ -1,6 +1,6 @@
-//! Two studies of how a Thread's pane starts (fix53: b75 and b74). Each test here pins a FACT that a study found and that its report
-//! leans on (`.par/runs/fix53_start_studies/report.md`), so that a change that moves one is seen here and not in the field. A test
-//! whose name begins `today_` pins what the report recommends to mend: whoever mends it flips that one assertion and keeps the rest.
+//! Two studies of how a Thread's pane starts (fix53: b75 and b74). Each test here pins a FACT that a study found and that the report of
+//! fix53 leans on, so that a change that moves one is seen here and not in the field. A test whose name begins `today_` pins what that
+//! report recommends to mend: whoever mends it flips that one assertion and keeps the rest.
 //!
 //! b75: how a waiter knows that a pane is a Thread. `wire::PaneInfo` does not say it (the server does: `Pane::chat`), so
 //! `control::wait_until_up_from` guesses it from the name of the program in front of the pane.
