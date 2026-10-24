@@ -1673,8 +1673,12 @@ impl Config {
     /// Reads the config file. A missing file is normal; a broken one is
     /// reported and the defaults are used.
     pub fn load() -> (Config, Option<String>) {
-        let path = config_path();
-        let text = match std::fs::read_to_string(&path) {
+        Config::load_from(&config_path())
+    }
+
+    /// `load` for the file at `path`: all that it does is done here, so that a test can give it a file of its own.
+    fn load_from(path: &std::path::Path) -> (Config, Option<String>) {
+        let text = match std::fs::read_to_string(path) {
             Ok(text) => text,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 return (Config::default(), None);
@@ -1688,9 +1692,11 @@ impl Config {
         };
         match Config::parse(&text) {
             Ok(config) => (config, None),
+            // The line and the column, as the other files of a project say them (`mistake_in`), and not the parser's own text, which is
+            // several lines with a piece of the file in it.
             Err(error) => (
                 Config::default(),
-                Some(format!("{}: {error}", path.display())),
+                Some(format!("{}: {}", path.display(), Config::mistake_in(&text, &error))),
             ),
         }
     }
@@ -3855,6 +3861,29 @@ mod tests {
     #[test]
     fn a_broken_config_says_where() {
         assert!(Config::parse("theme = 3").is_err());
+    }
+
+    #[test]
+    fn a_config_file_with_a_mistake_on_line_three_says_the_path_the_line_and_the_column_in_one_line() {
+        let dir = std::env::temp_dir().join(format!("cursio-config-load-mistake-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        // The mistake is the value on the third line: a number where the name of a look is.
+        let text = "tabs = \"vertical\"\n\ntheme = 3\n";
+        std::fs::write(&path, text).unwrap();
+        let (config, problem) = Config::load_from(&path);
+        let problem = problem.expect("a file with a mistake in it is told of");
+        assert_eq!(config, Config::default(), "what is used instead is the defaults");
+        // As the files of a project say it (`Config::mistake_in`): where, then what, and it is one line.
+        let at = Config::mistake_in(text, &Config::parse(text).unwrap_err());
+        assert!(at.starts_with("line 3, column "), "{at}");
+        assert_eq!(problem, format!("{}: {at}", path.display()));
+        assert!(!problem.contains('\n'), "one line: {problem:?}");
+        // A file that is fine, and one that is not there, are told of by nothing.
+        std::fs::write(&path, "tabs = \"vertical\"\n").unwrap();
+        assert_eq!(Config::load_from(&path).1, None);
+        assert_eq!(Config::load_from(&dir.join("no-such-file.toml")).1, None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
