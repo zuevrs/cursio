@@ -935,10 +935,30 @@ fn usage_command_at(path: &Path, original: &Path, program: &str, verb: &str, dry
     }
 }
 
+/// The program that Claude Code's status line is to run, for the Cursio that runs as `exe`. A Computer that Cursio updated runs
+/// `~/.cursio/bin/cursio-<build>` (Linux tells a program the file that the link `current` points at, not the link), and the updates after
+/// it take that file away; a line that named it would fail one day, and every later `install` would still take it for Cursio's own
+/// (`Line::Cursio`, "already has") and not mend it. So when `exe` is the file of a build (`remote_update::is_cursio_program`, not the
+/// bare `cursio`) and `current` beside it, in the folder an update makes (`remote_update::CURRENT`, which `limits::is_ours` knows by
+/// that path), points at it, the link is what is written: it names whichever build is run. Anything else is written as it is: the
+/// `cursio` of an app or of a cargo build, a build that `current` does not name, a folder that no update made.
+fn stable_program(exe: &Path) -> PathBuf {
+    let as_is = || exe.to_path_buf();
+    let Some(name) = exe.file_name().map(|name| name.to_string_lossy()) else { return as_is() };
+    if name == "cursio" || !crate::remote_update::is_cursio_program(&name) {
+        return as_is();
+    }
+    let Some(current) = exe.parent().map(|dir| dir.join("current")) else { return as_is() };
+    // A link that is not there, or is a file of its own, or points elsewhere, does not name `exe`.
+    let names_exe = current.ends_with(crate::remote_update::CURRENT)
+        && std::fs::canonicalize(&current).ok().is_some_and(|link| std::fs::canonicalize(exe).is_ok_and(|file| link == file));
+    if names_exe { current } else { as_is() }
+}
+
 /// The same for the settings of Claude Code on this computer, with the program that is running as Cursio's.
 fn usage_command(verb: &str, dry: bool) -> Told {
     let program = match std::env::current_exe() {
-        Ok(program) => program.display().to_string(),
+        Ok(program) => stable_program(&program).display().to_string(),
         Err(error) if verb == "install" => return (Vec::new(), Some(format!("cannot tell where Cursio is: {}", crate::io_words::why(&error)))),
         Err(_) => String::new(),
     };
@@ -1000,6 +1020,8 @@ mod read_only_tests;
 mod hold_tests;
 #[cfg(test)]
 mod first_copy_tests;
+#[cfg(test)]
+mod usage_link_tests;
 
 #[cfg(test)]
 mod tests {
