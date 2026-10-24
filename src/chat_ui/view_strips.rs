@@ -296,8 +296,9 @@ impl ChatView {
     }
 
     /// What is going on, as a pill on the top edge of the field: it is starting, it is at work (and for how long), it waits to be
-    /// answered, it is over. Nothing when nothing is.
-    pub(super) fn edge(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// answered, it is over. Nothing when nothing is. `covered` and `wants_middle` are what the room asked for in this frame (see
+    /// `chat_states::pill_says_start`).
+    pub(super) fn edge(&self, covered: bool, wants_middle: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = self.theme;
         let log = self.terminal.read(cx).chat()?;
         // The pill shrinks, and what does not fit is cut, where the pane is narrow: what is at work gives way to how many agents run and to
@@ -332,7 +333,7 @@ impl ChatView {
             );
         }
         // Starting, unless it is the user who is waited for (the way to sign in to the agent is asked before it is up). Where nothing is
-        // said yet the conversation itself says it (see `starting_view`).
+        // said yet the conversation itself says it (see `starting_view`), but for a Thread that began anew, which has no such line.
         let open_ask = if self.render_summary.told == log.told && self.render_summary.len == log.items.len() {
             self.render_summary.open_ask.clone()
         } else {
@@ -342,13 +343,12 @@ impl ChatView {
             })
         };
         if !log.ready && open_ask.is_none() {
-            if log.items.is_empty() {
+            if log.items.is_empty() && !chat_states::pill_says_start(covered, wants_middle) {
                 return None;
             }
-            let who = if log.who.is_empty() { "the agent" } else { &log.who };
             return Some(
                 pill.child(widgets::spinner(12.0, theme.working(), "chat-start"))
-                    .child(SharedString::from(format!("Starting {who}\u{2026}")))
+                    .child(SharedString::from(starting_words(&log.who)))
                     .into_any_element(),
             );
         }

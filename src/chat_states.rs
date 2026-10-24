@@ -190,6 +190,15 @@ pub fn field_wants_middle(plain_fresh: bool, starting: bool, covered: bool, anew
     plain_fresh || (starting && !covered && !anew)
 }
 
+/// Whether the pill on the top edge of the field says `Starting NAME...` in a Thread that has no row yet and whose agent is not up (b50).
+/// Where the field stands in the middle (`wants_middle`) the empty room says it, in the same words, and where a state covers the room
+/// (`covered`: the session is asked for, the program could not start) that state says what is going on. Where neither does, the Thread says
+/// nothing at all until the agent is up: it is the Thread that began anew, whose field is at the foot from its first frame
+/// (`field_wants_middle`) and whose room draws no line. The pill is the line that every other start has once it has a row.
+pub fn pill_says_start(covered: bool, wants_middle: bool) -> bool {
+    !covered && !wants_middle
+}
+
 /// Whether the Thread was asked to go back to a session and could not come up: its program is over and it was never ready (a Thread that was
 /// up and then ended is another thing, which `ended` says). The card in the room is what says it (`State::Failed`), and what the pane round
 /// the card leaves to the card: the red note of the head, the band over the field, and the refusal of a press that would end the pane.

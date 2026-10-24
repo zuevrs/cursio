@@ -35,5 +35,6 @@ mod big_turn;
 mod media_row;
 mod model_menu_plan;
 mod form_calm_rule;
+mod start_pill;
 use rows_and_slots::*;
 use code_and_blocks::*;
