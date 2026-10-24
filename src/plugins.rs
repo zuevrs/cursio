@@ -215,29 +215,24 @@ pub(crate) fn command_in(verb: &str, which: Which, folder: &Path, dry: bool) -> 
     }
 }
 
-/// The file whole, by way of one beside it, so that an agent that starts while
-/// it is written never sees half of it.
+/// The file whole, by way of one beside it, so that an agent that starts while it is written never sees half of it. A link at its
+/// place (the agent's folder kept in the person's dotfiles) is written where it points and stays a link, as every other file of an
+/// agent is, and the file is on the disk before it takes the old one's place: a power cut after a rename that came first leaves an
+/// empty file, which reads as somebody else's (`atomic_file::write`).
 fn write(path: &Path, text: &str) -> std::io::Result<()> {
-    use std::io::Write as _;
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder)?;
     }
-    // Two Cursios that put the extension in at the same moment (a window starting, `cursio hooks install`) would share the one
-    // beside it, and the second to rename would find it gone: they take turns (`install::hold`).
+    // Two Cursios that put the extension in at the same moment (a window starting, `cursio hooks install`) take turns, as every other
+    // writer in an agent's folder does (`install::hold`).
     let _held = crate::install::hold(path);
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(".cursio-new");
-    let staging = path.with_file_name(name);
-    // On the disk before it takes the old one's place: a power cut after a rename that came first leaves an empty file, which reads as
-    // somebody else's.
-    std::fs::File::create(&staging).and_then(|mut file| file.write_all(text.as_bytes()).and_then(|()| file.sync_all()))?;
-    std::fs::rename(&staging, path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&staging);
-    })
+    crate::atomic_file::write(path, text.as_bytes(), crate::atomic_file::Mode::Usual)
 }
 
 #[cfg(test)]
 mod files_tests;
+#[cfg(test)]
+mod link_tests;
 
 #[cfg(test)]
 mod tests {
