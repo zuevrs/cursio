@@ -1055,7 +1055,7 @@ pub struct BranchChanges {
     /// plain files it does not know yet. None where that is not the whole of it (a new folder, more new files than are read, a count that
     /// git did not give) and for a server from before the field: a number that is not the whole is not told.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub counts: Option<diff::Count>,
+    pub counts: Option<crate::diff::Count>,
 }
 
 /// Finds the base branch (`main`/`master`/`origin/main`/`origin/master` or the task's base branch) and its merge-base
@@ -1168,11 +1168,11 @@ fn branch_changes_within(root: &Path, most: usize) -> Result<BranchChanges, Erro
 /// knows, not only those that are listed), and the lines of the plain files that git does not know yet. None where that cannot be the
 /// whole of it: git did not say, said more than is kept, a new file is a folder (its files are not read), or there are more new files
 /// than are read.
-fn branch_counts(root: &Path, merge_base: &str, files: &[File]) -> Option<diff::Count> {
+fn branch_counts(root: &Path, merge_base: &str, files: &[File]) -> Option<crate::diff::Count> {
     let args = ["diff", "--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", merge_base];
     let ran = git_ok(root, &args, QUICK, true, None).ok().filter(|ran| !ran.cut)?;
-    let mut total = diff::Count::default();
-    for count in diff::parse_numstat(&ran.stdout).values() {
+    let mut total = crate::diff::Count::default();
+    for count in crate::diff::parse_numstat(&ran.stdout).values() {
         total.added += count.added;
         total.removed += count.removed;
     }
