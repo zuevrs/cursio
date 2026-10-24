@@ -34,9 +34,14 @@ fn the_agent_with_a_build() -> Vec<ProcStat> {
 
 /// A window with one tab of one pane that shows a Thread, whose processes are `procs`.
 fn a_thread_that_runs(cx: &mut TestAppContext, procs: Vec<ProcStat>) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+    let given = procs.clone();
     let (guard, handle, workspace) = window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         tab_of(&mut ws, &[THREAD], "thread", window, cx);
+        // The processes are given before any frame is drawn: a frame that came first looks at the machine for the pane's made-up pid (the
+        // pane's number plus 100), and a program that lives under that number for a moment, as one does when the numbers come round again,
+        // is a row that says Done after the given ones are put in (`Roster::settle`; both tests failed so once in 20 runs of the whole suite).
+        super::panes::set_pane_procs_for_test(THREAD, SHELL, given);
         ws
     });
     // What a program that began a conversation would have told: the pane shows a Thread. What a Thread has written is kept under its session
