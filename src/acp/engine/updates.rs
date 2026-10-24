@@ -330,7 +330,9 @@ impl Engine {
                         _ => text(update, "summary").filter(|s| !s.is_empty()).unwrap_or("Context compacted").to_string(),
                     };
                     self.window(out, chat::Event::Note { text: note, bad: false });
-                } else {
+                } else if self.at_work() {
+                    // omp compacts a full context by itself, and may do it when no turn is open: that is shown by its end (the note above),
+                    // and is not told as work, which nothing but the end of a turn would take away.
                     let doing = "Compacting context\u{2026}".to_string();
                     self.window_works(out, Some(doing.clone()));
                     self.tell(Told { state: Some(AgentState::Working), activity: Some(doing), ..Told::default() }, out);

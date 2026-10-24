@@ -80,7 +80,8 @@ fn a_tool_that_begins_after_the_turn_ended_does_not_leave_the_thread_or_the_rail
     thread_of(&mut talk, &mut log);
     assert!(log.working.is_none());
     let told_before = talk.told.len();
-    // The turn is over and the agent goes on: a tool that begins, and one whose end is told with no beginning.
+    // The turn is over and the agent goes on: words, a tool that begins, and one whose end is told with no beginning.
+    talk.update(said("words after the end"));
     talk.update(call("late", "Late", "other", "in_progress"));
     talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "later", "title": "Later", "status": "completed"}));
     thread_of(&mut talk, &mut log);
@@ -520,6 +521,26 @@ fn an_answer_of_the_wrong_shape_to_a_change_of_a_setting_leaves_the_session_goin
         talk.says(chat::Input::Say { text: "next".into(), files: vec![] });
         assert_eq!(talk.sent.last().unwrap()["method"], "session/prompt", "{body}");
     }
+}
+
+#[test]
+fn a_change_of_a_setting_that_the_agent_never_answers_stays_as_it_was_asked() {
+    let mut talk = Talk::new(chatty());
+    talk.up_saying(omps_options());
+    talk.heard();
+    talk.says(chat::Input::Set { id: "model".into(), value: "m2".into() });
+    assert_eq!(settings_told(&talk.heard())[1].current, "m2");
+    talk.later(Duration::from_secs(3600));
+    talk.ev(Ev::Tick);
+    // Nothing takes it back and nothing says that the agent did not answer: a bound on the wait, and the words of the line that would say it,
+    // are a question for him (`For him`, 5). This pins what is, and is mended to what he answers.
+    let told = talk.heard();
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::Note { bad: true, .. } | chat::Event::Over)), "{told:?}");
+    talk.says(chat::Input::Resend);
+    assert_eq!(settings_told(&talk.heard())[1].current, "m2");
+    assert_eq!(talk.exit, None);
+    talk.says(chat::Input::Say { text: "next".into(), files: vec![] });
+    assert_eq!(talk.sent.last().unwrap()["method"], "session/prompt");
 }
 
 #[test]
