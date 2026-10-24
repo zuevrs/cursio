@@ -272,7 +272,8 @@ fn a_list_of_offers_that_brings_the_field_down_glides_with_it_and_is_never_over_
 #[gpui_kit::test]
 fn a_menu_that_brings_the_field_down_rides_with_its_chip_and_is_held_where_it_is_under_the_head(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
-    let (_guard, handle, _terminal, view) = room_window(cx, "/w", vec![claude_settings("default")]);
+    // Mended for `build16_form_calm`: the bar has a chip of the mode only while it is not the usual, so this Thread is in Plan.
+    let (_guard, handle, _terminal, view) = room_window(cx, "/w", vec![claude_settings("plan")]);
     let middle = cx
         .update_window(handle, |_, window, cx| {
             sized(&view, window, cx, 900.0, 520.0);

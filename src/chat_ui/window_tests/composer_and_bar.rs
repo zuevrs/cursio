@@ -399,7 +399,9 @@ fn the_bar_under_the_field_keeps_each_chip_as_wide_as_its_words_and_puts_the_one
         setting("sandbox", "Sandbox", "other", "ws", "ws"),
         setting("approval", "Approval", "other", "ask", "ask"),
     ];
-    let said = vec![Event::Settings { items }, Event::Usage { used: 42_000, size: 100_000, cost: None }];
+    // Mended for `build16_form_calm`: the ring stands in the bar from 75 per cent full (`calm::RING_FROM`) and not at 42, and this test is about
+    // the order in which the bar keeps all of its controls, the ring among them, so the context is 80 per cent full here.
+    let said = vec![Event::Settings { items }, Event::Usage { used: 80_000, size: 100_000, cost: None }];
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     // By appearance and width: which of the controls the bar has.
     let mut standing = std::collections::BTreeMap::new();
@@ -479,7 +481,9 @@ fn the_overflow_lists_what_the_bar_has_no_room_for_as_the_menus_of_those_control
         setting("sandbox", "Sandbox", "other", "ws", "workspace-write"),
         setting("approval", "Approval", "other", "ask", "on-request"),
     ];
-    let said = vec![Event::Settings { items }, Event::Usage { used: 42_000, size: 100_000, cost: None }];
+    // Mended for `build16_form_calm`: the ring is in the bar only from 75 per cent full, and this test is about what the overflow lists of the
+    // controls that did not fit, the ring among them: the context is 80 per cent full.
+    let said = vec![Event::Settings { items }, Event::Usage { used: 80_000, size: 100_000, cost: None }];
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
         let shut = drawn_at(window, cx, 360.0);
@@ -536,21 +540,25 @@ fn the_overflow_lists_what_the_bar_has_no_room_for_as_the_menus_of_those_control
 #[gpui_kit::test]
 fn the_overflow_is_there_only_while_something_is_behind_it_and_a_control_that_fits_is_not_listed_twice(cx: &mut TestAppContext) {
     // The three chips that a session of Claude Code has: a pane of 860 points has room for all of them, with the ring.
+    // Mended for `build16_form_calm`: a mode that is the agent's usual (`Default`) is not a chip of the bar and the ring is there from 75 per
+    // cent full, so for the bar to have the chips this test is about the Thread is in Plan and its context is 80 per cent full.
     let items = vec![
-        setting("mode", "Mode", "mode", "default", "Default"),
+        setting("mode", "Mode", "mode", "plan", "Plan"),
         setting("model", "Model", "model", "sonnet", "Claude Sonnet"),
         setting("effort", "Effort", "thought_level", "default", "Default"),
     ];
-    let said = vec![Event::Settings { items }, Event::Usage { used: 42_000, size: 100_000, cost: None }];
+    let said = vec![Event::Settings { items }, Event::Usage { used: 80_000, size: 100_000, cost: None }];
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
         let boxes = drawn_at(window, cx, 860.0);
         let bar = assert_the_bar(&boxes, "at 860px");
         assert_eq!(bar, ["chat-attach", "chat-setting-model", "chat-setting-mode", "chat-usage", "chat-voice", "chat-send"], "all of it, in the order of the bar");
         assert!(!boxes.contains_key("chat-more"), "nothing is behind the overflow, so there is none: {bar:?}");
-        // The ring is a round button with the ring in it, as high as the bar, and is in the card.
+        // The ring is a button with the ring in it, as high as the bar, and is in the card. Mended for `build16_form_calm`: it is in the bar from
+        // 75 per cent full, where `cursor::usage_ring` says the percentage beside it, so it is as wide as the ring and `80%` and not round.
         let (ring, field) = (boxes["chat-usage"], boxes["chat-field"]);
-        assert!((ring.2 - slots::HEIGHT).abs() <= 0.5 && (ring.3 - slots::HEIGHT).abs() <= 0.5, "the ring is as big as the bar is high: {ring:?}");
+        assert!((ring.3 - slots::HEIGHT).abs() <= 0.5, "the ring is as high as the bar: {ring:?}");
+        assert!(ring.2 > slots::HEIGHT && ring.2 <= 72.0, "and as wide as the ring and its words: {ring:?}");
         assert!(ring.1 >= field.1 && ring.1 + ring.3 <= field.1 + field.3, "the ring is in the card, not in the strip under it: {ring:?} {field:?}");
         // A press on it opens the menu of the context, with the one thing to do about it, and the controls that fit do not stand in a list.
         click_on(window, cx, "chat-usage");
@@ -585,8 +593,11 @@ pub(super) fn plugin_button(plugin: &str, action: &str, title: &str) -> Composer
     }
 }
 
+// Mended for `build16_form_calm` (it was `a_button_that_a_plugin_put_in_the_footer_stands_after_the_settings_goes_behind_the_overflow_and_sends_nothing`):
+// a button of a plugin is no control of the bar at rest, it is a row of the model's menu below its second hairline, and it is there in a pane of
+// any width. It keeps the name that a script knew the button by (`composer-plugin-ID-ACTION`), and it does what the button did and nothing else.
 #[gpui_kit::test]
-fn a_button_that_a_plugin_put_in_the_footer_stands_after_the_settings_goes_behind_the_overflow_and_sends_nothing(cx: &mut TestAppContext) {
+fn a_button_that_a_plugin_put_in_the_footer_is_a_row_of_the_models_menu_not_a_control_of_the_bar_and_sends_nothing(cx: &mut TestAppContext) {
     let items = vec![
         setting("mode", "Mode", "mode", "default", "Default"),
         setting("model", "Model", "model", "sonnet", "Claude Sonnet"),
@@ -605,23 +616,28 @@ fn a_button_that_a_plugin_put_in_the_footer_stands_after_the_settings_goes_behin
         .detach()
     });
     let before = cx.update(|cx| terminal.read(cx).chat().unwrap().items.len());
-    // A chat that has no plugin's button is the bar that it always was.
+    // A chat that has no plugin's button has the bar at rest: the plus, the model, the voice and the send (the mode is the usual, the context
+    // is 42 per cent full).
+    let at_rest = ["chat-attach", "chat-setting-model", "chat-voice", "chat-send"];
     cx.update_window(handle, |_, window, cx| {
         let plain = drawn_at(window, cx, 860.0);
         assert_eq!(names_with(&plain, "composer-plugin-"), Vec::<String>::new(), "no plugin, no button: {:?}", names_with(&plain, "chat-"));
-        assert_eq!(assert_the_bar(&plain, "at 860px"), ["chat-attach", "chat-setting-model", "chat-setting-mode", "chat-usage", "chat-voice", "chat-send"]);
+        assert_eq!(assert_the_bar(&plain, "at 860px"), at_rest);
     })
     .unwrap();
     cx.update(|cx| view.update(cx, |view, cx| view.set_plugin_actions(vec![plugin_button("demo", "review", "Review this")], cx)));
     cx.update_window(handle, |_, window, cx| {
         let boxes = drawn_at(window, cx, 860.0);
-        let (mode, button, ring) = (boxes["chat-setting-mode"], boxes["composer-plugin-demo-review"], boxes["chat-usage"]);
-        assert!((button.2 - slots::HEIGHT).abs() <= 0.5 && (button.3 - slots::HEIGHT).abs() <= 0.5, "round, and as high as the bar: {button:?}");
-        assert!((button.0 - (mode.0 + mode.2) - slots::GAP).abs() <= 0.5, "4 points after the last setting: {mode:?} {button:?}");
-        assert!(button.0 + button.2 + slots::GAP <= ring.0 + 0.5, "and before the ring: {button:?} {ring:?}");
-        assert!(!boxes.contains_key("chat-more"), "it has room, so nothing is behind the overflow: {:?}", bar_names(&boxes));
-        // The names of the others stand as they stood, in the same row.
-        assert_eq!(assert_the_bar(&boxes, "at 860px with a button"), ["chat-attach", "chat-setting-model", "chat-setting-mode", "chat-usage", "chat-voice", "chat-send"]);
+        // The bar is as it was: the button is not in it, and there is nothing behind an overflow.
+        assert!(names_with(&boxes, "composer-plugin-").is_empty(), "the bar has no button of a plugin: {:?}", names_with(&boxes, "chat-"));
+        assert_eq!(assert_the_bar(&boxes, "at 860px with a plugin"), at_rest);
+        assert!(!boxes.contains_key("chat-more"), "nothing is behind the overflow: {:?}", bar_names(&boxes));
+        // The row is in the menu of the model, under the mode's row and the second hairline, with the plugin's words and its name.
+        click_on(window, cx, "chat-setting-model");
+        let open = drawn_again(window, cx);
+        let (mode, row) = (open["chat-model-row-mode"], open["chat-model-row-plugin-demo-review"]);
+        assert!(row.1 > mode.1, "the row of the plugin is under the mode's: {mode:?} {row:?}");
+        assert_eq!(open["composer-plugin-demo-review"], row, "and the name that a script knew the button by is the row's: {:?}", names_with(&open, "chat-"));
         click_on(window, cx, "composer-plugin-demo-review");
     })
     .unwrap();
@@ -634,18 +650,19 @@ fn a_button_that_a_plugin_put_in_the_footer_stands_after_the_settings_goes_behin
         assert!(chat.recall.said.is_empty() && !chat.spoke, "nothing was sent");
         assert_eq!(terminal.read(cx).chat().unwrap().items.len(), before, "and the conversation is as it was");
     });
-    // In a pane of 360 points the button is the first to go behind the overflow, and the list has it, with the plugin's name.
+    // In a pane of 360 points the bar still has no overflow for it, and the row is in the same menu.
     cx.update_window(handle, |_, window, cx| {
         let shut = drawn_at(window, cx, 360.0);
-        assert!(!shut.contains_key("composer-plugin-demo-review") && shut.contains_key("chat-more"), "no room in 360 points: {:?}", bar_names(&shut));
-        click_on(window, cx, "chat-more");
+        assert!(!shut.contains_key("composer-plugin-demo-review") && !shut.contains_key("chat-more"), "nothing to put behind an overflow in 360 points: {:?}", bar_names(&shut));
+        click_on(window, cx, "chat-setting-model");
         let open = drawn_again(window, cx);
-        assert!(open.contains_key("chat-more-plugin-demo-review"), "the overflow lists it: {:?}", names_with(&open, "chat-"));
-        click_on(window, cx, "chat-more-plugin-demo-review");
+        assert!(open.contains_key("chat-model-row-plugin-demo-review"), "the menu of the model has it: {:?}", names_with(&open, "chat-"));
+        click_on(window, cx, "chat-model-row-plugin-demo-review");
     })
     .unwrap();
     cx.run_until_parked();
-    assert_eq!(heard.borrow().len(), 2, "the row of the list does what the button does");
+    assert_eq!(heard.borrow().len(), 2, "the row does what the button did");
+    cx.update_window(handle, |_, window, cx| assert!(!drawn_again(window, cx).contains_key("chat-model-menu"), "and the press is the menu's end")).unwrap();
     assert_eq!(heard.borrow()[1], ("demo".to_string(), "review".to_string()));
     cx.update(|cx| assert!(view.read(cx).recall.said.is_empty(), "and still nothing was sent"));
     // What a plugin puts in the field is added to what is there, on a line of its own, and is not sent.
@@ -700,7 +717,8 @@ fn a_bar_too_narrow_for_the_model_the_overflow_and_the_send_has_a_second_row_for
 
 #[gpui_kit::test]
 fn a_control_that_goes_behind_the_overflow_is_not_found_where_it_was(cx: &mut TestAppContext) {
-    let said = vec![Event::Settings { items: five_settings() }, Event::Usage { used: 42_000, size: 100_000, cost: None }];
+    // Mended for `build16_form_calm`: the ring is in the bar from 75 per cent full, and this test needs it in the bar of a wide pane.
+    let said = vec![Event::Settings { items: five_settings() }, Event::Usage { used: 80_000, size: 100_000, cost: None }];
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
         let before = drawn_at(window, cx, 860.0);
@@ -727,7 +745,8 @@ fn a_control_that_goes_behind_the_overflow_is_not_found_where_it_was(cx: &mut Te
 fn the_strip_names_the_computer_of_a_remote_session_and_a_long_name_neither_widens_the_chip_past_its_limit_nor_leaves_the_strip(
     cx: &mut TestAppContext,
 ) {
-    let said = vec![Event::Usage { used: 42_000, size: 100_000, cost: None }];
+    // Mended for `build16_form_calm`: the ring is in the bar from 75 per cent full, and the pane of 860 points is asked for it.
+    let said = vec![Event::Usage { used: 80_000, size: 100_000, cost: None }];
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     let long = "a-very-long-name-of-a-computer-in-the-rack-of-the-office-number-seventeen";
     for width in [360.0f32, 520.0, 860.0] {
@@ -772,8 +791,10 @@ fn the_chips_of_a_session_are_not_squeezed_in_a_narrow_pane_and_no_row_of_work_l
     // What the layout lint of the scripts met in a pane of 360 points: the model (with how much it thinks inside its chip) and the mode of
     // an agent, with its voice and send beside them; and tools that are at work, and one that failed, which are the rows that have a bar at
     // their left edge.
+    // Mended for `build16_form_calm`: a mode that is the agent's usual is not a chip of the bar, so for the mode to be one of the two chips that
+    // this test is about the Thread is in Plan.
     let items = vec![
-        setting("mode", "Mode", "mode", "default", "Default"),
+        setting("mode", "Mode", "mode", "plan", "Plan"),
         setting("model", "Model", "model", "deepseek-official", "deepseek-official"),
         setting("effort", "Effort", "thought_level", "high", "High"),
     ];

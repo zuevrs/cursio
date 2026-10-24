@@ -1237,6 +1237,9 @@ mod cursor_pairs_tests;
 mod hostile_tests;
 
 #[cfg(test)]
+mod usual_mode_tests;
+
+#[cfg(test)]
 mod tests {
     use super::fixtures;
     use crate::vendors::omp::OMP_DEFAULT_MODE_NOTE;

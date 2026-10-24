@@ -546,7 +546,7 @@ fn an_omp_thread_has_omp_settings_in_its_head_menu_and_another_agent_has_its_own
 }
 
 #[gpui_kit::test]
-fn an_omp_thread_has_the_settings_gear_in_its_footer_and_no_other_agent_does(cx: &mut TestAppContext) {
+fn an_omp_thread_has_the_door_to_its_settings_in_the_menu_of_its_model_and_no_gear_in_its_bar_and_no_other_agent_does(cx: &mut TestAppContext) {
     use gpui_kit::test::TestWindowExt as _;
 
     let (_guard, handle, workspace) = window(cx, |window, cx| {
@@ -582,7 +582,7 @@ fn an_omp_thread_has_the_settings_gear_in_its_footer_and_no_other_agent_does(cx:
     let spots = super::popover_kit::spots(cx, handle, "chat-");
     assert!(!spots.contains_key("chat-omp-settings"), "Claude Code Thread has no omp settings gear: {spots:?}");
 
-    // 3. For an omp Thread at wide width (860), the gear `chat-omp-settings` is drawn in the footer bar, and clicking it opens the sheet.
+    // 3. For an omp Thread at wide width (860) the gear used to be drawn in the footer bar: see the mend of `build16_form_calm` below.
     cx.update_window(handle, |_, _, cx| {
         let t91 = workspace.read(cx).panes[&91].terminal.clone();
         t91.update(cx, |terminal, cx| {
@@ -638,25 +638,35 @@ fn an_omp_thread_has_the_settings_gear_in_its_footer_and_no_other_agent_does(cx:
     })
     .unwrap();
 
+    // Mended for `build16_form_calm`: the gear is out of the bar (the bar at rest holds what a person DOES: the `+`, the model, the voice and the
+    // send, and what the agent is set to only when it is not the usual). The door to omp's own sheet is a row of the model's first menu, under its
+    // second hairline, `chat-model-row-omp-settings`, which is also known by the old name of the gear, and the head menu of the pane still has
+    // `pane-menu-omp-settings`. It was a gear of 28 x 28 in the bar at 860 and a line behind `chat-more` at 360; it is the same row at both.
     let spots = super::popover_kit::spots(cx, handle, "chat-");
-    let gear = spots.get("chat-omp-settings").copied().expect("omp Thread at 860 has chat-omp-settings in the footer bar");
-    assert!((gear[2] - 28.0).abs() <= 0.5 && (gear[3] - 28.0).abs() <= 0.5, "gear is a 28x28 round button: {gear:?}");
+    assert!(!spots.contains_key("chat-omp-settings"), "omp Thread at 860 has no gear in the footer bar any more: {spots:?}");
+    assert!(!spots.contains_key("chat-more"), "and nothing is behind an overflow: {spots:?}");
+    for name in ["chat-attach", "chat-setting-model", "chat-voice", "chat-send"] {
+        assert!(spots.contains_key(name), "the bar at rest has {name}: {spots:?}");
+    }
 
-    // Clicking the gear opens the omp settings sheet, and clicking it again closes it.
-    super::popover_kit::click(cx, handle, "chat-", "chat-omp-settings");
-    cx.update_window(handle, |_, _, cx| {
+    // The row opens the omp settings sheet.
+    super::popover_kit::click(cx, handle, "chat-", "chat-setting-model");
+    let rows = super::popover_kit::spots(cx, handle, "chat-");
+    let door = rows.get("chat-model-row-omp-settings").copied().unwrap_or_else(|| panic!("the first menu has the door to omp's settings: {rows:?}"));
+    assert_eq!(rows.get("chat-omp-settings").copied(), Some(door), "the row is known by the name that the gear had: {rows:?}");
+    super::popover_kit::click(cx, handle, "chat-", "chat-model-row-omp-settings");
+    cx.update_window(handle, |_, window, cx| {
         let chat = workspace.read(cx).panes[&91].chat.as_ref().unwrap().clone();
-        assert!(chat.read(cx).omp_settings_report(cx).is_some(), "clicking chat-omp-settings opens the omp settings sheet");
+        assert!(chat.read(cx).omp_settings_report(cx).is_some(), "pressing the row of omp settings opens the omp settings sheet");
+        // A press outside the card of the sheet puts it away (`sheet_click_away`); here the sheet is put away by what the row presses itself,
+        // so that the narrow pane below begins with none open.
+        chat.update(cx, |chat, cx| chat.toggle_settings(window, cx));
+        assert!(chat.read(cx).omp_settings_report(cx).is_none(), "and the same call puts it away again");
     })
     .unwrap();
-    super::popover_kit::click(cx, handle, "chat-", "chat-omp-settings");
-    cx.update_window(handle, |_, _, cx| {
-        let chat = workspace.read(cx).panes[&91].chat.as_ref().unwrap().clone();
-        assert!(chat.read(cx).omp_settings_report(cx).is_none(), "clicking chat-omp-settings again closes the omp settings sheet");
-    })
-    .unwrap();
 
-    // 4. At narrow width (360), the gear yields to `chat-more` and appears as `chat-more-omp-settings` in the overflow menu.
+    // 4. At narrow width (360) it is the same row. The pane has no more room for the model's chip and three round buttons than it had (the field
+    // is 278 wide here), so the plus and the voice are behind the overflow as the gear was before; the door is not one of them.
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(gpui_kit::px(360.0), gpui_kit::px(600.0)));
         window.bounds_changed(cx);
@@ -666,17 +676,19 @@ fn an_omp_thread_has_the_settings_gear_in_its_footer_and_no_other_agent_does(cx:
     cx.run_until_parked();
 
     let spots = super::popover_kit::spots(cx, handle, "chat-");
-    assert!(!spots.contains_key("chat-omp-settings"), "at 360 the gear goes behind chat-more: {spots:?}");
-    assert!(spots.contains_key("chat-more"), "at 360 chat-more is drawn: {spots:?}");
+    assert!(!spots.contains_key("chat-omp-settings"), "at 360 there is no gear either: {spots:?}");
+    for name in ["chat-setting-model", "chat-send"] {
+        assert!(spots.contains_key(name), "at 360 the bar still has {name}: {spots:?}");
+    }
 
-    super::popover_kit::click(cx, handle, "chat-", "chat-more");
-    let more_spots = super::popover_kit::spots(cx, handle, "chat-more-");
-    assert!(more_spots.contains_key("chat-more-omp-settings"), "chat-more menu has chat-more-omp-settings: {more_spots:?}");
-    super::popover_kit::click(cx, handle, "chat-more-", "chat-more-omp-settings");
+    super::popover_kit::click(cx, handle, "chat-", "chat-setting-model");
+    let rows = super::popover_kit::spots(cx, handle, "chat-");
+    assert!(rows.contains_key("chat-model-row-omp-settings"), "the first menu has the door to omp's settings at 360: {rows:?}");
+    super::popover_kit::click(cx, handle, "chat-", "chat-model-row-omp-settings");
 
     cx.update_window(handle, |_, _, cx| {
         let chat = workspace.read(cx).panes[&91].chat.as_ref().unwrap().clone();
-        assert!(chat.read(cx).omp_settings_report(cx).is_some(), "clicking chat-more-omp-settings opens the omp settings sheet");
+        assert!(chat.read(cx).omp_settings_report(cx).is_some(), "pressing the row of omp settings at 360 opens the omp settings sheet");
     })
     .unwrap();
 }
