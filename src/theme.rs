@@ -209,14 +209,17 @@ impl Theme {
             accent,
             on_fill: white(),
             // The three that are also words (danger, warn, ok) were one step less deep (lightness only) and read 4.0 to 4.4 to 1 on a well, on the
-            // Board's chips and on the tint of a blocked task; they are read 4.5 to 1 there now (`scheme_contrast`).
-            danger: rgb(0xc1251b).into(),
+            // Board's chips and on the tint of a blocked task; they are read 4.5 to 1 there now (`scheme_contrast`). They are one step deeper again
+            // (`build19_light_contrast`, lightness only: c1251b, 925500 and 197640 before) so that they are read 4.5 to 1 on the fills that a row, a chip
+            // or a button is LIT with as well, where they read 3.4 to just under 4.5: the chip of a run, the second line of the picked tab and a row held
+            // down. It is the least step that holds every one of those fills; the tightest is `ok` on a well that is held down, 4.51.
+            danger: rgb(0xa52017).into(),
             // How an agent stands, as a dot: the same orange and the same green, one step deeper (lightness only; 0.54 and 0.42 before), the least that
             // is seen 3 to 1 on the rail's pill, on the quiet tile of a mark, on the pane and on the sidebar (2.1 to 2.9 before).
             waiting: hsla(28.0 / 360.0, 0.95, 0.42, 1.0),
             done: hsla(145.0 / 360.0, 0.62, 0.36, 1.0),
-            warn: rgb(0x925500).into(),
-            ok: rgb(0x197640).into(),
+            warn: rgb(0x7c4800).into(),
+            ok: rgb(0x156235).into(),
             // What floats is as white as the pane it floats over, and the shadow says it is above: it was a hair under (fdfdfe).
             overlay,
             overlay_border: black().opacity(0.10),
