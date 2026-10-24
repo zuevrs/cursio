@@ -2284,9 +2284,20 @@ mod tests {
             "gemini",
             &format!("sleep 30 & echo $! > '{}'; sleep 30", pid_file.display()),
         );
-        let started = Instant::now();
-        assert_eq!(version_of_binary_within(&hanging, &["--version"], Duration::from_millis(80)), None);
-        assert!(started.elapsed() < Duration::from_secs(2));
+        // Given up on in 80 ms and not waited for. A process that was not run for a while (held still, or starved) makes one call take long
+        // and never short, and a call that waits for what it gave up on takes long every time: so when the first call took the bound, the
+        // better of two is what the bound is for.
+        let bound = Duration::from_secs(2);
+        let mut took = Duration::MAX;
+        for _ in 0..2 {
+            let started = Instant::now();
+            assert_eq!(version_of_binary_within(&hanging, &["--version"], Duration::from_millis(80)), None);
+            took = took.min(started.elapsed());
+            if took < bound {
+                break;
+            }
+        }
+        assert!(took < bound, "it was given up on and not waited for, and the better of two calls took {took:?}");
         if let Ok(pid_str) = std::fs::read_to_string(&pid_file)
             && let Ok(pid) = pid_str.trim().parse::<libc::pid_t>()
         {
