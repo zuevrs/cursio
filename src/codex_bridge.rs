@@ -187,7 +187,7 @@ mod ws {
                 let head = String::from_utf8_lossy(&self.buffer[..end]).into_owned();
                 let status = head.lines().next().unwrap_or_default();
                 if status.split_whitespace().nth(1) != Some("101") {
-                    let said: String = status.chars().take(120).collect();
+                    let said = crate::graphemes::head(status, 120);
                     return Err(format!("the control socket did not take the upgrade to WebSocket: {said}"));
                 }
                 self.upgraded = true;
@@ -985,6 +985,9 @@ fn serve(target: &Target, input: impl BufRead + Send + 'static, output: impl Wri
         }
     }
 }
+
+#[cfg(test)]
+mod hostile_tests;
 
 #[cfg(test)]
 mod tests {
