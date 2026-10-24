@@ -91,6 +91,24 @@ fn a_thread_is_known_by_the_name_cursio_and_by_the_name_of_a_build_that_starts_w
 }
 
 #[test]
+fn a_thread_that_a_mac_computer_runs_through_its_link_is_a_thread_for_the_wait_and_a_program_called_current_is_not() {
+    // The `process` of a pane is what `procinfo::friendly_name` says of the arguments of its program: the last part of the first, which
+    // for a Cursio that a Mac Computer was run through is `current`, the link (`current_exe` says the link there, and the server gives its panes
+    // `CURSIO_BIN` as that path). `is_thread_program` has only that name, so the name has to say Cursio where the path still could (b129).
+    let words = |program: &str| -> Vec<String> { [program, "acp", "--name", "omp", "--", "omp", "acp"].map(String::from).to_vec() };
+    for program in ["/Users/me/.cursio/bin/current", "/home/me/.cursio/bin/current"] {
+        let process = crate::procinfo::friendly_name(&words(program), "cursio-9d8b40f1");
+        assert!(is_thread_program(&process), "{program}: {process}");
+    }
+    // A program that is only called `current` is no Thread, and nothing but the name is known of it once the path is cut.
+    for program in ["current", "./current", "/usr/local/bin/current", "/Users/me/.cursio/current"] {
+        let process = crate::procinfo::friendly_name(&words(program), "current");
+        assert!(!is_thread_program(&process), "{program}: {process}");
+    }
+    assert!(!is_thread_program("current"));
+}
+
+#[test]
 fn a_program_that_only_has_the_word_cursio_in_its_name_is_given_the_prompt_as_a_program_in_its_own_screen_is() {
     // All are started at once, and none is a Thread: each is given the prompt, as plain keys, once its screen has been still. (b104:
     // `cursio-notes` is one of them. It was waited for as a Thread, whose ready line it never prints, until the ceiling.)

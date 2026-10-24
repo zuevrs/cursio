@@ -30,6 +30,43 @@ fn a_command_that_runs_cursio_as_the_file_of_a_build_is_a_thread_as_one_that_run
 }
 
 #[test]
+fn a_command_that_runs_cursio_through_the_link_of_a_mac_computer_is_a_thread_as_one_that_runs_cursio_is() {
+    // `current_exe` says the link `~/.cursio/bin/current` on a Mac that a Computer's Cursio was run through (Linux says the file it points
+    // at), so `CURSIO_BIN` there is that path, and a command that an agent wrote out from it begins with it (b129).
+    for program in [
+        "/Users/me/.cursio/bin/current",
+        "\"/Users/me/.cursio/bin/current\"",
+        "'/Users/me/.cursio/bin/current'",
+        "$HOME/.cursio/bin/current",
+        "~/.cursio/bin/current",
+        ".cursio/bin/current",
+    ] {
+        let command = format!("{program} acp --name \"omp\" -- omp acp");
+        assert_eq!(acp_command_of(&command), Some("omp acp"), "{program}");
+        assert_eq!(form_of(&command), Form::Chat, "{program}");
+        assert_eq!(needs_of(&command), Some("omp"), "{program}");
+        let given = with_chat_tools(&command, crate::config::ChatTools::Panes);
+        assert_eq!(given, format!("{program} acp --name \"omp\" --tools panes -- omp acp"), "{program}");
+    }
+    // A program that is only called `current` is no one's but its owner's, wherever it is but in the folder that an update makes.
+    for program in [
+        "current",
+        "./current",
+        "/usr/local/bin/current",
+        "/Users/me/.cursio/current",
+        "/Users/me/cursio/bin/current",
+        "/Users/me/.cursio/bin/current/x",
+        "/Users/me/.cursio/bin/previous",
+    ] {
+        let command = format!("{program} acp --name \"omp\" -- omp acp");
+        assert_eq!(acp_command_of(&command), None, "{program}");
+        assert_eq!(form_of(&command), Form::Terminal, "{program}");
+        assert_eq!(needs_of(&command), Some(program), "{program}");
+        assert_eq!(with_chat_tools(&command, crate::config::ChatTools::Panes), command, "{program}");
+    }
+}
+
+#[test]
 fn a_command_that_runs_a_program_that_is_only_called_alike_is_no_thread() {
     // A person's own `cursio-notes`, a name that only starts alike, and cargo's test binary (`cursio-<16 digits of a hash>`).
     for program in [

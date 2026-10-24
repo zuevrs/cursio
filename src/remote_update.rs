@@ -93,7 +93,8 @@ pub fn build_of(file: &str) -> Option<&str> {
 
 /// Whether a program's name is Cursio's own: `cursio`, or the file of a build (`file_of`). It is the one rule for every place that
 /// asks (the wait for a Thread, the walk up from a hook to its agent, a status line that is Cursio's, the program that a Codex adapter
-/// is given as its `codex`), so that a Computer that Cursio updated is not known by one of them and strangers to the rest.
+/// is given as its `codex`), so that a Computer that Cursio updated is not known by one of them and strangers to the rest. It is for a
+/// place that has only a NAME; a place that has the path asks `is_cursio_path`, which knows the link `current` too.
 ///
 /// A name that only starts with `cursio-` is not enough: a person's own `cursio-notes` is no build of ours, and cargo names a test binary
 /// `cursio-<16 digits of a hash>`, which must never be taken for the program that is run as Cursio (as the `codex` of an adapter it would
@@ -113,6 +114,18 @@ pub fn is_cursio_program(name: &str) -> bool {
     };
     let hex = |text: &str| text.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
     (8..=12).contains(&commit.len()) && hex(commit) && changes.is_none_or(|changes| changes.len() == 7 && hex(changes))
+}
+
+/// Whether a program is Cursio's own by its PATH: the one rule for every place that has one (a command line, `current_exe`, the first
+/// argument of a process), which is `is_cursio_program` of the file's name, or the link `current` of the folder an update makes
+/// (`CURRENT`). A Computer runs Cursio as `<home>/.cursio/bin/current`, and what a program is told of itself is the link on a Mac
+/// (`current_exe` there, and the first argument of its process, say the path that it was started by) and the file it points at on Linux,
+/// so a Mac Computer's Cursio has the name `current` and no other. That name alone is no one's: a program that is only CALLED `current`
+/// (`/usr/local/bin/current`, `./current`) is a stranger, as is a path that goes on past the link (`.cursio/bin/current/x`), and the
+/// folder has to be the one that an update makes. The name is compared as it is: a caller that wants the case ignored lowers the path.
+pub fn is_cursio_path(path: impl AsRef<Path>) -> bool {
+    let path = path.as_ref();
+    path.ends_with(CURRENT) || path.file_name().is_some_and(|name| is_cursio_program(&name.to_string_lossy()))
 }
 
 /// What the other computer says of itself and of the builds it keeps.

@@ -248,9 +248,10 @@ fn agent_env(program: &str, set: impl Fn(&str) -> bool) -> Vec<(&'static str, &'
 
 /// Whether `exe`, the program that runs, may be given to a Codex adapter as its `codex` (`CODEX_PATH`): the relay is `<exe> app-server`,
 /// which the subcommand makes, not the name. It is Cursio's own name, `cursio`, or on a Computer that Cursio updated the file of a
-/// build (`remote_update::is_cursio_program`); cargo's test binary, `cursio-<16 digits>`, is neither, and would run the tests.
+/// build, or on a Mac Computer the link `current` that `current_exe` says there (`remote_update::is_cursio_path`, the rule of every
+/// place that has a path); cargo's test binary, `cursio-<16 digits>`, is none of them, and would run the tests.
 fn is_cursio_file(exe: &Path) -> bool {
-    exe.file_name().is_some_and(|name| crate::remote_update::is_cursio_program(&name.to_string_lossy()))
+    crate::remote_update::is_cursio_path(exe)
 }
 
 #[cfg(test)]
@@ -1025,6 +1026,29 @@ mod tests {
         }
         // Cargo's test binary is `cursio-<16 digits>`: given as `codex` it would be run as `app-server`, and run the tests.
         for exe in ["/work/target/release/deps/cursio-585a734bdabb9712", "/home/me/bin/cursio-notes", "/usr/bin/cursiox", "/usr/bin/codex", "/"] {
+            assert!(!is_cursio_file(Path::new(exe)), "{exe}");
+        }
+    }
+
+    #[test]
+    fn a_codex_adapter_is_given_the_link_of_a_mac_computer_as_its_codex_and_never_a_program_that_is_only_called_current() {
+        // `current_exe` says the link `~/.cursio/bin/current` on a Mac that a Computer's Cursio was run through (Linux says the file it points
+        // at), so the program that runs there is the link, and its Threads of Codex went to the real `codex` with no relay (b129).
+        for exe in ["/Users/me/.cursio/bin/current", "/Users/my name/.cursio/bin/current", "/home/me/.cursio/bin/current", ".cursio/bin/current"] {
+            assert!(is_cursio_file(Path::new(exe)), "{exe}");
+        }
+        // A program that is only called `current` is no one's but its owner's, wherever it is but in the folder that an update makes.
+        for exe in [
+            "current",
+            "./current",
+            "/usr/local/bin/current",
+            "/Users/me/.cursio/current",
+            "/Users/me/cursio/bin/current",
+            "/Users/me/x.cursio/bin/current",
+            "/Users/me/.cursio/bin/current/x",
+            "/Users/me/.cursio/bin/previous",
+            "/Users/me/.cursio/bin/current2",
+        ] {
             assert!(!is_cursio_file(Path::new(exe)), "{exe}");
         }
     }

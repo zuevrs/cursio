@@ -124,6 +124,27 @@ fn a_cursio_that_is_run_as_the_file_of_a_build_is_a_launcher_as_cursio_is() {
 }
 
 #[test]
+fn a_cursio_that_a_mac_computer_runs_through_its_link_is_a_launcher_by_the_name_the_system_gives_it_and_a_program_called_current_is_not() {
+    let proc = |ppid: u32, tty: &str, comm: &str| Some(Proc { ppid, tty: tty.into(), comm: comm.into() });
+    let walk_over = |launcher: &'static str| {
+        move |pid: u32| match pid {
+            300 => proc(250, "ttys003", "sh"),
+            250 => proc(200, "ttys003", launcher),
+            200 => proc(100, "ttys003", "claude"),
+            100 => proc(50, "ttys003", "zsh"),
+            _ => None,
+        }
+    };
+    // `std::env::current_exe` and the arguments of such a process say the link, `<home>/.cursio/bin/current`, but what the system names it
+    // by (`proc_pidinfo`, which this reads first) is the file the link points at: measured on Darwin 25.5 (b129), a process run as
+    // `current -> cursio-9d8b40f12` is `cursio-9d8b40f12`, cut to `cursio-9d8b40f1` in `pbi_comm`. So the name that this is given is the
+    // file's, and it is a launcher as on Linux, with no path to ask (`friendly_name` is where the path is, and it says `cursio` for it).
+    assert_eq!(find_agent(300, walk_over("cursio-9d8b40f1")), Some((200, "ttys003".to_string())));
+    // A bare `current` is only a name: nothing tells the link from a program of the person's that is called so, and it is the agent.
+    assert_eq!(find_agent(300, walk_over("current")), Some((250, "ttys003".to_string())));
+}
+
+#[test]
 fn this_process_is_found_by_the_system_and_by_ps() {
     let me = proc_of(std::process::id()).expect("the system knows this process");
     assert_eq!(me.ppid, std::os::unix::process::parent_id());

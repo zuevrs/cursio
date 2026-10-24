@@ -149,6 +149,11 @@ pub fn proc_of(pid: u32) -> Option<Proc> {
 
 /// A program that only starts another: the shell a hook is run by, and the like. The agent is not one of these. Cursio is one under
 /// every name it is run by (`remote_update::is_cursio_program`): `cursio`, and on a Computer that it updated the file of a build.
+///
+/// This place has only a NAME, the one the system gives a process, so it asks the name rule and not `remote_update::is_cursio_path`. On a
+/// Mac the system names a process that was run through the link `current` by the file the link points at (measured on Darwin 25.5: the
+/// name is `cursio-<build>`, cut to 15 characters), which the name rule knows; the path is not asked again, and a program that is only
+/// called `current` is no launcher (b129).
 fn is_launcher(comm: &str) -> bool {
     let name = base_of(comm).trim_start_matches('-');
     crate::procinfo::is_shell(name)
