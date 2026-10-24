@@ -138,9 +138,8 @@ mod window_tests;
 mod queue_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod hit_tests;
-// The creature of the icon in the corner of the empty Thread (`design12_mascot_empty_thread`): its cells and its life as arithmetic. Nothing
-// draws it yet, so only the tests build it (the dead-code cap in `dead_rules.rs` is full); `build18_mascot_paint` takes the gate off.
-#[cfg(test)]
+// The creature of the icon in the corner of the empty Thread (`design12_mascot_empty_thread`): its cells and its life as arithmetic, the layer
+// that paints it and what moves it (`build18_mascot_paint`).
 mod mascot;
 
 // The scale that the conversation is set on. Every room between rows, every padding and every gap is one of these five steps, so
@@ -943,6 +942,8 @@ pub struct ChatView {
     /// Whether a message sent from the end of the Thread may get a page (the switch `New message at the top` of the settings: what the file says
     /// when the Thread is made, and what the settings say after that, read when the next message is sent: `page_sends`).
     new_page: bool,
+    /// The creature in the corner of the empty Thread: what it has heard, when it came on the screen and the task that wakes it (see `mascot`).
+    mascot: mascot::rhythm::Mascot,
 }
 
 /// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
@@ -1375,6 +1376,7 @@ impl ChatView {
             thought_rows,
             history,
             new_page: config_of_the_thread().new_page(),
+            mascot: Default::default(),
         };
         if let Some(log) = view.terminal.read(cx).chat() {
             let texts: Vec<String> = log

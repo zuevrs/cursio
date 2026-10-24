@@ -589,6 +589,8 @@ impl Render for ChatView {
         } else {
             (starting && !covered && middle).then(|| starting_view(&who, self.terminal.read(cx).chat_command(), self.local, theme))
         };
+        // The creature of the corner: only in a plain empty Thread with its field in the middle, its agent up and no sheet over it.
+        let (composer, hang, creature) = mascot::paint::room(self, plain_fresh && middle && !starting && self.omp_sheet.is_none() && self.agent_sheet.is_none(), composer, hang, window, cx);
         let placed = self.field_placed(middle, composer, hang, lift, cx);
         named(
             div()
@@ -596,6 +598,7 @@ impl Render for ChatView {
                 .min_h_0()
                 .flex()
                 .flex_col()
+                .children(creature)
                 // words-allow: A key context of the keymap (a permission waits for Tab), never read as words; the bindings name it
                 .key_context(selection::key_context(if self.ask.permit { "Chat Permit" } else { "Chat" }, self.bar_is_up()))
                 // Quote's key, which is bound in the context of a bar that is up and nowhere else (`app.rs`): the bar's button, from the keyboard.

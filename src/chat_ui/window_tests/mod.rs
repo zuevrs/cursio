@@ -138,6 +138,7 @@ mod undo_turns;
 mod edits_card_undo;
 mod suggested_files;
 mod perf_thread;
+mod mascot;
 mod dead_ends;
 mod history_rail;
 mod strip_reach;
