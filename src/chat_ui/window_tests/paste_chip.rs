@@ -8,7 +8,6 @@
 use super::*;
 use crate::chat::Input;
 use crate::chat_ui::paste_chip::{HINT, tip_in_field};
-use std::time::Instant;
 
 /// The smallest picture there is: a 1 x 1 PNG.
 const TINY_PNG: [u8; 67] = [
@@ -397,17 +396,19 @@ fn a_paste_of_twenty_megabytes_is_a_chip_that_never_goes_through_the_field_and_c
         let huge = format!("{}{}", std::process::id(), "q".repeat(20 << 20));
         view.update(cx, |view, cx| window.focus(&view.focus, cx));
         cx.write_to_clipboard(ClipboardItem::new_string(huge.clone()));
-        let started = Instant::now();
+        // The cost of the paste and of the frames is the work of this thread, which is its CPU clock and not the wall's: a load of 100 gives
+        // a thread a tenth of a core, and a press that costs 0.1 s of work then takes more than a second of the wall's time.
+        let started = crate::testkit::mutate::thread_cpu_time();
         window.press("cmd-v", cx);
-        let paste_took = started.elapsed();
+        let paste_took = crate::testkit::mutate::thread_cpu_time().saturating_sub(started);
         assert_eq!(view.read(cx).files.len(), 1, "a chip");
         assert_eq!(view.read(cx).composer.read(cx).value().len(), 0, "and not one byte of it went through the field");
-        let frame_started = Instant::now();
+        let frame_started = crate::testkit::mutate::thread_cpu_time();
         let drawn = frames_of(window, cx);
-        let frames_took = frame_started.elapsed();
-        eprintln!("20 MB in one line: the paste to the chip took {paste_took:?}; two frames with the chip took {frames_took:?}");
-        assert!(paste_took.as_millis() < 1_000, "the paste of 20 MB took {paste_took:?}");
-        assert!(frames_took.as_millis() < 1_000, "two frames with it took {frames_took:?}");
+        let frames_took = crate::testkit::mutate::thread_cpu_time().saturating_sub(frame_started);
+        eprintln!("20 MB in one line: the paste to the chip took {paste_took:?}; two frames with the chip took {frames_took:?} (CPU time)");
+        assert!(paste_took.as_millis() < 1_000, "the paste of 20 MB took {paste_took:?} of CPU time");
+        assert!(frames_took.as_millis() < 1_000, "two frames with it took {frames_took:?} of CPU time");
         assert_eq!(under(&drawn, "chat-file-about-0-"), [slug("1 line \u{b7} 20.0 MB")], "{:?}", drawn.keys().collect::<Vec<_>>());
         // Sent, its file is the whole text.
         forget_told();
