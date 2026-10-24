@@ -477,7 +477,7 @@ pub fn pr_create(root: &Path, title: &str, body: &str, base: Option<&str>, draft
         return Err(Error::EmptyTitle);
     }
     if let Some(base) = base.filter(|base| !super::branch_name(base)) {
-        return Err(Error::BadName { name: base.chars().take(200).collect() });
+        return Err(Error::BadName { name: crate::graphemes::head(base, 200).to_string() });
     }
     let (title, base) = (format!("--title={title}"), base.map(|base| format!("--base={base}")));
     let mut args = vec!["pr", "create", title.as_str(), "--body-file=-"];
@@ -659,6 +659,9 @@ pub fn issue_view(root: &Path, named: &Named) -> Result<Item, Error> {
 pub fn pull_view(root: &Path, named: &Named) -> Result<Item, Error> {
     view_item(root, "pr", named, ItemKind::Pull)
 }
+
+#[cfg(test)]
+mod hostile_tests;
 
 #[cfg(test)]
 mod tests {
