@@ -7,7 +7,7 @@
 use super::*;
 use crate::scrollsave::{self, ChatDraft, SavedEdit};
 use crate::session::Session;
-use crate::wire::PaneInfo;
+use crate::wire::{PaneInfo, pane_info_for_test};
 
 /// The key of the draft of the Thread in pane `pane`, on this computer (what `ChatView::current_draft_keys` names).
 fn key(pane: u32) -> Vec<String> {
@@ -107,24 +107,7 @@ fn where_no_drafts_are_kept_nothing_is_carried_and_nothing_fails() {
 
 /// The window of a Thread on a live session in pane `pane`, told by hand, in the folder `/w-carry`.
 fn thread_in(cx: &mut TestAppContext, handle: AnyWindowHandle, session: &Session, pane: u32, id: &str) -> Entity<ChatView> {
-    let info = PaneInfo {
-        id: pane,
-        pid: 1,
-        cols: 80,
-        rows: 24,
-        scrollback: 100,
-        process: "cursio".into(),
-        cwd: None,
-        title: None,
-        exited: None,
-        status: None,
-        name: None,
-        ports: Vec::new(),
-        parent: None,
-        children: Vec::new(),
-        manager: false,
-        tab: None,
-    };
+    let info = PaneInfo { process: "cursio".into(), ..pane_info_for_test(pane) };
     let theme = Theme::new(Appearance::Dark);
     let id = id.to_string();
     cx.update_window(handle, |_, window, cx| {

@@ -605,7 +605,7 @@ mod tests {
     use crate::terminal::Terminal;
     use crate::theme::Theme;
     use crate::welcome_ui::{WelcomeEvent, WelcomeView};
-    use crate::wire::PaneInfo;
+    use crate::wire::{PaneInfo, pane_info_for_test};
     use gpui_kit::{Action, Context, Entity, InteractiveElement as _, OwnedMenuItem, ParentElement as _, Render, Styled as _, TestAppContext, Window, div};
     use std::cell::Cell;
     use std::rc::Rc;
@@ -631,24 +631,7 @@ mod tests {
     fn edit_menu_copy_paste_and_select_all_work_in_the_thread_composer(cx: &mut TestAppContext) {
         let _guard = lock_window();
         let session = Session::connect(false).expect("a server inside the test");
-        let info = PaneInfo {
-            id: 41,
-            pid: 1,
-            cols: 80,
-            rows: 24,
-            scrollback: 100,
-            process: "cursio".into(),
-            cwd: None,
-            title: None,
-            exited: None,
-            status: None,
-            name: None,
-            ports: Vec::new(),
-            parent: None,
-            children: Vec::new(),
-            manager: false,
-            tab: None,
-        };
+        let info = PaneInfo { process: "cursio".into(), ..pane_info_for_test(41) };
         let theme = Theme::new(Appearance::Dark);
         let (handle, view) = cx.update(|cx| {
             gpui_kit::init(cx);
@@ -720,24 +703,7 @@ mod tests {
     fn edit_menu_undo_redo_and_cut_work_in_the_thread_composer(cx: &mut TestAppContext) {
         let _guard = lock_window();
         let session = Session::connect(false).expect("a server inside the test");
-        let info = PaneInfo {
-            id: 42,
-            pid: 1,
-            cols: 80,
-            rows: 24,
-            scrollback: 100,
-            process: "cursio".into(),
-            cwd: None,
-            title: None,
-            exited: None,
-            status: None,
-            name: None,
-            ports: Vec::new(),
-            parent: None,
-            children: Vec::new(),
-            manager: false,
-            tab: None,
-        };
+        let info = PaneInfo { process: "cursio".into(), ..pane_info_for_test(42) };
         let theme = Theme::new(Appearance::Dark);
         let (handle, view) = cx.update(|cx| {
             gpui_kit::init(cx);
@@ -962,24 +928,7 @@ mod tests {
     fn ctrl_cmd_space_is_bound_to_show_character_palette_in_terminal(cx: &mut TestAppContext) {
         let _guard = lock_window();
         let session = Session::connect(false).expect("a server inside the test");
-        let info = PaneInfo {
-            id: 43,
-            pid: 1,
-            cols: 80,
-            rows: 24,
-            scrollback: 100,
-            process: "zsh".into(),
-            cwd: None,
-            title: None,
-            exited: None,
-            status: None,
-            name: None,
-            ports: Vec::new(),
-            parent: None,
-            children: Vec::new(),
-            manager: false,
-            tab: None,
-        };
+        let info = pane_info_for_test(43);
         let theme = Theme::new(Appearance::Dark);
         let (handle, _view) = cx.update(|cx| {
             gpui_kit::init(cx);

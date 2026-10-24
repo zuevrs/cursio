@@ -6,7 +6,7 @@ use super::ended::Why;
 use crate::chat::{Choose, Command, Event, Setting};
 use crate::session::Session;
 use crate::theme::Appearance;
-use crate::wire::PaneInfo;
+use crate::wire::{PaneInfo, pane_info_for_test};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, AppContext as _, InputEvent as _, TestAppContext, WindowOptions};
 use std::cell::RefCell;
@@ -85,24 +85,7 @@ pub(super) fn room_of(cx: &mut TestAppContext, up: bool, events: Vec<Event>) -> 
     if !up {
         session.close();
     }
-    let info = PaneInfo {
-        id: 3,
-        pid: 1,
-        cols: 80,
-        rows: 24,
-        scrollback: 100,
-        process: "cursio".into(),
-        cwd: None,
-        title: None,
-        exited: None,
-        status: None,
-        name: None,
-        ports: Vec::new(),
-        parent: None,
-        children: Vec::new(),
-        manager: false,
-        tab: None,
-    };
+    let info = PaneInfo { process: "cursio".into(), ..pane_info_for_test(3) };
     let theme = Theme::new(Appearance::Dark);
     let look = Look { theme, dim: gpui_kit::hsla(0.0, 0.0, 0.6, 1.0), red: gpui_kit::hsla(0.0, 0.8, 0.6, 1.0) };
     cx.update(|cx| {

@@ -258,6 +258,7 @@ impl Workspace {
 #[cfg(all(test, feature = "offscreen"))]
 mod tests {
     use super::*;
+    use crate::wire::pane_info_for_test;
     use super::super::popover_kit::{click, drawn, theme, window};
     use gpui_kit::TestAppContext;
     use std::cell::RefCell;
@@ -297,24 +298,7 @@ mod tests {
     fn a_chat(window: &mut Window, cx: &mut Context<Hung>) -> Entity<ChatView> {
         let session = Session::connect(false).expect("a server inside the test");
         session.close();
-        let info = PaneInfo {
-            id: 3,
-            pid: 1,
-            cols: 80,
-            rows: 24,
-            scrollback: 100,
-            process: "cursio".into(),
-            cwd: None,
-            title: None,
-            exited: None,
-            status: None,
-            name: None,
-            ports: Vec::new(),
-            parent: None,
-            children: Vec::new(),
-            manager: false,
-            tab: None,
-        };
+        let info = PaneInfo { process: "cursio".into(), ..pane_info_for_test(3) };
         let theme = theme();
         let terminal = cx.new(|cx| Terminal::attach(&session, &info, theme.term, cx));
         session.unregister(info.id);

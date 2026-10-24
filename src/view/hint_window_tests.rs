@@ -6,7 +6,7 @@ use super::*;
 use crate::history::{Cache, Place};
 use crate::session::Session;
 use crate::theme::Appearance;
-use crate::wire::PaneInfo;
+use crate::wire::{PaneInfo, pane_info_for_test};
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext, point, px};
@@ -53,24 +53,7 @@ impl Pane {
 
         let session = Session::connect(false).expect("a server inside the test");
         session.close();
-        let info = PaneInfo {
-            id: 81,
-            pid: 1,
-            cols: 80,
-            rows: 24,
-            scrollback: 100,
-            process: "zsh".into(),
-            cwd: Some(FOLDER.into()),
-            title: None,
-            exited: None,
-            status: None,
-            name: None,
-            ports: Vec::new(),
-            parent: None,
-            children: Vec::new(),
-            manager: false,
-            tab: None,
-        };
+        let info = PaneInfo { cwd: Some(FOLDER.into()), ..pane_info_for_test(81) };
         let theme = Theme::new(Appearance::Dark);
         let terminal = cx.update(|cx| cx.new(|cx| Terminal::attach(&session, &info, theme.term, cx)));
         session.unregister(81);

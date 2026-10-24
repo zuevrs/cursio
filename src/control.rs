@@ -3153,26 +3153,16 @@ mod seconds_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wire::pane_info_for_test;
     use crate::wire::PaneStatus;
 
     fn pane(id: u32, name: Option<&str>, process: &str) -> PaneInfo {
         PaneInfo {
-            id,
             pid: 100 + id,
-            cols: 80,
-            rows: 24,
-            scrollback: 100,
             process: process.to_string(),
             cwd: Some("/tmp/project".into()),
-            title: None,
-            exited: None,
-            status: None,
             name: name.map(str::to_string),
-            ports: Vec::new(),
-            parent: None,
-            children: Vec::new(),
-            manager: false,
-            tab: None,
+            ..pane_info_for_test(id)
         }
     }
 

@@ -826,6 +826,7 @@ mod switch_draft_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wire::pane_info_for_test;
     use crate::sessions::Product;
 
     #[test]
@@ -990,22 +991,10 @@ mod tests {
 
             // Tab 0: idle Claude Code Thread with session "sess-reopen"
             let info0 = PaneInfo {
-                id: 10,
                 pid: 110,
-                cols: 80,
-                rows: 24,
-                scrollback: 100,
                 process: "cursio".to_string(),
                 cwd: Some("/tmp".to_string()),
-                title: None,
-                exited: None,
-                status: None,
-                name: None,
-                ports: Vec::new(),
-                parent: None,
-                children: Vec::new(),
-                manager: false,
-                tab: None,
+                ..pane_info_for_test(10)
             };
             let p0 = ws.attach_pane(&info0, window, cx);
             ws.session.unregister(p0);
@@ -1037,22 +1026,10 @@ mod tests {
 
             // Tab 1: Claude Code terminal pane with session "sess-switch"
             let info1 = PaneInfo {
-                id: 11,
                 pid: 111,
-                cols: 80,
-                rows: 24,
-                scrollback: 100,
                 process: "claude".to_string(),
                 cwd: Some("/tmp".to_string()),
-                title: None,
-                exited: None,
-                status: None,
-                name: None,
-                ports: Vec::new(),
-                parent: None,
-                children: Vec::new(),
-                manager: false,
-                tab: None,
+                ..pane_info_for_test(11)
             };
             let p1 = ws.attach_pane(&info1, window, cx);
             ws.session.unregister(p1);
@@ -1189,22 +1166,10 @@ mod tests {
             ws.persist = false;
 
             let info = PaneInfo {
-                id: 20,
                 pid: 200,
-                cols: 80,
-                rows: 24,
-                scrollback: 100,
                 process: "cursio".to_string(),
                 cwd: Some("/tmp".to_string()),
-                title: None,
-                exited: None,
-                status: None,
-                name: None,
-                ports: Vec::new(),
-                parent: None,
-                children: Vec::new(),
-                manager: false,
-                tab: None,
+                ..pane_info_for_test(20)
             };
             let p0 = ws.attach_pane(&info, window, cx);
             ws.session.unregister(p0);
@@ -1359,22 +1324,10 @@ mod tests {
                 (32u32, 302u32, "cursor-agent", empty_for_ws.as_str()),
             ] {
                 let info = PaneInfo {
-                    id,
                     pid,
-                    cols: 80,
-                    rows: 24,
-                    scrollback: 100,
                     process: process.to_string(),
                     cwd: Some(cwd.to_string()),
-                    title: None,
-                    exited: None,
-                    status: None,
-                    name: None,
-                    ports: Vec::new(),
-                    parent: None,
-                    children: Vec::new(),
-                    manager: false,
-                    tab: None,
+                    ..pane_info_for_test(id)
                 };
                 let pane_id = ws.attach_pane(&info, window, cx);
                 ws.session.unregister(pane_id);
@@ -1462,22 +1415,10 @@ mod tests {
             let mut ws = crate::workspace::door_tests::quiet_workspace(window, cx);
             for (id, pid, process) in [(10u32, 100u32, "cursio"), (11u32, 101u32, "claude"), (12u32, 102u32, "claude")] {
                 let info = PaneInfo {
-                    id,
                     pid,
-                    cols: 80,
-                    rows: 24,
-                    scrollback: 100,
                     process: process.to_string(),
                     cwd: Some("/tmp".to_string()),
-                    title: None,
-                    exited: None,
-                    status: None,
-                    name: None,
-                    ports: Vec::new(),
-                    parent: None,
-                    children: Vec::new(),
-                    manager: false,
-                    tab: None,
+                    ..pane_info_for_test(id)
                 };
                 let pane_id = ws.attach_pane(&info, window, cx);
                 ws.session.unregister(pane_id);

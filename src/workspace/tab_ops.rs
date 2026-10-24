@@ -841,6 +841,7 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wire::pane_info_for_test;
 
     #[test]
     fn closing_asks_table_for_pinned_and_busy_panes() {
@@ -901,24 +902,7 @@ mod tests {
 
     #[cfg(feature = "offscreen")]
     fn test_pane_info(id: PaneId, process: &str) -> PaneInfo {
-        PaneInfo {
-            id,
-            pid: id + 100,
-            cols: 80,
-            rows: 24,
-            scrollback: 100,
-            process: process.to_string(),
-            cwd: Some("/tmp".to_string()),
-            title: None,
-            exited: None,
-            status: None,
-            name: None,
-            ports: Vec::new(),
-            parent: None,
-            children: Vec::new(),
-            manager: false,
-            tab: None,
-        }
+        PaneInfo { pid: id + 100, process: process.to_string(), cwd: Some("/tmp".to_string()), ..pane_info_for_test(id) }
     }
 
     #[cfg(feature = "offscreen")]

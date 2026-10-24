@@ -812,6 +812,32 @@ pub struct PaneInfo {
     pub tab: Option<u32>,
 }
 
+/// What a test says of a pane when it is not what the test is about: a shell with the process id 1, 80 by 24 with a scrollback of 100,
+/// and nothing else (no folder, title, status, name, ports, parent, children, tab; not a manager; not exited). A test names only what it
+/// cares about, as `PaneInfo { process: "cursio".into(), ..pane_info_for_test(7) }`, and a field that `PaneInfo` gains is said here once
+/// and not in each literal. The values are the ones that most of the literals of the tests gave (b91 counted them).
+#[cfg(test)]
+pub(crate) fn pane_info_for_test(id: u32) -> PaneInfo {
+    PaneInfo {
+        id,
+        pid: 1,
+        cols: 80,
+        rows: 24,
+        scrollback: 100,
+        process: "zsh".into(),
+        cwd: None,
+        title: None,
+        exited: None,
+        status: None,
+        name: None,
+        ports: Vec::new(),
+        parent: None,
+        children: Vec::new(),
+        manager: false,
+        tab: None,
+    }
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub enum Reply {
     Welcome {
@@ -1584,24 +1610,7 @@ mod tests {
             };
             assert_eq!(read, request);
         }
-        let info = PaneInfo {
-            id: 1 << 20,
-            pid: 9,
-            cols: 100,
-            rows: 30,
-            scrollback: 100,
-            process: "zsh".into(),
-            cwd: None,
-            title: None,
-            exited: None,
-            status: None,
-            name: Some("review".into()),
-            ports: Vec::new(),
-            parent: None,
-            children: Vec::new(),
-            manager: false,
-            tab: None,
-        };
+        let info = PaneInfo { pid: 9, cols: 100, rows: 30, name: Some("review".into()), ..pane_info_for_test(1 << 20) };
         let replies = [
             Reply::Launched { pane: 7 },
             Reply::Text { pane: 7, text: "$ ls\nfile\n".into() },

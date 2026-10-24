@@ -515,22 +515,16 @@ fn sdk_and_host_protocol_structs_agree_on_every_field_name() {
     });
     assert_wire_roundtrip::<proto::PanesListResult, sdk::PanesListReply>(&proto::PanesListResult {
         panes: vec![crate::wire::PaneInfo {
-            id: 1,
             pid: 99,
             cols: 120,
             rows: 40,
             scrollback: 5000,
-            process: "zsh".into(),
             cwd: Some("/tmp".into()),
             title: Some("zsh".into()),
-            exited: None,
-            status: None,
             name: Some("main".into()),
             ports: vec![3000],
-            parent: None,
             children: vec![2],
-            manager: false,
-            tab: None,
+            ..crate::wire::pane_info_for_test(1)
         }],
     });
     assert_wire_roundtrip::<proto::PaneFocusedResult, sdk::PaneFocusedReply>(&proto::PaneFocusedResult {

@@ -1,4 +1,5 @@
 use super::*;
+use crate::wire::pane_info_for_test;
 
 #[test]
 fn slice_spans_keeps_total_height_and_item_positions_exact() {
@@ -32,22 +33,10 @@ mod window_tests {
     // S3-12, and these tests are of how many rows and cards a window of many draws.
     fn agent(id: u32) -> PaneInfo {
         PaneInfo {
-            id,
             pid: id + 100,
-            cols: 80,
-            rows: 24,
-            scrollback: 100,
             process: "claude".to_string(),
             cwd: Some("/tmp/project".to_string()),
-            title: None,
-            exited: None,
-            status: None,
-            name: None,
-            ports: Vec::new(),
-            parent: None,
-            children: Vec::new(),
-            manager: false,
-            tab: None,
+            ..pane_info_for_test(id)
         }
     }
 

@@ -1,4 +1,5 @@
 use super::*;
+use crate::wire::pane_info_for_test;
 
 /// A project folder of this run's own, with a source file that has one function in it.
 pub(super) fn a_project(name: &str) -> PathBuf {
@@ -747,24 +748,7 @@ fn two_threads_in_one_folder_never_share_a_draft(cx: &mut TestAppContext) {
 
     let session = Session::connect(false).expect("a server inside the test");
     session.close();
-    let info2 = PaneInfo {
-        id: 4,
-        pid: 1,
-        cols: 80,
-        rows: 24,
-        scrollback: 100,
-        process: "cursio".into(),
-        cwd: Some("/w-same-folder".into()),
-        title: None,
-        exited: None,
-        status: None,
-        name: None,
-        ports: Vec::new(),
-        parent: None,
-        children: Vec::new(),
-        manager: false,
-        tab: None,
-    };
+    let info2 = PaneInfo { process: "cursio".into(), cwd: Some("/w-same-folder".into()), ..pane_info_for_test(4) };
     let theme = Theme::new(Appearance::Dark);
     let view2 = cx
         .update_window(handle, |_, window, cx| {
