@@ -1,6 +1,7 @@
 //! A rate limit rotates the active profile: the store is written with the next one active, and the Thread is told which profile it is
-//! on now. When the store cannot be written the next start is on the profile that was active, so nothing may be told of a switch: what
-//! the rotation gives back is what "no other profile" gives (b102). Every file is in a folder of the test's own.
+//! on now. When the store cannot be written the next start is on the profile that was active, so nothing may be told of a switch: the
+//! rotation gives back no profile (b102), and since b114 it gives back why, where it gave back what "no other profile" gives. Every file
+//! is in a folder of the test's own.
 
 use super::*;
 use crate::atomic_file::kit;
@@ -26,7 +27,7 @@ fn active(base: &Path, product: Product) -> Option<String> {
 }
 
 #[test]
-fn a_rotation_whose_store_cannot_be_written_switched_nothing_and_gives_back_what_no_other_profile_gives() {
+fn a_rotation_whose_store_cannot_be_written_switched_nothing_and_gives_back_why() {
     let base = kit::folder("accounts-refused");
     add_in(&base, Product::Claude, "work", 100).unwrap();
     add_in(&base, Product::Claude, "team", 100).unwrap();
@@ -34,13 +35,16 @@ fn a_rotation_whose_store_cannot_be_written_switched_nothing_and_gives_back_what
     std::fs::remove_file(state_file(&base)).unwrap();
     std::fs::create_dir(state_file(&base)).unwrap();
     assert!(save_store(&base, &Store::default()).is_err());
-    assert!(
-        rotate_on_limit_in(&base, Product::Claude, "work", 101).is_none(),
-        "a switch that was not stored was given back as made"
+    // Mended to the new fact (b114): this said `.is_none()`, which is also what there being no other profile gives (b102); the failure
+    // is what comes back now, with its cause, and no profile.
+    assert_eq!(
+        rotate_on_limit_in(&base, Product::Claude, "work", 101),
+        Err("it is a folder, not a file".to_string()),
+        "a switch that was not stored was given back as made, or as if there were no other profile"
     );
-    // The same when there is no other profile at all: the same answer, and nothing else came of it.
+    // The same when there is no other profile at all: the store is what stops it first, and nothing else came of it.
     std::fs::remove_dir_all(base.join("claude").join("team")).unwrap();
-    assert!(rotate_on_limit_in(&base, Product::Claude, "work", 102).is_none());
+    assert_eq!(rotate_on_limit_in(&base, Product::Claude, "work", 102), Err("it is a folder, not a file".to_string()));
     assert!(state_file(&base).is_dir(), "nothing was made in the place of the store");
     let _ = std::fs::remove_dir_all(&base);
 }
@@ -67,7 +71,9 @@ fn the_note_of_a_rate_limit_does_not_say_that_a_profile_was_switched_to_when_the
     assert_eq!(outcome.exhausted_profile, "work");
     assert!(outcome.next_profile.is_none() && outcome.handoff_env.is_none(), "a profile that was not switched to was handed over: {outcome:?}");
     assert!(!outcome.auto_rotated, "the Thread was told that the active profile was rotated");
-    assert_eq!(outcome.note(), "Rate limit reached on profile work; no other ready profile available");
+    // Mended to the new fact (b114): the store could not take the change, and the line says that and why, where it said that there was no
+    // other profile, which was not true (there is `team`).
+    assert_eq!(outcome.note(), "Rate limit reached on profile work; could not save the change: permission was denied");
     assert_eq!(active(&base, Product::Claude).as_deref(), Some("work"), "the next start is on the profile it was on");
     drop(put_right);
     let _ = std::fs::remove_dir_all(&base);
