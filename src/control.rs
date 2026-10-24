@@ -290,7 +290,7 @@ fn clip(text: &str, width: usize) -> String {
     if one_line.chars().count() <= width {
         return one_line;
     }
-    let mut cut: String = one_line.chars().take(width.saturating_sub(1)).collect();
+    let mut cut = crate::graphemes::head(&one_line, width.saturating_sub(1)).to_string();
     cut.push('\u{2026}');
     cut
 }
@@ -4007,3 +4007,6 @@ mod tests {
     include!("control_terminal_stop_tests.rs");
     include!("control_start_prompt_tests.rs");
 }
+
+#[cfg(test)]
+mod cluster_cut_tests;
