@@ -67,6 +67,7 @@ impl Workspace {
                     .text_color(theme.text)
                     .child(SharedString::from(plan.head.title.clone())),
             )
+            .children(plan.head.number.clone().map(|number| div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(number))))
             .child(div().flex_none().text_size(px(11.5)).text_color(theme.text_dim).child(plan.head.state));
         let words = div()
             .min_w_0()
@@ -90,6 +91,7 @@ impl Workspace {
             .items_center()
             .gap(px(design::SM))
             .child(widgets::dot(branch_dot(plan.verdict.tone, theme), 7.0))
+            .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(format!("Into {}", plan.base))))
             .child(words);
         let mut block = div().flex_none().w_full().flex().flex_col().pb(px(8.0)).child(probe::named(head, || "branch-head".to_string())).child(probe::named(verdict, || "branch-verdict".to_string()));
         // accent: own-colour — the dots of his own commits in the graph, his lane blue and the base's grey as in the owner's picture of the Branch view
@@ -125,8 +127,7 @@ impl Workspace {
                         .text_size(px(11.0))
                         .text_color(theme.warn)
                         .child(SharedString::from(count.to_string()))
-                }))
-                .child(div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(line.age.clone())));
+                }));
             block = block.child(probe::named(row, move || format!("branch-row-{ix}")));
         }
         if let Some(earlier) = plan.earlier.as_ref() {

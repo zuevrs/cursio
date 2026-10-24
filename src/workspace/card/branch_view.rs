@@ -22,8 +22,6 @@ pub(in crate::workspace) struct Facts<'a> {
     pub probe: Option<&'a Result<Probe, gitops::Error>>,
     /// Whether the Board's merge sheet can be opened from here. It is the one place a merge is made, and only the folder of a Task has it.
     pub merge_door: bool,
-    /// Now, in seconds since 1970, for the ages of the commits.
-    pub now: i64,
 }
 
 /// The one thing that can be done at the foot of the view.
@@ -59,8 +57,10 @@ impl Button {
 /// The head: what the branch is and its state in a word.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::workspace) struct Head {
-    /// `#15 Rename parse to read`, or the name of the branch where there is no pull request.
+    /// `Rename parse to read`, or the name of the branch where there is no pull request.
     pub title: String,
+    /// `#15`, after the title and in a fainter ink (as the owner's picture has it): none where there is no pull request.
+    pub number: Option<String>,
     /// `Open`, `Draft`, `Merged`, `Closed`, or `No pull request`.
     pub state: &'static str,
 }
@@ -80,8 +80,6 @@ pub(in crate::workspace) struct Line {
     pub lane: Lane,
     pub short: String,
     pub subject: String,
-    /// `22m`, `1h`: how long ago it was written.
-    pub age: String,
     /// It is where the branch left the base.
     pub fork: bool,
     /// How many places this commit of the base clashes in with the branch (the base's new commits are tinted when they do).
@@ -102,6 +100,8 @@ pub(in crate::workspace) struct Foot {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::workspace) struct Plan {
     pub head: Head,
+    /// What the branch would be merged into (`main`): the verdict row says `Into main` at its left.
+    pub base: String,
     pub verdict: Verdict,
     pub rows: Vec<Line>,
     /// `+3 earlier`, when the log goes on beyond the rows.
@@ -195,9 +195,8 @@ fn clashing(probe: Option<&Result<Probe, gitops::Error>>) -> Option<(usize, bool
     }
 }
 
-/// The rows of the graph, each with how long ago it was written and, for a commit of the base that the probe found to clash with the
-/// branch, in how many places.
-fn lines(graph: &Graph, probe: Option<&Result<Probe, gitops::Error>>, now: i64) -> Vec<Line> {
+/// The rows of the graph, each with, for a commit of the base that the probe found to clash with the branch, in how many places.
+fn lines(graph: &Graph, probe: Option<&Result<Probe, gitops::Error>>) -> Vec<Line> {
     let clashes = |oid: &str| -> Option<usize> {
         let Some(Ok(Probe::Conflicts { files, .. })) = probe else { return None };
         let total: usize = files.iter().filter(|file| file.by.as_ref().is_some_and(|by| by.oid == oid)).map(|file| file.hunks).sum();
@@ -210,7 +209,6 @@ fn lines(graph: &Graph, probe: Option<&Result<Probe, gitops::Error>>, now: i64) 
             lane: row.lane,
             short: row.commit.short.clone(),
             subject: row.commit.subject.clone(),
-            age: crate::elapsed::span((now - row.commit.time).max(0)),
             fork: row.fork,
             clashes: if row.lane == Lane::Base { clashes(&row.commit.oid) } else { None },
             names: row.refs.clone(),
@@ -238,7 +236,7 @@ fn checks_line(pr: &Pr) -> Option<String> {
 }
 
 /// The block for a branch that has a pull request.
-fn with_pull_request(pr: &Pr, graph: Option<&Graph>, probe: Option<&Result<Probe, gitops::Error>>, merge_door: bool, now: i64) -> Plan {
+fn with_pull_request(pr: &Pr, graph: Option<&Graph>, probe: Option<&Result<Probe, gitops::Error>>, merge_door: bool) -> Plan {
     let holds = pr.holds();
     let first = holds.first();
     let state = match pr.state {
@@ -251,7 +249,7 @@ fn with_pull_request(pr: &Pr, graph: Option<&Graph>, probe: Option<&Result<Probe
     let clash = if conflicts { clashing(probe) } else { None };
     let verdict = match first {
         None => Verdict { words: "ready".to_string(), tone: Tone::Done, conflicts: None },
-        Some(Hold::Merged) => Verdict { words: format!("merged into {}", pr.base), tone: Tone::Done, conflicts: None },
+        Some(Hold::Merged) => Verdict { words: "merged".to_string(), tone: Tone::Done, conflicts: None },
         Some(Hold::Closed) => Verdict { words: "closed without merging".to_string(), tone: Tone::Quiet, conflicts: None },
         Some(Hold::Pending { .. }) => Verdict { words: "waiting for checks".to_string(), tone: Tone::Waiting, conflicts: None },
         Some(Hold::Failing { count, .. }) => {
@@ -287,9 +285,10 @@ fn with_pull_request(pr: &Pr, graph: Option<&Graph>, probe: Option<&Result<Probe
         foot
     });
     Plan {
-        head: Head { title: format!("#{} {}", pr.number, pr.title), state },
+        head: Head { title: pr.title.clone(), number: Some(format!("#{}", pr.number)), state },
+        base: pr.base.clone(),
         verdict,
-        rows: graph.map(|graph| lines(graph, probe, now)).unwrap_or_default(),
+        rows: graph.map(|graph| lines(graph, probe)).unwrap_or_default(),
         earlier: graph.and_then(earlier_said),
         checks: checks_line(pr),
         foot,
@@ -299,26 +298,29 @@ fn with_pull_request(pr: &Pr, graph: Option<&Graph>, probe: Option<&Result<Probe
 
 /// The block for a branch that has no pull request: its commits beside the base, what the merge would be, and the one button that makes
 /// one, or settles the conflicts first where there are any.
-fn without_pull_request(graph: &Graph, probe: Option<&Result<Probe, gitops::Error>>, now: i64) -> Plan {
+fn without_pull_request(graph: &Graph, probe: Option<&Result<Probe, gitops::Error>>) -> Plan {
     let ahead = graph.rows.iter().filter(|row| row.lane == Lane::Branch).count() + graph.earlier;
     let clash = clashing(probe);
+    // The row says `Into main` at its left, so the words here do not name the base again.
     let verdict = match (clash, probe) {
         (Some((count, many)), _) => Verdict { words: conflicts_said(count, many), tone: Tone::Waiting, conflicts: Some(count) },
-        (None, Some(Ok(Probe::Clean { base }))) => Verdict { words: format!("merges cleanly with {base}"), tone: Tone::Done, conflicts: None },
-        _ => Verdict { words: format!("into {}", graph.base), tone: Tone::Quiet, conflicts: None },
+        (None, Some(Ok(Probe::Clean { .. }))) => Verdict { words: "merges cleanly".to_string(), tone: Tone::Done, conflicts: None },
+        _ => Verdict { words: "not checked".to_string(), tone: Tone::Quiet, conflicts: None },
     };
+    // The words are short: they share the line with the button, in a panel that is not wide.
     let foot = match clash {
         Some((count, many)) => Some(Foot { words: conflicts_said(count, many), tone: Tone::Waiting, button: Some(Button::ResolveConflicts) }),
         None if has_own_commits(graph) => {
-            let words = format!("{} commit{} on this branch", crate::diff::thousands(ahead), if ahead == 1 { "" } else { "s" });
+            let words = format!("{} commit{}", crate::diff::thousands(ahead), if ahead == 1 { "" } else { "s" });
             Some(Foot { words, tone: Tone::Quiet, button: Some(Button::CreatePullRequest) })
         }
         None => None,
     };
     Plan {
-        head: Head { title: graph.branch.clone().unwrap_or_default(), state: "No pull request" },
+        head: Head { title: graph.branch.clone().unwrap_or_default(), number: None, state: "No pull request" },
+        base: graph.base.clone(),
         verdict,
-        rows: lines(graph, probe, now),
+        rows: lines(graph, probe),
         earlier: earlier_said(graph),
         checks: None,
         foot,
@@ -332,17 +334,17 @@ fn without_pull_request(graph: &Graph, probe: Option<&Result<Probe, gitops::Erro
 pub(in crate::workspace) fn plan(facts: &Facts, problem: Option<&str>) -> Option<Plan> {
     let graph = facts.graph.and_then(|graph| graph.as_ref().ok());
     match facts.pr? {
-        Ok(Some(pr)) => Some(with_pull_request(pr, graph, facts.probe, facts.merge_door, facts.now)),
+        Ok(Some(pr)) => Some(with_pull_request(pr, graph, facts.probe, facts.merge_door)),
         Ok(None) => {
             let graph = graph?;
-            has_own_commits(graph).then(|| without_pull_request(graph, facts.probe, facts.now))
+            has_own_commits(graph).then(|| without_pull_request(graph, facts.probe))
         }
         Err(_) => {
             let graph = graph?;
             if !has_own_commits(graph) {
                 return None;
             }
-            let mut plan = without_pull_request(graph, facts.probe, facts.now);
+            let mut plan = without_pull_request(graph, facts.probe);
             plan.foot = problem.map(|words| Foot { words: words.to_string(), tone: Tone::Quiet, button: None });
             Some(plan)
         }

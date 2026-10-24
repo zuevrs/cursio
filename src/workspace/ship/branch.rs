@@ -315,7 +315,7 @@ impl Workspace {
     /// request is the panel's own while the panel polls this folder (it is the same, handed down by `branch_fed`).
     pub(in crate::workspace) fn branch_facts_of<'a>(&'a self, root: &Path, merge_door: bool) -> Option<card::branch_view::Facts<'a>> {
         let folder = self.files.card.ship.folders.get(root)?;
-        Some(card::branch_view::Facts { pr: folder.pr.as_ref(), graph: folder.graph.as_ref(), probe: folder.probe.as_ref(), merge_door, now: unix_now() })
+        Some(card::branch_view::Facts { pr: folder.pr.as_ref(), graph: folder.graph.as_ref(), probe: folder.probe.as_ref(), merge_door })
     }
 
     /// What the hover on the count of conflicts says: a title and the two sides of each place that clashes, as the probe read them from the
@@ -418,11 +418,6 @@ impl Workspace {
             None => self.say_here("That ask does not fit the project as it is now.".to_string(), true, cx),
         }
     }
-}
-
-/// Now, in seconds since 1970.
-fn unix_now() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs() as i64)
 }
 
 /// The folders as the window keeps them.

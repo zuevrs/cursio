@@ -152,7 +152,7 @@ fn there_is_no_chip_where_nothing_is_known_or_github_could_not_be_asked_or_the_b
 }
 
 fn facts<'a>(pr: &'a Result<Option<Pr>, Error>, graph: &'a Result<Graph, Error>, probe: Option<&'a Result<Probe, Error>>, merge_door: bool) -> Facts<'a> {
-    Facts { pr: Some(pr), graph: Some(graph), probe, merge_door, now: NOW }
+    Facts { pr: Some(pr), graph: Some(graph), probe, merge_door }
 }
 
 #[test]
@@ -212,7 +212,9 @@ fn conflicts_have_one_button_that_fills_the_line_of_the_agent_and_the_count_and_
     let graph = Ok(graph());
     let probe = Ok(conflicts(vec![clash("src/a.rs", 1, "ccc3333"), clash("src/b.rs", 2, "ddd4444")]));
     let plan = plan(&facts(&clashing, &graph, Some(&probe), true), None).unwrap();
-    assert_eq!(plan.head, Head { title: "#15 Rename parse to read".into(), state: "Open" });
+    // Mended to the owner's picture: the title first, then the number in a fainter ink (it was `#15 Rename parse to read` in one piece).
+    assert_eq!(plan.head, Head { title: "Rename parse to read".into(), number: Some("#15".into()), state: "Open" });
+    assert_eq!(plan.base, "main", "the verdict row says `Into main` at its left");
     assert_eq!(plan.verdict, Verdict { words: "3 conflicts".into(), tone: Tone::Waiting, conflicts: Some(3) });
     assert_eq!(plan.foot, Some(Foot { words: "3 conflicts".into(), tone: Tone::Waiting, button: Some(Button::ResolveConflicts) }));
     assert_eq!(plan.checks, Some("5 of 5 checks passed".to_string()), "something is not green, so the checks are told");
@@ -220,8 +222,6 @@ fn conflicts_have_one_button_that_fills_the_line_of_the_agent_and_the_count_and_
     let lanes: Vec<(Lane, Option<usize>)> = plan.rows.iter().map(|line| (line.lane, line.clashes)).collect();
     assert_eq!(lanes, [(Lane::Branch, None), (Lane::Branch, None), (Lane::Base, Some(1)), (Lane::Base, Some(2)), (Lane::Base, None)]);
     assert!(plan.rows[4].fork, "the commit where the lanes parted is marked");
-    assert_eq!(plan.rows[0].age, "22m");
-    assert_eq!(plan.rows[2].age, "1h");
     // The probe is known from the folder, so without it GitHub's word is all there is: no count, and the same button.
     let plain = super::plan(&facts(&clashing, &graph, None, true), None).unwrap();
     assert_eq!(plain.verdict.words, "conflicts with main");
@@ -238,13 +238,16 @@ fn conflicts_have_one_button_that_fills_the_line_of_the_agent_and_the_count_and_
 fn a_branch_with_no_pull_request_has_one_button_that_makes_one_or_settles_the_conflicts_first() {
     let (none, graph) = (Ok(None), Ok(graph()));
     let plan = plan(&facts(&none, &graph, None, true), None).unwrap();
-    assert_eq!(plan.head, Head { title: "cursio/rename".into(), state: "No pull request" });
-    assert_eq!(plan.foot, Some(Foot { words: "2 commits on this branch".into(), tone: Tone::Quiet, button: Some(Button::CreatePullRequest) }));
+    assert_eq!(plan.head, Head { title: "cursio/rename".into(), number: None, state: "No pull request" });
+    // Mended to the panel's width: the words share the line with the button, so `2 commits on this branch` (cut to `2 commits o...` at the
+    // panel's usual width) is `2 commits`.
+    assert_eq!(plan.foot, Some(Foot { words: "2 commits".into(), tone: Tone::Quiet, button: Some(Button::CreatePullRequest) }));
     assert_eq!(plan.tone, Tone::Quiet);
     // What the merge would be, when the probe has said.
     let clean = Ok(Probe::Clean { base: "main".into() });
     let said = super::plan(&facts(&none, &graph, Some(&clean), true), None).unwrap();
-    assert_eq!(said.verdict, Verdict { words: "merges cleanly with main".into(), tone: Tone::Done, conflicts: None });
+    // The row says `Into main` at its left, so the words do not name the base again (they were `merges cleanly with main`).
+    assert_eq!(said.verdict, Verdict { words: "merges cleanly".into(), tone: Tone::Done, conflicts: None });
     // Conflicts come first: a pull request is made of a branch that merges.
     let probe = Ok(conflicts(vec![clash("src/a.rs", 2, "ccc3333")]));
     let said = super::plan(&facts(&none, &graph, Some(&probe), true), None).unwrap();
@@ -271,7 +274,7 @@ fn the_graph_is_at_most_six_rows_and_the_rest_is_counted() {
     let plan = plan(&facts(&Ok(None), &big, None, true), None).unwrap();
     assert_eq!(plan.rows.len(), 6);
     assert_eq!(plan.earlier, Some("+3 earlier".to_string()));
-    assert_eq!(plan.foot.unwrap().words, "9 commits on this branch");
+    assert_eq!(plan.foot.unwrap().words, "9 commits");
     // A log that stopped at its limit says it is more than that.
     let capped = Ok(graph_from(&[("1111111", "work", 1, "branch", false)], 500, true));
     assert_eq!(super::plan(&facts(&Ok(None), &capped, None, true), None).unwrap().earlier, Some("+500+ earlier".to_string()));

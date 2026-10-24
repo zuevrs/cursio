@@ -324,11 +324,10 @@ fn green() -> Vec<Check> {
 
 /// Two commits of his, and the commit where the branch left `main`.
 fn graph(branch: &str) -> Graph {
-    let now = unix_now();
-    let row = |oid: &str, subject: &str, ago: i64, lane: &str, fork: bool| {
-        json!({ "oid": oid, "short": oid, "subject": subject, "author": "A", "time": now - ago, "lane": lane, "parents": [], "refs": [], "fork": fork })
+    let row = |oid: &str, subject: &str, lane: &str, fork: bool| {
+        json!({ "oid": oid, "short": oid, "subject": subject, "author": "A", "time": 1_800_000_000, "lane": lane, "parents": [], "refs": [], "fork": fork })
     };
-    let rows = vec![row("aaa1111", "Rename the entry points", 600, "branch", false), row("bbb2222", "Fix whitespace", 1200, "branch", false), row("ccc3333", "Start", 7200, "base", true)];
+    let rows = vec![row("aaa1111", "Rename the entry points", "branch", false), row("bbb2222", "Fix whitespace", "branch", false), row("ccc3333", "Start", "base", true)];
     serde_json::from_value(json!({ "base": "main", "branch": branch, "rows": rows, "earlier": 0, "capped": false })).unwrap()
 }
 
