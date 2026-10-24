@@ -652,6 +652,12 @@ fn write_plan(library: &Library, plan: &Plan) -> Result<(), String> {
     // the turn is from the first read to the last write, so that the second finds the file as the first left it and says so below,
     // instead of writing over it, or meeting the staging file of the ledger or of the agent's file that the first is writing.
     let _held = crate::install::hold(&target);
+    // The ledger is ONE file for the files of every agent, and the turn above is of the folder of one agent's file: changes of the
+    // files of two agents at the same moment would each read the ledger as it was, and the one that wrote it second would take away
+    // what the first put in it (an entry in an agent's file that Cursio never takes out again). Its read, its change and its write are a
+    // turn of their own, taken after the agent file's and let go of before it, always in that order, so that none waits for another
+    // that waits for it.
+    let _ledger_turn = crate::install::hold(&library.ledger_file());
     let old = load_ledger(library)?;
     let mut ledger = old.clone();
     let now = read_agent_file(&target).map_err(|why| format!("{} {why}", shown(&plan.file)))?;
@@ -803,6 +809,8 @@ pub fn forget(library: &Library, folders: &Folders, name: &str) -> Vec<Line> {
 
 #[cfg(test)]
 mod turn_tests;
+#[cfg(test)]
+mod ledger_tests;
 
 #[cfg(test)]
 mod tests {
