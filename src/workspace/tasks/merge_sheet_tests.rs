@@ -329,6 +329,55 @@ fn the_sheet_merges_the_pull_request_it_shows_once_as_one_squash_and_the_card_fo
     assert!(root.join("kept.txt").exists(), "the folder of the task is left where it was");
 }
 
+/// When the poll of the Changes panel would next ask GitHub about its pull request, as the panel's watcher says it.
+fn next_look_of_the_panel(cx: &mut TestAppContext, window: &Opened) -> std::time::Duration {
+    cx.update(|cx| window.workspace.read(cx).files.card.ship.prs.watcher.next_in(std::time::Instant::now())).expect("the window is shown")
+}
+
+/// The panel read the pull request a moment ago, with its checks done: its next look is the quiet one (`gitops::watcher::QUIET`, two minutes).
+fn the_panel_has_read(cx: &mut TestAppContext, window: &Opened, pr: Pr) {
+    window
+        .handle
+        .update(cx, |_, _, cx| window.workspace.update(cx, |ws, _| ws.files.card.ship.prs.watcher.record(std::time::Instant::now(), &Ok(Some(pr)))))
+        .expect("the window is open");
+}
+
+#[gpui_kit::test]
+fn the_end_of_a_merge_asks_the_poll_of_the_changes_panel_to_look_again_and_does_not_leave_its_pull_request_open_for_two_minutes(cx: &mut TestAppContext) {
+    let (gh, root) = (StandIn::new("poll"), folder("poll"));
+    gh.view(&ready_view(12));
+    gh.after_the_merge(&merged_view(12));
+    let sheet = open_sheet(cx, &root, looked(Some(pr_of(12))));
+    the_panel_has_read(cx, &sheet, pr_of(12));
+    let before = next_look_of_the_panel(cx, &sheet);
+    assert!(before > gitops::watcher::BUSY, "its next look is the quiet one, two minutes after its last: {before:?}");
+
+    confirm(cx, &sheet);
+
+    assert_eq!(gh.merges(), ["pr merge 12 --squash"], "{:?}", gh.calls());
+    let after = next_look_of_the_panel(cx, &sheet);
+    assert!(
+        after <= gitops::watcher::BUSY,
+        "the line `ship pr:` of the panel and its chip would say open until its next look; the merge's end nudges the poll: {after:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn a_merge_that_github_refused_leaves_the_poll_of_the_changes_panel_as_it_was(cx: &mut TestAppContext) {
+    let (gh, root) = (StandIn::new("poll-refused"), folder("poll-refused"));
+    gh.view(&ready_view(12));
+    gh.refuses("X Pull request #12 is not mergeable: the base branch policy prohibits the merge.");
+    let sheet = open_sheet(cx, &root, looked(Some(pr_of(12))));
+    the_panel_has_read(cx, &sheet, pr_of(12));
+
+    confirm(cx, &sheet);
+
+    assert_eq!(gh.merges(), ["pr merge 12 --squash"], "{:?}", gh.calls());
+    assert!(is_open(cx, &sheet), "the sheet stays over a refusal");
+    let wait = next_look_of_the_panel(cx, &sheet);
+    assert!(wait > gitops::watcher::BUSY, "nothing changed on GitHub, so the panel is not asked to look again: {wait:?}");
+}
+
 #[gpui_kit::test]
 fn nothing_but_the_sheets_own_confirm_merges_and_cancel_escape_a_click_beside_it_and_enter_over_a_held_one_do_not(cx: &mut TestAppContext) {
     let (gh, root) = (StandIn::new("only"), folder("only"));
