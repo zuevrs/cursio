@@ -30,6 +30,7 @@ mod start_studies;
 mod launcher_start;
 mod log_line_cut;
 mod currency_cut;
+mod goal_end;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {

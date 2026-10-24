@@ -522,6 +522,12 @@ impl Goal {
         matches!(self.status.to_ascii_lowercase().as_str(), "completed" | "done" | "aborted" | "failed" | "stopped")
     }
 
+    /// Whether the agent still works towards it: what it begins between turns is work only while this is so (`Engine::at_work`), and the
+    /// Thread's work of that kind ends when it is not (`ChatLog::apply`): one word for both, so that they do not part.
+    pub fn goes_on(&self) -> bool {
+        !self.is_done() && !self.is_paused()
+    }
+
     /// Formats spent tokens, token budget, and elapsed time into one quiet summary (`12.4k / 50k · 1m 20s`).
     pub fn budget_words(&self) -> Option<String> {
         let mut parts = Vec::new();
@@ -969,6 +975,10 @@ pub struct Retry {
 pub struct Working {
     pub doing: Option<String>,
     began: Instant,
+    /// Told as work with no `Started` before it: what omp's goal begins between turns. The end of a turn takes `Working` away (`Done`) and
+    /// this has no turn to end, so the end of the goal does (`Goal`). A window that comes late to a turn whose `Started` is no longer kept
+    /// is told the same way and is taken for this one: the end of a goal then puts the Thread at rest until the agent's next call.
+    between_turns: bool,
 }
 
 impl Working {
@@ -1439,7 +1449,7 @@ impl ChatLog {
                     }
                     self.touch(at);
                 }
-                self.working = Some(Working { doing: None, began: Instant::now() });
+                self.working = Some(Working { doing: None, began: Instant::now(), between_turns: false });
             }
             Event::Working { doing, secs } => {
                 let began = Instant::now().checked_sub(Duration::from_secs(secs)).unwrap_or_else(Instant::now);
@@ -1449,7 +1459,7 @@ impl ChatLog {
                         // What it was told of is the better clock.
                         working.began = began;
                     }
-                    None => self.working = Some(Working { doing, began }),
+                    None => self.working = Some(Working { doing, began, between_turns: true }),
                 }
             }
             Event::Done { how, words, secs } => {
@@ -1541,7 +1551,14 @@ impl ChatLog {
                     }
                 }
             }
-            Event::Goal { goal } => self.goal = goal,
+            Event::Goal { goal } => {
+                // The work that was told between turns was the goal's: with the goal over (done, paused, none) there is nothing at work, and
+                // the Thread would show Stop for good, with no turn to stop. What a turn began is the turn's, and its end takes it away.
+                if goal.as_ref().is_none_or(|goal| !goal.goes_on()) && self.working.as_ref().is_some_and(|working| working.between_turns) {
+                    self.working = None;
+                }
+                self.goal = goal;
+            }
             Event::EditorText { text } => self.editor_prefill = Some((self.told, text)),
             Event::Loading { total } => self.loading_total = (total > 0).then_some(total),
             Event::Titled { title } => self.title = title,

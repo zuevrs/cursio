@@ -991,10 +991,11 @@ impl Engine {
 
     /// Whether what the agent begins is work to tell of: a turn is open, or omp's goal goes on between turns. A call that comes when
     /// neither is the case (the turn was over, and the agent goes on) is shown as it is, but is not told as work: only the end of a
-    /// turn takes `Working` away, so the Thread would say Working for good, with a Stop that has no turn to stop.
+    /// turn takes `Working` away, so the Thread would say Working for good, with a Stop that has no turn to stop. The work told for the
+    /// goal has no turn to end either: the end of the goal takes it away, in the Thread (`ChatLog::apply`, `Event::Goal`).
     fn at_work(&self) -> bool {
         matches!(self.phase, Phase::Turn(_))
-            || matches!(&self.chat.goal, Some(chat::Event::Goal { goal: Some(goal) }) if !goal.is_done() && !goal.is_paused())
+            || matches!(&self.chat.goal, Some(chat::Event::Goal { goal: Some(goal) }) if goal.goes_on())
     }
 
     /// What there is to show of what the agent said or did.
