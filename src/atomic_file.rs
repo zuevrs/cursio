@@ -25,6 +25,8 @@ pub(crate) mod kit;
 mod tests;
 #[cfg(test)]
 mod aside_tests;
+#[cfg(test)]
+mod piece_tests;
 
 /// Who may use a file that is made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,8 +99,25 @@ fn staging_beside(target: &Path) -> PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let mut name = target.file_name().unwrap_or_default().to_os_string();
-    name.push(format!(".{}-{}.part", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    name.push(piece_suffix(std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
     target.with_file_name(name)
+}
+
+/// What a write adds to the name of its file for the piece that it makes first: a dot, the number of the process, a dash, the piece's
+/// number in that process, and `.part`.
+fn piece_suffix(process: u32, n: u64) -> String {
+    format!(".{process}-{n}.part")
+}
+
+/// Whether `name` is the name of a piece that a write of the file called `file` made, and that a crash may have left: the file's name
+/// and then what `piece_suffix` makes of two numbers, and nothing else. Whatever cleans up after a crash (`scrollsave::prune`) names
+/// no more than this.
+pub(crate) fn is_piece_of(name: &str, file: &str) -> bool {
+    let Some(rest) = name.strip_prefix(file).and_then(|rest| rest.strip_prefix('.')).and_then(|rest| rest.strip_suffix(".part")) else {
+        return false;
+    };
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    !file.is_empty() && rest.split_once('-').is_some_and(|(process, n)| digits(process) && digits(n))
 }
 
 /// The new file, with its bytes and its mode from the first moment (one made with the usual mode and changed after is readable by
