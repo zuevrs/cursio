@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::machines::{Chip, Status};
-use crate::workspace::door_tests::quiet_workspace;
+use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::popover_kit::{spots, window};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
@@ -32,11 +32,14 @@ fn computers() -> Vec<Chip> {
     ]
 }
 
-/// A window with the tabs down the side and the computers of `computers` in the list, this Mac in front.
+/// A window with the tabs down the side and the computers of `computers` in the list, this Mac in front. It has one tab, because a window
+/// with none draws nothing (the last pane closing quits the app, and a frame may still be asked for before that happens).
 fn open(cx: &mut TestAppContext) -> Opened {
     let (guard, handle, workspace) = window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         ws.config.tabs = crate::config::TabsLayout::Vertical;
+        tab_of(&mut ws, &[1], "shell", window, cx);
+        ws.active = 0;
         ws
     });
     cx.update(|cx| {
