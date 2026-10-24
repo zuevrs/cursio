@@ -411,7 +411,7 @@ impl Render for ChatView {
         let calm = asking.is_none();
         let subagents = self.subagents_roster(cx).filter(|_| calm);
         let family = self.family_bar(window, cx).filter(|_| calm);
-        let status = self.edge(cx);
+        let status = self.edge(covered, wants_middle, cx);
         let footer = self.footer_bar(cx);
         // The line over the field stands in for a card of the conversation (the plan's while the agent works, the changes' once it has
         // ended) and watches whether the card is in sight: the first to say which card it is, is the one that is asked.

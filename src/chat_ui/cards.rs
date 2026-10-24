@@ -72,6 +72,12 @@ pub(super) fn starting_view(who: &str, command: Option<&str>, local: bool, theme
     Starting { who: who.to_string(), command: command.map(str::to_string), local, theme }.into_any_element()
 }
 
+/// The words of the line that says the agent is starting, wherever a Thread draws it: the empty room under a field that stands in the middle
+/// (`Starting`), and the pill over a field that stands at the foot (`ChatView::edge`, b50). One place for them, so that the line is the same.
+pub(super) fn starting_words(who: &str) -> String {
+    format!("Starting {}\u{2026}", if who.is_empty() { "the agent" } else { who })
+}
+
 /// How long an agent that is starting may say nothing before the line under `Starting` says what is known of why.
 const SILENT_AFTER: Duration = Duration::from_secs(20);
 
@@ -146,7 +152,6 @@ struct Silent {
 impl RenderOnce for Starting {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = self.theme;
-        let name = if self.who.is_empty() { "the agent".to_string() } else { self.who.clone() };
         let line = named(
             div()
                 .flex()
@@ -155,7 +160,7 @@ impl RenderOnce for Starting {
                 .text_size(px(THREAD_ROW))
                 .text_color(dim(theme))
                 .child(widgets::spinner(crate::controls::ICON_SMALL, theme.working(), "chat-starting"))
-                .child(SharedString::from(format!("Starting {name}\u{2026}"))),
+                .child(SharedString::from(starting_words(&self.who))),
             || "chat-starting".to_string(),
         );
         if steady() {

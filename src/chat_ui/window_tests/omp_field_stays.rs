@@ -21,7 +21,7 @@ const SAME: f32 = 1.0;
 
 /// How the pane of a Thread that has just begun came to be, as the window that made it knows before the program says a word.
 #[derive(Clone, Copy)]
-enum Begins {
+pub(super) enum Begins {
     /// A new Thread: nothing asked it to go back to anything.
     New,
     /// A Terminal that was switched to a Thread and found no session to go back to (`Terminal::begins_anew`).
@@ -30,7 +30,7 @@ enum Begins {
     Asked(&'static str),
 }
 
-fn hello(ready: bool, session: Option<&str>) -> Event {
+pub(super) fn hello(ready: bool, session: Option<&str>) -> Event {
     Event::Hello { who: "omp".into(), cwd: "/w".into(), ready, session: session.map(str::to_string) }
 }
 
@@ -58,7 +58,7 @@ fn commands(count: usize) -> Event {
 
 /// A window over the pane of an omp Thread that has just begun: the pane knows how it begins (`begins`) and the log has what the program
 /// said first (`first`), both before the first frame, as in the window that makes the pane and the view of its Thread.
-fn omp_window(cx: &mut TestAppContext, begins: Begins, first: Vec<Event>) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+pub(super) fn omp_window(cx: &mut TestAppContext, begins: Begins, first: Vec<Event>) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
     let guard = lock_window();
     #[cfg(unix)]
     {
@@ -101,9 +101,9 @@ fn omp_window(cx: &mut TestAppContext, begins: Begins, first: Vec<Event>) -> (Wi
 
 /// What a frame drew of the field, and what the room knew in it.
 #[derive(Clone, Debug)]
-struct Frame {
+pub(super) struct Frame {
     /// How long after the first frame, on the clock of the motion.
-    at: u64,
+    pub(super) at: u64,
     /// The top and the bottom of the card of the field; none where a band stands in its place (a Thread whose program ended).
     field: Option<(f32, f32)>,
     /// Whether the row over the field is drawn, which it is only where the field stands in the middle.
@@ -111,7 +111,7 @@ struct Frame {
     /// Whether the field is on a move between its two stands.
     moving: bool,
     /// The line of the log, the state, what the room wanted and what stood in it, for a failure to say.
-    line: String,
+    pub(super) line: String,
 }
 
 /// One word for an item of the log.
@@ -189,7 +189,7 @@ impl Frame {
 type Moment = (u64, Vec<Event>);
 
 /// The frames of a script: the window at its size, then for each moment what is heard at it and a frame.
-fn play(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, script: Vec<Moment>) -> Vec<Frame> {
+pub(super) fn play(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, script: Vec<Moment>) -> Vec<Frame> {
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(WIDTH), px(HEIGHT)));
         window.bounds_changed(cx);
@@ -224,7 +224,7 @@ fn also(script: &mut [Moment], at: u64, events: Vec<Event>) {
 }
 
 /// Every frame, one to a line, for a failure to say.
-fn timeline(frames: &[Frame]) -> String {
+pub(super) fn timeline(frames: &[Frame]) -> String {
     frames.iter().map(|frame| frame.line.as_str()).collect::<Vec<_>>().join("\n")
 }
 
@@ -265,7 +265,7 @@ fn in_the_middle(frames: &[Frame], what: &str) {
 }
 
 /// The field stands at the foot in every frame, the first to the last.
-fn at_the_foot(frames: &[Frame], what: &str) {
+pub(super) fn at_the_foot(frames: &[Frame], what: &str) {
     stays(frames, what);
     let first = &frames[0];
     assert!(!first.middle && HEIGHT - first.bottom() < 40.0, "{what}: it stands at the foot:\n{}", timeline(frames));
