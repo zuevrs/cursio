@@ -660,10 +660,15 @@ fn intern_in(known: &mut Vec<&'static str>, id: &str, most: usize) -> Option<&'s
     Some(leaked)
 }
 
-/// What a look is called in a file name: `imported-ghostty-nord`.
+/// What a look is called in a file name: `imported-ghostty-nord`. Only ASCII letters and digits go into it, so a name with a letter
+/// outside ASCII (Russian, Japanese, an emoji, an accent) loses that letter, and two such names of one terminal would be one id and
+/// one file, the second look written over the first. The id of such a name ends with the first eight digits of the SHA-256 of the
+/// name's bytes (`imported-terminal-colours-1eecfcaa`, at most 60 bytes, which `valid_id` takes); the id of a name that is ASCII is
+/// what it always was.
 pub fn scheme_id(source: Source, name: Option<&str>) -> String {
+    let name = name.unwrap_or("colours");
     let mut slug = String::new();
-    for ch in name.unwrap_or("colours").chars() {
+    for ch in name.chars() {
         if ch.is_alphanumeric() && ch.is_ascii() {
             slug.push(ch.to_ascii_lowercase());
         } else if !slug.ends_with('-') {
@@ -672,7 +677,12 @@ pub fn scheme_id(source: Source, name: Option<&str>) -> String {
     }
     let slug: String = slug.trim_matches('-').chars().take(32).collect();
     let slug = slug.trim_end_matches('-');
-    format!("{ID_PREFIX}{}-{}", source.word(), if slug.is_empty() { "colours" } else { slug })
+    let slug = if slug.is_empty() { "colours" } else { slug };
+    if name.is_ascii() {
+        format!("{ID_PREFIX}{}-{slug}", source.word())
+    } else {
+        format!("{ID_PREFIX}{}-{slug}-{}", source.word(), &crate::sha256::hex(name.as_bytes())[..8])
+    }
 }
 
 // ---- reading a file -----------------------------------------------------------------------------------------------
@@ -1230,7 +1240,10 @@ mod tests {
         assert!(valid_id("imported-wezterm-solarized-dark-2"));
         assert_eq!(scheme_id(Source::Iterm, Some("Solarized Dark!")), "imported-iterm-solarized-dark");
         assert_eq!(scheme_id(Source::Alacritty, None), "imported-alacritty-colours");
-        assert_eq!(scheme_id(Source::Terminal, Some("\u{1f600}")), "imported-terminal-colours");
+        // Mended to the new fact (b158): a name with no ASCII letter is the word `colours` and a hash of the name's bytes. It was
+        // `imported-terminal-colours` for every such name, so the second of two of one terminal wrote over the first one's file
+        // (`scheme_id_tests.rs`).
+        assert_eq!(scheme_id(Source::Terminal, Some("\u{1f600}")), "imported-terminal-colours-f0443a34");
         assert!(valid_id(&scheme_id(Source::Ghostty, Some("../../etc/passwd"))));
         assert!(valid_id(&scheme_id(Source::Ghostty, Some(&"a".repeat(500)))));
     }
@@ -1414,3 +1427,5 @@ mod tests {
 
 #[cfg(test)]
 mod cluster_cut_tests;
+#[cfg(test)]
+mod scheme_id_tests;
