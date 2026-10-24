@@ -27,9 +27,8 @@ fn a_sentence_cut_at_a_word_is_in_so_many_letters() {
 fn a_line_a_program_printed_is_cut_between_clusters_to_so_many() {
     hostile::each_cut(0, |text, _| {
         let said = format!("x{}", text.replace(['\n', '\r'], " ").repeat(60));
-        let mut log = ChatLog::default();
-        log.items = vec![Item::Note { text: "no session: x".to_string(), bad: true }, Item::Note { text: said.clone(), bad: false }];
-        let (_, details) = failure_of(&log);
+        let notes = vec![Item::Note { text: "no session: x".to_string(), bad: true }, Item::Note { text: said.clone(), bad: false }];
+        let (_, details) = failure_of(&ChatLog { items: notes, ..ChatLog::default() });
         for line in details.iter().chain(detail_lines(&said, &[]).iter()) {
             hostile::assert_cut_whole(&said, DETAIL_LINE, line);
         }
