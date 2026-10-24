@@ -40,18 +40,23 @@ fn agent_stop_on_an_opencode_pane_writes_two_escapes_a_gap_apart_and_answers_as_
     std::thread::spawn(move || s.serve(server_stream));
     let mut line = Line::over(client_stream).unwrap();
 
-    // OpenCode: the stand-in reads each write as one press, as a program that reads its keys does.
+    // OpenCode: the stand-in reads each write as one press, as a program that reads its keys does. The pause between the presses is the
+    // card's own fact (`TerminalStop::gap`), and it is judged from BEFORE Stop was asked for and not from the moment this thread reads
+    // the first Escape: that moment is late by however long the thread took to wake, and the second one by another time, so the
+    // difference of the two read 379 and 398 ms for a gap of 400 at a load of 35 (b70). The first Escape is written after the ask and
+    // the second one a whole gap after the first, so a second Escape can never be read sooner than the gap after the ask, whatever
+    // the machine does (a late wake-up only makes it later); two Escapes in one breath are read at once and fail it.
+    let gap = InterruptKind::Terminal.stop(Some("opencode"), None).gap();
+    let asked = Instant::now();
     let s2 = server.clone();
     let stand_in = std::thread::spawn(move || {
-        let began = Instant::now();
         let first = opencode_rx.recv_timeout(Duration::from_secs(3)).expect("the first Escape");
-        let at_first = began.elapsed();
         assert_eq!(first, b"\x1b".to_vec());
         // Armed, and still at work: nothing is said yet.
         let second = opencode_rx.recv_timeout(Duration::from_secs(3)).expect("a second Escape: one only arms OpenCode");
-        let between = began.elapsed() - at_first;
+        let since_asked = asked.elapsed();
         assert_eq!(second, b"\x1b".to_vec(), "the second press is an Escape of its own and not a longer write");
-        assert!(between >= Duration::from_millis(400), "the second Escape came {between:?} after the first: two in one breath are Alt+Esc");
+        assert!(since_asked >= gap, "the second Escape came {since_asked:?} after Stop was asked for, and the first was written after that: two in one breath are Alt+Esc");
         s2.say_test_pane(2, AgentState::Done, Some("opencode"), Some("Interrupted"));
         assert!(opencode_rx.recv_timeout(Duration::from_millis(600)).is_err(), "and no third press");
     });
