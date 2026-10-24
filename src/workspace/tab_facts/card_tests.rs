@@ -40,6 +40,7 @@ fn drawn_card(cx: &mut TestAppContext, appearance: Appearance, tab: usize, asks:
             word: Some("Working".to_string()),
             tone: facts::Tone::Calm,
             kid: false,
+            said: None,
         },
         link: false,
     };

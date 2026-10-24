@@ -1,0 +1,75 @@
+//! What each agent in a tab said last, on its own row of the card's list of programs: two agents in one tab are told apart by their own
+//! words, and a program that is no agent has none. (The sentence comes from the window, one for each pane, and is only carried here.)
+
+use super::*;
+
+fn agent(pane: u32, state: Option<AgentState>, said: Option<&str>) -> PaneLine<u32> {
+    PaneLine {
+        pane,
+        mark: pane,
+        program: Some("claude".to_string()),
+        agent: Some(AgentLine { name: "Claude Code".to_string(), state, said: said.map(str::to_string) }),
+        folder: Some("/Users/me/projects/alpha".to_string()),
+        exited: None,
+        parent: None,
+        called: None,
+    }
+}
+
+fn program(pane: u32, name: &str) -> PaneLine<u32> {
+    PaneLine { pane, mark: pane, program: Some(name.to_string()), agent: None, folder: None, exited: None, parent: None, called: None }
+}
+
+fn rows(lines: &[PaneLine<u32>]) -> Vec<ProgramRow<u32>> {
+    programs_at(lines, Some(Path::new("/Users/me")))
+}
+
+fn said(rows: &[ProgramRow<u32>]) -> Vec<Option<&str>> {
+    rows.iter().map(|row| row.said.as_deref()).collect()
+}
+
+#[test]
+fn two_agents_in_a_tab_each_have_what_they_said_on_their_own_row_in_the_order_the_rows_stand() {
+    let found = rows(&[
+        agent(3, Some(AgentState::Done), Some("delivered 5 lorem ipsum paragraphs")),
+        agent(4, Some(AgentState::Working), Some("Actioning the lorem request")),
+    ]);
+    assert_eq!(said(&found), [Some("delivered 5 lorem ipsum paragraphs"), Some("Actioning the lorem request")]);
+    // The row still says how each stands and where it works, as before: the sentence is one more thing in it.
+    assert_eq!(found.iter().map(|row| row.word.as_deref()).collect::<Vec<_>>(), [Some("Done"), Some("Working")]);
+    assert_eq!(found[0].folder.as_deref(), Some("~/projects/alpha"));
+}
+
+#[test]
+fn an_agent_that_began_another_keeps_its_sentence_and_so_does_the_one_that_stands_under_it() {
+    let kid = PaneLine { parent: Some(1), ..agent(2, Some(AgentState::Working), Some("Reading the tests")) };
+    let found = rows(&[agent(1, Some(AgentState::Working), Some("Planning the split")), kid]);
+    assert_eq!(found.iter().map(|row| row.kid).collect::<Vec<_>>(), [false, true]);
+    assert_eq!(said(&found), [Some("Planning the split"), Some("Reading the tests")]);
+}
+
+#[test]
+fn one_agent_alone_has_no_list_so_what_it_said_is_the_tabs_last_row_and_no_row_carries_it() {
+    assert!(rows(&[agent(1, Some(AgentState::Done), Some("All set"))]).is_empty());
+    // A shell at its prompt beside it has no row either, so it is still one program.
+    assert!(rows(&[agent(1, Some(AgentState::Done), Some("All set")), program(2, "zsh")]).is_empty());
+}
+
+#[test]
+fn a_program_that_is_no_agent_has_no_sentence_and_nor_has_an_agent_that_said_nothing() {
+    let found = rows(&[agent(1, Some(AgentState::Done), Some("All set")), program(2, "vim"), agent(3, Some(AgentState::Working), None)]);
+    assert_eq!(said(&found), [Some("All set"), None, None]);
+    // A pane that ended has a row for the program, and no sentence of an agent it never had.
+    let ended = PaneLine { exited: Some(3), ..program(4, "deploy") };
+    assert_eq!(said(&rows(&[ended, agent(5, None, Some("Hello"))])), [None, Some("Hello")]);
+}
+
+#[test]
+fn a_sentence_is_kept_as_the_window_cut_it_with_the_blanks_round_it_taken_off_and_a_blank_one_is_none() {
+    let found = rows(&[
+        agent(1, Some(AgentState::Done), Some("  Refactored the parser \n")),
+        agent(2, Some(AgentState::Done), Some("   ")),
+        agent(3, Some(AgentState::Done), Some("")),
+    ]);
+    assert_eq!(said(&found), [Some("Refactored the parser"), None, None]);
+}
