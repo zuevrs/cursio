@@ -102,9 +102,10 @@ fn steady() -> bool {
 
 /// What the line under `Starting` says when the agent has said nothing for `silent_after`: the words of the agent's card where the card knows
 /// why it would be silent (`silent_start_note`: an old pi, OpenCode with no provider), and else what is true of every agent, with the way to
-/// its Terminal where it has one (`Product::has_screen`: where it has none the line names no door that is not there). `command` is the
-/// pane's command, as a Thread keeps it (the agent's own program is what follows the `--` of `cursio acp`), for an agent that is known by
-/// its program and not by the name it was given.
+/// its Terminal where it has one (`Product::has_screen`: where it has none the line names no door that is not there). An agent that a
+/// launcher starts (`npx`, `bunx` ...) may only be fetching what it runs, which its own screen says from 30 s (`Engine::tick`), so the line
+/// puts one clause before the door: `npx may still be downloading it.` (b107). `command` is the pane's command, as a Thread keeps it (the
+/// agent's own program is what follows the `--` of `cursio acp`), for an agent that is known by its program and not by the name it was given.
 fn silent_words(who: &str, command: Option<&str>, local: bool) -> String {
     let program: Vec<String> =
         command.and_then(crate::agents::acp_command_of).map(|own| own.split_whitespace().map(str::to_string).collect()).unwrap_or_default();
@@ -113,10 +114,16 @@ fn silent_words(who: &str, command: Option<&str>, local: bool) -> String {
         return note.to_string();
     }
     let product = card.and_then(|card| crate::sessions::Product::named(card.display_name)).or_else(|| crate::sessions::Product::named(who));
+    // The engine's own test of a launcher (`Engine::launcher`: the first word of the agent's command, `asked::fetches`), named as `fetches` reads it.
+    let download = program
+        .first()
+        .filter(|first| crate::asked::fetches(first))
+        .map(|first| format!(" {} may still be downloading it.", first.rsplit('/').next().unwrap_or(first)))
+        .unwrap_or_default();
     if product.is_some_and(|product| product.has_screen(local)) {
-        "It has not answered yet. Its Terminal may show why.".to_string()
+        format!("It has not answered yet.{download} Its Terminal may show why.")
     } else {
-        "It has not answered yet.".to_string()
+        format!("It has not answered yet.{download}")
     }
 }
 
@@ -2198,3 +2205,5 @@ pub(super) fn bytes_shown(bytes: u64) -> String {
 mod hostile_tests;
 #[cfg(test)]
 mod chip_words_tests;
+#[cfg(test)]
+mod silent_words_tests;
