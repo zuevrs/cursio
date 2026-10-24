@@ -651,6 +651,16 @@ pub(crate) const INBOX_CAPACITY: usize = 16;
 /// Cooldown after a human types in a pane before automated reports or `--when idle` inputs are delivered.
 pub(crate) const HUMAN_TYPING_COOLDOWN: Duration = Duration::from_secs(5);
 
+/// Whether what a window wrote to a pane is its own `Resend` ("Tell all of it again", `chat::Input::Resend`), which it writes by itself
+/// when it attaches to a Thread that was here before it and when it first hears a conversation from the middle. No person typed it, so it
+/// does not start `HUMAN_TYPING_COOLDOWN`: the first prompt that `cursio agent start --prompt` says to a Thread right after a window
+/// attaches was refused for it ("the user is typing in that pane", exit 5). Only the whole command counts, as the window writes it in one
+/// frame: any other bytes, a key among them, are a person's as before.
+pub(crate) fn is_resend(data: &[u8]) -> bool {
+    static COMMAND: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    data == COMMAND.get_or_init(|| crate::chat::input_command(&crate::chat::Input::Resend).into_bytes()).as_slice()
+}
+
 /// Minimum interval between `[cursio]` parent reports delivered to a single terminal parent pane.
 pub(crate) const REPORT_MIN_INTERVAL: Duration = Duration::from_secs(15);
 
@@ -4425,7 +4435,10 @@ impl Server {
                 Ok(Incoming::Input { pane, data }) => {
                     self.last_focused_pane.store(pane, Ordering::Relaxed);
                     if let Some(pane) = self.pane(pane) {
-                        lock(&pane.inner).last_human_key_at = Some(Instant::now());
+                        // Every write of a window is a person's key (the cooldown that an agent's prompt waits out), but its own `Resend`.
+                        if !is_resend(&data) {
+                            lock(&pane.inner).last_human_key_at = Some(Instant::now());
+                        }
                         // The screen is looked at before the keys reach the program, not
                         // after: one that answers at once (a menu that is answered is gone
                         // from the screen in a moment) would else have changed it already,
@@ -5153,6 +5166,11 @@ mod light_attached_tests;
 #[cfg(test)]
 #[path = "server_watch_tests.rs"]
 mod watch_tests;
+
+/// A window's own `Resend` is not a person typing: an agent's prompt a moment after it is not refused for it (b110).
+#[cfg(test)]
+#[path = "server_resend_tests.rs"]
+mod resend_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
