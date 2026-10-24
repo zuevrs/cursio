@@ -233,7 +233,8 @@ fn pause(failures: u32, unit: Duration) -> Duration {
 
 /// The last of what ssh said, for a line.
 fn last_said(said: &str) -> String {
-    said.lines().map(str::trim).rfind(|line| !line.is_empty()).unwrap_or("ssh ended without saying why").chars().take(200).collect()
+    let line = said.lines().map(str::trim).rfind(|line| !line.is_empty()).unwrap_or("ssh ended without saying why");
+    crate::graphemes::head(line, 200).to_string()
 }
 
 fn supervise(run: &Run, program: &str, machine: &MachineConfig, unit: Duration) {
@@ -722,6 +723,9 @@ pub fn describe(machine: &str) -> String {
     lines.sort();
     lines.into_iter().map(|(_, line)| line).collect::<Vec<_>>().join("; ")
 }
+
+#[cfg(test)]
+mod hostile_tests;
 
 #[cfg(test)]
 mod tests {
