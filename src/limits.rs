@@ -12,7 +12,7 @@
 
 use crate::sessions::Product;
 use serde_json::{Value, json};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{IsTerminal as _, Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -351,24 +351,9 @@ fn saved_text(limits: &Limits) -> String {
     text
 }
 
-/// Writes a file whole or not at all, for the user alone to read.
+/// Writes a file whole or not at all, for the user alone to read, and where a link at its place points (`atomic_file`).
 pub(crate) fn write_private(target: &Path, text: &str) -> std::io::Result<()> {
-    if let Some(folder) = target.parent() {
-        fs::create_dir_all(folder)?;
-    }
-    let mut name = target.file_name().unwrap_or_default().to_os_string();
-    name.push(format!(".{}.new", std::process::id()));
-    let staging = target.with_file_name(name);
-    let mut options = OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let written = options.open(&staging).and_then(|mut file| file.write_all(text.as_bytes()));
-    if let Err(error) = written.and_then(|()| fs::rename(&staging, target)) {
-        let _ = fs::remove_file(&staging);
-        return Err(error);
-    }
-    Ok(())
+    crate::atomic_file::write_quick(target, text.as_bytes(), crate::atomic_file::PRIVATE)
 }
 
 /// Keeps what Claude Code told, with what was known.
@@ -772,6 +757,7 @@ pub fn left_tip(said: &Said) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs::OpenOptions;
 
     const NOW: i64 = 1_790_000_000;
 
@@ -1506,3 +1492,6 @@ mod tests {
         assert_eq!(first.as_deref(), Some("5-hour: 19% left, resets in 1h (13:58). Weekly: 60% left, resets Sun 12:58"));
     }
 }
+
+#[cfg(test)]
+mod link_tests;
