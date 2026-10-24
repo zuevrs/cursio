@@ -4891,15 +4891,17 @@ title = "Sync"
             "cli"
         );
 
-        // Wait up to 3 s for `init` handshake and `env_dump.txt`.
-        for _ in 0..300 {
-            if env_out.exists() {
+        // Wait for what the stand-in writes into `env_dump.txt`, not for the file: its shell makes the file before `export -p` fills it, and
+        // a loaded machine can leave it empty for a good while. The 30 s are only how long a stand-in that never starts takes to show.
+        let mut dumped = String::new();
+        for _ in 0..3000 {
+            dumped = std::fs::read_to_string(&env_out).unwrap_or_default();
+            if dumped.contains("CURSIO_PLUGIN") {
                 break;
             }
             std::thread::sleep(Duration::from_millis(10));
         }
-        let dumped = std::fs::read_to_string(&env_out).expect("stand-in wrote env_dump.txt");
-        assert!(dumped.contains("CURSIO_PLUGIN") && dumped.contains("demo"));
+        assert!(dumped.contains("CURSIO_PLUGIN") && dumped.contains("demo"), "the environment dump of the stand-in has {} bytes and not what it should", dumped.len());
         assert!(!dumped.contains("CURSIO_PANE="));
 
         // Wait for `init` response to be processed, then run `sync` command and send `agent_state` event.
