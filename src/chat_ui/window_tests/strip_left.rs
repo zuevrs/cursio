@@ -132,6 +132,10 @@ fn the_words_keep_the_room_that_the_study_measured_in_the_five_panes(cx: &mut Te
 
 #[gpui_kit::test]
 fn the_wash_of_a_press_lies_over_the_column_in_a_narrow_pane_and_in_a_wide_one(cx: &mut TestAppContext) {
+    // The wash lives 700 ms of the motion clock (`history_rail::FLASH`). On the wall's clock a frame that is slow under load (the press, a
+    // frame, `run_until_parked`, the two frames of `boxes`) could take those 700 ms, and the wash was gone before the box was read: the
+    // clock is pinned and moves only by the `advance_clock` below, which is also what lets it go.
+    let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(6, 1));
     for width in [1280.0_f32, 850.0, 678.0] {
         size_to(cx, handle, width, 560.0);
