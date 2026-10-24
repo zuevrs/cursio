@@ -237,9 +237,15 @@ pub fn note_armed(name: &str, at: Unix) {
 pub fn save_armed(name: &str, at: Unix) {
     note_armed(name, at);
     #[cfg(not(test))]
-    if let Ok(text) = serde_json::to_string(&*lock(armed_map())) {
-        let _ = std::fs::write(armed_path(), text);
-    }
+    let _ = write_armed(&armed_path(), &lock(armed_map()));
+}
+
+/// Puts the table of armed schedules in `path`, whole or not at all: a write that is cut (a full disk, a folder that cannot be written
+/// in) leaves the file that was there, and a program that reads it meanwhile (`cursio schedule`, a window) never meets half of it.
+/// It takes the path so that a test can reach it: `save_armed` does not write in tests.
+fn write_armed(path: &Path, armed: &BTreeMap<String, Unix>) -> std::io::Result<()> {
+    let text = serde_json::to_string(armed)?;
+    crate::scrollsave::write_atomic_file(path, text.as_bytes(), 0o600)
 }
 
 /// When `name` was last armed from `now` (for instance when re-enabled after being off).
@@ -1036,6 +1042,9 @@ fn work(setup: Setup, inbox: Receiver<Message>) {
         WANTED.store(engine.wanted(), Ordering::Relaxed);
     }
 }
+
+#[cfg(test)]
+mod armed_tests;
 
 #[cfg(test)]
 mod tests {
