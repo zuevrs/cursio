@@ -329,7 +329,10 @@ usage: cursio                 open the window
                               person would, where macOS has been told to allow it
                               (cursio screen --help; `cursio screen check` says what
                               it allows)
-       cursio git [--root DIR | --pane PANE] [--json] [--machine NAME] status|stage|unstage|commit|push|pr|checks ...
+       cursio git [--root DIR | --pane PANE] [--json] [--machine NAME] VERB ...
+                              VERB is status|branch-status|diff|stage|unstage|stage-hunk|unstage-hunk|revert-hunk|discard|
+                              commit|push|pull|branches|switch|log|undo-commit|pr|issue|base|checks|check-log|ci-report|
+                              pr-comments|author|message|graph|probe
                               what a person does with git before the work leaves
                               the machine, and the pull request of the branch
                               through gh (cursio git --help)

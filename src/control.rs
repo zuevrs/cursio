@@ -118,7 +118,7 @@ Cursio is a terminal cockpit and session server for coding agents. Any outer cod
 - `cursio browser open <url>` / `cursio browser snapshot` / `cursio browser click <ref>` / `cursio browser type <ref> <text>` / `cursio browser shot [<path>]`: Drive Cursio's built-in headless/attached agent browser.
 
 ## 6. Git, Worktrees & Checkpoints (`git`, `worktree`, `checkpoint`)
-- `cursio git [--root <dir> | --pane <pane>] [--json] [--machine <name>] status|stage|unstage|commit|push|pr|checks`: Structured git operations and GitHub PR/check inspection.
+- `cursio git [--root <dir> | --pane <pane>] [--json] [--machine <name>] status|branch-status|diff|stage|unstage|stage-hunk|unstage-hunk|revert-hunk|discard|commit|push|pull|branches|switch|log|undo-commit|pr|issue|base|checks|check-log|ci-report|pr-comments|author|message|graph|probe`: Structured git operations and GitHub PR/check inspection.
 - `cursio worktree new|list|archive [--agent <agent>] [--prompt <text>] [--wait] [--timeout <secs>] [--terminal] [--branch <name>] [--base <ref>] [--json]`: Create, list, and archive isolated git worktree tasks (a Task each on the Board, with its own diff). Helpers that write files at the same time each get a Worktree of their own; helpers that only read do not need one. With `--agent`, starts a Thread helper linked to this pane (or `--terminal` for its own screen).
 - `cursio checkpoint save|list|diff|undo|prune [--scope <scope>] [--root <dir>] [--machine <name>] [--json]`: Snapshot project files under `refs/cursio/checkpoints` (in the project's `.git` or Cursio's shadow store when the folder has no git), inspect turn diffs, and undo agent edits with conflict guards.
 

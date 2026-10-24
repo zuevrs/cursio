@@ -106,7 +106,11 @@ pub const VERBS: &[Verb] = &[
     verb(
         "git",
         "what a person does with git before the work leaves the machine",
-        &["status", "stage", "unstage", "commit", "push", "pr", "checks"],
+        &[
+            "status", "branch-status", "diff", "stage", "unstage", "stage-hunk", "unstage-hunk", "revert-hunk", "discard", "commit", "push", "pull",
+            "branches", "switch", "log", "undo-commit", "pr", "issue", "base", "checks", "check-log", "ci-report", "pr-comments", "author", "message",
+            "graph", "probe",
+        ],
         &["--root", "--pane", "--json", "--machine", "--help"],
         More::Paths,
     ),
