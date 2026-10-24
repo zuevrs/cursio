@@ -194,7 +194,7 @@ pub fn tidy(text: &str, most: usize) -> Option<String> {
     if flat.chars().count() <= most {
         return Some(flat);
     }
-    let mut cut: String = flat.chars().take(most - 1).collect();
+    let mut cut = crate::graphemes::head(&flat, most - 1).to_string();
     cut.push('\u{2026}');
     Some(cut)
 }
@@ -213,7 +213,7 @@ pub fn tidy_name(name: &str) -> Option<String> {
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
     let name = name.split_whitespace().collect::<Vec<_>>().join("-");
-    let name: String = name.chars().take(MAX_NAME).collect();
+    let name = crate::graphemes::head(&name, MAX_NAME).to_string();
     (!name.is_empty() && name.parse::<u32>().is_err()).then_some(name)
 }
 
@@ -2128,3 +2128,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod cluster_cut_tests;
