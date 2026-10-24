@@ -3161,6 +3161,23 @@ pub(crate) fn prompt_agent_once_up(
     prompt_agent_with((line, caller), pane, text, wait, timeout, when_idle, force, interrupt)
 }
 
+/// What is typed when an agent in a Cursio pane sends a prompt (`agent prompt`, `agent start --prompt` and `worktree new --prompt` all go
+/// through `prompt_agent_with`; b181, the owner's yes to `orch_sender`): the text with a mark in front, `[cursio: from pane N (NAME)] `,
+/// so that the agent that gets it, which the shared hint tells what the mark means (`hint::SENDER_LINE`), knows that this is another
+/// agent's word and not the user's, and no permission of the user's. The name is there only when the pane has one, on one line and cut
+/// at a whole character (`graphemes::head`). A person is not marked (`caller` None: a command run by hand outside a pane, or on another
+/// computer, whose pane numbers are not ours), and nor is an empty text, for a mark alone would be a prompt of its own.
+pub(crate) fn tagged(text: &str, caller: Option<u32>, name: Option<&str>) -> String {
+    let Some(from) = caller.filter(|_| !text.trim().is_empty()) else {
+        return text.to_string();
+    };
+    let name: String = name.unwrap_or_default().chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    let name = crate::graphemes::head(&name, crate::wire::MAX_NAME).trim_end();
+    let who = if name.is_empty() { String::new() } else { format!(" ({name})") };
+    format!("[cursio: from pane {from}{who}] {text}")
+}
+
 pub(crate) fn prompt_agent_from(
     line: &mut Line,
     caller: Option<u32>,
@@ -3218,7 +3235,12 @@ pub(crate) fn prompt_agent_with(
             waiting_on: vec![pane],
         });
     }
-    if let Err(err) = say_with(line, pane, text, true, caller, when_idle, force) {
+    // b181: what an agent sends carries its mark. The baseline above is read before this is typed, so the echo of the marked text is
+    // new on the screen like the echo of the plain one was, and told from the answer the same way (`new_on_screen`).
+    let sender = caller.filter(|_| machine().is_none());
+    let from_name = sender.and_then(|from| panes.iter().find(|p| p.id == from)).and_then(|p| p.name.as_deref());
+    let said = tagged(text, sender, from_name);
+    if let Err(err) = say_with(line, pane, &said, true, caller, when_idle, force) {
         if wait
             && let Some(from) = caller
         {
@@ -3264,6 +3286,9 @@ mod seconds_tests;
 #[cfg(test)]
 #[path = "control_shared_folder_tests.rs"]
 mod shared_folder_tests;
+#[cfg(test)]
+#[path = "control_sender_tag_tests.rs"]
+mod sender_tag_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
