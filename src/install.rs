@@ -261,12 +261,71 @@ const HOLD_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 /// made in an agent's folder for it, and it goes with the process that holds it, killed or not. It is the same for two threads of one
 /// Cursio and for two programs (two Cursios, or Cursio and `cursio hooks`): both would read a file as it is, and the one that writes
 /// second would write over what the first changed.
-pub(crate) struct Held(#[allow(dead_code)] Option<std::fs::File>);
+///
+/// A thread that has the turn of a folder and asks for it again (a writer that calls another writer of a file in the same folder) is
+/// held by itself: each lock is on a descriptor of its own, so the second would be refused for the whole of `HOLD_WAIT` by the thread
+/// that is asking, and then go on with no turn at all. It waits for nothing and gives nothing back: the turn is let go of when the
+/// first hold is.
+pub(crate) struct Held {
+    _turn: Option<std::fs::File>,
+    /// The folder that this put on the thread's list, to take off again.
+    listed: Option<(u64, u64)>,
+    #[cfg(test)]
+    by_itself: bool,
+    /// The list is the thread's own: this is not for another thread to let go of.
+    _one_thread: std::marker::PhantomData<std::rc::Rc<()>>,
+}
+
+impl Held {
+    fn made(turn: Option<std::fs::File>, listed: Option<(u64, u64)>, _by_itself: bool) -> Held {
+        Held {
+            _turn: turn,
+            listed,
+            #[cfg(test)]
+            by_itself: _by_itself,
+            _one_thread: std::marker::PhantomData,
+        }
+    }
+
+    /// Whether the thread had the turn already and this waited for nothing.
+    #[cfg(test)]
+    pub(crate) fn by_itself(&self) -> bool {
+        self.by_itself
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        if let Some(folder) = self.listed {
+            HELD_HERE.with(|held| held.borrow_mut().retain(|here| *here != folder));
+        }
+    }
+}
+
+std::thread_local! {
+    /// The folders (by device and inode) whose turn this thread has now: how `hold` knows that it is asked for one of them again.
+    static HELD_HERE: std::cell::RefCell<Vec<(u64, u64)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
 
 /// Waits for the turn to change the files in the folder of `file`: the file itself need not be there, nor the folder (then it is
-/// nobody's turn and the check in `rewrite_with` is all there is).
+/// nobody's turn and the check in `rewrite_with` is all there is). The turn of a folder that this thread has is not waited for again.
 pub(crate) fn hold(file: &Path) -> Held {
-    Held(file.parent().and_then(|folder| hold_within(folder, HOLD_WAIT)))
+    use std::os::unix::fs::MetadataExt as _;
+    let Some(folder) = file.parent() else {
+        return Held::made(None, None, false);
+    };
+    // The folder as the system knows it, so that two names of one folder (a link) are one turn.
+    let id = std::fs::metadata(folder).ok().map(|meta| (meta.dev(), meta.ino()));
+    if id.is_some_and(|id| HELD_HERE.with(|held| held.borrow().contains(&id))) {
+        return Held::made(None, None, true);
+    }
+    let turn = hold_within(folder, HOLD_WAIT);
+    // Listed only when it was got: a hold that gave up has no turn to be asked for again.
+    let listed = id.filter(|_| turn.is_some());
+    if let Some(id) = listed {
+        HELD_HERE.with(|held| held.borrow_mut().push(id));
+    }
+    Held::made(turn, listed, false)
 }
 
 /// The turn, or nothing when `wait` has gone by and another still has it, or when the folder cannot be locked at all (some network
@@ -927,6 +986,8 @@ mod files_tests;
 mod words_tests;
 #[cfg(test)]
 mod read_only_tests;
+#[cfg(test)]
+mod hold_tests;
 
 #[cfg(test)]
 mod tests {
