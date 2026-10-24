@@ -7,10 +7,11 @@
 //! b74: what a Thread prints, in what order, at its start, and what reads that order.
 
 use super::*;
-use crate::control::agent_start_prompt_from;
+use crate::control::{agent_start_prompt_from, prompt_agent_from};
 use crate::server::{Line, Server};
-use crate::wire::{PaneInfo, Reply};
+use crate::wire::{PaneInfo, Reply, Request};
 use std::os::unix::net::UnixStream;
+use std::sync::atomic::AtomicBool;
 
 /// What the oldest server says of a pane: the nine words that every build has said from the first, and nothing more. `more` is
 /// added to the line as it stands, so that a test can say what a later build may add.
@@ -89,4 +90,180 @@ fn today_a_thread_that_is_named_by_its_build_is_waited_for_by_its_screen_and_its
     let said = typed.recv_timeout(Duration::from_secs(8)).expect("the wait gave up on the Thread and said the prompt");
     assert_eq!(said, b"do the work", "the prompt is typed as keys into a Thread that has printed nothing");
     assert_eq!(call.join().unwrap(), Ok(0));
+}
+
+// ---- b74: what a Thread's pane prints at its start, in what order, and what reads that order
+
+/// The line that the wait of `agent start` looks for (`control::THREAD_READY`) and that the engine prints once its session is there.
+const READY_WORDS: &str = "Ctrl-C stops what it is doing";
+
+fn initialized(talk: &mut Talk) {
+    talk.hears(json!({"jsonrpc": "2.0", "id": 1, "result": {
+        "protocolVersion": 1,
+        "agentInfo": {"name": "fake", "title": "Fake Agent", "version": "1.2"},
+        "agentCapabilities": {},
+        "authMethods": [],
+    }}));
+}
+
+fn sessioned(talk: &mut Talk) {
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
+}
+
+fn told_ready(talk: &Talk) -> bool {
+    talk.chat.iter().any(|event| matches!(event, chat::Event::Hello { ready: true, .. }))
+}
+
+#[test]
+fn a_thread_says_it_is_starting_before_it_says_anything_and_says_it_is_ready_only_with_its_session() {
+    let mut talk = Talk::new(chatty());
+    talk.ev(Ev::Start);
+    // What `Engine::start` does, in this order: the window is told that the Thread is there and not ready, the agent is asked to
+    // initialize, and the one line on the screen is `starting <program>...`. Nothing says ready yet: a line that did would be a lie, and
+    // it is the line that `agent start --prompt` takes for leave to say the prompt.
+    assert!(matches!(talk.chat.as_slice(), [chat::Event::Hello { ready: false, .. }]), "{:?}", talk.chat);
+    assert_eq!(talk.sent_methods(), ["initialize"]);
+    assert_eq!(talk.plain().trim(), "starting agent\u{2026}");
+    // The agent is initialized: the session is asked for, and the Thread is still not ready.
+    initialized(&mut talk);
+    assert_eq!(talk.sent_methods(), ["initialize", "session/new"]);
+    assert!(!told_ready(&talk) && !talk.plain().contains(READY_WORDS), "{:?} {:?}", talk.chat, talk.plain());
+    // The session is there: now, and not before, it says so in the window's word and in the line that the wait reads. The engine reads
+    // keys from here on as an engine that is idle (a prompt queued while it started is said first: `restore_queue`).
+    sessioned(&mut talk);
+    assert!(told_ready(&talk));
+    assert!(talk.plain().contains(READY_WORDS), "{:?}", talk.plain());
+}
+
+#[test]
+fn the_line_a_thread_prints_when_its_agent_ends_before_it_is_up_is_the_line_the_wait_reads() {
+    // The writer is `Engine::fatal` (a cross mark and the words), the reader is `control::acp_start_error`. The wait of fix47 was tested with
+    // a line typed by hand; here the line is the engine's own, put into the pane as a program's output is.
+    let (server, typed, call) = start_a_silent_thread("cursio");
+    let mut talk = Talk::new(chatty());
+    talk.ev(Ev::Start);
+    talk.ev(Ev::Gone(Some(1)));
+    assert!(talk.exit.is_some(), "the engine ends after a failure before its session");
+    std::thread::sleep(Duration::from_millis(300));
+    server.feed_test_pane(2, &talk.screen.replace('\n', "\r\n").replace("\r\r\n", "\r\n"));
+    assert_eq!(call.join().unwrap(), Err("the agent ended (exit code 1)".to_string()));
+    assert!(typed.try_recv().is_err(), "a prompt was said to a Thread that failed to start");
+}
+
+#[test]
+fn today_a_prompt_for_a_thread_that_has_printed_nothing_is_typed_as_keys_and_one_that_has_asked_for_pastes_is_pasted() {
+    // `Server::say` chooses between keys and a paste by what the pane's own screen has asked for (the emulator's bracketed-paste mode), and
+    // not by `Pane::chat`, which the server also knows. A Thread asks for pastes in its first write (`PASTE_ON`, before `starting`...),
+    // which comes after the agent was started: until then a prompt for a pane that is a Thread is keys, and the engine drops keys while it
+    // starts. A change that has the server paste into a Thread it knows (or that has the Thread ask earlier) flips the first assertion.
+    let server = Server::new_test_server();
+    let _manager = server.add_test_pane(1, None, "cursio", Some("claude"));
+    let silent = server.add_test_pane(2, Some(1), "cursio", Some("agent"));
+    let asked = server.add_test_pane(3, Some(1), "cursio", Some("agent"));
+    server.feed_test_pane(3, "\x1b[?2004h");
+    let (client_stream, server_stream) = UnixStream::pair().unwrap();
+    let serving = server.clone();
+    std::thread::spawn(move || serving.serve(server_stream));
+    let mut line = Line::over(client_stream).unwrap();
+    prompt_agent_from(&mut line, None, 2, "do the work", false, Some(Duration::from_secs(3))).unwrap();
+    prompt_agent_from(&mut line, None, 3, "do the work", false, Some(Duration::from_secs(3))).unwrap();
+    assert_eq!(silent.recv_timeout(Duration::from_secs(3)).unwrap(), b"do the work");
+    assert_eq!(asked.recv_timeout(Duration::from_secs(3)).unwrap(), b"\x1b[200~do the work\x1b[201~");
+}
+
+/// What a pane shows, as `cursio read` does.
+fn screen_of(server: &std::sync::Arc<Server>, pane: u32) -> String {
+    let (client_stream, server_stream) = UnixStream::pair().unwrap();
+    let serving = server.clone();
+    std::thread::spawn(move || serving.serve(server_stream));
+    let mut line = Line::over(client_stream).unwrap();
+    match line.call(&Request::Read { pane, lines: 0, marked: false }).unwrap() {
+        Reply::Text { text, .. } => text,
+        other => panic!("not the text of a pane: {other:?}"),
+    }
+}
+
+#[test]
+fn a_thread_that_cannot_run_its_agent_leaves_frames_on_its_screen_and_no_line_that_the_wait_can_read() {
+    let error = std::io::Error::from(std::io::ErrorKind::NotFound);
+    let (code, technical, events) = cli::spawn_failure_events(&chatty(), "/opt/fake/agent", &error);
+    assert_eq!(code, 127);
+    // The pane of a Thread has a key, so `run` writes the four events as frames and prints no line (`eprintln!` is for a pane that has no
+    // key). A frame is a command of the terminal that the window reads and the screen does not show, so the screen stays as it was.
+    let server = Server::new_test_server();
+    let _pane = server.add_test_pane(2, None, "zsh", None);
+    for event in &events {
+        server.feed_test_pane(2, &chat::event_command(&key(), event));
+    }
+    let screen = screen_of(&server, 2);
+    assert_eq!(screen.trim(), "", "{screen:?}");
+    assert_eq!(crate::control::acp_start_error(&screen), None);
+    assert_eq!(crate::control::shell_start_error(&screen), None);
+    // The line that a pane with no key does get is one that the wait reads (`cursio:` and `cannot run`): only the key keeps it from the screen,
+    // so the wait of a Thread whose agent is not there ends at `COMING_UP`, 40 s, with "did not come up".
+    assert!(technical.starts_with("cursio: acp: cannot run /opt/fake/agent: "), "{technical}");
+    assert!(crate::control::shell_start_error(&technical).is_some(), "{technical}");
+}
+
+/// The times that `start_agent_mode` takes to start a stand-in program that waits for input, one at a time, sorted. Each is ended before the
+/// next is started, with a pause between, so that the starts are not a burst.
+fn start_times(times: usize) -> Vec<Duration> {
+    let command = vec!["/bin/cat".to_string()];
+    let (tx, rx) = mpsc::channel::<Ev>();
+    let backlog = std::sync::Arc::new(cli::Backlog::new(cli::MOST_QUEUED));
+    let cwd = std::env::temp_dir();
+    let mut took = Vec::new();
+    for _ in 0..times {
+        let began = Instant::now();
+        let agent = cli::start_agent_mode(&command, &cwd, &tx, &backlog, false).expect("the stand-in starts");
+        took.push(began.elapsed());
+        cli::end_group(agent.pid, &rx);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    took.sort();
+    took
+}
+
+fn load_averages() -> String {
+    let mut load = [0.0_f64; 3];
+    // SAFETY: fills the three numbers that it is given room for.
+    let count = unsafe { libc::getloadavg(load.as_mut_ptr(), 3) };
+    format!("{:?}", &load[..count.max(0) as usize])
+}
+
+#[test]
+#[ignore = "measures for the report of fix53 (b74): starts 24 stand-in programs, one at a time, and prints the times; run it by hand with --nocapture"]
+fn how_long_a_thread_is_silent_in_its_own_process_before_its_first_byte() {
+    // What `cursio acp` does between the start of `run` and its first write is `start_agent_mode` (the agent's environment, a look at the
+    // accounts and at the tools, the start of the agent and its four threads), three more threads, and the start of the engine. The
+    // first is measured here with a stand-in that only waits for input, and the last is a handful of microseconds. What goes by BEFORE
+    // `run` (the exec of `cursio`, the loading of its libraries, the reading of its arguments) needs the binary, which this Mac does not
+    // run (`tools/safebin`), so it is not here: it is owed to the mini.
+    let summary = |times: &[Duration]| {
+        format!("n={} min={:?} median={:?} max={:?}", times.len(), times[0], times[times.len() / 2], times[times.len() - 1])
+    };
+    let before = load_averages();
+    let idle = start_times(12);
+    let stop = AtomicBool::new(false);
+    let loaded = std::thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| {
+                while !stop.load(Ordering::Relaxed) {
+                    std::hint::spin_loop();
+                }
+            });
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        let took = start_times(12);
+        stop.store(true, Ordering::Relaxed);
+        took
+    });
+    let after = load_averages();
+    let began = Instant::now();
+    let mut talk = Talk::new(chatty());
+    talk.ev(Ev::Start);
+    let engine = began.elapsed();
+    eprintln!("start_agent_mode, as the machine was: {}", summary(&idle));
+    eprintln!("start_agent_mode, beside 8 busy threads: {}", summary(&loaded));
+    eprintln!("Engine::new and Ev::Start: {engine:?}; load averages before {before}, after {after}");
 }
