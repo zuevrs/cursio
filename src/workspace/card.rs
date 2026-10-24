@@ -2120,7 +2120,7 @@ impl Workspace {
                 Some((format!("{name} did not list its sessions"), format!("{} Check that it starts in a terminal, then try again.", controls::reason_line(why)))),
             )
         } else if let Some(kept) = kept {
-            let at = SystemTime::UNIX_EPOCH + Duration::from_secs(kept.when);
+            let at = asked::time_of(kept.when);
             let count = kept.sessions.len();
             (
                 format!("{name} sessions"),

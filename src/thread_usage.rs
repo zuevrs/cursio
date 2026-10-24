@@ -330,7 +330,7 @@ pub fn used_in_dir(dir: &Path, roots: &[PathBuf], disk_ids: &HashSet<(Product, S
         out.push(Used {
             product: rec.product,
             root: matched_root.clone(),
-            at: UNIX_EPOCH + Duration::from_secs(rec.at),
+            at: crate::asked::time_of(rec.at),
             usage: rec.usage,
             models: rec.models,
             cost_nanos: rec.cost_nanos,
@@ -379,6 +379,8 @@ fn same_root(a: &Path, b: &Path) -> bool {
     }
 }
 
+#[cfg(test)]
+mod epoch_tests;
 #[cfg(test)]
 mod files_tests;
 #[cfg(test)]

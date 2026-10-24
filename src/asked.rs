@@ -80,7 +80,7 @@ impl Said {
     }
 
     pub fn when(&self) -> Option<SystemTime> {
-        self.at.map(|secs| UNIX_EPOCH + Duration::from_secs(secs))
+        self.at.map(time_of)
     }
 
     /// The session as one of `product`, which is what going back to it in the agent's own screen is told by
@@ -134,6 +134,12 @@ pub struct Cache {
 
 pub fn unix_now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs())
+}
+
+/// The moment that a file kept as seconds since 1970. A number that no clock holds (a file that was edited by hand or damaged: `UNIX_EPOCH
+/// + Duration::from_secs(u64::MAX)` panics) is 1970 itself, so that a line of the Sessions panel says an odd time and the window starts.
+pub fn time_of(secs: u64) -> SystemTime {
+    UNIX_EPOCH.checked_add(Duration::from_secs(secs)).unwrap_or(UNIX_EPOCH)
 }
 
 /// Whether an agent is to be asked again: it never answered, or it did long enough ago. An answer that is dated in the
@@ -984,6 +990,8 @@ pub fn clear_refusal(pane: u32) {
     global_refusals().clear(pane);
 }
 
+#[cfg(test)]
+mod epoch_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
