@@ -146,7 +146,7 @@ pub fn command(verb: &str, which: Which, dry: bool) -> (Vec<String>, Option<Stri
     command_in(verb, which, &which.folder(), dry)
 }
 
-fn command_in(verb: &str, which: Which, folder: &Path, dry: bool) -> (Vec<String>, Option<String>) {
+pub(crate) fn command_in(verb: &str, which: Which, folder: &Path, dry: bool) -> (Vec<String>, Option<String>) {
     let path = which.file_in(folder);
     let place = shown(&path);
     let text = match read(&path) {

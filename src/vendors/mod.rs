@@ -14,6 +14,8 @@ pub mod pi;
 pub mod settings_sheet;
 #[cfg(test)]
 mod terminal_stop_tests;
+#[cfg(test)]
+mod extension_files_tests;
 
 pub use settings_sheet::SettingsSheet;
 use std::path::{Path, PathBuf};
