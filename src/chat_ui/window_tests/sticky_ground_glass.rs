@@ -1,0 +1,252 @@
+//! The card that sticks to the top of the Thread, on a window with the glass (`fix39_sticky_ground_glass`, found by the owner on 2026-10-23 in a
+//! picture of the glass in the light look). The card stood on a block of the pane's colour that was SOLID (`chat-sticky-ground`, filled with the
+//! terminal's background), while the pane round it lets the desktop through: the block showed as a square at the four corners of the rounded
+//! card, in the eight points of air over it and in the four between the card and the drawer of to-dos.
+//!
+//! The test platform draws no picture, so what a person sees is read from what the window painted (`Window::painted_quads`), laid one over
+//! another the way the screen does it. On the glass, a point of the air over the card, of the four between the card and the drawer, and of a
+//! corner that a rounded box leaves bare must be bare: nothing of the Thread's own on it, so that the pane's see-through colour is what shows.
+//! A row of the list that would be drawn there is cut where the stand ends instead (`cursor::below_stand`). Without the glass nothing changes:
+//! the stand is one solid quad of the pane's colour, as it always was, and that is pinned too. Only fills are read: the fade inside the card
+//! (a gradient of its own) is the card's look and is not what this is about.
+
+use super::*;
+use crate::acp::plan::{Phase, Todo, TodoStatus};
+use crate::probe;
+
+/// The window: shorter than the answers, so that the list is read in the middle of one.
+const WINDOW: (f32, f32) = (860.0, 520.0);
+/// How far a turn of the wheel takes the reader. It divides no height a row has, so that the top of a box of code is in every place of the air in turn.
+const STEP: f32 = 29.0;
+const STEPS: usize = 46;
+
+/// Three turns, each with an answer of paragraphs and fenced code (a block of code is a solid box of its own tone: what would show under the
+/// card if the stand did not hide it), and the drawer of to-dos when `todos`.
+fn conversation(todos: bool) -> Vec<Event> {
+    let mut said = Vec::new();
+    for turn in 0..3 {
+        said.push(Event::User { text: format!("Prompt number {turn}: please do the thing, and show the code"), queued: false, files: Vec::new() });
+        let mut text = format!("Answer {turn}\n\n");
+        for part in 0..8 {
+            text.push_str(&format!("A paragraph of the answer, part {part}, which goes on a little.\n\n```rust\nfn part_{part}() {{\n    let x = {part};\n}}\n```\n\n"));
+        }
+        said.push(Event::Said { text, fresh: true });
+        said.push(Event::Done { how: How::Fine, words: "done".into(), secs: 1 });
+    }
+    if todos {
+        let todo = |content: &str, status| Todo { content: content.into(), status, notes: Vec::new(), blocker: None, details: None };
+        let tasks = vec![todo("Split the lexer", TodoStatus::InProgress), todo("Add the tests", TodoStatus::Pending)];
+        said.push(Event::Todos { phases: vec![Phase { name: "Parser".into(), tasks }] });
+    }
+    said
+}
+
+/// The four looks: the light and the dark, each on the glass and not.
+fn looks() -> [(&'static str, Theme); 4] {
+    [
+        ("light on the glass", Theme::new(Appearance::Light).glassy()),
+        ("dark on the glass", Theme::new(Appearance::Dark).glassy()),
+        ("light", Theme::new(Appearance::Light)),
+        ("dark", Theme::new(Appearance::Dark)),
+    ]
+}
+
+/// A length of the painted scene (scaled pixels) in points.
+fn points(pixels: impl Into<f64>, scale: f32) -> f32 {
+    pixels.into() as f32 / scale
+}
+
+/// What the last frame painted, as the screen shows it, over nothing: the colour at a point (red, green, blue, each times the alpha, and the
+/// alpha) from the solid quads laid one over another in the order they were painted. A quad counts where the mask it was clipped to holds the
+/// point and its own box does, as far as its rounded corners leave it.
+struct Frame {
+    scale: f32,
+    quads: Vec<gpui_kit::Quad>,
+}
+
+impl Frame {
+    fn of(window: &Window) -> Frame {
+        let mut quads = window.painted_quads();
+        quads.sort_by_key(|quad| quad.order);
+        Frame { scale: window.scale_factor(), quads }
+    }
+
+    /// The box `(left, top, width, height)` in points.
+    fn within(&self, bounds: gpui_kit::Bounds<gpui_kit::ScaledPixels>) -> (f32, f32, f32, f32) {
+        let scale = self.scale;
+        (points(bounds.origin.x, scale), points(bounds.origin.y, scale), points(bounds.size.width, scale), points(bounds.size.height, scale))
+    }
+
+    /// Whether the quad is drawn at the point: inside its box, and inside the quarter of a circle in each corner that is rounded.
+    fn covers(&self, quad: &gpui_kit::Quad, x: f32, y: f32) -> bool {
+        let (left, top, width, height) = self.within(quad.bounds);
+        if x < left || x >= left + width || y < top || y >= top + height {
+            return false;
+        }
+        let radius = |at: gpui_kit::ScaledPixels| points(at, self.scale);
+        let corners = [
+            (radius(quad.corner_radii.top_left), left, top, 1.0, 1.0),
+            (radius(quad.corner_radii.top_right), left + width, top, -1.0, 1.0),
+            (radius(quad.corner_radii.bottom_right), left + width, top + height, -1.0, -1.0),
+            (radius(quad.corner_radii.bottom_left), left, top + height, 1.0, -1.0),
+        ];
+        corners.iter().all(|&(r, corner_x, corner_y, way_x, way_y)| {
+            let (dx, dy) = ((x - corner_x) * way_x, (y - corner_y) * way_y);
+            r <= 0.0 || dx >= r || dy >= r || (dx - r).powi(2) + (dy - r).powi(2) <= r * r
+        })
+    }
+
+    fn colour_at(&self, x: f32, y: f32) -> [f32; 4] {
+        let mut under = [0.0f32; 4];
+        for quad in &self.quads {
+            let (left, top, width, height) = self.within(quad.content_mask.bounds);
+            if x < left || x >= left + width || y < top || y >= top + height || !self.covers(quad, x, y) {
+                continue;
+            }
+            if let Some(fill) = quad.background.as_solid() {
+                let gpui_kit::Rgba { r, g, b, a } = fill.to_rgb();
+                for (below, now) in under.iter_mut().zip([r * a, g * a, b * a, a]) {
+                    *below = now + *below * (1.0 - a);
+                }
+            }
+        }
+        under
+    }
+
+    /// How many solid boxes reach up over `foot` (the foot of the stand) and are cut there: where they are drawn is not above it.
+    fn cut_at(&self, foot: f32) -> usize {
+        self.quads
+            .iter()
+            .filter(|quad| quad.background.as_solid().is_some_and(|fill| fill.a > 0.99))
+            .filter(|quad| {
+                let (_, top, _, height) = self.within(quad.bounds);
+                let (_, shown, _, _) = self.within(quad.content_mask.bounds);
+                top < foot - 1.0 && top + height > foot + 1.0 && shown > foot - 0.5
+            })
+            .count()
+    }
+}
+
+/// What the colour of a point is when it is the pane's own ground, solid.
+fn solid(colour: gpui_kit::Hsla) -> [f32; 4] {
+    let gpui_kit::Rgba { r, g, b, a } = colour.to_rgb();
+    [r * a, g * a, b * a, a]
+}
+
+fn same(a: [f32; 4], b: [f32; 4]) -> bool {
+    a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.004)
+}
+
+/// A turn of the wheel over the list: `up` points towards the start of the Thread.
+fn wheel(window: &mut Window, cx: &mut App, up: f32) {
+    let event = gpui_kit::PlatformInput::ScrollWheel(gpui_kit::ScrollWheelEvent {
+        position: gpui_kit::point(px(430.0), px(260.0)),
+        delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.0), px(up))),
+        modifiers: gpui_kit::Modifiers::none(),
+        touch_phase: gpui_kit::TouchPhase::Moved,
+    });
+    window.dispatch_event(event, cx);
+}
+
+/// Frames until the list has settled (what sticks is made of what the frame before drew), then the boxes of the last one.
+fn frames(window: &mut Window, cx: &mut App) -> std::collections::BTreeMap<String, (f32, f32, f32, f32)> {
+    for _ in 0..3 {
+        window.render_frame(cx);
+    }
+    probe::forget();
+    window.render_frame(cx);
+    boxes_drawn()
+}
+
+/// The points that must be bare on the glass round what sticks: in the air over the first of the stand's boxes, between the card and the
+/// drawer, and just inside the corners of each box that a rounded box leaves bare, with what each is.
+fn round_the_stand(boxes: &std::collections::BTreeMap<String, (f32, f32, f32, f32)>) -> Vec<(String, f32, f32)> {
+    let stand = boxes["chat-sticky-ground"];
+    let (card, drawer) = (boxes.get("chat-sticky-prompt").copied(), boxes.get("chat-todos-drawer").copied());
+    let first = card.or(drawer).expect("a stand has a card or a drawer");
+    let across = [0.02, 0.25, 0.5, 0.75, 0.98];
+    let mut at = Vec::new();
+    for fraction in across {
+        let x = stand.0 + stand.2 * fraction;
+        for (what, y) in [("the top of the air", stand.1 + 0.5), ("the middle of the air", (stand.1 + first.1) / 2.0), ("the foot of the air", first.1 - 0.5)] {
+            at.push((format!("{what} at {:.0}% across", fraction * 100.0), x, y));
+        }
+    }
+    if let (Some(card), Some(drawer)) = (card, drawer) {
+        for fraction in across {
+            at.push((format!("the gap under the card at {:.0}% across", fraction * 100.0), card.0 + card.2 * fraction, (card.1 + card.3 + drawer.1) / 2.0));
+        }
+    }
+    for (name, boxed) in [("the card", card), ("the drawer", drawer)] {
+        let Some((x, y, w, h)) = boxed else { continue };
+        let corners = [("top left", x + 1.0, y + 1.0), ("top right", x + w - 2.0, y + 1.0), ("bottom left", x + 1.0, y + h - 2.0), ("bottom right", x + w - 2.0, y + h - 2.0)];
+        for (which, at_x, at_y) in corners {
+            at.push((format!("the {which} corner of {name}"), at_x, at_y));
+        }
+    }
+    at
+}
+
+/// The list read from its end up to its start, a turn of the wheel at a time, in each of the four looks.
+fn read_up(cx: &mut TestAppContext, todos: bool) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, conversation(todos));
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(WINDOW.0), px(WINDOW.1)));
+        window.bounds_changed(cx);
+        for (look, theme) in looks() {
+            view.update(cx, |view, cx| view.set_theme(theme, cx));
+            view.update(cx, |view, cx| view.list.update(cx, |list, cx| list.scroll_to_end(cx)));
+            let (mut stood, mut with_drawer, mut with_both, mut cut) = (0, 0, 0, 0);
+            for step in 0..STEPS {
+                if step > 0 {
+                    wheel(window, cx, STEP);
+                }
+                let boxes = frames(window, cx);
+                if !boxes.contains_key("chat-sticky-ground") {
+                    continue;
+                }
+                stood += 1;
+                with_drawer += usize::from(boxes.contains_key("chat-todos-drawer"));
+                with_both += usize::from(boxes.contains_key("chat-todos-drawer") && boxes.contains_key("chat-sticky-prompt"));
+                let frame = Frame::of(window);
+                let stand = boxes["chat-sticky-ground"];
+                cut += frame.cut_at(stand.1 + stand.3);
+                for (what, x, y) in round_the_stand(&boxes) {
+                    let seen = frame.colour_at(x, y);
+                    if theme.glass {
+                        assert!(
+                            seen[3] < 0.01,
+                            "{look}, step {step}: {what} ({x:.1}, {y:.1}) is covered by something of the Thread's own, alpha {:.2} {seen:?}: on the glass the pane's see-through colour is what shows there",
+                            seen[3]
+                        );
+                    } else {
+                        assert!(
+                            same(seen, solid(pane(theme))),
+                            "{look}, step {step}: {what} ({x:.1}, {y:.1}) is not the pane's own solid ground, as it always was: {seen:?}"
+                        );
+                    }
+                }
+            }
+            assert!(stood >= 25, "{look}: a stand was there at {stood} of {STEPS} places: the test looked at too few");
+            if todos {
+                assert!(with_both >= 15, "{look}: the card and the drawer were both there at {with_both} places ({with_drawer} with a drawer): too few for the gap between them");
+            }
+            if theme.glass {
+                // What keeps the rows from showing where the stand is: they are cut at its foot. If none were, the points above were bare only because
+                // no row came by, and the test would say nothing.
+                assert!(cut >= 5, "{look}: only {cut} boxes of the list were cut at the foot of the stand: the rows never passed under it");
+            }
+        }
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn on_the_glass_nothing_of_the_thread_is_solid_in_the_air_over_the_sticky_card_or_at_its_corners(cx: &mut TestAppContext) {
+    read_up(cx, false);
+}
+
+#[gpui_kit::test]
+fn on_the_glass_nothing_of_the_thread_is_solid_between_the_sticky_card_and_the_drawer_of_to_dos(cx: &mut TestAppContext) {
+    read_up(cx, true);
+}
