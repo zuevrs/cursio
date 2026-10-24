@@ -1,0 +1,75 @@
+//! What the line under `Starting` says once the agent has been silent (`silent_words`) for an agent that a launcher starts (b107): the launcher
+//! is named once, before the door, because what it runs is fetched first and the silence may only be the download. The words of an agent's
+//! card still win, and a program on the disk has no such clause. `silent_words` is a plain function of the agent's name and the pane's
+//! command, so no window is opened; the clock and the drawing of the line are `window_tests/silent_start.rs`'s.
+
+use super::*;
+
+/// The command that a pane keeps for a Thread of `who` run by `program`, as `Product::chat` writes it.
+fn pane(who: &str, program: &str) -> String {
+    format!("\"$CURSIO_BIN\" acp --name \"{who}\" -- {program}")
+}
+
+const ASKED: &str = "It has not answered yet.";
+const DOOR: &str = "Its Terminal may show why.";
+
+#[test]
+fn a_launcher_that_starts_the_agent_is_named_before_the_door() {
+    let claude = pane("Claude Code", "npx -y @agentclientprotocol/claude-agent-acp");
+    assert_eq!(silent_words("Claude Code", Some(&claude), true), "It has not answered yet. npx may still be downloading it. Its Terminal may show why.");
+    let codex = pane("Codex", "bunx @agentclientprotocol/codex-acp");
+    assert_eq!(silent_words("Codex", Some(&codex), true), "It has not answered yet. bunx may still be downloading it. Its Terminal may show why.");
+}
+
+#[test]
+fn the_clause_is_there_for_the_programs_that_fetch_what_they_run_and_for_no_other() {
+    // The test is `asked::fetches`'s, the engine's own (`Engine::launcher`): the line and the program's screen agree on who is a launcher.
+    for program in ["npx", "bunx", "pnpx", "uvx", "pipx", "/opt/homebrew/bin/npx", "/usr/local/bin/uvx", "node", "python3", "npm", "yarn", "deno", "/opt/agents/claude-acp", "npxx", "my-npx"] {
+        let command = pane("Claude Code", &format!("{program} -y some-agent-acp"));
+        let words = silent_words("Claude Code", Some(&command), true);
+        let name = program.rsplit('/').next().unwrap();
+        let clause = format!(" {name} may still be downloading it.");
+        assert_eq!(words.contains("downloading"), crate::asked::fetches(program), "{program}: {words}");
+        if crate::asked::fetches(program) {
+            // The launcher's own name and not the path it was found by, once, in the place before the door.
+            assert_eq!(words, format!("{ASKED}{clause} {DOOR}"), "{program}");
+        } else {
+            assert_eq!(words, format!("{ASKED} {DOOR}"), "{program}");
+        }
+    }
+}
+
+#[test]
+fn a_program_on_the_disk_has_no_clause_and_nor_has_a_pane_with_no_command() {
+    for program in ["/opt/agents/claude-acp --stdio", "python3 /tmp/never.py 12", "claude-agent-acp"] {
+        let command = pane("Claude Code", program);
+        assert_eq!(silent_words("Claude Code", Some(&command), true), format!("{ASKED} {DOOR}"), "{program}");
+    }
+    assert_eq!(silent_words("Claude Code", None, true), format!("{ASKED} {DOOR}"));
+    // A command that is not a Thread's (`cursio acp` is not in it) says nothing of any agent's program.
+    assert_eq!(silent_words("Claude Code", Some("npx -y some-agent-acp"), true), format!("{ASKED} {DOOR}"));
+}
+
+#[test]
+fn a_launcher_whose_agent_has_no_screen_names_the_download_and_no_door() {
+    let grok = pane("Grok", "npx -y grok-acp");
+    assert_eq!(silent_words("Grok", Some(&grok), true), "It has not answered yet. npx may still be downloading it.");
+    let own = pane("A program of its own", "uvx its-agent --acp");
+    assert_eq!(silent_words("A program of its own", Some(&own), false), "It has not answered yet. uvx may still be downloading it.");
+    // The same agent with a program on the disk says what it said before this clause.
+    let disk = pane("Grok", "/opt/agents/grok-acp");
+    assert_eq!(silent_words("Grok", Some(&disk), true), ASKED);
+}
+
+#[test]
+fn the_words_of_an_agents_card_still_win_over_the_download() {
+    // pi is run by `npx -y pi-acp`, and OpenCode may be run by a launcher of a person's own: each card knows why its agent would be silent,
+    // and says that and nothing of a download.
+    for (who, program) in [("pi", "npx -y pi-acp"), ("OpenCode", "npx -y opencode-ai acp")] {
+        let command = pane(who, program);
+        let card = crate::vendors::acp_vendor(&program.split_whitespace().map(str::to_string).collect::<Vec<_>>(), who, false).expect("a card");
+        let note = card.acp_quirks.silent_start_note().expect("this card has words of its own");
+        assert_eq!(silent_words(who, Some(&command), true), note, "{who}");
+        assert!(!note.contains("downloading"), "{who}: {note}");
+    }
+}
