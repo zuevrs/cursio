@@ -15,7 +15,8 @@ fn what_the_status_line_keeps_is_written_without_a_wait_for_the_disk() {
     save_claude(&usage, &told, 1_800_000_000).unwrap();
     save_claude(&usage, &told, 1_800_000_001).unwrap();
     assert_eq!(kit::synced_here() - before, 0, "the file of the status line waits for the disk");
-    // The list of accounts and the saved status line come through the same function, and the list is written from a click.
+    // The list of accounts and the saved status line come through the same function, and the list is written from a click (the switch
+    // of a profile; what else writes the list waits, and `accounts::sync_tests` says which).
     write_private(&dir.join("accounts.json"), "{}\n").unwrap();
     assert_eq!(kit::synced_here() - before, 0);
     let _ = std::fs::remove_dir_all(&dir);

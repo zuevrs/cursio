@@ -462,13 +462,34 @@ fn load_store(base: &Path) -> Store {
     store
 }
 
+/// Writes the store, and waits for the disk (`atomic_file::write`): for what runs off the window's thread, where a wait of some
+/// milliseconds costs nothing and a store that a power cut cut in the middle of is the person's accounts gone, with the folders of the
+/// profiles left and no list that knows them: `cursio account`, and the note of a rate limit that the engine of a Thread makes with the
+/// rotation that goes with it (b56).
 fn save_store(base: &Path, store: &Store) -> Result<(), String> {
+    put_store(base, store, true)
+}
+
+/// The same for a click in the window (the switch of the active profile: the chip of the Sessions card, the settings page, the retry of
+/// a failed turn), which does not wait for the disk (`limits::write_private`): a flush is held against the window's thread, and the
+/// next switch makes the store again (b38).
+fn save_store_in_a_click(base: &Path, store: &Store) -> Result<(), String> {
+    put_store(base, store, false)
+}
+
+fn put_store(base: &Path, store: &Store, to_disk: bool) -> Result<(), String> {
     ensure_private_dir(base)?;
     // A store that cannot be read (a crash cut it, a hand edit, another shape) would be replaced by one that has only what is known
     // now: it is kept as `accounts.json.bad` first.
     crate::atomic_file::keep_what_cannot_be_read::<Store>(&state_file(base));
     let text = serde_json::to_string_pretty(store).map_err(|e| e.to_string())?;
-    limits::write_private(&state_file(base), &format!("{text}\n")).map_err(|e| crate::io_words::cannot("write", state_file(base).display(), &e))
+    let text = format!("{text}\n");
+    let written = if to_disk {
+        crate::atomic_file::write(&state_file(base), text.as_bytes(), crate::atomic_file::PRIVATE)
+    } else {
+        limits::write_private(&state_file(base), &text)
+    };
+    written.map_err(|e| crate::io_words::cannot("write", state_file(base).display(), &e))
 }
 
 struct StoreLock {
@@ -715,7 +736,7 @@ fn use_profile_locked(
     let ps = store.products.entry(slug.to_string()).or_default();
     ps.profiles.entry(profile.to_string()).or_default();
     ps.active = Some(profile.to_string());
-    save_store(base, store)?;
+    save_store_in_a_click(base, store)?;
     Ok(build_profile_info(base, store, product, profile, now))
 }
 
@@ -1356,6 +1377,8 @@ fn format_status(items: &[ProfileInfo], base: &Path, product: Option<Product>, n
 
 #[cfg(test)]
 mod files_tests;
+#[cfg(test)]
+mod sync_tests;
 
 #[cfg(test)]
 mod tests {
