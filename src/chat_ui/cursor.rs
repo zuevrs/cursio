@@ -520,6 +520,73 @@ impl ChatView {
     }
 }
 
+// ---- what the card stands on, on the glass ----------------------------------------------------------------------------------------
+
+/// Where the foot of the stand (the air over the card that sticks, the card, and the drawer of to-dos under it) was laid out in this frame.
+/// It is made for each frame, so a frame that has no stand leaves it none.
+pub(super) type Foot = std::rc::Rc<std::cell::Cell<Option<Pixels>>>;
+
+/// A mark inside the stand, with nothing to see, that says where its foot is. It says it while the window is prepared, which every row has
+/// been before the first of them is painted, so the rows read where the foot is now and not where it was a frame ago.
+pub(super) fn foot_mark(foot: &Foot) -> AnyElement {
+    let foot = foot.clone();
+    gpui_kit::canvas(move |bounds, _, _| foot.set(Some(bounds.bottom())), |_, _, _, _| {}).absolute().size_full().into_any_element()
+}
+
+/// A row of the list that is painted only from the foot of the stand down. The stand stands on the pane's own ground where the pane is solid:
+/// the list scrolls under all of it and nothing of the answer shows in the air over the card (T2-8). Where the pane lets the desktop through
+/// that ground cannot be one, a solid fill shows as a square at the corners of the card and in the air round it (`fix39_sticky_ground_glass`),
+/// so there the stand has none and the rows are cut at its foot: only what is painted changes, a row is laid out where it was, and what sticks
+/// is made of the same rows as before.
+pub(super) fn below_stand(row: AnyElement, foot: &Foot) -> AnyElement {
+    BelowStand { row, foot: foot.clone() }.into_any_element()
+}
+
+struct BelowStand {
+    row: AnyElement,
+    foot: Foot,
+}
+
+impl IntoElement for BelowStand {
+    type Element = BelowStand;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
+impl gpui_kit::Element for BelowStand {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<gpui_kit::ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(&mut self, _id: Option<&gpui_kit::GlobalElementId>, _inspector_id: Option<&gpui_kit::InspectorElementId>, window: &mut Window, cx: &mut App) -> (gpui_kit::LayoutId, ()) {
+        (self.row.request_layout(window, cx), ())
+    }
+
+    fn prepaint(&mut self, _id: Option<&gpui_kit::GlobalElementId>, _inspector_id: Option<&gpui_kit::InspectorElementId>, _bounds: gpui_kit::Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) {
+        self.row.prepaint(window, cx);
+    }
+
+    fn paint(&mut self, _id: Option<&gpui_kit::GlobalElementId>, _inspector_id: Option<&gpui_kit::InspectorElementId>, _bounds: gpui_kit::Bounds<Pixels>, _: &mut (), _: &mut (), window: &mut Window, cx: &mut App) {
+        let shown = window.content_mask().bounds;
+        match self.foot.get() {
+            Some(foot) if foot > shown.top() => {
+                let cut = gpui_kit::Bounds::from_corners(point(shown.left(), foot.min(shown.bottom())), shown.bottom_right());
+                window.with_content_mask(Some(gpui_kit::ContentMask { bounds: cut }), |window| self.row.paint(window, cx));
+            }
+            _ => self.row.paint(window, cx),
+        }
+    }
+}
+
 /// How many lines of the message the card shows, and how high a line of it is.
 const STICKY_LINES: usize = 4;
 const STICKY_LINE: f32 = 19.0;
