@@ -1,0 +1,69 @@
+//! The patch file of dsh that has nothing in it but Cursio's block goes when the block comes out, and is kept beside as it was
+//! (`.cursio-backup`). The copy is made whole or not at all, with the mode that the file had, and is on the disk before the file is
+//! removed (`atomic_file::write`, as b54 did for the files of the hooks): with a plain copy the removal could follow one that was not on
+//! the disk, and the person's file would be gone with only a part of it left (b101). Every file is in a folder of the test's own.
+
+use super::*;
+use crate::atomic_file::kit;
+use std::os::unix::fs::PermissionsExt as _;
+
+fn names_in(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    names
+}
+
+fn mode_of(path: &Path) -> u32 {
+    std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+#[test]
+fn the_file_that_goes_is_kept_whole_with_its_mode_and_is_on_the_disk_before_it_is_removed() {
+    let dir = kit::folder("dsh-kept");
+    let patch = dir.join(plugins::dsh::PATCH_FILE);
+    std::fs::write(&patch, plugins::dsh::block()).unwrap();
+    std::fs::set_permissions(&patch, std::fs::Permissions::from_mode(0o640)).unwrap();
+
+    let before = kit::synced_here();
+    let (lines, problem) = dsh_command_in(&dir, "uninstall", false);
+    assert!(problem.is_none(), "{problem:?}");
+    assert!(lines[0].contains("nothing else was in it, so the file is gone"), "{lines:?}");
+    assert_eq!(kit::synced_here() - before, 1, "the copy is on the disk before the file is removed");
+    assert!(!patch.exists());
+    let backup = backup_path(&patch);
+    assert_eq!(std::fs::read_to_string(&backup).unwrap(), plugins::dsh::block(), "the file as it was");
+    assert_eq!(mode_of(&backup), 0o640, "the copy has the mode that the file had");
+    assert_eq!(names_in(&dir), ["cordis.patch.yml.cursio-backup"], "no piece of the copy is left");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_copy_that_is_there_from_an_earlier_change_is_replaced_by_the_whole_one_of_the_file_that_goes() {
+    let dir = kit::folder("dsh-kept-again");
+    let patch = dir.join(plugins::dsh::PATCH_FILE);
+    std::fs::write(&patch, plugins::dsh::block()).unwrap();
+    std::fs::write(backup_path(&patch), "\n").unwrap();
+    let (_, problem) = dsh_command_in(&dir, "uninstall", false);
+    assert!(problem.is_none(), "{problem:?}");
+    assert!(!patch.exists());
+    assert_eq!(std::fs::read_to_string(backup_path(&patch)).unwrap(), plugins::dsh::block(), "the copy is of the file as it was when it went");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_copy_that_cannot_be_completed_leaves_the_file_where_it_was_and_says_why_in_the_disks_words() {
+    let dir = kit::folder("dsh-kept-refused");
+    let patch = dir.join(plugins::dsh::PATCH_FILE);
+    std::fs::write(&patch, plugins::dsh::block()).unwrap();
+    // A folder where the copy should be: nothing can be made there.
+    std::fs::create_dir_all(backup_path(&patch)).unwrap();
+
+    let before = kit::synced_here();
+    let (lines, problem) = dsh_command_in(&dir, "uninstall", false);
+    assert!(lines.is_empty(), "{lines:?}");
+    assert_eq!(problem, Some(format!("cannot remove {}: it is a folder, not a file", patch.display())));
+    assert_eq!(kit::synced_here() - before, 0, "a copy that could not be made waited for nothing");
+    assert_eq!(std::fs::read_to_string(&patch).unwrap(), plugins::dsh::block(), "the file is where it was, as it was");
+    assert_eq!(names_in(&dir), ["cordis.patch.yml", "cordis.patch.yml.cursio-backup"], "no staging file or piece is left");
+    let _ = std::fs::remove_dir_all(&dir);
+}
