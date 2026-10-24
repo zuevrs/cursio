@@ -21,7 +21,7 @@ use crate::rail::Look;
 
 /// How tall the list is at most before it scrolls inside itself: six rows fit when one of them asks (a head over it of one line makes the
 /// bar about 270 points). Twelve panes, which were two lists of 230 and 168 points under two heads, are this one.
-const MOST_HEIGHT: f32 = 230.0;
+pub(super) const MOST_HEIGHT: f32 = 230.0;
 
 /// What the chat keeps of the bar between frames.
 #[derive(Default)]
