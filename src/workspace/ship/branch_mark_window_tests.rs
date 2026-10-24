@@ -5,13 +5,15 @@
 use super::*;
 
 /// What the mark of the verdict row must be, from the boxes that are drawn: one, 14 points across, in the verdict row at the base's lane
-/// (12 points in from the row's edge, where the lanes begin, and 5 more to the lane) and in the middle of the height of the row.
-fn the_mark_is_where_it_belongs(names: &BTreeMap<String, [f32; 4]>) {
+/// (`lanes` points in from the row's edge, where the lanes begin, and 5 more to the lane) and in the middle of the height of the row. The
+/// lanes begin 12 points in where the block fills the panel, and 4 in where it stands in the popover's card (b123: the card's own 12 points
+/// are the room at the sides, and the graph keeps 4 more of its own).
+fn the_mark_is_where_it_belongs(names: &BTreeMap<String, [f32; 4]>, lanes: f32) {
     let marks: Vec<&String> = names.keys().filter(|name| name.starts_with("branch-mark")).collect();
     assert_eq!(marks, ["branch-mark"], "one mark: {:?}", names.keys().collect::<Vec<_>>());
     let (mark, verdict) = (names["branch-mark"], names["branch-verdict"]);
     assert!((mark[2] - 14.0).abs() < 0.05 && (mark[3] - 14.0).abs() < 0.05, "14 points across: {mark:?}");
-    assert!((mark[0] - (verdict[0] + 12.0 + 5.0 - 7.0)).abs() < 0.6, "centred on the base's lane: {mark:?} in {verdict:?}");
+    assert!((mark[0] - (verdict[0] + lanes + 5.0 - 7.0)).abs() < 0.6, "centred on the base's lane: {mark:?} in {verdict:?}");
     assert!(((mark[1] + mark[3] / 2.0) - (verdict[1] + verdict[3] / 2.0)).abs() < 0.6, "in the middle of the row: {mark:?} in {verdict:?}");
     assert!((verdict[3] - 24.0).abs() < 0.05, "the verdict row is still 24 points: {verdict:?}");
 }
@@ -27,7 +29,7 @@ fn the_verdict_row_of_the_panel_has_one_mark_in_the_column_of_the_lanes(cx: &mut
     show(cx, &scene, "branch-", "branch-view");
     let names = show(cx, &scene, "branch-", "branch-mark");
 
-    the_mark_is_where_it_belongs(&names);
+    the_mark_is_where_it_belongs(&names, 12.0);
     let root = folder_of(cx, &scene);
     let plan = cx.update(|cx| scene.workspace.read(cx).branch_plan_of(&root, cx)).expect("a plan");
     assert_eq!(crate::workspace::card::branch_view::mark(&plan.verdict, &plan.base), crate::workspace::card::branch_view::Mark::Waiting, "the checks run: a ring");
@@ -45,7 +47,7 @@ fn the_verdict_row_of_the_popover_has_the_same_mark_and_conflicts_have_a_disc_wi
     show(cx, &scene, "branch-", "branch-view");
     let names = show(cx, &scene, "branch-", "branch-mark");
 
-    the_mark_is_where_it_belongs(&names);
+    the_mark_is_where_it_belongs(&names, 4.0);
     assert!(cx.update(|cx| scene.workspace.read(cx).files.card.ship.popover.is_some()), "this is the popover");
     let root = folder_of(cx, &scene);
     let plan = cx.update(|cx| scene.workspace.read(cx).branch_plan_of(&root, cx)).expect("a plan");

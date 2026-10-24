@@ -152,7 +152,7 @@ fn there_is_no_chip_where_nothing_is_known_or_github_could_not_be_asked_or_the_b
 }
 
 fn facts<'a>(pr: &'a Result<Option<Pr>, Error>, graph: &'a Result<Graph, Error>, probe: Option<&'a Result<Probe, Error>>, merge_door: bool) -> Facts<'a> {
-    Facts { pr: Some(pr), graph: Some(graph), probe, merge_door }
+    Facts { pr: Some(pr), graph: Some(graph), probe, merge_door, now: NOW }
 }
 
 #[test]
@@ -336,3 +336,6 @@ fn the_hover_fits_its_card_however_many_places_clash_and_says_how_many_it_left_o
 
 #[path = "branch_mark_tests.rs"]
 mod mark_tests;
+
+#[path = "branch_card_tests.rs"]
+mod card_tests;

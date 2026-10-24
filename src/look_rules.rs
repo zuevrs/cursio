@@ -863,6 +863,7 @@ const CARD_FILES: &[(&str, usize, usize, &str)] = &[
     ),
     ("src/chat_ui/family_bar.rs", 0, 0, "the family card is of the corner and the ring of its own ground, its words are the library's ghost button, and no line stands in it"),
     ("src/workspace/overview/trays.rs", 0, 0, "the cards of the Board have the ring and the tone of their lane, the open part has no line across it, and its quiet acts keep the faint box of the picture he chose"),
+    ("src/workspace/card/branch_block.rs", 1, 0, "the one border is the two point ring of the verdict's wait mark, a round thing and not the card's edge, which is the frame's alone"),
 ];
 
 /// The files of the cards that are still to be turned to the calm way, and the slice of the order that does each. When it has, the file's

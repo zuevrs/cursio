@@ -482,7 +482,9 @@ fn at_360_points_the_chip_opens_a_popover_with_the_same_block_over_itself_and_th
     assert!(at[0] >= 0.0 && at[0] + at[2] <= 360.5, "the popover is inside the window: {at:?}");
     let root = folder_of(cx, &scene);
     let plan = cx.update(|cx| scene.workspace.read(cx).branch_plan_of(&root, cx)).expect("the plan that the block was drawn from");
-    let told = crate::workspace::card::branch_view::height(&plan);
+    // The popover is a card since b123: its block has no gap of its own at the foot (the card's 12 points are there), so it is the plan's
+    // height less that gap, and the card (`branch_card_window_tests`) is as tall as `card_height` says.
+    let told = crate::workspace::card::branch_view::height(&plan) - 8.0;
     assert!((at[3] - told).abs() < 1.0, "the block of the popover is as tall as the plan says ({told}): {at:?}");
     assert!(at[1] + at[3] <= chip[1] + 0.5, "and stands over the chip it opened from: {at:?} over {chip:?}");
 
@@ -639,3 +641,6 @@ fn a_folder_that_is_no_task_has_no_merge_button_even_where_nothing_holds_the_pul
 
 #[path = "branch_mark_window_tests.rs"]
 mod mark_window_tests;
+
+#[path = "branch_card_window_tests.rs"]
+mod card_window_tests;

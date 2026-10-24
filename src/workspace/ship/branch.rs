@@ -315,7 +315,9 @@ impl Workspace {
     /// request is the panel's own while the panel polls this folder (it is the same, handed down by `branch_fed`).
     pub(in crate::workspace) fn branch_facts_of<'a>(&'a self, root: &Path, merge_door: bool) -> Option<card::branch_view::Facts<'a>> {
         let folder = self.files.card.ship.folders.get(root)?;
-        Some(card::branch_view::Facts { pr: folder.pr.as_ref(), graph: folder.graph.as_ref(), probe: folder.probe.as_ref(), merge_door })
+        // The clock of the window: the one that a scripted run freezes, so that the ages of a picture are the same on every run.
+        let now = crate::sessions::wall_now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| i64::try_from(since.as_secs()).unwrap_or(i64::MAX));
+        Some(card::branch_view::Facts { pr: folder.pr.as_ref(), graph: folder.graph.as_ref(), probe: folder.probe.as_ref(), merge_door, now })
     }
 
     /// What the hover on the count of conflicts says: a title and the two sides of each place that clashes, as the probe read them from the

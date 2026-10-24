@@ -22,6 +22,8 @@ pub(in crate::workspace) struct Facts<'a> {
     pub probe: Option<&'a Result<Probe, gitops::Error>>,
     /// Whether the Board's merge sheet can be opened from here. It is the one place a merge is made, and only the folder of a Task has it.
     pub merge_door: bool,
+    /// The moment the plan is made for, in seconds since 1970: the age of each commit is told against it, so the plan asks no clock.
+    pub now: i64,
 }
 
 /// The one thing that can be done at the foot of the view.
@@ -116,6 +118,11 @@ pub(in crate::workspace) struct Line {
     pub clashes: Option<usize>,
     /// The names that point at it, the base's first.
     pub names: Vec<String>,
+    /// How long ago it was written, in the one form the window has for a length of time (`22m`, `1h`, `elapsed::span`); none where the server
+    /// did not say when. The popover's card draws it at the right of the row; the panel's rows are as they were, without it.
+    pub age: Option<String>,
+    /// The base's name, on the row where the branch left it: the small grey tag that the popover's card draws before the age.
+    pub tag: Option<String>,
 }
 
 /// The one line at the foot and its button, if there is something to do.
@@ -231,8 +238,15 @@ fn clashing(probe: Option<&Result<Probe, gitops::Error>>) -> Option<(usize, bool
     }
 }
 
-/// The rows of the graph, each with, for a commit of the base that the probe found to clash with the branch, in how many places.
-fn lines(graph: &Graph, probe: Option<&Result<Probe, gitops::Error>>) -> Vec<Line> {
+/// How long ago a commit was written, `now` being the moment of the plan: none where the commit has no time (0: an older server did not say).
+/// A commit that is ahead of the clock says `0s`, as every span of the window does for a count below zero.
+fn age_of(time: i64, now: i64) -> Option<String> {
+    (time > 0).then(|| crate::elapsed::span(now.saturating_sub(time)))
+}
+
+/// The rows of the graph, each with, for a commit of the base that the probe found to clash with the branch, in how many places, and with
+/// its age; the row where the branch left `base` has the base's name as its tag.
+fn lines(graph: &Graph, probe: Option<&Result<Probe, gitops::Error>>, base: &str, now: i64) -> Vec<Line> {
     let clashes = |oid: &str| -> Option<usize> {
         let Some(Ok(Probe::Conflicts { files, .. })) = probe else { return None };
         let total: usize = files.iter().filter(|file| file.by.as_ref().is_some_and(|by| by.oid == oid)).map(|file| file.hunks).sum();
@@ -248,6 +262,8 @@ fn lines(graph: &Graph, probe: Option<&Result<Probe, gitops::Error>>) -> Vec<Lin
             fork: row.fork,
             clashes: if row.lane == Lane::Base { clashes(&row.commit.oid) } else { None },
             names: row.refs.clone(),
+            age: age_of(row.commit.time, now),
+            tag: row.fork.then(|| base.to_string()),
         })
         .collect()
 }
@@ -272,7 +288,7 @@ fn checks_line(pr: &Pr) -> Option<String> {
 }
 
 /// The block for a branch that has a pull request.
-fn with_pull_request(pr: &Pr, graph: Option<&Graph>, probe: Option<&Result<Probe, gitops::Error>>, merge_door: bool) -> Plan {
+fn with_pull_request(pr: &Pr, graph: Option<&Graph>, probe: Option<&Result<Probe, gitops::Error>>, merge_door: bool, now: i64) -> Plan {
     let holds = pr.holds();
     let first = holds.first();
     let state = match pr.state {
@@ -324,7 +340,7 @@ fn with_pull_request(pr: &Pr, graph: Option<&Graph>, probe: Option<&Result<Probe
         head: Head { title: pr.title.clone(), number: Some(format!("#{}", pr.number)), state },
         base: pr.base.clone(),
         verdict,
-        rows: graph.map(|graph| lines(graph, probe)).unwrap_or_default(),
+        rows: graph.map(|graph| lines(graph, probe, &pr.base, now)).unwrap_or_default(),
         earlier: graph.and_then(earlier_said),
         checks: checks_line(pr),
         foot,
@@ -334,7 +350,7 @@ fn with_pull_request(pr: &Pr, graph: Option<&Graph>, probe: Option<&Result<Probe
 
 /// The block for a branch that has no pull request: its commits beside the base, what the merge would be, and the one button that makes
 /// one, or settles the conflicts first where there are any.
-fn without_pull_request(graph: &Graph, probe: Option<&Result<Probe, gitops::Error>>) -> Plan {
+fn without_pull_request(graph: &Graph, probe: Option<&Result<Probe, gitops::Error>>, now: i64) -> Plan {
     let ahead = graph.rows.iter().filter(|row| row.lane == Lane::Branch).count() + graph.earlier;
     let clash = clashing(probe);
     // The row says `Into main` at its left, so the words here do not name the base again.
@@ -356,7 +372,7 @@ fn without_pull_request(graph: &Graph, probe: Option<&Result<Probe, gitops::Erro
         head: Head { title: graph.branch.clone().unwrap_or_default(), number: None, state: "No pull request" },
         base: graph.base.clone(),
         verdict,
-        rows: lines(graph, probe),
+        rows: lines(graph, probe, &graph.base, now),
         earlier: earlier_said(graph),
         checks: None,
         foot,
@@ -370,38 +386,51 @@ fn without_pull_request(graph: &Graph, probe: Option<&Result<Probe, gitops::Erro
 pub(in crate::workspace) fn plan(facts: &Facts, problem: Option<&str>) -> Option<Plan> {
     let graph = facts.graph.and_then(|graph| graph.as_ref().ok());
     match facts.pr? {
-        Ok(Some(pr)) => Some(with_pull_request(pr, graph, facts.probe, facts.merge_door)),
+        Ok(Some(pr)) => Some(with_pull_request(pr, graph, facts.probe, facts.merge_door, facts.now)),
         Ok(None) => {
             let graph = graph?;
-            has_own_commits(graph).then(|| without_pull_request(graph, facts.probe))
+            has_own_commits(graph).then(|| without_pull_request(graph, facts.probe, facts.now))
         }
         Err(_) => {
             let graph = graph?;
             if !has_own_commits(graph) {
                 return None;
             }
-            let mut plan = without_pull_request(graph, facts.probe);
+            let mut plan = without_pull_request(graph, facts.probe, facts.now);
             plan.foot = problem.map(|words| Foot { words: words.to_string(), tone: Tone::Quiet, button: None });
             Some(plan)
         }
     }
 }
 
-/// How tall the block is drawn, in points, for the rows of a list under it that stand at a place it must account for: every part has one
-/// fixed height and every line is cut with an ellipsis, so this is a sum and not a measure.
-pub(in crate::workspace) fn height(plan: &Plan) -> f32 {
+/// The room the panel's block keeps below its last part.
+const GAP: f32 = 8.0;
+
+/// How tall the block's parts are, in points, without the room below them: every part has one fixed height and every line is cut with an
+/// ellipsis, so this is a sum and not a measure.
+fn parts(plan: &Plan) -> f32 {
     const HEAD: f32 = 28.0;
     const VERDICT: f32 = 24.0;
     const ROW: f32 = 24.0;
     const LINE: f32 = 22.0;
     const FOOT: f32 = 36.0;
-    const GAP: f32 = 8.0;
     HEAD + VERDICT
         + plan.rows.len() as f32 * ROW
         + if plan.earlier.is_some() { LINE } else { 0.0 }
         + if plan.checks.is_some() { LINE } else { 0.0 }
         + if plan.foot.is_some() { FOOT } else { 0.0 }
-        + GAP
+}
+
+/// How tall the block is drawn in the panel, for the rows of a list under it that stand at a place it must account for: its parts and the
+/// gap below them.
+pub(in crate::workspace) fn height(plan: &Plan) -> f32 {
+    parts(plan) + GAP
+}
+
+/// How tall the card of the popover is: the block's parts with the room of a card (`design::card::PAD`) above and below them, which is in
+/// place of the gap that the panel's block keeps at its foot.
+pub(in crate::workspace) fn card_height(plan: &Plan) -> f32 {
+    parts(plan) + 2.0 * crate::design::card::PAD
 }
 
 // ---- the hover on the count of conflicts ----------------------------------------------------
