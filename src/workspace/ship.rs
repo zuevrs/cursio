@@ -586,16 +586,38 @@ pub(super) enum Light {
     Grey,
 }
 
+/// What the dot of the chip says of the pull request. Failing checks are the loudest thing and stay red, conflict or not. Otherwise a
+/// pull request that conflicts with its base is amber, as when its checks run, whatever they say: green is for one that can be merged
+/// (the Board's Merge is held back by the same fact, `conflicts_with_base`). A pull request that is over is grey.
 pub(super) fn light_of(pr: &gitops::Pr) -> Light {
     if pr.state != gitops::PrState::Open {
         return Light::Grey;
     }
     match pr.checks.summary {
-        Summary::Passing => Light::Green,
         Summary::Failing(_) => Light::Red,
+        _ if conflicts_with_base(pr) => Light::Amber,
+        Summary::Passing => Light::Green,
         Summary::Pending(_) => Light::Amber,
         Summary::None | Summary::Unknown => Light::Grey,
     }
+}
+
+/// Whether the pull request is open and cannot be merged for a conflict with the branch it goes into. `Pr::holds` has the one list of what
+/// keeps a pull request from being merged (the Board's Merge reads it too), and this asks it for that one thing: a merged or a closed pull
+/// request has no other hold, whatever GitHub still says of its `mergeable`.
+pub(super) fn conflicts_with_base(pr: &gitops::Pr) -> bool {
+    pr.holds().contains(&gitops::Hold::Conflicts)
+}
+
+/// The branch the pull request goes into, as a sentence names it (GitHub always says; a pull request that came without it is `main`'s).
+fn base_of(pr: &gitops::Pr) -> &str {
+    if pr.base.is_empty() { "main" } else { pr.base.as_str() }
+}
+
+/// The sentence for a pull request that conflicts with its base: the Board's card says it of a task that is done (`overview::merge::line_of`),
+/// and the popover of the chip says it over the list of the checks.
+pub(super) fn conflict_said(pr: &gitops::Pr) -> String {
+    format!("Conflicts with {}: it cannot be merged yet", base_of(pr))
 }
 
 impl Light {
@@ -621,7 +643,8 @@ pub(super) fn checks_said(checks: &Checks) -> String {
     }
 }
 
-/// The pull request in a line: its number, its state, and what the checks come to.
+/// The pull request in a line: its number, its state, that it conflicts with its base when it does (the first thing a person needs to know,
+/// since the checks cannot make it mergeable), and what the checks come to.
 pub(super) fn pr_said(pr: &gitops::Pr) -> String {
     let state = match pr.state {
         gitops::PrState::Open if pr.draft => "draft",
@@ -629,7 +652,8 @@ pub(super) fn pr_said(pr: &gitops::Pr) -> String {
         gitops::PrState::Closed => "closed",
         gitops::PrState::Merged => "merged",
     };
-    format!("#{} {state}, {}", pr.number, checks_said(&pr.checks))
+    let conflict = if conflicts_with_base(pr) { format!(", conflicts with {}", base_of(pr)) } else { String::new() };
+    format!("#{} {state}{conflict}, {}", pr.number, checks_said(&pr.checks))
 }
 
 pub(super) fn check_word(state: CheckState) -> &'static str {
@@ -2316,6 +2340,11 @@ pub(super) fn failure_message(check: &Check, log: &Result<String, gitops::Error>
     }
     text
 }
+
+/// A pull request that conflicts with its base is not green: the dot and the tooltip of the chip.
+#[cfg(test)]
+#[path = "ship_conflict_tests.rs"]
+mod conflict_tests;
 
 #[cfg(test)]
 mod tests {

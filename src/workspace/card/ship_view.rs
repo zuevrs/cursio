@@ -100,6 +100,24 @@ fn light_colour(light: Light, theme: Theme) -> gpui_kit::Hsla {
     }
 }
 
+/// The dot in the chip of a pull request: the colour of what the pull request comes to (`ship::light_of`: red for failing checks, amber for
+/// checks that run or a conflict with its base, green for one that can be merged). It is a part of its own so that a test reads its colour back.
+fn chip_dot(pr: &gitops::Pr, theme: Theme) -> gpui_kit::Div {
+    widgets::dot(light_colour(ship::light_of(pr), theme), 7.0)
+}
+
+/// The one quiet line of the popover, over the list of the checks, when the pull request conflicts with its base: the words that the Board's
+/// card says it in (`ship::conflict_said`), in `warn`, the colour of a state said in words. No button comes with it: the way to have an agent
+/// settle the conflict is the robot's menu (`Ask::Conflicts`).
+fn conflict_line(pr: &gitops::Pr, theme: Theme) -> Option<gpui_kit::Div> {
+    ship::conflicts_with_base(pr).then(|| {
+        probe::named(
+            div().flex_none().px(px(design::SM)).text_size(px(11.5)).text_color(theme.warn).child(SharedString::from(ship::conflict_said(pr))),
+            || "ship-ci-conflict".to_string(),
+        )
+    })
+}
+
 fn check_colour(state: CheckState, theme: Theme) -> gpui_kit::Hsla {
     match state {
         CheckState::Passed => theme.ok,
@@ -1248,7 +1266,7 @@ impl Workspace {
                 .text_size(px(11.0))
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                 .text_color(theme.text_dim)
-                .child(div().flex_none().child(widgets::dot(light_colour(light, theme), 7.0)))
+                .child(div().flex_none().child(chip_dot(pr, theme)))
                 .child(div().min_w_0().truncate().child(SharedString::from(format!("#{}{failing}", pr.number))))
                 .tooltip(widgets::tip_with(ship::pr_said(pr), pr.title.clone(), theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ship_toggle_chip(window, cx))),
@@ -1348,6 +1366,7 @@ impl Workspace {
                     .child(div().truncate().text_size(px(12.5)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text).child(SharedString::from(format!("#{} {}", pr.number, pr.title))))
                     .child(div().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(ship::pr_said(pr)))),
             )
+            .children(conflict_line(pr, theme))
             .child(list)
             .child(
                 div()
@@ -2008,6 +2027,9 @@ mod ship_perf_tests;
 #[cfg(test)]
 #[path = "ship_head_tests.rs"]
 mod ship_head_tests;
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "ship_conflict_window_tests.rs"]
+mod ship_conflict_window_tests;
 
 
 
