@@ -1,0 +1,149 @@
+# The sample config of commit db93963a (2026-10-18), every example line of it switched on: what a build of that day says it reads.
+# Hand-made from that commit's template; read by today's build in src/config/restore_config_tests.rs.
+theme = "auto"
+glass = false
+ui_scale = 100
+density = "comfortable"
+builtin_agents = true
+agents_may_focus = false
+[font]
+family = "Menlo"
+size = 13
+fallback = ["Symbols Nerd Font Mono", "Symbols Nerd Font"]
+ligatures = false
+line_height = 1.0
+weight = "regular"
+[terminal]
+scrollback = 10000
+option_as_meta = true
+visual_bell = true
+copy_on_select = true
+history_at_once = true
+history_file = "~/.cache/zsh/history"
+suggest = true
+tab_menu = true
+shell_integration = true
+command_blocks = true
+transient_prompts = false
+notify_commands = false
+scrollback_saved = 5000
+[window]
+width = 1180
+height = 760
+[hotkey]
+enabled = true
+key = "ctrl-alt-c"
+style = "window"
+height = 0.5
+hide_on_blur = false
+over_fullscreen = false
+[menubar]
+icon = true
+[notifications]
+enabled = true
+bell = true
+programs = true
+finished_after = 10
+agent_idle = 10
+[voice]
+enabled = true
+key = "ctrl-alt-v"
+mode = "hold"
+language = ""
+send = false
+on_device = true
+[rail]
+show = "auto"
+side = "right"
+undo = 2
+key = "ctrl-alt-i"
+outside = true
+[region]
+enabled = true
+key = "ctrl-alt-p"
+talk = true
+[quick_entry]
+key = "ctrl-alt-q"
+[usage]
+currency = "$"
+claude = { fresh = 3.0, out = 15.0, cached = 0.3 }
+codex = { fresh = 1.25, out = 10.0, cached = 0.125 }
+[tools]
+set = "panes"
+agent_programs = ["my-agent"]
+acp_agents = ["Cursor Agent", "Gemini CLI"]
+own_screen_agents = ["omp"]
+chat_tools = "none"
+diff_view = "unified"
+diff_kit = false
+browser_panel = "auto"
+clipboard_osc52 = "write"
+checkpoints = true
+checkpoints_max_files = 50000
+checkpoints_max_mib = 2048
+tsp_agents = ["omp"]
+tsp_native = true
+project_roots = ["~/Projects", "~/code"]
+worktree_dir = "~/Projects/tasks"
+worktree_cow = true
+next_waiting = ""
+menubar_click = "bar"
+rail_everywhere = true
+dock_badge = true
+editor = "zed"
+[[agents]]
+name = "Claude, no questions"
+command = "claude --dangerously-skip-permissions"
+[[agents]]
+name = "Gemini (ACP)"
+command = "cursio acp --approve read -- gemini --experimental-acp"
+[[machine]]
+name = "devbox"
+host = "me@devbox.example.com"
+command = "~/bin/cursio"
+ssh_args = ["-p", "2222"]
+watch = true     # its agents are on the rail even when it is not open: asked every 5 s while one works, else every 30 s
+[[forward]]
+machine = "devbox"
+local = 3000
+remote = 3000
+label = "web"
+[[rig]]
+name = "review"
+cwd = "~/Projects/app"
+[[rig.seat]]
+name = "builder"
+run = "claude"
+prompt = "Implement what PLAN.md says."
+worktree = true
+[[rig.seat]]
+name = "reviewer"
+run = "codex"
+prompt = "Review the changes the builder makes, and say what is wrong."
+[[schedule]]
+name = "nightly-review"
+when = "weekdays 02:00"
+rig = "review"
+prompt = "Review what changed yesterday."
+on_overlap = "skip"
+max_minutes = 90
+enabled = true
+[[acp_agent]]
+name = "My Agent"
+command = "my-agent"
+args = ["--acp"]
+env = ["MY_AGENT_API_KEY"]
+cwd = "~/work"
+[orchestration]
+enabled = true
+max_depth = 1
+max_children = 6
+tell_agents = false
+[prompts]
+git_commit = "Commit what I changed on {branch}, in small commits with clear messages."
+git_review = "Review {branch} against {base}: what is wrong, what is risky, what is missing."
+[plugins]
+enabled = []
+catalogs = []
+[plugin.example]
+watch = false

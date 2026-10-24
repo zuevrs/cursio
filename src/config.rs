@@ -2475,8 +2475,9 @@ pub struct TabState {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct SavedAgent {
-    /// The known product when the agent is one of Cursio's six (`Claude`, `Codex`, `Omp`, `Pi`, `Cursor`, `OpenCode`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// The known product when the agent is one of Cursio's six (`Claude`, `Codex`, `Omp`, `Pi`, `Cursor`, `OpenCode`). A word of an
+    /// agent that only a newer build knows reads as none, and the pane is carried on by `agent` (its key, which says the same).
+    #[serde(default, deserialize_with = "or_none", skip_serializing_if = "Option::is_none")]
     pub product: Option<crate::sessions::Product>,
     /// The product's key (`claude`) or the chat agent's name (`Fake ACP`).
     pub agent: String,
@@ -2741,9 +2742,12 @@ impl State {
                 .or_insert_with(|| disk_wake_map(path));
             entry.insert(name.to_string(), info);
         }
+        // A layout that cannot be read whole is written again with what can be, and what was left out is kept beside it first,
+        // as a save does (`save_to_with`): the wake map must not be the reason that a person's tabs are gone.
+        keep_what_cannot_be_read(path);
         let existing = std::fs::read_to_string(path)
             .ok()
-            .and_then(|text| serde_json::from_str::<State>(&text).ok())
+            .and_then(|text| serde_json::from_str::<State>(&text).ok().or_else(|| read_what_can_be_read(&text)))
             .filter(|state| state.version <= STATE_VERSION)
             .unwrap_or_default();
         let clean = State { version: 0, restoring: 0, ..existing };
@@ -2794,8 +2798,10 @@ impl State {
             move_aside_bad(path);
             return State::default();
         };
-        let Some(state) = serde_json::from_str::<State>(&text)
-            .ok()
+        let whole = serde_json::from_str::<State>(&text).ok();
+        let read_whole = whole.is_some();
+        let Some(state) = whole
+            .or_else(|| read_what_can_be_read(&text))
             .filter(|state| state.version <= STATE_VERSION)
         else {
             move_aside_bad(path);
@@ -2810,6 +2816,10 @@ impl State {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .insert(path.to_path_buf(), section.wake);
+        }
+        if !read_whole {
+            // The line below writes the file again with only what was read: what was left out stays in the copy.
+            keep_what_cannot_be_read(path);
         }
         let mut marked = state.clone();
         marked.restoring = 1;
@@ -2971,6 +2981,52 @@ fn keep_what_cannot_be_read(path: &std::path::Path) {
     let _ = crate::atomic_file::set_aside(path, crate::atomic_file::Aside::Copy);
 }
 
+/// A word that this build has never heard of (a newer build's agent) is no word: for a field that something else in the record says
+/// again. Not for a setting that only that word holds, which is left out with the rest by `read_what_can_be_read`, with a copy kept.
+fn or_none<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    Ok(serde_json::Value::deserialize(deserializer).ok().and_then(|value| serde_json::from_value(value).ok()))
+}
+
+/// What can be read of a layout that is not all in words this build knows: a newer build wrote a kind of pane, a way for the window
+/// to come or an agent that this one has never heard of, or a value changed its type. One tab that cannot be read is left out and the
+/// others stay; so is an agent's record of a pane, and a key of the layout; the person's other tabs are worth more than the one that
+/// is not understood, and a layout that fell whole to nothing for one word was the worse way. Only when the text is not JSON, or not
+/// an object, is there nothing to read. The caller keeps the file as it was before it writes what was read (`keep_what_cannot_be_read`).
+fn read_what_can_be_read(text: &str) -> Option<State> {
+    use serde_json::Value;
+    let mut layout: Value = serde_json::from_str(text).ok()?;
+    let object = layout.as_object_mut()?;
+    let in_front = object.get("active").and_then(Value::as_u64).map_or(0, |at| at as usize);
+    let mut in_front_now = None;
+    if let Some(Value::Array(tabs)) = object.get_mut("tabs") {
+        for tab in tabs.iter_mut() {
+            if let Some(Value::Object(agents)) = tab.get_mut("agents") {
+                agents.retain(|_, agent| serde_json::from_value::<SavedAgent>(agent.clone()).is_ok());
+            }
+        }
+        let readable: Vec<bool> = tabs.iter().map(|tab| serde_json::from_value::<TabState>(tab.clone()).is_ok()).collect();
+        // The tab in front keeps being the one in front when others before it went; when it went itself, the one after it is.
+        in_front_now = Some(readable.iter().take(in_front).filter(|readable| **readable).count());
+        let mut readable = readable.into_iter();
+        tabs.retain(|_| readable.next().unwrap_or(false));
+    }
+    if let Some(at) = in_front_now {
+        object.insert("active".to_string(), Value::from(at));
+    }
+    let keys: Vec<String> = object.keys().cloned().collect();
+    for key in keys {
+        let alone = Value::Object(std::iter::once((key.clone(), object[&key].clone())).collect());
+        if serde_json::from_value::<State>(alone).is_err() {
+            object.remove(&key);
+        }
+    }
+    serde_json::from_value(layout).ok()
+}
+
 #[cfg(test)]
 mod ensure_tests;
 
@@ -2982,6 +3038,9 @@ mod window_tests;
 
 #[cfg(test)]
 pub(crate) mod restore_state_tests;
+
+#[cfg(test)]
+mod restore_config_tests;
 
 #[cfg(test)]
 mod tests {
