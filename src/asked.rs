@@ -136,9 +136,17 @@ pub fn unix_now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs())
 }
 
+/// The last second of the year 9999 (`9999-12-31T23:59:59Z`): the last year that a calendar of four digits has, and as far as `acp::seconds_of`
+/// reads a date. A time that a file kept as more is not one that any clock made.
+const LAST_SECOND: u64 = 253_402_300_799;
+
 /// The moment that a file kept as seconds since 1970. A number that no clock holds (a file that was edited by hand or damaged: `UNIX_EPOCH
-/// + Duration::from_secs(u64::MAX)` panics) is 1970 itself, so that a line of the Sessions panel says an odd time and the window starts.
+/// + Duration::from_secs(u64::MAX)` panics) or that no calendar does (past the year 9999: the days of `sessions::spend` are counted on a
+/// number of seconds that is made for no more) is 1970 itself, so that a line of the Sessions panel says an odd time and the window starts.
 pub fn time_of(secs: u64) -> SystemTime {
+    if secs > LAST_SECOND {
+        return UNIX_EPOCH;
+    }
     UNIX_EPOCH.checked_add(Duration::from_secs(secs)).unwrap_or(UNIX_EPOCH)
 }
 
