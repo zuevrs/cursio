@@ -434,23 +434,60 @@ pub fn upcoming(spec: &Spec, now: Unix, zone: &Zone, count: usize) -> Vec<Unix> 
 // ---- the files that an event is about --------------------------------------------------------
 
 /// Whether a path is one that a glob names: `*` is any run of a name, `?` one character of it, `**` any number of
-/// folders.
+/// folders. It costs the two lengths multiplied at the most, whatever the glob: a person types it, and the scheduler's thread runs it.
 pub fn glob_matches(glob: &str, path: &str) -> bool {
-    fn go(glob: &[u8], path: &[u8]) -> bool {
-        match glob.split_first() {
-            None => path.is_empty(),
-            Some((b'*', rest)) if rest.first() == Some(&b'*') => {
-                // `**/` also matches no folder at all.
-                let rest = &rest[1..];
-                let rest = rest.strip_prefix(b"/").unwrap_or(rest);
-                (0..=path.len()).any(|n| go(rest, &path[n..]))
+    /// A glob held against a path. A star can be left in many ways, and two of them come to the same place (`*a*a*b` against `aaa` reaches
+    /// the second star after the first `a` and after the second), so the pairs of a star and a place in the path that did not name the rest
+    /// are kept in `failed`, a row for each star of the glob and a place for each position of the path and its end: each pair is tried once,
+    /// and a glob of many stars against a long path costs what the two lengths make it, not a loop inside the loop of the star before.
+    struct Held<'a> {
+        glob: &'a [u8],
+        path: &'a [u8],
+        failed: Vec<bool>,
+    }
+
+    impl Held<'_> {
+        /// Whether `glob[at..]` names `path[from..]`; `star` is how many stars of the glob come before `at`.
+        fn names(&mut self, at: usize, from: usize, star: usize) -> bool {
+            let Some(&letter) = self.glob.get(at) else { return from == self.path.len() };
+            match letter {
+                b'*' => {
+                    // `**` takes any letters, slashes too, and `**/` also matches no folder at all; `*` takes the letters of a name.
+                    let deep = self.glob.get(at + 1) == Some(&b'*');
+                    let rest = if !deep { at + 1 } else if self.glob.get(at + 2) == Some(&b'/') { at + 3 } else { at + 2 };
+                    // The star leaves the rest of the glob to name what is after the place it has reached, or takes one letter more. That is a
+                    // loop and not a call for each letter, so the depth of the calls stays the glob's, as it was, and a long path does not deepen it.
+                    let row = star * (self.path.len() + 1);
+                    let mut place = from;
+                    let named = loop {
+                        if self.failed.get(row + place) == Some(&true) {
+                            break false;
+                        }
+                        if self.names(rest, place, star + 1) {
+                            break true;
+                        }
+                        if place < self.path.len() && (deep || self.path[place] != b'/') {
+                            place += 1;
+                        } else {
+                            break false;
+                        }
+                    };
+                    if !named {
+                        if self.failed.is_empty() {
+                            self.failed = vec![false; self.glob.iter().filter(|c| **c == b'*').count() * (self.path.len() + 1)];
+                        }
+                        // From where the star began to where it stopped, no place has a way to the end of the glob: none is tried again.
+                        self.failed[row + from..=row + place].fill(true);
+                    }
+                    named
+                }
+                b'?' => self.path.get(from).is_some_and(|c| *c != b'/') && self.names(at + 1, from + 1, star),
+                _ => self.path.get(from) == Some(&letter) && self.names(at + 1, from + 1, star),
             }
-            Some((b'*', rest)) => (0..=path.len()).take_while(|n| *n == 0 || path[n - 1] != b'/').any(|n| go(rest, &path[n..])),
-            Some((b'?', rest)) => path.split_first().is_some_and(|(c, tail)| *c != b'/' && go(rest, tail)),
-            Some((c, rest)) => path.split_first().is_some_and(|(p, tail)| p == c && go(rest, tail)),
         }
     }
-    go(glob.as_bytes(), path.as_bytes())
+
+    Held { glob: glob.as_bytes(), path: path.as_bytes(), failed: Vec::new() }.names(0, 0, 0)
 }
 
 /// The folder to look in for the files a glob names: what is before its first wildcard, up to the last slash.
