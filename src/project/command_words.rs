@@ -125,8 +125,11 @@ fn script_of<'a>(program: &str, rest: &'a [String]) -> (Vec<String>, &'a [String
 
 /// Whether these arguments start one of Cursio's own helper programs: the one that speaks an agent's protocol in a Thread's pane
 /// (`cursio acp`), the tools it hands the agent (`cursio mcp`) and what an agent's hooks call (`cursio hooks`). They run beside an
-/// agent and are no program of the person's.
+/// agent and are no program of the person's. The program is Cursio by the rule that every place asks
+/// (`remote_update::is_cursio_program`): `cursio`, in either case, or the file of a build, as a Computer that Cursio updated runs it
+/// (`~/.cursio/bin/cursio-<build>`, which is what its panes are given as `CURSIO_BIN`); not any `cursio-...`, which may be a program
+/// of the person's own or cargo's test binary.
 pub fn is_cursio_helper(args: &[String]) -> bool {
-    args.first().map(|arg| base(arg)).is_some_and(|program| program.eq_ignore_ascii_case("cursio"))
+    args.first().map(|arg| base(arg)).is_some_and(|program| crate::remote_update::is_cursio_program(&program.to_ascii_lowercase()))
         && args.get(1).is_some_and(|verb| matches!(verb.as_str(), "acp" | "mcp" | "hooks"))
 }
