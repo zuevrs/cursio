@@ -67,6 +67,7 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/widgets.rs", "icon 1, dot 2", "round_button is round with an icon only, and the dot and the dot matrix are dots"),
     ("src/workspace.rs", "dot 1", "the handle of a split divider, 3 points"),
     ("src/workspace/browser_view.rs", "disc 1", "the ring of a click ripple over the page"),
+    ("src/workspace/card/branch_block.rs", "disc 1", "the disc or the ring of the verdict's mark and the three points of its dotted line, round by nature"),
     ("src/workspace/card/session_rows.rs", "dot 1", "the dot of a pile of rows"),
     ("src/workspace/card/usage_card.rs", "dot 2", "the 5 point dots of the usage card"),
     ("src/workspace/card/usage_foot.rs", "bar 2", "the usage bar and its fill"),
