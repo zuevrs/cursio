@@ -3009,8 +3009,10 @@ fn read_what_can_be_read(text: &str) -> Option<State> {
             }
         }
         let readable: Vec<bool> = tabs.iter().map(|tab| serde_json::from_value::<TabState>(tab.clone()).is_ok()).collect();
-        // The tab in front keeps being the one in front when others before it went; when it went itself, the one after it is.
-        in_front_now = Some(readable.iter().take(in_front).filter(|readable| **readable).count());
+        // The tab in front keeps being the one in front when others before it went; when it went itself, the one after it is (the last
+        // one, when none is after it).
+        let before = readable.iter().take(in_front).filter(|readable| **readable).count();
+        in_front_now = Some(before.min(readable.iter().filter(|readable| **readable).count().saturating_sub(1)));
         let mut readable = readable.into_iter();
         tabs.retain(|_| readable.next().unwrap_or(false));
     }

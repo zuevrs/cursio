@@ -284,6 +284,21 @@ fn a_kind_of_pane_that_a_newer_build_made_leaves_out_that_tab_and_the_others_com
 }
 
 #[test]
+fn when_the_tab_in_front_is_the_one_that_cannot_be_read_the_one_after_it_is_in_front_and_the_last_when_none_is() {
+    // Index of the tab that goes, the tab that was in front, and the name of the tab that is in front afterwards.
+    for (goes, in_front, then) in [(2, 2, "two"), (1, 1, "three"), (0, 2, "three"), (0, 0, "two")] {
+        let mut value = three_tabs();
+        value["active"] = json!(in_front);
+        value["tabs"][goes]["root"] = json!({ "browser": { "url": "https://example.invalid" } });
+        let (state, path) = load("future-front", &value.to_string());
+        assert_eq!(state.tabs.len(), 2, "tab {goes} goes");
+        assert!(state.active < state.tabs.len(), "tab {goes} goes, {in_front} was in front: {} of {}", state.active, state.tabs.len());
+        assert_eq!(state.tabs[state.active].name.as_deref(), Some(then), "tab {goes} goes, {in_front} was in front");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+}
+
+#[test]
 fn a_layout_whose_every_tab_is_one_that_this_build_cannot_read_comes_back_empty_and_is_kept() {
     let mut value = three_tabs();
     for ix in 0..3 {

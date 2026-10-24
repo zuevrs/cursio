@@ -32,7 +32,14 @@ fn the_sample_config_of_every_build_of_the_last_weeks_is_read_by_this_one() {
         // Its computer is still there, and its `[[rig]]` tables are what they were: counted for `cursio doctor`, and nothing more.
         assert!(config.machines.iter().any(|machine| machine.name == "devbox"), "{commit}: the computer is gone");
         assert_eq!(config.legacy_rig_tables, text.matches("[[rig]]").count(), "{commit}");
-        assert!(config.schedules.problems.is_empty(), "{commit}: {:?}", config.schedules.problems);
+        // A rule of the days of rigs (`rig = "review"`) cannot start anything now: it is left out and told by name, and the rest stay.
+        let rigs = text.lines().filter(|line| line.starts_with("rig = ")).count();
+        assert_eq!(config.schedules.problems.len(), rigs, "{commit}: {:?}", config.schedules.problems);
+        assert!(
+            config.schedules.problems.iter().all(|problem| problem.ends_with("this rule starts a rig, and rigs are gone: choose an agent or a command")),
+            "{commit}: {:?}",
+            config.schedules.problems
+        );
         // The same through the file: no problem line, which is what a window shows at its top.
         let path = dir.join(format!("config-{commit}.toml"));
         std::fs::write(&path, text).unwrap();
