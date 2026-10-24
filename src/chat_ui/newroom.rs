@@ -3,7 +3,9 @@
 //! agent, which is the one door in it, the hand-off door of the pane's head), and the starters hang under it as chips. With the first
 //! message the field is at the foot, where it is in every Thread: it is laid out there in that one frame, and drawn gliding there from
 //! where it stood (`slide`). While the agent is starting the field is already in the middle, so that it does not jump when the agent is
-//! up, and one quiet line stands under it.
+//! up, and one quiet line stands under it. The field of a Thread in which nothing was said stays where it first stood: what the start puts
+//! into the log by itself (a quiet note, the notice of an extension of omp) moves nothing, and a Thread that began anew or was asked to go
+//! back to a session has its field at the foot from its first frame (`wants_middle`).
 //!
 //! The field comes down to the foot in one case more: a list of offers (`/`, `@`) is open and, with the field where it is, would reach up
 //! over the head of the pane. The list is not made smaller or cut; the field is under it, as in every Thread, and goes back to the middle
