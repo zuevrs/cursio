@@ -2640,9 +2640,19 @@ fn agent_explain(rest: &[String]) -> Done {
 }
 
 /// How long a program that was just started has to come up: it is up once
-/// it is not the shell any more and its screen has stopped changing.
+/// it is not the shell any more and its screen has stopped changing; a Thread (`cursio acp`)
+/// is up when it says so (`THREAD_READY`).
 const COMING_UP: Duration = Duration::from_secs(40);
 const SETTLE: Duration = Duration::from_millis(1500);
+
+/// The line a Thread's engine prints when it is ready to be talked to (`Engine::session_ready`): it is printed after the engine
+/// has begun to read keys, and not before.
+const THREAD_READY: &str = "Ctrl-C stops what it is doing";
+
+/// Whether the program in front of a pane is a Thread's: `cursio acp` is what a Thread's command line starts (`agents::start_line`).
+fn is_thread_program(process: &str) -> bool {
+    process == "cursio"
+}
 
 /// Recognizes a shell or launcher error line printed when a command typed into a fresh pane could not start.
 pub(crate) fn shell_start_error(text: &str) -> Option<String> {
@@ -2684,7 +2694,7 @@ pub(crate) fn acp_start_error(text: &str) -> Option<String> {
 }
 
 /// Waits for what was typed into a new pane to have started a program, and
-/// for that program to have drawn itself: what is said to it before is said
+/// for that program to have drawn itself (a Thread: to have said it is ready): what is said to it before is said
 /// to the shell, which would run it.
 pub fn wait_until_up(line: &mut Line, pane: u32) -> Result<(), String> {
     wait_until_up_from(line, None, pane)
@@ -2736,14 +2746,17 @@ pub(crate) fn wait_until_up_from(
                 return Err(err);
             }
         } else if let Some(text) = screen {
-            if text.contains("Ctrl-C stops what it is doing") {
+            if text.contains(THREAD_READY) {
                 return Ok(());
             }
             let acp_starting = text.lines().any(|l| {
                 let trimmed = l.trim();
                 trimmed.starts_with("starting ") && trimmed.ends_with('\u{2026}')
             });
-            if !acp_starting && watch.still(text, Instant::now(), SETTLE) {
+            // A Thread that has printed nothing yet has a still screen as well, and a prompt said to it then is typed before its engine
+            // reads keys (the pane does not mark pastes yet): the engine drops the characters it is not ready for, and the Thread
+            // comes up ready with no user line. So a Thread is up when it says so; a program in its own screen has no such line.
+            if !acp_starting && !is_thread_program(&info.process) && watch.still(text, Instant::now(), SETTLE) {
                 return Ok(());
             }
         }
@@ -3924,4 +3937,5 @@ mod tests {
     include!("control_orch_answers_tests.rs");
     include!("control_orch_stop_tests.rs");
     include!("control_terminal_stop_tests.rs");
+    include!("control_start_prompt_tests.rs");
 }

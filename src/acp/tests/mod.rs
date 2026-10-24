@@ -24,6 +24,7 @@ mod loaded_history;
 mod omp_config_files;
 mod omp_retry_line;
 mod omp_config_backup;
+mod start_prompt;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {
