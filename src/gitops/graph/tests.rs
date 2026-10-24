@@ -584,3 +584,20 @@ fn a_long_graph_says_how_many_commits_are_after_its_rows_and_a_capped_one_says_o
     found.capped = true;
     assert!(super::super::cli::graph_text(&found).ends_with("+2 or more earlier\n"));
 }
+
+// ---- how long ------------------------------------------------------------------------------
+
+/// Not run with the others: how long the graph takes in a repository that `big_repo.py` made (`.par/ref/research10_branch_card/tools/`).
+/// `CURSIO_PROBE_REPO` is the folder, on the branch, and `CURSIO_PROBE_BASE` the base (`main`). Run with
+/// `cargo test ... how_long_the_graph -- --ignored --nocapture`.
+#[test]
+#[ignore = "measures a repository that big_repo.py made: CURSIO_PROBE_REPO=DIR [CURSIO_PROBE_BASE=main]"]
+fn how_long_the_graph_takes_in_a_big_repository() {
+    let Ok(dir) = std::env::var("CURSIO_PROBE_REPO") else { return };
+    let base = std::env::var("CURSIO_PROBE_BASE").unwrap_or_else(|_| "main".to_string());
+    for _ in 0..2 {
+        let began = Instant::now();
+        let found = graph(Path::new(&dir), &base).unwrap();
+        println!("GRAPH {} rows and {} earlier in {:?}", found.rows.len(), found.earlier, began.elapsed());
+    }
+}

@@ -70,8 +70,9 @@ impl Probe {
     }
 }
 
-/// Whether the branch the folder is on would merge into `base`, as far as can be told in `DEADLINE`. An error is for a question that
-/// was wrong (not a repository, no commit of that name), `Unknown` for one that cannot be answered.
+/// Whether the branch the folder is on would merge into `base`, as far as can be told in `DEADLINE`. It is a question about commits: the
+/// last commit of the branch and the one of the base, and not the changes in the folder that are not committed. An error is for a
+/// question that was wrong (not a repository, no commit of that name), `Unknown` for one that cannot be answered.
 pub fn probe(root: &Path, base: &str) -> Result<Probe, Error> {
     if !root.is_dir() {
         return Err(Error::NotARepo);
@@ -124,7 +125,9 @@ impl Asking<'_> {
         let mut all = vec!["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=off", "-c", "merge.conflictStyle=merge"];
         all.extend_from_slice(args);
         let mut envs = envs.to_vec();
-        envs.push(("GIT_OPTIONAL_LOCKS", "0"));
+        // No lock, and no fetch from a remote for an object that a partial clone does not have (git 2.44 and newer read the second; an
+        // older git has no such fetch): a probe that does not know says so in its time, and does not wait for a network.
+        envs.extend([("GIT_OPTIONAL_LOCKS", "0"), ("GIT_NO_LAZY_FETCH", "1")]);
         run(self.program, self.root, &all, &envs, None, left).map_err(|problem| match problem {
             Trouble::Timeout => Stop::Unknown,
             other => Stop::Wrong(trouble(other, self.patience, Error::NoGit)),
@@ -201,7 +204,8 @@ fn tree_and_paths(said: &[u8]) -> Option<(String, Vec<String>)> {
 
 /// How many places clash in a file that git wrote its markers in: each `<<<<<<<` with its `=======` and `>>>>>>>`. A marker line is the
 /// seven letters, and a space and a name after the first and last. What is cut before the end (a file bigger than what is read) still
-/// counts the place it was in.
+/// counts the place it was in. A project that asks for longer markers (`conflict-marker-size` in its `.gitattributes`) has none counted
+/// here, and a file of it counts one place, as a file that is not text does.
 fn count_hunks(text: &[u8]) -> usize {
     enum In {
         Outside,
