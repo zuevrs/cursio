@@ -219,13 +219,15 @@ pub(super) fn undo_state(error: &checkpoint::Error) -> chat::Quiet {
             (
                 "Git could not save the files for undo.".to_string(),
                 "Try again in the next turn. If it stays, check that git works in this folder.".to_string(),
-                format!("git said: {}", first.trim_end_matches('.').chars().take(160).collect::<String>()),
+                format!("git said: {}", crate::graphemes::head(first.trim_end_matches('.'), 160)),
             )
         }
     };
     chat::Quiet { word: "Undo off".to_string(), reason, what_to_do, details }
 }
 
+#[cfg(test)]
+mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

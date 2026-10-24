@@ -96,7 +96,7 @@ fn first_line(said: &str) -> String {
         Some(rest) => rest.rsplit_once(": ").map_or(rest, |(_, why)| why),
         None => line,
     };
-    line.chars().take(140).collect()
+    crate::graphemes::head(line, 140).to_string()
 }
 
 /// What a command that ended badly said, in a line: the words of Cursio there, without its name in front of them.
@@ -595,6 +595,8 @@ fn pending_for_send_far(held: rail::Pending, configured: bool) -> rail::Pending 
     rail::Pending { stage, ..held }
 }
 
+#[cfg(test)]
+mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

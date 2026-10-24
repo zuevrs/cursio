@@ -92,6 +92,30 @@ pub fn long_of(text: &str, chars: usize) -> String {
     text.repeat(chars / text.chars().count().max(1) + 2)
 }
 
+/// The clusters that a cut by letters tears: a flag, a family of emoji, a letter with its accent, a key cap.
+const AT_THE_CUT: [(&str, &str); 4] = [
+    ("a flag", "\u{1F1F7}\u{1F1FA}"),
+    ("a family", "\u{1F468}\u{200d}\u{1F469}\u{200d}\u{1F467}\u{200d}\u{1F466}"),
+    ("a letter with its accent", "e\u{301}"),
+    ("a key cap", "1\u{fe0f}\u{20e3}"),
+];
+
+/// Runs `work(what, line, kept)` over lines that have a cluster at the cut of `most` letters: `most` letters of `x` with one of the clusters
+/// put so that the count ends after one, two, ... all but one of its letters (a cut by letters tears it) and once after all of them (a cut
+/// by letters is right), then `after`. `kept` is what a cut between whole clusters keeps of the line within the count: the `x`s, and the
+/// cluster as well where it fits whole. `what` names the cluster, for the message of a failure (the line itself is `most` letters long).
+pub fn each_cluster_at_the_cut(most: usize, after: &str, mut work: impl FnMut(&str, &str, &str)) {
+    for (what, cluster) in AT_THE_CUT {
+        let size = cluster.chars().count();
+        for inside in 1..=size {
+            let fill = "x".repeat(most - inside);
+            let line = format!("{fill}{cluster}{after}");
+            let kept = if inside == size { format!("{fill}{cluster}") } else { fill };
+            work(what, &line, &kept);
+        }
+    }
+}
+
 /// `input` with some of these texts put in: at a place where a letter ends, in place of a word (a run of letters or digits), or
 /// in place of what is between two quotes (the value of a JSON string, a quoted word of a config). One to three changes; what
 /// is left is as valid as the input was, or as broken, but its texts are not ASCII.
@@ -352,6 +376,20 @@ mod tests {
             let letters = long_of(&text, 100).chars().count();
             assert!(letters == 0 && own == 0 || letters > 100 && letters <= 100 + 2 * own, "`{name}` of {own} letters made {letters}");
         }
+    }
+
+    #[test]
+    fn a_line_with_a_cluster_at_the_cut_is_kept_by_whole_clusters_and_a_cut_by_letters_tears_it() {
+        let mut seen = Vec::new();
+        each_cluster_at_the_cut(20, "tail", |what, line, kept| {
+            assert_eq!(crate::graphemes::head(line, 20), kept, "{what}: a cut between whole clusters keeps what is said");
+            let by_letters: String = line.chars().take(20).collect();
+            seen.push((what.to_string(), by_letters == kept));
+        });
+        // A flag is two letters, a family seven, a letter with its accent two, a key cap three: one case for each place the count can end in them.
+        assert_eq!(seen.len(), 2 + 7 + 2 + 3);
+        // Only where the count ends after the whole cluster is a cut by letters right; everywhere else it keeps part of one.
+        assert_eq!(seen.iter().filter(|(_, same)| *same).count(), 4, "{seen:?}");
     }
 
     #[test]

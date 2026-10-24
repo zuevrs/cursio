@@ -282,7 +282,7 @@ pub fn page(title: &str, lines: &[String]) -> Option<Page> {
             } else {
                 lower.strip_prefix("title:").map(|_| line[6..].trim())
             };
-            name = found.map(str::trim).filter(|found| !found.is_empty()).map(|found| found.chars().take(120).collect());
+            name = found.map(str::trim).filter(|found| !found.is_empty()).map(|found| crate::graphemes::head(found, 120).to_string());
         }
     }
     Some(Page { url: url.to_string(), host: host.to_string(), path: path.to_string(), title: name, status })
@@ -897,6 +897,8 @@ pub fn revert_nonconflicting_turn_hunks(cwd: &std::path::Path, hunks: &[(Option<
     written
 }
 
+#[cfg(test)]
+mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

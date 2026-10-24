@@ -337,12 +337,12 @@ impl Diff {
     }
 }
 
-/// A line of no more than `MOST_SHOWN_LINE` characters: the line as it is, or its first characters (cut at a character, not in
-/// the middle of one) and the note that the rest is not shown.
+/// A line of no more than `MOST_SHOWN_LINE` characters: the line as it is, or its first characters (cut where a whole cluster ends, so
+/// that a flag or a family of emoji is not torn in two) and the note that the rest is not shown.
 pub fn cut_line(line: &str) -> std::borrow::Cow<'_, str> {
     match line.char_indices().nth(MOST_SHOWN_LINE) {
         None => std::borrow::Cow::Borrowed(line),
-        Some((at, _)) => std::borrow::Cow::Owned(format!("{}{LINE_CUT}", &line[..at])),
+        Some(_) => std::borrow::Cow::Owned(format!("{}{LINE_CUT}", crate::graphemes::head(line, MOST_SHOWN_LINE))),
     }
 }
 

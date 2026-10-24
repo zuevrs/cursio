@@ -641,7 +641,7 @@ impl SettingsView {
         match outcome {
             Ok((local, remote)) => {
                 self.computers.port_note = None;
-                let label = (!label.is_empty()).then(|| label.chars().take(60).collect::<String>());
+                let label = forward_label(&label);
                 for field in [&self.computers.port_here, &self.computers.port_there, &self.computers.port_label] {
                     field.update(cx, |field, cx| field.clear(window, cx));
                 }
@@ -2544,6 +2544,14 @@ fn base_name(path: &str) -> &str {
     path.trim_end_matches('/').rsplit('/').next().unwrap_or(path)
 }
 
+/// What a person typed as the label of a forward, as it is kept: nothing typed is no label, and a long one is cut to 60 letters where a
+/// whole cluster ends (a flag or a family of emoji at the end is kept whole or left out, never torn in two).
+fn forward_label(typed: &str) -> Option<String> {
+    (!typed.is_empty()).then(|| crate::graphemes::head(typed, 60).to_string())
+}
+
+#[cfg(test)]
+mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::keeps_redrawing;

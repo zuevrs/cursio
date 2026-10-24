@@ -169,7 +169,7 @@ fn snippet(lines: &[&str], word: &str) -> String {
         }
         // One line that is more than the limit by itself is cut where it is.
         if clean.chars().count() + 1 > ask::LIMIT {
-            clean = clean.chars().take(ask::LIMIT).collect::<String>() + "\u{2026}";
+            clean = crate::graphemes::head(&clean, ask::LIMIT).to_string() + "\u{2026}";
         }
         total += clean.chars().count() + 1;
         kept.push(clean);

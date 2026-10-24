@@ -12,10 +12,22 @@ fn a_line_of_a_diff_that_is_long_is_cut_between_letters_and_says_so() {
         }
         let long = text.repeat(MOST_SHOWN_LINE / text.chars().count() + 2);
         let out = cut_line(&long);
-        assert!(out.ends_with(LINE_CUT) && out.chars().count() == MOST_SHOWN_LINE + LINE_CUT.chars().count(), "{} letters", out.chars().count());
+        // Mended to the new fact: the cut is between whole clusters, so what is kept is the most letters only where no cluster is at the cut
+        // (it was always exactly the most when the cut was by letters, and that tore a flag or a family in two).
+        let kept = out.strip_suffix(LINE_CUT).expect("a line that is cut says so");
+        assert_eq!(kept, crate::graphemes::head(&long, MOST_SHOWN_LINE), "{} letters", kept.chars().count());
+        assert!(kept.chars().count() <= MOST_SHOWN_LINE && kept.chars().count() + 7 > MOST_SHOWN_LINE, "{} letters", kept.chars().count());
         let body = format!("{long}\n{text}\n{long}");
         assert_eq!(cut_lines(body.clone()).lines().count(), body.lines().count());
         assert_eq!(cut_line(text), text);
+    });
+}
+
+#[test]
+fn a_flag_or_a_family_at_the_cut_of_a_line_of_a_diff_is_kept_whole_or_left_out() {
+    hostile::each_cluster_at_the_cut(MOST_SHOWN_LINE, "tail", |what, line, kept| {
+        assert_eq!(cut_line(line), format!("{kept}{LINE_CUT}"), "{what} at the cut");
+        assert_eq!(cut_lines(format!("{line}\nshort")), format!("{kept}{LINE_CUT}\nshort"), "{what} at the cut, in a text");
     });
 }
 
