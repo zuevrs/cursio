@@ -227,6 +227,28 @@ fn no_window_under_the_least_that_has_a_column_draws_the_button_and_one_that_is_
 }
 
 #[gpui_kit::test]
+fn a_window_that_is_made_too_narrow_does_not_leave_the_button_in_the_scripts_list_of_controls(cx: &mut TestAppContext) {
+    // `boxes` clears the registry before it reads a frame, which a scripted run never does: a name stays where it was drawn until the code that
+    // does not draw it says so. The window says so for every name that begins `tabs-` at each frame (`Workspace::render`), which is why the
+    // button's probe name begins so; this reads what the window itself left after the resize, with nothing cleared, and fails for a name
+    // that falls outside that rule.
+    // One window for both layouts (the registry is the process's, and a window that stays open from an earlier loop would keep its names in it).
+    let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Horizontal, 3);
+    for layout in [TabsLayout::Horizontal, TabsLayout::Vertical] {
+        flip(cx, &workspace, layout);
+        resize_to(cx, handle, 1000.0);
+        let all = boxes(cx, handle);
+        assert!(all.contains_key("tabs-layout"), "{layout:?}: drawn at 1000");
+        assert_eq!(all.contains_key("side-eye"), layout == TabsLayout::Vertical, "{layout:?}: the list is drawn only when the setting says so");
+        resize_to(cx, handle, 479.0);
+        // The column that is let go eases out on the clock, which `resize_to` has just run on: one more frame is the one where it is gone.
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+        let left = crate::probe::all();
+        assert!(!left.lines().any(|line| line.starts_with("tabs-layout:")), "{layout:?}: it is not drawn at 479, so a script must not find it:\n{left}");
+    }
+}
+
+#[gpui_kit::test]
 fn the_bar_keeps_the_project_from_522_points_with_the_strip_and_not_under(cx: &mut TestAppContext) {
     // The strip has 32 points less for the button, so the right side keeps the project's chip from 522 (it kept it from 490 without the
     // button): `bar_narrow_tests` writes the arithmetic out and this is the bar that lays it.
