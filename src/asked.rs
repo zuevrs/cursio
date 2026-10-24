@@ -372,22 +372,12 @@ pub fn sessions_in(
     seen
 }
 
-/// Keeps an answer: the file is written whole and put in its place, so that one that is read meanwhile is never half.
+/// Keeps an answer: the file is written whole and put in its place, so that one that is read meanwhile is never half, and a link at its
+/// place is written where it points (`atomic_file`: two windows on a project, or a window and `cursio acp --list`, keep the same
+/// answer at the same moment, each with a new file of its own).
 pub fn save(dir: &Path, cache: &Cache) -> std::io::Result<()> {
     let file = cache_file(dir, cache.machine.as_deref(), &cache.agent, Path::new(&cache.root));
-    if let Some(folder) = file.parent() {
-        std::fs::create_dir_all(folder)?;
-    }
-    // A part of its own for each save (the process and the save in it): two windows on a project, or a window and `cursio acp --list`,
-    // keep the same answer at the same moment, and a part that they shared would be written by both and put in its place by one, the
-    // other one failing, or a half written file in its place.
-    static SAVES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let part = file.with_extension(format!("json.{}.{}.part", std::process::id(), SAVES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-    let kept = std::fs::write(&part, serde_json::to_vec(cache).map_err(std::io::Error::other)?).and_then(|()| std::fs::rename(&part, &file));
-    if kept.is_err() {
-        let _ = std::fs::remove_file(&part);
-    }
-    kept
+    crate::atomic_file::write_quick(&file, &serde_json::to_vec(cache).map_err(std::io::Error::other)?, crate::atomic_file::Mode::Usual)
 }
 
 // ---- what dsh keeps ----------------------------------------------------------------------------------
@@ -991,6 +981,8 @@ pub fn clear_refusal(pane: u32) {
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod link_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
