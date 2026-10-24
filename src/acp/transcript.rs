@@ -109,6 +109,8 @@ impl Tool {
 pub struct Transcript {
     pub(super) tools: HashMap<String, Tool>,
     pub(super) left_out_tools: usize,
+    /// How many messages of omp over its bound (`omp_rpc::MAX_RPC_LINE_BYTES`) this turn left out: the first is said, the rest are counted.
+    pub(super) left_out_frames: usize,
     last_subagent: Option<String>,
     plan: Vec<Step>,
     message: Option<String>,
@@ -895,6 +897,7 @@ impl Transcript {
                 // does not hit the per-turn MOST_TOOLS cap across the whole conversation.
                 self.tools.retain(|_, tool| !tool.ended);
                 self.left_out_tools = 0;
+                self.left_out_frames = 0;
                 if is_subagent_wake_prompt(&said) {
                     Vec::new()
                 } else {
@@ -1292,6 +1295,7 @@ impl Transcript {
         self.stepped();
         self.tools.clear();
         self.left_out_tools = 0;
+        self.left_out_frames = 0;
         self.last_subagent = None;
     }
 

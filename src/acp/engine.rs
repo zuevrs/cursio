@@ -797,6 +797,14 @@ impl Engine {
         if matches!(self.phase, Phase::Auth(_)) && matches!(ev, Ev::Agent(_) | Ev::Noise(_) | Ev::Log(_) | Ev::Key(_) | Ev::Said(_)) {
             self.since = now;
         }
+        // A message of omp that is longer than the bound is no frame, and reaches the engine as talk (`cli.rs` reads it whole, up to
+        // `MOST_MESSAGE`): the Thread is told that one was left out, which is all that the line can be known by without reading it.
+        if let Ev::Noise(line) = &ev
+            && self.opts.omp_rpc
+            && line.len() > omp_rpc::MAX_RPC_LINE_BYTES
+        {
+            self.frame_left_out(&mut out);
+        }
         match ev {
             Ev::Start => self.start(&mut out),
             Ev::Agent(message) => {

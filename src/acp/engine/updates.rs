@@ -103,6 +103,16 @@ impl Engine {
         }
     }
 
+    /// A message of omp that was longer than its bound (`omp_rpc::MAX_RPC_LINE_BYTES`) was left out: it reached the engine as talk, for it is no
+    /// frame (`Ev::Noise`). The Thread says so in one line for a turn, whatever number of them come, as it does for the tool calls that a turn
+    /// left out (`MOST_TOOLS`). The row of the tool whose end it was is not changed by this.
+    pub(super) fn frame_left_out(&mut self, out: &mut Vec<Out>) {
+        self.transcript.left_out_frames += 1;
+        if self.transcript.left_out_frames == 1 {
+            self.window(out, chat::Event::Note { text: omp_rpc::left_out_words(), bad: false });
+        }
+    }
+
     pub(super) fn updated(&mut self, params: &Value, out: &mut Vec<Out>) {
         let Some(update) = params.get("update") else {
             return;
