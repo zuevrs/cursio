@@ -209,7 +209,7 @@ fn read(said: &str, base: &str, cut: bool) -> Graph {
 /// that is on the very commit of the base has none to show.
 pub fn graph(root: &Path, base: &str) -> Result<Graph, Error> {
     if !branch_name(base) {
-        return Err(Error::BadName { name: base.chars().take(200).collect() });
+        return Err(Error::BadName { name: crate::graphemes::head(base, 200).to_string() });
     }
     let range = format!("{base}...HEAD");
     let most = format!("-n{READ}");
@@ -223,3 +223,5 @@ pub fn graph(root: &Path, base: &str) -> Result<Graph, Error> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod hostile_tests;
