@@ -367,16 +367,6 @@ pub(crate) fn staging_file(staging: &Path, target: &Path) -> std::io::Result<std
     Ok(file)
 }
 
-/// The copy of `target` as it was: `text` is what was read from it, and the check just before found it still in the file. It is made
-/// whole or not at all, with the mode that the file has, and is on the disk before the file is replaced (`atomic_file::write`): a copy
-/// that a crash cut short would be the one that `Backup::First` never makes again, and a power cut after the rename would leave no
-/// whole copy of what the person had.
-fn keep_copy(target: &Path, backup: &Path, text: &str) -> std::io::Result<()> {
-    use std::os::unix::fs::PermissionsExt as _;
-    let mode = std::fs::metadata(target)?.permissions().mode() & 0o7777;
-    crate::atomic_file::write(backup, text.as_bytes(), crate::atomic_file::Mode::Exact(mode))
-}
-
 fn rewrite_with(
     path: &Path,
     edit: impl FnOnce(Option<&str>) -> Result<Option<String>, String>,
@@ -437,8 +427,10 @@ fn rewrite_with(
         .and_then(|()| match (&before, keep) {
             (Some(text), Backup::Each | Backup::First) => {
                 let backup = backup_path(&target);
+                // `text` is what was read from the file, and the check just before found it still in the file. A copy that a crash cut
+                // short would be the one that `Backup::First` never makes again (`atomic_file::keep_copy` makes it whole and on the disk).
                 if keep == Backup::Each || !backup.exists() {
-                    keep_copy(&target, &backup, text).map_err(io)?;
+                    crate::atomic_file::keep_copy(&target, &backup, text.as_bytes()).map_err(io)?;
                 }
                 Ok(Some(backup))
             }
