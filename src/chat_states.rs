@@ -77,7 +77,8 @@ pub(crate) mod words {
     pub const SESSION_GONE: &str = "The agent no longer has this session";
     pub const NOT_LOADED: &str = "The agent could not load this session";
     pub const REFUSED: &str = "The agent declined to answer";
-    pub const WENT_WRONG: &str = "Something went wrong";
+    // The agent's error had no message (`says_nothing`), or no sentence in it (`first_sentence`): the line says that the agent gave none.
+    pub const NO_REASON: &str = "The agent gave no reason";
 
     // What can be done.
     pub const TRY_AGAIN: &str = "Try again";
@@ -1326,7 +1327,7 @@ pub fn plain_error_with(raw: &str, next_profile: Option<&str>, now: i64) -> Plai
     let lower = said.to_ascii_lowercase();
     let again = Some(Action::TryAgain);
     let (line, action) = if says_nothing(&lower) {
-        (words::WENT_WRONG.to_string(), again)
+        (words::NO_REASON.to_string(), again)
     } else if is_model_not_available(&lower) {
         (words::MODEL_NOT_AVAILABLE.to_string(), Some(Action::SwitchModel))
     } else if crate::accounts::is_rate_limit_error(said) {
@@ -1386,7 +1387,7 @@ fn first_sentence(said: &str) -> String {
     let line = ["Error:", "error:", "ERROR:"].into_iter().find_map(|prefix| line.strip_prefix(prefix)).map_or(line, str::trim);
     let end = line.find(". ").map_or(line.len(), |at| at + 1);
     let sentence = line[..end].trim().trim_end_matches('.').trim_end();
-    if sentence.is_empty() { words::WENT_WRONG.to_string() } else { cut_at_word(&capitalised(sentence), MOST_LINE) }
+    if sentence.is_empty() { words::NO_REASON.to_string() } else { cut_at_word(&capitalised(sentence), MOST_LINE) }
 }
 
 /// The message of the JSON in an error (`API Error: 400 {"type":"error","error":{"message":"..."}}`), where there is one.
@@ -2016,13 +2017,16 @@ mod tests {
             ("No conversation found with session ID: 5c2e", None, "The agent no longer has this session", again.clone()),
             ("ACP session load was cancelled", None, "The agent could not load this session", again.clone()),
             ("it refused", None, "The agent declined to answer", again.clone()),
-            // Nothing that a person could use was said.
-            ("", None, "Something went wrong", again.clone()),
-            ("it failed:", None, "Something went wrong", again.clone()),
+            // Nothing that a person could use was said: the agent gave no reason (`Something went wrong` said nothing of who or what).
+            ("", None, "The agent gave no reason", again.clone()),
+            ("it failed:", None, "The agent gave no reason", again.clone()),
             // An error that carried no message is `it failed` in the engine, and the turn's line is `it failed: it failed`.
-            ("it failed: it failed", None, "Something went wrong", again.clone()),
-            ("It failed.", None, "Something went wrong", again.clone()),
-            ("error", None, "Something went wrong", again.clone()),
+            ("it failed: it failed", None, "The agent gave no reason", again.clone()),
+            ("It failed.", None, "The agent gave no reason", again.clone()),
+            ("error", None, "The agent gave no reason", again.clone()),
+            // The other way to nothing: words were said, and there is no sentence in them once the program's own prefix is off.
+            ("Error:", None, "The agent gave no reason", again.clone()),
+            ("it failed: Internal error ()", None, "The agent gave no reason", again.clone()),
             // What is not known is its own first sentence, with a capital: no name of a kind in front of it, and no JSON.
             ("it failed: Error: the session file is locked\n  at open (adapter.js:12:3)", None, "The session file is locked", again.clone()),
             ("Disk full. Free some space and try again", None, "Disk full", again.clone()),
@@ -2041,6 +2045,27 @@ mod tests {
             assert_eq!(plain.action, action, "the action for {raw:?}");
             assert!(!plain.line.ends_with('.') && !plain.line.contains('\n'), "one line, with no full stop at its end: {:?}", plain.line);
         }
+    }
+
+    #[test]
+    fn a_failure_with_no_message_says_that_the_agent_gave_no_reason_and_still_offers_try_again() {
+        let plain = |raw: &str| plain_error_with(raw, None, 1_700_000_000);
+        // Both ways to nothing say it: the words are the program's own word for "it failed" (`says_nothing`), or there is no sentence
+        // left in them once the program's own prefix is off (`first_sentence`).
+        for raw in ["", "it failed: it failed", "unknown error", "internal error", "Error:", "it failed: Internal error ()"] {
+            let said = plain(raw);
+            assert_eq!(said.line, "The agent gave no reason", "the line for {raw:?}");
+            assert_eq!(said.action, Some(Action::TryAgain), "the one thing to do for {raw:?}");
+        }
+        // Nothing else on the line changed: what the program said is behind `more` as it was said, and a failure that said something is as before.
+        assert_eq!(plain("").details, "");
+        assert_eq!(plain("Error:").details, "Error:");
+        assert_eq!(plain("Disk full. Free some space and try again").line, "Disk full");
+        // The card of a Thread that did not open says it under its heading, with nothing behind `Details` to read.
+        assert_eq!(
+            describe(&State::Failed { words: String::new(), details: Vec::new() }, "Claude Code"),
+            "failed: This Thread did not open: The agent gave no reason [0 lines]"
+        );
     }
 
     #[test]
