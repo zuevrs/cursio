@@ -3008,6 +3008,54 @@ fn with_agent_model(line: crate::agents::StartLine, model: Option<&str>) -> Resu
     Ok((format!("{cmd} {flag_words}"), false))
 }
 
+/// The note that `agent start` adds when the pane it has just started works in the Folder of another helper of the same caller
+/// (b178): two agents that write in one Folder at once overwrite each other, and a Manager that starts its helpers one after the
+/// other with the same `--cwd` does not see it. Only a note, never a refusal: helpers that only read share a Folder harmlessly, and
+/// the way out (`worktree_new` with an agent and a prompt) is in the words. A sibling is a pane with the same parent that is an
+/// agent (it has a status, or runs a Thread's program or a known agent's: a dev server the same caller opened is not one) and has
+/// not exited. Folders are compared as words (`components` drops a trailing slash and a `.`) and, when the words differ, on disk
+/// (`/var` and `/private/var`, a link). `None` for the first helper in a Folder, another Folder, or a pane with no Folder in the
+/// list; with two siblings the oldest is named, and by its name when it has one.
+pub(crate) fn shared_folder_note(panes: &[PaneInfo], parent: u32, new_pane: u32, config: &Config) -> Option<String> {
+    let folder = panes.iter().find(|p| p.id == new_pane)?.cwd.as_deref().filter(|f| !f.is_empty())?;
+    let sibling = panes
+        .iter()
+        .filter(|other| other.id != new_pane && other.parent == Some(parent) && other.exited.is_none())
+        .filter(|other| {
+            other.status.is_some() || is_thread_program(&other.process) || crate::server::is_agent_process(&other.process, config)
+        })
+        .filter(|other| other.cwd.as_deref().is_some_and(|there| same_pane_folder(there, folder)))
+        .min_by_key(|other| other.id)?;
+    let who = sibling.name.as_deref().map(|name| format!(" ({})", crate::graphemes::head(name, crate::wire::MAX_NAME)));
+    Some(format!(
+        "note: pane {}{} works in this Folder already; helpers that write at the same time need a Worktree each (worktree_new with agent and prompt)",
+        sibling.id,
+        who.unwrap_or_default()
+    ))
+}
+
+/// Whether two Folders, as the server tells them, are one place: the same words, or the same folder on disk.
+fn same_pane_folder(a: &str, b: &str) -> bool {
+    let (a, b) = (std::path::Path::new(a), std::path::Path::new(b));
+    a.components().eq(b.components()) || crate::projects::same_folder(a, b)
+}
+
+/// `shared_folder_note` for the pane this command has just started, from the server's list of panes. Nothing for a command with no
+/// parent pane, one that runs on another computer (its Folders are not ours to compare), or when the list cannot be had.
+fn shared_folder_note_now(line: &mut Line, parent: Option<u32>, pane: u32, config: &Config) -> Option<String> {
+    let parent = parent.filter(|_| machine().is_none())?;
+    let panes = panes_of(line).ok()?;
+    shared_folder_note(&panes, parent, pane, config)
+}
+
+/// Says the note of `shared_folder_note_now` on the error stream, where a command's own words go: the pane's number stays alone on
+/// the output, and the MCP tool joins both streams into its answer.
+fn say_shared_folder_note(note: Option<String>) {
+    if let Some(note) = note {
+        eprintln!("{note}");
+    }
+}
+
 fn agent_start(rest: &[String]) -> Done {
     let args = Args::read(
         rest,
@@ -3048,14 +3096,20 @@ fn agent_start(rest: &[String]) -> Done {
         println!("{pane}");
         return Ok(0);
     }
+    let shared = shared_folder_note_now(&mut line, caller, pane, &config);
     let Some(prompt) = args.option(&["--prompt"]) else {
         if is_thread && model.is_some() {
             wait_until_up_from(&mut line, None, pane)?;
         }
         println!("{pane}");
+        say_shared_folder_note(shared);
         return Ok(0);
     };
-    agent_start_prompt_from(&mut line, caller, pane, prompt, args.flag(&["--wait"]), timeout)
+    let done = agent_start_prompt_from(&mut line, caller, pane, prompt, args.flag(&["--wait"]), timeout);
+    if done.is_ok() {
+        say_shared_folder_note(shared);
+    }
+    done
 }
 
 /// What `agent start` asks the server to start for `command`, for a command run in the pane `caller` (none: outside a pane) about
@@ -3207,6 +3261,9 @@ mod roster_tests;
 mod hostile_tests;
 #[cfg(test)]
 mod seconds_tests;
+#[cfg(test)]
+#[path = "control_shared_folder_tests.rs"]
+mod shared_folder_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
