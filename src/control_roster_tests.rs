@@ -100,3 +100,16 @@ fn with_agent_model_handles_thread_and_terminal_helpers_and_refuses_unsupported_
         Some("model `foo` is not offered by Claude Code (offered: a, b)".to_string())
     );
 }
+
+#[test]
+fn with_agent_model_knows_a_thread_that_runs_cursio_as_the_file_of_a_build() {
+    // `$CURSIO_BIN` is `~/.cursio/bin/cursio-<build>` in a pane of a Computer that Cursio updated, and a Thread that is given as a command
+    // may name it so: its model goes where a Thread's does, and it is not refused as a terminal program with no model flag.
+    let command = "/home/me/.cursio/bin/cursio-9d8b40f12 acp --name \"omp\" -- omp acp";
+    let (updated, is_thread) = with_agent_model(crate::agents::StartLine::AsGiven(command.to_string()), Some("fast")).unwrap();
+    assert!(is_thread);
+    assert_eq!(updated, "/home/me/.cursio/bin/cursio-9d8b40f12 acp --name \"omp\" --model fast -- omp acp");
+    // A program that is only called alike is a terminal command, as it was, and is judged by its own vendor card.
+    let err = with_agent_model(crate::agents::StartLine::AsGiven("cursio-notes acp -- omp acp".to_string()), Some("fast")).unwrap_err();
+    assert!(err.contains("`cursio-notes` has no model flag on its vendor card for Terminal mode"), "{err}");
+}
