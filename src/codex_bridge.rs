@@ -635,12 +635,25 @@ fn proxy_command(target: &Target, socket: &Path) -> Command {
     command
 }
 
+/// Whether `program` is `this` program (the path that `current_exe` gave). Both are made canonical: `current_exe` is the path that was run
+/// and is not, so on a Mac Computer it is the link `~/.cursio/bin/current` and `program` is the file a link points to, which are never
+/// equal as paths. A path that cannot be made canonical (not there, a link that leads nowhere) claims nothing, and the guard lets it go.
+fn is_this_program(this: &Path, program: &str) -> bool {
+    match (std::fs::canonicalize(this), std::fs::canonicalize(program)) {
+        (Ok(this), Ok(that)) => this == that,
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod this_program_tests;
+
 /// Speaks to the daemon through `codex app-server proxy --sock SOCKET`, with the socket that was found, and says
 /// which. Nothing is run when there is no socket.
 fn open(target: &Target) -> Result<(Link, PathBuf), String> {
     let socket = find_socket(&target.sockets, CONNECT_WITHIN)?;
     let program = &target.codex;
-    if std::env::current_exe().ok().zip(std::fs::canonicalize(program).ok()).is_some_and(|(this, that)| this == that) {
+    if std::env::current_exe().ok().is_some_and(|this| is_this_program(&this, program)) {
         return Err(format!("{program} is this program: it is not the Codex to ask"));
     }
     let mut child = proxy_command(target, &socket)
