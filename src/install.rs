@@ -245,14 +245,6 @@ pub fn rewrite_keeping_first(
     rewrite_with(path, edit, Backup::First)
 }
 
-/// The same for a file that Cursio has never kept a copy of: omp's own `config.yml`, which its settings sheet writes at every click.
-pub(crate) fn rewrite_without_copy(
-    path: &Path,
-    edit: impl FnOnce(Option<&str>) -> Result<Option<String>, String>,
-) -> Result<Wrote, String> {
-    rewrite_with(path, edit, Backup::Never)
-}
-
 /// When a copy of a file as it was is kept beside it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Backup {
@@ -260,8 +252,6 @@ enum Backup {
     Each,
     /// At the first, and the copy that is there stays.
     First,
-    /// Never.
-    Never,
 }
 
 /// How long a writer waits for another that is changing a file of the same folder before it goes on without its turn.

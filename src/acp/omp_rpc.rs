@@ -4769,11 +4769,12 @@ impl OmpModelConfig {
     }
 
     /// A config that is not there is made; one that cannot be read is not replaced by one that says only the role. It is written the
-    /// way an agent's settings are (`install::rewrite_without_copy`): whole or not at all, with its mode, through a link, and not
-    /// over what omp saved since it was read.
+    /// way an agent's settings are (`install::rewrite_keeping_first`): whole or not at all, with its mode, through a link, and not
+    /// over what omp saved since it was read. The file as it was before the first change is kept beside it as `config.yml.cursio-backup`
+    /// and stays: the sheet writes at every click, and a copy made at each would keep nothing but the last.
     pub fn set_role_in_dir(dir: &std::path::Path, role: &str, model: &str) -> std::io::Result<Self> {
         let mut updated = String::new();
-        crate::install::rewrite_without_copy(&dir.join("config.yml"), |existing| {
+        crate::install::rewrite_keeping_first(&dir.join("config.yml"), |existing| {
             updated = update_yaml_model_roles(existing.unwrap_or_default(), &[(role, model)]);
             Ok(Some(updated.clone()))
         })
@@ -4783,7 +4784,7 @@ impl OmpModelConfig {
 
     pub fn apply_preset_in_dir(dir: &std::path::Path, name: &str) -> std::io::Result<Option<OmpModelPreset>> {
         let mut applied = None;
-        crate::install::rewrite_without_copy(&dir.join("config.yml"), |existing| {
+        crate::install::rewrite_keeping_first(&dir.join("config.yml"), |existing| {
             let existing = existing.unwrap_or_default();
             let cfg = Self::parse(existing);
             let Some(preset) = cfg.preset(name).cloned() else {
