@@ -61,6 +61,9 @@ fn points(pixels: impl Into<f64>, scale: f32) -> f32 {
 /// point and its own box does, as far as its rounded corners leave it.
 struct Frame {
     scale: f32,
+    /// The window's size in points: the quad that is as big is the window's own ground (the kit's `Root` paints the theme's background over all of
+    /// it, solid in a test and see-through in the app on the glass), which is not the Thread's and is left out.
+    window: (f32, f32),
     quads: Vec<gpui_kit::Quad>,
 }
 
@@ -68,7 +71,14 @@ impl Frame {
     fn of(window: &Window) -> Frame {
         let mut quads = window.painted_quads();
         quads.sort_by_key(|quad| quad.order);
-        Frame { scale: window.scale_factor(), quads }
+        let size = window.viewport_size();
+        Frame { scale: window.scale_factor(), window: (f32::from(size.width), f32::from(size.height)), quads }
+    }
+
+    /// Whether the quad is the window's own ground: it covers all of the window.
+    fn is_the_windows(&self, quad: &gpui_kit::Quad) -> bool {
+        let (left, top, width, height) = self.within(quad.bounds);
+        left <= 0.5 && top <= 0.5 && width >= self.window.0 - 0.5 && height >= self.window.1 - 0.5
     }
 
     /// The box `(left, top, width, height)` in points.
@@ -100,7 +110,7 @@ impl Frame {
         let mut under = [0.0f32; 4];
         for quad in &self.quads {
             let (left, top, width, height) = self.within(quad.content_mask.bounds);
-            if x < left || x >= left + width || y < top || y >= top + height || !self.covers(quad, x, y) {
+            if x < left || x >= left + width || y < top || y >= top + height || self.is_the_windows(quad) || !self.covers(quad, x, y) {
                 continue;
             }
             if let Some(fill) = quad.background.as_solid() {
@@ -113,11 +123,27 @@ impl Frame {
         under
     }
 
+    /// Who draws at a point, for a message: the solid quads that cover it, the box of each and its alpha.
+    fn who_covers(&self, x: f32, y: f32) -> String {
+        let mut who = Vec::new();
+        for quad in &self.quads {
+            let (left, top, width, height) = self.within(quad.content_mask.bounds);
+            if x < left || x >= left + width || y < top || y >= top + height || self.is_the_windows(quad) || !self.covers(quad, x, y) {
+                continue;
+            }
+            if let Some(fill) = quad.background.as_solid() {
+                let (l, t, w, h) = self.within(quad.bounds);
+                who.push(format!("[{l:.0} {t:.0} {w:.0}x{h:.0} alpha {:.2} masked from {:.0}]", fill.a, top));
+            }
+        }
+        who.join(" ")
+    }
+
     /// How many solid boxes reach up over `foot` (the foot of the stand) and are cut there: where they are drawn is not above it.
     fn cut_at(&self, foot: f32) -> usize {
         self.quads
             .iter()
-            .filter(|quad| quad.background.as_solid().is_some_and(|fill| fill.a > 0.99))
+            .filter(|quad| quad.background.as_solid().is_some_and(|fill| fill.a > 0.99) && !self.is_the_windows(quad))
             .filter(|quad| {
                 let (_, top, _, height) = self.within(quad.bounds);
                 let (_, shown, _, _) = self.within(quad.content_mask.bounds);
@@ -216,17 +242,20 @@ fn read_up(cx: &mut TestAppContext, todos: bool) {
                     if theme.glass {
                         assert!(
                             seen[3] < 0.01,
-                            "{look}, step {step}: {what} ({x:.1}, {y:.1}) is covered by something of the Thread's own, alpha {:.2} {seen:?}: on the glass the pane's see-through colour is what shows there",
-                            seen[3]
+                            "{look}, step {step}: {what} ({x:.1}, {y:.1}) is covered by something of the Thread's own, alpha {:.2} {seen:?}: on the glass the pane's see-through colour is what shows there; drawn there: {}",
+                            seen[3],
+                            frame.who_covers(x, y)
                         );
                     } else {
                         assert!(
                             same(seen, solid(pane(theme))),
-                            "{look}, step {step}: {what} ({x:.1}, {y:.1}) is not the pane's own solid ground, as it always was: {seen:?}"
+                            "{look}, step {step}: {what} ({x:.1}, {y:.1}) is not the pane's own solid ground, as it always was: {seen:?}; drawn there: {}",
+                            frame.who_covers(x, y)
                         );
                     }
                 }
             }
+            eprintln!("{look}: a stand at {stood} of {STEPS} places, the drawer with it at {with_drawer}, both card and drawer at {with_both}, {cut} boxes cut at the foot");
             assert!(stood >= 25, "{look}: a stand was there at {stood} of {STEPS} places: the test looked at too few");
             if todos {
                 assert!(with_both >= 15, "{look}: the card and the drawer were both there at {with_both} places ({with_drawer} with a drawer): too few for the gap between them");
