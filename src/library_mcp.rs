@@ -8,7 +8,8 @@
 //! of one that has been changed or that it never put there, and never touch either. The entries carry no marker
 //! of their own because the agents' schemas are not ours to add keys to.
 //!
-//! The first change to a file keeps it beside itself (`.cursio-backup`, the name the hooks and `mcp` use). Taking
+//! The first change to a file that is there keeps it beside itself (`.cursio-backup`, the name the hooks and `mcp` use); a file that
+//! Cursio made has no copy, then or later. Taking
 //! the last of Cursio's entries out of a file that has not been touched since puts the file back from that copy,
 //! byte for byte (and takes away a file that Cursio made); a file that has been touched since only has the entries
 //! taken out. A file that cannot be written without losing something (JSON with comments in it, which would be
@@ -708,7 +709,9 @@ fn write_plan(library: &Library, plan: &Plan) -> Result<(), String> {
     // of something that is not there.
     save_ledger(library, &ledger)?;
     let done = match &plan.after {
-        After::Write(text) => put_text(&target, text, &plan.backup, now.as_deref()),
+        // Only the first change to a file that is there keeps a copy of it (`Plan::first`, which is what the dry run says): the text of a
+        // file that Cursio made, or has changed before, is Cursio's own, and a copy of it is one that nothing names, reads or takes away.
+        After::Write(text) => put_text(&target, text, &plan.backup, now.as_deref().filter(|_| plan.first)),
         After::Restore => put_back(&target, &plan.backup, record.as_ref()),
         After::Nothing => Ok(()),
     };
@@ -719,11 +722,12 @@ fn write_plan(library: &Library, plan: &Plan) -> Result<(), String> {
     Ok(())
 }
 
-/// The first change to a file keeps it beside itself; later ones leave that copy as it is. While a server of the
-/// library is in it, the file may hold a token and is the person's alone. `before` is what the file holds now (None when it is not
-/// there), which `write_plan` has read under the turn and found as the plan saw it. The copy is made of that very text
-/// (`atomic_file::keep_copy`: whole, with the mode of the file and on the disk before the file is replaced, because a copy that a crash
-/// cut short would stand for the file for good, a copy that is there not being made again), which is the text that the ledger's
+/// The first change to a file keeps it beside itself; later ones leave that copy as it is. While a server of the library is in it,
+/// the file may hold a token and is the person's alone. `before` is what the file holds now when this is the first change to a file
+/// that is there (None when it is not there, or when Cursio made it or changed it before: that text is Cursio's own, and there is no
+/// copy of it to keep), which `write_plan` has read under the turn and found as the plan saw it. The copy is made of that very text
+/// (`atomic_file::keep_copy`: whole, with the mode of the file and on the disk before the file is replaced, because a copy that a
+/// crash cut short would stand for the file for good, a copy that is there not being made again), which is the text that the ledger's
 /// fingerprint of "the file as it was" was taken from, so that putting the file back from it finds the fingerprint right.
 fn put_text(target: &Path, text: &str, backup: &Path, before: Option<&str>) -> Result<(), String> {
     if let Some(before) = before.filter(|_| !backup.exists()) {
@@ -818,6 +822,8 @@ mod turn_tests;
 mod ledger_tests;
 #[cfg(test)]
 mod first_copy_tests;
+#[cfg(test)]
+mod own_text_tests;
 
 #[cfg(test)]
 mod tests {
