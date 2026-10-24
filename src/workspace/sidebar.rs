@@ -1897,6 +1897,10 @@ mod tests {
 #[path = "sidebar_ink_tests.rs"]
 mod ink_tests;
 
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "sidebar_machine_tests.rs"]
+mod machine_tests;
+
 #[cfg(test)]
 #[path = "sidebar_perf_tests.rs"]
 mod perf_tests;
