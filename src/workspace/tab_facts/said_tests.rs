@@ -120,15 +120,15 @@ fn a_tab_with_a_list_whose_rows_say_what_the_last_row_says_has_no_last_row_and_o
     let found = found_saying(Some(last_said("Wrote the summary of the lorem notes")));
     let two = [listed(1, Some("Wrote the summary of the lorem notes")), listed(2, Some("Actioning the lorem request"))];
     // The sentence is on its agent's row: the card says it once, and the other facts are where they were.
-    assert_eq!(labels(&card_rows(&found, &two, 160)), ["Branch", "Changes"]);
+    assert_eq!(labels(&tab_card_rows(&found, &two, 160)), ["Branch", "Changes"]);
     // The sentence of the other pane is as well said by its row.
     let other = found_saying(Some(last_said("Actioning the lorem request")));
-    assert_eq!(labels(&card_rows(&other, &two, 160)), ["Branch", "Changes"]);
+    assert_eq!(labels(&tab_card_rows(&other, &two, 160)), ["Branch", "Changes"]);
     // One program has no list, so nothing else says it: the row is as it was, and so is the card with no list drawn.
-    assert_eq!(labels(&card_rows(&found, &[], 160)), ["Last", "Branch", "Changes"]);
-    assert_eq!(card_rows(&found, &[], 160), facts::card(&found, 160));
+    assert_eq!(labels(&tab_card_rows(&found, &[], 160)), ["Last", "Branch", "Changes"]);
+    assert_eq!(tab_card_rows(&found, &[], 160), facts::card(&found, 160));
     // A tab that has said nothing has no row to leave out.
-    assert_eq!(labels(&card_rows(&found_saying(None), &two, 160)), ["Branch", "Changes"]);
+    assert_eq!(labels(&tab_card_rows(&found_saying(None), &two, 160)), ["Branch", "Changes"]);
 }
 
 #[test]
@@ -136,19 +136,19 @@ fn the_last_row_stays_when_the_list_does_not_carry_its_words() {
     let found = found_saying(Some(last_said("Wrote the summary of the lorem notes")));
     // A program that is no agent beside an agent that said something else (the pane that said it is past the cut of the list).
     let elsewhere = [listed(1, Some("Actioning the lorem request")), listed(2, None)];
-    assert_eq!(labels(&card_rows(&found, &elsewhere, 160)), ["Last", "Branch", "Changes"]);
+    assert_eq!(labels(&tab_card_rows(&found, &elsewhere, 160)), ["Last", "Branch", "Changes"]);
     // Rows with no sentence on any of them: the words would be lost, so the row stays.
     let none = [listed(1, None), listed(2, None)];
-    assert_eq!(labels(&card_rows(&found, &none, 160)), ["Last", "Branch", "Changes"]);
+    assert_eq!(labels(&tab_card_rows(&found, &none, 160)), ["Last", "Branch", "Changes"]);
 }
 
 #[test]
 fn what_the_line_of_how_the_tab_stands_says_is_still_judged_against_the_last_row_the_tab_had() {
-    // `hint_of` reads the tab's own `Last`, which `card_rows` takes out of the card only: a hint that says it is left out as before.
+    // `hint_of` reads the tab's own `Last`, which `tab_card_rows` takes out of the card only: a hint that says it is left out as before.
     let found = found_saying(Some(last_said("Done: all green.")));
     assert_eq!(hint_of(Some("Done: all green.".to_string()), &found), None);
     assert_eq!(hint_of(Some("alpha".to_string()), &found).as_deref(), Some("alpha"));
     let two = [listed(1, Some("Done: all green.")), listed(2, Some("Reading the tests"))];
-    assert!(!labels(&card_rows(&found, &two, 160)).contains(&"Last"));
+    assert!(!labels(&tab_card_rows(&found, &two, 160)).contains(&"Last"));
     assert_eq!(found.last.as_ref().map(|last| last.text.as_str()), Some("Done: all green."), "the tab's facts are not changed by the card's rows");
 }
