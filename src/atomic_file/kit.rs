@@ -43,6 +43,7 @@ fn leftovers(folder: &Path) -> Vec<String> {
 /// - to a file that is there: the file has what was saved (and the link reads it),
 /// - to a file that is not there, in a folder that is not there either: the file is made where the link points,
 /// - to a folder: nothing is made in the folder.
+///
 /// And no temporary file is left in either folder.
 pub fn links_stay_links(path: &Path, old: &[u8], mut save: impl FnMut()) {
     use std::os::unix::fs::symlink;

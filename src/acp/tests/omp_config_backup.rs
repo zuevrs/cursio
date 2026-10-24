@@ -11,6 +11,10 @@ use std::path::{Path, PathBuf};
 
 const COPY: &str = "config.yml.cursio-backup";
 
+/// One way to say where omp's folder is: its name, what is set in the environment, the base of the accounts, and the folder that it
+/// comes to.
+type Shape<'a> = (&'a str, Vec<(&'a str, &'a Path)>, Option<&'a Path>, PathBuf);
+
 /// What a person's config said before Cursio touched it: a comment, a theme and a preset are theirs, and all are in the copy.
 const OWN: &str = "# mine\ntheme: dark\nmodelRoles:\n  default: a/b\nmodelPresets:\n  fast:\n    default: a/b\n    smol: c/d\n";
 
@@ -104,7 +108,7 @@ fn the_copy_is_beside_the_config_of_the_profile_that_omp_runs_under() {
     let default = home.join(".omp").join("agent");
     // Each way to say where omp's folder is, with the folder it resolves to. The default is last: the others must not have made a
     // thing in it by the time they are done.
-    let shapes: [(&str, Vec<(&str, &Path)>, Option<&Path>, PathBuf); 5] = [
+    let shapes: [Shape; 5] = [
         ("account", vec![], Some(accounts.as_path()), work.dir.clone()),
         ("config dir", vec![("PI_CONFIG_DIR", pi_rel)], Some(accounts.as_path()), home.join(".omp-custom").join("agent")),
         ("pi", vec![("PI_CODING_AGENT_DIR", pi_env.as_path()), ("PI_CONFIG_DIR", pi_rel)], Some(accounts.as_path()), pi_env.clone()),
