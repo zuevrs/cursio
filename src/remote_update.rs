@@ -333,7 +333,7 @@ fn failed(host: &str, done: &Executed) -> String {
 
 /// What a script of this module said when it ended with a code of its own.
 fn told(host: &str, done: &Executed, build: &str) -> String {
-    let said: String = done.stderr.trim().chars().take(300).collect();
+    let said = crate::graphemes::head(done.stderr.trim(), 300);
     match done.code {
         NOT_THE_BUILD => format!(
             "What was put on {host} says {said:?}, not build {build}: nothing was switched, and what runs there is as it was. \
@@ -515,6 +515,8 @@ pub fn check_and_update_remote(machine: &crate::config::MachineConfig) -> Result
     )
 }
 
+#[cfg(test)]
+mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

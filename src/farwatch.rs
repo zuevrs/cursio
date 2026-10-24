@@ -276,7 +276,7 @@ impl Watch {
             Err(said) => {
                 self.errors = self.errors.saturating_add(1);
                 self.stuck = crate::remote::needs_of(&said);
-                self.why = said.lines().map(str::trim).find(|line| !line.is_empty()).map(|line| line.chars().take(120).collect());
+                self.why = said.lines().map(str::trim).find(|line| !line.is_empty()).map(|line| crate::graphemes::head(line, 120).to_string());
                 return Vec::new();
             }
         };
@@ -440,6 +440,8 @@ pub fn menu_of(said: &str) -> Option<crate::menu::Menu> {
     })
 }
 
+#[cfg(test)]
+mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

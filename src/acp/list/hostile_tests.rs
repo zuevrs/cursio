@@ -19,3 +19,14 @@ fn the_title_an_agent_gives_a_session_is_its_first_line_cut_between_clusters_to_
         }
     });
 }
+
+#[test]
+fn the_last_line_an_agent_printed_before_it_ended_is_cut_between_whole_clusters() {
+    hostile::each_cluster_at_the_cut(200, "tail", |what, line, kept| {
+        let mut lister = Lister::new(Path::new("/work/app"));
+        lister.begin();
+        lister.gone(Some(1), &[line.to_string()]);
+        let want = format!("the agent ended (exit code 1) before it said which sessions it has: {kept}");
+        assert_eq!(lister.finish().1.as_deref(), Some(want.as_str()), "{what} at the cut");
+    });
+}

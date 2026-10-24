@@ -329,7 +329,7 @@ impl Lister {
             None => "the agent ended before it said which sessions it has".to_string(),
         };
         if let Some(last) = log.iter().rev().find(|line| !line.trim().is_empty()) {
-            why.push_str(&format!(": {}", last.trim().chars().take(200).collect::<String>()));
+            why.push_str(&format!(": {}", crate::graphemes::head(last.trim(), 200)));
         }
         self.stop(why);
     }

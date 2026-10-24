@@ -97,7 +97,7 @@ fn cut(lines: &mut Vec<String>) -> usize {
     if total > LIMIT
         && let Some(line) = lines.first_mut()
     {
-        *line = line.chars().take(LIMIT).collect::<String>() + "\u{2026}";
+        *line = crate::graphemes::head(line.as_str(), LIMIT).to_string() + "\u{2026}";
     }
     taken
 }
@@ -112,6 +112,8 @@ pub const NOT_KEPT: &str = "The pane of that agent does not keep pasted text in 
 /// What the person is told when there is no agent to take it.
 pub const NO_AGENT: &str = "There is no agent to ask: start one in a tab, then ask again.";
 
+#[cfg(test)]
+mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

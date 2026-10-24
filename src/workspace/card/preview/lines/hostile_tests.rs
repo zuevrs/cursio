@@ -52,3 +52,13 @@ fn a_file_of_no_language_has_a_row_for_each_line_and_no_part() {
         assert!(rows.iter().all(|row| row.parts.is_empty()), "`{name}`");
     }
 }
+
+/// A line of a file that is more than an agent is handed in one paste (`ask::LIMIT`) is cut where a whole cluster ends: a flag, a family of
+/// emoji or a letter with its accent at the cut is kept whole or left out.
+#[test]
+fn one_line_of_a_file_that_is_more_than_the_limit_is_cut_between_whole_clusters() {
+    hostile::each_cluster_at_the_cut(ask::LIMIT, "tail", |what, line, kept| {
+        let told = snippet(&[line], "");
+        assert_eq!(told.lines().nth(1), Some(format!("{kept}\u{2026}").as_str()), "{what} at the cut");
+    });
+}
