@@ -1081,7 +1081,10 @@ pub fn pane_tools() -> Vec<Tool> {
                     .word("--")
                     .word(params.pane()?)
                     .word("-")
-                    .done(30 + if wait { waits + 15 } else { 0 })
+                    // `agent prompt` holds a Thread that has said nothing yet for up to `control::COMING_UP` before it types, and a tool
+                    // that was stopped sooner reported a failure for a prompt that was then sent: so the hold and the margin of the
+                    // arms above, and the wait after it.
+                    .done(crate::control::COMING_UP.as_secs() + 15 + if wait { waits + 15 } else { 0 })
                     .saying(prompt)
                     .answering(&[0, 1, 2, 3, 4, 124]))
             },
@@ -3189,6 +3192,7 @@ mod tests {
     mod more;
     mod orch_answers;
     mod orch_stop;
+    mod prompt_limit;
 
     fn words(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()
