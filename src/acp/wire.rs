@@ -253,6 +253,13 @@ pub(super) fn commands_of(update: &Value) -> Vec<chat::Command> {
     items
 }
 
+/// A currency as an agent named it, kept to eight letters where a whole cluster ends (the chip says it after the amount). One whose first
+/// cluster is longer than that leaves nothing, and nothing is no currency: it reads as dollars where none is said (`rail::dollars_of`), so
+/// the cost of such a currency is left out and never taken for dollars.
+fn currency_kept(said: &str) -> Option<String> {
+    Some(crate::graphemes::head(said, 8)).filter(|kept| !kept.is_empty()).map(str::to_string)
+}
+
 /// What a `usage_update` or `omp` usage report says: how many tokens the context holds and can hold, and what the session
 /// cost so far. A standard `usage_update` requires both `used` and `size`, while an `omp` / TSP `UsageReport` (`totalTokens`,
 /// `inputTokens`, `cost.total`, `costUsd`, `task_done`) also populates the session's token/cost counter.
@@ -266,11 +273,11 @@ pub(crate) fn usage_of(update: &Value) -> Option<chat::Event> {
             if let Some(amount_val) = cost.get("amount") {
                 let amount = amount_val.as_f64().filter(|amount| amount.is_finite())?;
                 let currency = text(cost, "currency")?.trim();
-                return (!currency.is_empty()).then(|| chat::Cost { amount, currency: currency.chars().take(8).collect() });
+                return currency_kept(currency).map(|currency| chat::Cost { amount, currency });
             }
             if let Some(total) = cost.get("total").and_then(Value::as_f64).filter(|total| total.is_finite()) {
                 let currency = text(cost, "currency").map(str::trim).filter(|c| !c.is_empty()).unwrap_or("USD");
-                return Some(chat::Cost { amount: total, currency: currency.chars().take(8).collect() });
+                return currency_kept(currency).map(|currency| chat::Cost { amount: total, currency });
             }
             if let Some(amount) = cost.as_f64().filter(|amount| amount.is_finite()) {
                 return Some(chat::Cost { amount, currency: "USD".to_string() });
