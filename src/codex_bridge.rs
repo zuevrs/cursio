@@ -1709,6 +1709,13 @@ mod tests {
         let Some(listener) = listen(&place, 0o700) else { return };
         // A server that takes the connection and never says a word.
         std::thread::spawn(move || listener.incoming().flatten().for_each(std::mem::forget));
+        // The stand-in has never been run, and the system holds the first run of such a program back, one at a time over the whole Mac
+        // (seconds, when builds are linking): its 6 s below ran out before it had started, and its line was not there (`left: 0`). It is
+        // run once here with no words, which it answers by ending, and what that run wrote is taken away: the 6 s are for the answer.
+        crate::testkit::stage::first_run(&place.0.join("bin").join("codex"));
+        for file in ["started", "pids"] {
+            let _ = std::fs::remove_file(place.0.join(file));
+        }
         // Long enough for the stand-in to be started and to write its line: 300 ms was not, on a Mac with other builds
         // going, and 2 s was not at a load average of 40.
         let target = Target { upgrade_within: Duration::from_secs(6), ..place.target() };
