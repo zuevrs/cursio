@@ -106,6 +106,8 @@ mod close_leaks_tests;
 mod tab_layout_button_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod hostile_size_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod font_nan_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

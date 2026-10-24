@@ -294,6 +294,12 @@ impl FontConfig {
     /// What is wrong with the file's words is put right here, and said once in the log: a number that is not a number
     /// or is out of its range, a list that is too long or has a name twice.
     fn settle(&mut self) {
+        // `clamp` hands a NaN back as it is (TOML has `nan`), and a NaN size makes every cell one pixel wide and high.
+        if self.size.is_nan() {
+            let usual = Self::default().size;
+            note!("config: font.size {} is not a number; {usual} is used", self.size);
+            self.size = usual;
+        }
         self.size = self.size.clamp(6.0, 72.0);
         if !self.line_height.is_finite() {
             note!("config: font.line_height {} is not a number; 1.0 is used", self.line_height);
@@ -2952,6 +2958,9 @@ fn keep_what_cannot_be_read(path: &std::path::Path) {
 
 #[cfg(test)]
 mod ensure_tests;
+
+#[cfg(test)]
+mod font_tests;
 
 #[cfg(test)]
 mod tests {
