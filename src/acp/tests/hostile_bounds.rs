@@ -569,11 +569,14 @@ fn a_link(id: u64) -> Value {
     opens(id, "Sign in")
 }
 
+/// A kind of ask: what it is called, the request that makes one (by its id), and what the agent is answered when it is not put to the person.
+type Kind = (&'static str, fn(u64) -> Value, Value);
+
 #[test]
 fn an_ask_beyond_the_bound_is_answered_cancelled_at_once_whatever_its_kind_and_the_bound_holds() {
     assert_eq!(MOST_WAITING_ASKS, 100);
     let cancelled = json!({"outcome": {"outcome": "cancelled"}});
-    let kinds: [(&str, fn(u64) -> Value, Value); 5] = [
+    let kinds: [Kind; 5] = [
         ("a permission", a_permission, cancelled.clone()),
         ("questions", some_questions, cancelled.clone()),
         ("a plan", a_plan, cancelled),
