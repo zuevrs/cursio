@@ -4,9 +4,12 @@
 use super::*;
 use crate::testkit::hostile;
 
+/// A `tidy_*` function: the text said goes in, what is kept of it comes out. The three differ only in their limit.
+type Tidy = fn(&str) -> Option<String>;
+
 #[test]
 fn what_is_kept_of_a_text_is_cut_between_whole_clusters() {
-    let kinds: [(&str, usize, fn(&str) -> Option<String>); 3] =
+    let kinds: [(&str, usize, Tidy); 3] =
         [("a name an agent gives itself", MAX_AGENT, tidy_name_of_agent), ("a message", MAX_MESSAGE, tidy_message), ("a task", MAX_TASK, tidy_task)];
     for (kind, most, tidy_it) in kinds {
         hostile::each_cluster_at_the_cut(most - 1, "tail", |what, line, kept| {
