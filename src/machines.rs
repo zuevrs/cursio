@@ -38,6 +38,50 @@ pub fn status_of(link: &crate::session::Condition) -> Status {
     }
 }
 
+/// How loud the sign of a computer that cannot be reached is, which is the colour it takes: the same two that the chip of the bar
+/// uses for the same states.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Severity {
+    /// A person has to do something: it could not be reached, or no waiting will mend it.
+    Danger,
+    /// It is down for now and the window is picking it up again by itself.
+    Warn,
+}
+
+impl Severity {
+    /// The ink of the sign. A mark that stands on the sidebar, so the pair that is read as words there (`danger` and `warn`) and not
+    /// the bright ones of a dot (`waiting`).
+    pub fn ink(self, theme: &Theme) -> Hsla {
+        match self {
+            Severity::Danger => theme.danger,
+            Severity::Warn => theme.warn,
+        }
+    }
+}
+
+/// What stands first in the row of a computer in the vertical list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lead {
+    /// The computer's own icon, quiet: a server, or the laptop for this Mac.
+    Own,
+    /// The alert sign where the icon would be, so that a computer that cannot be reached is read at a glance and not from a dot at
+    /// the far end of the row.
+    Alert(Severity),
+}
+
+/// What leads the row of a computer that stands in `status`. A computer over ssh that is down says so with the sign in place of its
+/// icon; one that is being reached, or is ready, keeps its icon. This Mac has no link to lose, so it keeps its icon whatever it is told.
+pub fn lead_of(status: Status, remote: bool) -> Lead {
+    if !remote {
+        return Lead::Own;
+    }
+    match status {
+        Status::Failed | Status::Stuck(_) => Lead::Alert(Severity::Danger),
+        Status::Reconnecting(_) => Lead::Alert(Severity::Warn),
+        Status::Connecting | Status::Ready => Lead::Own,
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Chip {
     pub name: SharedString,
@@ -915,6 +959,58 @@ mod tests {
         assert_eq!(left, ["build"]);
         assert_eq!(machines.position("devbox"), Some(1));
         assert_eq!(machines.position("elsewhere"), None);
+    }
+
+    #[test]
+    fn a_computer_that_is_down_has_the_alert_sign_where_its_icon_would_be() {
+        // The five states, with a second and a ninth try of the one that is being picked up again.
+        let table = [
+            (Status::Connecting, Lead::Own),
+            (Status::Ready, Lead::Own),
+            (Status::Failed, Lead::Alert(Severity::Danger)),
+            (Status::Reconnecting(1), Lead::Alert(Severity::Warn)),
+            (Status::Reconnecting(9), Lead::Alert(Severity::Warn)),
+            (Status::Stuck("needs a login"), Lead::Alert(Severity::Danger)),
+        ];
+        for (status, lead) in table {
+            assert_eq!(lead_of(status, true), lead, "a computer over ssh that is {status:?}");
+            assert_eq!(lead_of(status, false), Lead::Own, "this Mac keeps its laptop whatever it is told ({status:?})");
+        }
+        // And as the window gets them: from how the conversation with the computer stands.
+        use crate::session::Condition;
+        let links = [
+            (Condition::Up, Lead::Own),
+            (Condition::Mending { tries: 3 }, Lead::Alert(Severity::Warn)),
+            (Condition::Stuck { short: "needs a login", said: String::new() }, Lead::Alert(Severity::Danger)),
+        ];
+        for (link, lead) in links {
+            assert_eq!(lead_of(status_of(&link), true), lead, "{link:?}");
+        }
+    }
+
+    #[test]
+    fn the_sign_is_in_danger_or_warn_and_is_seen_on_the_sidebar_in_every_scheme() {
+        use crate::theme::{contrast, schemes};
+        // What a mark is seen at (WCAG 1.4.11), where the row stands: the sidebar, and the row pointed at and pressed (a row that is not in front).
+        const MARK: f32 = 3.0;
+        for scheme in schemes::all() {
+            let theme = Theme::from_scheme(scheme);
+            let name = scheme.name;
+            assert_eq!(Severity::Danger.ink(&theme), theme.danger, "{name}: what needs a person is in `danger`");
+            assert_eq!(Severity::Warn.ink(&theme), theme.warn, "{name}: what is being mended is in `warn`");
+            assert_ne!(Severity::Warn.ink(&theme), theme.waiting, "{name}: `waiting` is the colour of a dot, and the sign is not a dot");
+            let grounds = [
+                ("the sidebar", Hsla { a: 1.0, ..theme.sidebar }),
+                ("a row pointed at", design::hover(&theme, Tone::Ground)),
+                ("a row pressed", design::pressed(&theme, Tone::Ground)),
+            ];
+            for (ground_name, ground) in grounds {
+                for severity in [Severity::Danger, Severity::Warn] {
+                    let seen = contrast(severity.ink(&theme), ground);
+                    assert!(seen >= MARK, "{name}: the {severity:?} sign on {ground_name} reads {seen:.2} to 1 and a mark needs {MARK}");
+                }
+            }
+        }
     }
 
     fn nothing_included(_: &str) -> Vec<String> {
