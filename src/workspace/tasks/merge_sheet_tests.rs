@@ -378,6 +378,45 @@ fn a_merge_that_github_refused_leaves_the_poll_of_the_changes_panel_as_it_was(cx
     assert!(wait > gitops::watcher::BUSY, "nothing changed on GitHub, so the panel is not asked to look again: {wait:?}");
 }
 
+/// What the Changes panel says of the pull request of its folder: the state of the one it last heard of.
+fn panel_says(cx: &mut TestAppContext, window: &Opened) -> Option<PrState> {
+    cx.update(|cx| window.workspace.read(cx).files.card.ship.pr().map(|pr| pr.state))
+}
+
+#[gpui_kit::test]
+fn the_panel_that_is_open_on_the_folder_of_the_task_says_merged_at_the_end_of_the_merge_when_github_says_so(cx: &mut TestAppContext) {
+    let (gh, root) = (StandIn::new("panel-line"), folder("panel-line"));
+    gh.view(&ready_view(12));
+    gh.after_the_merge(&merged_view(12));
+    let sheet = open_sheet(cx, &root, looked(Some(pr_of(12))));
+    // The panel is open on the folder and read the open pull request a minute ago: its own next look is a minute off.
+    let a_minute_ago = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(60)).expect("the machine has been up for a minute");
+    sheet
+        .handle
+        .update(cx, |_, _, cx| {
+            sheet.workspace.update(cx, |ws, _| {
+                ws.files.tree = Some(crate::files::Tree::far(root.clone()));
+                ws.files.open = true;
+                let prs = &mut ws.files.card.ship.prs;
+                prs.root = Some(root.clone());
+                prs.last = Some(Ok(Some(pr_of(12))));
+                prs.watcher.record(a_minute_ago, &Ok(Some(pr_of(12))));
+            })
+        })
+        .expect("the window is open");
+    assert_eq!(panel_says(cx, &sheet), Some(PrState::Open));
+
+    confirm(cx, &sheet);
+
+    assert_eq!(gh.merges(), ["pr merge 12 --squash"], "{:?}", gh.calls());
+    assert_eq!(
+        panel_says(cx, &sheet),
+        Some(PrState::Merged),
+        "the line `ship pr:` of the panel follows what GitHub says, and does not say open for two minutes after the merge: {:?}",
+        gh.calls()
+    );
+}
+
 #[gpui_kit::test]
 fn nothing_but_the_sheets_own_confirm_merges_and_cancel_escape_a_click_beside_it_and_enter_over_a_held_one_do_not(cx: &mut TestAppContext) {
     let (gh, root) = (StandIn::new("only"), folder("only"));
