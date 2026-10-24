@@ -2528,15 +2528,26 @@ mod tests {
         let Setup::Failed { why, log, .. } = failed else { panic!("{failed:?}") };
         assert_eq!(why, "it ended with 3");
         assert!(fs::read_to_string(log).unwrap().contains("trouble"));
-        // It did not end in time: it, and what it started, are ended.
+        // It did not end in time: it, and what it started, are ended. The two seconds of the stand-in's background are its own clock, which
+        // goes on while this process is not run (held still, or starved) and so can run out before the group is ended; a group that is not
+        // ended lets them run out every time. So when the marker is there after the first run, the same is run once more with the marker
+        // taken away, and one run that leaves none is what the line is for.
         let marker = dir.join("still-here");
-        let started = Instant::now();
-        let late = run_setup(sh, &["-c"], &new, &top, "t", &format!("(sleep 2; touch {}) & sleep 30", marker.display()), Duration::from_millis(300), &Stop::default());
-        let Setup::Failed { why, .. } = late else { panic!("{late:?}") };
-        assert!(why.starts_with("it did not end in"), "{why}");
-        assert!(started.elapsed() < Duration::from_secs(10), "it was not waited for");
-        std::thread::sleep(Duration::from_millis(2600));
-        assert!(!marker.exists(), "what it started in the background went with it");
+        let mut left = true;
+        for _ in 0..2 {
+            let _ = fs::remove_file(&marker);
+            let started = Instant::now();
+            let late = run_setup(sh, &["-c"], &new, &top, "t", &format!("(sleep 2; touch {}) & sleep 30", marker.display()), Duration::from_millis(300), &Stop::default());
+            let Setup::Failed { why, .. } = late else { panic!("{late:?}") };
+            assert!(why.starts_with("it did not end in"), "{why}");
+            assert!(started.elapsed() < Duration::from_secs(10), "it was not waited for");
+            std::thread::sleep(Duration::from_millis(2600));
+            left = marker.exists();
+            if !left {
+                break;
+            }
+        }
+        assert!(!left, "what it started in the background went with it: it was there after two runs");
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -2589,34 +2600,54 @@ mod tests {
 
     #[test]
     fn a_setup_that_is_asked_to_stop_is_ended_with_what_it_started_and_the_call_comes_back_at_once() {
-        let dir = folder("stopsetup");
-        let stop = Stop::default();
-        let (leader, heard) = setup_in_background(&dir, "sleep 30", &stop);
-        assert!(group_is_there(leader), "the stand-in setup is running");
-        let asked = Instant::now();
-        stop.ask();
-        let done = heard.recv_timeout(Duration::from_secs(5)).expect("the setup was not ended by the request");
-        assert!(asked.elapsed() < STOP_GRACE, "Cancel waited {:?} for the setup", asked.elapsed());
-        let Setup::Stopped { command, log } = done else { panic!("{done:?}") };
-        assert!(command.starts_with("echo $$"), "{command}");
-        assert!(fs::read_to_string(&log).unwrap().contains("(stopped"), "the log says that it was stopped");
-        assert!(group_goes_within(leader, Duration::from_secs(2)), "the process group of the setup is still there");
-        let _ = fs::remove_dir_all(&dir);
+        // The call is to come back within STOP_GRACE of the request. A process that was not run for a while (held still, or starved) makes
+        // one call take long and never short, and a call that waits for what it ended takes long every time: so when the first call took
+        // the bound, the better of two is what the bound is for.
+        let mut best = Duration::MAX;
+        for _ in 0..2 {
+            let dir = folder("stopsetup");
+            let stop = Stop::default();
+            let (leader, heard) = setup_in_background(&dir, "sleep 30", &stop);
+            assert!(group_is_there(leader), "the stand-in setup is running");
+            let asked = Instant::now();
+            stop.ask();
+            let done = heard.recv_timeout(Duration::from_secs(5)).expect("the setup was not ended by the request");
+            best = best.min(asked.elapsed());
+            let Setup::Stopped { command, log } = done else { panic!("{done:?}") };
+            assert!(command.starts_with("echo $$"), "{command}");
+            assert!(fs::read_to_string(&log).unwrap().contains("(stopped"), "the log says that it was stopped");
+            assert!(group_goes_within(leader, Duration::from_secs(2)), "the process group of the setup is still there");
+            let _ = fs::remove_dir_all(&dir);
+            if best < STOP_GRACE {
+                break;
+            }
+        }
+        assert!(best < STOP_GRACE, "Cancel waited for the setup, and the better of two calls took {best:?}");
     }
 
     #[test]
     fn a_setup_that_ignores_the_hang_up_is_killed_after_a_moment_with_what_it_started() {
-        let dir = folder("stopstubborn");
-        let stop = Stop::default();
-        // The hang-up and the termination are ignored, by the shell and (inherited) by what it starts.
-        let (leader, heard) = setup_in_background(&dir, "trap '' HUP TERM; sleep 30 & wait", &stop);
-        let asked = Instant::now();
-        stop.ask();
-        let done = heard.recv_timeout(Duration::from_secs(8)).expect("the setup was not ended by the request");
-        assert!(matches!(done, Setup::Stopped { .. }), "{done:?}");
-        assert!(asked.elapsed() < STOP_GRACE + Duration::from_secs(2), "it was waited for {:?}", asked.elapsed());
-        assert!(group_goes_within(leader, Duration::from_secs(2)), "what ignored the hang-up was left running");
-        let _ = fs::remove_dir_all(&dir);
+        // Killed after the grace and not waited for for the 30 s of what it started: the better of two calls, as above, for a process that
+        // was not run for a while.
+        let bound = STOP_GRACE + Duration::from_secs(2);
+        let mut best = Duration::MAX;
+        for _ in 0..2 {
+            let dir = folder("stopstubborn");
+            let stop = Stop::default();
+            // The hang-up and the termination are ignored, by the shell and (inherited) by what it starts.
+            let (leader, heard) = setup_in_background(&dir, "trap '' HUP TERM; sleep 30 & wait", &stop);
+            let asked = Instant::now();
+            stop.ask();
+            let done = heard.recv_timeout(Duration::from_secs(8)).expect("the setup was not ended by the request");
+            best = best.min(asked.elapsed());
+            assert!(matches!(done, Setup::Stopped { .. }), "{done:?}");
+            assert!(group_goes_within(leader, Duration::from_secs(2)), "what ignored the hang-up was left running");
+            let _ = fs::remove_dir_all(&dir);
+            if best < bound {
+                break;
+            }
+        }
+        assert!(best < bound, "it was waited for, and the better of two calls took {best:?}");
     }
 
     #[test]

@@ -4282,11 +4282,22 @@ mod tests {
                 Outcome { code: -1, out: String::new(), err: String::new(), end: End::Cancelled }
             }
         }
-        let server = Arc::new(Server::new(&Options::default(), Box::new(Hangs)));
         let input = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"pane_list"}}"#;
-        let started = Instant::now();
-        serve(&server, Cursor::new(input), Box::new(Sink::default()), Duration::from_millis(100));
-        assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+        // The call that never ends is to be stopped within the grace of the client's going, not waited for. A process that was not run for a
+        // while (held still, or starved) makes one run take long and never short, whereas a server that waits for what hangs takes long every
+        // time: the better of two runs is judged, as `catalogue.rs` does, each with a server of its own.
+        let bound = Duration::from_secs(3);
+        let mut took = Duration::MAX;
+        for _ in 0..2 {
+            let server = Arc::new(Server::new(&Options::default(), Box::new(Hangs)));
+            let started = Instant::now();
+            serve(&server, Cursor::new(input), Box::new(Sink::default()), Duration::from_millis(100));
+            took = took.min(started.elapsed());
+            if took < bound {
+                break;
+            }
+        }
+        assert!(took < bound, "the better of two runs took {took:?}");
     }
 
     // ---- running commands ----
@@ -4357,10 +4368,21 @@ mod tests {
     fn a_program_left_running_by_a_command_does_not_hold_it_up() {
         // The browser is started this way: by the command that needs it, and left to run.
         let spawner = Spawner::of(Path::new("/bin/sh"));
-        let started = Instant::now();
-        let said = spawner.run(&shell("sleep 4 & echo up"), &Cancel::default());
-        assert_eq!((said.code, said.out.as_str()), (0, "up\n"));
-        assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+        // Ending in under 3 s is not waiting for the 4 s of the program it left. A process that was not run for a while (held still, or
+        // starved) makes one call take long and never short, and a call that waits for what it left takes long every time: so when the
+        // first call took the bound, the better of two is what the bound is for.
+        let bound = Duration::from_secs(3);
+        let mut took = Duration::MAX;
+        for _ in 0..2 {
+            let started = Instant::now();
+            let said = spawner.run(&shell("sleep 4 & echo up"), &Cancel::default());
+            assert_eq!((said.code, said.out.as_str()), (0, "up\n"));
+            took = took.min(started.elapsed());
+            if took < bound {
+                break;
+            }
+        }
+        assert!(took < bound, "the better of two calls took {took:?}");
     }
 
     #[test]

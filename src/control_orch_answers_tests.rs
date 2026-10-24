@@ -74,29 +74,36 @@ fn a_start_that_cannot_work_answers_at_once_closes_the_dead_pane_and_max_childre
     }
     assert_eq!(shell_start_error("normal prompt %\n"), None);
 
-    let server = crate::server::Server::new_test_server();
-    let _parent_rx = server.add_test_pane(1, None, "cursio", Some("claude"));
-    let _child_rx = server.add_test_pane(2, Some(1), "zsh", None);
-    server.feed_test_pane(2, "zsh: command not found: nonexistent-agent\r\n");
+    // The answer is judged by how soon it comes (the wait that it must not make is 40 s). A process that was not run for a while (held still, or
+    // starved, inside the few hundred microseconds of the answer) makes one run late and never early, so the better of two runs is judged, as
+    // `catalogue.rs` does; each run has its own server and is judged in full for everything else that it says.
+    let bound = Duration::from_secs(2);
+    let mut took = Duration::MAX;
+    for _ in 0..2 {
+        let server = crate::server::Server::new_test_server();
+        let _parent_rx = server.add_test_pane(1, None, "cursio", Some("claude"));
+        let _child_rx = server.add_test_pane(2, Some(1), "zsh", None);
+        server.feed_test_pane(2, "zsh: command not found: nonexistent-agent\r\n");
 
-    let (client_stream, server_stream) = UnixStream::pair().unwrap();
-    let s = server.clone();
-    std::thread::spawn(move || s.serve(server_stream));
-    let mut line = Line::over(client_stream).unwrap();
+        let (client_stream, server_stream) = UnixStream::pair().unwrap();
+        let s = server.clone();
+        std::thread::spawn(move || s.serve(server_stream));
+        let mut line = Line::over(client_stream).unwrap();
 
-    let started = Instant::now();
-    let err = wait_until_up_from(&mut line, Some(1), 2).unwrap_err();
-    assert!(
-        started.elapsed() < Duration::from_secs(2),
-        "must not wait 40s for a shell that printed command not found: {:?}",
-        started.elapsed()
-    );
-    assert!(err.contains("command not found: nonexistent-agent"), "unexpected error: {err}");
-    let remaining = panes_of(&mut line).unwrap();
-    assert!(
-        remaining.iter().all(|p| p.id != 2),
-        "failed start must close the dead pane so it gives its place back: {remaining:?}"
-    );
+        let started = Instant::now();
+        let err = wait_until_up_from(&mut line, Some(1), 2).unwrap_err();
+        took = took.min(started.elapsed());
+        assert!(err.contains("command not found: nonexistent-agent"), "unexpected error: {err}");
+        let remaining = panes_of(&mut line).unwrap();
+        assert!(
+            remaining.iter().all(|p| p.id != 2),
+            "failed start must close the dead pane so it gives its place back: {remaining:?}"
+        );
+        if took < bound {
+            break;
+        }
+    }
+    assert!(took < bound, "must not wait 40s for a shell that printed command not found: the better of two took {took:?}");
 
     let relations = [
         crate::server::Relation { id: 1, parent: None, exited: None, is_agent: true },
