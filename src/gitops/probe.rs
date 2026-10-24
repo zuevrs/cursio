@@ -55,6 +55,28 @@ pub struct Clash {
     /// name the file, or did not say in time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<Commit>,
+    /// The first places that clash in it, with what each side wrote there (at most `MOST_SIDES`, each side a few lines cut short): what a card
+    /// says when its count of conflicts is rested on. Empty for a file that is not text, that one side deleted, or that was not read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sides: Vec<Sides>,
+}
+
+/// How many places of one file are told with their two sides.
+pub const MOST_SIDES: usize = 3;
+/// How many lines of each side, and how many characters of each line: a card has room for a few words, and the answer of a probe goes
+/// through the command line (and over ssh), so it is kept small.
+const SIDE_LINES: usize = 2;
+const SIDE_CHARS: usize = 120;
+
+/// One place of a file that clashes, and what each side wrote there.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sides {
+    /// The line of the place in the file as git wrote it, with its markers: the line of the first marker.
+    pub line: usize,
+    /// What the branch the folder is on has there.
+    pub branch: String,
+    /// What the base has there.
+    pub base: String,
 }
 
 impl Probe {
@@ -228,6 +250,65 @@ fn count_hunks(text: &[u8]) -> usize {
     hunks + usize::from(!matches!(place, In::Outside))
 }
 
+/// What one side wrote in a place: its first lines, each cut, and with nothing in it that a card could not show (a control character of a
+/// file is never carried to a card).
+fn side_words(lines: &[&[u8]]) -> String {
+    lines
+        .iter()
+        .take(SIDE_LINES)
+        .map(|line| {
+            String::from_utf8_lossy(line)
+                .chars()
+                .map(|letter| if letter == '\t' { ' ' } else { letter })
+                .filter(|letter| !letter.is_control())
+                .take(SIDE_CHARS)
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The first places that clash in a file that git wrote its markers in, with what each side wrote: the lines from `<<<<<<<` to `=======` are
+/// the branch's (it is the first side of the merge) and the lines from there to `>>>>>>>` are the base's. Read as `count_hunks` reads, so
+/// the places are the same ones; a place that is cut before its end is told with what there is of it.
+fn read_sides(text: &[u8]) -> Vec<Sides> {
+    enum Part {
+        Outside,
+        Branch,
+        Base,
+    }
+    let (mut part, mut found) = (Part::Outside, Vec::new());
+    let (mut line_of, mut branch, mut base): (usize, Vec<&[u8]>, Vec<&[u8]>) = (0, Vec::new(), Vec::new());
+    let done = |line_of: usize, branch: &[&[u8]], base: &[&[u8]], found: &mut Vec<Sides>| {
+        if found.len() < MOST_SIDES {
+            found.push(Sides { line: line_of, branch: side_words(branch), base: side_words(base) });
+        }
+    };
+    for (at, line) in text.split(|&byte| byte == b'\n').enumerate() {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        match part {
+            Part::Outside if line == b"<<<<<<<" || line.starts_with(b"<<<<<<< ") => {
+                part = Part::Branch;
+                line_of = at + 1;
+                branch.clear();
+                base.clear();
+            }
+            Part::Branch if line == b"=======" => part = Part::Base,
+            Part::Base if line == b">>>>>>>" || line.starts_with(b">>>>>>> ") => {
+                done(line_of, &branch, &base, &mut found);
+                part = Part::Outside;
+            }
+            Part::Branch => branch.push(line),
+            Part::Base => base.push(line),
+            Part::Outside => {}
+        }
+    }
+    if !matches!(part, Part::Outside) {
+        done(line_of, &branch, &base, &mut found);
+    }
+    found
+}
+
 /// What `git log -z --name-only --format=%x1e...` said, as the commit that changed each of `wanted` last (the first to name a file is the
 /// newest). A commit is `RS hash US short US author US time US subject NUL`, then a line break and its paths, each ended by a NUL.
 fn last_touched(said: &[u8], wanted: &[String]) -> HashMap<String, Commit> {
@@ -306,7 +387,8 @@ fn ask(program: &Path, root: &Path, base: &str, patience: Duration) -> Result<Pr
         let ran = asking.git(&["cat-file", "blob", &format!("{tree}:{path}")], &quarantined)?;
         // Not a blob (a folder where there was a file) is one place, as a file that is not text or that was deleted on one side is.
         let hunks = if ran.ok() { count_hunks(&ran.stdout).max(1) } else { 1 };
-        files.push(Clash { path: path.clone(), hunks, by: None });
+        let sides = if ran.ok() { read_sides(&ran.stdout) } else { Vec::new() };
+        files.push(Clash { path: path.clone(), hunks, by: None, sides });
     }
     // Who touched the files is a word beside the count, so when the log is slow or fails the count stands without it.
     let range = format!("{head}..{tip}");
@@ -330,3 +412,5 @@ fn ask(program: &Path, root: &Path, base: &str, patience: Duration) -> Result<Pr
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod sides_tests;
