@@ -545,6 +545,13 @@ pub fn parse_status(said: &[u8]) -> Vec<Change> {
     changes
 }
 
+/// Whether a list of `kept` changes from `parse_status` may have been cut: it holds the most that are kept, and the list does not say how
+/// many git said past its end, so one that long is taken to be cut. A count made from it is written with `diff::at_least`, which says
+/// "at least" and is true of a list of exactly that many too (b52).
+pub fn is_cut(kept: usize) -> bool {
+    kept >= MOST_CHANGES
+}
+
 /// What has changed in a project, as the tree of its files asks of it: how a
 /// file stands, and how much of a folder has changed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1493,4 +1500,8 @@ mod glance_tests {
 #[cfg(test)]
 #[path = "disk_index_tests.rs"]
 mod disk_index_tests;
+
+#[cfg(test)]
+#[path = "disk_cut_tests.rs"]
+mod disk_cut_tests;
 
