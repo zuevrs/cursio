@@ -102,6 +102,8 @@ mod agent_door_never_tests;
 mod tab_menu_card_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod close_leaks_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_layout_button_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

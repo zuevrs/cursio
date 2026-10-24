@@ -34,6 +34,13 @@ pub(super) fn layout_button_drawn(window_width: f32) -> bool {
     window_width >= crate::sidebar::WINDOW_LEAST
 }
 
+/// The picture and the words of the layout button while the tabs are in the list (`vertical`) or along the top. Both say where the button
+/// takes them, in the words of the palette's commands: a list in the strip, a window with a band across its top in the list, and
+/// "Vertical tabs" or "Horizontal tabs".
+pub(super) fn layout_button_face(vertical: bool) -> (&'static str, &'static str) {
+    if vertical { (assets::PANEL_TOP, "Horizontal tabs") } else { (assets::LIST, "Vertical tabs") }
+}
+
 /// Whether the rows of the vertical sidebar are built and drawn: only when the sidebar is on screen and no full-screen
 /// overview or sheet covers the area under the bar.
 pub(super) fn sidebar_rows_drawn(vertical: bool, overview_open: bool, covered: bool) -> bool {
@@ -214,7 +221,7 @@ impl Workspace {
     /// the shell's save, and this button has no rule of its own). It has no key: the menu's item has none. The strip's window draws it
     /// only where the list could be drawn (`layout_button_drawn`); the list is drawn only there already.
     pub(super) fn layout_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let (icon, words) = if self.vertical() { (assets::PANEL_TOP, "Horizontal tabs") } else { (assets::LIST, "Vertical tabs") };
+        let (icon, words) = layout_button_face(self.vertical());
         probe::named(
             controls::icon_button("tabs-layout", icon, self.theme)
                 .on(Tone::Ground)
