@@ -530,7 +530,9 @@ pub(super) type Foot = std::rc::Rc<std::cell::Cell<Option<Pixels>>>;
 /// been before the first of them is painted, so the rows read where the foot is now and not where it was a frame ago.
 pub(super) fn foot_mark(foot: &Foot) -> AnyElement {
     let foot = foot.clone();
-    gpui_kit::canvas(move |bounds, _, _| foot.set(Some(bounds.bottom())), |_, _, _, _| {}).absolute().size_full().into_any_element()
+    // At the corner of the stand. An absolute child with no inset stands where it would have stood in the flow, which is inside the padding
+    // that the stand has over the card, and its foot would be that padding too low.
+    gpui_kit::canvas(move |bounds, _, _| foot.set(Some(bounds.bottom())), |_, _, _, _| {}).absolute().top_0().left_0().size_full().into_any_element()
 }
 
 /// A row of the list that is painted only from the foot of the stand down. The stand stands on the pane's own ground where the pane is solid:
