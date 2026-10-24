@@ -433,6 +433,10 @@ impl Default for TerminalConfig {
     }
 }
 
+/// The most that the file may ask of the window at a first start, in points: the biggest real screen, an 8K display at one point to the
+/// pixel (7,680 by 4,320). `inf` and `1e30` are numbers in TOML, and a window of that size is not one the system can make.
+pub const WINDOW_MOST: (f32, f32) = (7680.0, 4320.0);
+
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct WindowConfig {
@@ -1733,8 +1737,10 @@ impl Config {
         config.terminal.scrollback = config.terminal.scrollback.min(100_000);
         config.terminal.scrollback_saved = config.terminal.scrollback_saved.min(crate::scrollsave::MOST_LINES);
         config.rail.undo = if config.rail.undo.is_finite() { config.rail.undo.clamp(0.0, 10.0) } else { RailConfig::default().undo };
-        config.window.width = config.window.width.max(560.0);
-        config.window.height = config.window.height.max(360.0);
+        // The floor is the smallest the window works at (`max` puts a NaN there), and the ceiling is the biggest real screen: `inf` and `1e30`
+        // passed the floor, and reached the system's window.
+        config.window.width = config.window.width.max(560.0).min(WINDOW_MOST.0);
+        config.window.height = config.window.height.max(360.0).min(WINDOW_MOST.1);
         config.hotkey.height = if config.hotkey.height.is_finite() {
             config.hotkey.height.clamp(0.2, 1.0)
         } else {
@@ -2970,6 +2976,9 @@ mod ensure_tests;
 
 #[cfg(test)]
 mod font_tests;
+
+#[cfg(test)]
+mod window_tests;
 
 #[cfg(test)]
 mod tests {
