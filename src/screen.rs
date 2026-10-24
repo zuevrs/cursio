@@ -583,7 +583,7 @@ fn one_line(text: &str, most: usize) -> String {
     if text.chars().count() <= most {
         return text;
     }
-    let mut clipped: String = text.chars().take(most.saturating_sub(1)).collect();
+    let mut clipped = crate::graphemes::head(&text, most.saturating_sub(1)).to_string();
     clipped.push('\u{2026}');
     clipped
 }
@@ -2602,3 +2602,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod cluster_cut_tests;
