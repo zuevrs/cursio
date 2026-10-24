@@ -117,10 +117,19 @@ fn draw_texts(draw: &Draw) -> Vec<&str> {
 }
 
 /// What an agent's lines come to: each is read, and the updates among them are shown, in one conversation.
+///
+/// What is drawn is held to what was fed, as the agent's words are made no longer by being shown (b154). The words of the user are kept
+/// until something else is told and are drawn whole then (`Transcript::user_chunk`, `whole_asked`), so a draw is counted against all
+/// the lines since the last draw and not against the one line that happened to end it: input #9784 of seed 0xac8 drew 4,944 bytes out
+/// of a line of 188 because a line of 4.9 KB before it had said them. Over the 20,000 inputs of the seed no draw is longer than what
+/// was fed since the last one (the least margin is 144 bytes), and all that was drawn is under 1.9 times all that was fed (the ids and
+/// the titles that a draw says again); a call told big and then asked after 3,000 times, and a plan, draw a few bytes each time.
 fn replay(input: &[u8], most: usize) -> (usize, Transcript) {
     let mut transcript = Transcript::default();
-    let mut drawn = 0;
+    let (mut drawn, mut fed, mut since, mut shown) = (0, 0usize, 0usize, 0usize);
     each_line(Cursor::new(input), most, |line, long| {
+        fed += line.len();
+        since += line.len();
         if long {
             return true;
         }
@@ -143,13 +152,19 @@ fn replay(input: &[u8], most: usize) -> (usize, Transcript) {
             for draw in &draws {
                 for text in draw_texts(draw) {
                     assert!(acts(text).is_none(), "a word that was drawn and that a terminal acts on: {text:?}");
-                    assert!(text.len() <= line.len() * 4 + 4096, "{} bytes drawn out of a line of {}", text.len(), line.len());
+                    assert!(text.len() <= since, "{} bytes drawn out of {since} bytes fed since the last draw (the last line is {})", text.len(), line.len());
+                    shown += text.len();
                 }
             }
             drawn += draws.len();
+            if !draws.is_empty() {
+                since = 0;
+            }
         }
         true
     });
+    // Nor does it grow by being told again and again: what was drawn in all is a few times what was fed in all, at the most.
+    assert!(shown <= fed * 4 + 4096, "{shown} bytes drawn out of {fed} bytes fed");
     (drawn, transcript)
 }
 
@@ -166,7 +181,6 @@ fn the_lines_of_an_agent_are_what_a_person_would_split_them_into_however_they_co
 }
 
 #[test]
-#[ignore = "to check: input #9784 of seed 0xac8 draws 4,944 bytes out of a line of 188; the 4x + 4 KiB bound was a guess"]
 fn the_updates_of_an_agent_are_shown_as_far_as_they_are_what_they_say_and_no_further() {
     mutate::run("acp updates", &corpus(), INPUTS, 0xac8, |input| {
         let (drawn, transcript) = replay(input, 1 << 20);
@@ -174,6 +188,51 @@ fn the_updates_of_an_agent_are_shown_as_far_as_they_are_what_they_say_and_no_fur
         assert!(transcript.tools.len() <= input.len() / 20 + 1, "{} tools kept out of {} bytes", transcript.tools.len(), input.len());
         assert!(drawn <= input.len(), "{drawn} things drawn out of {} bytes", input.len());
     });
+}
+
+/// How many bytes the lines came to and how many of text were drawn of them, in one conversation.
+fn fed_and_drawn(lines: &[String]) -> (usize, usize) {
+    let mut transcript = Transcript::default();
+    let (mut fed, mut shown) = (0, 0);
+    for line in lines {
+        fed += line.len();
+        if let Some(Message::Notice { params, .. }) = wire::parse(line)
+            && let Some(update) = params.get("update")
+        {
+            shown += transcript.update(update).iter().flat_map(draw_texts).map(str::len).sum::<usize>();
+        }
+    }
+    (fed, shown)
+}
+
+#[test]
+fn a_big_thing_that_is_told_once_and_asked_after_three_thousand_times_is_not_drawn_again_each_time() {
+    // b154: an agent cannot make a small line draw a big text that it told before: what a small update says of a call, a plan or the words
+    // of the user draws a few bytes, and not what was kept of the big one (20 KB, a thousand steps, 6,000 characters), three thousand times.
+    let big = "x".repeat(20_000);
+    let call = |status: &str, content: Value| update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": status, "content": content}));
+    let began = update(json!({"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Run", "kind": "execute", "status": "in_progress"}));
+    let steps: Vec<Value> = (0..1000).map(|n| json!({"content": format!("step number {n} of the plan"), "status": "pending"})).collect();
+    let scenes = [
+        ("a call that printed 20 KB, told complete again", vec![began.clone(), call("completed", json!([{"type": "content", "content": {"type": "text", "text": big}}]))], call("completed", json!([]))),
+        ("a call with a diff of 10,000 lines, told in progress again", vec![update(json!({"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Edit", "kind": "edit",
+            "status": "in_progress", "content": [{"type": "diff", "path": "/w/a.rs", "oldText": "a\n".repeat(5_000), "newText": "b\n".repeat(5_000)}]}))], call("in_progress", json!([]))),
+        ("a plan of a thousand steps, told again with one", vec![update(json!({"sessionUpdate": "plan", "entries": steps}))], update(json!({"sessionUpdate": "plan", "entries": [{"content": "one", "status": "pending"}]}))),
+        ("the words of the user, 20 KB, and the first of the answer, then an update of the commands", vec![
+            update(json!({"sessionUpdate": "user_message_chunk", "messageId": "m0", "content": {"type": "text", "text": big}})),
+            update(json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Done."}}))],
+            update(json!({"sessionUpdate": "available_commands_update", "availableCommands": []}))),
+    ];
+    for (what, first, again) in scenes {
+        let (told_fed, told_drawn) = fed_and_drawn(&first);
+        assert!(told_drawn > 0, "{what}: the first telling is read and drawn ({told_fed} bytes fed)");
+        let mut all = first.clone();
+        all.extend(std::iter::repeat_n(again.clone(), 3000));
+        let (fed, drawn) = fed_and_drawn(&all);
+        let (small_fed, small_drawn) = (fed - told_fed, drawn - told_drawn);
+        assert!(small_fed > 100_000, "{what}: the small ones are many ({small_fed} bytes)");
+        assert!(small_drawn <= small_fed / 10, "{what}: {small_drawn} bytes drawn of the {small_fed} bytes of what is said again");
+    }
 }
 
 #[test]
