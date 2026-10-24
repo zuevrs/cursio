@@ -17,7 +17,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -996,32 +995,13 @@ pub fn split_words(line: &str) -> Result<Vec<String>, String> {
 
 // ---- the files -------------------------------------------------------------------------------
 
-/// Writes a file whole or not at all: to a name beside it, then renamed over it. `private` makes it the person's
-/// alone (0600) from the first byte. The folder is made if need be.
+/// Writes a file whole or not at all: to a name beside it, then renamed over it, once it is on the disk (`atomic_file::write`: a link
+/// at the path is written where it points, for the library may be a folder that a person keeps in their dotfiles). `private` makes it
+/// the person's alone (0600) from the first byte. The folder is made if need be.
 pub fn write_atomic(path: &Path, bytes: &[u8], private: bool) -> Result<(), String> {
-    use std::io::Write as _;
-    let io = |error: std::io::Error| crate::io_words::cannot("write", path.display(), &error);
-    let folder = path.parent().ok_or_else(|| format!("{} has no folder", path.display()))?;
-    std::fs::create_dir_all(folder).map_err(io)?;
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(format!(".cursio-new-{}", std::process::id()));
-    let staging = folder.join(name);
-    let _ = std::fs::remove_file(&staging);
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    if private {
-        options.mode(0o600);
-    }
-    let written = options.open(&staging).and_then(|mut file| file.write_all(bytes).and_then(|_| file.sync_all()));
-    if let Err(error) = written {
-        let _ = std::fs::remove_file(&staging);
-        return Err(io(error));
-    }
-    if let Err(error) = std::fs::rename(&staging, path) {
-        let _ = std::fs::remove_file(&staging);
-        return Err(io(error));
-    }
-    Ok(())
+    path.parent().ok_or_else(|| format!("{} has no folder", path.display()))?;
+    let mode = if private { crate::atomic_file::PRIVATE } else { crate::atomic_file::Mode::Usual };
+    crate::atomic_file::write(path, bytes, mode).map_err(|error| crate::io_words::cannot("write", path.display(), &error))
 }
 
 /// What a file says, if it is a plain file and not too big to be read here.
@@ -1807,6 +1787,8 @@ fn scan_skill_dirs(
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod link_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
