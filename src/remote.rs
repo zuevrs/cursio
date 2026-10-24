@@ -399,7 +399,7 @@ impl Build {
         let id = said.lines().map(str::trim).rfind(|line| !line.is_empty());
         match (code, id) {
             (0, Some(id)) if id == ours => Build::Same,
-            (0, Some(id)) => Build::Other(id.chars().take(40).collect()),
+            (0, Some(id)) => Build::Other(crate::graphemes::head(id, 40).to_string()),
             _ => Build::Older,
         }
     }
@@ -766,7 +766,7 @@ fn install_with(
                 "it was copied to {}, but what runs there says {:?}, not {expected:?}: \
                  nothing was replaced",
                 machine.host,
-                said.trim().chars().take(300).collect::<String>()
+                crate::graphemes::head(said.trim(), 300)
             ),
             Some(_) => format!("{} could not take it: {}", machine.host, said.trim()),
         });
@@ -1127,6 +1127,8 @@ fn reap(child: &mut Child, grace: Duration) {
 mod tests {
     use super::*;
     use std::io::Write as _;
+
+    mod hostile_cuts;
 
     #[test]
     fn a_computer_is_told_from_the_build_it_says_it_is() {
