@@ -6,6 +6,10 @@
 //! it cannot say what is on at the right of the row, and Escape closes the whole chain at once, where this closes the list first and the
 //! menu next. The lists are the library's `PopupMenu` (`list_menu`), the same rows, check, field and frame as the menu of every other setting.
 //! An agent that has ONE row to show has no menu of one row: its chip opens that list at once.
+//!
+//! Below a second hairline are the rows that the bar does not have at rest (`calm`, `Extra`): the mode, the other options, how full the
+//! context is, how much of the plan is left, the door to the agent's settings and the buttons of plugins. A row of them either opens a list
+//! beside it as the rows above do (`How::List`) or does what it says and shuts the menu (`How::Press`).
 
 use super::*;
 use gpui_kit::base::POPUP_PRIORITY;
@@ -87,6 +91,28 @@ pub(super) fn opens(rows: &[Row]) -> Opens {
         [only] => Opens::List(only.part),
         _ => Opens::Menu,
     }
+}
+
+/// What the chip opens when the menu also has `extras` rows below its second hairline: any of them makes it the first menu (a list of one
+/// part has no room for them), and an agent that has none and nothing to choose keeps its chip a label.
+pub(super) fn opens_with(rows: &[Row], extras: usize) -> Opens {
+    if extras > 0 { Opens::Menu } else { opens(rows) }
+}
+
+/// What a row below the second hairline does.
+#[derive(Clone)]
+pub(super) enum How {
+    /// A list beside the row, as the rows above have it, and how wide it is at least.
+    List(Rc<dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu>, f32),
+    /// A press does it and the menu is done: a switch is turned over, a door is opened, a plugin runs.
+    Press(Rc<dyn Fn(&mut Window, &mut App)>),
+}
+
+/// A row below the second hairline (`calm::Lower`): what it says (`calm::row_words`) and what it does.
+#[derive(Clone)]
+pub(super) struct Extra {
+    pub(super) words: calm::RowWords,
+    pub(super) how: How,
 }
 
 /// How wide a list of levels or of window sizes is at least: their words are short.
@@ -192,11 +218,13 @@ struct Side {
     _dismissed: Subscription,
 }
 
-/// The first menu: its rows, which one is lit, and the list that is open beside it.
+/// The first menu: its rows, which one is lit, and the list that is open beside it. A row is numbered from the top: the rows of the parts
+/// first, then the `extras` below the second hairline.
 pub(super) struct ModelMenu {
     focus: FocusHandle,
     control: Arc<chat_options::ModelControl>,
     rows: Vec<Row>,
+    extras: Rc<Vec<Extra>>,
     live: LiveTheme,
     view: WeakEntity<ChatView>,
     /// The row that the pointer or the arrows are on. The list that is open is always the lit row's.
@@ -221,12 +249,13 @@ impl Focusable for ModelMenu {
 }
 
 impl ModelMenu {
-    pub(super) fn new(control: Arc<chat_options::ModelControl>, live: LiveTheme, view: WeakEntity<ChatView>, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(control: Arc<chat_options::ModelControl>, extras: Rc<Vec<Extra>>, live: LiveTheme, view: WeakEntity<ChatView>, cx: &mut Context<Self>) -> Self {
         let rows = rows(&control);
         ModelMenu {
             focus: cx.focus_handle(),
             control,
             rows,
+            extras,
             live,
             view,
             lit: None,
@@ -238,14 +267,45 @@ impl ModelMenu {
         }
     }
 
+    /// How many rows the menu has in all: the parts, then the rows below the second hairline.
+    fn count(&self) -> usize {
+        self.rows.len() + self.extras.len()
+    }
+
+    /// The row `at` as a row below the second hairline, where it is one.
+    fn extra_at(&self, at: usize) -> Option<&Extra> {
+        at.checked_sub(self.rows.len()).and_then(|place| self.extras.get(place))
+    }
+
+    /// The part that row `at` is the list of, where it is one of the first rows.
+    fn part_at(&self, at: usize) -> Option<Part> {
+        self.rows.get(at).map(|row| row.part)
+    }
+
+    /// How wide the list of row `at` is at least.
+    fn list_width(&self, at: usize) -> f32 {
+        match (self.part_at(at), self.extra_at(at)) {
+            (Some(part), _) => least_width(part, &self.control),
+            (None, Some(Extra { how: How::List(_, width), .. })) => *width,
+            _ => CHOICE_MENU_MIN,
+        }
+    }
+
     /// Opens the list of row `at`, and shuts the one that was open. `keys` takes the keyboard into it (Right, Return), where a pointer
-    /// that rests on a row leaves the keyboard where it was.
+    /// that rests on a row leaves the keyboard where it was. A row that has no list (a press) only shuts the one that was open.
     fn open_side(&mut self, at: usize, keys: bool, window: &mut Window, cx: &mut Context<Self>) {
         self._rest = None;
         self.lit = Some(at);
+        let build: Rc<dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu> = match (self.part_at(at), self.extra_at(at)) {
+            (Some(part), _) => Rc::new(list_menu(part, &self.control, self.live.clone(), &self.view)),
+            (None, Some(Extra { how: How::List(menu, _), .. })) => menu.clone(),
+            _ => {
+                self.close_side(window, cx);
+                cx.notify();
+                return;
+            }
+        };
         if self.side.as_ref().is_none_or(|side| side.at != at) {
-            let part = self.rows[at].part;
-            let build = list_menu(part, &self.control, self.live.clone(), &self.view);
             let menu = PopupMenu::build(window, cx, move |menu, window, cx| build(menu, window, cx));
             let dismissed = cx.subscribe_in(&menu, window, |this: &mut Self, _, _: &DismissEvent, window, cx| this.side_dismissed(window, cx));
             self.side = Some(Side { at, menu, _dismissed: dismissed });
@@ -260,7 +320,7 @@ impl ModelMenu {
     /// The keyboard's place in the field that searches the list that is open, where that list has one.
     fn search_focus(&self, cx: &App) -> Option<FocusHandle> {
         let side = self.side.as_ref()?;
-        if self.rows[side.at].part != Part::Model || !self.control.searchable {
+        if self.part_at(side.at) != Some(Part::Model) || !self.control.searchable {
             return None;
         }
         let field = self.view.upgrade()?.read(cx).model_search.clone()?.upgrade()?;
@@ -318,6 +378,13 @@ impl ModelMenu {
     /// of that list, as the one menu of the models had it: what is typed next is searched. A press lights no row of the other lists, because
     /// the pointer is where it is; a pointer that only rests leaves the keyboard where it was.
     fn press(&mut self, at: usize, keys: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // A row that does what it says does it, and the menu is done.
+        if let Some(Extra { how: How::Press(act), .. }) = self.extra_at(at) {
+            let act = act.clone();
+            act(window, cx);
+            cx.emit(DismissEvent);
+            return;
+        }
         self.open_side(at, keys, window, cx);
         if !keys && let Some(focus) = self.search_focus(cx) {
             focus.focus(window, cx);
@@ -360,7 +427,7 @@ impl ModelMenu {
 
     /// The arrows up and down walk the rows and come round at the ends, as they do in every menu; a list that is open goes with the lit row.
     fn walk(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
-        let count = self.rows.len() as isize;
+        let count = self.count() as isize;
         let next = match self.lit {
             None if step > 0 => 0,
             None => count - 1,
@@ -386,7 +453,8 @@ impl ModelMenu {
     /// Right (or Return) opens the list of the lit row and takes the keyboard into it.
     fn select_right(&mut self, _: &SelectRight, window: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
-        if let Some(at) = self.lit {
+        // A row that is pressed and has no list has nothing at its right.
+        if let Some(at) = self.lit.filter(|&at| !matches!(self.extra_at(at), Some(Extra { how: How::Press(_), .. }))) {
             self.press(at, true, window, cx);
         }
     }
@@ -405,11 +473,11 @@ impl ModelMenu {
         self.close_side(window, cx);
     }
 
-    /// Where the list of a part stands beside its row: to the right of the first menu, and to the left of it where the window has no room
+    /// Where the list of a row, which is `width` wide at least, stands beside its row: to the right of the first menu, and to the left of it where the window has no room
     /// at its right for the list at its least width and has at its left. Where it has room on neither side the list is at the right, and
     /// the window's margin pushes it back over the menu. The offset is from the left edge of the row, which stands 4 points inside the menu.
-    fn side_place(&self, part: Part, window: &Window) -> (Anchor, Pixels) {
-        let list = px(least_width(part, &self.control) + GAP_SIDE);
+    fn side_place(&self, width: f32, window: &Window) -> (Anchor, Pixels) {
+        let list = px(width + GAP_SIDE);
         let (from, to) = (self.bounds.origin.x, self.bounds.origin.x + self.bounds.size.width);
         let room_right = to + list + px(EDGE) <= window.bounds().size.width;
         let room_left = from - list >= px(EDGE);
@@ -447,20 +515,51 @@ impl Render for ModelMenu {
         let radius = cx.theme().radius.min(gpui_kit::px(8.0));
         let wash = design::wash(&theme);
         let (anchor, left) = match &self.side {
-            Some(side) => self.side_place(self.rows[side.at].part, window),
+            Some(side) => self.side_place(self.list_width(side.at), window),
             None => (Anchor::TopLeft, px(0.0)),
         };
         let menu = cx.entity();
-        let mut items: Vec<AnyElement> = Vec::with_capacity(self.rows.len() + 1);
+        // What each row says, the parts first and then the rows below the second hairline, with the rule that goes before it.
+        struct Shown {
+            key: String,
+            also: Option<String>,
+            label: SharedString,
+            value: SharedString,
+            chevron: bool,
+            rule: bool,
+        }
+        let mut shown: Vec<Shown> = Vec::with_capacity(self.count());
         for (ix, row) in self.rows.iter().enumerate() {
-            // The rule that sets the model apart from what is chosen about it.
-            if ix > 0 && row.part == Part::Model {
+            shown.push(Shown {
+                key: format!("chat-model-row-{}", row.part.probe()),
+                also: None,
+                label: SharedString::from(row.part.label()),
+                value: SharedString::from(row.value.clone()),
+                chevron: true,
+                // The rule that sets the model apart from what is chosen about it.
+                rule: ix > 0 && row.part == Part::Model,
+            });
+        }
+        for (place, extra) in self.extras.iter().enumerate() {
+            shown.push(Shown {
+                key: format!("chat-model-row-{}", extra.words.key),
+                also: extra.words.also.clone(),
+                label: SharedString::from(extra.words.label.clone()),
+                value: SharedString::from(extra.words.value.clone()),
+                chevron: matches!(extra.how, How::List(..)),
+                // The second hairline: what the agent is set to besides the model, apart from the model.
+                rule: place == 0 && !self.rows.is_empty(),
+            });
+        }
+        let mut items: Vec<AnyElement> = Vec::with_capacity(shown.len() + 2);
+        for (ix, row) in shown.into_iter().enumerate() {
+            if row.rule {
                 items.push(design::divider(&theme, Tone::Floating).my(gpui_kit::px(2.0)).into_any_element());
             }
-            let key = format!("chat-model-row-{}", row.part.probe());
+            let Shown { key, also, label, value, chevron, .. } = row;
             let open = self.side.as_ref().filter(|side| side.at == ix).map(|side| side.menu.clone());
             let lit = self.lit == Some(ix);
-            let value = div().min_w_0().truncate().text_color(theme.text_dim).child(SharedString::from(row.value.clone()));
+            let value = div().min_w_0().truncate().text_color(theme.text_dim).child(value);
             let tail = div()
                 .flex_1()
                 .min_w_0()
@@ -469,7 +568,7 @@ impl Render for ModelMenu {
                 .justify_end()
                 .gap(px(S1))
                 .child(value)
-                .child(div().flex_none().child(glyph(assets::CHEVRON_RIGHT, crate::controls::ICON_SMALL, theme.text_faint)));
+                .when(chevron, |this| this.child(div().flex_none().child(glyph(assets::CHEVRON_RIGHT, crate::controls::ICON_SMALL, theme.text_faint))));
             let line = div()
                 .id(SharedString::from(key.clone()))
                 .relative()
@@ -491,7 +590,7 @@ impl Render for ModelMenu {
                     }
                 }))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.press(ix, false, window, cx)))
-                .child(div().flex_none().child(row.part.label()))
+                .child(div().flex_none().child(label))
                 .child(tail)
                 .when_some(open, |this, list| {
                     // A zero-sized box holds the list: the row centres what is in it, a child that has no place of its own, and the list would
@@ -514,6 +613,11 @@ impl Render for ModelMenu {
                 let key = key.clone();
                 move || key
             });
+            // A row that took the place of a control of the bar is known by that control's name as well, so that a script finds it.
+            let line = match also {
+                Some(also) => named(line, move || also),
+                None => line,
+            };
             items.push(if lit { named(line, move || format!("{key}-lit")) } else { line }.into_any_element());
         }
         named(
@@ -567,6 +671,7 @@ pub(super) struct ModelMenuButton {
     button: Button,
     anchor: Anchor,
     control: Arc<chat_options::ModelControl>,
+    extras: Rc<Vec<Extra>>,
     live: LiveTheme,
     view: WeakEntity<ChatView>,
     on_open_change: Option<OpenChange>,
@@ -578,10 +683,11 @@ impl ModelMenuButton {
         button: Button,
         anchor: Anchor,
         control: &chat_options::ModelControl,
+        extras: Rc<Vec<Extra>>,
         live: LiveTheme,
         view: &WeakEntity<ChatView>,
     ) -> Self {
-        ModelMenuButton { id: id.into(), button, anchor, control: Arc::new(control.clone()), live, view: view.clone(), on_open_change: None }
+        ModelMenuButton { id: id.into(), button, anchor, control: Arc::new(control.clone()), extras, live, view: view.clone(), on_open_change: None }
     }
 
     pub(super) fn on_open_change(mut self, callback: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Self {
@@ -593,7 +699,7 @@ impl ModelMenuButton {
 impl RenderOnce for ModelMenuButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| HostState::default());
-        let (control, live, view) = (self.control, self.live, self.view);
+        let (control, extras, live, view) = (self.control, self.extras, self.live, self.view);
         Popover::new(SharedString::from(format!("popover:{:?}", self.id)))
             .appearance(false)
             .overlay_closable(false)
@@ -605,7 +711,7 @@ impl RenderOnce for ModelMenuButton {
                 if let Some(menu) = state.read(cx).menu.clone() {
                     return menu;
                 }
-                let menu = cx.new(|cx| ModelMenu::new(control.clone(), live.clone(), view.clone(), cx));
+                let menu = cx.new(|cx| ModelMenu::new(control.clone(), extras.clone(), live.clone(), view.clone(), cx));
                 state.update(cx, |state, _| state.menu = Some(menu.clone()));
                 menu.focus_handle(cx).focus(window, cx);
                 // Weak handles: the listener lives as long as the menu, which the state owns, and a strong one would close a cycle.

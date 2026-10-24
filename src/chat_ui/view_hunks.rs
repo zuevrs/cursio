@@ -1,4 +1,5 @@
 use super::*;
+use std::rc::Rc;
 
 impl ChatView {
     /// Where an ask was answered from, when it was not here (the rail): its line says so.
@@ -14,43 +15,57 @@ impl ChatView {
     // ---- what can be changed
 
     /// The chips of the settings, as the controls of the bar under the field (see `slots`), in the order that the bar draws them: the
-    /// model, which is ONE chip with how much it thinks inside it (`Claude Sonnet 4.5 High`, the last word dimmer) and one menu for both, then how much of
-    /// the agent's plan is left where it has told (`left_entry`, which is no setting and opens nothing: the bar drops it first where the
-    /// room is short), how freely the agent acts, which is there only when the agent has modes, and then any other setting that is not as
-    /// it is by default, one chip each: the bar tells what differs, not everything, and the rest are only in the list behind the three
-    /// dots. All chips are one family (`setting_chip`). What there is to show and in what words is `chat_options::footer`'s to say: this
-    /// draws it. A chip opens the menu of its setting, and where the bar has no room for the chip, the overflow lists that same menu (the
-    /// model is never left out, so it has no listing).
+    /// model, which is ONE chip with how much it thinks inside it (`Claude Sonnet 4.5 High`, the last word dimmer) and one menu for both
+    /// and, below a second hairline of that menu, everything else that the agent is set to (`calm`); then, only where the rule says the bar
+    /// has them (`calm::plan`: at rest the bar shows what the person DOES, and what the agent is set to only when it is not the usual): how
+    /// much of the agent's plan is left where it is nearly gone (`left_entry`, which is no setting and opens nothing: the bar drops it
+    /// first where the room is short), how freely the agent acts where that is not its usual, and any other setting that is not as it is by
+    /// default, one chip each. All chips are one family (`setting_chip`). What there is to show and in what words is
+    /// `chat_options::footer`'s to say: this draws it. A chip opens the menu of its setting, and where the bar has no room for the chip, the
+    /// overflow lists that same menu (the model is never left out, so it has no listing).
+    #[cfg(test)]
     pub(super) fn settings_row(&self, cx: &mut Context<Self>) -> Option<Vec<slots::Entry>> {
-        let log = self.terminal.read(cx).chat()?;
-        if !log.ready || log.over {
+        if !self.terminal.read(cx).chat().is_some_and(|log| log.ready && !log.over) {
             return None;
         }
+        let setup = self.setup(cx);
+        let facts = setup.facts();
+        let calm = calm::plan(&facts);
+        let view = cx.entity().downgrade();
+        let extras = calm_rows::rows(&calm, &facts, setup.breakdown, true, &self.card_theme, &view);
+        self.settings_entries(cx, &setup, &calm, extras)
+    }
+
+    /// The controls of `settings_row` that the rule says (`calm`) for what the Thread is now (`setup`), with the rows below the second
+    /// hairline of the model's menu already made (`extras`).
+    pub(super) fn settings_entries(&self, cx: &mut Context<Self>, setup: &calm_rows::Setup, calm: &calm::Calm, extras: Vec<model_menu::Extra>) -> Option<Vec<slots::Entry>> {
         let theme = self.theme;
         let live = self.card_theme.clone();
-        let (who, settings) = (log.who.clone(), log.settings.clone());
-        let footer = chat_options::footer(&who, &settings);
+        let (settings, footer) = (&setup.settings, &setup.footer);
         let view = cx.entity().downgrade();
         let bare = theme.pill_hover.opacity(0.0);
+        let extras = Rc::new(extras);
         // What a chip is known by to the window is the place of its setting among the others, told by the id that the agent gave it.
         let at_of = |id: &str| settings.iter().position(|setting| setting.id == id).unwrap_or(settings.len());
         let mut entries = Vec::new();
         if let Some(control) = &footer.model {
             // The chip says the model and, after it and dimmer, how much it thinks. Where the room is short that word goes first and then the
             // name is cut (`slots::plan_with_bare`), so the chip is made twice: as it is, and without the word.
-            let full = self.model_chip(cx, control, at_of(&control.id), true, &live, &view);
+            let full = self.model_chip(cx, control, at_of(&control.id), true, &extras, &live, &view);
             let mut entry = slots::Entry::new(slots::Slot::Model, full);
             if level_words(control).is_some() {
-                entry = entry.without_effort(self.model_chip(cx, control, at_of(&control.id), false, &live, &view));
+                entry = entry.without_effort(self.model_chip(cx, control, at_of(&control.id), false, &extras, &live, &view));
             }
             entries.push(entry);
         }
-        // How much of the plan is left, after the model, where the agent has told (what the rail and the card read last: nothing is read for
-        // this) and is on this computer, whose limits those are.
-        if self.local && self.machine.is_none() {
-            entries.extend(self.left_entry(&who, crate::limits::said_for(&who).as_ref()));
+        // How much of the plan is left, after the model, where the agent has told and the rule has it in the bar (nearly gone).
+        if calm.has(slots::Slot::Left)
+            && let Some(left) = &setup.left
+        {
+            entries.push(self.left_entry(&setup.who, left));
         }
         if let Some(control) = &footer.mode
+            && calm.has(slots::Slot::Mode)
             && let Some(setting) = settings.iter().find(|setting| setting.id == control.id)
         {
             // A chip like the others, whatever the mode: plain words. What it says besides its words is how freely the agent acts there
@@ -77,13 +92,12 @@ impl ChatView {
         }
         for (place, control) in footer.others.iter().enumerate() {
             let Some(words) = &control.chip else {
-                // Fast mode, off, is a row of the menu of the model: the bar says nothing of it and the three dots have none of it.
-                if footer.in_model_menu(control) {
-                    continue;
+                // The option is as it is by default. Where the model's menu holds it (below its second hairline, or as Fast mode in its list)
+                // the bar says nothing of it and the three dots have none of it; where there is no such menu the list behind the three dots
+                // has it, in the agent's order among the others that are shown.
+                if calm.has(slots::Slot::Menu(place)) {
+                    entries.push(slots::Entry::new(slots::Slot::Menu(place), div().into_any_element()).listed(other_menu(control, live.clone(), &view)));
                 }
-                // The option is as it is by default: the bar says nothing of it, and the list behind the three dots has it all the same, in
-                // the agent's order among the others that are shown.
-                entries.push(slots::Entry::new(slots::Slot::Menu(place), div().into_any_element()).listed(other_menu(control, live.clone(), &view)));
                 continue;
             };
             let mut parts = Vec::new();
@@ -109,6 +123,7 @@ impl ChatView {
         control: &chat_options::ModelControl,
         at: usize,
         with_effort: bool,
+        extras: &Rc<Vec<model_menu::Extra>>,
         live: &LiveTheme,
         view: &WeakEntity<ChatView>,
     ) -> AnyElement {
@@ -126,9 +141,9 @@ impl ChatView {
             parts.push(named(level, || "chat-model-level".to_string()).into_any_element());
         }
         let rows = model_menu::rows(control);
-        let chip = match model_menu::opens(&rows) {
-            // Nothing to choose from: the name of the agent is a label, with no caret and no menu (to go on with another agent is the door
-            // at its name in the head).
+        let chip = match model_menu::opens_with(&rows, extras.len()) {
+            // Nothing to choose from and nothing else that the agent is set to: the name of the agent is a label, with no caret and no menu
+            // (to go on with another agent is the door at its name in the head).
             model_menu::Opens::Nothing => self.badge_chip(cx, at, id, parts),
             model_menu::Opens::List(part) => {
                 self.setting_chip(cx, at, id, parts, bare, theme.pill_hover, model_menu::list_menu(part, control, live.clone(), view))
@@ -136,7 +151,7 @@ impl ChatView {
             model_menu::Opens::Menu => {
                 let button = self.chip_button(cx, at, id, parts, bare, theme.pill_hover);
                 let told = view.clone();
-                let menu = model_menu::ModelMenuButton::new(("model-menu", at), button, Anchor::BottomLeft, control, live.clone(), view).on_open_change(
+                let menu = model_menu::ModelMenuButton::new(("model-menu", at), button, Anchor::BottomLeft, control, extras.clone(), live.clone(), view).on_open_change(
                     move |open, _, cx| {
                         told.update(cx, |this, cx| this.menu_changed(*open, cx)).ok();
                     },
@@ -161,7 +176,7 @@ impl ChatView {
             .with_size(Size::XSmall)
             .h(px(slots::HEIGHT))
             .px(px(S2))
-            .rounded_full()
+            .rounded(px(design::R_CONTROL))
             .text_size(px(META))
             .dropdown_caret(true)
             .tab_stop(true)
@@ -202,11 +217,11 @@ impl ChatView {
         self.chip_frame(id, chip)
     }
 
-    /// The chip after the model that says how much of the plan is left, for the agent `who` that has told `said`: its words only (no caret
-    /// and no menu: it is read, not pressed), the tip when the pointer rests on it, and none where nothing was told. A control of the bar
-    /// like the others, but the first to go where the room is short, and it has no place behind the overflow (`slots::plan`).
-    pub(super) fn left_entry(&self, who: &str, said: Option<&crate::limits::Said>) -> Option<slots::Entry> {
-        let chip = left_chip(said)?;
+    /// The chip after the model that says how much of the plan is left (`chip`, what the agent `who` has told): its words only (no caret
+    /// and no menu: it is read, not pressed) and the tip when the pointer rests on it. A control of the bar like the others, but the first
+    /// to go where the room is short, and it has no place behind the overflow (`slots::plan`). It is in the bar only where the plan is
+    /// nearly gone (`calm::plan`); the words of it at any other time are a row of the model's menu.
+    pub(super) fn left_entry(&self, who: &str, chip: &LeftChip) -> slots::Entry {
         let theme = self.theme;
         let (ink, fill) = left_chip_look(chip.danger, theme);
         let name = crate::sessions::Product::named(who).map_or(who, |product| product.name());
@@ -222,9 +237,9 @@ impl ChatView {
             .text_size(px(META))
             .text_color(ink)
             .whitespace_nowrap()
-            .child(SharedString::from(chip.words))
-            .tooltip(widgets::tip_with(format!("{name}: plan left"), chip.tip, theme));
-        Some(slots::Entry::new(slots::Slot::Left, named(body, || "chat-plan-left".to_string()).into_any_element()))
+            .child(SharedString::from(chip.words.clone()))
+            .tooltip(widgets::tip_with(format!("{name}: plan left"), chip.tip.clone(), theme));
+        slots::Entry::new(slots::Slot::Left, named(body, || "chat-plan-left".to_string()).into_any_element())
     }
 
     /// What the chip of the model is for an agent that has no model to choose and no levels: the same chip, as high and as wide as its
@@ -239,7 +254,7 @@ impl ChatView {
             .with_size(Size::XSmall)
             .h(px(slots::HEIGHT))
             .px(px(S2))
-            .rounded_full()
+            .rounded(px(design::R_CONTROL))
             .text_size(px(META))
             .tab_stop(false)
             .children(parts);

@@ -1,15 +1,25 @@
 //! Where the controls at the foot of the card stand, and what is left out when they do not all fit.
 //!
-//! One row of controls, each 28 high and 4 from the next, the whole row 8 in from the sides and the bottom of the card: the `+`, the model
-//! with how much it thinks, how much of the plan is left (where the agent has told, and the room is there), the mode, any other setting
-//! and the overflow at the left; the ring of the context, the voice and the Send (or Stop) at the right, where the eye ends. Nothing in it wraps and nothing is made smaller to fit: what does not fit goes behind the
-//! overflow, which opens the same menus as a list, and the order in which the controls are kept is the order in which they are missed
-//! least last (`Slot::keeping`). Only a bar too narrow for the model, the overflow and the send in one line (about 200 points of pane)
-//! has a second row, for the model alone: the last resort, and not the rule.
+//! THE RULE of what is in the bar (`build16_form_calm`, from the owner's word of 2026-10-23 that the form of a Thread carries too much at
+//! once and Cursor's less): at rest the bar shows what the user DOES (add, choose the model, speak, send), and what the agent is set to
+//! only when it is not the usual. So at rest it has the `+` and the model at the left and the voice and the send at the right, and nothing else. The mode,
+//! every other option, how full the context is, how much of the plan is left, the door to an agent's own settings sheet and the buttons
+//! of plugins are rows of the model's menu below its second hairline (`model_menu`, `calm`), one step away, with the names they had. The
+//! bar mirrors a thing only while it matters: the mode and any option while it is not at its usual (a chip each, as small as ever), the
+//! words of the plan while it is nearly gone, and the ring of the context from `calm::RING_FROM` per cent full. A bar that has no chip of
+//! the model has no menu to hold them and keeps them as they were (`calm::plan`).
 //!
-//! This file has the rule (`plan`, a pure function of how wide each control is and how wide the bar is) and the element that applies it
-//! (`Bar`). The widths are the controls' own, measured in the frame they are drawn in, so that none is guessed, and the bar that is drawn
-//! is the one that was planned for the room it has in that same frame, not the one before.
+//! The controls, then: one row of controls, each 28 high and 4 from the next, the whole row 8 in from the sides and the bottom of the card:
+//! the `+`, the model with how much it thinks, how much of the plan is left (where it is nearly gone and the room is there), the mode, any
+//! other setting and the overflow at the left; the ring of the context, the voice and the Send (or Stop) at the right, where the eye ends.
+//! Nothing in it wraps and nothing is made smaller to fit: what does not fit goes behind the overflow, which opens the same menus as a list,
+//! and the order in which the controls are kept is the order in which they are missed least last (`Slot::keeping`). Only a bar too narrow
+//! for the model, the overflow and the send in one line (about 200 points of pane) has a second row, for the model alone: the last
+//! resort, and not the rule.
+//!
+//! This file has the rule of the room (`plan`, a pure function of how wide each control is and how wide the bar is) and the element that
+//! applies it (`Bar`). The widths are the controls' own, measured in the frame they are drawn in, so that none is guessed, and the bar that
+//! is drawn is the one that was planned for the room it has in that same frame, not the one before.
 
 use super::*;
 use gpui_kit::{AvailableSpace, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, LayoutId, Pixels, Style, point, size, transparent_black};
@@ -56,11 +66,10 @@ pub(super) enum Slot {
     Voice,
     /// Send, which is Stop while the agent works.
     Send,
-    /// An option that is as it is by default, by its place among the agent's others: the bar says nothing of it, so it is never in the
-    /// bar and always a menu in the list behind the overflow. (At the end of the list: it does not stand anywhere.)
+    /// An option that is as it is by default, by its place among the agent's others, for a bar that has no menu of the model to hold it
+    /// (`calm::plan`): the bar says nothing of it, so it is never in the bar and always a menu in the list behind the overflow. (At the end
+    /// of the list: it does not stand anywhere.)
     Menu(usize),
-    /// The gear that opens the agent's in-window settings sheet (`vendors::settings_door`): at the left after `Other`, before `Plugin`.
-    AgentSettings,
 }
 
 impl Ord for Slot {
@@ -84,13 +93,12 @@ impl Slot {
             Slot::Left => (2, 0),
             Slot::Mode => (3, 0),
             Slot::Other(place) => (4, place),
-            Slot::AgentSettings => (5, 0),
-            Slot::Plugin(place) => (6, place),
-            Slot::More => (7, 0),
-            Slot::Ring => (8, 0),
-            Slot::Voice => (9, 0),
-            Slot::Send => (10, 0),
-            Slot::Menu(place) => (11, place),
+            Slot::Plugin(place) => (5, place),
+            Slot::More => (6, 0),
+            Slot::Ring => (7, 0),
+            Slot::Voice => (8, 0),
+            Slot::Send => (9, 0),
+            Slot::Menu(place) => (10, place),
         }
     }
 
@@ -100,10 +108,10 @@ impl Slot {
     }
 
     /// How early it is kept when the room is short, the first being 0: the send, the model with how much it thinks, the `+`, the mode,
-    /// the voice, the ring, and then the other settings in their own order (the sandbox, how it asks), the agent's settings gear, and
-    /// last the buttons of plugins in their own order, so that a plugin never takes the room of what the bar had before it. What a
-    /// person reaches for to say something stays longest; a setting that is read and not changed goes first. The overflow is not kept:
-    /// it is there when something is not.
+    /// the voice, the ring, and then the other settings in their own order (the sandbox, how it asks), and last the buttons of plugins
+    /// in their own order, so that a plugin never takes the room of what the bar had before it. What a person reaches for to say
+    /// something stays longest; a setting that is read and not changed goes first. The overflow is not kept: it is there when something
+    /// is not.
     fn keeping(self) -> usize {
         match self {
             Slot::Send | Slot::More => 0,
@@ -115,7 +123,6 @@ impl Slot {
             Slot::Voice => 4,
             Slot::Ring => 5,
             Slot::Other(place) => 6 + place,
-            Slot::AgentSettings => PLUGINS_LAST - 1,
             // Never in the bar: where it would be kept makes no difference.
             Slot::Menu(place) => usize::MAX / 2 + place,
             Slot::Plugin(place) => PLUGINS_LAST + place,
@@ -517,46 +524,31 @@ fn voice_row() -> PopupMenuItem {
         .on_click(|_, _, _| crate::summon::send(crate::summon::Command::Dictate))
 }
 
-/// The agent's settings gear as a row of the list, for a bar that has no room for it (`vendors::settings_door`).
-fn agent_settings_row(view: &WeakEntity<ChatView>, label: &'static str) -> PopupMenuItem {
-    let view = view.clone();
-    PopupMenuItem::element(move |_, _| named(div().w_full().text_size(px(MENU_WORDS)).child(label), || "chat-more-omp-settings".to_string()))
-        .on_click(move |_, window, cx| {
-            view.update(cx, |this, cx| this.toggle_settings(window, cx)).ok();
-        })
-}
-
 impl ChatView {
-    /// The bar under the field: the `+` (`clip`), the model, the mode and the other settings, the agent's settings gear, the ring of the
-    /// context, the voice and the send (`action`), in the places that `Bar` gives them. Each is drawn as it always was (a chip is a chip and
-    /// opens its own menu) and is listed behind the overflow as its menu where it did not fit.
+    /// The bar under the field: the `+` (`clip`), what the rule says of the agent's settings (`calm::plan`: the model, and only what differs
+    /// from the usual or is in danger besides), the ring of the context once it is full enough, the voice and the send (`action`), in the
+    /// places that `Bar` gives them. Each is drawn as it always was (a chip is a chip and opens its own menu) and is listed behind the
+    /// overflow as its menu where it did not fit; what the bar does not have at rest is in the menu of the model.
     pub(super) fn bar(&mut self, clip: Option<AnyElement>, voice: Option<AnyElement>, action: AnyElement, can_compact: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let view = cx.entity().downgrade();
         // A control that the bar leaves out is not drawn, and its box is not where it was: the names are made again by the ones drawn now.
         // (`render` does the same for the chips of the settings, `chat-setting-`, `chat-opt-` and `chat-model-`.)
-        for name in [
-            "chat-attach",
-            "chat-voice",
-            "chat-usage",
-            "chat-context-ring",
-            "chat-more",
-            "chat-plan-left",
-            "chat-omp-settings",
-            "chat-more-omp-settings",
-            "composer-plugin-",
-        ] {
+        for name in ["chat-attach", "chat-voice", "chat-usage", "chat-context-ring", "chat-more", "chat-plan-left", "chat-omp-settings", "composer-plugin-"] {
             forget_named(name);
         }
+        let setup = self.setup(cx);
+        let facts = setup.facts();
+        let calm = calm::plan(&facts);
+        let extras = calm_rows::rows(&calm, &facts, setup.breakdown, can_compact, &self.card_theme, &view);
         let mut entries = Vec::new();
         if let Some(clip) = clip {
             let view = view.clone();
             entries.push(Entry::new(Slot::Attach, clip).listed(move |menu, _, _| menu.item(attach_row(&view))));
         }
-        entries.extend(self.settings_row(cx).unwrap_or_default());
-        entries.extend(self.agent_settings_entry(cx));
-        entries.extend(self.plugin_entries(cx));
-        entries.extend(self.ring_entry(can_compact, cx));
+        entries.extend(self.settings_entries(cx, &setup, &calm, extras).unwrap_or_default());
+        entries.extend(self.plugin_entries(&calm, cx));
+        entries.extend(self.ring_entry(&setup, &calm, can_compact, cx));
         if let Some(voice) = voice {
             entries.push(Entry::new(Slot::Voice, voice).listed(move |menu, _, _| menu.item(voice_row())));
         }
@@ -564,34 +556,18 @@ impl ChatView {
         Bar::new(entries, self.behind.clone(), theme, cx).into_any_element()
     }
 
-    /// The gear that opens the agent's in-window settings sheet (`vendors::settings_door`), a round button like the `+`, and a row of the
-    /// overflow's list where it did not fit. None where the agent is not omp: the sheet of another agent has the pane's menu, `/settings`
-    /// and the palette for its doors, and no gear.
-    fn agent_settings_entry(&mut self, cx: &mut Context<Self>) -> Option<Entry> {
-        if !self.is_omp_thread(cx) {
-            return None;
-        }
-        let label = self.settings_door(cx)?;
-        let theme = self.theme;
-        let view = cx.entity().downgrade();
-        let button = named(
-            round_button("chat-omp-settings", assets::SETTINGS, theme, HEIGHT)
-                .stop("chat-omp-settings")
-                .tooltip(widgets::tip_with(label.to_string(), "Model, thinking, tools and more".to_string(), theme))
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_settings(window, cx))),
-            || "chat-omp-settings".to_string(),
-        );
-        Some(Entry::new(Slot::AgentSettings, button.into_any_element()).listed(move |menu, _, _| menu.item(agent_settings_row(&view, label))))
-    }
-
-    /// The buttons that plugins put in the footer, each a control of the bar after the settings, a round button like the `+`, and each a
-    /// row of the overflow's list (the button's words with the plugin's name beside them) where it did not fit. A press tells the window,
-    /// which runs the plugin's command for this pane: nothing is typed or sent by it.
-    fn plugin_entries(&mut self, cx: &mut Context<Self>) -> Vec<Entry> {
+    /// The buttons that plugins put in the footer, for a bar that has no menu of the model to hold them (`calm::plan`; otherwise they are
+    /// rows of that menu): each a control of the bar after the settings, a round button like the `+`, and each a row of the overflow's
+    /// list (the button's words with the plugin's name beside them) where it did not fit. A press tells the window, which runs the
+    /// plugin's command for this pane: nothing is typed or sent by it.
+    fn plugin_entries(&mut self, calm: &calm::Calm, cx: &mut Context<Self>) -> Vec<Entry> {
         let theme = self.theme;
         let view = cx.entity().downgrade();
         let mut entries = Vec::new();
         for (place, action) in self.plugin_actions.iter().enumerate() {
+            if !calm.has(Slot::Plugin(place)) {
+                continue;
+            }
             let (plugin, command, name) = (action.plugin.clone(), action.action.clone(), action.probe.clone());
             let button = named(
                 round_button(("chat-plugin", place), action.icon, theme, HEIGHT)
@@ -609,28 +585,17 @@ impl ChatView {
     }
 
     /// The ring of the context as a control of the bar, with its menu for the list of the overflow: what the session has used of its
-    /// window, and the one thing to do about a window that fills up. None where the agent says nothing of its context.
-    fn ring_entry(&mut self, can_compact: bool, cx: &mut Context<Self>) -> Option<Entry> {
+    /// window, and the one thing to do about a window that fills up. None while the rule has it out of the bar (`calm::RING_FROM`: the
+    /// row of the model's menu says it then) and where the agent says nothing of its context.
+    fn ring_entry(&mut self, setup: &calm_rows::Setup, calm: &calm::Calm, can_compact: bool, cx: &mut Context<Self>) -> Option<Entry> {
+        if !calm.has(Slot::Ring) {
+            return None;
+        }
         let view = cx.entity().downgrade();
-        let (usage, breakdown) = {
-            let term = self.terminal.read(cx);
-            let log = term.chat();
-            let usage = log.and_then(|log| log.usage.clone());
-            let breakdown = log
-                .map(|log| {
-                    if self.render_summary.told == log.told && self.render_summary.len == log.items.len() {
-                        self.render_summary.context_breakdown
-                    } else {
-                        cursor::context_breakdown(&log.items)
-                    }
-                })
-                .unwrap_or((50, 30, 20));
-            (usage, breakdown)
-        };
         let live = self.card_theme.clone();
-        let ring = cursor::usage_ring(usage.as_ref(), breakdown, live.clone(), &view, can_compact, cx)?;
-        let usage = usage?;
-        Some(Entry::new(Slot::Ring, ring).listed(cursor::usage_menu(usage, breakdown, live, can_compact, view)))
+        let ring = cursor::usage_ring(setup.usage.as_ref(), setup.breakdown, live.clone(), &view, can_compact, cx)?;
+        let usage = setup.usage.clone()?;
+        Some(Entry::new(Slot::Ring, ring).listed(cursor::usage_menu(usage, setup.breakdown, live, can_compact, view)))
     }
 }
 

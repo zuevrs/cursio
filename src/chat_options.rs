@@ -109,6 +109,11 @@ pub struct ModeControl {
     /// What the chip in the bar says (`mode_bar_words`): the same, except for a mode that is only called `Default`.
     pub bar: String,
     pub rows: Vec<ModeRow>,
+    /// What the agent calls the setting (`Mode`, `Approval Preset`): the name of its row in the menu of the model.
+    pub name: String,
+    /// The mode that is on is the one the agent begins in (`is_usual_mode`), so the bar at rest says nothing of it and the menu of the model
+    /// has it (`build16_form_calm`: the bar tells what differs from the usual, not everything).
+    pub usual: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -227,6 +232,20 @@ pub fn chip_label(setting: &chat::Setting) -> String {
 pub(crate) fn is_usual(words: &str) -> bool {
     let lower = words.trim().to_lowercase();
     lower.is_empty() || lower == "default" || lower == "provider default" || lower.starts_with("default (")
+}
+
+/// What the agents of the fixtures call the plain way they work when nothing was chosen, besides `Default` itself: Cursor Agent, pi and dsh
+/// begin in `agent`, OpenCode in `build`, and Codex's newest presets have `agent` as the one that is on (`Auto review`). It is a list of
+/// words and not of agents, so that an agent that is not known says what it says: a mode that is not here is NOT the usual, and the bar keeps
+/// its chip (the way that errs towards showing).
+const ORDINARY_MODES: [&str; 3] = ["default", "agent", "build"];
+
+/// Whether the mode that is on is the one that the agent begins in: its own `Default` (`is_usual`, which also takes `Provider default` and
+/// `Default (recommended)`), or one of the words that the agents have for the plain way they work (`ORDINARY_MODES`), by its value or its
+/// name. Plan, Ask, Accept Edits, Read Only, Bypass Permissions, Full Access are not: they are what a person chose, and must be seen.
+pub(crate) fn is_usual_mode(setting: &chat::Setting) -> bool {
+    let plain = |words: &str| is_usual(words) || ORDINARY_MODES.contains(&words.trim().to_lowercase().as_str());
+    plain(&setting.current) || plain(setting.current_name())
 }
 
 /// Which of two values is on and which is off, where an option is a plain on/off: two values that say it by their value or their name
@@ -630,6 +649,8 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
             chip: short(setting.current_name(), CHIP_WORDS),
             bar: mode_bar_words(setting),
             rows,
+            name: Some(setting.name.trim()).filter(|name| !name.is_empty()).unwrap_or("Mode").to_string(),
+            usual: is_usual_mode(setting),
         }
     });
 
@@ -1364,6 +1385,8 @@ mod tests {
                             current: false,
                         },
                     ],
+                    name: "Mode".into(),
+                    usual: true,
                 }),
                 others: vec![],
             }

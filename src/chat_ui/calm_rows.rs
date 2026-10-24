@@ -1,0 +1,127 @@
+//! The window's side of the rule of the bar (`calm`): what the rule is given for a Thread now, and the rows below the second hairline of the
+//! model's menu, made from what the rule says is there.
+
+use super::*;
+use std::rc::Rc;
+
+/// How wide the list of the plan's windows is at least: each window is one sentence (`limits::left_tip`), on one line.
+const LEFT_MENU_MIN: f32 = 300.0;
+/// How wide the list of an option is at least, as the list behind its chip is (`cards::other_menu`).
+const OPTION_MENU_MIN: f32 = 260.0;
+/// How wide the list of the context is at least, as the menu of the ring is (`cursor::usage_menu`).
+const CONTEXT_MENU_MIN: f32 = 270.0;
+
+/// What the rule needs to know of a Thread, as values (`calm::Facts` borrows them): the settings that the agent told, what it says of its
+/// context and of its plan, whether it has a door to its own settings sheet, and the buttons of plugins.
+pub(super) struct Setup {
+    pub(super) who: String,
+    pub(super) settings: Vec<chat::Setting>,
+    pub(super) footer: chat_options::Footer,
+    pub(super) usage: Option<chat::Usage>,
+    pub(super) breakdown: (u64, u64, u64),
+    pub(super) left: Option<LeftChip>,
+    pub(super) door: Option<&'static str>,
+    pub(super) plugins: Vec<ComposerAction>,
+}
+
+impl Setup {
+    /// What the rule is given.
+    pub(super) fn facts(&self) -> calm::Facts<'_> {
+        calm::Facts { footer: &self.footer, usage: self.usage.as_ref(), left: self.left.as_ref(), door: self.door, plugins: &self.plugins }
+    }
+}
+
+impl ChatView {
+    /// What the rule of the bar is given for this Thread now. An agent that is not ready, or is over, has no settings to show: its footer
+    /// is empty (and what is left of the bar is as it always was), but it may already have said how full its context is.
+    pub(super) fn setup(&self, cx: &App) -> Setup {
+        let term = self.terminal.read(cx);
+        let log = term.chat();
+        let ready = log.is_some_and(|log| log.ready && !log.over);
+        let (who, settings) = match log {
+            Some(log) if ready => (log.who.clone(), log.settings.clone()),
+            _ => (String::new(), Vec::new()),
+        };
+        let footer = chat_options::footer(&who, &settings);
+        let usage = log.and_then(|log| log.usage.clone());
+        let breakdown = log
+            .map(|log| {
+                if self.render_summary.told == log.told && self.render_summary.len == log.items.len() {
+                    self.render_summary.context_breakdown
+                } else {
+                    cursor::context_breakdown(&log.items)
+                }
+            })
+            .unwrap_or((50, 30, 20));
+        // How much of the plan is left, where the agent has told (what the rail and the card read last: nothing is read for this) and is
+        // on this computer, whose limits those are.
+        let left = if ready && self.local && self.machine.is_none() { left_chip(crate::limits::said_for(&who).as_ref()) } else { None };
+        let door = if ready && self.is_omp_thread(cx) { self.settings_door(cx) } else { None };
+        Setup { who, settings, footer, usage, breakdown, left, door, plugins: self.plugin_actions.clone() }
+    }
+}
+
+/// The lines of the plan's windows (`limits::left_tip`: `5-hour: 92% left, resets in 31m (13:29). Weekly: 55% left, resets Tue 08:59`),
+/// each on a line of its own, as the list beside the row of the plan.
+fn left_menu(tip: &str, live: LiveTheme) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    let lines: Vec<String> = tip.split(". ").map(|line| line.trim().trim_end_matches('.').to_string()).filter(|line| !line.is_empty()).collect();
+    move |mut menu, _, _| {
+        menu = menu.min_w(px(LEFT_MENU_MIN)).max_w(px(OTHER_MENU_MAX));
+        for (at, line) in lines.iter().enumerate() {
+            menu = menu.item(quiet_label(line, format!("chat-plan-left-{at}"), live.clone()));
+        }
+        menu
+    }
+}
+
+/// The rows below the second hairline of the model's menu: for each row that the rule says (`calm::Calm::lower`) its words and what it does
+/// when it is pressed. A row that the facts do not have is left out.
+pub(super) fn rows(
+    calm: &calm::Calm,
+    facts: &calm::Facts,
+    breakdown: (u64, u64, u64),
+    can_compact: bool,
+    live: &LiveTheme,
+    view: &WeakEntity<ChatView>,
+) -> Vec<model_menu::Extra> {
+    use model_menu::{Extra, How};
+    let footer = facts.footer;
+    let mut rows = Vec::new();
+    for &lower in &calm.lower {
+        let Some(words) = calm::row_words(lower, facts) else { continue };
+        let how = match lower {
+            calm::Lower::Mode => {
+                let Some(mode) = &footer.mode else { continue };
+                How::List(Rc::new(mode_menu(mode, live.clone(), view)), MODE_MENU_MIN)
+            }
+            calm::Lower::Other(place) => {
+                let Some(other) = footer.others.get(place) else { continue };
+                How::List(Rc::new(other_menu(other, live.clone(), view)), OPTION_MENU_MIN)
+            }
+            calm::Lower::Usage => {
+                let Some(usage) = facts.usage else { continue };
+                How::List(Rc::new(cursor::usage_menu(usage.clone(), breakdown, live.clone(), can_compact, view.clone())), CONTEXT_MENU_MIN)
+            }
+            calm::Lower::Left => {
+                let Some(left) = facts.left else { continue };
+                How::List(Rc::new(left_menu(&left.tip, live.clone())), LEFT_MENU_MIN)
+            }
+            calm::Lower::Door => {
+                let view = view.clone();
+                How::Press(Rc::new(move |window, cx| {
+                    view.update(cx, |this, cx| this.toggle_settings(window, cx)).ok();
+                }))
+            }
+            calm::Lower::Plugin(place) => {
+                let Some(action) = facts.plugins.get(place) else { continue };
+                let (view, plugin, command) = (view.clone(), action.plugin.clone(), action.action.clone());
+                How::Press(Rc::new(move |_, cx| {
+                    let (plugin, action) = (plugin.clone(), command.clone());
+                    view.update(cx, |_, cx| cx.emit(ChatEvent::PluginAction { plugin, action })).ok();
+                }))
+            }
+        };
+        rows.push(Extra { words, how });
+    }
+    rows
+}
