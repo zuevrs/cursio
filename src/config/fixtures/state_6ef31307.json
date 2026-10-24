@@ -1,0 +1,37 @@
+{
+  "server_id": 1760000000,
+  "active": 1,
+  "tabs": [
+    {
+      "root": { "leaf": { "pane": 1, "cwd": "/Users/me/work/app" } },
+      "focused": 1,
+      "name": "build"
+    },
+    {
+      "root": {
+        "split": {
+          "axis": "columns",
+          "ratio": 0.6,
+          "first": { "leaf": { "pane": 2, "cwd": "/Users/me/work/app" } },
+          "second": {
+            "split": {
+              "axis": "rows",
+              "ratio": 0.5,
+              "first": { "leaf": { "pane": 3, "cwd": null } },
+              "second": { "leaf": { "pane": 4, "cwd": "/Users/me/work/docs" } }
+            }
+          }
+        }
+      },
+      "focused": 3
+    }
+  ],
+  "appearance": "dark",
+  "font_size": 15.0,
+  "window": { "x": 120.0, "y": 80.0, "width": 1280.0, "height": 800.0 },
+  "machines": ["mini"],
+  "machine": null,
+  "style": "dropdown",
+  "fullscreen": true,
+  "rail_side": "left"
+}

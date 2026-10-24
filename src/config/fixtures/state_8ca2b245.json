@@ -1,0 +1,16 @@
+{
+  "server_id": 1760100000,
+  "active": 0,
+  "tabs": [
+    { "root": { "leaf": { "pane": 7, "cwd": "/Users/me/work/app" } }, "focused": 7, "name": "notch" }
+  ],
+  "appearance": null,
+  "font_size": null,
+  "window": null,
+  "machines": [],
+  "machine": null,
+  "style": null,
+  "fullscreen": null,
+  "rail_side": "left",
+  "rail_at": 0.35
+}

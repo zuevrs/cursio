@@ -1,0 +1,31 @@
+{
+  "server_id": 1760600000,
+  "active": 0,
+  "tabs": [
+    {
+      "root": {
+        "split": {
+          "axis": "columns",
+          "ratio": 0.5,
+          "first": { "leaf": { "pane": 11, "cwd": "/Users/me/work/app" } },
+          "second": { "leaf": { "pane": 12, "cwd": "/Users/me/work/app" } }
+        }
+      },
+      "focused": 12,
+      "pinned": "/Users/me/work/app",
+      "zoom": 12
+    }
+  ],
+  "appearance": null,
+  "font_size": null,
+  "window": null,
+  "machines": [],
+  "machine": null,
+  "style": null,
+  "fullscreen": null,
+  "rail_side": null,
+  "rail_at": null,
+  "sessions": true,
+  "sessions_width": 300.0,
+  "files": true
+}
