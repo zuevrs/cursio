@@ -3,8 +3,9 @@
 //! next five seconds ("the user is typing in that pane", exit 5). A window asks a Thread to tell its conversation again
 //! (`chat::Input::Resend`) when it first hears one that began before it was there and when its link to the server comes back, and that
 //! is just when an agent has started the Thread and is about to say its first prompt: the prompt was refused for a key that nobody
-//! typed (b110). The panes are the server's test panes (no program, no terminal), and the two connections are socket pairs that the
-//! server serves as it serves a window and a command line.
+//! typed (b110). The reports of focus that a window writes (`ESC [ I`, `ESC [ O`) are not typing either, and a pane that only got a
+//! `Resend` or lost focus is not the one that `panes.focused` names (b135: `server::window_write`). The panes are the server's test
+//! panes (no program, no terminal), and the two connections are socket pairs that the server serves as it serves a window and a command line.
 
 use super::*;
 
@@ -157,4 +158,146 @@ fn a_resend_neither_makes_the_mark_of_a_person_typing_nor_takes_it_away() {
     seat.window_writes(&resend());
     seat.window_writes(b"x");
     assert_eq!(seat.agent_says("do the work"), Reply::Error { pane: Some(2), message: TYPING.into() });
+}
+
+// ---- the focus reports of a window (b135) -------------------------------------------------------------------------------------------
+//
+// The window writes `ESC [ I` into a pane when the pane gains focus and `ESC [ O` when it loses it, if the program in it asked to hear of
+// that (mode 1004: `Terminal::focus_changed`). They travel as any write does, so the server took each for a key: an agent's prompt within
+// five seconds of a change of focus was refused as typing, and `panes.focused` of the plugin API named the pane of the last frame of any
+// kind, so a Resend, or the report of the pane that LOST focus, made that pane the focused one.
+
+/// What a window writes when a pane gains focus, and when it loses it.
+const FOCUS_IN: &[u8] = b"\x1b[I";
+const FOCUS_OUT: &[u8] = b"\x1b[O";
+
+impl Seat {
+    /// A second Thread under the agent's pane, pane 3, with what is written into it: a window that attaches to several at once.
+    fn with_a_second_thread(&self) -> mpsc::Receiver<Vec<u8>> {
+        let heard = self.server.add_test_pane(3, Some(1), "cursio", Some("agent"));
+        self.server.feed_test_pane(3, READY);
+        heard
+    }
+
+    /// The window writes `bytes` into `pane`, which is heard by `heard`: as `window_writes` does for pane 2.
+    fn window_writes_into(&mut self, pane: u32, heard: &mpsc::Receiver<Vec<u8>>, bytes: &[u8]) {
+        self.window.stream.write_all(&wire::input(pane, bytes)).unwrap();
+        let passed = heard.recv_timeout(WITHIN).expect("the server passes a window's write on to the pane");
+        assert_eq!(passed, bytes, "what the window wrote reaches the program as it was written");
+    }
+
+    /// The pane that the server names as the focused one, which is what `panes.focused` tells a plugin.
+    fn focused(&self) -> Option<u64> {
+        let told = self.server.handle_plugin_call("test", crate::plugin_proto::HostCall::PanesFocused).expect("panes.focused answers");
+        told["pane"].as_u64()
+    }
+}
+
+#[test]
+fn the_focus_reports_that_a_window_writes_are_not_a_person_typing() {
+    for (what, report) in [("a focus-in", FOCUS_IN), ("a focus-out", FOCUS_OUT)] {
+        let mut seat = seated();
+        seat.window_writes(report);
+        assert!(!seat.person_is_typing(), "{what} marked the pane as one that a person types in");
+        assert_eq!(seat.agent_says("do the work"), Reply::Ok, "{what} is not a person typing");
+        assert_eq!(seat.heard.recv_timeout(WITHIN), Ok(b"do the work".to_vec()), "the prompt is typed into the pane after {what}");
+    }
+}
+
+#[test]
+fn agent_start_with_a_prompt_says_it_to_a_thread_whose_pane_has_just_lost_focus() {
+    // The person left the pane a moment ago (a click elsewhere, a switch to another window): `cursio agent start --prompt` says its prompt.
+    let mut seat = seated();
+    seat.window_writes(FOCUS_OUT);
+    let said = control::agent_start_prompt_from(&mut seat.agent, Some(1), 2, "do the work", false, Some(Duration::from_secs(3)));
+    assert_eq!(said, Ok(0), "the prompt was refused for a focus report that no person typed");
+    assert_eq!(seat.heard.recv_timeout(WITHIN), Ok(b"do the work".to_vec()));
+}
+
+#[test]
+fn a_focus_report_neither_makes_the_mark_of_a_person_typing_nor_takes_it_away() {
+    // A person types and then the pane loses focus: the person was typing, and still is.
+    let mut seat = seated();
+    seat.window_writes(b"x");
+    seat.window_writes(FOCUS_OUT);
+    assert!(seat.person_is_typing(), "a focus report took away the mark of a person who typed");
+    assert_eq!(seat.agent_says("do the work"), Reply::Error { pane: Some(2), message: TYPING.into() });
+    // And the other way round: a key after a focus report counts as any key does.
+    let mut seat = seated();
+    seat.window_writes(FOCUS_IN);
+    seat.window_writes(b"x");
+    assert_eq!(seat.agent_says("do the work"), Reply::Error { pane: Some(2), message: TYPING.into() });
+}
+
+#[test]
+fn a_resend_does_not_make_a_pane_the_focused_one() {
+    // A window that attaches to several Threads asks each of them, one after the other, to tell its conversation again. It says nothing
+    // of where the person is.
+    let mut seat = seated();
+    let heard3 = seat.with_a_second_thread();
+    let before = seat.focused();
+    seat.window_writes(&resend());
+    seat.window_writes_into(3, &heard3, &resend());
+    assert_eq!(seat.focused(), before, "a Resend moved the focused pane to the last Thread that was asked to tell its conversation again");
+}
+
+#[test]
+fn the_pane_that_gained_focus_is_the_focused_one_in_whichever_order_the_two_reports_come() {
+    // A window tells the pane that lost focus and the one that gained it in the order its views are notified in, which is not told.
+    let mut seat = seated();
+    let heard3 = seat.with_a_second_thread();
+    seat.window_writes(FOCUS_IN);
+    assert_eq!(seat.focused(), Some(2), "a pane that gained focus is the focused one");
+    seat.window_writes_into(3, &heard3, FOCUS_IN);
+    seat.window_writes(FOCUS_OUT);
+    assert_eq!(seat.focused(), Some(3), "the pane that lost focus after the other gained it was named the focused one");
+    seat.window_writes_into(3, &heard3, FOCUS_OUT);
+    seat.window_writes(FOCUS_IN);
+    assert_eq!(seat.focused(), Some(2), "and in the other order");
+    // The last pane that had focus is still the one named when nothing has said that another gained it.
+    seat.window_writes(FOCUS_OUT);
+    assert_eq!(seat.focused(), Some(2), "a pane that lost focus, with no other to gain it, is still the last that had it");
+}
+
+#[test]
+fn only_the_whole_focus_report_is_taken_for_the_windows_own() {
+    // The server tells a write by its exact bytes, as `is_resend` does (its test is above): what comes near them is a person's, as every write was.
+    assert_eq!(window_write(&resend()), WindowWrite::Resend);
+    assert_eq!(window_write(FOCUS_IN), WindowWrite::FocusIn);
+    assert_eq!(window_write(FOCUS_OUT), WindowWrite::FocusOut);
+    let near = [
+        ("nothing", Vec::new()),
+        ("a key", b"x".to_vec()),
+        ("the escape key", b"\x1b".to_vec()),
+        ("the start of a report", b"\x1b[".to_vec()),
+        ("an arrow key", b"\x1b[A".to_vec()),
+        ("a report with a key after it", [FOCUS_IN, b"x"].concat()),
+        ("a report with a key before it", [b"x", FOCUS_OUT].concat()),
+        ("two reports in one write", [FOCUS_IN, FOCUS_OUT].concat()),
+        ("a report that names a modifier", b"\x1b[1;5I".to_vec()),
+        ("a report inside a paste", [b"\x1b[200~".as_slice(), FOCUS_IN, b"\x1b[201~"].concat()),
+        ("a report in lower case", b"\x1b[i".to_vec()),
+    ];
+    for (what, bytes) in near {
+        assert_eq!(window_write(&bytes), WindowWrite::Keys, "{what} is not the window's own report");
+    }
+    // What each kind says to the server: whether a person typed, and whether the pane is the one the person is in.
+    for (kind, typed, focused) in [
+        (WindowWrite::Keys, true, true),
+        (WindowWrite::FocusIn, false, true),
+        (WindowWrite::FocusOut, false, false),
+        (WindowWrite::Resend, false, false),
+    ] {
+        assert_eq!((kind.is_typing(), kind.says_focused()), (typed, focused), "{kind:?}");
+    }
+}
+
+#[test]
+fn a_key_that_a_person_types_makes_its_pane_the_focused_one() {
+    let mut seat = seated();
+    let heard3 = seat.with_a_second_thread();
+    seat.window_writes_into(3, &heard3, b"x");
+    assert_eq!(seat.focused(), Some(3));
+    seat.window_writes(b"y");
+    assert_eq!(seat.focused(), Some(2));
 }

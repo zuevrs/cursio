@@ -661,6 +661,50 @@ pub(crate) fn is_resend(data: &[u8]) -> bool {
     data == COMMAND.get_or_init(|| crate::chat::input_command(&crate::chat::Input::Resend).into_bytes()).as_slice()
 }
 
+/// What a window's write to a pane is, for the two things the server keeps of it: whether a person is typing in the pane (the cooldown that an
+/// agent's prompt waits out) and which pane the person is in (`panes.focused` of the plugin API). A window writes more than keys in the same
+/// frame: its own `Resend`, and the reports of focus that a program asked to hear (`ESC [ I` when the pane gains focus and `ESC [ O` when it
+/// loses it: `Terminal::focus_changed`, mode 1004). Each is told by its exact bytes, as the window writes it in one frame, so that anything
+/// else, a key among it, is a person's as before.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WindowWrite {
+    /// The window's own `Resend`: nobody typed it, and it says nothing of where the person is (a window asks every Thread it attaches to).
+    Resend,
+    /// The pane gained focus: it is the one the person is in, and nobody typed.
+    FocusIn,
+    /// The pane lost focus: nobody typed, and it is not the pane the person is in. The one that is, is what the pane that gains focus says.
+    /// A window's views are told of a move of focus one after the other in the order they were made in (GPUI gives one event to every
+    /// listener in turn), so this may come after the other pane's `FocusIn`, and a loss that moved the answer would name the pane left.
+    FocusOut,
+    /// Anything else: a person's keys, a paste, a click, the wheel.
+    Keys,
+}
+
+impl WindowWrite {
+    /// Whether a person typed it, which begins `HUMAN_TYPING_COOLDOWN`.
+    pub(crate) fn is_typing(self) -> bool {
+        self == WindowWrite::Keys
+    }
+
+    /// Whether it says that the pane is the one the person is in (`Server::last_focused_pane`).
+    pub(crate) fn says_focused(self) -> bool {
+        matches!(self, WindowWrite::Keys | WindowWrite::FocusIn)
+    }
+}
+
+/// What a window wrote into a pane, as the server takes it (see `WindowWrite`).
+pub(crate) fn window_write(data: &[u8]) -> WindowWrite {
+    if is_resend(data) {
+        WindowWrite::Resend
+    } else if data == b"\x1b[I" {
+        WindowWrite::FocusIn
+    } else if data == b"\x1b[O" {
+        WindowWrite::FocusOut
+    } else {
+        WindowWrite::Keys
+    }
+}
+
 /// Minimum interval between `[cursio]` parent reports delivered to a single terminal parent pane.
 pub(crate) const REPORT_MIN_INTERVAL: Duration = Duration::from_secs(15);
 
@@ -1077,7 +1121,7 @@ pub struct Server {
     feeds: Mutex<HashMap<u32, manager::Ring>>,
     /// Supervised plugin host for this session server.
     plugins: Mutex<Option<crate::plugin_host::Handle>>,
-    /// Last pane that received human input (`0` if none yet).
+    /// Last pane that received human input or gained focus (`0` if none yet): not one that only got a `Resend` or lost focus (`WindowWrite`).
     last_focused_pane: AtomicU32,
     /// What the plugins' panels hold, and the fences that wait for an answer.
     plugin_surfaces: Mutex<PluginSurfaces>,
@@ -4433,10 +4477,13 @@ impl Server {
                     }
                 }
                 Ok(Incoming::Input { pane, data }) => {
-                    self.last_focused_pane.store(pane, Ordering::Relaxed);
+                    let wrote = window_write(&data);
+                    if wrote.says_focused() {
+                        self.last_focused_pane.store(pane, Ordering::Relaxed);
+                    }
                     if let Some(pane) = self.pane(pane) {
-                        // Every write of a window is a person's key (the cooldown that an agent's prompt waits out), but its own `Resend`.
-                        if !is_resend(&data) {
+                        // A person's key begins the cooldown that an agent's prompt waits out; the window's own `Resend` and its focus reports do not.
+                        if wrote.is_typing() {
                             lock(&pane.inner).last_human_key_at = Some(Instant::now());
                         }
                         // The screen is looked at before the keys reach the program, not
