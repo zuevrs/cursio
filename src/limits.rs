@@ -384,7 +384,9 @@ fn original_command(usage: &Path) -> Option<String> {
 
 /// Whether a status line command is Cursio's: its program, whatever the path it is at and whether it is called `cursio` or is the file
 /// of a build (`remote_update::is_cursio_program`, the rule of every place that asks; not any `cursio-...`, which may be a program of
-/// the person's own or cargo's test binary), without regard to case, and `statusline`.
+/// the person's own or cargo's test binary), without regard to case, or is the link `current` that an update of a Computer keeps beside
+/// its builds (`remote_update::CURRENT`, known by that path: a program that is only called `current` is no one's but its owner's), and
+/// `statusline`.
 pub fn is_ours(command: &str) -> bool {
     let Some(program) = command.trim().strip_suffix(" statusline") else { return false };
     let program = program.trim();
@@ -392,9 +394,9 @@ pub fn is_ours(command: &str) -> bool {
         (Some(open @ ('\'' | '"')), Some(close)) if open == close && program.len() > 1 => &program[1..program.len() - 1],
         _ => program,
     };
-    Path::new(program)
-        .file_name()
-        .is_some_and(|name| crate::remote_update::is_cursio_program(&name.to_string_lossy().to_ascii_lowercase()))
+    let program = Path::new(program);
+    program.ends_with(crate::remote_update::CURRENT)
+        || program.file_name().is_some_and(|name| crate::remote_update::is_cursio_program(&name.to_string_lossy().to_ascii_lowercase()))
 }
 
 /// Runs the status line command that the user had, with what Claude Code gave, and gives back what it printed, as
