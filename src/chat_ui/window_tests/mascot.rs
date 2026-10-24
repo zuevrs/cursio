@@ -12,7 +12,7 @@ use super::omp_sheet_kit::{as_omp, close_sheet, open_sheet, StandInOmp};
 use super::*;
 use crate::agent_sheet::test_home::TestHome;
 use crate::chat_ui::mascot::engine::{self, REST_CORNER};
-use crate::chat_ui::mascot::paint::{thickness, Painted, CLEAR, LAST};
+use crate::chat_ui::mascot::paint::{thickness, Painted, CLEAR, LAST, MARK};
 use crate::chat_ui::mascot::rhythm::tick_of;
 use crate::layout::Rect;
 use crate::widgets;
@@ -562,4 +562,32 @@ fn a_window_that_is_not_in_front_stands_at_rest_and_moves_when_it_comes_to_the_f
     cx.update_window(handle, |_, window, cx| assert!(sized(&view, window, cx, 1440.0, 900.0).is_some())).unwrap();
     assert!(asleep(cx, &view), "in front it moves again");
     let _ = other;
+}
+
+#[gpui_kit::test]
+fn a_script_knows_the_creature_by_its_box_while_it_stands_and_by_nothing_in_the_frame_that_it_does_not(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = slash_window(cx, Vec::new());
+    key_to_the_field(cx, handle, &view);
+    let k = crate::scale::factor();
+    cx.update_window(handle, |_, window, cx| {
+        let creature = sized(&view, window, cx, 1440.0, 900.0).expect("a wide pane has the creature in its corner");
+        let (x, y, w, h) = box_of(MARK).expect("it is known by its name while it stands");
+        let at = creature.at;
+        for (got, want, what) in [(x, at.x * k, "left"), (y, at.y * k, "top"), (w, at.w * k, "width"), (h, at.h * k, "height")] {
+            assert!((got - want).abs() < 0.01, "the {what} of the name is the box of the creature: {got} and {want}");
+        }
+        // A pane that the creature does not fit in has no creature, and none of its name, in the frame that it is made small.
+        assert!(sized(&view, window, cx, 410.0, 500.0).is_none());
+        assert!(box_of(MARK).is_none(), "410 by 500: no creature is drawn and the name is gone with it");
+        assert!(sized(&view, window, cx, 1440.0, 900.0).is_some());
+        assert!(box_of(MARK).is_some(), "and it is known again when the pane is as it was");
+        // The first message takes the name away in the frame that it comes in, as it takes the creature.
+        terminal.update(cx, |terminal, cx| terminal.hears(&first_message(), cx));
+        view.update(cx, |view, cx| view.sync(cx));
+        window.render_frame(cx);
+        assert!(painted().is_none(), "the creature is gone in the frame that the message comes in");
+        assert!(box_of(MARK).is_none(), "and the name is gone with it, in that frame");
+    })
+    .unwrap();
 }
