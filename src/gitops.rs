@@ -44,6 +44,8 @@ pub(crate) fn forget_gh_in_tests() {
 }
 mod report;
 pub mod watcher;
+#[cfg(test)]
+mod hostile_tests;
 pub use cli::command;
 pub use graph::{Graph, Lane, graph};
 pub use probe::{Probe, probe};
@@ -169,7 +171,7 @@ fn gist(output: &str) -> String {
         .find_map(|line| line.strip_prefix("fatal:").or_else(|| line.strip_prefix("error:")))
         .or_else(|| lines().next())
         .unwrap_or("it said nothing");
-    line.trim().chars().take(200).collect()
+    crate::graphemes::head(line.trim(), 200).to_string()
 }
 
 impl std::fmt::Display for Error {
@@ -681,7 +683,7 @@ fn git_ok(root: &Path, args: &[&str], patience: Duration, looking: bool, input: 
 /// the project, is absolute, or begins with `-` (a person who has a file of that name names it `./-name`).
 pub fn clean(path: &str) -> Result<String, Error> {
     use std::path::Component;
-    let bad = || Error::BadPath { path: path.chars().take(200).collect() };
+    let bad = || Error::BadPath { path: crate::graphemes::head(path, 200).to_string() };
     if path.is_empty() || path.starts_with('-') || path.contains('\0') {
         return Err(bad());
     }
@@ -1624,7 +1626,7 @@ fn branch_name(name: &str) -> bool {
 /// branch, and not the project's, makes one that follows it.
 pub fn switch(root: &Path, branch: &str) -> Result<(), Error> {
     if !branch_name(branch) {
-        return Err(Error::BadName { name: branch.chars().take(200).collect() });
+        return Err(Error::BadName { name: crate::graphemes::head(branch, 200).to_string() });
     }
     // `--` after the name: it is a branch, whatever files are called.
     git_ok(root, &["checkout", branch, "--"], WRITE, false, None).map(|_| ())
@@ -1634,7 +1636,7 @@ pub fn switch(root: &Path, branch: &str) -> Result<(), Error> {
 /// stay as they are. A name that is a branch already is refused by git in its own words, and nothing is done.
 pub fn create_branch(root: &Path, name: &str) -> Result<(), Error> {
     if !branch_name(name) {
-        return Err(Error::BadName { name: name.chars().take(200).collect() });
+        return Err(Error::BadName { name: crate::graphemes::head(name, 200).to_string() });
     }
     git_ok(root, &["checkout", "-b", name, "--"], WRITE, false, None).map(|_| ())
 }
