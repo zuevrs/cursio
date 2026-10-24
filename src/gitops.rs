@@ -1648,7 +1648,8 @@ pub struct Commit {
     pub short: String,
     pub subject: String,
     pub author: String,
-    /// Seconds since 1970.
+    /// Seconds since 1970, or 0 where a server from before the field did not say (the Branch view then has no age to write).
+    #[serde(default)]
     pub time: i64,
 }
 

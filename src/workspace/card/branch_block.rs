@@ -1,7 +1,9 @@
 //! The Branch view drawn (the plan is `branch_view`): one block that the panel shows above the files of its Branch scope, and that a popover
 //! shows from the chip over the field where the panel has no room. Every part has one fixed height and every line is cut with an ellipsis,
 //! so `branch_view::height` is the height the block takes (the list of files under it is laid out by that), and the same block is drawn
-//! in both places.
+//! in both places. The popover is a CARD (`design::card`: 12 points of room all round, the corner of a panel): the block stands in it with
+//! no room of its own at the sides, and each commit has its age at the right and the fork row the base's name as a small tag, which the
+//! panel's rows do not have (`branch_view::card_height` is the card's height).
 //!
 //! The colours follow the calm rules: his own lane in the accent and the base's in the faint ink (the owner's picture has his lane blue and
 //! the base's grey), the state dots and the mark of the verdict in the tokens for dots (`waiting`, `done`, `danger`), the words that say a state in the pair that
@@ -10,6 +12,7 @@
 
 use super::*;
 use crate::chat_ui::branch_dot;
+use crate::design::card as anatomy;
 use crate::workspace::card::branch_view::{self, Mark, Plan, Tone};
 
 const HEAD: f32 = 28.0;
@@ -17,6 +20,9 @@ const VERDICT: f32 = 24.0;
 const ROW: f32 = 24.0;
 const LINE: f32 = 22.0;
 const FOOT: f32 = 36.0;
+/// The tag of the fork row: 16 points high and at most 88 across.
+const TAG_HIGH: f32 = 16.0;
+const TAG_MOST: f32 = 88.0;
 
 /// The colour of words that say how a thing stands: the pair that reads as text, and never the colour of a dot.
 fn word_colour(tone: Tone, theme: Theme) -> gpui_kit::Hsla {
@@ -28,10 +34,25 @@ fn word_colour(tone: Tone, theme: Theme) -> gpui_kit::Hsla {
     }
 }
 
-/// What a commit of the base that clashes with the branch lies on.
-fn clash_tint(theme: Theme) -> gpui_kit::Hsla {
-    crate::theme::mix(theme.raised, theme.warn, 0.14)
+/// What a commit of the base that clashes with the branch lies on: the amber over `ground`, the fill of what the block stands on.
+fn clash_tint(ground: gpui_kit::Hsla, theme: Theme) -> gpui_kit::Hsla {
+    crate::theme::mix(ground, theme.warn, 0.14)
 }
+
+/// Where the parts of the block stand from its sides, in points. The panel's block fills the panel's width and keeps its own room. In the
+/// popover the block stands in a card, which has `anatomy::PAD` all round, so what is written begins at the edge of what the card holds, the
+/// graph is `XS` in from it, and the tint of a row reaches `XS` outside of its text, into the room of the card.
+struct Room {
+    /// The head, the checks line and the foot at both sides, and the right end of the verdict.
+    edge: f32,
+    /// Where the lanes of the graph begin: the left of the verdict row and of the line of earlier commits (a row puts its own room there).
+    graph: f32,
+    /// A row: its margin at both sides (below zero its tint reaches out of the block), and its room inside at the left and at the right.
+    row: (f32, f32, f32),
+}
+
+const PANEL_ROOM: Room = Room { edge: design::SM, graph: design::XS + design::SM, row: (design::XS, design::SM, design::SM) };
+const CARD_ROOM: Room = Room { edge: 0.0, graph: design::XS, row: (-design::XS, design::SM, design::XS) };
 
 /// Where the lanes of the graph run: the base's at the left and his at the right of a narrow gutter, each a hairline 1.5 pt wide.
 const GUTTER: f32 = 18.0;
@@ -41,9 +62,8 @@ const LANE_LINE: f32 = 1.5;
 
 /// The mark before `Into main` (`branch_view::mark`) is 14 points across and stands in the column of the lanes, centred on the base's, with
 /// a dotted line of its colour down to the dot of the first commit. The text of its row then begins where the subjects of the commits do:
-/// `LANES` in from the edge of the block (the margin of a row and its own inset).
+/// the verdict row is `Room::graph` in from the edge, where the rows put their own gutter.
 const MARK: f32 = 14.0;
-const LANES: f32 = design::XS + design::SM;
 
 /// A round thing of the mark: a disc of the colour, or a ring of it with nothing inside. The one place the mark is made round.
 fn round(colour: gpui_kit::Hsla, size: f32, ring: bool) -> gpui_kit::Div {
@@ -120,6 +140,23 @@ fn gutter(plan: &Plan, ix: usize, lanes: (gpui_kit::Hsla, gpui_kit::Hsla), dot: 
         .into_any_element()
 }
 
+/// The small grey tag of the fork row: the base's name on a fill that is a step off the card's own towards the ink (lighter on a dark card,
+/// darker on a light one), cut with an ellipsis where the name is long. A chip that holds words is a rectangle of the ladder.
+fn base_tag(name: String, ground: gpui_kit::Hsla, theme: Theme) -> gpui_kit::Div {
+    div()
+        .flex_none()
+        .max_w(px(TAG_MOST))
+        .h(px(TAG_HIGH))
+        .px(px(design::SM - 2.0))
+        .truncate()
+        .rounded(px(design::R_SMALL))
+        .bg(crate::theme::mix(ground, theme.text, 0.08))
+        .text_size(px(11.0))
+        .line_height(px(TAG_HIGH))
+        .text_color(theme.text_dim)
+        .child(SharedString::from(name))
+}
+
 impl Workspace {
     /// The plan of the Branch view for a folder, as the window knows it now; none where there is nothing to show.
     pub(in crate::workspace) fn branch_plan_of(&self, root: &Path, cx: &gpui_kit::App) -> Option<Plan> {
@@ -137,10 +174,12 @@ impl Workspace {
     /// to stand over there) and for the names that scripts know the parts by. `conflicts` is what the hover on the count of conflicts tells.
     pub(in crate::workspace) fn branch_block(&self, plan: &Plan, root: &Path, in_popover: bool, conflicts: Option<(String, String)>, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
+        // The popover is a card (`in_popover`): the block has no room of its own at the sides, and the fill it stands on is the card's.
+        let (room, ground) = if in_popover { (CARD_ROOM, theme.overlay) } else { (PANEL_ROOM, theme.raised) };
         let head = div()
             .flex_none()
             .h(px(HEAD))
-            .px(px(design::SM))
+            .px(px(room.edge))
             .flex()
             .items_center()
             .gap(px(design::SM))
@@ -175,15 +214,17 @@ impl Workspace {
         let verdict = div()
             .flex_none()
             .h(px(VERDICT))
-            .pl(px(LANES))
-            .pr(px(design::SM))
+            .pl(px(room.graph))
+            .pr(px(room.edge))
             .flex()
             .items_center()
             .gap(px(design::SM))
             .child(mark_gutter(plan, mark, branch_dot(plan.verdict.tone, theme)))
             .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(format!("Into {}", plan.base))))
             .child(words);
-        let mut block = div().flex_none().w_full().flex().flex_col().pb(px(8.0)).child(probe::named(head, || "branch-head".to_string())).child(probe::named(verdict, || "branch-verdict".to_string()));
+        // The panel's block keeps a gap below its last part; the card's room is there in the card.
+        let below = if in_popover { 0.0 } else { 8.0 };
+        let mut block = div().flex_none().w_full().flex().flex_col().pb(px(below)).child(probe::named(head, || "branch-head".to_string())).child(probe::named(verdict, || "branch-verdict".to_string()));
         // accent: own-colour — the dots of his own commits in the graph, his lane blue and the base's grey as in the owner's picture of the Branch view
         let his_lane = theme.accent;
         for (ix, line) in plan.rows.iter().enumerate() {
@@ -202,13 +243,14 @@ impl Workspace {
                 .id(("branch-row", ix))
                 .flex_none()
                 .h(px(ROW))
-                .mx(px(design::XS))
-                .px(px(design::SM))
+                .mx(px(room.row.0))
+                .pl(px(room.row.1))
+                .pr(px(room.row.2))
                 .flex()
                 .items_center()
                 .gap(px(design::SM))
                 .rounded(px(design::R_SMALL))
-                .when(clash.is_some(), |row| row.bg(clash_tint(theme)))
+                .when(clash.is_some(), |row| row.bg(clash_tint(ground, theme)))
                 .child(gutter(plan, ix, (his_lane, theme.text_faint), dot))
                 .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(if line.fork { theme.text_faint } else { ink }).child(SharedString::from(line.subject.clone())))
                 .children(clash.map(|count| {
@@ -221,19 +263,24 @@ impl Workspace {
                         .items_center()
                         .justify_center()
                         .rounded(px(design::R_SMALL))
-                        .bg(crate::theme::mix(theme.raised, theme.warn, 0.28))
+                        .bg(crate::theme::mix(ground, theme.warn, 0.28))
                         .text_size(px(11.0))
                         .text_color(theme.warn)
                         .child(SharedString::from(count.to_string()))
+                }))
+                // The card says more of each commit: the base's name where the branch left it, and how long ago each was written.
+                .children(line.tag.clone().filter(|_| in_popover).map(|tag| probe::named(base_tag(tag, ground, theme), || "branch-tag".to_string())))
+                .children(line.age.clone().filter(|_| in_popover).map(|age| {
+                    probe::named(div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(age)), move || format!("branch-age-{ix}"))
                 }));
             block = block.child(probe::named(row, move || format!("branch-row-{ix}")));
         }
         if let Some(earlier) = plan.earlier.as_ref() {
-            block = block.child(div().flex_none().h(px(LINE)).px(px(design::SM + design::XS)).flex().items_center().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(earlier.clone())));
+            block = block.child(div().flex_none().h(px(LINE)).px(px(room.graph)).flex().items_center().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(earlier.clone())));
         }
         if let Some(checks) = plan.checks.as_ref() {
             block = block.child(probe::named(
-                div().flex_none().h(px(LINE)).px(px(design::SM)).flex().items_center().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(checks.clone())),
+                div().flex_none().h(px(LINE)).px(px(room.edge)).flex().items_center().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(checks.clone())),
                 || "branch-checks".to_string(),
             ));
         }
@@ -250,7 +297,7 @@ impl Workspace {
                 div()
                     .flex_none()
                     .h(px(FOOT))
-                    .px(px(design::SM))
+                    .px(px(room.edge))
                     .flex()
                     .items_center()
                     .gap(px(design::SM))
@@ -283,15 +330,20 @@ impl Workspace {
         let bottom = (size.1 - crate::scale::design(f32::from(pop.from.top())) + 6.0).max(8.0);
         let tip = self.branch_conflict_tip(&root);
         let block = self.branch_block(&plan, &root, true, tip, cx);
-        let card = popover_kit::surface(theme)
+        // A card of the anatomy (`design::card`): the corner of a panel, the floating tone and the edge, and 12 points of room all round. A
+        // click on it is its own: it does not reach the layer that puts the popover away.
+        let card = anatomy::frame(&theme, design::Tone::Floating)
             .absolute()
             .left(px(left))
             .bottom(px(bottom))
             .w(px(width))
-            .p(px(0.0))
+            // Every part of the block has one fixed height, so the card is as tall as the plan says and the same on every frame.
+            .h(px(branch_view::card_height(&plan)))
+            .p(px(anatomy::PAD))
             .occlude()
             .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
             .child(block);
+        let card = probe::named(card, || "branch-card".to_string());
         let focus = self.files.card.ship.focus.clone();
         Some(
             div()
