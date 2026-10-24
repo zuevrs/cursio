@@ -332,7 +332,10 @@ fn keep_before_writing(path: &Path, unread: bool) -> std::io::Result<()> {
 
 /// Writes through a temporary file of its own, so that a crash does not leave half a file and two windows do not write one
 /// temporary file, and the file is the user's alone (mode 0600). A link at the path is written where it points: the file may be
-/// the person's own in a repository of their dotfiles (`atomic_file`).
+/// the person's own in a repository of their dotfiles (`atomic_file`). It does not wait for the disk, and that is a decision (b38, not
+/// done): it is written on the window's own thread, once for each press of a pin, an archive or a name in the Sessions card
+/// (`mark_session`) and once when an older layout's names are taken in (`card_read_marks`), and a full flush there (tens of milliseconds
+/// on a Mac) is a stall of the window. What a power cut can cost is the last mark.
 fn save(path: &Path, marks: &Marks) -> std::io::Result<()> {
     let text = serde_json::to_string_pretty(marks).map_err(std::io::Error::other)?;
     crate::atomic_file::write_quick(path, text.as_bytes(), crate::atomic_file::PRIVATE)
@@ -383,6 +386,8 @@ pub(super) fn now_ms() -> u64 {
 mod files_tests;
 #[cfg(test)]
 mod link_tests;
+#[cfg(test)]
+mod sync_tests;
 
 #[cfg(test)]
 mod tests {

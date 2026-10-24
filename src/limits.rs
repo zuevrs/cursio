@@ -351,7 +351,12 @@ fn saved_text(limits: &Limits) -> String {
     text
 }
 
-/// Writes a file whole or not at all, for the user alone to read, and where a link at its place points (`atomic_file`).
+/// Writes a file whole or not at all, for the user alone to read, and where a link at its place points (`atomic_file`). It does not
+/// wait for the disk, and that is a decision (b38, not done): the file of `cursio statusline` is written by a command that Claude Code
+/// starts after each reply, and no more often than every 300 ms by its own account, and that Claude Code waits for to draw its status
+/// line. Up to three writes a second would each hold that screen for a full flush (tens of milliseconds on a Mac) for a file that the
+/// next run makes again, and that a power cut can only leave as "not told". The accounts' list and the saved status line come through
+/// here as well; they are written seldom, but the list is written from a click in the window, so they stay as they are.
 pub(crate) fn write_private(target: &Path, text: &str) -> std::io::Result<()> {
     crate::atomic_file::write_quick(target, text.as_bytes(), crate::atomic_file::PRIVATE)
 }
@@ -1495,3 +1500,6 @@ mod tests {
 
 #[cfg(test)]
 mod link_tests;
+
+#[cfg(test)]
+mod sync_tests;
