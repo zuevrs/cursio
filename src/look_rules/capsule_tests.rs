@@ -3,9 +3,9 @@
 //!
 //! The survey found 137 places that draw a fully round corner (`rounded_full()` or `design::R_FULL`) and turned the 25 that hold a choice, a label that
 //! is a control or a badge that names a kind into rectangles (6 up to 26 points tall, 10 from 28: `controls::segmented`, `controls::segment`,
-//! `widgets::pill` and 22 more by hand). Each of the 112 that were left then has a row below with its KIND and the reason it stays round (106 now:
-//! the selection bar of r71 drew its two as one card with an edge, and the model's menu of r72 took the slider and its four away; the table is mended
-//! to what the code has, which is the way it may go):
+//! `widgets::pill` and 22 more by hand). Each of the 112 that were left then has a row below with its KIND and the reason it stays round (100 now:
+//! the selection bar of r71 drew its two as one card with an edge, the model's menu of r72 took the slider and its four away, and `build16_form_calm` of r74
+//! turned the eight that waited for it into rectangles; the table is mended to what the code has, which is the way it may go):
 //!
 //! - words: `state` says how something stands, `count` says a number or a figure that is read and not pressed, `later` is a label that is a control
 //!   in a file that another worker holds, which becomes a rectangle when that worker has landed (the number of them only goes down);
@@ -24,19 +24,20 @@ use super::*;
 const KINDS: &[&str] = &["state", "count", "later", "dot", "bar", "disc", "icon", "switch", "slider"];
 
 /// The most places that wait for the workers that hold their files (`later`). Every landing takes some off; none is put on. Ten at the survey; the
-/// two of the selection bar went when r71 redrew it as a card, so eight wait: the usage button, the two pills over the field and the computer and
-/// tools chips of the composer's footer (`cursor.rs`), "Send now" (`cards.rs`) and the two chips of the composer's bar (`view_hunks.rs`).
-const LATER_CAP: usize = 8;
+/// two of the selection bar went when r71 redrew it as a card, and the eight that were left (the usage button, the two pills over the field and the
+/// computer and tools chips of the composer's footer in `cursor.rs`, "Send now" in `cards.rs` and the two chips of the composer's bar in
+/// `view_hunks.rs`) became rectangles of the ladder when `build16_form_calm` rewrote those files (r74). None waits now, and a new one may not.
+const LATER_CAP: usize = 0;
 
-/// The files that hold a `later` place: the composer's strips and footer (`cursor.rs`, `cards.rs`) and the chips of the composer's bar
-/// (`view_hunks.rs`).
-const LATER_FILES: &[&str] = &["src/chat_ui/cards.rs", "src/chat_ui/cursor.rs", "src/chat_ui/view_hunks.rs"];
+/// The files that hold a `later` place: none since r74 (the three files of the composer's strips, footer and bar were rewritten by
+/// `build16_form_calm`).
+const LATER_FILES: &[&str] = &[];
 
 /// Every file that draws a capsule: its path, how many of each kind ("dot 7, bar 4"), and why they stay round (or wait).
 const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/chat_states.rs", "bar 2", "the bars of the loading skeleton and the end of their shimmer ramp"),
-    ("src/chat_ui/cards.rs", "switch 1, icon 4, later 1", "a switch's track and round icon-only buttons; the Send now word button waits for the workers that hold this file"),
-    ("src/chat_ui/cursor.rs", "icon 1, bar 1, dot 4, later 5", "a round revert arrow, the usage bar and the dots of a to-do; the usage button, the two pills over the field and the chips of the composer's footer wait for the worker that rewrites this file"),
+    ("src/chat_ui/cards.rs", "switch 1, icon 4", "a switch's track and round icon-only buttons; Send now is a rectangle of the ladder since build16_form_calm"),
+    ("src/chat_ui/cursor.rs", "icon 1, bar 1, dot 4", "a round revert arrow, the usage bar and the dots of a to-do; the usage button, the pills over the field and the chips of the footer are rectangles of the ladder since build16_form_calm"),
     ("src/chat_ui/govern.rs", "state 1", "the footer chip that says what is allowed for this session"),
     ("src/chat_ui/history_rail.rs", "dot 1", "a dash of the rail, under 8 points"),
     ("src/chat_ui/media_row.rs", "icon 2", "the round remove button of a thumbnail and its hit box, icon only"),
@@ -45,7 +46,7 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/chat_ui/rows.rs", "dot 1", "the ring of a pending step, 7 points"),
     ("src/chat_ui/slots.rs", "icon 1", "the round overflow button of the composer's bar, icon only"),
     ("src/chat_ui/view_draft.rs", "icon 1", "the round Stop button, icon only"),
-    ("src/chat_ui/view_hunks.rs", "later 2, count 1", "the plan-left figure is a count; the two chips of the composer's bar wait for the worker that rewrites this file"),
+    ("src/chat_ui/view_hunks.rs", "count 1", "the plan-left figure is a count that is read and not pressed; the two chips of the composer's bar are rectangles since build16_form_calm"),
     ("src/chat_ui/view_strips.rs", "state 2", "the pill on the top edge of the field and the chip of what the Thread has off say a state"),
     ("src/files_list.rs", "dot 1", "the change dot of a row, 6 points"),
     ("src/findbar.rs", "icon 1", "the round buttons of the find bar, icon only"),
