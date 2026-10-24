@@ -113,6 +113,17 @@ impl Engine {
         }
     }
 
+    /// A note that the agent's own words make (a notice, a compaction that ended, a link it opens, what an extension says before a turn): a row of
+    /// the Thread up to `MOST_NOTES` in a turn, then one line that says the rest are left out, then nothing (`Transcript::count_note`). A note that
+    /// the engine makes of what happened (a failed change, an end, a sign-in) is its own and is not counted: it is never a flood.
+    fn agent_note(&mut self, text: String, bad: bool, out: &mut Vec<Out>) {
+        match self.transcript.count_note(bad) {
+            Counted::Row => self.window(out, chat::Event::Note { text, bad }),
+            Counted::LeftOutLine => self.window(out, chat::Event::Note { text: notes_left_out_words(), bad: false }),
+            Counted::Nothing => {}
+        }
+    }
+
     pub(super) fn updated(&mut self, params: &Value, out: &mut Vec<Out>) {
         let Some(update) = params.get("update") else {
             return;
@@ -344,7 +355,7 @@ impl Engine {
                         (Some(b), None) => format!("compacted: {}", omp_rpc::compact_tokens(b)),
                         _ => text(update, "summary").filter(|s| !s.is_empty()).unwrap_or("Context compacted").to_string(),
                     };
-                    self.window(out, chat::Event::Note { text: note, bad: false });
+                    self.agent_note(note, false, out);
                 } else if self.at_work() {
                     // omp compacts a full context by itself, and may do it when no turn is open: that is shown by its end (the note above),
                     // and is not told as work, which nothing but the end of a turn would take away.
@@ -370,7 +381,7 @@ impl Engine {
                 if let Some(note_text) = msg {
                     // Red is for what failed: a warning is a note like the others.
                     let bad = matches!(text(update, "level").or_else(|| text(update, "severity")), Some("error" | "fatal"));
-                    self.window(out, chat::Event::Note { text: note_text, bad });
+                    self.agent_note(note_text, bad, out);
                 }
                 return;
             }
@@ -426,7 +437,7 @@ impl Engine {
             }
             Some("open_url") => {
                 if let Some(url) = text(update, "url").map(str::trim).filter(|s| !s.is_empty()) {
-                    self.window(out, chat::Event::Note { text: format!("Open URL: {url}"), bad: false });
+                    self.agent_note(format!("Open URL: {url}"), false, out);
                 }
                 return;
             }
@@ -441,7 +452,7 @@ impl Engine {
                     if let Some((note_text, bad)) = notify {
                         let shown = self.look.dim(&format!("  \u{b7} {}", cut(&note_text, self.room())));
                         self.note(out, &shown);
-                        self.window(out, chat::Event::Note { text: note_text, bad });
+                        self.agent_note(note_text, bad, out);
                     }
                     return;
                 }
