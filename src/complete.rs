@@ -1479,18 +1479,35 @@ fn complete_cursio(dir: &Path, home: &Path, args: &[String], word: &str) -> Vec<
     };
 
     let items: &[(&str, &str)] = match sub {
+        // Every verb that `gitops/cli.rs` takes: `complete::git_verbs_tests` reads its arms and fails when a verb is missing here or is not one.
         "git" => &[
             ("status", "show working tree status"),
+            ("branch-status", "show the files changed against the base branch"),
             ("diff", "show changes"),
-            ("stage", "stage files or hunks"),
-            ("unstage", "unstage files or hunks"),
+            ("stage", "stage files"),
+            ("unstage", "unstage files"),
+            ("stage-hunk", "stage one hunk of a file"),
+            ("unstage-hunk", "unstage one hunk of a file"),
             ("discard", "discard unstaged changes"),
             ("revert-hunk", "revert a specific diff hunk"),
             ("commit", "commit staged changes"),
             ("push", "push current branch"),
             ("pull", "pull current branch"),
+            ("branches", "list branches"),
+            ("switch", "switch to a branch or make one"),
+            ("log", "show recent commits"),
+            ("undo-commit", "take the last commit off the branch"),
             ("pr", "show or create pull request"),
+            ("issue", "show an issue"),
+            ("base", "show the branch this one was cut from"),
             ("checks", "show CI checks"),
+            ("check-log", "show the end of a failed check's log"),
+            ("ci-report", "show the failed checks of the pull request"),
+            ("pr-comments", "show what reviewers wrote on the pull request"),
+            ("author", "show who a commit would be by"),
+            ("message", "show the last commit message"),
+            ("graph", "show the branch's commits beside its base"),
+            ("probe", "tell whether the branch would merge into its base"),
             ("--json", "output structured JSON"),
             ("--machine", "run on remote SSH machine"),
         ],
@@ -1819,6 +1836,8 @@ fn unescaped(word: &str) -> String {
 mod hostile_tests;
 #[cfg(test)]
 mod link_tests;
+#[cfg(test)]
+mod git_verbs_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
