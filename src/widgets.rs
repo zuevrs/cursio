@@ -1348,6 +1348,12 @@ pub fn initials_size(disc: f32, letters: usize) -> f32 {
     if disc >= 16.0 { wanted.max(8.5) } else { wanted }
 }
 
+/// How many letters a face of initials has, as a person counts them: a whole cluster is one, so that a name that begins with a lone
+/// family of emoji (seven `char`s) or a flag (two) is set as one letter in the larger size and not as two (`initials_size`).
+pub fn letters_count(letters: &str) -> usize {
+    unicode_segmentation::UnicodeSegmentation::graphemes(letters, true).count()
+}
+
 /// How the marks of agents are drawn (the config's `agent_icons`). A window takes it when it opens and each time the file
 /// changes; every mark that is drawn afterwards, in the window, the rail or the settings, follows it without being handed it.
 #[cfg(not(test))]
@@ -1568,7 +1574,7 @@ pub fn tile_painted(size: f32, radius: f32, paint: Painted, face: Face, ring: Op
         .bg(paint.fill())
         .child(match face {
             Face::Initials(letters) => div()
-                .text_size(px(initials_size(size, letters.chars().count())))
+                .text_size(px(initials_size(size, letters_count(&letters))))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(paint.on)
                 .child(SharedString::from(letters))
@@ -3143,3 +3149,5 @@ impl RoundButton {
 mod tip_tests;
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod initials_tests;
