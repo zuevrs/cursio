@@ -375,12 +375,14 @@ pub fn sign_in_line(agent: Agent) -> String {
     .to_string()
 }
 
-/// What to tell the person once the sign-in is in a pane.
+/// What to tell the person once the sign-in is in a pane. The first screen comes back by itself when the program of that pane ends
+/// (`shell::sign_in_back`), and this says so. For the agents with no command to sign in the program is the agent itself, which goes on
+/// after the person has signed in, so it is when they leave it that the screen comes back.
 pub fn sign_in_note(agent: Agent) -> &'static str {
     match agent {
-        Agent::Pi | Agent::Omp => "Type /login in it. Then come back: Set Up Agents, in the palette, shows how it stands.",
-        Agent::Gemini | Agent::Grok | Agent::Dsh => "It asks how to sign in on its first screen. Then come back: Set Up Agents, in the palette, shows how it stands.",
-        _ => "Go through it there. Then come back: Set Up Agents, in the palette, shows how it stands.",
+        Agent::Pi | Agent::Omp => "Type /login in it. This card comes back when it ends.",
+        Agent::Gemini | Agent::Grok | Agent::Dsh => "It asks how to sign in on its first screen. This card comes back when it ends.",
+        _ => "Go through it there: this card comes back when it is done.",
     }
 }
 

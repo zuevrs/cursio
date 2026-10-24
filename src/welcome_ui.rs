@@ -70,11 +70,20 @@ pub enum WelcomeEvent {
     /// nothing failed), and `note` says that an agent that takes the note at the start of a session was set up, so that the note is to be
     /// turned on in the settings.
     Continued { told: Option<String>, note: bool },
-    /// An agent's own sign-in is to be started in a terminal tab (the welcome goes away for it, as it covers the window).
+    /// An agent's own sign-in is to be started in a terminal tab. The welcome goes away for it, as it covers the window, and the window
+    /// brings it back when the program of that tab ends (`shell::sign_in_back`), with `Left` put back in it.
     SignIn(Agent),
 }
 
 impl EventEmitter<WelcomeEvent> for WelcomeView {}
+
+/// What the card holds that is the person's and not the machine's, kept while a sign-in is gone through in a tab and put back when the
+/// card comes back: the switch. The card that comes back is a new one, asked again, and a switch that was turned off must not be on
+/// again behind the person's back (Continue writes into the agents' folders for the ones that are ready).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Left {
+    on: bool,
+}
 
 const WIDTH: f32 = 560.0;
 
@@ -264,8 +273,24 @@ pub struct WelcomeView {
     short: bool,
 }
 
+// A test of the window that opens the card gives it the agents it is to show: what is looked at is not this Mac, and no program is asked.
+#[cfg(all(test, feature = "offscreen"))]
+thread_local! {
+    static STAND_INS: std::cell::RefCell<Option<Vec<Row>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The agents that the next cards of this test show in place of this Mac's (`WelcomeView::new`), until the thread's test ends.
+#[cfg(all(test, feature = "offscreen"))]
+pub(crate) fn stand_in_agents(rows: Vec<Row>) {
+    STAND_INS.with(|stand_ins| *stand_ins.borrow_mut() = Some(rows));
+}
+
 impl WelcomeView {
     pub fn new(theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        #[cfg(all(test, feature = "offscreen"))]
+        if let Some(rows) = STAND_INS.with(|stand_ins| stand_ins.borrow().clone()) {
+            return Self::with(theme, Facts { rows, places: None }, window, cx);
+        }
         let mut view = Self::with(theme, Facts::here(), window, cx);
         view.ask(cx);
         view
@@ -350,6 +375,25 @@ impl WelcomeView {
 
     pub fn take_keyboard(&self, window: &mut Window, cx: &mut gpui_kit::App) {
         window.focus(&self.focus, cx);
+    }
+
+    /// What is kept of the card while the person is away from it for a sign-in.
+    pub fn leaving(&self) -> Left {
+        Left { on: self.on }
+    }
+
+    /// The card is back from a sign-in, new and asking the agents again: what the person had set is as they left it.
+    pub fn back_from(&mut self, left: Left, cx: &mut Context<Self>) {
+        self.turn(left.on, cx);
+    }
+
+    /// A sign-in that was gone through in a tab is over: what was known of the agent is asked again, so that its dot turns to what it is
+    /// now (signed in, or still signed out), and the card says nothing of how the agents stand until they have answered, as when it opens.
+    /// The rest of the card is as it was, and the keyboard is where it was.
+    pub fn ask_again(&mut self, agent: Agent, cx: &mut Context<Self>) {
+        firstrun::forget(agent);
+        self.ask(cx);
+        cx.notify();
     }
 
     /// What the welcome says, for tests and scripts: each agent and how it stands, the line under the marks, the switch, and what

@@ -42,6 +42,7 @@ mod board_answer;
 mod watching;
 mod quick;
 mod point_words;
+mod sign_in_back;
 use point_words::{picture_added_to, picture_on_the_line};
 use watching::{FarJob, Watching};
 
@@ -238,6 +239,8 @@ pub struct Shell {
     /// The welcome, while it is open over the window.
     welcome: Option<Entity<WelcomeView>>,
     _welcome_events: Option<Subscription>,
+    /// The sign-ins that the welcome started in a tab and that are not over: each brings the welcome back when its program ends.
+    sign_ins: Vec<sign_in_back::Watch>,
     /// What the config file was when it was last looked at (by the window
     /// itself, when it wrote it, or by the clock).
     config_seen: Option<Stamp>,
@@ -409,6 +412,7 @@ impl Shell {
             _settings_events: None,
             welcome: None,
             _welcome_events: None,
+            sign_ins: Vec::new(),
             config_seen: config_stamp(),
             config_watch: None,
             _subscriptions: subscriptions,
@@ -943,7 +947,7 @@ impl Shell {
 
     fn on_welcome(
         &mut self,
-        _: &Entity<WelcomeView>,
+        card: &Entity<WelcomeView>,
         event: &WelcomeEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -964,10 +968,15 @@ impl Shell {
                 }
             }
             WelcomeEvent::SignIn(agent) => {
+                // What the person set on the card is kept: it comes back by itself when the sign-in's program ends.
+                let left = card.read(cx).leaving();
                 self.close_welcome(window, cx);
                 // The agent's own sign-in, in a tab of its own on this Mac: the person goes through it there.
                 let (home, line) = (crate::procinfo::home(), crate::firstrun::sign_in_line(*agent));
-                self.local().update(cx, |workspace, cx| workspace.open_tab_running(home, Some(line), window, cx));
+                let opened = self.local().update(cx, |workspace, cx| workspace.open_tab_running(home, Some(line), window, cx));
+                if let Some((pane, terminal)) = opened {
+                    self.watch_sign_in(*agent, left, pane, &terminal, window, cx);
+                }
                 self.notifier.announce("Cursio", crate::firstrun::sign_in_note(*agent), cx);
             }
         }

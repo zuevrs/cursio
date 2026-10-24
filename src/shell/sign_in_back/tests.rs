@@ -1,0 +1,73 @@
+//! When a sign-in is over, as plain values: what is in front of the tab, how far the sign-in has got, and what the banner says of it.
+
+use super::*;
+
+const IN_FRONT: [Seen; 2] = [Seen::Front(Front::Shell), Seen::Front(Front::Program)];
+
+#[test]
+fn a_shell_that_has_not_yet_been_followed_by_a_program_is_not_the_end() {
+    // The tab's shell is still starting, and its line is typed after it is ready: a shell in front first is not a program that ended.
+    assert_eq!(Course::Starting.after(Seen::Front(Front::Shell)), Course::Starting);
+    assert_eq!(Course::Starting.after(Seen::Front(Front::Program)), Course::Running);
+    assert_eq!(Course::Running.after(Seen::Front(Front::Program)), Course::Running);
+}
+
+#[test]
+fn the_shell_coming_back_in_front_after_the_program_is_the_end() {
+    assert_eq!(Course::Running.after(Seen::Front(Front::Shell)), Course::Over);
+    // The whole way, as a sign-in goes: the shell, the program, the shell again.
+    let course = [Front::Shell, Front::Shell, Front::Program, Front::Program, Front::Shell]
+        .into_iter()
+        .fold((Course::Starting, vec![]), |(course, mut seen), front| {
+            let next = course.after(Seen::Front(front));
+            seen.push(next);
+            (next, seen)
+        })
+        .1;
+    assert_eq!(course, [Course::Starting, Course::Starting, Course::Running, Course::Running, Course::Over]);
+}
+
+#[test]
+fn the_end_of_the_pane_is_the_end_wherever_the_sign_in_was() {
+    for course in [Course::Starting, Course::Running, Course::Over] {
+        assert_eq!(course.after(Seen::Ended), Course::Over, "{course:?}");
+    }
+}
+
+#[test]
+fn a_sign_in_that_is_over_stays_over_so_that_it_comes_back_once() {
+    for seen in IN_FRONT.into_iter().chain([Seen::Ended]) {
+        assert_eq!(Course::Over.after(seen), Course::Over, "{seen:?}");
+    }
+}
+
+#[test]
+fn what_is_in_front_is_a_program_unless_it_is_a_shell() {
+    for shell in ["zsh", "-zsh", "bash", "fish", "sh", "login"] {
+        assert_eq!(Front::of(shell), Front::Shell, "{shell}");
+    }
+    // A sign-in program may be the agent's own, an interpreter or a stand-in that waits: all that is not a shell is a program.
+    for program in ["claude", "codex", "node", "python3", "sleep", "perl"] {
+        assert_eq!(Front::of(program), Front::Program, "{program}");
+    }
+}
+
+#[test]
+fn the_banner_says_what_now_happens_and_no_longer_sends_the_person_to_the_palette() {
+    // The first screen comes back by itself, so nothing says to go and find it.
+    for agent in Agent::ALL {
+        let note = crate::firstrun::sign_in_note(agent);
+        assert!(note.contains("comes back"), "{agent:?}: {note}");
+        assert!(!note.contains("Set Up Agents") && !note.contains("palette"), "{agent:?}: {note}");
+    }
+    // An agent with a command to sign in is told what it was told, with the new second part.
+    assert_eq!(crate::firstrun::sign_in_note(Agent::Claude), "Go through it there: this card comes back when it is done.");
+    assert_eq!(crate::firstrun::sign_in_note(Agent::Codex), "Go through it there: this card comes back when it is done.");
+    // The two that sign in inside the agent and the three that ask on its first screen keep their own first sentence.
+    for agent in [Agent::Pi, Agent::Omp] {
+        assert!(crate::firstrun::sign_in_note(agent).starts_with("Type /login in it."), "{agent:?}");
+    }
+    for agent in [Agent::Gemini, Agent::Grok, Agent::Dsh] {
+        assert!(crate::firstrun::sign_in_note(agent).starts_with("It asks how to sign in on its first screen."), "{agent:?}");
+    }
+}
