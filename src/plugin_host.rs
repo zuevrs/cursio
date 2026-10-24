@@ -941,7 +941,7 @@ impl ApprovalStore {
     pub fn save(&self, data_dir: &Path) -> std::io::Result<()> {
         let path = Self::path(data_dir);
         let bytes = serde_json::to_vec_pretty(self).unwrap_or_default();
-        keep_what_cannot_be_read::<ApprovalStore>(&path);
+        crate::atomic_file::keep_what_cannot_be_read::<ApprovalStore>(&path);
         crate::scrollsave::write_atomic_file(&path, &bytes, 0o600)
     }
 
@@ -1039,21 +1039,10 @@ pub fn save_plugin_kv(data_dir: &Path, id: &str, kv: &BTreeMap<String, Value>) -
         ));
     }
     let path = plugin_kv_path(data_dir, id);
-    keep_what_cannot_be_read::<BTreeMap<String, Value>>(&path);
+    // A table that cannot be read is read as an empty one, and this save would take it away with whatever it held: it is kept first.
+    crate::atomic_file::keep_what_cannot_be_read::<BTreeMap<String, Value>>(&path);
     crate::scrollsave::write_atomic_file(&path, &bytes, 0o600)
         .map_err(|e| (ERR_REFUSED.to_string(), format!("failed to write kv.json: {e}")))
-}
-
-/// A table of the host that is there and cannot be read (a crash cut it, a hand edit, another shape of file) is read as an empty one,
-/// and the save that comes next would take it away with whatever it held: it is kept as `NAME.json.bad` first, and a copy that is
-/// there is replaced, so there is never a pile. A file with nothing in it has nothing to keep. The same rule as `accounts.json` and
-/// `thread-usage.json` have, for any table that is JSON (those two are each typed to their own store).
-fn keep_what_cannot_be_read<T: serde::de::DeserializeOwned>(path: &Path) {
-    let Ok(bytes) = std::fs::read(path) else { return };
-    if bytes.iter().all(u8::is_ascii_whitespace) || serde_json::from_slice::<T>(&bytes).is_ok() {
-        return;
-    }
-    let _ = std::fs::copy(path, path.with_extension("json.bad"));
 }
 
 // ---- Pure Engine & Host trait -----------------------------------------------

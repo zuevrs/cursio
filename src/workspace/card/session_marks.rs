@@ -9,8 +9,8 @@
 //! the other both stay, and two changes to the same session leave the one that was made last.
 //!
 //! A file with something in it that this build cannot read (a kind of mark that a newer build wrote, a hand edit) shows no marks,
-//! but it is not thrown away by the next change: it is copied beside itself first (`keep_unread`), and when it cannot be, that
-//! change is not written.
+//! but it is not thrown away by the next change: it is copied beside itself first (`keep_before_writing`), and when it cannot be,
+//! that change is not written.
 
 use crate::sessions;
 use serde::{Deserialize, Serialize};
@@ -25,7 +25,7 @@ const MOST: usize = 2000;
 const NAME: usize = 120;
 /// The most of the file that is read: a bigger file is not one of Cursio's.
 const MOST_BYTES: u64 = 4 << 20;
-/// How many copies of files that were not read the folder may hold (see `keep_unread`).
+/// How many copies of files that were not read the folder may hold (see `keep_before_writing`).
 const COPIES: usize = 9;
 
 /// What a session is kept under: its agent and the id the agent wrote (see `sessions::name_key`). An agent that is not one of
@@ -285,49 +285,15 @@ pub(super) fn load(path: &Path) -> Marks {
     read(path).marks()
 }
 
-/// The way to a file that only the user can use, which is the way of the file of marks, of its temporary file and of its copies.
-fn private_file() -> std::fs::OpenOptions {
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    options
-}
-
-/// Puts a copy of a file that was not read beside it before a change is written over it, for the names and pins that are in it
-/// are the person's: `session-marks.json.bad`, and for another file that is not read after that `.bad.1`, `.bad.2` and on, up
-/// to `COPIES`. A copy is never written over another, and at most `MOST_BYTES` are copied. The path of the copy.
-fn keep_unread(path: &Path) -> std::io::Result<PathBuf> {
-    use std::io::Read;
-    for n in 0..COPIES {
-        let copy = path.with_extension(if n == 0 { "json.bad".to_string() } else { format!("json.bad.{n}") });
-        let made = std::fs::File::open(path).and_then(|from| {
-            let mut to = private_file().create_new(true).open(&copy)?;
-            std::io::copy(&mut from.take(MOST_BYTES), &mut to).inspect_err(|_| {
-                let _ = std::fs::remove_file(&copy);
-            })
-        });
-        match made {
-            Ok(_) => return Ok(copy),
-            Err(why) if why.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(why) => return Err(why),
-        }
-    }
-    Err(std::io::Error::other(format!("{COPIES} copies of files that were not read are in the folder already: move them away")))
-}
-
-/// What is to be done before the file is written over: when it was not read, it is copied (and standard error says where), and
-/// when it cannot be copied the change is not written.
+/// What is to be done before the file is written over: when it was not read, it is copied beside itself, for the names and pins that
+/// are in it are the person's: `session-marks.json.bad`, and for another file that is not read after that `.bad.1`, `.bad.2` and on,
+/// up to `COPIES`. A copy is never written over another, and at most `MOST_BYTES` are copied (`atomic_file::set_aside`, which says
+/// where in the log). When it cannot be copied the change is not written.
 fn keep_before_writing(path: &Path, unread: bool) -> std::io::Result<()> {
     if !unread {
         return Ok(());
     }
-    let copy = keep_unread(path)?;
-    eprintln!("cursio: {} was not read, so it is kept as {} and written new", path.display(), copy.display());
-    Ok(())
+    crate::atomic_file::set_aside(path, crate::atomic_file::Aside::Each { copies: COPIES, bytes: MOST_BYTES }).map(drop)
 }
 
 /// Writes through a temporary file of its own, so that a crash does not leave half a file and two windows do not write one
@@ -342,7 +308,7 @@ fn save(path: &Path, marks: &Marks) -> std::io::Result<()> {
 }
 
 /// Makes one change to what the file says now, and writes it: the marks as they are after it. A file that was not read is
-/// copied first (see `keep_unread`); when it cannot be kept, nothing is written and `None` is returned so the caller keeps
+/// copied first (see `keep_before_writing`); when it cannot be kept, nothing is written and `None` is returned so the caller keeps
 /// the marks it already has in memory.
 pub(super) fn edit(path: &Path, key: &str, edit: &Edit, now: u64) -> (Option<Marks>, std::io::Result<()>) {
     // Each window reads the file whole and writes it whole: the turn is taken for the length of that, so that the one that writes

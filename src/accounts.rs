@@ -462,20 +462,11 @@ fn load_store(base: &Path) -> Store {
     store
 }
 
-/// A store that is there and cannot be read (a crash cut it, a hand edit, another shape) would be replaced by one that has only what
-/// is known now: it is kept as `accounts.json.bad` first, and a copy that is there is replaced, so there is never a pile. A file
-/// with nothing in it has nothing to keep.
-fn keep_what_cannot_be_read(file: &Path) {
-    let Ok(bytes) = std::fs::read(file) else { return };
-    if bytes.iter().all(u8::is_ascii_whitespace) || serde_json::from_slice::<Store>(&bytes).is_ok() {
-        return;
-    }
-    let _ = std::fs::copy(file, file.with_extension("json.bad"));
-}
-
 fn save_store(base: &Path, store: &Store) -> Result<(), String> {
     ensure_private_dir(base)?;
-    keep_what_cannot_be_read(&state_file(base));
+    // A store that cannot be read (a crash cut it, a hand edit, another shape) would be replaced by one that has only what is known
+    // now: it is kept as `accounts.json.bad` first.
+    crate::atomic_file::keep_what_cannot_be_read::<Store>(&state_file(base));
     let text = serde_json::to_string_pretty(store).map_err(|e| e.to_string())?;
     limits::write_private(&state_file(base), &format!("{text}\n")).map_err(|e| crate::io_words::cannot("write", state_file(base).display(), &e))
 }

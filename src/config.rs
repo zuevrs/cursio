@@ -2920,16 +2920,12 @@ fn write_state_file(
     written
 }
 
+/// A layout that is not to be read again (too big, not text, not a layout, newer than this build, or one that a restore began and did
+/// not end) is moved to `state.json.bad` without being read, and the next start begins clean. A link is not moved: it stays where it
+/// is and so does the file it points at, which may be the person's own in a repository, and what is in it is copied; the next save
+/// writes the new layout where the link points.
 fn move_aside_bad(path: &std::path::Path) {
-    let bad = path.with_extension("json.bad");
-    // A link is not moved: it stays where it is and so does the file it points at, which may be the person's own in a repository, and
-    // what is in it is copied. The next save writes the new layout where the link points.
-    let is_link = std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink());
-    let moved = if is_link { std::fs::copy(path, &bad).map(|_| ()) } else { std::fs::rename(path, &bad).or_else(|_| std::fs::copy(path, &bad).map(|_| ())) };
-    match moved {
-        Ok(()) => eprintln!("cursio: {} could not be read; it is kept as {}", path.display(), bad.display()),
-        Err(error) => eprintln!("cursio: {} could not be read, and could not be kept ({error})", path.display()),
-    }
+    let _ = crate::atomic_file::set_aside(path, crate::atomic_file::Aside::Move);
 }
 
 /// A layout file that cannot be read, or is not what this build reads (a newer one wrote it, or a crash cut it), would be taken
@@ -2951,11 +2947,7 @@ fn keep_what_cannot_be_read(path: &std::path::Path) {
     if !unreadable {
         return;
     }
-    let bad = path.with_extension("json.bad");
-    match std::fs::copy(path, &bad) {
-        Ok(_) => eprintln!("cursio: {} could not be read; it is kept as {}", path.display(), bad.display()),
-        Err(error) => eprintln!("cursio: {} could not be read, and could not be kept ({error})", path.display()),
-    }
+    let _ = crate::atomic_file::set_aside(path, crate::atomic_file::Aside::Copy);
 }
 
 #[cfg(test)]

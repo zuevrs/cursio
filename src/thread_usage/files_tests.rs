@@ -34,6 +34,22 @@ fn a_file_that_was_cut_half_way_or_is_of_another_shape_is_kept_beside_the_new_on
 }
 
 #[test]
+fn what_could_not_be_read_is_kept_for_the_person_alone_and_is_on_the_disk_before_the_record_takes_its_place() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = folder("kept-private");
+    let file = dir.join(FILE_NAME);
+    fs::write(&file, "not json at all").unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+    let before = crate::atomic_file::kit::synced_here();
+    record(&dir, "s1");
+    let copy = dir.join("thread-usage.json.bad");
+    assert_eq!(fs::read_to_string(&copy).unwrap(), "not json at all");
+    assert_eq!(fs::metadata(&copy).unwrap().permissions().mode() & 0o777, 0o600, "the copy is the person's alone, whoever could read the file");
+    assert_eq!(crate::atomic_file::kit::synced_here() - before, 2, "the copy and then the record are each on the disk once, in that order");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn threads_that_record_at_once_lose_none_of_what_they_record() {
     let dir = folder("threads");
     let threads: Vec<_> = (0..6)

@@ -104,24 +104,15 @@ fn load_in(dir: &Path) -> Store {
         .unwrap_or_default()
 }
 
-/// A file that is there and is not what a save writes (a crash cut it, or it is of another shape) would be replaced by a store that has
-/// only what is recorded now: it is kept once as `thread-usage.json.bad` first, and a copy that is there is replaced, so there is never
-/// a pile. A file with nothing in it has nothing to keep.
-fn keep_what_cannot_be_read(path: &Path) {
-    let Ok(bytes) = fs::read(path) else { return };
-    if bytes.iter().all(u8::is_ascii_whitespace) || serde_json::from_slice::<Store>(&bytes).is_ok() {
-        return;
-    }
-    let _ = fs::copy(path, path.with_extension("json.bad"));
-}
-
 fn save_in(dir: &Path, store: &Store) {
     let Ok(bytes) = serde_json::to_vec(store) else {
         return;
     };
     let _ = fs::create_dir_all(dir);
     let path = store_path(dir);
-    keep_what_cannot_be_read(&path);
+    // A file that is not what a save writes (a crash cut it, or it is of another shape) would be replaced by a store that has only
+    // what is recorded now: it is kept as `thread-usage.json.bad` first.
+    crate::atomic_file::keep_what_cannot_be_read::<Store>(&path);
     // Whole or not at all, where a link at the path points, and on the disk before it takes its place (`atomic_file`, b38): what a power
     // cut would leave empty is the whole of what was used, and this is written in the process of a Thread's engine (`cursio acp`), never
     // a window's, at most once for each `usage_update` that changed what was used (an agent says it about once for each reply).
