@@ -1285,8 +1285,9 @@ impl Drop for Held {
 /// A session that a test makes of its own (`connect(false)`) is closed when the thread of the test ends, which is libtest's one thread for
 /// each test: a session has no end of its own, so each one left the threads of its reading, its writing and its server in the process for
 /// good (the 548 tests of the chat's window left 3,654 threads in one process, where a process may have 4,096, and a run of many tests in one
-/// process died of `spawn` saying "Resource temporarily unavailable"). What it cannot end is the server's own loop of looking at its panes
-/// (`watch_panes`) and the plugin host that loop keeps alive: they go on for the life of the process.
+/// process died of `spawn` saying "Resource temporarily unavailable"). The server's own loop of looking at its panes (`watch_panes`) holds the
+/// server only for a look, so once the session's threads have ended and no pane's program is left, the server is dropped and its plugin host
+/// and that loop end with it (`server::watch_tests`).
 #[cfg(test)]
 fn ends_with_the_test(session: &Session) {
     thread_local! {

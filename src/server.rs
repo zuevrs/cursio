@@ -4832,7 +4832,7 @@ struct PortsLook {
 
 /// Every so often, looks at what is running in each pane and tells the
 /// windows when it changes.
-fn watch_panes(server: Arc<Server>) {
+fn watch_panes(watching: std::sync::Weak<Server>) {
     let mut pause = 200;
     // What was last found of the foreground of each pane, so that a program is not asked its name again and again.
     let mut looked: HashMap<u32, procinfo::Looked> = HashMap::new();
@@ -4840,6 +4840,11 @@ fn watch_panes(server: Arc<Server>) {
     loop {
         std::thread::sleep(Duration::from_millis(pause));
         pause = 700;
+        // The server is held only while it is looked at: one that nobody else holds (an embedded one, whose window is gone) is let go of,
+        // and its plugin host ends with it (`Drop for Server`), and so does this loop.
+        let Some(server) = watching.upgrade() else {
+            return;
+        };
         let panes: Vec<Arc<Pane>> = lock(&server.panes).values().cloned().collect();
         looked.retain(|id, _| panes.iter().any(|pane| pane.id == *id));
         ports_looks.retain(|id, _| panes.iter().any(|pane| pane.id == *id));
@@ -4929,7 +4934,7 @@ pub fn embedded() -> UnixStream {
 }
 
 fn start_watching(server: &Arc<Server>) {
-    let server = server.clone();
+    let server = Arc::downgrade(server);
     std::thread::Builder::new()
         .name("process watch".into())
         .spawn(move || watch_panes(server))
@@ -5143,6 +5148,11 @@ mod light_tests;
 #[cfg(test)]
 #[path = "server_light_attached_tests.rs"]
 mod light_attached_tests;
+
+/// The loop that looks at the panes holds its server only for a look, so a server that nobody else holds is dropped and its plugin host ends.
+#[cfg(test)]
+#[path = "server_watch_tests.rs"]
+mod watch_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
