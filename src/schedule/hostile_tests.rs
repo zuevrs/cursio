@@ -59,7 +59,7 @@ pub(super) fn by_every_split(glob: &str, path: &str) -> bool {
             let rest = rest.strip_prefix('/').unwrap_or(rest);
             places().any(|n| by_every_split(rest, &path[n..]))
         }
-        '*' => places().take_while(|&n| path[..n].chars().next_back() != Some('/')).any(|n| by_every_split(rest, &path[n..])),
+        '*' => places().take_while(|&n| !path[..n].ends_with('/')).any(|n| by_every_split(rest, &path[n..])),
         _ => {
             let mut chars = path.chars();
             let took = chars.next();
