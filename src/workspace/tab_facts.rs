@@ -84,6 +84,17 @@ struct Said {
     at: Option<u64>,
 }
 
+impl FactsState {
+    /// What the agent in a pane said last, as the card has it: the first sentence (cut once, by `last_text`), who said it, and when this
+    /// window saw it change. The `Last` row of a tab and the sentence on each row of its programs both read it here, so which words they
+    /// are is decided in one place. A pane that has said nothing has none.
+    fn last_of(&self, id: PaneId) -> Option<Last> {
+        let said = self.said.get(&id)?;
+        let (text, who) = said.text.as_ref()?;
+        Some(Last { text: text.clone(), who: who.clone(), at: said.at })
+    }
+}
+
 /// The name that a `HEAD` is shown by, as the panes' projects have it.
 fn head_name(head: &facts::Head) -> Option<&str> {
     match head {
@@ -361,7 +372,11 @@ impl Workspace {
             pane: id,
             mark: (tile.tint, tile.face),
             program,
-            agent: agent.map(|agent| facts::AgentLine { name: agent.title().to_string(), state: badge.look.state() }),
+            agent: agent.map(|agent| facts::AgentLine {
+                name: agent.title().to_string(),
+                state: badge.look.state(),
+                said: self.facts.last_of(id).map(|last| last.text),
+            }),
             folder: terminal.cwd.as_ref().map(|cwd| cwd.display().to_string()),
             exited: terminal.exited,
             parent: self.session.parent_pane(id),
@@ -386,9 +401,7 @@ impl Workspace {
                 found.branch = self.pane_branch(pane);
             }
             if found.last.is_none() {
-                found.last = self.facts.said.get(&id).and_then(|said| {
-                    said.text.as_ref().map(|(text, who)| Last { text: text.clone(), who: who.clone(), at: said.at })
-                });
+                found.last = self.facts.last_of(id);
             }
             ports.extend(pane.terminal.read(cx).ports.iter().copied());
         }

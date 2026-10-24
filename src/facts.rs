@@ -557,6 +557,8 @@ pub struct AgentLine {
     pub name: String,
     /// How it says it is, as its tab takes it; none is an agent that has said nothing, and a row has no word for that.
     pub state: Option<AgentState>,
+    /// The first sentence of what it said last (`first_sentence`, the words the tab's `Last` row has); none when it has said nothing.
+    pub said: Option<String>,
 }
 
 /// What the window has of one pane, for the list of programs in the card of a tab (and, for its own panes alone, the pile of its row): the
@@ -597,6 +599,9 @@ pub struct ProgramRow<M> {
     pub tone: Tone,
     /// Another pane began it, and that one has a row above it.
     pub kid: bool,
+    /// What the agent in the pane said last, in one sentence (`AgentLine::said`): the row says it between the name and the folder, so
+    /// that two agents in a tab are told apart by their own words. A program that is no agent has none.
+    pub said: Option<String>,
 }
 
 /// Whether a pane has a row: its program ended, an agent runs in it, or the program in front is no shell. A shell at its prompt is
@@ -686,6 +691,7 @@ fn row_of<M: Clone>(line: &PaneLine<M>, kid: bool, home: Option<&Path>) -> Progr
         word,
         tone,
         kid,
+        said: line.agent.as_ref().and_then(|agent| agent.said.as_deref()).map(str::trim).filter(|said| !said.is_empty()).map(str::to_string),
     }
 }
 
@@ -1201,6 +1207,8 @@ pub fn ports_due(last: Option<Instant>, changed_at: Option<Instant>, now: Instan
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
+mod said_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1690,7 +1698,7 @@ mod tests {
     }
 
     fn agent(pane: u32, name: &str, state: Option<AgentState>) -> PaneLine<u32> {
-        PaneLine { agent: Some(AgentLine { name: name.to_string(), state }), ..program(pane, "claude") }
+        PaneLine { agent: Some(AgentLine { name: name.to_string(), state, said: None }), ..program(pane, "claude") }
     }
 
     fn rows(lines: &[PaneLine<u32>]) -> Vec<ProgramRow<u32>> {
