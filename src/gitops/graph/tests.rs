@@ -280,8 +280,8 @@ fn a_branch_with_two_commits_over_the_base_is_two_rows_and_the_commit_where_it_l
     assert_eq!(forks(&found), [false, false, true]);
     assert_eq!(found.rows[0].refs, ["feat/session"]);
     assert_eq!(found.rows[2].refs, ["main"]);
-    assert_eq!(found.rows[0].parents, [first.clone()]);
-    assert_eq!(found.rows[1].parents, [start.clone()]);
+    assert_eq!(found.rows[0].parents, std::slice::from_ref(&first));
+    assert_eq!(found.rows[1].parents, std::slice::from_ref(&start));
     assert!(found.rows[2].parents.is_empty(), "the first commit has no parent");
     let top = &found.rows[0].commit;
     assert_eq!((top.author.as_str(), top.subject.as_str(), top.time), ("Lena", "Third line", 3_000));
