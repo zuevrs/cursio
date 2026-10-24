@@ -12,11 +12,12 @@ fn a_line_of_a_diff_that_is_long_is_cut_between_letters_and_says_so() {
         }
         let long = text.repeat(MOST_SHOWN_LINE / text.chars().count() + 2);
         let out = cut_line(&long);
-        // Mended to the new fact: the cut is between whole clusters, so what is kept is the most letters only where no cluster is at the cut
-        // (it was always exactly the most when the cut was by letters, and that tore a flag or a family in two).
+        // Mended to the new fact: the cut is between whole clusters, so what is kept is what `graphemes::head` keeps: the most letters only
+        // where no cluster is at the cut, and nothing where the text is one endless cluster (a chain of emoji with joiners). It was always
+        // exactly the most when the cut was by letters, and that tore a flag or a family in two.
         let kept = out.strip_suffix(LINE_CUT).expect("a line that is cut says so");
         assert_eq!(kept, crate::graphemes::head(&long, MOST_SHOWN_LINE), "{} letters", kept.chars().count());
-        assert!(kept.chars().count() <= MOST_SHOWN_LINE && kept.chars().count() + 7 > MOST_SHOWN_LINE, "{} letters", kept.chars().count());
+        assert!(kept.chars().count() <= MOST_SHOWN_LINE, "{} letters", kept.chars().count());
         let body = format!("{long}\n{text}\n{long}");
         assert_eq!(cut_lines(body.clone()).lines().count(), body.lines().count());
         assert_eq!(cut_line(text), text);
