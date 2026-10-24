@@ -695,7 +695,7 @@ fn cut(text: &str, most: usize) -> String {
     if text.chars().count() <= most {
         return text;
     }
-    let kept: String = text.chars().take(most.saturating_sub(1)).collect();
+    let kept = crate::graphemes::head(&text, most.saturating_sub(1));
     format!("{kept}\u{2026}")
 }
 
@@ -2569,3 +2569,6 @@ mod tests {
         assert!(js.contains("paddingLeft"), "iframe padding offset must be present");
     }
 }
+
+#[cfg(test)]
+mod cluster_cut_tests;
