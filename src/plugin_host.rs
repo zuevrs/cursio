@@ -4328,12 +4328,14 @@ pub fn read_source_record(data_dir: &Path, id: &str) -> Option<PluginSource> {
     serde_json::from_str(&raw).ok()
 }
 
-/// Atomically writes `<data_dir>/plugins/<id>/source.json`.
+/// Atomically writes `<data_dir>/plugins/<id>/source.json`. A record that cannot be read (a crash cut it, a hand edit) was read as none
+/// (`read_source_record`) and this takes its place, so it is kept as `source.json.bad` first.
 pub fn write_source_record(data_dir: &Path, id: &str, record: &PluginSource) -> Result<(), String> {
     let path = source_record_path(data_dir, id);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
     }
+    crate::atomic_file::keep_what_cannot_be_read::<PluginSource>(&path);
     let tmp = path.with_extension(format!("json.tmp.{}", std::process::id()));
     let body = serde_json::to_string_pretty(record).map_err(|e| format!("encode source.json: {e}"))?;
     std::fs::write(&tmp, format!("{body}\n")).map_err(|e| format!("write {}: {e}", tmp.display()))?;
@@ -4357,6 +4359,8 @@ mod hostile_tests;
 mod wait_tests;
 #[cfg(test)]
 mod kept_tests;
+#[cfg(test)]
+mod source_record_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
