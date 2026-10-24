@@ -543,6 +543,14 @@ const SPIN: [&str; 10] = [
 
 /// How long an agent has to answer `initialize`.
 const START_WITHIN: Duration = Duration::from_secs(30);
+/// How long an agent that a launcher starts (`npx -y`, `bunx`, `pnpx`, `uvx`, `pipx`: `asked::fetches`) has to answer `initialize`. The
+/// launcher asks the registry when it starts and downloads a new release before it runs it, and the agent speaks only after. Measured on one
+/// machine at a load of about 20, with an `initialize` sent to the real adapter: the cached program run directly answered in 2.3 s, `npx -y`
+/// in 5.2 s, and the first start after a release had replaced the cached one took 15.5 s on a fast link, so 30 s is about twice the worst of
+/// those and a link at half that speed was past it. On 2026-10-24 the registry's requests timed out twice (`ETIMEDOUT`) inside the 30 s that
+/// a Thread gave it, and it was ended with a question about the protocol. The window is as long as a session is given (`SESSION_WITHIN`) and
+/// kept apart from it: that one is for an agent that has already answered.
+const FETCHING_START_WITHIN: Duration = Duration::from_secs(120);
 /// How long an agent that is asked for a session (`session/new`, `session/load`, `session/resume`) may say nothing before it is
 /// given up on: Ctrl-C leaves at any time, but a chat that waits for ever on one that never answers says nothing of why.
 pub(super) const SESSION_WITHIN: Duration = Duration::from_secs(120);
@@ -667,6 +675,8 @@ pub struct Engine {
     pub(super) ended_children: HashMap<u32, Option<String>>,
     /// Last cumulative `(usage, cost_nanos)` reported by `usage_update` in this session, for computing the delta.
     pub(super) last_usage: Option<(crate::sessions::Usage, u64)>,
+    /// Whether the terminal's own screen was told that a launcher is still at work, past the window of a program on the disk (see `tick`): once.
+    fetching_said: bool,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -750,6 +760,7 @@ impl Engine {
             compacting: false,
             ended_children: HashMap::new(),
             last_usage: None,
+            fetching_said: false,
         }
     }
 

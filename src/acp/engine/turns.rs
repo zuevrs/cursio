@@ -776,13 +776,23 @@ impl Engine {
             out.push(Out::Chat(chat::Event::Beat));
         }
         match self.phase {
-            Phase::Init(_) if self.now.saturating_sub(self.since) > START_WITHIN => {
-                // What it printed first says why better than a question does: that it died on a stack trace, say.
-                let words = match self.first_printed.first() {
-                    Some(first) => format!("the agent did not answer `initialize`; the first it printed was: {}", cut(first.trim(), 200)),
-                    None => "the agent did not answer `initialize`: does it speak the Agent Client Protocol?".to_string(),
+            Phase::Init(_) if self.now.saturating_sub(self.since) > self.start_within() => {
+                // What it printed first says why better than a question does: that it died on a stack trace, say. A launcher that printed
+                // nothing is told by what it is: the agent has not been run yet, so there is nothing to ask whether it speaks the protocol.
+                let words = match (self.first_printed.first(), self.launcher()) {
+                    (Some(first), _) => format!("the agent did not answer `initialize`; the first it printed was: {}", cut(first.trim(), 200)),
+                    (None, Some(program)) => self.launcher_words(program),
+                    (None, None) => "the agent did not answer `initialize`: does it speak the Agent Client Protocol?".to_string(),
                 };
                 self.fatal(words, out);
+            }
+            // A launcher is past the window of a program on the disk and is given more: the terminal's own screen says so, once. The Thread is
+            // told nothing, for any row of the log takes away its line of the start (`Starting NAME...` is drawn while the log is empty).
+            Phase::Init(_) if !self.fetching_said && self.launcher().is_some() && self.now.saturating_sub(self.since) > START_WITHIN => {
+                self.fetching_said = true;
+                let name = self.launcher().map(base_name).unwrap_or_default();
+                let shown = self.look.dim(&format!("still starting `{name}`: it may be downloading a new release"));
+                self.note(out, &shown);
             }
             // Nobody is waited for, and the agent is silent: not a person who is choosing a way to sign in, and not an agent that
             // goes on saying things (loading a session tells all of it). The agent's own sign-in (`Phase::Auth`) is waited for
@@ -837,6 +847,35 @@ impl Engine {
             }
             _ => {}
         }
+    }
+
+    /// The program that starts the agent, when that one fetches what it runs (`npx`, `bunx` ...: `asked::fetches`); none for a program on the
+    /// disk, and for a command with no program in it.
+    fn launcher(&self) -> Option<&str> {
+        self.opts.command.first().map(String::as_str).filter(|program| crate::asked::fetches(program))
+    }
+
+    /// How long the agent has to answer `initialize`: a launcher is given longer, for it asks the registry and downloads before it runs it.
+    fn start_within(&self) -> Duration {
+        if self.launcher().is_some() { FETCHING_START_WITHIN } else { START_WITHIN }
+    }
+
+    /// What a launcher that had its whole window and printed nothing is told by: its name, what usually holds it up, and the one thing to
+    /// press, which is the window's own button for how this Thread ended (`chat_states::state_buttons_of`: the card of a Thread that was
+    /// asked for a session says `Try again`, the band of one that was not says `Resume Thread`). A terminal has neither, and a Thread that
+    /// was to fork a session has its own way out (`stays`), so they say no more.
+    fn launcher_words(&self, program: &str) -> String {
+        let name = base_name(program);
+        let registry = if matches!(name.as_str(), "uvx" | "pipx") { "PyPI" } else { "the npm registry" };
+        let press = match (self.chat.on, self.opts.resume.is_some(), self.opts.fork.is_some()) {
+            (true, true, _) => " Try again starts it once more.",
+            (true, false, false) => " Resume Thread tries again.",
+            _ => "",
+        };
+        let within = crate::elapsed::span(FETCHING_START_WITHIN.as_secs());
+        format!(
+            "`{name}` did not start the agent in {within}: a slow or missing network is the usual cause. It asks {registry} when it starts and downloads a new release first.{press}"
+        )
     }
 
     pub(super) fn gone(&mut self, code: Option<i32>, out: &mut Vec<Out>) {

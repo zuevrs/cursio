@@ -26,6 +26,7 @@ mod omp_retry_line;
 mod omp_config_backup;
 mod start_prompt;
 mod start_studies;
+mod launcher_start;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {
