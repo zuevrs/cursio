@@ -1262,6 +1262,30 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_status_line_is_cursios_by_the_link_of_a_mac_computer_without_regard_to_case_as_it_is_by_the_file_of_a_build() {
+        // The link is known by where an update puts it, through the one rule of every place that has a path (`remote_update::is_cursio_path`),
+        // and this place lowers the whole path before it asks. The first two lines were known before the one rule; the third is what it adds:
+        // a volume that does not tell the cases apart reads the link written in capitals as the same file (the tail of the path used to be
+        // compared as written, and only the name of a file was lowered).
+        for ours in [
+            "/Users/Me/.cursio/bin/current statusline",
+            "'/Users/My Name/.cursio/bin/current' statusline",
+            "/Users/me/.Cursio/Bin/Current statusline",
+        ] {
+            assert!(is_ours(ours), "{ours}");
+        }
+        // A program that is only called `current` is no one's but its owner's, in any case.
+        for not in [
+            "/usr/local/bin/Current statusline",
+            "Current statusline",
+            "/Users/Me/.cursio/bin/Current/x statusline",
+            "/Users/Me/.cursio/bin2/current statusline",
+        ] {
+            assert!(!is_ours(not), "{not}");
+        }
+    }
+
     // ---- how it is said
 
     #[test]
