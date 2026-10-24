@@ -124,7 +124,7 @@ impl Render for ChatView {
         // In a pane that is narrower than the column and twice the strip's reach, the words stop short of the strip at the left, which stands in
         // the edge and never over them; the right edge is the scroll bar's and gives up nothing (`history_rail::gutter`).
         let gutter = self.rail.read(cx).gutter();
-        // Where the foot of what sticks to the top is drawn in this frame, for the rows to be cut at on the glass (`cursor::below_stand`).
+        // Where the foot of what sticks to the top is drawn in this frame, for the rows to be cut at where the pane is see-through (`cursor::below_stand`).
         let foot = cursor::Foot::default();
         let rows = {
             let (terminal, view, mono) = (terminal.clone(), view.clone(), mono.clone());
@@ -176,7 +176,7 @@ impl Render for ChatView {
             let foot = foot.clone();
             MessageScroller::new("chat-list", self.list.clone(), move |at, window, cx| {
                 let row = rest::under(row_at(at, window, cx), at + 1 == list_count, room);
-                if theme.glass { cursor::below_stand(row, &foot) } else { row }
+                if theme.pane_is_see_through() { cursor::below_stand(row, &foot) } else { row }
             })
             .jump_button(self.pill_allowed())
             // Each row brings the room above it (see `slots`), and stands in a column of its own that is as wide as a line
@@ -736,12 +736,13 @@ impl Render for ChatView {
                                     // The message that is being answered sticks to the top, with the drawer of to-dos docked under it. What
                                     // they stand on is the pane's own ground from the top of the list to their foot, with the eight points of
                                     // air over them and the four between them in it: the list scrolls under all of that, and a half line of
-                                    // the answer must not show in the air over the card (T2-8). On the glass the pane lets the desktop through
-                                    // and a solid ground would show as a square round the card: there the stand has no fill and the rows are
+                                    // the answer must not show in the air over the card (T2-8). Where the pane is see-through (the glass lets the
+                                    // desktop through, and a card that is only a part of itself, as in every plain look, lets the window under it
+                                    // through) a solid ground would show as a square round the card: there the stand has no fill and the rows are
                                     // cut at its foot instead (`cursor::below_stand`), which hides the same rows and leaves the pane as it is.
                                     .when(sticky.is_some() || todos.is_some(), |this| {
                                         let stand = div().flex().flex_col().gap(px(S1)).pt(px(S2)).children(sticky).children(todos);
-                                        let stand = if theme.glass { stand.child(cursor::foot_mark(&foot)) } else { stand.bg(pane(theme)) };
+                                        let stand = if theme.pane_is_see_through() { stand.child(cursor::foot_mark(&foot)) } else { stand.bg(pane(theme)) };
                                         this.child(
                                             in_column(named(stand, || "chat-sticky-ground".to_string())).absolute().top_0().left_0().right_0().pl(px(S4 + gutter)).pr(px(S4)),
                                         )

@@ -489,6 +489,14 @@ impl Theme {
         theme
     }
 
+    /// Whether the pane of a conversation lets what is behind it show through: on the glass, and in any look whose card is only a part of itself
+    /// (every plain scheme: 0.74 of itself in a light look, 0.78 in a dark one), where the pane is not the terminal's own colour either. A ground
+    /// of the terminal's colour laid on such a pane shows as a square round whatever stands on it, so what has to stand on the pane's own ground
+    /// (the stand under the sticky card of a Thread) has no fill there and the rows that pass under it are cut instead.
+    pub fn pane_is_see_through(&self) -> bool {
+        self.glass || self.card.a < 1.0
+    }
+
     /// What the writing field of a conversation is on this theme, as one colour: its fill over the pane, which is the terminal's
     /// background (`field_ground_of`).
     pub fn field_ground(&self) -> Hsla {
@@ -1421,6 +1429,25 @@ mod tests {
         let dark = Theme::from_scheme(schemes::default_for(Appearance::Dark));
         assert!(dark.glassy().card.a > dark.card.a, "a dark card is the more solid for it");
         assert_eq!(dark.bar.a, 0.0, "the bar has no fill without the glass");
+    }
+
+    /// The pane lets what is behind it through on the glass, and wherever the card is only a part of itself; a card that is solid is the pane
+    /// itself, the terminal's own colour. Said for every scheme, plain and on the glass, and printed as a table (`-- --nocapture`) for the report
+    /// of `fix50_sticky_ground_light`: the stand under the sticky card of a Thread keeps its solid fill only where the pane is not see-through.
+    #[test]
+    fn the_pane_is_see_through_on_the_glass_and_where_the_card_is_only_a_part_of_itself() {
+        let solid = |theme: Theme| Theme { card: Hsla { a: 1.0, ..theme.card }, ..theme };
+        let stand = |theme: Theme| if theme.pane_is_see_through() { "no fill" } else { "solid" };
+        let mut table = String::from("| scheme | family | card.a | stand | card.a on the glass | stand on the glass |\n|---|---|---|---|---|---|");
+        for scheme in schemes::all() {
+            let (plain, glass, name) = (Theme::from_scheme(scheme), Theme::from_scheme(scheme).glassy(), scheme.name);
+            assert_eq!(plain.pane_is_see_through(), plain.card.a < 1.0, "{name}: with no glass it is the card that says it");
+            assert!(glass.pane_is_see_through() && glass.card.a < 1.0, "{name}: the glass lets the desktop through");
+            assert!(!solid(plain).pane_is_see_through(), "{name}: a solid card with no glass is the pane's own colour");
+            assert!(Theme { glass: true, ..solid(plain) }.pane_is_see_through(), "{name}: the glass is see-through whatever its card says");
+            table.push_str(&format!("\n| {name} | {:?} | {:.2} | {} | {:.2} | {} |", scheme.family, plain.card.a, stand(plain), glass.card.a, stand(glass)));
+        }
+        eprintln!("{table}");
     }
 
     #[test]

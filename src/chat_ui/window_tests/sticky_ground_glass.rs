@@ -228,6 +228,10 @@ fn round_the_stand(boxes: &std::collections::BTreeMap<String, (f32, f32, f32, f3
 /// One look, with the list read from its end up to its start, a turn of the wheel at a time: `Err` says the first thing that was not as it
 /// must be, so that a run tells every look that is wrong and not only the first.
 fn read_look(window: &mut Window, cx: &mut App, view: &Entity<ChatView>, todos: bool, look: &str, theme: Theme, see_through: bool) -> Result<(), String> {
+    // What the window asks the theme and what this look is said to be by hand must be the same fact, or the rest says nothing about the window.
+    if theme.pane_is_see_through() != see_through {
+        return Err(format!("{look}: `Theme::pane_is_see_through` says {}, and the look is said by hand to be {see_through}", theme.pane_is_see_through()));
+    }
     view.update(cx, |view, cx| view.set_theme(theme, cx));
     view.update(cx, |view, cx| view.list.update(cx, |list, cx| list.scroll_to_end(cx)));
     let (mut stood, mut with_drawer, mut with_both, mut cut) = (0, 0, 0, 0);

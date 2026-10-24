@@ -520,7 +520,7 @@ impl ChatView {
     }
 }
 
-// ---- what the card stands on, on the glass ----------------------------------------------------------------------------------------
+// ---- what the card stands on, where the pane is see-through -----------------------------------------------------------------------
 
 /// Where the foot of the stand (the air over the card that sticks, the card, and the drawer of to-dos under it) was laid out in this frame.
 /// It is made for each frame, so a frame that has no stand leaves it none.
@@ -536,10 +536,11 @@ pub(super) fn foot_mark(foot: &Foot) -> AnyElement {
 }
 
 /// A row of the list that is painted only from the foot of the stand down. The stand stands on the pane's own ground where the pane is solid:
-/// the list scrolls under all of it and nothing of the answer shows in the air over the card (T2-8). Where the pane lets the desktop through
-/// that ground cannot be one, a solid fill shows as a square at the corners of the card and in the air round it (`fix39_sticky_ground_glass`),
-/// so there the stand has none and the rows are cut at its foot: only what is painted changes, a row is laid out where it was, and what sticks
-/// is made of the same rows as before.
+/// the list scrolls under all of it and nothing of the answer shows in the air over the card (T2-8). Where the pane is see-through
+/// (`Theme::pane_is_see_through`: the glass lets the desktop through, and a card that is a part of itself, as in every plain look, lets the
+/// window under it through) that ground cannot be one, a solid fill shows as a square at the corners of the card and in the air round it
+/// (`fix39_sticky_ground_glass`, `fix50_sticky_ground_light`), so there the stand has none and the rows are cut at its foot: only what is
+/// painted changes, a row is laid out where it was, and what sticks is made of the same rows as before.
 pub(super) fn below_stand(row: AnyElement, foot: &Foot) -> AnyElement {
     BelowStand { row, foot: foot.clone() }.into_any_element()
 }
