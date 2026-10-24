@@ -14,7 +14,9 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-type Boxes = BTreeMap<String, (f32, f32, f32, f32)>;
+/// What a drawn control occupies: left, top, width, height.
+type Rect = (f32, f32, f32, f32);
+type Boxes = BTreeMap<String, Rect>;
 
 const SHORT: [&str; 3] = ["Allow once", "Always allow", "Reject"];
 /// What Claude Code's dialog offers: a sentence for the second and the third, which the card cuts and puts one under the other.
@@ -42,11 +44,11 @@ fn size_to(window: &mut Window, cx: &mut App, width: f32) {
     }
 }
 
-fn right(b: (f32, f32, f32, f32)) -> f32 {
+fn right(b: Rect) -> f32 {
     b.0 + b.2
 }
 
-fn bottom(b: (f32, f32, f32, f32)) -> f32 {
+fn bottom(b: Rect) -> f32 {
     b.1 + b.3
 }
 
@@ -55,7 +57,7 @@ fn near(a: f32, b: f32) -> bool {
 }
 
 /// The buttons of the offers of `pane`, by the place of the offer in the agent's list.
-fn buttons(boxes: &Boxes, pane: u32) -> Vec<(usize, (f32, f32, f32, f32))> {
+fn buttons(boxes: &Boxes, pane: u32) -> Vec<(usize, Rect)> {
     let prefix = format!("chat-family-choose-{pane}-");
     let mut found: Vec<_> = boxes.iter().filter_map(|(name, at)| Some((name.strip_prefix(&prefix)?.parse().ok()?, *at))).collect();
     found.sort_by_key(|(at, _)| *at);
@@ -63,7 +65,7 @@ fn buttons(boxes: &Boxes, pane: u32) -> Vec<(usize, (f32, f32, f32, f32))> {
 }
 
 /// How many rows of buttons there are: the places that they begin at, top to bottom.
-fn rows_of_buttons(found: &[(usize, (f32, f32, f32, f32))]) -> usize {
+fn rows_of_buttons(found: &[(usize, Rect)]) -> usize {
     let mut tops: Vec<f32> = found.iter().map(|(_, at)| at.1).collect();
     tops.sort_by(f32::total_cmp);
     tops.dedup_by(|a, b| near(*a, *b));
