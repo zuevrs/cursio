@@ -945,3 +945,109 @@ fn an_omp_frame_over_the_bound_is_talk_and_the_turn_still_ends() {
     talk.says(chat::Input::Say { text: "next".into(), files: vec![] });
     assert_eq!(talk.sent.last().unwrap()["method"], "session/prompt");
 }
+
+// ---- the cells that were left for the end: the answer to `authenticate`, a null error, a flood of answers to settings, a flood of omp ends
+
+#[test]
+fn an_answer_of_the_wrong_shape_to_authenticate_is_a_sign_in_or_the_end_in_words() {
+    let hello = json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 1, "authMethods": [{"id": "oauth", "name": "Sign in with Google"}]}});
+    let asked = || {
+        let mut talk = Talk::new(Options { auth: Some("oauth".into()), ..options(false) });
+        talk.ev(Ev::Start);
+        talk.hears(hello.clone());
+        assert_eq!(talk.sent[1]["method"], "authenticate");
+        talk
+    };
+    // What is no failure is a sign-in, whatever it holds; and an answer with no result at all is a null one.
+    for message in [
+        json!({"jsonrpc": "2.0", "id": 2, "result": null}),
+        json!({"jsonrpc": "2.0", "id": 2, "result": []}),
+        json!({"jsonrpc": "2.0", "id": 2, "result": "ok"}),
+        json!({"jsonrpc": "2.0", "id": 2, "result": 7}),
+        json!({"jsonrpc": "2.0", "id": 2, "result": {"anything": [1, 2]}}),
+        json!({"jsonrpc": "2.0", "id": 2}),
+    ] {
+        let mut talk = asked();
+        talk.hears(message.clone());
+        assert_eq!(talk.sent[2]["method"], "session/new", "{message}");
+        assert_eq!(talk.exit, None, "{message}");
+        // The same answer again is nothing.
+        let sent = talk.sent.len();
+        talk.hears(message);
+        assert_eq!(talk.sent.len(), sent);
+    }
+    // What is a failure is the end, in words, whatever it holds.
+    for error in [json!(7), json!(null), json!("no"), json!({}), json!({"code": "x", "message": 7}), json!({"code": -32000, "message": "no", "data": [1]})] {
+        let mut talk = asked();
+        talk.hears(json!({"jsonrpc": "2.0", "id": 2, "error": error.clone()}));
+        assert_eq!(talk.exit, Some(1), "{error}");
+        assert!(talk.plain().contains("signing in failed"), "{error}: {}", talk.plain());
+    }
+}
+
+#[test]
+fn an_agent_that_writes_a_null_error_beside_its_result_is_not_taken_to_have_failed() {
+    // An agent that writes both, as the old JSON-RPC had it, means the result: the error that is null says there was none. What is
+    // an error, and an error that stands alone, even a null one, is still a failure.
+    assert!(matches!(parse(r#"{"jsonrpc":"2.0","id":1,"result":{"a":1},"error":null}"#), Some(Message::Response { result: Ok(_), .. })));
+    assert!(matches!(parse(r#"{"jsonrpc":"2.0","id":1,"result":null,"error":{"code":-1,"message":"no"}}"#), Some(Message::Response { result: Err(_), .. })));
+    assert!(matches!(parse(r#"{"jsonrpc":"2.0","id":1,"error":null}"#), Some(Message::Response { result: Err(_), .. })));
+    // The whole way, from the first answer to the end of a turn: none of them is a failure, and the Thread says nothing of one.
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+    talk.ev(Ev::Start);
+    talk.hears(json!({"jsonrpc": "2.0", "id": 1, "error": null, "result": {"protocolVersion": 1, "agentInfo": {"name": "fake"}, "agentCapabilities": {}, "authMethods": []}}));
+    assert_eq!(talk.sent[1]["method"], "session/new");
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "error": null, "result": {"sessionId": "s1"}}));
+    assert_eq!(talk.sent.last().unwrap()["method"], "session/prompt");
+    talk.heard();
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "error": null, "result": {"stopReason": "end_turn"}}));
+    let told = talk.heard();
+    assert_eq!(dones(&told), 1, "{told:?}");
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::Note { bad: true, .. })), "{told:?}");
+    assert_eq!(talk.exit, None);
+}
+
+#[test]
+fn a_flood_of_answers_to_one_change_of_a_setting_and_of_option_updates_is_told_within_what_is_kept() {
+    let mut talk = Talk::new(chatty());
+    talk.up_saying(omps_options());
+    talk.heard();
+    talk.says(chat::Input::Set { id: "model".into(), value: "m2".into() });
+    let call = talk.sent.last().unwrap()["id"].clone();
+    for _ in 0..10_000 {
+        talk.hears(json!({"jsonrpc": "2.0", "id": call.clone(), "result": {}}));
+    }
+    let sent = talk.sent.len();
+    for n in 0..10_000 {
+        let mut options = omps_options();
+        options["configOptions"][1]["currentValue"] = json!(if n % 2 == 0 { "m1" } else { "m2" });
+        talk.update(json!({"sessionUpdate": "config_option_update", "configOptions": options["configOptions"].clone()}));
+    }
+    assert_eq!(talk.sent.len(), sent, "an update is not answered");
+    let live = talk.heard().len();
+    assert!(live <= 20_000, "{live} events told for 10,000 updates");
+    // A window that comes late is told within what is kept, and has the settings as they are now.
+    talk.says(chat::Input::Resend);
+    let told = talk.heard();
+    assert!(told.len() <= MOST_KEPT_EVENTS + 100, "{} events for a window that comes late", told.len());
+    assert_eq!(settings_told(&told)[1].current, "m2");
+    // And a turn goes and ends.
+    talk.says(chat::Input::Say { text: "go".into(), files: vec![] });
+    assert_eq!(talk.sent.last().unwrap()["method"], "session/prompt");
+    let id = last_id(&talk);
+    ends_turn(&mut talk, id);
+    assert_eq!(dones(&talk.heard()), 1);
+    assert_eq!(talk.exit, None);
+}
+
+#[test]
+fn a_flood_of_ends_of_one_prompt_from_omp_answers_it_once() {
+    let ends = [r#"{"type":"agent_end","messages":[]}"#, r#"{"type":"prompt_result","status":"ok"}"#, r#"{"type":"session_settled","status":"idle"}"#];
+    let mut bridge = OmpRpcBridge::new();
+    bridge.from_engine(&json!({"jsonrpc": "2.0", "id": 4, "method": "session/prompt", "params": {"sessionId": "s1", "prompt": [{"type": "text", "text": "hello"}]}}).to_string());
+    let mut answers = 0;
+    for n in 0..30_000 {
+        answers += responses(&bridge.from_rpc(ends[n % 3]).1);
+    }
+    assert_eq!(answers, 1);
+}
