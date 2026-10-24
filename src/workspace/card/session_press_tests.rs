@@ -6,6 +6,14 @@ use super::*;
 use crate::workspace::popover_kit::{click_at, spots};
 use gpui_kit::{Entity, TestAppContext};
 
+/// What the ids of the sessions of one test carry, so that no earlier run has marked them. The marks that a press on Archive leaves are saved in
+/// the folder that `config::data_dir()` names, which in `cargo test` is `cursio-test-home-<process id>`, and nothing removes it: process ids come
+/// round, so a process that is given the id of an earlier one reads what that one saved. With a fixed id such as `quick-2` already archived, the
+/// second press was said to have "archived the next session" (and `session-earlier-1` was not drawn at all) on a build that had not changed.
+fn this_run() -> u64 {
+    session_marks::now_ms()
+}
+
 /// The stamp that a press on Archive left (when the rows moved, and where the pointer was), put an hour on: the frames of a build at opt-level 0 take
 /// longer than the hold, and what is checked is the rule and not the speed of the machine. Gives where the pointer was.
 fn keep_the_hold(cx: &mut TestAppContext, view: &Entity<Workspace>) -> (f32, f32) {
@@ -29,7 +37,12 @@ fn the_buttons_are_held_back_until_the_hand_has_moved_or_rested() {
 
 #[gpui_kit::test]
 fn two_quick_presses_on_archive_archive_one_session_and_not_two(cx: &mut TestAppContext) {
-    let list = vec![past("quick-1", "Fix the loader", 60), past("quick-2", "Write the changelog", 120), past("quick-3", "Tune the build", 180)];
+    let run = this_run();
+    let list = vec![
+        past(&format!("quick-{run}-1"), "Fix the loader", 60),
+        past(&format!("quick-{run}-2"), "Write the changelog", 120),
+        past(&format!("quick-{run}-3"), "Tune the build", 180),
+    ];
     let (_guard, handle, view) = panel(cx, 244.0, list.clone());
     settle(cx, handle);
     point_at(cx, handle, "session-earlier-0");
@@ -67,7 +80,12 @@ fn two_quick_presses_on_archive_archive_one_session_and_not_two(cx: &mut TestApp
 
 #[gpui_kit::test]
 fn a_hand_that_has_moved_on_means_its_next_press(cx: &mut TestAppContext) {
-    let list = vec![past("moved-1", "Fix the loader", 60), past("moved-2", "Write the changelog", 120), past("moved-3", "Tune the build", 180)];
+    let run = this_run();
+    let list = vec![
+        past(&format!("moved-{run}-1"), "Fix the loader", 60),
+        past(&format!("moved-{run}-2"), "Write the changelog", 120),
+        past(&format!("moved-{run}-3"), "Tune the build", 180),
+    ];
     let (_guard, handle, view) = panel(cx, 244.0, list.clone());
     settle(cx, handle);
     point_at(cx, handle, "session-earlier-0");
