@@ -146,13 +146,6 @@ fn tag(item: &Item) -> String {
     }
 }
 
-/// What the room of the Thread wants in this frame: what `render` is given as `wants_middle`.
-fn room_wants_middle(view: &ChatView, cx: &App) -> bool {
-    let (states, terminal) = (view.states.read(cx), view.terminal.read(cx));
-    let starting = terminal.chat().is_some_and(|log| !log.ready && !log.over && log.items.is_empty() && log.asked().is_none());
-    states.plain_fresh(cx) || (starting && !states.covers(cx))
-}
-
 /// The names of what stood in the room in the frame that was drawn: the states and the lines of the start.
 fn room_names() -> String {
     let all = crate::probe::all();
@@ -177,7 +170,7 @@ fn log_line(view: &ChatView, cx: &App) -> String {
         log.session,
         terminal.began_anew(),
         view.states.read(cx).line(cx),
-        room_wants_middle(view, cx),
+        view.wants_middle(cx),
         room_names(),
     )
 }

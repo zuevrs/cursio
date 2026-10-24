@@ -109,9 +109,9 @@ impl Render for ChatView {
                 )
             })
             .unwrap_or_default();
-        // The field stands in the middle of the pane while the Thread has nothing in it or its agent is starting (see `newroom`).
+        // The field stands in the middle of the pane while the Thread has nothing said in it or its agent is starting (see `newroom`).
         let plain_fresh = self.states.read(cx).plain_fresh(cx);
-        let wants_middle = plain_fresh || (starting && !covered);
+        let wants_middle = self.wants_middle(cx);
 
         // The end of the list glides in its box while the reader follows it and motion is wanted (see `glide`).
         self.find_end(cx);
