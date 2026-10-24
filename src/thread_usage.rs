@@ -122,8 +122,10 @@ fn save_in(dir: &Path, store: &Store) {
     let _ = fs::create_dir_all(dir);
     let path = store_path(dir);
     keep_what_cannot_be_read(&path);
-    // Whole or not at all, and where a link at the path points (`atomic_file`).
-    let _ = crate::atomic_file::write_quick(&path, &bytes, crate::atomic_file::Mode::Usual);
+    // Whole or not at all, where a link at the path points, and on the disk before it takes its place (`atomic_file`, b38): what a power
+    // cut would leave empty is the whole of what was used, and this is written in the process of a Thread's engine (`cursio acp`), never
+    // a window's, at most once for each `usage_update` that changed what was used (an agent says it about once for each reply).
+    let _ = crate::atomic_file::write(&path, &bytes, crate::atomic_file::Mode::Usual);
 }
 
 /// Extracts cumulative token `Usage` and cost in nanodollars from a raw ACP `usage_update` (or TSP usage) value.
@@ -390,6 +392,8 @@ fn same_root(a: &Path, b: &Path) -> bool {
 mod files_tests;
 #[cfg(test)]
 mod link_tests;
+#[cfg(test)]
+mod sync_tests;
 
 #[cfg(test)]
 mod tests {

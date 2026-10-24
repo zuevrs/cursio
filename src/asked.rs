@@ -374,10 +374,14 @@ pub fn sessions_in(
 
 /// Keeps an answer: the file is written whole and put in its place, so that one that is read meanwhile is never half, and a link at its
 /// place is written where it points (`atomic_file`: two windows on a project, or a window and `cursio acp --list`, keep the same
-/// answer at the same moment, each with a new file of its own).
+/// answer at the same moment, each with a new file of its own). It is on the disk when it takes its place (b38): an answer that a power
+/// cut leaves empty reads as "never asked", and the agent is a program that is started again. This waits for the disk because it is
+/// written seldom (`EVERY`: once in ten minutes for an agent and a project, and once for a click or a switch of a pane) and never on the
+/// window's own thread (`card_ask` and `lookup_switched_session` write from the background executor); a writer that is not seldom, or
+/// that is on the window's thread, must not take this as its example.
 pub fn save(dir: &Path, cache: &Cache) -> std::io::Result<()> {
     let file = cache_file(dir, cache.machine.as_deref(), &cache.agent, Path::new(&cache.root));
-    crate::atomic_file::write_quick(&file, &serde_json::to_vec(cache).map_err(std::io::Error::other)?, crate::atomic_file::Mode::Usual)
+    crate::atomic_file::write(&file, &serde_json::to_vec(cache).map_err(std::io::Error::other)?, crate::atomic_file::Mode::Usual)
 }
 
 // ---- what dsh keeps ----------------------------------------------------------------------------------
@@ -983,6 +987,8 @@ pub fn clear_refusal(pane: u32) {
 mod hostile_tests;
 #[cfg(test)]
 mod link_tests;
+#[cfg(test)]
+mod sync_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
