@@ -57,6 +57,8 @@
 //! shot /tmp/s.png     a screenshot of the window
 //! shotr 40 80 900 600 /tmp/r.png   a screen region (points)
 //! frame               lay out and paint now (every step starts with one)
+//!                     `ctl NAME` clicks the middle of the box where the control was last drawn: `frame` twice after a `render` or a layout shift;
+//!                     `agent start` prints its pane's id before the window has placed the pane: wait for `describe` to show `pane <id>:` first
 //! bench 120 /tmp/b.txt   lay out and paint 120 frames, a sixtieth of a second apart, and write how long each took (mean, median,
 //!                     95th percentile and worst, in milliseconds, by the clock on the wall and by the CPU time of the thread, which a
 //!                     busy machine does not stretch; `busy_ms` is all the CPU time that thread used for a frame, with what it was
