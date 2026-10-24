@@ -60,6 +60,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 mod ask_card;
 mod ask_dock;
+// What the bar under the field has at rest and where the rest of it is (`build16_form_calm`): the rule as data, and its rows in the menu of the model.
+mod calm;
+mod calm_rows;
 mod context;
 mod cursor;
 mod edit_box;

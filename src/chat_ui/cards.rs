@@ -1719,7 +1719,7 @@ pub(super) fn send_now_button(
         .with_size(Size::XSmall)
         .h(px(PILL))
         .px(px(S2))
-        .rounded_full()
+        .rounded(px(design::R_SMALL))
         .text_size(px(META))
         .text_color(theme.text)
         .tab_stop(true)
