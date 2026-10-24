@@ -102,6 +102,13 @@ fn probe_of(said: Result<Value, gitops::Error>) -> Result<Probe, gitops::Error> 
     field::<Probe>(&value, "probe").ok_or_else(|| gitops::Error::Failed { code: None, output: "what git said of the merge could not be read".to_string() })
 }
 
+/// Whether the window counts as seen. A scripted run (`CURSIO_SCRIPT`) always does: the harness draws its window itself and the system says
+/// it is not shown (no screen to show it on), so without this the chip over the field could never be drawn by a script; the draft's focus
+/// takes a scripted window as active for the same reason.
+fn seen(shown: bool) -> bool {
+    shown || std::env::var_os("CURSIO_SCRIPT").is_some()
+}
+
 impl Workspace {
     /// The folders whose branch is wanted now, each with the branch it is on: the folder of every Thread that is shown in the tab in front
     /// (a folder once, however many Threads it holds), and the folder of the panel while the Branch view is what it shows (there may be
@@ -144,10 +151,10 @@ impl Workspace {
         if self.files.card.ship.watching.is_none() {
             let this = cx.entity().downgrade();
             self.files.card.ship.watching = Some(window.observe_window_visibility(move |visibility, _, cx| {
-                this.update(cx, |this, cx| this.branch_seen(visibility.is_visible(), cx)).ok();
+                this.update(cx, |this, cx| this.branch_seen(seen(visibility.is_visible()), cx)).ok();
             }));
         }
-        let visible = window.is_visible();
+        let visible = seen(window.is_visible());
         if self.files.card.ship.visible != visible {
             self.files.card.ship.visible = visible;
         }
