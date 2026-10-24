@@ -73,3 +73,35 @@ fn a_sentence_is_kept_as_the_window_cut_it_with_the_blanks_round_it_taken_off_an
     ]);
     assert_eq!(said(&found), [Some("Refactored the parser"), None, None]);
 }
+
+fn last(text: &str) -> Last {
+    Last { text: text.to_string(), who: "claude".to_string(), at: Some(100) }
+}
+
+#[test]
+fn the_last_row_is_said_by_the_rows_when_one_of_them_has_its_words_so_it_is_not_said_twice() {
+    let found = rows(&[
+        agent(3, Some(AgentState::Done), Some("delivered 5 lorem ipsum paragraphs")),
+        agent(4, Some(AgentState::Working), Some("Actioning the lorem request")),
+    ]);
+    // The sentence of either pane is on its row, whichever pane was in front when the tab's `Last` was taken.
+    assert!(rows_say(&found, &last("delivered 5 lorem ipsum paragraphs")));
+    assert!(rows_say(&found, &last("Actioning the lorem request")));
+    // The blanks round the words of `Last` do not tell them apart.
+    assert!(rows_say(&found, &last("  Actioning the lorem request ")));
+}
+
+#[test]
+fn the_last_row_stays_when_no_row_has_its_words_or_there_is_no_list() {
+    let found = rows(&[agent(1, Some(AgentState::Done), Some("All set")), program(2, "vim")]);
+    // Words that no row carries: the pane that said them is past the cut of the list or is not in it.
+    assert!(!rows_say(&found, &last("Something else")));
+    // Part of a sentence is not the sentence: a row says its own words whole or does not say them.
+    assert!(!rows_say(&found, &last("All")));
+    // A list that no agent has said anything on says nothing for `Last`, and neither does a blank one.
+    let plain = rows(&[program(1, "vim"), agent(2, Some(AgentState::Working), None)]);
+    assert!(!rows_say(&plain, &last("All set")));
+    assert!(!rows_say(&found, &last("  ")));
+    // One program has no list, so there are no rows to say it: `Last` is the only place.
+    assert!(!rows_say(&rows(&[agent(1, Some(AgentState::Done), Some("All set"))]), &last("All set")));
+}

@@ -802,6 +802,14 @@ fn said_on_last_row(hint: &str, last: Option<&Last>) -> bool {
     last.text.starts_with(&said)
 }
 
+/// The facts a card has under its head (`facts::card`), and no `Last` row when the rows of its programs say what that row would: with a
+/// list of programs each agent's row has what THAT agent said (`ProgramRow::said`), and the tab's `Last` row, the sentence of the first
+/// pane that has one, is one of them. A tab with no list (one program) has no row to say it, so its `Last` row stays as it was.
+fn card_rows(found: &Facts, programs: &[Listed], now: u64) -> Vec<facts::Row> {
+    let said_on_a_row = found.last.as_ref().is_some_and(|last| facts::rows_say(programs.iter().map(|listed| &listed.row), last));
+    if said_on_a_row { facts::card(&Facts { last: None, ..found.clone() }, now) } else { facts::card(found, now) }
+}
+
 /// How a tab stands, for its card.
 struct CardState {
     /// What it does or waits for, in the colour of how it stands (`facts::state_line`); none for a tab with nothing to say.
@@ -918,7 +926,7 @@ impl Workspace {
             // What the agent said last has a row of its own, and the line a tab gives when its agent is done is those same words:
             // the card says them once.
             let hint = hint_of(hint.clone(), &found).map(SharedString::from);
-            let rows = facts::card(&found, unix_now());
+            let rows = card_rows(&found, &programs, unix_now());
             let (label, panes) = (label.clone(), panes.clone());
             // A card with no picture has nothing that moves: it is made again only when the window asks.
             let picture = widgets::moves() && any_picture(&panes, &*cx);
@@ -947,7 +955,8 @@ impl Workspace {
     }
 
     /// What each tab says of itself, one line each, for scripts: the line as the sidebar draws it at a width of 80, and then
-    /// the rows of the card, and last the programs that the card lists: a row each, what stands under another with a `>` before it
+    /// the rows of the card, then what each agent of its list said last (`Said:`, the name and the sentence, in the order of the rows),
+    /// and last the programs that the card lists: a row each, what stands under another with a `>` before it
     /// (`facts::programs_plain`), and the count of those it leaves out.
     pub fn facts_report(&self, cx: &gpui_kit::App) -> String {
         let now = unix_now();
@@ -956,14 +965,16 @@ impl Workspace {
                 let mut found = self.tab_facts(ix, cx);
                 let line = facts::plain(&facts::line(&found, self.config.tab_facts, 80));
                 let state = self.tabs.get(ix).and_then(|tab| self.card_state(tab.id, cx));
-                let programs = state.as_ref().map(|state| {
-                    let rows: Vec<facts::ProgramRow<Mark>> = state.programs.iter().map(|listed| listed.row.clone()).collect();
-                    let more = (state.more > 0).then(|| format!("+ {} more", state.more));
-                    facts::programs_plain(&rows).into_iter().chain(more).collect::<Vec<_>>()
-                });
-                found.state = state.and_then(|state| state.line);
-                let mut card: Vec<String> = facts::card(&found, now).into_iter().map(|row| format!("{}: {}", row.label, row.value)).collect();
-                card.extend(programs.filter(|programs| !programs.is_empty()).map(|programs| format!("Programs: {}", programs.join(" / "))));
+                let (stands, listed, more) = state.map_or((None, Vec::new(), 0), |state| (state.line, state.programs, state.more));
+                found.state = stands;
+                let rows: Vec<facts::ProgramRow<Mark>> = listed.iter().map(|listed| listed.row.clone()).collect();
+                let more = (more > 0).then(|| format!("+ {more} more"));
+                let programs: Vec<String> = facts::programs_plain(&rows).into_iter().chain(more).collect();
+                // What each agent said last is on its own row of the card: it is told here after the facts, in the order of the rows.
+                let said: Vec<String> = rows.iter().filter_map(|row| row.said.as_ref().map(|said| format!("{} \"{said}\"", row.name))).collect();
+                let mut card: Vec<String> = card_rows(&found, &listed, now).into_iter().map(|row| format!("{}: {}", row.label, row.value)).collect();
+                card.extend((!said.is_empty()).then(|| format!("Said: {}", said.join(" / "))));
+                card.extend((!programs.is_empty()).then(|| format!("Programs: {}", programs.join(" / "))));
                 format!("tab {ix}: {line} || {}\n", card.join(" | "))
             })
             .collect()
@@ -1067,3 +1078,7 @@ mod look_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "tab_facts/card_tests.rs"]
 mod card_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "tab_facts/said_tests.rs"]
+mod said_tests;
