@@ -397,8 +397,8 @@ pub(super) fn your_words(text: &str, files: &[String]) -> String {
 /// an answer that begins with one says its lines, with no fence and no word after it (`rust`), and a sentence that comes before one never
 /// has the first line of the code run on to it. A heading is the title of what is under it, so its row says both.
 pub(super) fn answer_words(markdown: &str) -> String {
-    let head: String = markdown.chars().take(READ).collect();
-    let mut blocks = blocks_of(&head).into_iter().peekable();
+    let head = crate::graphemes::head(markdown, READ);
+    let mut blocks = blocks_of(head).into_iter().peekable();
     while let Some(block) = blocks.next() {
         let mut lines = block_lines(&block);
         if lines.is_empty() {
@@ -1261,3 +1261,6 @@ impl Render for HistoryRail {
 
 #[cfg(test)]
 mod hostile_tests;
+
+#[cfg(test)]
+mod cluster_cut_tests;
