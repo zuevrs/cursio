@@ -156,6 +156,7 @@ impl Stands {
             Stands::Holds(_) => "Has tools",
             Stands::Other(_) => "Other level",
             Stands::Elsewhere { .. } => "Points elsewhere",
+            // words-allow: A value of a row, not a place: fix14_states_one_look kept `Cannot read its list` on purpose, and `Did not load` is the owner's to ask for
             Stands::Cannot(_) => "Cannot read its list",
         }
     }

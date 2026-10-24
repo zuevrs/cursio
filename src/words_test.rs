@@ -613,11 +613,18 @@ fn opens_with_code(text: &str) -> Option<String> {
     ((named && colon) || numbered || errno).then(|| first.to_string())
 }
 
-/// `Could not` or `Couldn't` as the first words of an error: an error says what happened with the thing as its subject (`The files did not
-/// load`, `Cursor did not start`) and only then, if there is a way on, what to do. `The agent could not load it` has its subject first.
-fn opens_with_could_not(text: &str) -> Option<String> {
-    let lower = text.trim_start().to_lowercase();
-    ["could not", "couldn't"].into_iter().find(|opener| lower.starts_with(opener)).map(str::to_string)
+/// `Could not`, `Couldn't`, `Cannot` or `Can't` as the first words of an error: an error says what happened with the thing as its subject (`The
+/// files did not load`, `Cursor did not start`) and only then, if there is a way on, what to do. `The agent could not load it` has its subject first.
+/// `Could not` is read in any case. `Cannot` and `Can't` only with their capital, a sentence that begins so: a lower-case `cannot read ~/x: it
+/// is not there` is the piece that `io_words::cannot` makes to go after a colon or inside a sentence of the caller's own (r69, and
+/// `error_words_tests.rs` pins it), so it is no opener.
+fn opens_with_cannot_or_could_not(text: &str) -> Option<String> {
+    let text = text.trim_start();
+    let lower = text.to_lowercase();
+    if let Some(opener) = ["could not", "couldn't"].into_iter().find(|opener| lower.starts_with(opener)) {
+        return Some(opener.to_string());
+    }
+    ["Cannot", "Can't"].into_iter().find(|opener| text.starts_with(opener)).map(str::to_lowercase)
 }
 
 /// The first banned word (or phrase) in a text, and what to say instead.
@@ -701,7 +708,7 @@ fn scan(file: &str, source: &str) -> Vec<Hit> {
         }
         let found = banned_in(&lit.text)
             .or_else(|| opens_with_code(&lit.text).map(|code| (code, "an error opens with what happened in plain words, not with its code")))
-            .or_else(|| opens_with_could_not(&lit.text).map(|opener| (opener, "an error says what happened with the thing as its subject: `The files did not load`")))
+            .or_else(|| opens_with_cannot_or_could_not(&lit.text).map(|opener| (opener, "an error says what happened with the thing as its subject: `The files did not load`")))
             .or_else(|| {
                 let label = lit.chain.first().is_some_and(|name| BUTTONS.contains(&name.as_str()));
                 title_case_in(&lit.text).filter(|_| label).map(|word| (word, "a button is in sentence case: `Copy request ID`; only its first word and a proper name have a capital"))
@@ -716,7 +723,8 @@ fn scan(file: &str, source: &str) -> Vec<Hit> {
 
 /// Maximum number of `// words-allow: <reason>` markers across all window files (`UI`).
 /// Because each exception sits on or immediately above the line that carries the literal, splitting a file or editing another file never collides.
-const WORDS_ALLOW_CAP: usize = 16;
+/// 18 since b22 (it was 16, and full): one marker each for the two places that fix14_states_one_look kept on purpose and that the `Cannot` opener now sees.
+const WORDS_ALLOW_CAP: usize = 18;
 const WORDS_ALLOW_TAG: &str = "// words-allow:";
 
 /// Extracts the reason after `// words-allow:` on `line`, if present.
@@ -981,6 +989,20 @@ mod scanner {
         assert_eq!(words("fn f() { say(\"Couldn't load this Thread\"); }"), ["couldn't"]);
         assert!(words(r#"fn f() { say("The file did not save"); }"#).is_empty());
         assert!(words(r#"fn f() { say("The agent could not load this session"); }"#).is_empty());
+    }
+
+    #[test]
+    fn cannot_is_not_how_an_error_begins_either() {
+        assert_eq!(words(r#"fn f() { say("Cannot read its list"); }"#), ["cannot"]);
+        assert_eq!(words("fn f() { say(\"Can't reach the computer\"); }"), ["can't"]);
+        assert_eq!(words(r#"fn f() { say(format!("Cannot reconnect to {machine}: {short}.")); }"#), ["cannot"]);
+        assert!(words(r#"fn f() { say("The agent cannot load this session"); }"#).is_empty());
+        assert!(words(r#"fn f() { say("The computer can't be reached"); }"#).is_empty());
+        assert!(words(r#"fn f() { say("Cannon fire"); }"#).is_empty(), "a word that only begins alike");
+        assert!(
+            words(r#"fn f() { say("cannot read config.toml: it is not there"); }"#).is_empty(),
+            "the lower-case piece of io_words goes after a colon and is not how a sentence begins"
+        );
     }
 
     #[test]
