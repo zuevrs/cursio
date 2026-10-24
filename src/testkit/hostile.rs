@@ -85,6 +85,13 @@ fn pieces() -> Vec<String> {
     texts().into_iter().map(|(_, text)| text).filter(|text| text.len() <= 160).collect()
 }
 
+/// `text` said over and over until it is longer than `chars` letters (itself where it has none): a long line of a hostile text that
+/// is as long as a cut needs and no longer. `each_cut` gives a test the prefixes of the long texts, up to 1,200 bytes of them, two
+/// thousand times: a line made of a fixed number of copies of each is megabytes a call.
+pub fn long_of(text: &str, chars: usize) -> String {
+    text.repeat(chars / text.chars().count().max(1) + 2)
+}
+
 /// `input` with some of these texts put in: at a place where a letter ends, in place of a word (a run of letters or digits), or
 /// in place of what is between two quotes (the value of a JSON string, a quoted word of a config). One to three changes; what
 /// is left is as valid as the input was, or as broken, but its texts are not ASCII.
@@ -336,6 +343,15 @@ mod tests {
         assert!(catch_unwind(|| assert_cut_whole("abcdef", 3, "abcd")).is_err(), "more letters than asked for");
         assert_cut_whole("e\u{301}e\u{301}e\u{301}", 3, "e\u{301}\u{2026}");
         assert!(catch_unwind(|| assert_cut_whole("e\u{301}e\u{301}e\u{301}", 3, "ee")).is_err());
+    }
+
+    #[test]
+    fn a_long_text_is_longer_than_asked_and_less_than_twice_that_longer() {
+        for (name, text) in texts() {
+            let own = text.chars().count();
+            let letters = long_of(&text, 100).chars().count();
+            assert!(letters == 0 && own == 0 || letters > 100 && letters <= 100 + 2 * own, "`{name}` of {own} letters made {letters}");
+        }
     }
 
     #[test]

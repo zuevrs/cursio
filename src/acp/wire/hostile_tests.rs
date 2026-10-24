@@ -7,7 +7,7 @@ use crate::testkit::hostile;
 #[test]
 fn what_a_command_says_it_does_is_one_line_cut_between_clusters_to_so_many() {
     hostile::each_cut(0, |text, _| {
-        for said in [text.to_string(), text.repeat(60)] {
+        for said in [text.to_string(), hostile::long_of(text, 240)] {
             let update = json!({"availableCommands": [{"name": "plan", "description": said, "input": {"hint": said}}]});
             let commands = commands_of(&update);
             assert_eq!(commands.len(), 1);

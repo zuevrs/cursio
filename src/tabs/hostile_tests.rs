@@ -30,7 +30,7 @@ fn what_is_typed_as_the_name_of_a_tab_is_one_line_in_so_many_letters_or_nothing(
 #[test]
 fn the_label_of_a_project_is_cut_between_clusters_to_fourteen_and_its_width_follows_what_is_shown() {
     hostile::each_cut(0, |text, _| {
-        for name in [text.to_string(), text.repeat(6), format!("{text}-login-form")] {
+        for name in [text.to_string(), hostile::long_of(text, 14), format!("{text}-login-form")] {
             let (shown, width) = label_of(&name);
             hostile::assert_cut_whole(&name, 14, &shown);
             assert_eq!(width, 36.0 + shown.chars().count() as f32 * 6.6, "{shown:?}");
