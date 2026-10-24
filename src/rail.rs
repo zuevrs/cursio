@@ -172,7 +172,9 @@ impl Gone {
         }
     }
 
-    /// What the card says: what it had, why it is not heard from, and what Cursio does about it.
+    /// What the card says: what it had, why it is not heard from, and what Cursio does about it. The line of why is cut in its words to what
+    /// the card's `SAID_LINES` lines have room for, so that its end, the exit of the command that failed, is on the card: the card's own
+    /// ellipsis would take the end of it.
     pub fn words(&self) -> String {
         let had = match (self.agents, self.waiting) {
             (0, _) => "It had no agents then".to_string(),
@@ -184,10 +186,39 @@ impl Gone {
         let seen = if self.last_seen_secs.is_some() { had } else { "Nothing is known of it yet".to_string() };
         let then = if self.stuck { "Cursio waits for you to put that right" } else { "Cursio asks again by itself" };
         match &self.why {
-            Some(why) => format!("{seen}. {why}. {then}."),
+            Some(why) => {
+                let said = |why: &str| format!("{seen}. {why}. {then}.");
+                // What is left of the room after the words round the line of why.
+                let room = SAID_ROOM.saturating_sub(said("").chars().count());
+                said(&why_on_the_card(why, room))
+            }
             None => format!("{seen}. {then}."),
         }
     }
+}
+
+/// What a line of why ends in when the command that failed ended with a code (`shell::watching::why_of` puts it there): ` (exit 255)`.
+const EXIT_OPENS: &str = " (exit ";
+
+/// The exit that ends a line of why, with the blank before it; none when the line does not end in one.
+fn exit_of(why: &str) -> Option<&str> {
+    let exit = &why[why.rfind(EXIT_OPENS)?..];
+    let code = exit.strip_prefix(EXIT_OPENS)?.strip_suffix(')')?;
+    code.parse::<i32>().ok().map(|_| exit)
+}
+
+/// A line of why for the card, which has `room` letters for it. A line that is longer and ends in an exit loses words from before the exit
+/// (cut where a whole cluster ends, and marked), and the exit stays: it is the one thing in the line that a person looks for. Any other
+/// line is as it was.
+fn why_on_the_card(why: &str, room: usize) -> String {
+    let Some(exit) = exit_of(why) else { return why.to_string() };
+    let kept = exit.chars().count();
+    if why.chars().count() <= room || room <= kept {
+        return why.to_string();
+    }
+    // One letter of the room is the mark of the cut.
+    let words = crate::graphemes::head(&why[..why.len() - exit.len()], room - kept - 1);
+    format!("{}\u{2026}{exit}", words.trim_end())
 }
 
 /// What an agent that runs outside Cursio has that one in a pane has not.
@@ -1674,14 +1705,18 @@ pub const TAIL_PAD: f64 = 16.0;
 pub const SAID_LINES: usize = 3;
 pub const TASK_LINES: usize = 2;
 pub const QUESTION_LINES: usize = 2;
+/// What one line of the card holds, about, in letters: the number that `lines_of` counts the lines of a text by.
+const LETTERS_A_LINE: usize = 46;
+/// What the lines the card gives to what the agent said hold, in letters. `lines_of` counts a text as `SAID_LINES` lines up to here, and
+/// `Gone::words` cuts the line of why of a computer that cannot be reached to what is left of it, so that what the card's ellipsis eats is never
+/// the exit that ends that line: one number for the count and for the cut.
+pub const SAID_ROOM: usize = SAID_LINES * LETTERS_A_LINE;
 
 /// How many lines a text takes in the card, up to `most`.
 pub fn lines_of(text: &str, most: usize) -> usize {
-    // What one line of the card holds, about.
-    const WIDE: usize = 46;
     let lines: usize = text
         .lines()
-        .map(|line| line.chars().count().div_ceil(WIDE).max(1))
+        .map(|line| line.chars().count().div_ceil(LETTERS_A_LINE).max(1))
         .sum();
     lines.clamp(1, most)
 }
@@ -4347,3 +4382,6 @@ mod currency_tests;
 
 #[cfg(test)]
 mod cluster_cut_tests;
+#[cfg(test)]
+#[path = "rail/gone_tests.rs"]
+mod gone_tests;
