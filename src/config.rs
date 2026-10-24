@@ -2353,13 +2353,24 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 /// Makes sure a config file exists to be edited, and says where it is.
 pub fn ensure_config_file() -> std::io::Result<PathBuf> {
     let path = config_path();
-    if !path.exists() {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        std::fs::write(&path, TEMPLATE)?;
-    }
+    ensure_config_file_at(&path)?;
     Ok(path)
+}
+
+/// Makes the file at `path` from the template when it is not there, and says whether this call made it. The file is made only if it
+/// is not there (`create_new`): two Cursios that start in the same moment both find it missing, and a check that comes first and a
+/// write that comes after would let the second write over what the first made and the person had begun to edit. It takes the path
+/// so that a test can reach it without the person's own config.
+fn ensure_config_file_at(path: &std::path::Path) -> std::io::Result<bool> {
+    use std::io::Write as _;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    match std::fs::OpenOptions::new().write(true).create_new(true).open(path) {
+        Ok(mut file) => file.write_all(TEMPLATE.as_bytes()).map(|()| true),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
 /// Opens the config file in the user's text editor.
@@ -2933,6 +2944,9 @@ fn keep_what_cannot_be_read(path: &std::path::Path) {
         Err(error) => eprintln!("cursio: {} could not be read, and could not be kept ({error})", path.display()),
     }
 }
+
+#[cfg(test)]
+mod ensure_tests;
 
 #[cfg(test)]
 mod tests {
