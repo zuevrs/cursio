@@ -46,7 +46,7 @@ fn what_a_computer_that_was_brought_up_to_date_runs_a_thread_under_is_the_name_o
     // A Computer is started with the symlink `current`, which an update points at `cursio-<build>` (`remote::remote_script`,
     // `remote_update`), and the server there makes `CURSIO_BIN` of what it was run as (`current_exe`, which Linux resolves to the file the
     // link points at: no test on this kernel can show that step). A program's name is the last part of its path, so the Thread
-    // that the pane runs there is `cursio-<build>`, and `is_thread_program` (`process == "cursio"`) does not know it.
+    // that the pane runs there is `cursio-<build>`, which `is_thread_program` takes for a Thread since b88 (it knew only `cursio`).
     assert!(crate::remote::remote_command(None).contains(crate::remote_update::CURRENT));
     let file = crate::remote_update::file_of("9d8b40f12").unwrap();
     assert_eq!(file, "cursio-9d8b40f12");
@@ -79,17 +79,24 @@ fn start_a_silent_thread(process: &str) -> (std::sync::Arc<Server>, std::sync::m
 }
 
 #[test]
-fn today_a_thread_that_is_named_by_its_build_is_waited_for_by_its_screen_and_its_prompt_is_typed_into_the_silence() {
-    // THE HOLE of b75. The pane is a Thread for the server (`Pane::chat`), and the screen shows nothing of it yet. Under the name
-    // `cursio` the wait holds the prompt back until the Thread says it is ready (`start_prompt`, and the control tests of fix47). Under
-    // the name of a build it takes the Thread for a program in a screen of its own, which is up when the screen has stood still for
-    // `SETTLE`: the prompt is said at once after that, typed as plain keys, since the pane has not asked for pastes, and the
-    // engine drops plain keys until it is ready (`what_is_typed_before_a_thread_is_up_is_lost_as_keys_and_kept_as_a_paste`).
-    // When the Thread is known (by the name of a build, or by a flag in `PaneInfo`), this becomes: nothing for two seconds, and the
-    // prompt as a paste after the ready line. Flip this assertion and keep the rest.
-    let (_server, typed, call) = start_a_silent_thread("cursio-9d8b40f12");
-    let said = typed.recv_timeout(Duration::from_secs(8)).expect("the wait gave up on the Thread and said the prompt");
-    assert_eq!(said, b"do the work", "the prompt is typed as keys into a Thread that has printed nothing");
+fn a_thread_that_is_named_by_its_build_is_waited_for_until_it_says_it_is_ready_and_its_prompt_is_pasted() {
+    // THE HOLE of b75, mended by b88 (`control::is_thread_program` takes `cursio-<build>`). This test was
+    // `today_a_thread_that_is_named_by_its_build_is_waited_for_by_its_screen_and_its_prompt_is_typed_into_the_silence`: the wait
+    // took the Thread for a program in a screen of its own, which is up when the screen has stood still for `SETTLE`, so about
+    // 1.7 s after the start it said the prompt as plain keys (the pane had not asked for pastes), and the engine drops plain keys
+    // until it is ready (`what_is_typed_before_a_thread_is_up_is_lost_as_keys_and_kept_as_a_paste`). Now the pane is a Thread for
+    // the wait as well, as it is under the name `cursio` (`start_prompt`, and the control tests of fix47): nothing is said for as
+    // long as the screen is silent, and the prompt follows the ready line as a paste.
+    let (server, typed, call) = start_a_silent_thread("cursio-9d8b40f12");
+    assert!(
+        typed.recv_timeout(Duration::from_millis(2500)).is_err(),
+        "the prompt was said to a Thread that had printed nothing, because its name is the name of a build"
+    );
+    // The Thread starts (it asks for pastes and says it is starting), and then says that it is ready.
+    server.feed_test_pane(2, "\x1b[?2004hstarting agent\u{2026}\r\n");
+    server.feed_test_pane(2, "Agent \u{b7} ~/p\r\nCtrl-C stops what it is doing \u{b7} Ctrl-D leaves\r\n");
+    let said = typed.recv_timeout(Duration::from_secs(3)).expect("the prompt is said when the Thread is ready");
+    assert_eq!(said, b"\x1b[200~do the work\x1b[201~");
     assert_eq!(call.join().unwrap(), Ok(0));
 }
 
