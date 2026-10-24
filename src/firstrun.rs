@@ -519,6 +519,10 @@ mod tests {
         }
         let dir = temp("daemon");
         let leaves = stand_in(&dir, "daemon", "echo hello\nperl -MPOSIX -e 'exit 0 if fork(); POSIX::setsid(); sleep 12'");
+        // Never run yet, and the system holds the first run of a program back, one at a time over the whole Mac: its 10 s and the 9 s
+        // below are for what the probe waits for, not for that queue. It is run once here, with its output shut (so that what it leaves
+        // holds nothing open), and the run that is timed is not its first.
+        crate::testkit::stage::first_run(&leaves);
         let began = Instant::now();
         assert_eq!(run_within(&leaves, &[], Duration::from_secs(10)), Ran::Ended { code: Some(0), first_line: "hello".into() });
         assert!(began.elapsed() < Duration::from_secs(9), "the probe waited for what the program left running: {:?}", began.elapsed());
