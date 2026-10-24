@@ -139,7 +139,8 @@ impl Frame {
         who.join(" ")
     }
 
-    /// How many solid boxes reach up over `foot` (the foot of the stand) and are cut there: where they are drawn is not above it.
+    /// How many solid boxes reach up over `foot` (the foot of the stand) and are cut AT it: where they are drawn is not above it, and it is as
+    /// much of them as is hidden by the stand and no more (a foot measured too low would hide a line of the answer that is to be read).
     fn cut_at(&self, foot: f32) -> usize {
         self.quads
             .iter()
@@ -147,7 +148,7 @@ impl Frame {
             .filter(|quad| {
                 let (_, top, _, height) = self.within(quad.bounds);
                 let (_, shown, _, _) = self.within(quad.content_mask.bounds);
-                top < foot - 1.0 && top + height > foot + 1.0 && shown > foot - 0.5
+                top < foot - 1.0 && top + height > foot + 1.0 && (shown - foot).abs() < 0.5
             })
             .count()
     }
