@@ -7,9 +7,10 @@ use crate::workspace::popover_kit::{click_at, spots};
 use gpui_kit::{Entity, TestAppContext};
 
 /// What the ids of the sessions of one test carry, so that no earlier run has marked them. The marks that a press on Archive leaves are saved in
-/// the folder that `config::data_dir()` names, which in `cargo test` is `cursio-test-home-<process id>`, and nothing removes it: process ids come
-/// round, so a process that is given the id of an earlier one reads what that one saved. With a fixed id such as `quick-2` already archived, the
-/// second press was said to have "archived the next session" (and `session-earlier-1` was not drawn at all) on a build that had not changed.
+/// the folder that `config::data_dir()` names, which in `cargo test` is `cursio-test-home-<process id>`. Until b138 nothing emptied it: process ids
+/// come round, so a process that was given the id of an earlier one read what that one saved. With a fixed id such as `quick-2` already archived,
+/// the second press was said to have "archived the next session" (and `session-earlier-1` was not drawn at all) on a build that had not changed.
+/// The first use of a process empties the folder now, so a stale mark cannot come from an earlier process; these ids stay, at no cost.
 fn this_run() -> u64 {
     session_marks::now_ms()
 }
