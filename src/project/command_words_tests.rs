@@ -79,3 +79,38 @@ fn only_cursios_own_helpers_are_helpers() {
     assert!(!is_cursio_helper(&args(&["omp", "acp"])));
     assert!(!is_cursio_helper(&[]));
 }
+
+#[test]
+fn a_helper_that_runs_as_the_file_of_a_build_is_a_helper_as_cursios_own_is() {
+    // The server of a Computer that Cursio updated is `~/.cursio/bin/cursio-<build>` (Linux says the file the link points at), and it gives
+    // its panes `CURSIO_BIN` as that path (`server::pane_chat_and_env`): the helpers of a pane there are run by that name, and were listed
+    // as programs of the person's, with a row to stop, and the Thread's own agent as a row of the pane it is.
+    for program in [
+        "cursio-9d8b40f12",
+        "/home/me/.cursio/bin/cursio-9d8b40f12",
+        "/home/me/.cursio/bin/cursio-9d8b40f12+0f0f0f0",
+        "/home/me/.cursio/bin/cursio-0123456789ab",
+        // Still the bare name, as it was, in either case.
+        "/Applications/Cursio.app/Contents/MacOS/Cursio",
+    ] {
+        for verb in ["acp", "mcp", "hooks"] {
+            assert!(is_cursio_helper(&args(&[program, verb, "--name", "omp"])), "{program} {verb}");
+        }
+        // The verb still tells a helper from what a person runs of Cursio's command line.
+        assert!(!is_cursio_helper(&args(&[program, "screen"])), "{program} screen");
+        assert!(!is_cursio_helper(&args(&[program])), "{program}");
+    }
+    // A program that is only called alike is a program of the person's, and so is cargo's test binary (`cursio-<16 digits of a hash>`).
+    for program in [
+        "cursiox",
+        "my-cursio",
+        "cursio-notes",
+        "/work/target/release/deps/cursio-585a734bdabb9712",
+        "cursio-linux-x86_64",
+        "cursio-9d8b40f12.part",
+    ] {
+        for verb in ["acp", "mcp", "hooks"] {
+            assert!(!is_cursio_helper(&args(&[program, verb])), "{program} {verb}");
+        }
+    }
+}
