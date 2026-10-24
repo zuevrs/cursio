@@ -1626,11 +1626,14 @@ impl Spend {
 /// computer is ahead of UTC: a day is one on that clock.
 pub fn spend(rows: &[Used], now: SystemTime, offset: i64, days: usize) -> Spend {
     let day_of = |at: SystemTime| -> i64 {
+        // The clock holds plain 64-bit seconds, and a file system that does too can be set to any of them. The seconds are held to what an
+        // `i64` says and the offset is added with saturation, so a time at the edge is one far day and not a wrap: one ahead is today, as
+        // a clock a little ahead is, and one far behind is left out (b165).
         let secs = match at.duration_since(UNIX_EPOCH) {
-            Ok(after) => after.as_secs() as i64,
-            Err(before) => -(before.duration().as_secs() as i64),
+            Ok(after) => i64::try_from(after.as_secs()).unwrap_or(i64::MAX),
+            Err(before) => i64::try_from(before.duration().as_secs()).map_or(i64::MIN, |secs| -secs),
         };
-        (secs + offset).div_euclid(86_400)
+        secs.saturating_add(offset).div_euclid(86_400)
     };
     let today = day_of(now);
     let mut out = Spend { today, days: vec![Kinds::default(); days], ..Spend::default() };
@@ -3197,6 +3200,59 @@ mod tests {
 
     fn spend_of(rows: &[Used], now: SystemTime, offset: i64) -> Spend {
         spend(rows, now, offset, 7)
+    }
+
+    /// The first and the last times that the clock holds, and the day that `spend` counts a session on (b165). The clock keeps plain 64-bit
+    /// seconds, and a file system that does too can be set to any of them by hand: `secs + offset` wrapped within `offset` seconds of
+    /// `i64::MAX`, and the negation of a time exactly 2^63 seconds before 1970 is no number, so a test build panicked and a release build
+    /// counted the session on a day so far off that it was left out. Whatever the time, its day is one that is far away and nothing else.
+    #[test]
+    fn a_file_time_at_the_edge_of_the_clock_is_a_far_day_and_neither_a_wrap_nor_a_panic() {
+        let day = 86_400u64;
+        let now = UNIX_EPOCH + Duration::from_secs(20_000 * day + 12 * 3600);
+        let row = |at: SystemTime| Used {
+            product: Product::Claude,
+            root: "/w/app".into(),
+            at,
+            usage: Usage { fresh: 5, out: 1, cached: 0 },
+            models: Vec::new(),
+            cost_nanos: 0,
+        };
+        // The ordinary days stay what they were: today, yesterday, and a time before 1970 by a few days (a day with a negative number).
+        let ordinary = spend(&[row(now), row(now - Duration::from_secs(day)), row(UNIX_EPOCH - Duration::from_secs(3 * day))], now, 0, 30_000);
+        assert_eq!((ordinary.today, ordinary.sessions), (20_000, 3));
+        assert_eq!((ordinary.days[0].total(), ordinary.days[1].total(), ordinary.days[20_003].total()), (6, 6, 6));
+        // A time ahead of this one is today, as a clock a little ahead is, however far ahead; one far behind is left out.
+        let last = UNIX_EPOCH.checked_add(Duration::from_secs(i64::MAX as u64)).expect("the clock holds i64::MAX seconds");
+        let mut ahead = vec![("the last second", last), ("an hour before it", last - Duration::from_secs(3600))];
+        let mut behind = Vec::new();
+        match UNIX_EPOCH.checked_sub(Duration::from_secs(i64::MAX as u64)) {
+            Some(at) => {
+                behind.push(("the first but one second", at));
+                match at.checked_sub(Duration::from_secs(1)) {
+                    Some(first) => behind.push(("the first second, 2^63 before 1970", first)),
+                    None => eprintln!("SKIPPED: this clock does not hold 2^63 seconds before 1970; the first but one is the farthest here"),
+                }
+            }
+            None => eprintln!("SKIPPED: this clock does not hold i64::MAX seconds before 1970"),
+        }
+        ahead.push(("a billion years on", UNIX_EPOCH + Duration::from_secs(1 << 55)));
+        for offset in [0, 1, 14 * 3600, -12 * 3600, 86_400, -86_400] {
+            for (what, at) in &ahead {
+                let got = spend(&[row(*at)], now, offset, 7);
+                assert_eq!((got.sessions, got.days[0].total()), (1, 6), "{what}, offset {offset}");
+            }
+            for (what, at) in &behind {
+                assert_eq!(spend(&[row(*at)], now, offset, 7).sessions, 0, "{what}, offset {offset}");
+            }
+        }
+        // An offset that no clock has is no more a wrap: the call comes back, and says no more than one session for one row.
+        for offset in [i64::MAX, i64::MAX - 1, i64::MIN, i64::MIN + 1] {
+            for (what, at) in ahead.iter().chain(&behind) {
+                assert!(spend(&[row(*at)], now, offset, 7).sessions <= 1, "{what}, offset {offset}");
+            }
+            assert!(spend(&[row(now)], now, offset, 7).sessions <= 1, "now, offset {offset}");
+        }
     }
 
     #[test]
