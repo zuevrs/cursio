@@ -78,6 +78,8 @@ fn draw_at(cx: &mut TestAppContext, handle: AnyWindowHandle, (width, height): (f
         window.bounds_changed(cx);
         window.render_frame(cx);
         window.render_frame(cx);
+        // The test platform keeps the size as given, so what is drawn here is the window at that size and not at some size it was held to.
+        assert_eq!(window.viewport_size(), gpui_kit::size(gpui_kit::px(width), gpui_kit::px(height)), "the window is as big as it was made");
     })
     .expect("the window is open");
     let time = Duration::from_millis(600);
