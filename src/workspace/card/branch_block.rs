@@ -33,6 +33,43 @@ fn clash_tint(theme: Theme) -> gpui_kit::Hsla {
     crate::theme::mix(theme.raised, theme.warn, 0.14)
 }
 
+/// Where the lanes of the graph run: the base's at the left and his at the right of a narrow gutter, each a hairline 1.5 pt wide.
+const GUTTER: f32 = 18.0;
+const BASE_X: f32 = 5.0;
+const HIS_X: f32 = 13.0;
+const LANE_LINE: f32 = 1.5;
+
+/// One row's piece of the graph, as in the owner's picture: the line of each lane (`lanes`: his, then the base's) where it runs through the
+/// row (from its newest commit down to the commit where the branch left the base, where his lane is bridged across to the base's), and the
+/// dot of this commit on its own lane, in the colour it is given.
+fn gutter(plan: &Plan, ix: usize, lanes: (gpui_kit::Hsla, gpui_kit::Hsla), dot: gpui_kit::Hsla) -> gpui_kit::AnyElement {
+    let (his, base) = lanes;
+    let rows = &plan.rows;
+    let fork = rows.iter().position(|line| line.fork).unwrap_or(rows.len().saturating_sub(1));
+    let run = |lane: gitops::Lane, x: f32, colour: gpui_kit::Hsla| {
+        let first = rows.iter().position(|line| line.lane == lane)?;
+        if ix < first || ix > fork {
+            return None;
+        }
+        let top = if ix == first { ROW / 2.0 } else { 0.0 };
+        let bottom = if ix == fork { ROW / 2.0 } else { ROW };
+        (bottom > top).then(|| div().absolute().left(px(x - LANE_LINE / 2.0)).top(px(top)).w(px(LANE_LINE)).h(px(bottom - top)).bg(colour))
+    };
+    let own = rows[ix].lane == gitops::Lane::Branch;
+    let x = if own { HIS_X } else { BASE_X };
+    let bridge = ix == fork && rows.iter().any(|line| line.lane == gitops::Lane::Branch);
+    div()
+        .relative()
+        .flex_none()
+        .w(px(GUTTER))
+        .h(px(ROW))
+        .children(run(gitops::Lane::Base, BASE_X, base.opacity(0.5)))
+        .children(run(gitops::Lane::Branch, HIS_X, his.opacity(0.55)))
+        .when(bridge, |gutter| gutter.child(div().absolute().left(px(BASE_X)).top(px(ROW / 2.0 - LANE_LINE / 2.0)).w(px(HIS_X - BASE_X)).h(px(LANE_LINE)).bg(his.opacity(0.55))))
+        .child(div().absolute().left(px(x - 3.5)).top(px((ROW - 7.0) / 2.0)).child(widgets::dot(dot, 7.0)))
+        .into_any_element()
+}
+
 impl Workspace {
     /// The plan of the Branch view for a folder, as the window knows it now; none where there is nothing to show.
     pub(in crate::workspace) fn branch_plan_of(&self, root: &Path, cx: &gpui_kit::App) -> Option<Plan> {
@@ -100,6 +137,14 @@ impl Workspace {
             let own = line.lane == gitops::Lane::Branch;
             let clash = line.clashes;
             let ink = if own || clash.is_some() { theme.text } else { theme.text_dim };
+            // His commits are blue, a commit of the base that clashes with them is amber, and the rest of the base's are grey.
+            let dot = if own {
+                his_lane
+            } else if clash.is_some() {
+                branch_dot(Tone::Waiting, theme)
+            } else {
+                theme.text_faint
+            };
             let row = div()
                 .id(("branch-row", ix))
                 .flex_none()
@@ -111,7 +156,7 @@ impl Workspace {
                 .gap(px(design::SM))
                 .rounded(px(design::R_SMALL))
                 .when(clash.is_some(), |row| row.bg(clash_tint(theme)))
-                .child(widgets::dot(if own { his_lane } else { theme.text_faint }, 7.0))
+                .child(gutter(plan, ix, (his_lane, theme.text_faint), dot))
                 .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(if line.fork { theme.text_faint } else { ink }).child(SharedString::from(line.subject.clone())))
                 .children(clash.map(|count| {
                     div()
