@@ -1765,13 +1765,9 @@ fn keep_aliases(path: &Path, home: Option<&Path>) -> bool {
     if std::fs::read_to_string(path).is_ok_and(|kept| kept == text) {
         return true;
     }
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
     // Written beside it and moved into place, so that a shell that is reading
-    // it never reads half of it.
-    let beside = path.with_extension(format!("tmp{}", std::process::id()));
-    std::fs::write(&beside, text).is_ok() && std::fs::rename(&beside, path).is_ok()
+    // it never reads half of it, and where a link at the path points (`atomic_file`).
+    crate::atomic_file::write_quick(path, text.as_bytes(), crate::atomic_file::Mode::Usual).is_ok()
 }
 
 /// Has the aliases of the user's zsh read, once, out of the way of everything
@@ -1821,6 +1817,8 @@ fn unescaped(word: &str) -> String {
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod link_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

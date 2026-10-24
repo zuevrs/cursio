@@ -164,10 +164,9 @@ impl Log {
                 text.push('\n');
             }
         }
-        let beside = file.with_extension(format!("tmp-{}", std::process::id()));
-        if std::fs::write(&beside, text).is_ok() && std::fs::rename(&beside, file).is_err() {
-            let _ = std::fs::remove_file(&beside);
-        }
+        // As private as the rows that are added to it (`private_append`), and where a link at the path points (`atomic_file`); a file
+        // that cannot be written is left as it was.
+        let _ = crate::atomic_file::write_quick(file, text.as_bytes(), crate::atomic_file::PRIVATE);
         self.lock().appended = 0;
     }
 }
@@ -262,3 +261,6 @@ impl Sent {
         if ended.len() > self.ended_before { ended.last().copied().flatten() } else { None }
     }
 }
+
+#[cfg(test)]
+mod link_tests;
