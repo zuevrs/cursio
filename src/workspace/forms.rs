@@ -88,6 +88,8 @@ impl Workspace {
                 }
                 ChatEvent::FamilyStop(pane) => this.interrupt_pane(*pane, cx),
                 ChatEvent::FamilyAnswer(pane, words) => this.reply_to(*pane, words, cx),
+                // An offer of that pane's ask, pressed: the Board's press, so that it is the same one wherever it is made.
+                ChatEvent::FamilyChoose(pane, press) => this.family_choose(*pane, press, window, cx),
                 // A button that a plugin put in the footer: its command runs for this pane, and nothing is sent for the person.
                 ChatEvent::PluginAction { plugin, action } => {
                     this.note_focus(id, cx);

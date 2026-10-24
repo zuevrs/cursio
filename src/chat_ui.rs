@@ -674,6 +674,9 @@ pub enum ChatEvent {
     /// The chip over the field that says where the branch stands was pressed: the window shows the Branch view, and gets the box the chip was
     /// drawn in for a popover that opens from it where the panel at the right has no room.
     Branch(gpui_kit::Bounds<gpui_kit::Pixels>),
+    /// An offer of the ask of a pane of that roster was pressed (`family_bar`): the window presses it as the Board's card presses the same
+    /// offer (`Workspace::family_choose`), and nothing is typed into the pane.
+    FamilyChoose(u32, crate::family::Press),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
