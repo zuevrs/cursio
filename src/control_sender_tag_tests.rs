@@ -1,6 +1,7 @@
 // The mark that an agent's prompt carries (b181, `control::tagged`): its words, when it is not put, what the server is given, what the
-// echo of a marked prompt does to the wait, and that the hint every agent gets says what the mark means. The scripts that run it with a
-// real server are `manager_start_thread_gui.sh` (a Thread's reply carries the mark) and `cli1.sh`.
+// echo of a marked prompt does to the wait, and that the hint every agent gets says what the mark means. The script that runs it with a
+// real server is `manager_start_thread_gui.sh`, whose stand-in agent records the mark it is given; `cli1.sh` and `acp1.sh` run in no pane
+// of Cursio's (no `CURSIO_PANE`), so what they type is never marked.
 use super::*;
 
 #[test]
