@@ -4,7 +4,7 @@ use crate::wire::PaneInfo;
 use gpui_kit::{AppContext as _, Entity, TestAppContext};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Barrier, mpsc};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 fn attached_pane(id: u32, scrollback: usize, cx: &mut TestAppContext) -> (Session, Entity<Terminal>) {
     let session = Session::connect(false).expect("a server inside the test");
@@ -33,6 +33,13 @@ fn attached_pane(id: u32, scrollback: usize, cx: &mut TestAppContext) -> (Sessio
     (session, terminal)
 }
 
+/// How long the test waits for `set_size` before it gives up on the call. It is not a bound on the speed of the call: one that comes back
+/// takes microseconds, and one that waits for the lock never comes back by itself, because the holder lets go only when it is told to, and
+/// that is after the call. So a stop of the process, however long, makes no difference to what the test says, unless it lasts this long.
+/// (The test was a bound of 50 ms of the wall clock, which a process that was not run for a moment failed, and b127 kept it because a
+/// wait for a lock uses no CPU, so the thread's CPU clock reads the same for a call that waited as for one that did not: no clock at all.)
+const GIVE_UP: Duration = Duration::from_secs(10);
+
 #[gpui_kit::test]
 fn a_pane_whose_size_did_not_change_does_not_lock_its_screen(cx: &mut TestAppContext) {
     let (_session, terminal) = attached_pane(41, 100, cx);
@@ -42,35 +49,47 @@ fn a_pane_whose_size_did_not_change_does_not_lock_its_screen(cx: &mut TestAppCon
     assert_eq!(term_arc.lock().columns(), 100);
     assert_eq!(term_arc.lock().screen_lines(), 30);
 
+    // A holder that has the lock of the screen and keeps it until it is told to let go (or until the test is gone and the sender with it).
     let locked = Arc::new(Barrier::new(2));
-    let locked_bg = locked.clone();
     let held = Arc::new(AtomicBool::new(false));
-    let held_bg = held.clone();
     let (release_tx, release_rx) = mpsc::channel::<()>();
-    let term_bg = term_arc.clone();
-
-    let holder = std::thread::spawn(move || {
-        let _guard = term_bg.lock();
-        held_bg.store(true, Ordering::SeqCst);
-        locked_bg.wait();
-        let _ = release_rx.recv_timeout(Duration::from_millis(200));
-        held_bg.store(false, Ordering::SeqCst);
-    });
-
+    let holder = {
+        let (term, locked, held) = (term_arc.clone(), locked.clone(), held.clone());
+        std::thread::spawn(move || {
+            let _guard = term.lock();
+            held.store(true, Ordering::SeqCst);
+            locked.wait();
+            let _ = release_rx.recv();
+            held.store(false, Ordering::SeqCst);
+        })
+    };
     locked.wait();
-    let started = Instant::now();
+
+    // The call has to be made here, where the terminal's entity lives, so what gives up on it is a watch that lets go of the holder when the
+    // call has not come back after `GIVE_UP`, which a call that waits for the lock would then do, late, and which the test says afterwards.
+    let (back_tx, back_rx) = mpsc::channel::<()>();
+    let gave_up = Arc::new(AtomicBool::new(false));
+    let watch = {
+        let (gave_up, release) = (gave_up.clone(), release_tx.clone());
+        std::thread::spawn(move || {
+            if back_rx.recv_timeout(GIVE_UP) == Err(mpsc::RecvTimeoutError::Timeout) {
+                gave_up.store(true, Ordering::SeqCst);
+                let _ = release.send(());
+            }
+        })
+    };
+
     let resized = cx.update(|cx| terminal.update(cx, |t, _| t.set_size(100, 30, 8.0, 16.0)));
-    let elapsed = started.elapsed();
+    // Read at once, before anything lets go: only the test (below) and the watch (after `GIVE_UP`) do.
     let was_held = held.load(Ordering::SeqCst);
+    let _ = back_tx.send(());
     let _ = release_tx.send(());
     holder.join().unwrap();
+    watch.join().unwrap();
 
+    assert!(!gave_up.load(Ordering::SeqCst), "set_size waited for the lock of the screen: it came back only when the test let go of the holder");
+    assert!(was_held, "set_size came back after the holder had let go of the lock, so it is not known that it did not wait for it");
     assert!(!resized, "unchanged size must return false");
-    assert!(was_held, "set_size waited for self.term.lock() instead of returning immediately");
-    // The wall clock, and kept as it was: a call that waits for the lock uses no CPU, so the thread's CPU clock would read the same for a
-    // `set_size` that waited as for one that did not. (What this test went red for at a stop of the process for 3 s was the greeting of
-    // `attached_pane`'s session, which has 20 s now: `session::greeting_wait`.)
-    assert!(elapsed < Duration::from_millis(50), "set_size took {elapsed:?} while lock was held");
 }
 
 #[gpui_kit::test]
