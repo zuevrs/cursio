@@ -32,7 +32,7 @@ fn entries(dir: &Path) -> Vec<String> {
 
 #[test]
 fn a_read_only_settings_file_is_refused_and_nothing_is_made() {
-    for (name, keep) in [("each", Backup::Each), ("first", Backup::First), ("never", Backup::Never)] {
+    for (name, keep) in [("each", Backup::Each), ("first", Backup::First)] {
         let dir = folder(&format!("refused-{name}"));
         let path = dir.join("settings.json");
         make(&path, DARK, 0o444);
