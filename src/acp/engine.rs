@@ -989,6 +989,14 @@ impl Engine {
         self.window(out, chat::Event::Working { doing, secs });
     }
 
+    /// Whether what the agent begins is work to tell of: a turn is open, or omp's goal goes on between turns. A call that comes when
+    /// neither is the case (the turn was over, and the agent goes on) is shown as it is, but is not told as work: only the end of a
+    /// turn takes `Working` away, so the Thread would say Working for good, with a Stop that has no turn to stop.
+    fn at_work(&self) -> bool {
+        matches!(self.phase, Phase::Turn(_))
+            || matches!(&self.chat.goal, Some(chat::Event::Goal { goal: Some(goal) }) if !goal.is_done() && !goal.is_paused())
+    }
+
     /// What there is to show of what the agent said or did.
     fn window_draws(&mut self, draw: &Draw, stopped: bool, out: &mut Vec<Out>) {
         if !self.chat.on {
@@ -1024,6 +1032,7 @@ impl Engine {
         // What it began is what it is doing: unless that was long ago, and is only told again.
         if let Draw::Began { title, .. } = draw
             && !self.is_replaying()
+            && self.at_work()
         {
             self.window_works(out, Some(title.clone()));
         }
