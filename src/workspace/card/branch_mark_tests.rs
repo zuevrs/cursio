@@ -15,13 +15,16 @@ fn marked(pr: Result<Option<Pr>, Error>, probe: Option<Result<Probe, Error>>) ->
     (plan.verdict.words, mark)
 }
 
+/// A verdict as the plan made it (its words and its mark), and the words and the mark that it is said to have.
+type Said = ((String, Mark), (&'static str, Mark));
+
 fn clashing_pr(base: &str) -> Pr {
     Pr { mergeable: Mergeable::Conflicting, base: base.into(), ..pr(15, five(CheckState::Passed, 0)) }
 }
 
 #[test]
 fn each_verdict_the_plan_can_have_is_marked_by_what_it_says_and_none_has_two() {
-    let table: Vec<((String, Mark), (&str, Mark))> = vec![
+    let table: Vec<Said> = vec![
         // Nothing holds it back, or it is done: a disc in `done` with a check.
         (marked(ok_pr(pr(12, five(CheckState::Passed, 0))), None), ("ready", Mark::Ready)),
         (marked(ok_pr(Pr { state: PrState::Merged, ..pr(12, Vec::new()) }), None), ("merged", Mark::Ready)),
