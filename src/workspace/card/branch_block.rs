@@ -3,9 +3,10 @@
 //! so `branch_view::height` is the height the block takes (the list of files under it is laid out by that), and the same block is drawn
 //! in both places.
 //!
-//! The colours follow the calm rules: his own commits in the ink of the text, the base's in the faint one, the dots in the tokens for
-//! dots (`waiting`, `done`, `danger`), the words that say a state in the pair that reads as text (`warn`, `ok`), and the commits of the
-//! base that clash with the branch lie on a tint of `warn`. There is no line round anything and the one button is the one fill.
+//! The colours follow the calm rules: his own lane in the accent and the base's in the faint ink (the owner's picture has his lane blue and
+//! the base's grey), the state dots in the tokens for dots (`waiting`, `done`, `danger`), the words that say a state in the pair that
+//! reads as text (`warn`, `ok`), and the commits of the base that clash with the branch lie on a tint of `warn`. There is no line round
+//! anything and the one button is the one fill.
 
 use super::*;
 use crate::chat_ui::branch_dot;
@@ -91,6 +92,8 @@ impl Workspace {
             .child(widgets::dot(branch_dot(plan.verdict.tone, theme), 7.0))
             .child(words);
         let mut block = div().flex_none().w_full().flex().flex_col().pb(px(8.0)).child(probe::named(head, || "branch-head".to_string())).child(probe::named(verdict, || "branch-verdict".to_string()));
+        // accent: own-colour — the dots of his own commits in the graph, his lane blue and the base's grey as in the owner's picture of the Branch view
+        let his_lane = theme.accent;
         for (ix, line) in plan.rows.iter().enumerate() {
             let own = line.lane == gitops::Lane::Branch;
             let clash = line.clashes;
@@ -106,7 +109,7 @@ impl Workspace {
                 .gap(px(design::SM))
                 .rounded(px(design::R_SMALL))
                 .when(clash.is_some(), |row| row.bg(clash_tint(theme)))
-                .child(widgets::dot(if own { theme.text } else { theme.text_faint }, 7.0))
+                .child(widgets::dot(if own { his_lane } else { theme.text_faint }, 7.0))
                 .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(if line.fork { theme.text_faint } else { ink }).child(SharedString::from(line.subject.clone())))
                 .children(clash.map(|count| {
                     div()
