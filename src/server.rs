@@ -4758,13 +4758,9 @@ fn say_bytes(text: &str, bracketed: bool) -> Vec<u8> {
 /// How long a pane must be quiet before its scrollback is saved.
 const QUIET_BEFORE_SAVING: Duration = Duration::from_secs(2);
 
-/// Saves the scrollback of a pane when there is something in it that is not on disk and the program has been quiet for
-/// `quiet` (`None`: whatever the program is doing, as the server ends). The text is made with the pane locked and
+/// Saves the scrollback of a pane into `state_dir` when there is something in it that is not on disk and the program has been quiet
+/// for `quiet` (`None`: whatever the program is doing, as the server ends). The text is made with the pane locked and
 /// written with it free again.
-fn save_pane(pane: &Pane, lines: usize, quiet: Option<Duration>) {
-    save_pane_in(&config::data_dir(), pane, lines, quiet, false);
-}
-
 fn save_pane_in(state_dir: &std::path::Path, pane: &Pane, lines: usize, quiet: Option<Duration>, force: bool) {
     let saved = {
         let mut inner = lock(&pane.inner);
@@ -4784,6 +4780,24 @@ fn save_pane_in(state_dir: &std::path::Path, pane: &Pane, lines: usize, quiet: O
     };
     if let Some(saved) = saved {
         let _ = scrollsave::write(state_dir, pane.id, &saved);
+    }
+}
+
+/// What the saving thread does every second about the scrollback kept in `state_dir`, with the setting `scrollback_saved` as it read it
+/// (`lines`). Off (0): what was kept is taken away and nothing is written, and the taking away is once, until the setting has been on
+/// again (`cleared`; it is not a walk of the folder every second). On: each pane whose program has been quiet is saved.
+fn keep_scrollback_in(server: &Server, state_dir: &std::path::Path, lines: usize, cleared: &mut bool) {
+    if lines == 0 {
+        if !*cleared {
+            scrollsave::clear(state_dir);
+            *cleared = true;
+        }
+        return;
+    }
+    *cleared = false;
+    let panes: Vec<Arc<Pane>> = lock(&server.panes).values().cloned().collect();
+    for pane in panes {
+        save_pane_in(state_dir, &pane, lines, Some(QUIET_BEFORE_SAVING), false);
     }
 }
 
@@ -4817,18 +4831,7 @@ fn start_saving(server: &Arc<Server>) {
                     lines = config::Config::load().0.terminal.scrollback_saved;
                     asked = Some(Instant::now());
                 }
-                if lines == 0 {
-                    if !cleared {
-                        scrollsave::clear(&config::data_dir());
-                        cleared = true;
-                    }
-                    continue;
-                }
-                cleared = false;
-                let panes: Vec<Arc<Pane>> = lock(&server.panes).values().cloned().collect();
-                for pane in panes {
-                    save_pane(&pane, lines, Some(QUIET_BEFORE_SAVING));
-                }
+                keep_scrollback_in(&server, &config::data_dir(), lines, &mut cleared);
             }
         })
         .ok();
@@ -5171,6 +5174,11 @@ mod watch_tests;
 #[cfg(test)]
 #[path = "server_resend_tests.rs"]
 mod resend_tests;
+
+/// The setting `scrollback_saved` as the saving thread lives it: off takes away what the server kept, on keeps what is quiet.
+#[cfg(test)]
+#[path = "server_scroll_setting_tests.rs"]
+mod scroll_setting_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
