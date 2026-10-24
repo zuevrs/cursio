@@ -207,12 +207,18 @@ pub fn read(state: &Path, pane: u32) -> Option<Saved> {
 /// too, but a file that is ours and is not read (a build that writes another version made it, which a step back to this one meets)
 /// stays where it is: the next write of that pane, the cap or the age takes it, and a build that reads that version finds it.
 pub fn take(state: &Path, pane: u32) -> Option<Saved> {
-    let bytes = fs::read(path(state, pane)).ok();
-    let saved = bytes.as_deref().and_then(decode);
-    if saved.is_some() || !bytes.is_some_and(|bytes| bytes.starts_with(MAGIC)) {
+    let saved = read(state, pane);
+    if saved.is_some() || !begins_with_magic(&path(state, pane)) {
         remove(state, pane);
     }
     saved
+}
+
+/// Whether a file begins as the files of this module do: one that does and was not read by `decode` is of another version.
+fn begins_with_magic(file: &Path) -> bool {
+    use std::io::Read;
+    let mut head = [0_u8; MAGIC.len()];
+    fs::File::open(file).and_then(|mut file| file.read_exact(&mut head)).is_ok() && head == *MAGIC
 }
 
 /// The file of a pane is gone: the pane was closed by the person, and its history is not for anyone to come back to.
