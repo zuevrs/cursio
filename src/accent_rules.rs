@@ -26,8 +26,10 @@ use std::path::{Path, PathBuf};
 /// ticks, Working marks, progress and chips; each commit after it only lowers or keeps the cap (75 to 74 when the new welcome took the
 /// picture of a look, the one `.accent` line of `welcome_ui.rs`, away; 74 to 75 when the owner chose Cursor's New line, 2026-10-20: the
 /// word and its rule are the accent, for the one moment that something new is out of sight, `fix7_thread_look`; and 75 to 74 when the
-/// Usage block became a foot with a card, whose chart of the days has today in the ink of the text, `build6_usage_block`).
-const ACCENT_CAP: usize = 74;
+/// Usage block became a foot with a card, whose chart of the days has today in the ink of the text, `build6_usage_block`; and 74 to 75 when
+/// the owner chose way B of the branch card, 2026-10-24: his lane in the graph of the Branch view is the accent, his own commits blue and the
+/// base's grey as in his picture, the one `.accent` line of `branch_block.rs`, `build17_branch_view`).
+const ACCENT_CAP: usize = 75;
 const ACCENT_MARKER: &str = "// accent:";
 const ROLES: &[&str] = &["press", "transient", "own-colour", "owed"];
 
