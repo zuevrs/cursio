@@ -1,0 +1,29 @@
+{
+  "server_id": 1760500000,
+  "active": 0,
+  "tabs": [
+    { "root": { "leaf": { "pane": 5, "cwd": "/Users/me/work/app" } }, "focused": 5, "pinned": "/Users/me/work/app" }
+  ],
+  "appearance": null,
+  "font_size": null,
+  "window": null,
+  "machines": [],
+  "machine": null,
+  "style": null,
+  "fullscreen": null,
+  "rail_side": null,
+  "rail_at": null,
+  "files": true,
+  "files_width": 320.0,
+  "files_view": "changes",
+  "projects": ["/Users/me/work/app"],
+  "session_names": { "codex:rollout-2026-10-13": "review" },
+  "screen_first": false,
+  "sidebar_width": 240.0,
+  "sidebar_activity": false,
+  "sessions": true,
+  "sessions_width": 280.0,
+  "goto_recent": ["tab:build", "file:/Users/me/work/app/src/main.rs", "cmd:Split Right"],
+  "session_all": true,
+  "session_chips": ["Claude Code", "Codex"]
+}

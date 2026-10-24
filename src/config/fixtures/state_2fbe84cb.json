@@ -1,0 +1,21 @@
+{
+  "server_id": 1760500000,
+  "active": 0,
+  "tabs": [
+    { "root": { "leaf": { "pane": 5, "cwd": "/Users/me/work/app" } }, "focused": 5, "pinned": "/Users/me/work/app", "pin": true },
+    { "root": { "leaf": { "pane": 6, "cwd": "/Users/me/work/docs" } }, "focused": 6, "name": "docs" }
+  ],
+  "appearance": null,
+  "font_size": null,
+  "window": null,
+  "machines": [],
+  "machine": null,
+  "style": null,
+  "fullscreen": null,
+  "rail_side": null,
+  "rail_at": null,
+  "closed_tabs": [
+    { "title": "cargo watch", "name": "watch", "mark": "coral:rocket", "pin": true, "kept_with": "/Users/me/work/app", "cwd": "/Users/me/work/app", "agent": "claude", "session": "3f9a1c20-0000-4000-8000-000000000001", "chat": true },
+    { "title": "zsh", "cwd": "/Users/me/work/gone-folder" }
+  ]
+}

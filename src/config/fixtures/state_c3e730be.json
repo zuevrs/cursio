@@ -1,0 +1,23 @@
+{
+  "server_id": 1760300000,
+  "active": 0,
+  "tabs": [
+    { "root": { "leaf": { "pane": 3, "cwd": "/Users/me/work/app/src" } }, "focused": 3 },
+    { "root": { "leaf": { "pane": 4, "cwd": "/Users/me/work/app" } }, "focused": 4 }
+  ],
+  "appearance": null,
+  "font_size": null,
+  "window": null,
+  "machines": [],
+  "machine": null,
+  "style": null,
+  "fullscreen": null,
+  "rail_side": null,
+  "rail_at": null,
+  "files": true,
+  "files_width": 300.0,
+  "files_view": "changes",
+  "projects": ["/Users/me/work/app"],
+  "session_names": { "claude:3f9a1c20-0000-4000-8000-000000000001": "the migration" },
+  "folded": ["/Users/me/work/app"]
+}

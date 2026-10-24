@@ -1,0 +1,18 @@
+{
+  "server_id": 1760700000,
+  "active": 0,
+  "tabs": [
+    { "root": { "leaf": { "pane": 2, "cwd": "/Users/me/work/app" } }, "focused": 2, "pin": true }
+  ],
+  "appearance": null,
+  "font_size": null,
+  "window": null,
+  "machines": [],
+  "machine": null,
+  "style": null,
+  "fullscreen": null,
+  "rail_side": null,
+  "rail_at": null,
+  "rail_sort": "order",
+  "overview": "board"
+}

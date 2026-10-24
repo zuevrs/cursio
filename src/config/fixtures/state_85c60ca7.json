@@ -1,0 +1,21 @@
+{
+  "server_id": 1761000000,
+  "active": 0,
+  "tabs": [
+    { "root": { "leaf": { "pane": 1, "cwd": "/Users/me/work/app" } }, "focused": 1 }
+  ],
+  "appearance": null,
+  "font_size": null,
+  "window": null,
+  "machines": [],
+  "machine": null,
+  "style": null,
+  "fullscreen": null,
+  "rail_side": null,
+  "rail_at": null,
+  "sidebar_width": 250.0,
+  "sidebar_activity": true,
+  "usage_month": true,
+  "sidebar_split": 0.4,
+  "sessions_folded": true
+}

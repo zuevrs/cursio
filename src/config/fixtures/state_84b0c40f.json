@@ -1,0 +1,28 @@
+{
+  "server_id": 1760100000,
+  "active": 0,
+  "tabs": [
+    {
+      "root": {
+        "split": {
+          "axis": "columns",
+          "ratio": 0.5,
+          "first": { "leaf": { "pane": 7, "cwd": "/Users/me/work/app" } },
+          "second": { "leaf": { "pane": 8, "cwd": "/Users/me/work/app" } }
+        }
+      },
+      "focused": 8,
+      "name": "agents",
+      "marks": { "7": "coral:rocket", "8": "teal" }
+    }
+  ],
+  "appearance": "light",
+  "font_size": null,
+  "window": null,
+  "machines": [],
+  "machine": null,
+  "style": null,
+  "fullscreen": null,
+  "rail_side": null,
+  "rail_at": null
+}

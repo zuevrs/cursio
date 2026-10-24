@@ -2981,6 +2981,9 @@ mod font_tests;
 mod window_tests;
 
 #[cfg(test)]
+pub(crate) mod restore_state_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

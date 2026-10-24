@@ -1,0 +1,22 @@
+{
+  "server_id": 1761300000,
+  "active": 0,
+  "tabs": [
+    { "root": { "leaf": { "pane": 1, "cwd": "/Users/me/work/app" } }, "focused": 1, "name": "thread" }
+  ],
+  "appearance": null,
+  "font_size": null,
+  "window": { "x": 40.0, "y": 60.0, "width": 1500.0, "height": 900.0 },
+  "machines": [],
+  "machine": null,
+  "style": null,
+  "fullscreen": null,
+  "rail_side": null,
+  "rail_at": null,
+  "files": true,
+  "files_width": 380.0,
+  "viewer_width": 520.0,
+  "sessions": true,
+  "sessions_width": 300.0,
+  "sessions_folded": false
+}

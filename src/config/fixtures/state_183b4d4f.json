@@ -1,0 +1,19 @@
+{
+  "server_id": 1760900000,
+  "active": 0,
+  "tabs": [
+    { "root": { "leaf": { "pane": 1, "cwd": "/Users/me/work/app" } }, "focused": 1 }
+  ],
+  "appearance": null,
+  "font_size": null,
+  "window": null,
+  "machines": ["mini"],
+  "machine": null,
+  "style": null,
+  "fullscreen": null,
+  "rail_side": null,
+  "rail_at": null,
+  "wake": {
+    "mini": { "mac": "aa:bb:cc:dd:ee:ff", "broadcast": "192.168.1.255" }
+  }
+}

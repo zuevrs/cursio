@@ -1,0 +1,19 @@
+{
+  "server_id": 1760200000,
+  "active": 0,
+  "tabs": [
+    { "root": { "leaf": { "pane": 3, "cwd": "/Users/me/work/app/src" } }, "focused": 3 }
+  ],
+  "appearance": null,
+  "font_size": null,
+  "window": null,
+  "machines": ["mini", "devbox"],
+  "machine": "devbox",
+  "style": null,
+  "fullscreen": null,
+  "rail_side": null,
+  "rail_at": null,
+  "files": true,
+  "files_width": 340.0,
+  "projects": ["/Users/me/work/app", "/Users/me/work/docs"]
+}
