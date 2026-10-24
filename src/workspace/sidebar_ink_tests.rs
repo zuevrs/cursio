@@ -4,9 +4,10 @@
 //! The words of a failure were already in `danger`, a colour made for words and the same as the failure's dot, so they do not change.
 //!
 //! What the words are read at is what the theme holds them to: 4.5 to 1 on the sidebar and on the ground, at rest and pointed at (`Theme::from_scheme` makes
-//! `warn`, `ok` and `danger` readable on those). On the other fills of a row (pressed, the row a drop would go under, the pill of the tab in front) the theme holds
-//! no state word to anything, and in Cursio Light `warn` reads 3.8 to 4.4 there; the line is held to what it can be, which is better than its dot and at least
-//! the 3 to 1 that a mark has.
+//! `warn`, `ok` and `danger` readable on those). On the other fills of a row (pressed, the row a drop would go under, the pill of the tab in front) a dark scheme
+//! holds no state word to anything, and the line is held to what it can be there, which is better than its dot and at least the 3 to 1 that a mark has. The light
+//! schemes hold them to 4.5 to 1 on those fills too (`scheme_contrast`): in Cursio Light `warn` read 3.8 to 4.4 there until `build19_light_contrast` made the three
+//! inks one step deeper, so the line is held to words' floor in a light scheme.
 
 use super::*;
 use crate::rail::Look;
@@ -86,14 +87,16 @@ fn the_second_line_that_asks_or_failed_is_read_at_rest_and_pointed_at_on_the_sid
 }
 
 #[test]
-fn on_the_other_fills_of_a_row_the_line_that_asks_reads_better_than_its_dot_would_and_at_least_as_a_mark_is_seen_in_every_scheme() {
+fn on_the_other_fills_of_a_row_the_line_that_asks_reads_better_than_its_dot_would_and_as_words_are_read_in_a_light_scheme_and_as_a_mark_is_seen_in_a_dark_one() {
     for scheme in schemes::all() {
         let theme = Theme::from_scheme(scheme);
         let ink = second_line_ink(Some(mark::Status::Needs), theme);
+        // Words' floor in a light scheme (`build19_light_contrast`), a mark's in a dark one, where the theme holds no state word to these fills.
+        let least = if theme.appearance == Appearance::Light { WORDS } else { MARKS };
         for (ground_name, ground) in lit(&theme) {
             let (words, dot) = (contrast(over(ink, ground), ground), contrast(theme.waiting, ground));
             assert!(words > dot, "{}: on {ground_name} the line reads {words:.2} to 1 and the dot's colour would read {dot:.2}", scheme.name);
-            assert!(words >= MARKS, "{}: on {ground_name} the line reads {words:.2} to 1, under the {MARKS} that a mark has", scheme.name);
+            assert!(words >= least, "{}: on {ground_name} the line reads {words:.2} to 1, under the {least} that it is held to", scheme.name);
         }
     }
 }

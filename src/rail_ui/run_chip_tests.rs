@@ -4,16 +4,18 @@
 //! or its dot is given fails here. `look_rules` refuses a dot's colour to `text_color`.
 //!
 //! What the word is read at is what the chip's fill lets it be: the fill is the picked step of the well (`design::selected`), which is darker than the surfaces that
-//! `warn`, `ok` and `danger` are made readable on. In every scheme but Cursio Light that is 5.3 to 1 or better; in Cursio Light it is 3.8 to 4.0 for all three words
-//! (the dot's colours read 2.6 there), so the word is held to what it can be: better than its dot, and at least the 3 to 1 that a mark has.
+//! `warn`, `ok` and `danger` are made readable on. In every scheme but Cursio Light that is 5.3 to 1 or better. In Cursio Light it was 3.8 to 4.0 for all three words
+//! (the dot's colours read 2.6 there), so the word was held to what it could be: better than its dot, and at least the 3 to 1 that a mark has. Since
+//! `build19_light_contrast` the three inks of Cursio Light are one step deeper and the word reads 5.0 to 1 on the chip there as well, so in every scheme it is held
+//! to what words are read at, 4.5 to 1.
 
 use super::*;
 use crate::runs::Status as RunStatus;
 use crate::theme::{Appearance, contrast, schemes};
 use gpui_kit::{Fill, StyleRefinement};
 
-/// What a mark is seen at (WCAG 1.4.11): the least that the dot of the same state is held to.
-const MARKS: f32 = 3.0;
+/// What a word is read at (WCAG 1.4.3): the least that the word of a chip is held to, in Cursio Light too since `build19_light_contrast` (it was the 3 to 1 of a mark).
+const WORDS: f32 = 4.5;
 
 /// Every state a run has.
 const STATES: [RunStatus; 6] = [RunStatus::NeedsYou, RunStatus::Done, RunStatus::Failed, RunStatus::TimedOut, RunStatus::Running, RunStatus::Skipped];
@@ -70,7 +72,7 @@ fn the_dot_of_a_chip_is_a_mark_and_keeps_the_colours_of_a_dot() {
 }
 
 #[test]
-fn the_word_of_a_chip_reads_better_than_its_dot_would_and_at_least_as_a_mark_is_seen_on_the_fill_of_the_chip_in_every_scheme() {
+fn the_word_of_a_chip_reads_better_than_its_dot_would_and_as_words_are_read_on_the_fill_of_the_chip_in_every_scheme() {
     for scheme in schemes::all() {
         let theme = Theme::from_scheme(scheme);
         let ground = design::selected(&theme, Tone::Sunken);
@@ -81,7 +83,7 @@ fn the_word_of_a_chip_reads_better_than_its_dot_would_and_at_least_as_a_mark_is_
             let word = chip.text.color.expect("a chip has an ink");
             let (words, dots) = (contrast(word, ground), contrast(tone(row.look(), &theme), ground));
             assert!(words >= dots, "{}: the word of a run that is {status:?} reads {words:.2} to 1 and its dot's colour {dots:.2}", scheme.name);
-            assert!(words >= MARKS, "{}: the word of a run that is {status:?} reads {words:.2} to 1, under the {MARKS} that a mark has", scheme.name);
+            assert!(words >= WORDS, "{}: the word of a run that is {status:?} reads {words:.2} to 1, under the {WORDS} that words need", scheme.name);
         }
     }
 }
