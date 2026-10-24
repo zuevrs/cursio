@@ -111,6 +111,10 @@ pub struct Transcript {
     pub(super) left_out_tools: usize,
     /// How many messages of omp over its bound (`omp_rpc::MAX_RPC_LINE_BYTES`) this turn left out: the first is said, the rest are counted.
     pub(super) left_out_frames: usize,
+    /// How many quiet and how many red notes of the agent's own this turn told as rows, and how many past `MOST_NOTES` it left out (`count_note`).
+    notes: usize,
+    bad_notes: usize,
+    left_out_notes: usize,
     last_subagent: Option<String>,
     plan: Vec<Step>,
     message: Option<String>,
@@ -140,6 +144,27 @@ pub(super) const MOST_STEPS: usize = 1000;
 pub(super) const MOST_STEP: usize = 2000;
 /// How many tool calls one turn may hold in memory; a runaway agent that starts more is noted once and the rest are left out.
 pub(super) const MOST_TOOLS: usize = 2000;
+/// How many notes of the agent's own making (its notices, its compactions, the links it opens) one turn tells as rows, of each of the two kinds, the
+/// quiet and the red. A runaway agent that writes a notice for each of a million rounds of a loop would give the Thread a row for each, and the
+/// window a list to draw and a server a history to keep; a real turn has a handful. The red ones are counted apart, so that a flood of quiet notes never
+/// hides an error and a flood of errors is still bounded. Past the bound one line says that the rest are left out, once for the turn, as it does for the
+/// tools (`MOST_TOOLS`), and the count begins anew with the next turn.
+pub(super) const MOST_NOTES: usize = 2000;
+
+/// What a note of the agent's own comes to once it is counted for its turn (`Transcript::count_note`).
+pub(super) enum Counted {
+    /// A row of the Thread.
+    Row,
+    /// The first one past the bound: the line that says the rest are left out.
+    LeftOutLine,
+    /// One past the bound after that line was said: nothing.
+    Nothing,
+}
+
+/// The line that says the notes past `MOST_NOTES` in a turn are left out.
+pub(super) fn notes_left_out_words() -> String {
+    format!("\u{2026} notes beyond {MOST_NOTES} in this turn are left out")
+}
 /// How many lines of a plan are shown; it is long, and what is shown of it is to judge by.
 pub(super) const MOST_PLAN: usize = 40;
 pub(super) const MOST_LINE: usize = 160;
@@ -896,8 +921,7 @@ impl Transcript {
                 // A new turn begins: drop ended tools from prior turns so a long session replay
                 // does not hit the per-turn MOST_TOOLS cap across the whole conversation.
                 self.tools.retain(|_, tool| !tool.ended);
-                self.left_out_tools = 0;
-                self.left_out_frames = 0;
+                self.recount();
                 if is_subagent_wake_prompt(&said) {
                     Vec::new()
                 } else {
@@ -1294,9 +1318,29 @@ impl Transcript {
     pub(super) fn began_turn(&mut self) {
         self.stepped();
         self.tools.clear();
+        self.recount();
+        self.last_subagent = None;
+    }
+
+    /// What was counted of the last turn (what it left out, how many notes it told) is not what is counted of this one.
+    fn recount(&mut self) {
         self.left_out_tools = 0;
         self.left_out_frames = 0;
-        self.last_subagent = None;
+        self.notes = 0;
+        self.bad_notes = 0;
+        self.left_out_notes = 0;
+    }
+
+    /// What a note of the agent's own comes to in this turn: a row up to `MOST_NOTES` of its kind (the quiet and the red are counted apart), then
+    /// the one line that says the rest are left out, then nothing. The line is said once for the turn whichever kind passed its bound.
+    pub(super) fn count_note(&mut self, bad: bool) -> Counted {
+        let told = if bad { &mut self.bad_notes } else { &mut self.notes };
+        if *told < MOST_NOTES {
+            *told += 1;
+            return Counted::Row;
+        }
+        self.left_out_notes += 1;
+        if self.left_out_notes == 1 { Counted::LeftOutLine } else { Counted::Nothing }
     }
 
     /// Whether a shell command is running now: a call of the kind that runs one, told as begun (`in_progress`) and not ended. One that

@@ -424,3 +424,123 @@ fn the_bound_is_the_same_two_mebibytes_and_what_is_not_omps_or_not_a_message_is_
     assert_eq!(said_times(&log, FRAME_LEFT_OUT), 0);
     assert!(!log.items.iter().any(|item| matches!(item, chat::Item::Note { .. })), "{:?}", log.items);
 }
+
+// ---- b149: the notes of a turn are rows up to a bound, and then one line says that the rest are left out
+
+/// What the Thread says once a turn has told `MOST_NOTES` notes of the agent's own and the agent goes on.
+const NOTES_LEFT_OUT: &str = "\u{2026} notes beyond 2000 in this turn are left out";
+
+fn notice(text: &str, level: &str) -> Value {
+    json!({"sessionUpdate": "notice", "message": text, "level": level})
+}
+
+/// The notes of the Thread, in the order they were told, with whether each is red.
+fn notes_of(log: &chat::ChatLog) -> Vec<(String, bool)> {
+    log.items
+        .iter()
+        .filter_map(|item| match item {
+            chat::Item::Note { text, bad } => Some((text.clone(), *bad)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_bound_is_two_thousand_notes_a_turn_and_the_line_that_says_the_rest_are_left_out_is_one() {
+    assert_eq!(MOST_NOTES, 2000);
+    assert_eq!(NOTES_LEFT_OUT, format!("\u{2026} notes beyond {MOST_NOTES} in this turn are left out"));
+    let mut talk = at_work();
+    let mut log = chat::ChatLog::default();
+    for n in 0..MOST_NOTES {
+        talk.update(notice(&format!("notice {n}"), "warning"));
+    }
+    thread_of(&mut talk, &mut log);
+    let notes = notes_of(&log);
+    assert_eq!(notes.len(), MOST_NOTES, "all of them are rows, and nothing is said of a bound that is not passed");
+    assert_eq!((notes[0].0.as_str(), notes[MOST_NOTES - 1].0.as_str()), ("notice 0", "notice 1999"));
+    // The next is the line, and then, however many come, nothing more.
+    talk.update(notice("notice 2000", "warning"));
+    thread_of(&mut talk, &mut log);
+    let notes = notes_of(&log);
+    assert_eq!(notes.len(), MOST_NOTES + 1);
+    assert_eq!(notes.last().unwrap(), &(NOTES_LEFT_OUT.to_string(), false), "a quiet line");
+    for n in 2001..4000 {
+        talk.update(notice(&format!("notice {n}"), "warning"));
+    }
+    thread_of(&mut talk, &mut log);
+    assert_eq!(notes_of(&log).len(), MOST_NOTES + 1, "the rest are left out");
+    // The turn still ends, and a prompt after it goes.
+    ends_turn(&mut talk, 3);
+    thread_of(&mut talk, &mut log);
+    assert!(log.working.is_none());
+    talk.says(chat::Input::Say { text: "next".into(), files: vec![] });
+    assert_eq!(talk.sent.last().unwrap()["method"], "session/prompt");
+}
+
+#[test]
+fn the_count_of_notes_begins_anew_with_each_turn_and_the_line_is_said_once_for_each() {
+    let mut talk = at_work();
+    let mut log = chat::ChatLog::default();
+    for turn in 0..2 {
+        for n in 0..MOST_NOTES + 50 {
+            talk.update(notice(&format!("notice {turn}.{n}"), "info"));
+        }
+        thread_of(&mut talk, &mut log);
+        let id = last_id(&talk);
+        ends_turn(&mut talk, id);
+        thread_of(&mut talk, &mut log);
+        talk.says(chat::Input::Say { text: "next".into(), files: vec![] });
+        assert_eq!(talk.sent.last().unwrap()["method"], "session/prompt", "turn {turn}");
+        thread_of(&mut talk, &mut log);
+    }
+    let notes = notes_of(&log);
+    assert_eq!(notes.iter().filter(|(text, _)| text == NOTES_LEFT_OUT).count(), 2, "one line for each turn");
+    assert_eq!(notes.len(), 2 * (MOST_NOTES + 1));
+    // The second turn's first note is a row again, though the first turn's were left out past the bound.
+    assert!(notes.iter().any(|(text, _)| text == "notice 1.0"));
+    assert!(!notes.iter().any(|(text, _)| text == "notice 0.2000"));
+}
+
+#[test]
+fn an_error_is_a_row_after_a_flood_of_quiet_notes_and_a_flood_of_errors_is_bounded_too() {
+    let mut talk = at_work();
+    let mut log = chat::ChatLog::default();
+    for n in 0..MOST_NOTES + 10 {
+        talk.update(notice(&format!("quiet {n}"), "info"));
+    }
+    talk.update(notice("the one error", "error"));
+    thread_of(&mut talk, &mut log);
+    let notes = notes_of(&log);
+    assert!(notes.contains(&("the one error".to_string(), true)), "an error is never hidden by the quiet notes that came before it");
+    assert_eq!(notes.iter().filter(|(text, _)| text == NOTES_LEFT_OUT).count(), 1);
+    // Errors have a bound of their own, and the line that says so is the same one, said once for the turn.
+    for n in 0..MOST_NOTES + 10 {
+        talk.update(notice(&format!("error {n}"), "fatal"));
+    }
+    thread_of(&mut talk, &mut log);
+    let notes = notes_of(&log);
+    let red = notes.iter().filter(|(_, bad)| *bad).count();
+    assert_eq!(red, MOST_NOTES, "{red} red rows");
+    assert_eq!(notes.iter().filter(|(text, _)| text == NOTES_LEFT_OUT).count(), 1, "once for the turn, whichever kind passed its bound");
+    ends_turn(&mut talk, 3);
+    thread_of(&mut talk, &mut log);
+    assert!(log.working.is_none());
+}
+
+#[test]
+fn every_road_that_an_agent_makes_a_note_by_shares_the_bound() {
+    let mut talk = at_work();
+    let mut log = chat::ChatLog::default();
+    let roads: [fn(usize) -> Value; 3] = [
+        |n: usize| notice(&format!("notice {n}"), "info"),
+        |n: usize| json!({"sessionUpdate": "open_url", "url": format!("https://example.org/{n}")}),
+        |n: usize| json!({"sessionUpdate": "compaction_update", "status": "completed", "summary": format!("compacted {n}")}),
+    ];
+    for n in 0..MOST_NOTES + 30 {
+        talk.update(roads[n % roads.len()](n));
+    }
+    thread_of(&mut talk, &mut log);
+    let notes = notes_of(&log);
+    assert_eq!(notes.len(), MOST_NOTES + 1, "the three roads add up to one bound");
+    assert_eq!(notes.last().unwrap().0, NOTES_LEFT_OUT);
+}

@@ -723,7 +723,7 @@ fn a_plan_that_is_written_again_ten_thousand_times_is_one_plan_in_the_window_and
 }
 
 #[test]
-fn a_flood_of_notices_is_told_in_order_and_does_not_hold_up_the_end_of_the_turn() {
+fn a_flood_of_notices_is_told_in_order_up_to_the_bound_and_then_in_one_line_and_does_not_hold_up_the_end_of_the_turn() {
     let mut talk = at_work();
     let mut log = chat::ChatLog::default();
     for n in 0..20_000 {
@@ -733,9 +733,9 @@ fn a_flood_of_notices_is_told_in_order_and_does_not_hold_up_the_end_of_the_turn(
         }
     }
     thread_of(&mut talk, &mut log);
-    // Each notice is a row of the Thread, and no bound is put on them (unlike tools, which stop at `MOST_TOOLS` with a line that says so):
-    // a bound, and the words of the line that would say it, are a question for him (`For him`, 1). What holds is that they come in
-    // order, that the turn still ends, and that a prompt after it goes.
+    // Mended (build21, `b149`; it pinned that no bound was put on them, until the owner answered `For him`, 1): the first `MOST_NOTES` notices of
+    // a turn are rows of the Thread, in order, and then one line says that the rest are left out, as one does for the tools (`MOST_TOOLS`). The
+    // turn still ends, and a prompt after it goes.
     let notes: Vec<&str> = log
         .items
         .iter()
@@ -744,7 +744,11 @@ fn a_flood_of_notices_is_told_in_order_and_does_not_hold_up_the_end_of_the_turn(
             _ => None,
         })
         .collect();
-    assert_eq!((notes.first().copied(), notes.last().copied()), (Some("notice 0"), Some("notice 19999")));
+    assert_eq!(notes.len(), MOST_NOTES + 1, "{} rows for 20,000 notices", notes.len());
+    assert_eq!(
+        (notes.first().copied(), notes.get(MOST_NOTES - 1).copied(), notes.last().copied()),
+        (Some("notice 0"), Some("notice 1999"), Some("\u{2026} notes beyond 2000 in this turn are left out"))
+    );
     ends_turn(&mut talk, 3);
     thread_of(&mut talk, &mut log);
     assert!(log.working.is_none());
