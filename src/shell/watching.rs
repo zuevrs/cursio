@@ -87,23 +87,32 @@ fn far_exec(spec: &MachineConfig, args: &[&str]) -> Result<remote::Executed, Str
     }
 }
 
-/// The first line of what went wrong, for a place that has room for one: ssh's own words come first, and what to do
-/// about it after them.
-fn first_line(said: &str) -> String {
+/// The most letters of the one line that the card, the queue and a notice say of what a computer said.
+const MOST_LINE: usize = 140;
+
+/// The first line of what went wrong, whole: ssh's own words come first, and what to do about it after them.
+fn line_of(said: &str) -> &str {
     let line = said.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("it failed without a word");
     // `ssh: connect to host box port 22: Connection refused` is "Connection refused" where the computer is named already.
-    let line = match line.strip_prefix("ssh: connect to host ") {
+    match line.strip_prefix("ssh: connect to host ") {
         Some(rest) => rest.rsplit_once(": ").map_or(rest, |(_, why)| why),
         None => line,
-    };
-    crate::graphemes::head(line, 140).to_string()
+    }
 }
 
-/// What a command that ended badly said, in a line: the words of Cursio there, without its name in front of them.
+/// The first line of what went wrong, for a place that has room for one, cut where a whole cluster ends.
+fn first_line(said: &str) -> String {
+    crate::graphemes::head(line_of(said), MOST_LINE).to_string()
+}
+
+/// What a command that ended badly said, in a line: the words of Cursio there, without its name in front of them, and the exit. The exit is
+/// what a person looks for, so the words are cut to leave room for it, here and once: nothing cuts the line again after it is made.
 fn why_of(done: &remote::Executed) -> String {
     let said = if done.stderr.trim().is_empty() { &done.stdout } else { &done.stderr };
-    let line = first_line(said);
-    format!("{} (exit {})", line.strip_prefix("cursio: ").unwrap_or(&line), done.code)
+    let line = line_of(said);
+    let line = line.strip_prefix("cursio: ").unwrap_or(line);
+    let exit = format!(" (exit {})", done.code);
+    format!("{}{exit}", crate::graphemes::head(line, MOST_LINE - exit.chars().count()))
 }
 
 /// `cursio ps --json` there, as rows.
@@ -118,6 +127,7 @@ fn poll(spec: &MachineConfig) -> Result<Vec<farwatch::Row>, String> {
 /// An answer that did not get there.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct NotSent {
+    /// One line of at most `MOST_LINE` letters, cut where `away` and `why_of` made it: the card, the queue and a notice say it as it is.
     pub(super) why: String,
     /// Nothing reached the computer (ssh could not connect, was refused, or was not answered in time), so nothing was pressed there: the same
     /// answer may be sent again when it can be. False when Cursio there was reached and said no, which is for the person to see.
@@ -125,8 +135,9 @@ pub(super) struct NotSent {
 }
 
 impl NotSent {
+    /// What ssh said is the one thing here that is not a line yet: it is made into one, once.
     fn away(why: String) -> NotSent {
-        NotSent { why, away: true }
+        NotSent { why: first_line(&why), away: true }
     }
 
     fn refused(why: impl Into<String>) -> NotSent {
@@ -475,7 +486,7 @@ impl Shell {
                 }
             }
             Err(failed) => {
-                let why = first_line(&failed.why);
+                let why = failed.why;
                 // The ask is still asked, and it is the same one: it goes back to the queue as it was, which is what keeps it from being
                 // told of again as a new one. When nothing reached the computer the answer stays with it, and the card says that it will be
                 // sent again (it is drawn from the queue); the watcher goes on asking the computer, and the answer goes when it is back.
