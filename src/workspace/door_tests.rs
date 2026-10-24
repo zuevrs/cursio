@@ -71,10 +71,40 @@ pub(super) fn tab_of(ws: &mut Workspace, ids: &[PaneId], name: &str, window: &mu
     for id in ids {
         let attached = ws.attach_pane(&pane_info(*id), window, cx);
         ws.session.unregister(attached);
+        // The shell of the pane is a made-up number: nothing runs under it, and the window is not to look in the real process table for
+        // what does (that number may be a program of the machine's, or of the test's own). A test that has programs for its pane pins them.
+        super::panes::set_pane_procs_for_test(*id, pane_info(*id).pid, Vec::new());
     }
     let id = ws.next_tab;
     ws.next_tab += 1;
     ws.tabs.push(Tab { id, root: row(ids), focused: ids[0], name: Some(name.to_string()), kept_with: None, pinned: false, zoomed: None });
+}
+
+/// The shell of a stand-in pane is a made-up number (`pane_info`: the pane's number and 100), and the window looks for what runs under a
+/// pane's shell in the real process table unless a list is pinned for it. Where that number is a real process (here this test's own, with a
+/// program of its own under it) a pane that `tab_of` made would have real programs, and its card would show whatever the machine runs at
+/// that number: `tab_of` pins an empty list for each pane it makes.
+#[gpui_kit::test]
+fn a_stand_in_pane_has_no_programs_where_its_made_up_shell_is_a_real_process(cx: &mut TestAppContext) {
+    struct Ends(std::process::Child);
+    impl Drop for Ends {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let pane: PaneId = std::process::id() - 100;
+    let mut command = std::process::Command::new("sleep");
+    command.arg("120").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    let program = crate::catalogue::spawn_until(&mut command, std::time::Instant::now() + std::time::Duration::from_secs(10)).expect("a program of the test's own");
+    let _ends = Ends(program);
+    let (_guard, _handle, view) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[pane], "one", window, cx);
+        ws
+    });
+    let rows = cx.update(|cx| view.read(cx).pane_rows(pane, false, cx));
+    assert!(rows.is_empty(), "the stand-in pane {pane}, whose made-up shell is the process {}, shows what runs under that process here: {rows:?}", pane + 100);
 }
 
 /// What a program that began a conversation would have told: the pane shows a thread. What a thread has written is kept under its
