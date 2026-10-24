@@ -969,6 +969,13 @@ pub(super) struct Edited {
     pub(super) lines: Vec<Detail>,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many files of the list `turn_edits` makes were looked at to find where a path stands in it, for a test to count (`tests::big_turn`):
+    /// a path is found with one look, and not by comparing it with every file that comes before it.
+    pub(super) static FILES_LOOKED_AT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The files that the turn which the footer at `footer` ends changed, in the order they were first changed: a file that was changed
 /// more than once is one, with the lines of all the changes. What a change shows of itself is what the agent told (a long change is cut,
 /// see `Detail::More`), so the counts are of the lines that were told.
@@ -976,17 +983,23 @@ pub(super) fn turn_edits(items: &[Item], footer: usize) -> Vec<Edited> {
     let end = footer.min(items.len());
     let start = items[..end].iter().rposition(|item| matches!(item, Item::User { queued: false, .. })).map_or(0, |at| at + 1);
     let mut files: Vec<Edited> = Vec::new();
+    // Where each file stands in `files`, so that a path is found with one look: the card is made again at every frame it is in sight, and a
+    // search of the files so far for each path took about 3 ms of a frame at 2,000 files (the same index as `turn_counts` keeps).
+    let mut place: HashMap<&str, usize> = HashMap::new();
     for item in &items[start..end] {
         let Item::Tool(tool) = item else { continue };
         let mut at: Option<usize> = None;
         for detail in &tool.details {
             match detail {
                 Detail::File(path) => {
-                    at = Some(files.iter().position(|file| &file.path == path).unwrap_or_else(|| {
+                    #[cfg(test)]
+                    FILES_LOOKED_AT.with(|looks| looks.set(looks.get() + 1));
+                    let found = *place.entry(path.as_str()).or_insert_with(|| {
                         files.push(Edited { path: path.clone(), added: 0, removed: 0, lines: Vec::new() });
                         files.len() - 1
-                    }));
-                    files[at.unwrap()].lines.push(detail.clone());
+                    });
+                    at = Some(found);
+                    files[found].lines.push(detail.clone());
                 }
                 Detail::Added(_) | Detail::Removed(_) | Detail::Same(_) | Detail::Skip(_) | Detail::More(_) => {
                     if let Some(file) = at.and_then(|at| files.get_mut(at)) {
