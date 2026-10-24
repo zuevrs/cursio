@@ -620,9 +620,9 @@ impl Render for FactsCard {
             let value = probe::named(anatomy::sub(theme.text).child(value), move || format!("tab-card-value-{tab}-{at}"));
             probe::named(anatomy::fact(label, value), move || format!("tab-card-fact-{tab}-{at}"))
         });
-        // The programs of the tab: a row for each, with the mark of its pane, its name and the folder under it, and at the right how it
-        // stands in the colour of how it stands (a program that runs has no word). What another pane began is a step in and has the
-        // branch that its own tab has (`tab_started_by`); a row of a pane in another tab is a link to it.
+        // The programs of the tab: a row for each, with the mark of its pane, its name, what its agent said last in a line of its own and the
+        // folder under it, and at the right how it stands in the colour of how it stands (a program that runs has no word). What another pane
+        // began is a step in and has the branch that its own tab has (`tab_started_by`); a row of a pane in another tab is a link to it.
         let programs = (!self.programs.is_empty()).then(|| {
             let rows = self.programs.iter().enumerate().map(|(at, listed)| {
                 let (row, pane) = (&listed.row, listed.row.pane);
@@ -630,6 +630,14 @@ impl Render for FactsCard {
                 let colour = tone_ink(row.tone, widgets::tip_hint(theme), &theme);
                 let loud = matches!(row.tone, facts::Tone::Failing | facts::Tone::Waiting);
                 let workspace = self.workspace.clone();
+                // What the agent said is the middle line, a size of the folder's and one step nearer the ink, cut by the width of the words so
+                // that a long sentence never pushes the word at the right out of the card. A row that has none is the two lines it was.
+                let said = row.said.clone().map(|said| {
+                    probe::named(
+                        div().truncate().text_size(px(11.0)).line_height(px(13.0)).text_color(theme.text_dim).child(SharedString::from(said)),
+                        move || format!("tab-card-said-{tab}-{at}"),
+                    )
+                });
                 let words = div()
                     .flex_1()
                     .min_w_0()
@@ -637,15 +645,18 @@ impl Render for FactsCard {
                     .flex_col()
                     .justify_center()
                     .child(div().truncate().text_size(px(12.0)).line_height(px(15.0)).text_color(theme.text).child(SharedString::from(row.name.clone())))
+                    .children(said)
                     .children(row.folder.clone().map(|folder| {
                         div().truncate().text_size(px(11.0)).line_height(px(13.0)).text_color(theme.text_faint).child(SharedString::from(folder))
                     }));
+                // A row is `anatomy::ROW` high at the least and grows with its lines: a row with a sentence has three, and its mark and its
+                // word stay in the middle of them.
                 let line = div()
                     .id(("tab-program", u64::from(pane)))
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    .h(px(anatomy::ROW))
+                    .min_h(px(anatomy::ROW))
                     .rounded(px(6.0))
                     .when(row.kid, |this| this.pl(px(PROGRAM_KID)).child(glyph(assets::GIT_BRANCH, controls::ICON_SMALL, theme.text_faint)))
                     .child(mark::tile(PROGRAM_MARK, tint, face, None, theme, ("tab-program-mark", u64::from(pane))))
