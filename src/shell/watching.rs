@@ -87,8 +87,9 @@ fn far_exec(spec: &MachineConfig, args: &[&str]) -> Result<remote::Executed, Str
     }
 }
 
-/// The most letters of the one line that the card, the queue and a notice say of what a computer said.
-const MOST_LINE: usize = 140;
+/// The most letters of the one line that the card, the queue and a notice say of what a computer said. The watch keeps its own line of why a
+/// computer was not heard from to the same number (`farwatch::MOST_WHY`), so that the line `why_of` makes, exit and all, is not cut again there.
+const MOST_LINE: usize = farwatch::MOST_WHY;
 
 /// The first line of what went wrong, whole: ssh's own words come first, and what to do about it after them.
 fn line_of(said: &str) -> &str {

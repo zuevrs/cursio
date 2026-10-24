@@ -26,6 +26,10 @@ pub const LONGEST: Duration = Duration::from_secs(30);
 pub const AWAY: Duration = Duration::from_secs(3600);
 /// How many asks in a row have to fail before the rail says the computer cannot be reached: one is a bad moment.
 pub const UNREACHABLE_AFTER: u32 = 2;
+/// The most letters of the one line that says why a computer was not heard from. It is the number that `shell::watching` cuts every line it makes of what
+/// a computer said to (`MOST_LINE` there, for the card, the queue and a notice), so that a line made there, with the exit of a command that failed at its
+/// end, comes through `Watch::answered` whole: a second, smaller number here cut that exit off.
+pub const MOST_WHY: usize = 140;
 
 /// The pause that failed asks make: none before the first, then 1 s, 2 s, 4 s and on up to `LONGEST`.
 fn pause_after(errors: u32) -> Duration {
@@ -223,7 +227,7 @@ pub struct Watch {
     pub rows: Vec<Row>,
     /// When it last answered.
     pub heard: Option<Instant>,
-    /// How many asks failed since it last answered, and the first line of why the last one did.
+    /// How many asks failed since it last answered, and the first line of why the last one did, cut to `MOST_WHY` letters where a whole cluster ends.
     pub errors: u32,
     pub why: Option<String>,
     /// What no waiting mends: it is not asked again until the user has seen to it, or says to try.
@@ -276,7 +280,7 @@ impl Watch {
             Err(said) => {
                 self.errors = self.errors.saturating_add(1);
                 self.stuck = crate::remote::needs_of(&said);
-                self.why = said.lines().map(str::trim).find(|line| !line.is_empty()).map(|line| crate::graphemes::head(line, 120).to_string());
+                self.why = said.lines().map(str::trim).find(|line| !line.is_empty()).map(|line| crate::graphemes::head(line, MOST_WHY).to_string());
                 return Vec::new();
             }
         };
