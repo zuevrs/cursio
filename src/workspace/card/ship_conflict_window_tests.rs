@@ -13,6 +13,7 @@ use crate::theme::schemes;
 use crate::workspace::card::usage_card_tests::settle;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::popover_kit::{click, spots, window};
+use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Fill, StyleRefinement, TestAppContext};
 
 const PASSED: CheckState = CheckState::Passed;
@@ -74,12 +75,14 @@ fn the_line_over_the_checks_is_the_boards_words_in_warn_and_only_for_a_pull_requ
 }
 
 /// The window of the test platform with one pane and the panel of the files open at the right, and `pr` as what GitHub last said of the branch.
-/// The panel follows no folder, so nothing here asks git or GitHub (a poll would put what it found in the place of `pr`), and a click on the chip
+/// The panel follows the folder that it already follows and has no tree, so nothing here asks git or GitHub (a poll would put what it found in
+/// the place of `pr`, and a panel that goes to look for the folder of the pane builds a tree of it and starts again), and a click on the chip
 /// is the click that a person makes, which asks for nothing either.
 fn panel_with(cx: &mut TestAppContext, pr: Pr) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     let (guard, handle, view) = window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         tab_of(&mut ws, &[1], "main", window, cx);
+        ws.files.following = ws.current_directory(cx);
         ws.files.open = true;
         ws.files.card.view = View::Changes;
         ws.files.card.ship.prs.last = Some(Ok(Some(pr)));
@@ -92,6 +95,8 @@ fn panel_with(cx: &mut TestAppContext, pr: Pr) -> (crate::probe::WindowGuard, An
     .expect("the window is open");
     // The panel comes in over 200 ms of the motion clock, and its head has the chip only at the width it has when it is all there.
     settle(cx, handle);
+    let (panels, has_pr) = view.read_with(cx, |ws, _| (ws.describe_panels(), ws.files.card.ship.pr().is_some()));
+    assert!(has_pr, "the panel was told of the pull request and does not have it after the first frames; {panels}");
     (guard, handle, view)
 }
 
@@ -99,7 +104,14 @@ fn panel_with(cx: &mut TestAppContext, pr: Pr) -> (crate::probe::WindowGuard, An
 fn a_click_on_the_chip_of_a_pull_request_that_conflicts_opens_the_checks_with_one_line_about_the_conflict_over_them(cx: &mut TestAppContext) {
     let (_guard, handle, view) = panel_with(cx, open(Mergeable::Conflicting, &[PASSED; 5]));
     let head = spots(cx, handle, "ship-");
-    assert!(head.contains_key("ship-chip"), "the chip is in the head of the panel; what is drawn: {:?}", head.keys().collect::<Vec<_>>());
+    let panels = view.read_with(cx, |ws, _| ws.describe_panels());
+    let panel = spots(cx, handle, "files-");
+    assert!(
+        head.contains_key("ship-chip"),
+        "the chip is in the head of the panel; what is drawn of it: {:?}, of the panel: {:?}; {panels}",
+        head.keys().collect::<Vec<_>>(),
+        panel.keys().collect::<Vec<_>>()
+    );
     assert!(!head.contains_key("ship-ci-conflict"), "the checks are not open: there is no line yet");
     click(cx, handle, "ship-", "ship-chip");
     assert!(view.read_with(cx, |ws, _| ws.files.card.ship.chip), "a click on the chip opens the checks");
