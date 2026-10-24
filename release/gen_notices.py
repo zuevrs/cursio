@@ -3,8 +3,9 @@
 
 For every Rust crate that the Mac app is built from, it writes the name, the version, the licence named in the package, where the
 package lives and the text of the licence files that the package itself carries (LICENSE*, COPYING*, NOTICE*), read from cargo's
-own source folder. It needs no network: it runs after `cargo build --locked` has fetched the crates. Then it adds the notice of
-the logos that are drawn in the app (`assets/logos`), which are not crates.
+own source folder. It runs after `cargo build --locked` has fetched the crates, and asks for the network only for a crate that the
+build did not need (one for another system), when it is online. Then it adds the notice of the logos that are drawn in the app
+(`assets/logos`), which are not crates.
 
     python3 release/gen_notices.py [--target aarch64-apple-darwin] [--out target/THIRD-PARTY-LICENSES.txt]
 
@@ -63,8 +64,13 @@ def main():
     a = ap.parse_args()
     root = Path(a.root)
     a.out = a.out or str(root / "target" / "THIRD-PARTY-LICENSES.txt")
-    r = subprocess.run(["cargo", "metadata", "--format-version", "1", "--locked", "--offline", "--filter-platform", a.target],
-                       cwd=root, capture_output=True, text=True)
+    # Offline first: when the crates are in cargo's folder (after a build, or on a computer that has built before) nothing is fetched. A
+    # fresh runner has fetched only what its own build needed, and then cargo may fetch the rest, for it is online.
+    for network in (["--offline"], []):
+        r = subprocess.run(["cargo", "metadata", "--format-version", "1", "--locked", *network, "--filter-platform", a.target],
+                           cwd=root, capture_output=True, text=True)
+        if not r.returncode:
+            break
     if r.returncode:
         sys.exit(f"gen_notices: cargo metadata failed: {r.stderr[-300:]}")
     meta = json.loads(r.stdout)

@@ -1,0 +1,375 @@
+# The release of Cursio: a dmg for Macs with Apple silicon (macOS 15 or newer), and a DRAFT release that a person publishes.
+#
+# One file, two states. With none of the six secrets below, the dmg is UNSIGNED: it has the ad hoc signature that bundle.sh gives,
+# and a note inside that says how to open it. When all six exist, the same run signs with the Developer ID certificate, has Apple
+# notarize the app and the dmg, staples the tickets and checks them. Nothing in this file is edited to turn that on. With only some
+# of the six set, the run says so and signs nothing. A run for a pull request never signs, whoever opened it.
+#
+#   MACOS_CERT_P12_BASE64   the "Developer ID Application" certificate with its private key, a .p12 file, as base64 text
+#   MACOS_CERT_PASSWORD     the password that was given when the .p12 was exported
+#   MACOS_SIGN_IDENTITY     the certificate's name, as in: Developer ID Application: Name Surname (ABCDE12345)
+#   NOTARY_KEY_P8_BASE64    an App Store Connect API key (AuthKey_XXXXXXXXXX.p8) as base64 text
+#   NOTARY_KEY_ID           the key's ID (10 characters)
+#   NOTARY_ISSUER_ID        the issuer's ID (a UUID)
+#
+# Where the draft release goes. Both of these, when the downloads live in a separate small repository (docs/RELEASE.md says how to set
+# them in the web page):
+#   RELEASES_TOKEN          secret: a fine-grained token with "Contents: read and write" on that repository only
+#   RELEASE_REPO            repository VARIABLE (not a secret): owner/name of that repository
+# With both set, the draft is made there. With neither, or with only one (a warning says so), it is made in THIS repository.
+#
+# How a run starts:
+#   * a tag v*, pushed: build, and make a DRAFT release. Nothing is public until a person presses Publish on the release's page.
+#     The tag must be v<the version in Cargo.toml>, or the run stops at once (release/check_tag.sh).
+#   * "Run workflow" with mode trial: build, and keep the files on the run's page for 14 days. No tag, no release.
+#   * "Run workflow" with mode draft, started from a TAG ("Use workflow from"): the same as a pushed tag.
+#   * a pull request that changes something under release/: a trial. (GitHub offers "Run workflow" only for a workflow that is on the
+#     default branch, so this is how the file is first tried from a branch.)
+# Never on an ordinary push or pull request.
+#
+# ci.yml also starts its macOS job on a v* tag (clippy and tests, at the same commit): two macOS runs for one tag, at ten times the
+# price of Linux in a private repository. To stop that, take startsWith(github.ref, 'refs/tags/v') out of the `if:` of that job.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "trial: build the dmg and keep it on the run's page, make no release. draft: also make a DRAFT release (start it from a tag)."
+        type: choice
+        options: [trial, draft]
+        default: trial
+  pull_request:
+    paths:
+      - "release/**"
+
+# A second run for the same tag waits for the first; it never cuts one short (a half-made release is worse than a late one).
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  dmg:
+    name: dmg (macOS, Apple silicon)
+    # macos-15 is arm64 with 3 cores and 7 GB. Its default Xcode has the 15.5 SDK that the Mac mini builds and tests with.
+    runs-on: macos-15
+    timeout-minutes: 150
+    outputs:
+      mode: ${{ steps.ver.outputs.mode }}
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
+      pre: ${{ steps.ver.outputs.pre }}
+    env:
+      RUST_VERSION: "1.95" # rust-version of Cargo.toml, as in ci.yml
+      CARGO_TERM_COLOR: always
+      # CURSIO_LINUX: "0" # take the first # away to make the app without the programs for Linux computers (see "Look at what was made")
+      # What exists, as the words true and false: a secret itself is never put where a log could show it.
+      HAVE_CERT: ${{ secrets.MACOS_CERT_P12_BASE64 != '' && secrets.MACOS_CERT_PASSWORD != '' && secrets.MACOS_SIGN_IDENTITY != '' }}
+      HAVE_NOTARY: ${{ secrets.NOTARY_KEY_P8_BASE64 != '' && secrets.NOTARY_KEY_ID != '' && secrets.NOTARY_ISSUER_ID != '' }}
+      # Sign and notarize: all six exist and this is not a pull request. A tag push is a draft; by hand it is what the form says; else a trial.
+      SIGN: ${{ github.event_name != 'pull_request' && secrets.MACOS_CERT_P12_BASE64 != '' && secrets.MACOS_CERT_PASSWORD != '' && secrets.MACOS_SIGN_IDENTITY != '' && secrets.NOTARY_KEY_P8_BASE64 != '' && secrets.NOTARY_KEY_ID != '' && secrets.NOTARY_ISSUER_ID != '' }}
+      MODE: ${{ github.event_name == 'push' && 'draft' || (github.event_name == 'workflow_dispatch' && inputs.mode) || 'trial' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Version and names
+        id: ver
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Stops here, before a compiler is fetched, when the tag is not v<version> or the version is not of the form x.y.z[-pre].
+          bash release/check_tag.sh
+          if [ "$HAVE_CERT" != "$HAVE_NOTARY" ]; then
+            echo "::warning::only some of the six signing secrets are set (certificate: $HAVE_CERT, notary key: $HAVE_NOTARY): this run signs nothing"
+          fi
+          echo "mode $MODE, signing $SIGN (certificate secrets $HAVE_CERT, notary secrets $HAVE_NOTARY)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          # The two programs that "Install there" puts on a Linux computer: bundle.sh builds them when these targets exist.
+          targets: x86_64-unknown-linux-musl,aarch64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release
+
+      - name: Build
+        shell: bash
+        # With the default Xcode (16.4, SDK 15.5). [profile.release] has incremental = true and the cache action turns it off, so this is
+        # the same source as the one the Mac mini tests but not the same machine code: the usual way of a release.
+        run: cargo build --locked --release
+
+      - name: Pick Xcode 26 for the icon
+        shell: bash
+        run: |
+          # bundle.sh compiles icon/AppIcon.icon with the actool of Xcode 26; without it the old form of the icon is used.
+          xc=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)
+          if [ -n "$xc" ]; then
+            echo "DEVELOPER_DIR=$xc/Contents/Developer" >> "$GITHUB_ENV"
+            echo "icon compiler: $xc"
+          else
+            echo "::warning::there is no Xcode 26 on this image: the app gets the old form of the icon"
+          fi
+
+      - name: Bundle Cursio.app
+        shell: bash
+        run: |
+          set -euo pipefail
+          before=$(stat -f %m target/release/cursio)
+          # The log goes outside the checkout: a new file there would be a change for the build stamp of build.rs.
+          ./bundle.sh 2>&1 | tee "$RUNNER_TEMP/bundle.log"
+          after=$(stat -f %m target/release/cursio)
+          # bundle.sh runs `cargo build --release` itself. With another DEVELOPER_DIR a build script may decide to build again.
+          [ "$before" = "$after" ] || echo "::warning::bundle.sh built the program again (another Xcode?): read the SDK line of the summary"
+          test -d target/Cursio.app
+
+      - name: Look at what was made
+        shell: bash
+        run: |
+          set -euo pipefail
+          app=target/Cursio.app
+          exe="$app/Contents/MacOS/cursio"
+          [ "$(lipo -archs "$exe")" = "arm64" ] || { echo "::error::the program is not arm64: $(lipo -archs "$exe")"; exit 1; }
+          # Only the system's own libraries: a program that needs anything else would not start on another Mac.
+          other=$(otool -L "$exe" | tail -n +2 | awk '{print $1}' | grep -v -e '^/System/' -e '^/usr/lib/' || true)
+          [ -z "$other" ] || { echo "::error::the program links to libraries that are not the system's: $other"; exit 1; }
+          codesign --verify --deep --strict --verbose=2 "$app"
+          # The programs for Linux computers. A draft is not made without them unless CURSIO_LINUX is 0 on purpose.
+          linux=$(ls "$app/Contents/Resources/remote" 2>/dev/null | sort | tr '\n' ' ' || true)
+          if [ "${CURSIO_LINUX:-1}" != 0 ] && [ "$linux" != "cursio-linux-aarch64 cursio-linux-x86_64 " ]; then
+            if [ "$MODE" = draft ]; then
+              echo "::error::the app has not both programs for Linux computers (it has: ${linux:-none}). Read the log of bundle.sh above, or set CURSIO_LINUX to 0 in this file to leave them out."
+              exit 1
+            fi
+            echo "::warning::the app has not both programs for Linux computers (it has: ${linux:-none}): a draft release would stop here"
+          fi
+          {
+            echo "### The app"
+            echo "- size: $(du -sk "$app" | cut -f1) KiB, program $(stat -f %z "$exe") bytes"
+            echo "- $(otool -l "$exe" | awk '/LC_BUILD_VERSION/{f=1} f&&$1=="minos"{m=$2} f&&$1=="sdk"{s=$2; f=0} END{printf "minos %s, sdk %s", m, s}')"
+            echo "- programs for Linux computers inside: ${linux:-none}"
+            echo "- icon: $([ -f "$app/Contents/Resources/Assets.car" ] && echo 'new form (Assets.car)' || echo 'old form only')"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Third-party licences
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          python3 release/gen_notices.py --out dist/THIRD-PARTY-LICENSES.txt
+          # Into the app too, before anything is signed with a certificate: a file that is added to a signed app breaks its seal.
+          cp dist/THIRD-PARTY-LICENSES.txt target/Cursio.app/Contents/Resources/THIRD-PARTY-LICENSES.txt
+          # The ad hoc seal of bundle.sh has one file more to seal now: it is made again, the way bundle.sh makes it.
+          codesign --force --sign - target/Cursio.app
+          codesign --verify --deep --strict target/Cursio.app
+
+      # ---- signing: only when all six secrets exist, and never for a pull request ------------------------------------------------
+      - name: Import the Developer ID certificate
+        if: env.SIGN == 'true'
+        shell: bash
+        env:
+          CERT_P12: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          keychain="$RUNNER_TEMP/cursio-release.keychain-db"
+          keychain_password="$(uuidgen)"
+          echo "::add-mask::$keychain_password"
+          echo "$CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$RUNNER_TEMP/cert.p12" -P "$CERT_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/cert.p12"
+          echo "KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+          security find-identity -v -p codesigning "$keychain" | tail -n 2
+
+      - name: Sign the app (hardened runtime, secure timestamp, entitlements)
+        if: env.SIGN == 'true'
+        shell: bash
+        env:
+          IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+        run: |
+          set -euo pipefail
+          app=target/Cursio.app
+          sign() { codesign --force --options runtime --timestamp --entitlements release/Cursio.entitlements --sign "$IDENTITY" --keychain "$KEYCHAIN" "$@"; }
+          # Inside out: the program first, then the bundle that seals it. What is under Resources/remote is for Linux: to macOS it is data.
+          sign "$app/Contents/MacOS/cursio"
+          sign "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -dv --verbose=4 "$app" 2>&1 | grep -E '^(Identifier|Authority|TeamIdentifier|Timestamp)|flags=' || true
+          # Not notarized yet, so macOS says rejected here ("Unnotarized Developer ID"); the line is for the log.
+          spctl --assess --type execute -vv "$app" 2>&1 || true
+
+      - name: Notarize and staple the app
+        if: env.SIGN == 'true'
+        shell: bash
+        env:
+          NOTARY_KEY_P8_BASE64: ${{ secrets.NOTARY_KEY_P8_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          app=target/Cursio.app
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/Cursio-notarize.zip"
+          sh release/notarize.sh "$RUNNER_TEMP/Cursio-notarize.zip"
+          xcrun stapler staple "$app"
+          xcrun stapler validate "$app"
+          spctl --assess --type execute -vv "$app"
+          # macOS's own list of what a distributed app needs: advice only, so a word of it does not stop a release.
+          syspolicy_check distribution "$app" || echo "::warning::syspolicy_check distribution is not content with the app: read the lines above"
+          echo "NOTARIZED=true" >> "$GITHUB_ENV"
+
+      # ---- the dmg ---------------------------------------------------------------------------------------------------------------
+      - name: Make the dmg
+        shell: bash
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+          # Empty unless the run signs: the secret is not even in this step's environment otherwise.
+          IDENTITY: ${{ env.SIGN == 'true' && secrets.MACOS_SIGN_IDENTITY || '' }}
+        run: |
+          set -euo pipefail
+          out="dist/Cursio-$VERSION-arm64.dmg"
+          if [ -n "$IDENTITY" ]; then export SIGN_IDENTITY="$IDENTITY"; fi
+          # A build that is not notarized carries the note on how to open it.
+          if [ "${NOTARIZED:-}" != true ]; then export DMG_EXTRA="release/Read me first.txt"; fi
+          DMG_VERSION="$VERSION" sh release/make_dmg.sh target/Cursio.app "$out"
+
+      - name: Check the dmg
+        shell: bash
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: sh release/check_dmg.sh "dist/Cursio-$VERSION-arm64.dmg" target/Cursio.app
+
+      - name: Notarize and staple the dmg
+        if: env.NOTARIZED == 'true'
+        shell: bash
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+          NOTARY_KEY_P8_BASE64: ${{ secrets.NOTARY_KEY_P8_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          dmg="dist/Cursio-$VERSION-arm64.dmg"
+          sh release/notarize.sh "$dmg"
+          xcrun stapler staple "$dmg"
+          xcrun stapler validate "$dmg"
+          spctl --assess --type open --context context:primary-signature -vv "$dmg"
+
+      - name: Checksums and notes
+        shell: bash
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          set -euo pipefail
+          # The page that tells a person how to install goes with the files. A missing page stops the run: a release without it is not one.
+          cp docs/INSTALL.md dist/INSTALL.md
+          dmg="Cursio-$VERSION-arm64.dmg"
+          # Made again now: stapling a ticket changed the dmg after make_dmg.sh wrote its checksum.
+          (cd dist && shasum -a 256 "$dmg" > "$dmg.sha256" && shasum -a 256 "$dmg" THIRD-PARTY-LICENSES.txt INSTALL.md > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
+          {
+            echo "Cursio $VERSION, a test version for Macs with Apple silicon and macOS 15 or newer."
+            echo
+            if [ "${NOTARIZED:-}" = true ]; then
+              echo "It is signed with an Apple Developer ID certificate and notarized by Apple, so it opens with a double-click."
+            else
+              echo "It is NOT signed with an Apple developer account yet. macOS warns the first time you open it, and you allow it once in System Settings. The steps are in INSTALL.md."
+            fi
+            echo
+            echo "SHA-256 of the dmg: \`$(cut -d' ' -f1 "dist/$dmg.sha256")\`. SHA256SUMS lists the dmg and the two text files of this release; to check them, save them in one folder and run \`shasum -a 256 -c SHA256SUMS\` there."
+            echo
+            echo "**WHAT CHANGED: write it here, then press Publish.**"
+          } > dist/RELEASE_NOTES.md
+          {
+            echo "### Files"
+            (cd dist && ls -l | awk 'NR>1{printf "- %s (%.1f MiB)\n", $NF, $5/1048576}')
+            echo "- notarized: ${NOTARIZED:-false}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cursio-${{ steps.ver.outputs.version }}-arm64
+          path: dist/*
+          retention-days: 14
+          if-no-files-found: error
+          # A run that is started again keeps its name.
+          overwrite: true
+
+      - name: Remove the temporary keychain
+        if: always() && env.KEYCHAIN != ''
+        shell: bash
+        run: security delete-keychain "$KEYCHAIN" || true
+
+  # The draft release is its own job, for two reasons. The build above never holds a right to write; this one holds it and runs nothing but
+  # `gh`. And when it fails (a token that is not allowed, a draft of that tag that is already there), "Re-run failed jobs" tries again in a
+  # minute, without building the app a second time.
+  draft:
+    name: DRAFT release
+    needs: dmg
+    if: needs.dmg.outputs.mode == 'draft'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: cursio-${{ needs.dmg.outputs.version }}-arm64
+          path: dist
+
+      - name: Make the DRAFT release
+        shell: bash
+        env:
+          TAG: ${{ needs.dmg.outputs.tag }}
+          VERSION: ${{ needs.dmg.outputs.version }}
+          PRE: ${{ needs.dmg.outputs.pre }}
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          RELEASE_REPO: ${{ vars.RELEASE_REPO }}
+          THIS_REPO: ${{ github.repository }}
+          THIS_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd dist
+          dmg="Cursio-$VERSION-arm64.dmg"
+          for f in "$dmg" "$dmg.sha256" SHA256SUMS THIRD-PARTY-LICENSES.txt INSTALL.md RELEASE_NOTES.md; do
+            [ -f "$f" ] || { echo "::error::$f is not among the files of the build"; exit 1; }
+          done
+          # The files went through an upload and a download: they are still what was made.
+          sha256sum -c SHA256SUMS
+          # The downloads repository when BOTH the variable and the token are set; else this one, with this run's own token.
+          if [ -n "$RELEASES_TOKEN" ] && [ -n "$RELEASE_REPO" ]; then
+            repo="$RELEASE_REPO"
+            export GH_TOKEN="$RELEASES_TOKEN"
+          else
+            repo="$THIS_REPO"
+            export GH_TOKEN="$THIS_TOKEN"
+            if [ -n "$RELEASES_TOKEN$RELEASE_REPO" ]; then
+              echo "::warning::only one of RELEASE_REPO (a variable) and RELEASES_TOKEN (a secret) is set, so the draft is made in this repository"
+            fi
+          fi
+          # `gh release view TAG` does not see a draft, the list does. Read it into a variable first: a pipe into `grep -q` ends early.
+          existing=$(gh release list --repo "$repo" --limit 200 --json tagName --jq '.[].tagName') \
+            || { echo "::error::could not read the releases of $repo: is RELEASES_TOKEN allowed on it (Contents: read and write)?"; exit 1; }
+          if printf '%s\n' "$existing" | grep -Fxq -- "$TAG"; then
+            echo "::error::$repo already has a release (or a draft) for $TAG: delete it on its page, or use a new tag"
+            exit 1
+          fi
+          flags=(--draft --title "Cursio $VERSION" --notes-file RELEASE_NOTES.md --repo "$repo")
+          [ "$PRE" != true ] || flags+=(--prerelease)
+          # In this repository the tag exists and must be the one this run started from. In the downloads repository it does not exist:
+          # the draft names it, and publishing makes it.
+          [ "$repo" != "$THIS_REPO" ] || flags+=(--verify-tag)
+          url=$(gh release create "$TAG" "${flags[@]}" "$dmg" "$dmg.sha256" SHA256SUMS THIRD-PARTY-LICENSES.txt INSTALL.md)
+          echo "A DRAFT release for $TAG is in $repo: $url"
+          echo "A person reads it, writes what changed, and presses Publish." | tee -a "$GITHUB_STEP_SUMMARY"
