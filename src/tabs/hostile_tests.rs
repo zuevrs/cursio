@@ -13,7 +13,10 @@ fn uncut(typed: &str) -> String {
 #[test]
 fn what_is_typed_as_the_name_of_a_tab_is_one_line_in_so_many_letters_or_nothing() {
     hostile::each_cut(0, |text, _| {
-        for typed in [text.to_string(), format!("{text}{text}{text}"), format!("  {text}\n{text}\t"), text.repeat(40)] {
+        // A long name is four cuts of typed letters: what is not for the eye goes out of it, and more than the cut is still left (the assertion says so).
+        let long = hostile::long_of(text, MAX_NAME * 4);
+        assert!(uncut(text).is_empty() || uncut(&long).chars().count() > MAX_NAME, "{text:?} made a name that is not longer than the cut");
+        for typed in [text.to_string(), format!("{text}{text}{text}"), format!("  {text}\n{text}\t"), long] {
             match clean_name(&typed) {
                 None => assert!(typed.chars().all(|ch| ch.is_whitespace() || ch.is_control() || is_unseen(ch)), "{typed:?} has something to read in it"),
                 Some(name) => {
