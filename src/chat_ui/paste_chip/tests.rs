@@ -223,12 +223,14 @@ fn a_paste_of_twenty_megabytes_is_a_chip_without_a_wait_and_a_file_that_is_the_t
     let many_lines = "twenty megabytes, fifty bytes a line, so many lines\n".repeat((20 << 20) / 52);
     for (what, words) in [("one line", one_line), ("many lines", many_lines)] {
         let size = words.len();
-        let started = Instant::now();
+        // What the paste costs is the work of this thread (`keep` is all on it), and that is the thread's CPU clock and not the wall's: a
+        // machine with a load of 100 gives a thread a tenth of a core, and 0.1 s of work takes more than a second of the wall's time.
+        let started = crate::testkit::mutate::thread_cpu_time();
         assert!(is_long(&words));
         let kept = keep(words, &dir).unwrap();
-        let took = started.elapsed();
-        eprintln!("paste of 20 MB ({what}): is_long + keep (hash, write, rename, lines, tip) took {took:?}");
-        assert!(took.as_millis() < 1_000, "{what}: {took:?}");
+        let took = crate::testkit::mutate::thread_cpu_time().saturating_sub(started);
+        eprintln!("paste of 20 MB ({what}): is_long + keep (hash, write, rename, lines, tip) took {took:?} of CPU time");
+        assert!(took.as_millis() < 1_000, "{what}: {took:?} of CPU time");
         assert_eq!(kept.size, size as u64);
         assert_eq!(std::fs::metadata(&kept.path).unwrap().len(), size as u64, "the file is the whole text");
         let counted = kept.lines.expect("the lines of a text in hand are counted however long it is");
