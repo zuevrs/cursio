@@ -514,6 +514,16 @@ impl Args {
                 .ok_or_else(|| format!("{} wants a number, not {text}", names[0])),
         }
     }
+
+    /// `--timeout SECONDS` and its like, as the time they say. `number` lets every finite number through and `Duration::from_secs_f64`
+    /// panics on one that no clock can count (`1e30`), which ended the command with a panic and not with a word, so that one is refused
+    /// here in the words of any other bad number.
+    pub fn seconds(&self, names: &[&str]) -> Result<Option<Duration>, String> {
+        let Some(secs) = self.number(names)? else { return Ok(None) };
+        Duration::try_from_secs_f64(secs)
+            .map(Some)
+            .map_err(|_| format!("{} wants a number, not {}", names[0], self.option(names).unwrap_or("")))
+    }
 }
 
 // ---- waiting -----------------------------------------------------------------------------
@@ -1749,7 +1759,7 @@ fn wait(rest: &[String]) -> Done {
             .option(&["--for"])
             .is_some_and(|w| matches!(w.trim().to_lowercase().as_str(), "blocked" | "stalled"));
 
-    let timeout = args.number(&["--timeout"])?.map(Duration::from_secs_f64);
+    let timeout = args.seconds(&["--timeout"])?;
     let stalled_after = args
         .number(&["--stalled-after"])?
         .unwrap_or(DEFAULT_STALLED_AFTER_SECS);
@@ -2601,7 +2611,7 @@ pub(crate) fn interrupt_pane_and_wait(
 
 fn agent_stop(rest: &[String]) -> Done {
     let args = Args::read(rest, &["--json"], &["--timeout"])?;
-    let timeout = args.number(&["--timeout"])?.map(Duration::from_secs_f64);
+    let timeout = args.seconds(&["--timeout"])?;
     let mut line = connect(false)?;
     let pane = target(&mut line, args.words.first())?;
     let after = interrupt_pane_and_wait(&mut line, pane, mine(), timeout)?;
@@ -2967,7 +2977,7 @@ fn agent_start(rest: &[String]) -> Done {
         crate::agents::start_line(&args.words, &config, &found)
     };
     let (command, is_thread) = with_agent_model(start, model)?;
-    let timeout = args.number(&["--timeout"])?.map(Duration::from_secs_f64);
+    let timeout = args.seconds(&["--timeout"])?;
     let parent_pane = env_pane();
     check_machine_parent_caps(parent_pane)?;
     let mut line = connect(true)?;
@@ -3019,7 +3029,7 @@ fn agent_prompt(rest: &[String]) -> Done {
     if text.is_empty() {
         return Err("what is the agent to do? (cursio agent prompt PANE TEXT...)".into());
     }
-    let timeout = args.number(&["--timeout"])?.map(Duration::from_secs_f64);
+    let timeout = args.seconds(&["--timeout"])?;
     let mut line = connect(false)?;
     let pane = target(&mut line, pane)?;
     prompt_agent_once_up((&mut line, mine()), pane, &text, args.flag(&["--wait"]), timeout, when_idle, force, interrupt)
@@ -3136,6 +3146,8 @@ mod roster_tests;
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod seconds_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

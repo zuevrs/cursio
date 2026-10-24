@@ -14,6 +14,8 @@
 mod include;
 #[cfg(test)]
 mod words_tests;
+#[cfg(test)]
+mod timeout_tests;
 /// The name of a task from what it was asked to do: only the window asks for it.
 #[cfg(feature = "gui")]
 mod name;
@@ -1666,7 +1668,7 @@ fn new_task_in(config: &Config, rest: &[String]) -> Result<i32, String> {
     let [name] = args.words.as_slice() else {
         return Err("cursio worktree new NAME [--agent AGENT] [--prompt TEXT] [--wait] [--timeout SECS] [--terminal] [--base BRANCH]".to_string());
     };
-    let timeout = args.number(&["--timeout"])?.map(Duration::from_secs_f64);
+    let timeout = args.seconds(&["--timeout"])?;
     let wait = args.flag(&["--wait"]);
     let has_prompt = args.option(&["--prompt"]).is_some_and(|p| !p.trim().is_empty());
     let has_agent = args.option(&["--agent"]).is_some_and(|a| !a.trim().is_empty());
