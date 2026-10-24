@@ -333,3 +333,6 @@ fn the_hover_fits_its_card_however_many_places_clash_and_says_how_many_it_left_o
     assert!(body.ends_with("; and 13 more places"), "{body}");
     assert!(body.contains('\u{2026}'), "a long path or side is cut with a mark: {body}");
 }
+
+#[path = "branch_mark_tests.rs"]
+mod mark_tests;

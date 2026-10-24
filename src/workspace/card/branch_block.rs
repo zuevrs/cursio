@@ -4,13 +4,13 @@
 //! in both places.
 //!
 //! The colours follow the calm rules: his own lane in the accent and the base's in the faint ink (the owner's picture has his lane blue and
-//! the base's grey), the state dots in the tokens for dots (`waiting`, `done`, `danger`), the words that say a state in the pair that
+//! the base's grey), the state dots and the mark of the verdict in the tokens for dots (`waiting`, `done`, `danger`), the words that say a state in the pair that
 //! reads as text (`warn`, `ok`), and the commits of the base that clash with the branch lie on a tint of `warn`. There is no line round
 //! anything and the one button is the one fill.
 
 use super::*;
 use crate::chat_ui::branch_dot;
-use crate::workspace::card::branch_view::{self, Plan, Tone};
+use crate::workspace::card::branch_view::{self, Mark, Plan, Tone};
 
 const HEAD: f32 = 28.0;
 const VERDICT: f32 = 24.0;
@@ -38,6 +38,56 @@ const GUTTER: f32 = 18.0;
 const BASE_X: f32 = 5.0;
 const HIS_X: f32 = 13.0;
 const LANE_LINE: f32 = 1.5;
+
+/// The mark before `Into main` (`branch_view::mark`) is 14 points across and stands in the column of the lanes, centred on the base's, with
+/// a dotted line of its colour down to the dot of the first commit. The text of its row then begins where the subjects of the commits do:
+/// `LANES` in from the edge of the block (the margin of a row and its own inset).
+const MARK: f32 = 14.0;
+const LANES: f32 = design::XS + design::SM;
+
+/// A round thing of the mark: a disc of the colour, or a ring of it with nothing inside. The one place the mark is made round.
+fn round(colour: gpui_kit::Hsla, size: f32, ring: bool) -> gpui_kit::Div {
+    let shape = div().flex_none().size(px(size)).flex().items_center().justify_center().rounded_full();
+    if ring { shape.border_2().border_color(colour) } else { shape.bg(colour) }
+}
+
+/// The `!` in a disc: a bar over a point, 2 points wide.
+fn bang(ink: gpui_kit::Hsla) -> gpui_kit::Div {
+    div().flex().flex_col().items_center().gap(px(1.5)).child(div().w(px(2.0)).h(px(5.0)).bg(ink)).child(div().size(px(2.0)).bg(ink))
+}
+
+/// The mark and its dotted line, in a box the width of the gutter and as high as the verdict row: the mark is centred on the base's lane
+/// (the column the lanes run in), and three points of its colour lie between it and the dot of the first commit, on his lane where the
+/// newest commit is his and on the base's where it is not (none where there is no commit). Nothing here takes room from a row: the points
+/// stand over the first row's top without moving it.
+fn mark_gutter(plan: &Plan, mark: Mark, colour: gpui_kit::Hsla) -> gpui_kit::AnyElement {
+    let ink = widgets::on_tint(colour);
+    let disc = match mark {
+        Mark::Ready => round(colour, MARK, false).child(glyph(assets::CHECK, controls::ICON_SMALL, ink)),
+        Mark::Conflicts | Mark::Failing => round(colour, MARK, false).child(bang(ink)),
+        Mark::Waiting | Mark::Quiet => round(colour, MARK, true),
+    };
+    let mut column = div()
+        .relative()
+        .flex_none()
+        .w(px(GUTTER))
+        .h(px(VERDICT))
+        .child(probe::named(div().absolute().left(px(BASE_X - MARK / 2.0)).top(px((VERDICT - MARK) / 2.0)).child(disc), || "branch-mark".to_string()));
+    if let Some(first) = plan.rows.first() {
+        let (x0, y0) = (BASE_X, VERDICT / 2.0);
+        let (x1, y1) = (if first.lane == gitops::Lane::Branch { HIS_X } else { BASE_X }, VERDICT + ROW / 2.0);
+        let (dx, dy) = (x1 - x0, y1 - y0);
+        let length = (dx * dx + dy * dy).sqrt();
+        // From just outside the disc to just short of the dot (7 points across), a point at the first, the third and the fifth sixth.
+        let (from, to) = (MARK / 2.0 + 1.5, length - 3.5 - 1.5);
+        for sixth in [1.0, 3.0, 5.0] {
+            let at = from + (to - from) * sixth / 6.0;
+            let (x, y) = (x0 + dx / length * at, y0 + dy / length * at);
+            column = column.child(round(colour.opacity(0.7), 2.0, false).absolute().left(px(x - 1.0)).top(px(y - 1.0)));
+        }
+    }
+    column.into_any_element()
+}
 
 /// One row's piece of the graph, as in the owner's picture: the line of each lane (`lanes`: his, then the base's) where it runs through the
 /// row (from its newest commit down to the commit where the branch left the base, where his lane is bridged across to the base's), and the
@@ -120,14 +170,17 @@ impl Workspace {
             }
             _ => words.into_any_element(),
         };
+        // The mark has the colour the dot had: the token of the verdict's tone.
+        let mark = branch_view::mark(&plan.verdict, &plan.base);
         let verdict = div()
             .flex_none()
             .h(px(VERDICT))
-            .px(px(design::SM))
+            .pl(px(LANES))
+            .pr(px(design::SM))
             .flex()
             .items_center()
             .gap(px(design::SM))
-            .child(widgets::dot(branch_dot(plan.verdict.tone, theme), 7.0))
+            .child(mark_gutter(plan, mark, branch_dot(plan.verdict.tone, theme)))
             .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(format!("Into {}", plan.base))))
             .child(words);
         let mut block = div().flex_none().w_full().flex().flex_col().pb(px(8.0)).child(probe::named(head, || "branch-head".to_string())).child(probe::named(verdict, || "branch-verdict".to_string()));

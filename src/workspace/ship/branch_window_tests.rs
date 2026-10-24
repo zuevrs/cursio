@@ -636,3 +636,6 @@ fn a_folder_that_is_no_task_has_no_merge_button_even_where_nothing_holds_the_pul
     assert_eq!((foot.words.as_str(), foot.button), ("Ready to merge", None));
     let _ = fs::remove_dir_all(&repo);
 }
+
+#[path = "branch_mark_window_tests.rs"]
+mod mark_window_tests;

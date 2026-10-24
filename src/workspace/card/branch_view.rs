@@ -74,6 +74,36 @@ pub(in crate::workspace) struct Verdict {
     pub conflicts: Option<usize>,
 }
 
+/// What stands before `Into main` in the verdict row: a round mark that says, without a word, how the whole stands. The words beside it
+/// say the same and stay (`Verdict::words`); a verdict has exactly one of these five (`mark`), and its colour is the token of the verdict's
+/// tone, the one the dot there had (`branch_dot`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::workspace) enum Mark {
+    /// A disc with a check: nothing holds it back, or it is merged, or it would merge cleanly.
+    Ready,
+    /// A disc with `!`, in the amber: it clashes with its base.
+    Conflicts,
+    /// A disc with `!`, in the red: checks fail.
+    Failing,
+    /// A ring in the amber: the checks run, or something else is waited for.
+    Waiting,
+    /// A ring in the faint ink: the pull request is closed, or nothing was looked at yet.
+    Quiet,
+}
+
+/// The one mark of a verdict, by what it says. The tone gives all but the amber's two: a conflict is a verdict that counted the places
+/// (`Verdict::conflicts`) or says `conflicts with {base}` (`base` is the plan's), and any other amber verdict is a wait. The words are read
+/// whole, so that `checking for conflicts`, which is a wait for GitHub, is not taken for a conflict.
+pub(in crate::workspace) fn mark(verdict: &Verdict, base: &str) -> Mark {
+    match verdict.tone {
+        Tone::Done => Mark::Ready,
+        Tone::Danger => Mark::Failing,
+        Tone::Quiet => Mark::Quiet,
+        Tone::Waiting if verdict.conflicts.is_some() || verdict.words == conflicts_with_base(base) => Mark::Conflicts,
+        Tone::Waiting => Mark::Waiting,
+    }
+}
+
 /// One commit of the graph.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::workspace) struct Line {
@@ -123,13 +153,19 @@ pub(in crate::workspace) fn hold_words(hold: &Hold, base: &str) -> String {
         Hold::Closed => "closed".to_string(),
         Hold::Failing { count, .. } => checks(*count, "failing"),
         Hold::Pending { running, .. } => checks(*running, "running"),
-        Hold::Conflicts => format!("conflicts with {base}"),
+        Hold::Conflicts => conflicts_with_base(base),
         Hold::ChangesRequested => "changes requested".to_string(),
         Hold::ReviewRequired => "needs a review".to_string(),
         Hold::Draft => "draft".to_string(),
         Hold::Unsure => "checking for conflicts".to_string(),
         Hold::Unclear => "a check is unclear".to_string(),
     }
+}
+
+/// What is said of a pull request that GitHub says conflicts when the probe has not counted the places: the verdict, the foot and the chip
+/// say it in these words, and the mark of the verdict reads a conflict by them (`mark`).
+fn conflicts_with_base(base: &str) -> String {
+    format!("conflicts with {base}")
 }
 
 /// What one hold comes to as a colour: only a failure is red, a merged one is done, a closed one is quiet, and what is waited for or is
@@ -257,7 +293,7 @@ fn with_pull_request(pr: &Pr, graph: Option<&Graph>, probe: Option<&Result<Probe
         }
         Some(Hold::Conflicts) => match clash {
             Some((count, many)) => Verdict { words: conflicts_said(count, many), tone: Tone::Waiting, conflicts: Some(count) },
-            None => Verdict { words: format!("conflicts with {}", pr.base), tone: Tone::Waiting, conflicts: None },
+            None => Verdict { words: conflicts_with_base(&pr.base), tone: Tone::Waiting, conflicts: None },
         },
         Some(other) => Verdict { words: hold_words(other, &pr.base), tone: hold_tone(other), conflicts: None },
     };
@@ -269,7 +305,7 @@ fn with_pull_request(pr: &Pr, graph: Option<&Graph>, probe: Option<&Result<Probe
     } else if conflicts {
         let words = match clash {
             Some((count, many)) => conflicts_said(count, many),
-            None => format!("conflicts with {}", pr.base),
+            None => conflicts_with_base(&pr.base),
         };
         Some(Foot { words, tone: Tone::Waiting, button: Some(Button::ResolveConflicts) })
     } else if holds.is_empty() {
