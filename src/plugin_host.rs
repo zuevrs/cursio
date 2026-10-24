@@ -4328,18 +4328,15 @@ pub fn read_source_record(data_dir: &Path, id: &str) -> Option<PluginSource> {
     serde_json::from_str(&raw).ok()
 }
 
-/// Atomically writes `<data_dir>/plugins/<id>/source.json`. A record that cannot be read (a crash cut it, a hand edit) was read as none
-/// (`read_source_record`) and this takes its place, so it is kept as `source.json.bad` first.
+/// Writes `<data_dir>/plugins/<id>/source.json` whole or not at all, on the disk before it is told, and where a link at its place points
+/// (`atomic_file::write`). A record that cannot be read (a crash cut it, a hand edit) was read as none (`read_source_record`) and this
+/// takes its place, so it is kept as `source.json.bad` first.
 pub fn write_source_record(data_dir: &Path, id: &str, record: &PluginSource) -> Result<(), String> {
     let path = source_record_path(data_dir, id);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
-    }
-    crate::atomic_file::keep_what_cannot_be_read::<PluginSource>(&path);
-    let tmp = path.with_extension(format!("json.tmp.{}", std::process::id()));
     let body = serde_json::to_string_pretty(record).map_err(|e| format!("encode source.json: {e}"))?;
-    std::fs::write(&tmp, format!("{body}\n")).map_err(|e| format!("write {}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, &path).map_err(|e| format!("rename {}: {e}", path.display()))
+    crate::atomic_file::keep_what_cannot_be_read::<PluginSource>(&path);
+    crate::atomic_file::write(&path, format!("{body}\n").as_bytes(), crate::atomic_file::Mode::Usual)
+        .map_err(|e| crate::io_words::cannot("write", path.display(), &e))
 }
 
 /// Clears the `rolled_back` notice in `<data_dir>/plugins/<id>/source.json`.
