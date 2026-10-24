@@ -6,6 +6,8 @@ mod keep;
 
 #[cfg(test)]
 pub(crate) use self::session::learned_settings;
+#[cfg(test)]
+pub(super) use self::asks::MOST_WAITING_ASKS;
 
 use super::*;
 

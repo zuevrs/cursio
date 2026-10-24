@@ -544,3 +544,112 @@ fn every_road_that_an_agent_makes_a_note_by_shares_the_bound() {
     assert_eq!(notes.len(), MOST_NOTES + 1, "the three roads add up to one bound");
     assert_eq!(notes.last().unwrap().0, NOTES_LEFT_OUT);
 }
+
+// ---- b149: at most MOST_WAITING_ASKS asks wait, and a request beyond them is answered `cancelled` at once
+
+fn a_permission(id: u64) -> Value {
+    permission_request(id, "t1", &ALLOW_OR_NOT)
+}
+
+fn some_questions(id: u64) -> Value {
+    cursor_asks(id, two_questions())
+}
+
+fn a_plan(id: u64) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "method": "cursor/create_plan", "params": {
+        "toolCallId": "p1", "name": "Tidy up", "overview": "Two small steps.", "plan": "1. Look\n2. Change",
+    }})
+}
+
+fn a_form(id: u64) -> Value {
+    elicits(id, "Which one?")
+}
+
+fn a_link(id: u64) -> Value {
+    opens(id, "Sign in")
+}
+
+#[test]
+fn an_ask_beyond_the_bound_is_answered_cancelled_at_once_whatever_its_kind_and_the_bound_holds() {
+    assert_eq!(MOST_WAITING_ASKS, 100);
+    let cancelled = json!({"outcome": {"outcome": "cancelled"}});
+    let kinds: [(&str, fn(u64) -> Value, Value); 5] = [
+        ("a permission", a_permission, cancelled.clone()),
+        ("questions", some_questions, cancelled.clone()),
+        ("a plan", a_plan, cancelled),
+        ("a form", a_form, json!({"action": "cancel"})),
+        ("a link", a_link, json!({"action": "cancel"})),
+    ];
+    for (name, request, refused) in kinds {
+        let mut talk = at_work();
+        let mut log = chat::ChatLog::default();
+        for n in 0..MOST_WAITING_ASKS as u64 {
+            talk.hears(request(1000 + n));
+        }
+        assert_eq!(talk.engine.asks.len(), MOST_WAITING_ASKS, "{name}");
+        assert!(talk.sent.iter().all(|sent| sent.get("method").is_some()), "{name}: none of those that wait is answered");
+        // The next ones are answered at once, each once, and are not put to the person.
+        for n in 0..40u64 {
+            let before = talk.sent.len();
+            talk.hears(request(2000 + n));
+            assert_eq!(talk.sent.len(), before + 1, "{name}");
+            let answer = talk.sent.last().unwrap();
+            assert_eq!((&answer["id"], &answer["result"]), (&json!(2000 + n), &refused), "{name}: {answer}");
+        }
+        assert_eq!(talk.engine.asks.len(), MOST_WAITING_ASKS, "{name}: the bound holds");
+        assert_eq!(talk.plain().matches("(too many are waiting)").count(), 40, "{name}: {}", talk.plain());
+        assert!(talk.plain().contains("\u{b7} not asked: "), "{name}: {}", talk.plain());
+        // The window has one card, whatever waits behind it, and the turn and the Thread are as they were.
+        thread_of(&mut talk, &mut log);
+        assert_eq!(log.items.iter().filter(|item| matches!(item, chat::Item::Ask(_))).count(), 1, "{name}");
+        // Stop answers all that wait, once each, and the ones that were refused are not answered again.
+        talk.says(chat::Input::Cancel);
+        thread_of(&mut talk, &mut log);
+        assert!(talk.asks_is_empty(), "{name}");
+        for n in (0..MOST_WAITING_ASKS as u64).map(|n| 1000 + n).chain((0..40u64).map(|n| 2000 + n)) {
+            assert_eq!(answers_to(&talk, &json!(n)), 1, "{name}: request {n}");
+        }
+        ends_turn(&mut talk, 3);
+        thread_of(&mut talk, &mut log);
+        assert!(log.working.is_none(), "{name}");
+        talk.says(chat::Input::Say { text: "next".into(), files: vec![] });
+        assert_eq!(talk.sent.last().unwrap()["method"], "session/prompt", "{name}");
+        assert_eq!(talk.exit, None, "{name}");
+    }
+}
+
+#[test]
+fn a_place_that_is_freed_is_given_to_the_next_ask_that_comes() {
+    let mut talk = at_work();
+    let mut log = chat::ChatLog::default();
+    for n in 0..MOST_WAITING_ASKS as u64 {
+        talk.hears(a_permission(1000 + n));
+    }
+    talk.hears(a_permission(2000));
+    assert_eq!(answers_to(&talk, &json!(2000)), 1, "the 101st is answered at once");
+    // The first is answered by the person (the second of the two offers, which refuses it): a place is free, and the next request waits.
+    let told = talk.heard();
+    let (first, ..) = ask_of(&told);
+    talk.says(chat::Input::Answer { ask: first, choice: Some(1) });
+    assert_eq!(answers_to(&talk, &json!(1000)), 1);
+    assert_eq!(talk.engine.asks.len(), MOST_WAITING_ASKS - 1);
+    talk.hears(a_permission(2001));
+    assert_eq!(answers_to(&talk, &json!(2001)), 0, "it waits");
+    assert_eq!(talk.engine.asks.len(), MOST_WAITING_ASKS);
+    talk.hears(a_permission(2002));
+    assert_eq!(answers_to(&talk, &json!(2002)), 1, "and the next after it is over the bound again");
+    thread_of(&mut talk, &mut log);
+}
+
+#[test]
+fn an_ask_that_nobody_is_there_to_answer_needs_no_place() {
+    // Without anybody to ask a request is answered at once, as it was, and is never one of those that wait (so none is counted against the bound).
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(false) });
+    talk.up();
+    for n in 0..MOST_WAITING_ASKS as u64 + 20 {
+        talk.hears(permission_request(1000 + n, "t1", &ALLOW_OR_NOT));
+        assert_eq!(answers_to(&talk, &json!(1000 + n)), 1);
+    }
+    assert!(talk.asks_is_empty());
+    assert!(!talk.plain().contains("too many are waiting"), "{}", talk.plain());
+}
