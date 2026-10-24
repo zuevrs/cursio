@@ -122,10 +122,8 @@ fn save_in(dir: &Path, store: &Store) {
     let _ = fs::create_dir_all(dir);
     let path = store_path(dir);
     keep_what_cannot_be_read(&path);
-    let tmp = path.with_extension(format!("json.tmp.{}", std::process::id()));
-    if fs::write(&tmp, bytes).is_ok() && fs::rename(&tmp, &path).is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
+    // Whole or not at all, and where a link at the path points (`atomic_file`).
+    let _ = crate::atomic_file::write_quick(&path, &bytes, crate::atomic_file::Mode::Usual);
 }
 
 /// Extracts cumulative token `Usage` and cost in nanodollars from a raw ACP `usage_update` (or TSP usage) value.
@@ -390,6 +388,8 @@ fn same_root(a: &Path, b: &Path) -> bool {
 
 #[cfg(test)]
 mod files_tests;
+#[cfg(test)]
+mod link_tests;
 
 #[cfg(test)]
 mod tests {
