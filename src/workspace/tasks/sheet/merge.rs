@@ -216,6 +216,10 @@ impl Workspace {
                 self.board_merged(root, branch, after.clone(), cx);
                 // The chip over the field of a Thread in this folder says what GitHub says now, and not what it said before the merge.
                 self.branch_fed(root, &Ok(after.clone()), cx);
+                // The Changes panel keeps a poll of its own, and its `ship pr:` line and its chip are read from that: left alone it asks again when
+                // it is next due, two minutes (`gitops::watcher::QUIET`) after its last look at a pull request that nothing waits on, so it would
+                // say `open` for that long after the merge. It is asked to look again now.
+                self.ship_refresh_pr(cx);
                 cx.emit(WorkspaceEvent::Tell(merged_told(number, after.as_ref())));
             }
             Err(error) => {
