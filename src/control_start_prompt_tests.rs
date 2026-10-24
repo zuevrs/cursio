@@ -1,7 +1,8 @@
 // What `agent start --prompt` waits for before it says the prompt (`wait_until_up_from`, then `prompt_agent_from`). A Thread
 // (`cursio acp`) is up when it says it is ready, a line on its screen that the engine prints at `Hello { ready }`; a program in
 // its own screen has no such word and is up when its screen has stopped changing. The unit test of the engine side of this, with
-// the real engine in the loop, is `acp::tests::start_prompt`.
+// the real engine in the loop, is `acp::tests::start_prompt`. The last tests here are of what `agent prompt` waits for
+// (`wait_for_thread_to_be_up`, b90): a Thread that has printed nothing yet, and nothing else.
 
 /// A pane (number 2) whose foreground program is `process`, with `shown` on its screen, and a call of `agent_start_prompt_from`
 /// on it that runs on a thread of its own, as the command does. `thread` says whether the server counts the pane a Thread. What
@@ -93,4 +94,145 @@ fn a_program_that_only_has_the_word_cursio_in_its_name_is_given_the_prompt_as_a_
         assert_eq!(said, b"do the work");
         assert_eq!(call.join().unwrap(), Ok(0));
     }
+}
+
+/// What a Thread that has said nothing shows: the command that was typed into its shell.
+const SILENT: &str = "% \"$CURSIO_BIN\" acp -- agent\r\n";
+/// What a Thread shows when it asks for pastes and says it is starting, and then what it prints when it is ready.
+const STARTING: &str = "\x1b[?2004hstarting agent\u{2026}\r\n";
+const READY: &str = "Agent \u{b7} ~/p\r\nCtrl-C stops what it is doing \u{b7} Ctrl-D leaves\r\n";
+/// What the pane shows while a Thread has handed its terminal to an agent's sign-in: the pastes are off, and the Thread's own screen is
+/// not drawn again until the sign-in is done.
+const SIGNING_IN: &str = "% \"$CURSIO_BIN\" acp -- agent\r\n\x1b[?2004hstarting agent\u{2026}\r\n\x1b[?2004lSign in to Agent: open the link\r\n";
+
+/// What is written into a pane comes out of one of these, in the order it was written.
+type Written = std::sync::mpsc::Receiver<Vec<u8>>;
+/// The server, what is written into the Manager's pane (1) and into the Thread's pane (2), and a connection to the server.
+type ThreadPane = (std::sync::Arc<crate::server::Server>, Written, Written, Line);
+
+/// A pane (number 2, under the Manager) that is run as `process`, with `shown` on its screen and, when `at_work`, a state that it has
+/// told. The server counts it a Thread (`Pane::chat`) whatever its name: the wait of `agent prompt` is told by the name alone.
+fn thread_pane(process: &str, shown: &str, at_work: bool) -> ThreadPane {
+    use std::os::unix::net::UnixStream;
+    let server = crate::server::Server::new_test_server();
+    let manager = server.add_test_pane(1, None, "cursio", Some("claude"));
+    let written = server.add_test_pane(2, Some(1), process, Some("agent"));
+    server.feed_test_pane(2, shown);
+    if at_work {
+        server.say_test_pane(2, AgentState::Working, Some("agent"), None);
+    }
+    let (client_stream, server_stream) = UnixStream::pair().unwrap();
+    let s = server.clone();
+    std::thread::spawn(move || s.serve(server_stream));
+    (server, manager, written, Line::over(client_stream).unwrap())
+}
+
+/// What `wait_for_thread_to_be_up` says of a pane, and how long it took to.
+fn waited(line: &mut Line, pane: u32, within: Duration) -> (Result<(), String>, Duration) {
+    let began = Instant::now();
+    let said = wait_for_thread_to_be_up(line, pane, within);
+    (said, began.elapsed())
+}
+
+#[test]
+fn agent_prompt_types_at_once_into_a_pane_that_is_up_or_is_not_a_thread() {
+    let panes = [
+        // A Thread that shows the line it prints when it is ready.
+        ("cursio", READY, false),
+        // A Thread that has told its state was up, whatever its screen shows now: the ready line may have scrolled away.
+        ("cursio", SILENT, true),
+        // A program in its own screen has no such line, and is not waited for here.
+        ("codex", "% codex\r\n", false),
+    ];
+    for (process, shown, at_work) in panes {
+        let (_server, _manager, written, mut line) = thread_pane(process, shown, at_work);
+        // With a ceiling of 30 s, a wait that held would end only there.
+        let (said, took) = waited(&mut line, 2, Duration::from_secs(30));
+        assert_eq!(said, Ok(()), "{process} {shown:?} at work: {at_work}");
+        assert!(took < Duration::from_secs(5), "{process} {shown:?} at work: {at_work}: it waited {took:?}");
+        assert!(written.try_recv().is_err(), "the wait types nothing");
+    }
+    // A pane that is not there is not waited for either: what `say` makes of it is its own word.
+    let (_server, _manager, _written, mut line) = thread_pane("cursio", SILENT, false);
+    assert_eq!(waited(&mut line, 9, Duration::from_secs(30)).0, Ok(()));
+}
+
+#[test]
+fn agent_prompt_says_the_prompt_at_once_to_a_thread_that_is_up_and_to_a_program_that_is_not_a_thread() {
+    for (process, shown) in [("cursio", READY), ("codex", "% codex\r\n")] {
+        let (_server, _manager, written, mut line) = thread_pane(process, shown, false);
+        let began = Instant::now();
+        let said = prompt_agent_once_up((&mut line, None), 2, "do the work", false, None, false, false, false);
+        assert_eq!(said, Ok(0), "{process}");
+        assert!(began.elapsed() < Duration::from_secs(5), "{process}: it waited {:?}", began.elapsed());
+        let typed = written.recv_timeout(SETTLE * 4).expect("the prompt is said to a pane that is up");
+        assert_eq!(typed, b"do the work", "{process}");
+    }
+}
+
+#[test]
+fn agent_prompt_refuses_the_pane_that_the_caller_runs_in_before_it_waits_for_it() {
+    // A Manager's own pane is a Thread, and a Thread that has told nothing is waited for: the refusal comes first, and not after COMING_UP.
+    let (_server, _manager, written, mut line) = thread_pane("cursio", SILENT, false);
+    let began = Instant::now();
+    let refused = prompt_agent_once_up((&mut line, Some(2)), 2, "do the work", false, None, false, false, false).unwrap_err();
+    assert!(refused.contains("is the pane you are running in"), "{refused}");
+    assert!(began.elapsed() < Duration::from_secs(5), "it waited {:?} before it refused", began.elapsed());
+    assert!(written.try_recv().is_err(), "something was typed into the caller's own pane");
+}
+
+#[test]
+fn agent_prompt_waits_for_a_thread_that_has_printed_nothing_until_it_says_it_is_ready() {
+    let (server, _manager, written, mut line) = thread_pane("cursio", SILENT, false);
+    let call = std::thread::spawn(move || waited(&mut line, 2, Duration::from_secs(20)));
+    // Nothing comes of it while the Thread is silent (it is slow to start), nor while it is only starting.
+    std::thread::sleep(SETTLE + POLL);
+    assert!(!call.is_finished(), "the wait ended while the Thread had printed nothing");
+    server.feed_test_pane(2, STARTING);
+    std::thread::sleep(POLL * 3);
+    assert!(!call.is_finished(), "the wait ended while the Thread was starting");
+    server.feed_test_pane(2, READY);
+    let (said, took) = call.join().unwrap();
+    assert_eq!(said, Ok(()));
+    assert!(took >= SETTLE, "it ended after {took:?}, before the ready line");
+    assert!(written.try_recv().is_err(), "the wait types nothing");
+}
+
+#[test]
+fn agent_prompt_does_not_wait_for_a_thread_that_failed_to_start_and_says_why() {
+    let (server, _manager, written, mut line) = thread_pane("cursio", SILENT, false);
+    server.feed_test_pane(2, STARTING);
+    server.feed_test_pane(2, "\u{2717} agent is not signed in\r\n");
+    let (said, took) = waited(&mut line, 2, Duration::from_secs(30));
+    assert_eq!(said, Err("agent is not signed in".to_string()));
+    assert!(took < Duration::from_secs(5), "it waited {took:?}");
+    assert!(written.try_recv().is_err(), "a prompt was said to a Thread that failed to start");
+}
+
+#[test]
+fn agent_prompt_gives_up_on_a_thread_that_never_says_it_is_ready_and_does_not_close_its_pane() {
+    // A Thread in sign-in, before it has told the server anything: it said it was starting, took the pastes off for the sign-in
+    // (`PASTE_OFF`), and is ready when the sign-in is done. The wait must end, and in the words that `agent start` has for a program that
+    // did not come up; the pane is a person's to sign in in, so it is left open (`wait_until_up_from` closes the pane it gives up on),
+    // and nothing is typed into the sign-in.
+    let (_server, _manager, written, mut line) = thread_pane("cursio", SIGNING_IN, false);
+    let (said, took) = waited(&mut line, 2, Duration::from_millis(900));
+    assert_eq!(said, Err("the program did not come up (is it installed?)".to_string()));
+    assert!(took >= Duration::from_millis(900), "it gave up after {took:?}");
+    assert!(panes_of(&mut line).unwrap().iter().any(|pane| pane.id == 2), "the pane was closed");
+    assert!(written.try_recv().is_err(), "something was typed into the sign-in");
+}
+
+#[test]
+fn agent_prompt_does_not_hold_a_thread_that_waits_for_a_sign_in_and_has_said_so() {
+    // What the engine does when an agent wants a sign-in is to tell `Waiting` ("Sign in: ...", `acp/engine/session.rs`) and then to hand
+    // the terminal over. A Thread that has told its state is not waited for, so the wait does not hang on a sign-in, and a prompt is said
+    // as it was before b90: into the sign-in, where the engine drops it. A person signs in first; the wait above is for the moment
+    // before that is told.
+    let (server, _manager, written, mut line) = thread_pane("cursio", SIGNING_IN, false);
+    server.say_test_pane(2, AgentState::Waiting, Some("agent"), Some("Sign in: Agent"));
+    let (said, took) = waited(&mut line, 2, Duration::from_secs(30));
+    assert_eq!(said, Ok(()));
+    assert!(took < Duration::from_secs(5), "it waited {took:?} for a sign-in");
+    assert!(written.try_recv().is_err(), "the wait types nothing");
 }

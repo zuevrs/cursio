@@ -2772,6 +2772,38 @@ pub(crate) fn wait_until_up_from(
     }
 }
 
+/// Before `agent prompt` types: a Thread that has printed nothing yet is not reading keys, and its pane marks pastes only from its
+/// first write, so a prompt said now is typed as plain keys, which its engine drops until it is ready. `agent start --prompt` waits for
+/// that already, and `agent start` alone returns at once, so a prompt in the next call can come in this silence. A pane that is a
+/// Thread (`is_thread_program`), has not told its state (a Thread has once it was at work) and does not show the line that it prints
+/// when it is ready (`THREAD_READY`) is waited for, up to `within`; every other pane is typed into at once, as before. A Thread that
+/// fails to come up ends the wait in the words of `wait_until_up_from`. Unlike that wait this one never closes the pane, which may be
+/// one that a person works in: a Thread in sign-in asks for no pastes, on purpose, and says it is ready only when the sign-in is done.
+pub(crate) fn wait_for_thread_to_be_up(line: &mut Line, pane: u32, within: Duration) -> Result<(), String> {
+    let started = Instant::now();
+    loop {
+        let panes = panes_of(line)?;
+        // What `say` makes of a pane that is gone, or that has ended, is its own word.
+        let Some(info) = panes.iter().find(|info| info.id == pane) else { return Ok(()) };
+        if info.exited.is_some() || info.status.is_some() || !is_thread_program(&info.process) {
+            return Ok(());
+        }
+        let Reply::Text { text, .. } = line.call(&Request::Read { pane, lines: 0, marked: false }).map_err(io)? else {
+            return Ok(());
+        };
+        if text.contains(THREAD_READY) {
+            return Ok(());
+        }
+        if let Some(err) = acp_start_error(&text) {
+            return Err(err);
+        }
+        if started.elapsed() >= within {
+            return Err("the program did not come up (is it installed?)".into());
+        }
+        std::thread::sleep(POLL);
+    }
+}
+
 pub(crate) fn agent_start_prompt_from(
     line: &mut Line,
     caller: Option<u32>,
@@ -2985,7 +3017,20 @@ fn agent_prompt(rest: &[String]) -> Done {
     let timeout = args.number(&["--timeout"])?.map(Duration::from_secs_f64);
     let mut line = connect(false)?;
     let pane = target(&mut line, pane)?;
-    prompt_agent_with((&mut line, mine()), pane, &text, args.flag(&["--wait"]), timeout, when_idle, force, interrupt)
+    prompt_agent_once_up((&mut line, mine()), pane, &text, args.flag(&["--wait"]), timeout, when_idle, force, interrupt)
+}
+
+/// What `agent prompt` does with its pane: the pane that the caller runs in is refused first (it is a Thread, may have told nothing yet,
+/// and would be waited for), then a Thread that is not up yet is waited for (`wait_for_thread_to_be_up`), then the prompt is said. Apart
+/// from `prompt_agent_with` so that a caller that knows its pane is up, and a test whose panes show no ready line, are not held.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn prompt_agent_once_up(
+    (line, caller): (&mut Line, Option<u32>),
+    pane: u32, text: &str, wait: bool, timeout: Option<Duration>, when_idle: bool, force: bool, interrupt: bool,
+) -> Done {
+    refuse_own_pane(pane, caller)?;
+    wait_for_thread_to_be_up(line, pane, COMING_UP)?;
+    prompt_agent_with((line, caller), pane, text, wait, timeout, when_idle, force, interrupt)
 }
 
 pub(crate) fn prompt_agent_from(
