@@ -5,6 +5,7 @@ mod asks;
 mod auth;
 mod cursor_pairs;
 mod dead_ends;
+mod hostile;
 mod device_rows;
 mod dialects;
 mod options;

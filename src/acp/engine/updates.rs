@@ -560,7 +560,7 @@ impl Engine {
                     self.doing = Some(title.clone());
                     // omp asks first, and tells of the tool that asks after it: an agent that waits for an answer is not at
                     // work, whatever it began. What it began is what it is at once the answer is given.
-                    if self.asks.is_empty() {
+                    if self.asks.is_empty() && self.at_work() {
                         self.tell(
                             Told { state: Some(AgentState::Working), activity: Some(title), ..Told::default() },
                             out,
