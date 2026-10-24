@@ -331,22 +331,11 @@ fn keep_before_writing(path: &Path, unread: bool) -> std::io::Result<()> {
 }
 
 /// Writes through a temporary file of its own, so that a crash does not leave half a file and two windows do not write one
-/// temporary file, and the file is the user's alone (mode 0600).
+/// temporary file, and the file is the user's alone (mode 0600). A link at the path is written where it points: the file may be
+/// the person's own in a repository of their dotfiles (`atomic_file`).
 fn save(path: &Path, marks: &Marks) -> std::io::Result<()> {
-    use std::io::Write;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
     let text = serde_json::to_string_pretty(marks).map_err(std::io::Error::other)?;
-    let temporary = path.with_extension(format!("json.{}.tmp", std::process::id()));
-    let written = private_file().create(true).truncate(true).open(&temporary).and_then(|mut file| file.write_all(text.as_bytes()));
-    if let Err(why) = written {
-        let _ = std::fs::remove_file(&temporary);
-        return Err(why);
-    }
-    std::fs::rename(&temporary, path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&temporary);
-    })
+    crate::atomic_file::write_quick(path, text.as_bytes(), crate::atomic_file::PRIVATE)
 }
 
 /// Makes one change to what the file says now, and writes it: the marks as they are after it. A file that was not read is
@@ -392,6 +381,8 @@ pub(super) fn now_ms() -> u64 {
 
 #[cfg(test)]
 mod files_tests;
+#[cfg(test)]
+mod link_tests;
 
 #[cfg(test)]
 mod tests {
