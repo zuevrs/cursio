@@ -94,7 +94,7 @@ fn commit_of(author: &str) -> Commit {
 #[test]
 fn the_words_of_a_probe_are_a_line_that_a_card_can_show() {
     let base = || "main".to_string();
-    let conflicts = |hunks: usize, many: bool| Probe::Conflicts { base: base(), files: vec![Clash { path: "a.txt".into(), hunks, by: None }], hunks, many };
+    let conflicts = |hunks: usize, many: bool| Probe::Conflicts { base: base(), files: vec![Clash { path: "a.txt".into(), hunks, by: None, sides: Vec::new() }], hunks, many };
     assert_eq!(Probe::Clean { base: base() }.line(), "merges cleanly with main");
     assert_eq!(conflicts(1, false).line(), "1 conflict with main");
     assert_eq!(conflicts(3, false).line(), "3 conflicts with main");
@@ -111,7 +111,7 @@ fn the_probe_is_json_with_a_state_and_no_flag_that_is_off() {
     assert_eq!(serde_json::to_value(&clean).unwrap(), serde_json::json!({"state": "clean", "base": "main"}));
     let unknown = Probe::Unknown { base: "main".into() };
     assert_eq!(serde_json::to_value(&unknown).unwrap(), serde_json::json!({"state": "unknown", "base": "main"}));
-    let conflicts = Probe::Conflicts { base: "main".into(), files: vec![Clash { path: "a.txt".into(), hunks: 2, by: Some(commit_of("Sam")) }, Clash { path: "b.txt".into(), hunks: 1, by: None }], hunks: 3, many: false };
+    let conflicts = Probe::Conflicts { base: "main".into(), files: vec![Clash { path: "a.txt".into(), hunks: 2, by: Some(commit_of("Sam")), sides: Vec::new() }, Clash { path: "b.txt".into(), hunks: 1, by: None, sides: Vec::new() }], hunks: 3, many: false };
     let json = serde_json::to_value(&conflicts).unwrap();
     assert_eq!((json["state"].as_str(), json["base"].as_str(), json["hunks"].as_u64()), (Some("conflicts"), Some("main"), Some(3)));
     assert!(json.get("many").is_none(), "{json}");
@@ -572,7 +572,7 @@ fn a_probe_that_cannot_be_asked_for_says_how_and_a_missing_base_is_a_failure() {
 fn a_probe_that_could_not_be_told_says_so_to_a_person() {
     let text = super::super::cli::probe_text(&Probe::Unknown { base: "main".into() });
     assert_eq!(text, "cannot tell whether it conflicts with main\n");
-    let many = Probe::Conflicts { base: "main".into(), files: vec![Clash { path: "a\u{1b}[31m.txt".into(), hunks: 1, by: Some(commit_of("Sam\tT")) }], hunks: 1, many: true };
+    let many = Probe::Conflicts { base: "main".into(), files: vec![Clash { path: "a\u{1b}[31m.txt".into(), hunks: 1, by: Some(commit_of("Sam\tT")), sides: Vec::new() }], hunks: 1, many: true };
     assert_eq!(super::super::cli::probe_text(&many), "many conflicts with main\n  a.txt: 1 hunk, last changed by Sam T in 3333333: Rotate keys\n  and more files than the 1 that were read\n");
 }
 
