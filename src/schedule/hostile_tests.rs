@@ -45,18 +45,26 @@ fn a_glob_and_a_path_in_any_script_are_matched_or_not_and_the_folder_of_a_glob_i
 
 /// What `glob_matches` was before the pairs that had failed were remembered, kept here to say what the answers are: a `*` tries every split of
 /// the rest of the path, so each star is a loop inside the loop of the star before it, and a glob of n stars against a path of m letters that
-/// it does not name is about m^n / n! tries.
-fn by_every_split(glob: &[u8], path: &[u8]) -> bool {
-    match glob.split_first() {
-        None => path.is_empty(),
-        Some((b'*', rest)) if rest.first() == Some(&b'*') => {
+/// it does not name is about m^n / n! tries. It reads a character at a time, as the doc of `glob_matches` says (b122: the matcher took a byte
+/// for `?` until then, and this one did too, which is the same thing for every path that is ASCII and the one thing the rows below changed).
+pub(super) fn by_every_split(glob: &str, path: &str) -> bool {
+    // Where a star may stop: before each character of the path, and at its end.
+    let places = || path.char_indices().map(|(at, _)| at).chain(std::iter::once(path.len()));
+    let mut letters = glob.chars();
+    let Some(first) = letters.next() else { return path.is_empty() };
+    let rest = letters.as_str();
+    match first {
+        '*' if rest.starts_with('*') => {
             let rest = &rest[1..];
-            let rest = rest.strip_prefix(b"/").unwrap_or(rest);
-            (0..=path.len()).any(|n| by_every_split(rest, &path[n..]))
+            let rest = rest.strip_prefix('/').unwrap_or(rest);
+            places().any(|n| by_every_split(rest, &path[n..]))
         }
-        Some((b'*', rest)) => (0..=path.len()).take_while(|n| *n == 0 || path[n - 1] != b'/').any(|n| by_every_split(rest, &path[n..])),
-        Some((b'?', rest)) => path.split_first().is_some_and(|(c, tail)| *c != b'/' && by_every_split(rest, tail)),
-        Some((c, rest)) => path.split_first().is_some_and(|(p, tail)| p == c && by_every_split(rest, tail)),
+        '*' => places().take_while(|&n| path[..n].chars().next_back() != Some('/')).any(|n| by_every_split(rest, &path[n..])),
+        _ => {
+            let mut chars = path.chars();
+            let took = chars.next();
+            took.is_some_and(|c| (first == '?' && c != '/' || first == c) && by_every_split(rest, chars.as_str()))
+        }
     }
 }
 
@@ -133,15 +141,16 @@ fn a_glob_names_what_it_always_named() {
         ("*a*a*a*b", "aaab", true),
         ("*a*a*a*b", "aaaa", false),
         ("*a*a*a*b", "baaab", true),
-        // `?` is one byte of the path, as it always was: a letter of two bytes is two of them (seen, not mended).
-        ("?", "\u{44f}", false),
-        ("??", "\u{44f}", true),
+        // `?` is one character of the path, whatever its size in bytes. These two rows said the opposite (`?` was one BYTE, so a letter of two bytes was
+        // two of them: `?` did not name it and `??` did) until b122, which is the one change of what a glob names, and only for a path that is not ASCII.
+        ("?", "\u{44f}", true),
+        ("??", "\u{44f}", false),
         ("\u{44f}*", "\u{44f}\u{431}\u{43b}\u{43e}\u{43a}\u{43e}", true),
     ];
     assert!(table.len() >= 30);
     for &(glob, path, names) in table {
         assert_eq!(glob_matches(glob, path), names, "{glob:?} against {path:?}");
-        assert_eq!(by_every_split(glob.as_bytes(), path.as_bytes()), names, "the old matcher, {glob:?} against {path:?}");
+        assert_eq!(by_every_split(glob, path), names, "the old matcher, {glob:?} against {path:?}");
     }
 }
 
@@ -168,7 +177,7 @@ fn the_answers_are_those_of_the_matcher_that_tried_every_split_on_every_small_gl
     let paths = every_word(b"ab/", 5);
     for glob in every_word(b"ab/*?", 4) {
         for path in &paths {
-            assert_eq!(glob_matches(&glob, path), by_every_split(glob.as_bytes(), path.as_bytes()), "{glob:?} against {path:?}");
+            assert_eq!(glob_matches(&glob, path), by_every_split(&glob, path), "{glob:?} against {path:?}");
         }
     }
     // Longer globs with more stars, drawn at random (the same ones on every machine).
@@ -178,7 +187,7 @@ fn the_answers_are_those_of_the_matcher_that_tried_every_split_on_every_small_gl
         let path: String = (0..rng.below(15)).map(|_| char::from(b"aab/"[rng.below(4)])).collect();
         let answer = glob_matches(&glob, &path);
         named += usize::from(answer);
-        assert_eq!(answer, by_every_split(glob.as_bytes(), path.as_bytes()), "{glob:?} against {path:?}");
+        assert_eq!(answer, by_every_split(&glob, &path), "{glob:?} against {path:?}");
     }
     assert!(named > 3_000 && named < 57_000, "{named} of 60000 are named: the draw has both kinds");
 }

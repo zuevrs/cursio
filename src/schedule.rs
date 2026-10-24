@@ -434,7 +434,8 @@ pub fn upcoming(spec: &Spec, now: Unix, zone: &Zone, count: usize) -> Vec<Unix> 
 // ---- the files that an event is about --------------------------------------------------------
 
 /// Whether a path is one that a glob names: `*` is any run of a name, `?` one character of it, `**` any number of
-/// folders. It costs the two lengths multiplied at the most, whatever the glob: a person types it, and the scheduler's thread runs it.
+/// folders. A character is a `char`, whatever its size in bytes (`?` names `é`, and `??` does not; a letter with its accents apart from it is
+/// two), and never a `/`. It costs the two lengths multiplied at the most, whatever the glob: a person types it, and the scheduler's thread runs it.
 pub fn glob_matches(glob: &str, path: &str) -> bool {
     /// A glob held against a path. A star can be left in many ways, and two of them come to the same place (`*a*a*b` against `aaa` reaches
     /// the second star after the first `a` and after the second), so the pairs of a star and a place in the path that did not name the rest
@@ -442,12 +443,13 @@ pub fn glob_matches(glob: &str, path: &str) -> bool {
     /// and a glob of many stars against a long path costs what the two lengths make it, not a loop inside the loop of the star before.
     struct Held<'a> {
         glob: &'a [u8],
-        path: &'a [u8],
+        path: &'a str,
         failed: Vec<bool>,
     }
 
     impl Held<'_> {
-        /// Whether `glob[at..]` names `path[from..]`; `star` is how many stars of the glob come before `at`.
+        /// Whether `glob[at..]` names `path[from..]`; `star` is how many stars of the glob come before `at`. A place in the path is a byte
+        /// index, and a star goes a byte at a time, so `from` can be in the middle of a character: no letter of the glob and no `?` begins there.
         fn names(&mut self, at: usize, from: usize, star: usize) -> bool {
             let Some(&letter) = self.glob.get(at) else { return from == self.path.len() };
             match letter {
@@ -466,7 +468,7 @@ pub fn glob_matches(glob: &str, path: &str) -> bool {
                         if self.names(rest, place, star + 1) {
                             break true;
                         }
-                        if place < self.path.len() && (deep || self.path[place] != b'/') {
+                        if place < self.path.len() && (deep || self.path.as_bytes()[place] != b'/') {
                             place += 1;
                         } else {
                             break false;
@@ -481,13 +483,17 @@ pub fn glob_matches(glob: &str, path: &str) -> bool {
                     }
                     named
                 }
-                b'?' => self.path.get(from).is_some_and(|c| *c != b'/') && self.names(at + 1, from + 1, star),
-                _ => self.path.get(from) == Some(&letter) && self.names(at + 1, from + 1, star),
+                // One whole character of a name, however many bytes it has: where `from` is inside one, `get` has no text to give.
+                b'?' => match self.path.get(from..).and_then(|rest| rest.chars().next()) {
+                    Some(one) if one != '/' => self.names(at + 1, from + one.len_utf8(), star),
+                    _ => false,
+                },
+                _ => self.path.as_bytes().get(from) == Some(&letter) && self.names(at + 1, from + 1, star),
             }
         }
     }
 
-    Held { glob: glob.as_bytes(), path: path.as_bytes(), failed: Vec::new() }.names(0, 0, 0)
+    Held { glob: glob.as_bytes(), path, failed: Vec::new() }.names(0, 0, 0)
 }
 
 /// The folder to look in for the files a glob names: what is before its first wildcard, up to the last slash.
@@ -502,6 +508,8 @@ pub fn glob_folder(glob: &str) -> &str {
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod glob_chars_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
