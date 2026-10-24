@@ -115,3 +115,223 @@ fn a_late_ask_of_every_kind_that_is_answered_or_let_go_of_leaves_the_rail_done()
         }
     }
 }
+
+// ---- b152: a change of a setting that the agent never answers is taken back
+
+/// A Thread that is up with the settings of `omps_options`, whose person changed the model to m2: the Thread, and the id of the request.
+fn changed_to_m2() -> (Talk, Value) {
+    let mut talk = Talk::new(chatty());
+    talk.up_saying(omps_options());
+    talk.heard();
+    talk.says(chat::Input::Set { id: "model".into(), value: "m2".into() });
+    assert_eq!(talk.sent.last().unwrap()["method"], "session/set_config_option");
+    assert_eq!(picked(&talk.heard(), "model"), "m2", "the window is told at once that it is so");
+    let call = talk.sent.last().unwrap()["id"].clone();
+    (talk, call)
+}
+
+/// A tick after so long: the clock of the engine is the test's, and time goes by only so.
+fn tick_after(talk: &mut Talk, by: Duration) {
+    talk.later(by);
+    talk.ev(Ev::Tick);
+}
+
+/// The notes of the Thread that say a change did not happen.
+fn refusals(told: &[chat::Event]) -> Vec<String> {
+    told.iter()
+        .filter_map(|event| match event {
+            chat::Event::Note { text, bad: true } if text.contains("did not change") => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn has_note(told: &[chat::Event]) -> bool {
+    told.iter().any(|event| matches!(event, chat::Event::Note { .. }))
+}
+
+#[test]
+fn a_change_that_the_agent_does_not_answer_is_taken_back_after_thirty_seconds_in_the_words_of_a_refused_one() {
+    let (mut talk, _) = changed_to_m2();
+    assert_eq!(CHANGE_WITHIN, Duration::from_secs(30));
+    // The agent is given the time to answer, and not a moment less.
+    tick_after(&mut talk, CHANGE_WITHIN - Duration::from_secs(2));
+    assert!(!has_note(&talk.heard()));
+    tick_after(&mut talk, Duration::from_secs(3));
+    let told = talk.heard();
+    assert_eq!(refusals(&told), ["model did not change to m2: no answer"], "{told:?}");
+    assert_eq!(picked(&told, "model"), "m1", "the chip is what it was");
+    assert!(talk.plain().contains("model did not change to m2: no answer"), "{}", talk.plain());
+    // It is said once: the time that goes on says no more, and a window that comes later has the chip as it is.
+    tick_after(&mut talk, Duration::from_secs(3600));
+    assert!(!has_note(&talk.heard()));
+    assert_eq!(picked_now(&mut talk, "model"), "m1");
+    // And the Thread goes on: a turn begins and ends.
+    talk.says(chat::Input::Say { text: "next".into(), files: vec![] });
+    assert_eq!(talk.sent.last().unwrap()["method"], "session/prompt");
+    let id = last_id(&talk);
+    ends_turn(&mut talk, id);
+    assert_eq!(dones(&talk.heard()), 1);
+    assert_eq!(talk.exit, None);
+}
+
+#[test]
+fn the_older_ways_of_changing_a_mode_and_a_model_are_taken_back_the_same_way() {
+    let mut talk = Talk::new(chatty());
+    talk.up_saying(json!({
+        "modes": {"currentModeId": "ask", "availableModes": [{"id": "ask", "name": "Ask"}, {"id": "code", "name": "Code"}]},
+        "models": {"currentModelId": "a", "availableModels": [{"modelId": "a", "name": "A"}, {"modelId": "b", "name": "B"}]},
+    }));
+    talk.heard();
+    talk.says(chat::Input::Set { id: "mode".into(), value: "code".into() });
+    assert_eq!(talk.sent.last().unwrap()["method"], "session/set_mode");
+    talk.says(chat::Input::Set { id: "model".into(), value: "b".into() });
+    assert_eq!(talk.sent.last().unwrap()["method"], "session/set_model");
+    talk.heard();
+    tick_after(&mut talk, CHANGE_WITHIN + Duration::from_secs(1));
+    let told = talk.heard();
+    let mut said = refusals(&told);
+    said.sort();
+    assert_eq!(said, ["mode did not change to code: no answer", "model did not change to b: no answer"], "{told:?}");
+    assert_eq!((picked_now(&mut talk, "mode"), picked_now(&mut talk, "model")), ("ask".to_string(), "a".to_string()));
+}
+
+#[test]
+fn a_change_that_is_answered_is_never_taken_back() {
+    // Answered, whether it was taken or refused, and however long the time that goes by after.
+    let answers = [(json!({"result": {}}), "m2", 0), (json!({"error": {"code": -32602, "message": "no such model"}}), "m1", 1)];
+    for (answer, chip, said) in answers {
+        let (mut talk, call) = changed_to_m2();
+        tick_after(&mut talk, Duration::from_secs(5));
+        let mut message = json!({"jsonrpc": "2.0", "id": call});
+        message.as_object_mut().unwrap().extend(answer.as_object().unwrap().clone());
+        talk.hears(message);
+        let told = talk.heard();
+        assert_eq!(refusals(&told).len(), said, "{told:?}");
+        tick_after(&mut talk, Duration::from_secs(3600));
+        let told = talk.heard();
+        assert!(!has_note(&told), "{answer}: nothing is said again: {told:?}");
+        assert_eq!(picked_now(&mut talk, "model"), chip, "{answer}");
+        assert!(talk.engine.changes.is_empty(), "{answer}: nothing of it is kept");
+    }
+}
+
+#[test]
+fn what_the_agent_changes_by_itself_is_never_taken_back() {
+    let mut talk = Talk::new(chatty());
+    talk.up_saying(omps_options());
+    talk.heard();
+    let mut options = omps_options();
+    options["configOptions"][1]["currentValue"] = json!("m2");
+    talk.update(json!({"sessionUpdate": "config_option_update", "configOptions": options["configOptions"].clone()}));
+    assert_eq!(picked_now(&mut talk, "model"), "m2");
+    tick_after(&mut talk, Duration::from_secs(3600));
+    assert!(!has_note(&talk.heard()));
+    assert_eq!(picked_now(&mut talk, "model"), "m2");
+}
+
+#[test]
+fn an_answer_that_comes_after_the_take_back_is_the_agents_truth_and_makes_no_second_note() {
+    // Ok: the setting is what was asked, and nothing is said of it.
+    let (mut talk, call) = changed_to_m2();
+    tick_after(&mut talk, CHANGE_WITHIN + Duration::from_secs(1));
+    talk.heard();
+    assert_eq!(picked_now(&mut talk, "model"), "m1");
+    talk.hears(json!({"jsonrpc": "2.0", "id": call.clone(), "result": {}}));
+    let told = talk.heard();
+    assert!(!has_note(&told), "{told:?}");
+    assert_eq!(picked(&told, "model"), "m2");
+    // The same answer again is nothing, and the entry is gone.
+    let sent = talk.sent.len();
+    talk.hears(json!({"jsonrpc": "2.0", "id": call, "result": {}}));
+    assert_eq!((talk.sent.len(), has_note(&talk.heard())), (sent, false));
+    assert!(talk.engine.changes.is_empty());
+    // Ok with the options as the agent has them: that is what the settings are, whatever was asked.
+    let (mut talk, call) = changed_to_m2();
+    tick_after(&mut talk, CHANGE_WITHIN + Duration::from_secs(1));
+    talk.heard();
+    let mut options = omps_options();
+    options["configOptions"][1]["currentValue"] = json!("m1");
+    talk.hears(json!({"jsonrpc": "2.0", "id": call, "result": {"configOptions": options["configOptions"].clone()}}));
+    assert!(!has_note(&talk.heard()));
+    assert_eq!(picked_now(&mut talk, "model"), "m1");
+    // An error that comes late says nothing more: the Thread has said that the change did not happen.
+    let (mut talk, call) = changed_to_m2();
+    tick_after(&mut talk, CHANGE_WITHIN + Duration::from_secs(1));
+    talk.heard();
+    talk.hears(json!({"jsonrpc": "2.0", "id": call, "error": {"code": -32000, "message": "too late"}}));
+    let told = talk.heard();
+    assert!(!has_note(&told), "{told:?}");
+    assert_eq!(picked_now(&mut talk, "model"), "m1");
+    assert!(talk.engine.changes.is_empty());
+}
+
+#[test]
+fn two_changes_of_one_setting_that_nobody_answers_go_back_to_what_the_agent_last_had() {
+    let mut talk = Talk::new(chatty());
+    talk.up_saying(json!({
+        "models": {"currentModelId": "a", "availableModels": [{"modelId": "a", "name": "A"}, {"modelId": "b", "name": "B"}, {"modelId": "c", "name": "C"}]},
+    }));
+    talk.heard();
+    talk.says(chat::Input::Set { id: "model".into(), value: "b".into() });
+    tick_after(&mut talk, Duration::from_secs(10));
+    talk.says(chat::Input::Set { id: "model".into(), value: "c".into() });
+    assert_eq!(picked_now(&mut talk, "model"), "c");
+    // The first is taken back when its time is out. The second was asked of what the agent was never told: it goes back to what the first
+    // went back to, and not to `b`, which the agent never took.
+    tick_after(&mut talk, CHANGE_WITHIN - Duration::from_secs(9));
+    let told = talk.heard();
+    assert_eq!(refusals(&told), ["model did not change to b: no answer"], "{told:?}");
+    tick_after(&mut talk, Duration::from_secs(10));
+    let told = talk.heard();
+    assert_eq!(refusals(&told), ["model did not change to c: no answer"], "{told:?}");
+    assert_eq!(picked_now(&mut talk, "model"), "a");
+}
+
+#[test]
+fn a_change_of_a_session_that_was_left_is_not_taken_back() {
+    let (mut talk, _) = changed_to_m2();
+    // The one way a session is left is that omp's rpc ends before it answers and `omp acp` is run in its place: what was asked of the one
+    // that is gone is not asked of the one that comes.
+    for out in talk.engine.fallback_to_omp_acp(vec!["omp".into(), "acp".into()]) {
+        if let Out::Agent(line) = out {
+            talk.sent.push(serde_json::from_str(&line).expect("a line of JSON"));
+        }
+    }
+    assert!(talk.engine.changes.is_empty());
+    tick_after(&mut talk, CHANGE_WITHIN + Duration::from_secs(1));
+    assert!(refusals(&talk.heard()).is_empty());
+}
+
+#[test]
+fn a_flood_of_answers_and_of_changes_does_not_grow_what_is_kept_of_them() {
+    let (mut talk, call) = changed_to_m2();
+    for _ in 0..10_000 {
+        talk.hears(json!({"jsonrpc": "2.0", "id": call.clone(), "result": {}}));
+    }
+    assert!(talk.engine.changes.is_empty());
+    // A setting that is changed again and again to an agent that never answers is one entry for each request, and no more, before the take-back
+    // and after it; and what is said of them is a line for each, as a refusal of each would be.
+    for n in 0..500 {
+        talk.says(chat::Input::Set { id: "model".into(), value: if n % 2 == 0 { "m1" } else { "m2" }.into() });
+    }
+    assert_eq!(talk.engine.changes.len(), 500);
+    talk.heard();
+    tick_after(&mut talk, CHANGE_WITHIN + Duration::from_secs(1));
+    tick_after(&mut talk, Duration::from_secs(1));
+    assert_eq!(refusals(&talk.heard()).len(), 500);
+    assert_eq!(talk.engine.changes.len(), 500);
+    assert_eq!(picked_now(&mut talk, "model"), "m2", "the agent had m2 when it was silent");
+    // Their answers, late and many, are taken once each.
+    let calls: Vec<Value> = talk.sent.iter().filter(|sent| sent["method"] == "session/set_config_option").map(|sent| sent["id"].clone()).collect();
+    for call in &calls {
+        for _ in 0..3 {
+            talk.hears(json!({"jsonrpc": "2.0", "id": call.clone(), "result": {}}));
+        }
+    }
+    assert!(talk.engine.changes.is_empty());
+    assert!(!has_note(&talk.heard()));
+    assert_eq!(picked_now(&mut talk, "model"), "m2", "the last that the agent took is what it has");
+    talk.says(chat::Input::Say { text: "next".into(), files: vec![] });
+    assert_eq!(talk.sent.last().unwrap()["method"], "session/prompt");
+}

@@ -561,6 +561,11 @@ pub(super) const SESSION_WITHIN: Duration = Duration::from_secs(120);
 /// says, a key that is pressed, and, at the terminal, what the person types there (`cli::typed_ago`). A person who walked away is
 /// not waited for for ever, which is all it is for; Ctrl-C leaves at any time.
 pub(super) const SIGN_IN_WITHIN: Duration = Duration::from_secs(15 * 60);
+/// How long a change of a setting (`session/set_config_option`, `set_mode`, `set_model`) may go unanswered before it is taken back. The chip
+/// shows the new value at once, so an agent that never answers would leave it showing a value that nobody agreed to, for the whole of a
+/// session. An agent that answers does it in moments (one that looks a model up at its provider takes seconds): 30 s is far past that, and
+/// the same wait that `initialize` is given (`START_WITHIN`).
+pub(super) const CHANGE_WITHIN: Duration = Duration::from_secs(30);
 /// How long after text was pasted a Return is not an answer.
 const PASTE_THEN_RETURN: Duration = Duration::from_millis(1500);
 /// How long a cancelled turn may take to end before it is said.
@@ -616,8 +621,10 @@ pub struct Engine {
     commands: Vec<chat::Command>,
     /// Which of them the agent has a method of its own for (the older way to say modes and models), by id.
     older: Vec<(String, &'static str)>,
-    /// What was asked of the agent to change, by the id of the request: which setting, what it was before, what it is to be.
-    changes: HashMap<u64, (String, String, String)>,
+    /// What was asked of the agent to change, by the id of the request: which setting, what it was before, what it is to be, and since
+    /// when (an answer that does not come is taken back, see `CHANGE_WITHIN`). An entry goes when its answer comes, so there are never
+    /// more of them than the changes the agent has not answered.
+    pub(super) changes: HashMap<u64, Change>,
     /// What the agent can do with a session of an earlier time, and with a picture, as it said.
     can_load: bool,
     can_resume: bool,
@@ -687,6 +694,21 @@ pub struct Engine {
 struct Signing {
     name: String,
     before: Phase,
+}
+
+/// A change of a setting that was asked of the agent and is not answered yet (see `Engine::changes`).
+pub(super) struct Change {
+    /// The setting's id (`model`, `mode`, ...).
+    pub(super) id: String,
+    /// What the setting was before, which is what the chip goes back to when the change is refused or not answered.
+    pub(super) before: String,
+    /// What it was asked to be.
+    pub(super) value: String,
+    /// When it was asked, by the engine's clock.
+    pub(super) asked: Duration,
+    /// It was not answered in `CHANGE_WITHIN` and was taken back; an answer that comes after is the agent's truth about the setting, and
+    /// is not told as a second note (`Engine::changed_late`).
+    pub(super) taken_back: bool,
 }
 
 impl Engine {
@@ -807,7 +829,11 @@ impl Engine {
                     self.leave(0, &mut out);
                 }
             }
-            Ev::Tick => self.tick(&mut out),
+            Ev::Tick => {
+                // Before the rest of the tick, which may end the run: what is told of a change is told before that.
+                self.take_back_unanswered(&mut out);
+                self.tick(&mut out)
+            }
             Ev::Resize(width) => self.width = width,
             Ev::LoginDone(result) => self.login_over(result, &mut out),
             Ev::NotRead(line) => self.not_read(&line, &mut out),

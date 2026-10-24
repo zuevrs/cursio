@@ -525,7 +525,7 @@ fn an_answer_of_the_wrong_shape_to_a_change_of_a_setting_leaves_the_session_goin
 }
 
 #[test]
-fn a_change_of_a_setting_that_the_agent_never_answers_stays_as_it_was_asked() {
+fn a_change_of_a_setting_that_the_agent_never_answers_is_taken_back_and_the_thread_goes_on() {
     let mut talk = Talk::new(chatty());
     talk.up_saying(omps_options());
     talk.heard();
@@ -533,12 +533,18 @@ fn a_change_of_a_setting_that_the_agent_never_answers_stays_as_it_was_asked() {
     assert_eq!(settings_told(&talk.heard())[1].current, "m2");
     talk.later(Duration::from_secs(3600));
     talk.ev(Ev::Tick);
-    // Nothing takes it back and nothing says that the agent did not answer: a bound on the wait, and the words of the line that would say it,
-    // are a question for him (`For him`, 5). This pins what is, and is mended to what he answers.
+    // Mended (build21, `b152`; it pinned the setting as it was asked, with nothing said, until the owner answered `For him`, 5): the change is
+    // taken back when no answer has come in `CHANGE_WITHIN`, by the road a refused one goes: the chip is what it was and the Thread says so,
+    // with the reason `no answer`. It is not the end of the Thread.
     let told = talk.heard();
-    assert!(!told.iter().any(|event| matches!(event, chat::Event::Note { bad: true, .. } | chat::Event::Over)), "{told:?}");
+    assert!(
+        told.iter().any(|event| matches!(event, chat::Event::Note { text, bad: true } if text == "model did not change to m2: no answer")),
+        "{told:?}"
+    );
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::Over)), "{told:?}");
+    assert_eq!(settings_told(&told)[1].current, "m1");
     talk.says(chat::Input::Resend);
-    assert_eq!(settings_told(&talk.heard())[1].current, "m2");
+    assert_eq!(settings_told(&talk.heard())[1].current, "m1");
     assert_eq!(talk.exit, None);
     talk.says(chat::Input::Say { text: "next".into(), files: vec![] });
     assert_eq!(talk.sent.last().unwrap()["method"], "session/prompt");

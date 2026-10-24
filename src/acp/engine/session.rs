@@ -88,6 +88,8 @@ impl Engine {
         self.opts.omp_rpc = false;
         self.phase = Phase::Idle;
         self.session = None;
+        // What was asked of the session that is left is not answered by the one that comes: nothing of it is taken back later.
+        self.changes.clear();
         self.last_usage = None;
         self.replaying = false;
         self.replayed = 0;
@@ -767,7 +769,7 @@ impl Engine {
                     ),
                 };
                 out.push(Out::Agent(request(call, method, params)));
-                self.changes.insert(call, (setting_id.clone(), before, chosen.clone()));
+                self.remember_change(call, &setting_id, before, &chosen);
                 self.set_current(&setting_id, &chosen, out);
             }
             true
@@ -879,7 +881,7 @@ impl Engine {
             _ => ("session/set_config_option", json!({"sessionId": session, "configId": id, "value": value})),
         };
         out.push(Out::Agent(request(call, method, params)));
-        self.changes.insert(call, (id.to_string(), before, value.to_string()));
+        self.remember_change(call, id, before, value);
         self.set_current(id, value, out);
     }
 
@@ -904,7 +906,7 @@ impl Engine {
                     ),
                 };
                 out.push(Out::Agent(request(call, method, params)));
-                self.changes.insert(call, ("model".to_string(), before_model, default_model.clone()));
+                self.remember_change(call, "model", before_model, &default_model);
             }
             if let Some(m) = self.settings.iter_mut().find(|s| s.id == "model")
                 && m.current != default_model
@@ -956,5 +958,55 @@ impl Engine {
                 self.window(out, chat::Event::Note { text: words, bad: true });
             }
         }
+    }
+
+    /// A change is asked of the agent and waits for its answer (or for `CHANGE_WITHIN`).
+    fn remember_change(&mut self, call: u64, id: &str, before: String, value: &str) {
+        let change = Change { id: id.to_string(), before, value: value.to_string(), asked: self.now, taken_back: false };
+        self.changes.insert(call, change);
+    }
+
+    /// A change that the agent has not answered in `CHANGE_WITHIN` is taken back, by the road a refused one goes: the chip returns to what the
+    /// setting was and the Thread says that it did not change, for the reason `no answer`. The entry stays, marked, so that an answer that comes
+    /// late is told apart from one that never does (`changed_late`); it goes when that answer comes, so nothing grows from this.
+    pub(super) fn take_back_unanswered(&mut self, out: &mut Vec<Out>) {
+        let now = self.now;
+        let mut due: Vec<u64> = self
+            .changes
+            .iter()
+            .filter(|(_, change)| !change.taken_back && now.saturating_sub(change.asked) >= CHANGE_WITHIN)
+            .map(|(call, _)| *call)
+            .collect();
+        // The oldest first, as the changes were asked.
+        due.sort_unstable();
+        for call in due {
+            let Some(change) = self.changes.get_mut(&call) else {
+                continue;
+            };
+            change.taken_back = true;
+            let (id, before, value) = (change.id.clone(), change.before.clone(), change.value.clone());
+            // A change of the same setting asked on top of this one was to go back to what this one was asked to be: it goes back to what
+            // this one went back to, for the value in between was never the agent's.
+            for newer in self.changes.values_mut().filter(|other| other.id == id && !other.taken_back) {
+                newer.before.clone_from(&before);
+            }
+            let failure = Failure { code: INTERNAL_ERROR, message: "no answer".to_string(), data: None };
+            self.changed(&id, &before, &value, Err(failure), out);
+        }
+    }
+
+    /// The agent answered, late, a change that was taken back. An answer that says it was done is the agent's truth, and the setting is what it
+    /// says as it is for one that came in time; nothing more is told of it (the Thread was told that it did not change, and a second note would
+    /// say the opposite). An answer that refuses says nothing more: the setting is already what it was.
+    pub(super) fn changed_late(&mut self, change: &Change, result: Result<Value, Failure>, out: &mut Vec<Out>) {
+        let Ok(result) = result else {
+            return;
+        };
+        // A newer change of the setting that waits for its answer is what says what the setting is.
+        let newer = self.changes.values().any(|other| other.id == change.id && !other.taken_back);
+        if !newer && result.get("configOptions").is_none() {
+            self.set_current(&change.id, &change.value, out);
+        }
+        self.changed(&change.id, &change.before, &change.value, Ok(result), out);
     }
 }
