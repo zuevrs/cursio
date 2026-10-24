@@ -57,6 +57,7 @@ pub use self::cli::command;
 #[cfg(all(test, feature = "gui"))]
 pub(crate) use self::cli::spawn_failure_events;
 pub use self::dialect::subagent_args_of;
+pub(crate) use self::engine::{FETCHING_START_WITHIN, launcher_silent_words};
 #[cfg(test)]
 pub(crate) use self::engine::{Engine, Ev, learned_settings};
 pub use self::list::{Listed, list_within, seconds_of, usable_id};

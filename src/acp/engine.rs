@@ -549,8 +549,9 @@ const START_WITHIN: Duration = Duration::from_secs(30);
 /// in 5.2 s, and the first start after a release had replaced the cached one took 15.5 s on a fast link, so 30 s is about twice the worst of
 /// those and a link at half that speed was past it. On 2026-10-24 the registry's requests timed out twice (`ETIMEDOUT`) inside the 30 s that
 /// a Thread gave it, and it was ended with a question about the protocol. The window is as long as a session is given (`SESSION_WITHIN`) and
-/// kept apart from it: that one is for an agent that has already answered.
-const FETCHING_START_WITHIN: Duration = Duration::from_secs(120);
+/// kept apart from it: that one is for an agent that has already answered. Settings' Check of such an agent is given the same one
+/// (`catalogue::Launch::within`), so there is one number for it.
+pub(crate) const FETCHING_START_WITHIN: Duration = Duration::from_secs(120);
 /// How long an agent that is asked for a session (`session/new`, `session/load`, `session/resume`) may say nothing before it is
 /// given up on: Ctrl-C leaves at any time, but a chat that waits for ever on one that never answers says nothing of why.
 pub(super) const SESSION_WITHIN: Duration = Duration::from_secs(120);
@@ -1374,6 +1375,19 @@ fn base_name(program: &str) -> String {
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| program.to_string())
+}
+
+/// What a launcher that had its whole window (`FETCHING_START_WITHIN`) and printed nothing is told by: its name and what usually holds it up.
+/// `press` goes after it, where the place has a button for trying again (a Thread's card or band: `Engine::launcher_words`); Settings' Check,
+/// a terminal and a fork say no more. It is the one place for the words, for a Thread that ends with them and for the Check that is given the
+/// same wait.
+pub(crate) fn launcher_silent_words(program: &str, press: &str) -> String {
+    let name = base_name(program);
+    let registry = if matches!(name.as_str(), "uvx" | "pipx") { "PyPI" } else { "the npm registry" };
+    let within = crate::elapsed::span(FETCHING_START_WITHIN.as_secs());
+    format!(
+        "`{name}` did not start the agent in {within}: a slow or missing network is the usual cause. It asks {registry} when it starts and downloads a new release first.{press}"
+    )
 }
 
 fn tidy_home(path: &std::path::Path) -> String {
