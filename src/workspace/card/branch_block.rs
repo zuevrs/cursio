@@ -335,9 +335,32 @@ impl Workspace {
     }
 
     /// The hairline and the one line under the view (`branch_line_of`) in `words`, dim, with the robot's menu at its right end: the one
-    /// door of the list that the line does not drop (the review of the files that the branch changed is asked from it, as it was).
+    /// door of the list that the line does not drop (the review of the files that the branch changed is asked from it, as it was). The
+    /// door is clear until the line is pointed at (`calm::when_pointed`, as the buttons of a row are) and lies over the end of the words
+    /// then, on the panel's own ground with a short fade at its start: the words keep all the room that the panel has (at its usual
+    /// 244 points a line of three digits would be cut short by a button that stood beside it), and nothing moves when the door comes.
     pub(in crate::workspace) fn branch_line_block(&self, words: String, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
+        let group = SharedString::from("branch-line-row");
+        let veil = gpui_kit::linear_gradient(
+            90.0,
+            gpui_kit::linear_color_stop(design::fade(theme.raised, 0.0), 0.0),
+            gpui_kit::linear_color_stop(theme.raised, 1.0),
+        );
+        let door = self.ask_agent_button(cx).map(|button| {
+            calm::when_pointed(
+                div()
+                    .absolute()
+                    .top_0()
+                    .right_0()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .child(div().w(px(design::SM)).h_full().bg(veil))
+                    .child(div().h_full().flex().items_center().bg(theme.raised).child(button)),
+                group.clone(),
+            )
+        });
         div()
             .flex_none()
             .px(px(design::SM))
@@ -346,13 +369,17 @@ impl Workspace {
             .child(probe::named(design::divider(&theme, design::Tone::Raised), || "branch-rule".to_string()))
             .child(probe::named(
                 div()
+                    .group(group)
+                    .relative()
                     .flex_none()
                     .h(px(BRANCH_LINE))
                     .flex()
                     .items_center()
-                    .gap(px(design::SM))
-                    .child(div().flex_1().min_w_0().truncate().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(words)))
-                    .children(self.ask_agent_button(cx)),
+                    .child(probe::named(
+                        div().flex_1().min_w_0().truncate().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(words)),
+                        || "branch-words".to_string(),
+                    ))
+                    .children(door),
                 || "branch-line".to_string(),
             ))
             .into_any_element()

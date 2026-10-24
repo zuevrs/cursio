@@ -28,8 +28,10 @@ fn under_the_view_the_branch_scope_is_one_hairline_and_one_line_and_not_the_list
     let names = show(cx, &scene, "", "branch-line");
     // The line says what the branch changed since its base: the one file of `project` has one line put in and one taken out.
     assert_eq!(line_of_the_scope(cx, &scene).as_deref(), Some("1 file changed since main \u{b7} +1 \u{2212}1"));
-    // It stands under the view, below one hairline, and is one row; the robot's menu, the one door of the list that is kept, is at its right end.
-    let (view, rule, line) = (names["branch-view"], names["branch-rule"], names["branch-line"]);
+    // It stands under the view, below one hairline, and is one row; the robot's menu, the one door of the list that is kept, is at its right end
+    // and takes no room from the words (it comes over their end when the line is pointed at).
+    let (view, rule, line, words) = (names["branch-view"], names["branch-rule"], names["branch-line"], names["branch-words"]);
+    assert!(words[2] >= line[2] - 0.5, "the words have the whole row: {words:?} in {line:?}");
     assert!(rule[1] >= view[1] + view[3] - 0.5, "the hairline is under the view: {rule:?} under {view:?}");
     assert!((rule[3] - 1.0).abs() < 0.05, "a hairline is one point: {rule:?}");
     assert!(line[1] >= rule[1] + rule[3] - 0.5, "the line is under the hairline: {line:?} under {rule:?}");
