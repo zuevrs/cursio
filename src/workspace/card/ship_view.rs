@@ -59,6 +59,16 @@ fn no_git_words(machine: Option<&str>) -> (String, &'static str) {
     (format!("Git is not installed on {}", machine.unwrap_or("this Mac")), "Install Git, then try again")
 }
 
+/// What the line over the list of changes says they come to. A list that git's answer was cut to (`cut` is how many there were past
+/// the last that is kept, `gitops::Status::more`) says how many of how many, so that the most that is kept is not taken for all there
+/// are; a whole list says its count and nothing else.
+pub(super) fn changes_count_words(shown: usize, cut: usize) -> String {
+    if cut > 0 {
+        return format!("{} of {} files", diff::thousands(shown), diff::thousands(shown + cut));
+    }
+    format!("{shown} file{}", if shown == 1 { "" } else { "s" })
+}
+
 /// What the button of a Changes view that could not ask git does to what is kept: it forgets that git failed, and that it was left
 /// alone for a few seconds after it, so that the next look asks at once.
 fn forget_the_failure(ship: &mut ship::Ship) {
@@ -181,6 +191,19 @@ impl Workspace {
         body.into_any_element()
     }
 
+    /// The words of the line over the list of changes, and whether they say that the list is cut: what the scope that is picked lists.
+    /// `listed` is the rows of a scope that is not the uncommitted changes; for those it is what git said, and where its answer was cut
+    /// to the most that are kept the line says how many of how many (the other two scopes are made from rows that are kept as they
+    /// are, and say their own count).
+    pub(in crate::workspace) fn changes_head_now(&self, listed: usize) -> (String, bool) {
+        let (shown, cut) = match (self.files.card.changes_scope, self.files.card.ship.read.as_ref()) {
+            (ReviewScope::Uncommitted, Some(read)) => (read.status.files.len(), read.status.more),
+            (ReviewScope::Uncommitted, None) => (self.files.tree.as_ref().map_or(0, |tree| tree.changed()), 0),
+            _ => (listed, 0),
+        };
+        (changes_count_words(shown, cut), cut > 0)
+    }
+
     /// The files, in the groups of `ship::rows`, under a line that says what they come to.
     fn ship_list(&self, width: f32, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
@@ -201,10 +224,7 @@ impl Workspace {
             }
         }
         let total = self.files.card.changes_lookup.borrow().as_ref().and_then(|lookup| lookup.total);
-        let files = match review_scope {
-            ReviewScope::Uncommitted => ship.read.as_ref().map_or(changes.len(), |read| read.status.files.len()),
-            _ => rows.len(),
-        };
+        let (head_words, head_cut) = self.changes_head_now(rows.len());
         let list_focus = self.card_stop_handle("changes-list", cx);
         let list_focused = list_focus.is_focused(window);
         let folded = self.files.card.changes_folded;
@@ -259,9 +279,16 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(design::SM))
-            .child(div().flex_none().text_size(px(12.0)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text_dim).child(SharedString::from(
-                format!("{files} file{}", if files == 1 { "" } else { "s" }),
-            )))
+            // A cut list's words are the longest the line has: where the panel is narrow they give way to the counts and the buttons.
+            .child(
+                div()
+                    .flex_none()
+                    .when(head_cut, |words| words.flex_shrink(1.0).min_w_0().truncate())
+                    .text_size(px(12.0))
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .text_color(theme.text_dim)
+                    .child(SharedString::from(head_words)),
+            )
             .children(total.and_then(|(added, removed)| counts_text(Some(&diff::Count { added, removed, binary: false }), theme)))
             .child(div().flex_1())
             // What can be asked of the agent is asked from the line of facts: one menu, of the asks that fit (the review of what is
@@ -1978,6 +2005,9 @@ mod tests {
 #[cfg(test)]
 #[path = "ship_perf_tests.rs"]
 mod ship_perf_tests;
+#[cfg(test)]
+#[path = "ship_head_tests.rs"]
+mod ship_head_tests;
 
 
 

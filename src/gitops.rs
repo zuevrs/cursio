@@ -2432,6 +2432,29 @@ mod tests {
     }
 
     #[test]
+    fn a_status_of_more_paths_than_are_kept_says_how_many_there_were_in_all() {
+        // The line over the list of changes says `3,000 of 20,000 files` from these two numbers (`ship_view::changes_count_words`).
+        let said = |count: usize| {
+            let mut text = String::from("# branch.head main\0");
+            for ix in 0..count {
+                text.push_str(&format!("? src/new_{ix:05}.rs\0"));
+            }
+            text
+        };
+        for (count, kept, more) in [
+            (0, 0, 0),
+            (MOST_FILES - 1, MOST_FILES - 1, 0),
+            (MOST_FILES, MOST_FILES, 0),
+            (MOST_FILES + 1, MOST_FILES, 1),
+            (20_000, MOST_FILES, 20_000 - MOST_FILES),
+        ] {
+            let status = parse_status(said(count).as_bytes());
+            assert_eq!((status.files.len(), status.more), (kept, more), "{count} paths");
+            assert_eq!(status.files.len() + status.more, count, "the kept and the rest are all that git said");
+        }
+    }
+
+    #[test]
     fn a_remote_that_begins_with_a_dash_is_a_name_and_not_a_switch_of_git() {
         // The name of a remote is read from the project's own config: after `--` it is a name, whatever it begins with.
         let args = push_args(true, true, "--some-switch=value", "HEAD:refs/heads/main");
