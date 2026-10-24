@@ -42,6 +42,8 @@ in them. A picture that is only a frame and a cross has not been drawn yet.
 
 ## Install
 
+A download is coming: a dmg for Macs with Apple silicon and macOS 15 or newer. [docs/INSTALL.md](docs/INSTALL.md) says how to install it, what macOS asks the first time, and how to remove it. Until then, build it from the source, as below.
+
 You need a Mac (the app) and Rust 1.95 or newer. There is no package yet: build it.
 
 ```sh
