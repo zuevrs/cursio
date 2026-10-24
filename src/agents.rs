@@ -215,10 +215,11 @@ pub fn binary_of(command: &str) -> Option<&str> {
 }
 
 /// Whether a word is Cursio: by its name, by a path to it, or by where a pane
-/// keeps it.
+/// keeps it. A name is Cursio's by the rule that every place asks (`remote_update::is_cursio_program`): `cursio`, or the file of a
+/// build, as a Computer that Cursio updated runs it (`CURSIO_BIN` is `~/.cursio/bin/cursio-<build>` in its panes).
 fn is_cursio(word: &str) -> bool {
     let word = word.trim_matches(['"', '\'']);
-    matches!(word, "$CURSIO_BIN" | "${CURSIO_BIN}") || word.rsplit('/').next() == Some("cursio")
+    matches!(word, "$CURSIO_BIN" | "${CURSIO_BIN}") || word.rsplit('/').next().is_some_and(crate::remote_update::is_cursio_program)
 }
 
 /// What follows the `--` in a command that is run by `cursio acp`: the agent's
@@ -795,6 +796,8 @@ fn parse_answer(text: &str) -> HashSet<String> {
 mod dsh_screen_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod dsh_remote_tests;
+#[cfg(test)]
+mod build_name_tests;
 
 #[cfg(test)]
 mod tests {
