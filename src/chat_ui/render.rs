@@ -30,6 +30,7 @@ impl Render for ChatView {
         forget_named("chat-error-");
         forget_named("chat-note-");
         forget_named("msg-");
+        forget_named("user-file-");
         forget_named("chat-copy-");
         forget_named("chat-footer-");
         forget_named("chat-code-");
