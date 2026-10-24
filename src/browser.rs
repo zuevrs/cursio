@@ -2489,7 +2489,8 @@ pub fn plan(args: &[String]) -> Result<Plan, String> {
                 idle = value("--idle")?
                     .parse::<f64>()
                     .ok()
-                    .filter(|minutes| minutes.is_finite() && *minutes > 0.0)
+                    // The host turns these minutes into a `Duration`, which panics on a number that no clock can count (`1e30`).
+                    .filter(|minutes| minutes.is_finite() && *minutes > 0.0 && Duration::try_from_secs_f64(minutes * 60.0).is_ok())
                     .ok_or_else(|| "--idle wants minutes".to_string())?
             }
             "--max" => max = Some(value("--max")?.parse::<usize>().map_err(|_| "--max wants a number".to_string())?),
@@ -2716,6 +2717,8 @@ pub fn command(args: &[String]) -> i32 {
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod idle_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
