@@ -721,6 +721,15 @@ pub fn programs_plain<M>(rows: &[ProgramRow<M>]) -> Vec<String> {
         .collect()
 }
 
+/// Whether one of the rows says what the tab's `Last` row would say. A tab whose list of programs carries what each agent said has the
+/// words of its last one on that agent's row, so the `Last` row, which is the sentence of the first pane that has one, would say them
+/// twice and is left out. It stays when no row has its words: the pane that said it has no row in the list (it is past the cut, or it
+/// is not listed), or the tab has no list at all (one program), where nothing else says it.
+pub fn rows_say<'a, M: 'a>(rows: impl IntoIterator<Item = &'a ProgramRow<M>>, last: &Last) -> bool {
+    let words = last.text.trim();
+    !words.is_empty() && rows.into_iter().any(|row| row.said.as_deref() == Some(words))
+}
+
 // ---- the last message ---------------------------------------------------------------------------------------------
 
 /// The most characters kept of a last message: a line holds what fits and a card a little more.
