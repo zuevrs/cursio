@@ -1175,11 +1175,14 @@ mod tests {
     fn plenty_of_output_is_scanned_quickly() {
         let line = b"\x1b[38;5;196mhello world, this is output\x1b[0m\r\n";
         let bytes: Vec<u8> = line.iter().cycle().take(8 * 1024 * 1024).copied().collect();
-        let started = std::time::Instant::now();
+        // What it costs is the work of this thread, which is its CPU clock and not the wall's: a process that is not run for seconds moves the
+        // wall clock for nothing.
+        let started = crate::testkit::mutate::thread_cpu_time();
         let mut scanner = Scanner::default();
         assert!(scanner.feed(&bytes).is_empty());
+        let took = crate::testkit::mutate::thread_cpu_time().saturating_sub(started);
         // Debug builds are slow; what matters is that it is not absurd.
-        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        assert!(took < std::time::Duration::from_secs(2), "{took:?} of CPU time");
     }
 
     #[test]
