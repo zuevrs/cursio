@@ -160,8 +160,9 @@ pub struct Asker {
     pub on_click: bool,
 }
 
-/// Whether a program is one that fetches what it is told to run, and runs it.
-fn fetches(program: &str) -> bool {
+/// Whether a program is one that fetches what it is told to run, and runs it. The engine asks it too: such a program is given longer to
+/// answer `initialize` than one that is on the disk (`FETCHING_START_WITHIN` in `acp::engine`).
+pub(crate) fn fetches(program: &str) -> bool {
     matches!(program.rsplit('/').next().unwrap_or(program), "npx" | "bunx" | "pnpx" | "uvx" | "pipx")
 }
 
