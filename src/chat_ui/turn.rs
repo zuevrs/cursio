@@ -109,8 +109,8 @@ pub(super) fn thought_title(text: &str) -> Option<String> {
     if title.is_empty() {
         return None;
     }
-    Some(match title.char_indices().nth(TITLE_MOST) {
-        Some((cut, _)) => format!("{}\u{2026}", title[..cut].trim_end()),
+    Some(match title.chars().nth(TITLE_MOST) {
+        Some(_) => format!("{}\u{2026}", crate::graphemes::head(title, TITLE_MOST).trim_end()),
         None => title.to_string(),
     })
 }
@@ -233,6 +233,8 @@ fn tidy(path: &Path) -> PathBuf {
     tidy
 }
 
+#[cfg(test)]
+mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
