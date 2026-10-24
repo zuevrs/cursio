@@ -67,6 +67,9 @@ fn a_pane_whose_size_did_not_change_does_not_lock_its_screen(cx: &mut TestAppCon
 
     assert!(!resized, "unchanged size must return false");
     assert!(was_held, "set_size waited for self.term.lock() instead of returning immediately");
+    // The wall clock, and kept as it was: a call that waits for the lock uses no CPU, so the thread's CPU clock would read the same for a
+    // `set_size` that waited as for one that did not. (What this test went red for at a stop of the process for 3 s was the greeting of
+    // `attached_pane`'s session, which has 20 s now: `session::greeting_wait`.)
     assert!(elapsed < Duration::from_millis(50), "set_size took {elapsed:?} while lock was held");
 }
 
