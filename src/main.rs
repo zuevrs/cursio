@@ -115,6 +115,7 @@ mod catalogue;
 mod tailscale;
 mod wake;
 mod omp_config;
+mod atomic_file;
 
 // The window.
 #[cfg(feature = "gui")]
