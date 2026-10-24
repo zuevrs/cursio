@@ -963,7 +963,7 @@ mod tests {
 
     #[test]
     fn a_computer_that_is_down_has_the_alert_sign_where_its_icon_would_be() {
-        // The five states, with a second and a ninth try of the one that is being picked up again.
+        // The five states, with a first and a ninth try of the one that is being picked up again.
         let table = [
             (Status::Connecting, Lead::Own),
             (Status::Ready, Lead::Own),
