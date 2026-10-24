@@ -382,7 +382,9 @@ fn original_command(usage: &Path) -> Option<String> {
         .then_some(command)
 }
 
-/// Whether a status line command is Cursio's: its program, whatever the path it is at, and `statusline`.
+/// Whether a status line command is Cursio's: its program, whatever the path it is at and whether it is called `cursio` or is the file
+/// of a build (`remote_update::is_cursio_program`, the rule of every place that asks; not any `cursio-...`, which may be a program of
+/// the person's own or cargo's test binary), without regard to case, and `statusline`.
 pub fn is_ours(command: &str) -> bool {
     let Some(program) = command.trim().strip_suffix(" statusline") else { return false };
     let program = program.trim();
@@ -390,7 +392,9 @@ pub fn is_ours(command: &str) -> bool {
         (Some(open @ ('\'' | '"')), Some(close)) if open == close && program.len() > 1 => &program[1..program.len() - 1],
         _ => program,
     };
-    Path::new(program).file_name().is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case("cursio"))
+    Path::new(program)
+        .file_name()
+        .is_some_and(|name| crate::remote_update::is_cursio_program(&name.to_string_lossy().to_ascii_lowercase()))
 }
 
 /// Runs the status line command that the user had, with what Claude Code gave, and gives back what it printed, as
@@ -1226,6 +1230,34 @@ mod tests {
             "",
             "statusline",
             "' statusline",
+        ] {
+            assert!(!is_ours(not), "{not}");
+        }
+    }
+
+    #[test]
+    fn a_status_line_is_cursios_also_when_its_program_is_the_file_of_a_build_that_an_update_kept() {
+        // A Computer that Cursio updated runs `~/.cursio/bin/cursio-<build>` (`remote_update::file_of`), and writes its path. The name is
+        // compared as it was for `cursio`, without regard to case.
+        for ours in [
+            "/home/me/.cursio/bin/cursio-9d8b40f12 statusline",
+            "'/home/me/.cursio/bin/cursio-9d8b40f12+0f0f0f0' statusline",
+            "\"/opt/with space/cursio-9d8b40f12\" statusline",
+            "cursio-9d8b40f12 statusline",
+            "/Applications/Cursio.app/Contents/MacOS/Cursio statusline",
+            "/home/me/.cursio/bin/Cursio-9D8B40F12 statusline",
+        ] {
+            assert!(is_ours(ours), "{ours}");
+        }
+        // The name is the file of a build, and not any name that starts with `cursio-`: a program of the person's own is not Cursio's, and
+        // cargo's test binary (`cursio-<16 digits>`) must not be written as a status line that Claude Code runs.
+        for not in [
+            "/home/me/bin/cursio-notes statusline",
+            "/work/target/release/deps/cursio-585a734bdabb9712 statusline",
+            "/usr/bin/cursiox statusline",
+            "cursio-9d8b40f12 statusline --other",
+            "cursio-9d8b40f12 hook claude",
+            "cursio-9d8b40f12.part statusline",
         ] {
             assert!(!is_ours(not), "{not}");
         }

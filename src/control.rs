@@ -2651,11 +2651,11 @@ const THREAD_READY: &str = "Ctrl-C stops what it is doing";
 
 /// Whether the program in front of a pane is a Thread's: `cursio acp` is what a Thread's command line starts (`agents::start_line`).
 /// A Mac, and a Cursio on a Computer's PATH, run it as `cursio`; a Computer that Cursio updated runs the build that its link `current`
-/// points at, and a program is named by the last part of its path, so there it is `cursio-<build>` (`remote_update::file_of`). The name
-/// must start with `cursio-`, dash included. A program of another kind that is called `cursio-...` would be waited for as a Thread, until
-/// `COMING_UP`; this repository has none (`Cargo.toml` has one binary).
+/// points at, and a program is named by the last part of its path, so there it is `cursio-<build>` (`remote_update::file_of`). Which names
+/// are Cursio's is `remote_update::is_cursio_program`, the one rule that every place asks (b104): a name that only starts with `cursio-`
+/// is not enough, for a program of a person's own called `cursio-notes` would be waited for as a Thread, until `COMING_UP`.
 fn is_thread_program(process: &str) -> bool {
-    process == "cursio" || process.starts_with("cursio-")
+    crate::remote_update::is_cursio_program(process)
 }
 
 /// Recognizes a shell or launcher error line printed when a command typed into a fresh pane could not start.

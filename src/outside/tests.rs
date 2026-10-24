@@ -97,6 +97,33 @@ fn the_agent_is_the_first_process_above_the_hook_that_is_not_a_shell() {
 }
 
 #[test]
+fn a_cursio_that_is_run_as_the_file_of_a_build_is_a_launcher_as_cursio_is() {
+    let proc = |ppid: u32, tty: &str, comm: &str| Some(Proc { ppid, tty: tty.into(), comm: comm.into() });
+    // The hook's parent (a shell) runs under a Cursio, and the agent is above that: on a Mac it is `cursio`, and on a Computer that Cursio
+    // updated it is `cursio-<build>`, which a system may name by its first 15 characters, or give with its whole path (`ps`).
+    for launcher in ["cursio", "cursio-9d8b40f12", "cursio-9d8b40f12+0f0f0f0", "cursio-9d8b40f1", "/home/me/.cursio/bin/cursio-9d8b40f12"] {
+        let walk = |pid: u32| match pid {
+            300 => proc(250, "pts/3", "sh"),
+            250 => proc(200, "pts/3", launcher),
+            200 => proc(100, "pts/3", "claude"),
+            100 => proc(50, "pts/3", "bash"),
+            _ => None,
+        };
+        assert_eq!(find_agent(300, walk), Some((200, "pts/3".to_string())), "{launcher}");
+    }
+    // A program that is not Cursio's is the agent, however its name starts: the walk stops at it.
+    for other in ["cursio-notes", "cursiox", "my-cursio"] {
+        let walk = |pid: u32| match pid {
+            300 => proc(250, "pts/3", "sh"),
+            250 => proc(200, "pts/3", other),
+            200 => proc(100, "pts/3", "claude"),
+            _ => None,
+        };
+        assert_eq!(find_agent(300, walk), Some((250, "pts/3".to_string())), "{other}");
+    }
+}
+
+#[test]
 fn this_process_is_found_by_the_system_and_by_ps() {
     let me = proc_of(std::process::id()).expect("the system knows this process");
     assert_eq!(me.ppid, std::os::unix::process::parent_id());

@@ -91,6 +91,30 @@ pub fn build_of(file: &str) -> Option<&str> {
     file.strip_prefix("cursio-").filter(|build| is_build(build))
 }
 
+/// Whether a program's name is Cursio's own: `cursio`, or the file of a build (`file_of`). It is the one rule for every place that
+/// asks (the wait for a Thread, the walk up from a hook to its agent, a status line that is Cursio's, the program that a Codex adapter
+/// is given as its `codex`), so that a Computer that Cursio updated is not known by one of them and strangers to the rest.
+///
+/// A name that only starts with `cursio-` is not enough: a person's own `cursio-notes` is no build of ours, and cargo names a test binary
+/// `cursio-<16 digits of a hash>`, which must never be taken for the program that is run as Cursio (as the `codex` of an adapter it would
+/// run the tests). So the id after the dash must be what `build.rs` writes of a commit: 9 lowercase hex digits (`--short=9`; git gives
+/// more when 9 do not tell one object from another, up to 12 here), and when the tree had changes that were not committed `+` and 7 more
+/// (`{:07x}`). It may be only 8 digits long, because a system names a process by the first 15 characters of its file (`cursio-9d8b40f1`),
+/// and a Mac does so when it cannot read a process's arguments. The ids that name no commit (`unknown`, a word that `CURSIO_BUILD` was
+/// given by a pipeline) are not known by their name; the pipeline runs its builds as a file called `cursio`.
+pub fn is_cursio_program(name: &str) -> bool {
+    if name == "cursio" {
+        return true;
+    }
+    let Some(build) = build_of(name) else { return false };
+    let (commit, changes) = match build.split_once('+') {
+        Some((commit, changes)) => (commit, Some(changes)),
+        None => (build, None),
+    };
+    let hex = |text: &str| text.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
+    (8..=12).contains(&commit.len()) && hex(commit) && changes.is_none_or(|changes| changes.len() == 7 && hex(changes))
+}
+
 /// What the other computer says of itself and of the builds it keeps.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct There {
@@ -986,3 +1010,7 @@ mod tests {
         std::fs::remove_dir_all(exe.parent().unwrap()).unwrap();
     }
 }
+
+#[cfg(test)]
+#[path = "remote_update_name_tests.rs"]
+mod name_tests;
