@@ -522,14 +522,24 @@ fn in_the_search_the_arrows_move_over_the_rows_and_not_the_labels_enter_chooses_
         assert_eq!(notes(&terminal, cx), [NOT_SENT_RECONNECTING], "Enter chooses the row that is lit");
         let boxes = drawn_again(window, cx);
         assert!(!boxes.contains_key("chat-model-search"), "and closes the menu: {boxes:?}");
-        // Escape closes it with nothing chosen.
-        open_menu(window, cx, &terminal, &view, "omp", &items, at);
     })
     .unwrap();
+    // Escape closes it with nothing chosen. The menu is opened again as the first one was: the tasks that the closed one left are run
+    // first (`run_until_parked`), it opens in an update of its own (`menu_boxes`), and what it draws is read before a word is typed, so
+    // that a word that finds no list to go to says so here and not as a list with no rows. (Opened in the update that closed the other, and
+    // typed into at once, it left no rows in 6 runs of 84 at a load of 20 to 30, and in 1 of 20 of the whole suite.)
+    cx.run_until_parked();
+    let again = menu_boxes(cx, handle, &terminal, &view, "omp", &items, at);
+    assert_eq!(names_with(&again, "chat-setting-model-").len(), 30, "the list is open again, with every model: {again:?}");
     cx.update_window(handle, |_, window, cx| window.input("grok", cx)).unwrap();
     cx.update_window(handle, |_, window, cx| {
         let boxes = drawn_again(window, cx);
-        assert_eq!(names_with(&boxes, "chat-setting-model-"), ["chat-setting-model-xai-grok-4", "chat-setting-model-xai-grok-code-fast"]);
+        assert_eq!(
+            names_with(&boxes, "chat-setting-model-"),
+            ["chat-setting-model-xai-grok-4", "chat-setting-model-xai-grok-code-fast"],
+            "the words went into the search of the list, and not into the message ({:?}): {boxes:?}",
+            view.read(cx).draft(cx)
+        );
         window.press("escape", cx);
     })
     .unwrap();
