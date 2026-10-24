@@ -759,6 +759,20 @@ pub(crate) fn spawn_failure_events(options: &Options, program: &str, error: &std
     (code, technical, events)
 }
 
+/// What `cursio acp` writes where its agent's program could not be run (`spawn_failure_events`): the four events as frames on the
+/// screen of a pane that has a key (`chat_on_screen`), which a screen does not show, and then the technical line on stderr, in every
+/// pane. A pane that was typed `cursio acp` into is left with its shell, and `agent start` waits on that screen: the line is what
+/// `control::shell_start_error` reads, so the wait ends at it, in its words, and not at `COMING_UP` with "did not come up" (b89).
+pub(crate) fn say_failed_start(out: &mut impl Write, err: &mut impl Write, key: Option<&chat::Token>, events: &[chat::Event], technical: &str) {
+    for event in events {
+        if let Some(frame) = chat_on_screen(key, event) {
+            let _ = out.write_all(frame.as_bytes());
+        }
+    }
+    let _ = out.flush();
+    let _ = writeln!(err, "{technical}");
+}
+
 fn run(mut options: Options) -> i32 {
     let mut raw = if options.interactive { ttyio::Raw::on(0) } else { None };
     options.interactive = raw.is_some();
@@ -798,17 +812,7 @@ fn run(mut options: Options) -> i32 {
                 drop(raw);
                 let program = &command[0];
                 let (code, technical, events) = spawn_failure_events(&options, program, &error);
-                if key.is_some() {
-                    let mut stdout = std::io::stdout();
-                    for event in &events {
-                        if let Some(frame) = chat_on_screen(key.as_ref(), event) {
-                            let _ = stdout.write_all(frame.as_bytes());
-                        }
-                    }
-                    let _ = stdout.flush();
-                } else {
-                    eprintln!("{technical}");
-                }
+                say_failed_start(&mut std::io::stdout(), &mut std::io::stderr(), key.as_ref(), &events, &technical);
                 return code;
             }
         }

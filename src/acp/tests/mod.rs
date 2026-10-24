@@ -31,6 +31,7 @@ mod launcher_start;
 mod log_line_cut;
 mod currency_cut;
 mod goal_end;
+mod failed_start_screen;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {
