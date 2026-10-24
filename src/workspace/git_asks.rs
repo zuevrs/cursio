@@ -277,12 +277,11 @@ pub(super) const MOST_TITLE: usize = 200;
 pub(super) const MOST_BODY: usize = 6_000;
 const MOST_LABELS: usize = 12;
 const MOST_LABEL: usize = 50;
-/// `text` cut to at most `most` characters, and whether it was.
+/// `text` cut to at most `most` characters between whole clusters (`graphemes::head`: a flag, a family of emoji or a letter with its
+/// accent is kept whole or left out, and one that is longer than the count by itself leaves nothing), and whether anything was cut.
 fn clip(text: &str, most: usize) -> (String, bool) {
-    match text.char_indices().nth(most) {
-        Some((end, _)) => (text[..end].trim_end().to_string(), true),
-        None => (text.to_string(), false),
-    }
+    let kept = crate::graphemes::head(text, most);
+    if kept.len() < text.len() { (kept.trim_end().to_string(), true) } else { (text.to_string(), false) }
 }
 
 /// The request to an agent to work on an issue or a pull request. All the words of GitHub in it are somebody else's, so they are one
@@ -947,3 +946,7 @@ mod tests {
 #[cfg(test)]
 #[path = "git_asks_folder_tests.rs"]
 mod folder_tests;
+
+#[cfg(test)]
+#[path = "git_asks_cluster_cut_tests.rs"]
+mod cluster_cut_tests;
