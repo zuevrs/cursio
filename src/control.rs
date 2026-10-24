@@ -2641,8 +2641,9 @@ fn agent_explain(rest: &[String]) -> Done {
 
 /// How long a program that was just started has to come up: it is up once
 /// it is not the shell any more and its screen has stopped changing; a Thread (`cursio acp`)
-/// is up when it says so (`THREAD_READY`).
-const COMING_UP: Duration = Duration::from_secs(40);
+/// is up when it says so (`THREAD_READY`). `agent prompt` holds a Thread that has said nothing for as long, so the tool of the same
+/// name (`mcp`) takes its own limit from it: a limit under this reports a failure for a prompt that is sent a moment after.
+pub(crate) const COMING_UP: Duration = Duration::from_secs(40);
 const SETTLE: Duration = Duration::from_millis(1500);
 
 /// The line a Thread's engine prints when it is ready to be talked to (`Engine::session_ready`): it is printed after the engine
