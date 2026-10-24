@@ -340,6 +340,11 @@ fn rewrite_with(
     let Some(after) = edit(before.as_deref()).map_err(|problem| format!("{} {problem}", path.display()))? else {
         return Ok(Wrote::Nothing);
     };
+    // A file that someone made read only (maybe to keep the agent from changing it) is theirs: the rename would take its place, with the
+    // mode, and a copy would be kept beside it, and nobody asked. It is refused before anything is made, and what to do first is said.
+    if std::fs::metadata(&target).is_ok_and(|metadata| metadata.permissions().readonly()) {
+        return Err(format!("{} is read only, so nothing was changed; make it writable, then try again", path.display()));
+    }
     // Whatever fails below, the file that was there is still as it was: the new one is made beside it and takes its place last.
     let io = |error: std::io::Error| format!("{}; nothing was changed", crate::io_words::cannot("write", path.display(), &error));
     if let Some(folder) = target.parent() {
@@ -930,6 +935,8 @@ mod files_tests;
 
 #[cfg(test)]
 mod words_tests;
+#[cfg(test)]
+mod read_only_tests;
 
 #[cfg(test)]
 mod tests {
