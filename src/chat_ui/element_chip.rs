@@ -63,13 +63,13 @@ impl PickedElement {
     }
 }
 
-/// A text of at most `most` characters: longer is cut, with an ellipsis for the last of them. It is cut between characters, never in
-/// the middle of one (an id may be in any script).
+/// A text of at most `most` characters: longer is cut, with an ellipsis for the last of them. It is cut between whole clusters, never in
+/// the middle of one (an id may be in any script, and a name may have an emoji with joiners or a letter with its accents).
 fn cut(text: &str, most: usize) -> String {
     if text.chars().count() <= most {
         return text.to_string();
     }
-    let mut kept: String = text.chars().take(most.saturating_sub(1)).collect();
+    let mut kept = crate::graphemes::head(text, most.saturating_sub(1)).to_string();
     kept.push('\u{2026}');
     kept
 }

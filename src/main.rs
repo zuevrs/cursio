@@ -45,6 +45,7 @@ mod far;
 mod firstrun;
 mod forward;
 mod gitops;
+mod graphemes;
 mod handoff;
 mod highlight;
 mod hint;

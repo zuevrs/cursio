@@ -9,6 +9,6 @@ fn a_line_of_the_timeline_is_one_line_in_so_many_letters() {
     hostile::each_cut(12, |text, most| {
         let out = one_line(text, most);
         assert!(!out.contains('\n'), "{out:?}");
-        hostile::assert_cut(text, most, &out);
+        hostile::assert_cut_whole(text, most, &out);
     });
 }

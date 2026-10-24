@@ -10,6 +10,10 @@ fn the_words_of_a_row_of_the_strip_are_two_lines_on_one_line_in_so_many_letters(
         for said in [text.to_string(), format!("{text}\n\n{text}\n{text}"), text.repeat(100)] {
             let out = two_lines(&said);
             assert!(out.chars().count() <= WORDS && !out.contains('\n'), "{} letters", out.chars().count());
+            // One line of words is the start of the text and is cut where a cluster ends (two lines have a dot of ours between them).
+            if !said.contains('\n') {
+                hostile::assert_cut_whole(&said, WORDS, &out);
+            }
         }
     });
 }

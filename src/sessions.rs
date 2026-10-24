@@ -1843,7 +1843,7 @@ fn shorten(text: &str, most: usize) -> String {
     if text.chars().count() <= most {
         return text.to_string();
     }
-    let mut cut: String = text.chars().take(most.saturating_sub(1)).collect();
+    let mut cut = crate::graphemes::head(text, most.saturating_sub(1)).to_string();
     cut.truncate(cut.trim_end().len());
     cut.push('\u{2026}');
     cut

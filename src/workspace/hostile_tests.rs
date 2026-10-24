@@ -5,10 +5,10 @@ use super::*;
 use crate::testkit::hostile;
 
 #[test]
-fn a_part_of_the_window_title_is_cut_between_letters_to_so_many() {
+fn a_part_of_the_window_title_is_cut_between_clusters_to_so_many() {
     hostile::each_cut(12, |text, most| match truncate_title_part(text, most) {
         None => assert!(text.trim().is_empty()),
-        Some(out) => hostile::assert_cut(text.trim(), most, &out),
+        Some(out) => hostile::assert_cut_whole(text.trim(), most, &out),
     });
 }
 

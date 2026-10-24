@@ -243,7 +243,8 @@ pub const PORTS_SHOWN: usize = 3;
 /// The least room a last message is cut down to: with less, it is left out instead.
 const LEAST_LAST: usize = 12;
 
-/// `text` at most `most` characters long, cut at the end with a `…`.
+/// `text` at most `most` characters long, cut at the end with a `…`, between whole clusters (`graphemes::head`: a family of emoji or a
+/// letter with its accents is kept whole or left out).
 pub fn cut_chars(text: &str, most: usize) -> String {
     let count = text.chars().count();
     if count <= most {
@@ -252,17 +253,17 @@ pub fn cut_chars(text: &str, most: usize) -> String {
     if most == 0 {
         return String::new();
     }
-    let mut cut: String = text.chars().take(most - 1).collect();
+    let mut cut = crate::graphemes::head(text, most - 1).to_string();
     cut.truncate(cut.trim_end().len());
     cut.push(ELLIPSIS);
     cut
 }
 
 /// `text` at most `most` characters long, cut in the middle with a `…`: the end of a branch name (`login-form`) is as
-/// telling as its start (`feature/`), and a cut at the end loses that one.
+/// telling as its start (`feature/`), and a cut at the end loses that one. Both pieces are whole clusters (`graphemes`): one that does not
+/// fit in its half is left out, and the room is not given to the other.
 pub fn cut_middle(text: &str, most: usize) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    if chars.len() <= most {
+    if text.chars().count() <= most {
         return text.to_string();
     }
     match most {
@@ -271,9 +272,9 @@ pub fn cut_middle(text: &str, most: usize) -> String {
         _ => {
             let keep = most - 1;
             let (head, tail) = (keep.div_ceil(2), keep / 2);
-            let mut out: String = chars[..head].iter().collect();
+            let mut out = crate::graphemes::head(text, head).to_string();
             out.push(ELLIPSIS);
-            out.extend(&chars[chars.len() - tail..]);
+            out.push_str(crate::graphemes::tail(text, tail));
             out
         }
     }

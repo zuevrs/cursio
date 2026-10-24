@@ -238,7 +238,7 @@ impl Marks {
 pub(super) fn clean_name(text: &str) -> Option<String> {
     let line: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
     let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
-    if line.is_empty() { None } else { Some(line.chars().take(NAME).collect()) }
+    if line.is_empty() { None } else { Some(crate::graphemes::head(&line, NAME).to_string()) }
 }
 
 /// What came of reading the file.
@@ -388,6 +388,8 @@ mod files_tests;
 mod link_tests;
 #[cfg(test)]
 mod sync_tests;
+#[cfg(test)]
+mod hostile_tests;
 
 #[cfg(test)]
 mod tests {

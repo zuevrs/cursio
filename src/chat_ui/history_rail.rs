@@ -320,7 +320,7 @@ fn two_lines(text: &str) -> String {
             chars += word.chars().count();
         }
     }
-    out.chars().take(WORDS).collect()
+    crate::graphemes::head(&out, WORDS).to_string()
 }
 
 /// A run of the lines of an answer that a row reads from: the lines between two blank lines or two fences, which are a paragraph, a list

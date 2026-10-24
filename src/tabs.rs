@@ -233,7 +233,7 @@ pub fn shown_in_strip(pinned: &[bool], front: usize, width: f32, scale: f32) -> 
 pub fn label_of(name: &str) -> (String, f32) {
     const MOST: usize = 14;
     let shown: String = if name.chars().count() > MOST {
-        name.chars().take(MOST - 1).chain(std::iter::once('\u{2026}')).collect()
+        format!("{}\u{2026}", crate::graphemes::head(name, MOST - 1))
     } else {
         name.to_string()
     };
@@ -318,7 +318,7 @@ pub fn clean_name(typed: &str) -> Option<String> {
     if name.chars().count() <= MAX_NAME {
         return Some(name.to_string());
     }
-    let head: String = name.chars().take(MAX_NAME - 1).collect();
+    let head = crate::graphemes::head(name, MAX_NAME - 1);
     Some(format!("{}\u{2026}", head.trim_end()))
 }
 

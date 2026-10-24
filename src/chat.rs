@@ -1933,7 +1933,7 @@ fn one_line(text: &str) -> String {
     if flat.chars().count() <= 90 {
         return flat;
     }
-    let mut short: String = flat.chars().take(89).collect();
+    let mut short = crate::graphemes::head(&flat, 89).to_string();
     short.push('\u{2026}');
     short
 }

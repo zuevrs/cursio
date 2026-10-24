@@ -14,6 +14,6 @@ fn the_words_of_a_title_are_apart_by_one_space_and_have_no_control_or_turning_ma
 }
 
 #[test]
-fn a_title_is_cut_between_letters_to_so_many() {
-    hostile::each_cut(12, |text, most| hostile::assert_cut(text, most, &shorten(text, most)));
+fn a_title_is_cut_between_clusters_to_so_many() {
+    hostile::each_cut(12, |text, most| hostile::assert_cut_whole(text, most, &shorten(text, most)));
 }

@@ -19,6 +19,9 @@ toml = "1.1"
 # Changes to the config file made from the window leave what the user wrote as it was: comments and all.
 toml_edit = "0.25"
 unicode-width = "0.2"
+# Where a text may be cut: between whole clusters (a family of emoji, a flag, a letter with its accents), never inside one (src/graphemes.rs).
+# The window's libraries have it in the build already, at this version.
+unicode-segmentation = "1.13.3"
 # The window.
 gpui-kit = { version = "0.7", optional = true }
 futures = { version = "0.3", optional = true }

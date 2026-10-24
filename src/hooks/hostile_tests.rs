@@ -12,6 +12,8 @@ fn what_a_step_says_is_kept_to_what_a_line_of_the_rail_has_room_for() {
         for said in [text.to_string(), text.repeat(30), format!("Running: {text}")] {
             if let Some(out) = shorten(&said) {
                 assert!(out.chars().count() <= 48, "{} letters in {out:?}", out.chars().count());
+                // What the step says is cut between whole clusters of what it said once it was tidied.
+                hostile::assert_cut_whole(&tidy_message(&said).expect("a message that was shortened was one"), 48, &out);
             }
         }
     });

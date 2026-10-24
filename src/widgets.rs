@@ -1759,7 +1759,8 @@ pub fn tip_words(text: &str, most: usize) -> String {
     if words.chars().count() <= most {
         return words;
     }
-    let kept: Vec<char> = words.chars().take(most.saturating_sub(1)).collect();
+    // At the limit the cut is between whole clusters (a family of emoji is not left with half of its members); at a space it is already.
+    let kept: Vec<char> = crate::graphemes::head(&words, most.saturating_sub(1)).chars().collect();
     let end = match kept.iter().rposition(|ch| *ch == ' ') {
         Some(space) if space >= kept.len() * 4 / 5 => space,
         _ => kept.len(),
@@ -3140,3 +3141,5 @@ impl RoundButton {
 // The card of a tooltip, its rows and the run of tooltips (`src/widgets/tip_tests.rs`).
 #[cfg(test)]
 mod tip_tests;
+#[cfg(test)]
+mod hostile_tests;
