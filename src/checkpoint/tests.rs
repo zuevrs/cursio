@@ -170,7 +170,11 @@ fn a_hook_that_leaves_something_running_does_not_hold_git_up() {
     // A hook that starts something in the background that keeps git's output open. (This repository's own hooks are used,
     // whatever the person's git config says.)
     let hooks = project.path(".git/hooks");
-    crate::testkit::stage::executable(&hooks.join("reference-transaction"), "#!/bin/sh\nsleep 12 &\n");
+    let hook = crate::testkit::stage::executable(&hooks.join("reference-transaction"), "#!/bin/sh\nsleep 12 &\n");
+    // The hook has never been run, and the system holds the first run of a program back, one at a time over the whole Mac: 11.8 s were
+    // seen in a queue of them, and the 9 s below are for what git waits for the hook's leftover, not for that queue. It is run once here
+    // (its leftover is a sleep with no output open, which nothing waits for), so that the run that is timed is not its first.
+    crate::testkit::stage::first_run(&hook);
     project.run(&["config", "core.hooksPath", hooks.to_str().unwrap()]);
     let began = Instant::now();
     let said = Git::new(&project.dir, Duration::from_secs(30)).say(&["update-ref", "refs/cursio/held", "HEAD"], None).unwrap();

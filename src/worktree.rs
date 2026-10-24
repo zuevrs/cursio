@@ -2335,7 +2335,11 @@ mod tests {
         // A `post-checkout` hook that starts something in the background that keeps git's output open, as a watcher or a dev
         // server does. (This repository's own hooks are used, whatever the person's git config says.)
         let hooks = top.join(".git/hooks");
-        crate::testkit::stage::executable(&hooks.join("post-checkout"), "#!/bin/sh\nsleep 12 &\n");
+        let hook = crate::testkit::stage::executable(&hooks.join("post-checkout"), "#!/bin/sh\nsleep 12 &\n");
+        // The hook has never been run, and the system holds the first run of a program back, one at a time over the whole Mac: the 9 s
+        // below are for what the task waits for the hook's leftover, not for that queue. It is run once here (its leftover is a sleep
+        // with no output open, which nothing waits for), so that the run that is timed is not its first.
+        crate::testkit::stage::first_run(&hook);
         git_ok(&top, &["config", "core.hooksPath", hooks.to_str().unwrap()]);
         let planned = plan_with(&look(&top).unwrap(), "held", None).unwrap();
         let began = Instant::now();
