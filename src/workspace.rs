@@ -110,6 +110,8 @@ mod hostile_size_tests;
 mod font_nan_tests;
 #[cfg(test)]
 mod own_face_cluster_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod restore_old_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

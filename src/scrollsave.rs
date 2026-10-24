@@ -203,10 +203,15 @@ pub fn read(state: &Path, pane: u32) -> Option<Saved> {
     decode(&fs::read(path(state, pane)).ok()?)
 }
 
-/// What the file of a pane holds, and the file is gone: a pane that takes up where an old one left off takes it once.
+/// What the file of a pane holds, and the file is gone: a pane that takes up where an old one left off takes it once. Junk is gone
+/// too, but a file that is ours and is not read (a build that writes another version made it, which a step back to this one meets)
+/// stays where it is: the next write of that pane, the cap or the age takes it, and a build that reads that version finds it.
 pub fn take(state: &Path, pane: u32) -> Option<Saved> {
-    let saved = read(state, pane);
-    remove(state, pane);
+    let bytes = fs::read(path(state, pane)).ok();
+    let saved = bytes.as_deref().and_then(decode);
+    if saved.is_some() || !bytes.is_some_and(|bytes| bytes.starts_with(MAGIC)) {
+        remove(state, pane);
+    }
     saved
 }
 
@@ -423,6 +428,8 @@ pub fn cap_draft_str(text: &str, most: usize) -> &str {
 
 /// The header prefix that marks a structured `ChatDraft` file inside `drafts/`.
 const CHAT_DRAFT_HEADER: &[u8] = b"\0CURSIO_DRAFT_V1\n";
+/// How every version of that header begins, so that one this build does not know is told from a plain text draft.
+const CHAT_DRAFT_HEADER_OF_ANY_VERSION: &[u8] = b"\0CURSIO_DRAFT_";
 
 /// A saved edit for one user message in a Thread (`ix` in `ChatLog.items`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -497,18 +504,21 @@ pub fn read_chat_draft_in(state: &Path, keys: &[String]) -> Option<ChatDraft> {
             continue;
         };
         if bytes.starts_with(CHAT_DRAFT_HEADER) {
+            // What cannot be read stays: a draft of a newer build is the person's words, and the next draft written for the key
+            // takes its place.
             if let Ok(mut draft) = serde_json::from_slice::<ChatDraft>(&bytes[CHAT_DRAFT_HEADER.len()..]) {
                 draft.text = cap_draft_str(&draft.text, DRAFT_MAX_BYTES).to_string();
                 if !draft.is_empty() {
                     return Some(draft);
                 }
-            } else {
-                let _ = fs::remove_file(&target);
             }
             continue;
         }
+        // Another version of the header (`\0CURSIO_DRAFT_V2`, a newer build's) is not text to show in the field.
+        if bytes.starts_with(CHAT_DRAFT_HEADER_OF_ANY_VERSION) {
+            continue;
+        }
         let Ok(text) = String::from_utf8(bytes) else {
-            let _ = fs::remove_file(&target);
             continue;
         };
         if !text.trim().is_empty() {
@@ -663,12 +673,11 @@ pub fn read_queue_in(state: &Path, keys: &[String]) -> Vec<QueuedLine> {
         let Ok(bytes) = fs::read(&target) else {
             continue;
         };
-        match serde_json::from_slice::<Vec<QueuedLine>>(&bytes) {
-            Ok(items) if !items.is_empty() => return items,
-            Ok(_) => continue,
-            Err(_) => {
-                let _ = fs::remove_file(&target);
-            }
+        // A queue that cannot be read stays (a newer build's lines are the person's words); the next one written takes its place.
+        if let Ok(items) = serde_json::from_slice::<Vec<QueuedLine>>(&bytes)
+            && !items.is_empty()
+        {
+            return items;
         }
     }
     Vec::new()
@@ -922,3 +931,5 @@ mod tests {
 mod link_tests;
 #[cfg(test)]
 mod link_part_tests;
+#[cfg(test)]
+mod restore_tests;
