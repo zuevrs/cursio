@@ -591,3 +591,38 @@ fn a_script_knows_the_creature_by_its_box_while_it_stands_and_by_nothing_in_the_
     })
     .unwrap();
 }
+
+/// A script that says `active yes` or `active no` is believed by the creature as by the rest of the window (`notify::window_active`): an offscreen
+/// window is never in front for the system, and without this a scripted run of `CURSIO_MOTION=step` could not see the creature move at all.
+#[gpui_kit::test]
+fn a_script_that_pretends_the_window_is_in_front_or_behind_is_believed_and_one_that_stops_pretending_leaves_it_to_the_window(cx: &mut TestAppContext) {
+    struct Unpretend;
+    impl Drop for Unpretend {
+        fn drop(&mut self) {
+            crate::notify::pretend_active(None);
+        }
+    }
+    let _unpretend = Unpretend;
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, _terminal, view) = slash_window(cx, Vec::new());
+    key_to_the_field(cx, handle, &view);
+    let (other, _view) = cx.update(|cx| gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Elsewhere))).expect("a second window");
+    cx.update_window(other, |_, window, _| window.activate_window()).unwrap();
+    cx.run_until_parked();
+    let draw = |cx: &mut TestAppContext| cx.update_window(handle, |_, window, cx| assert!(sized(&view, window, cx, 1440.0, 900.0).is_some())).unwrap();
+    draw(cx);
+    assert!(!asleep(cx, &view), "behind another window it stands at rest");
+    crate::notify::pretend_active(Some(true));
+    draw(cx);
+    assert!(asleep(cx, &view), "a script that says `active yes` has it move in the window that is behind");
+    crate::notify::pretend_active(Some(false));
+    cx.update_window(handle, |_, window, _| window.activate_window()).unwrap();
+    cx.run_until_parked();
+    draw(cx);
+    assert!(!asleep(cx, &view), "and `active no` has it rest in the window that is in front");
+    crate::notify::pretend_active(None);
+    draw(cx);
+    assert!(asleep(cx, &view), "and a script that stops pretending leaves it to the window: in front, it moves");
+    let _ = other;
+}
+

@@ -226,7 +226,9 @@ pub fn room(view: &mut ChatView, on: bool, composer: Div, hang: Option<AnyElemen
         LAST.with(|last| *last.borrow_mut() = None);
         return (composer, hang, None);
     }
-    let keyed = window.is_window_active() && rhythm::keyboard_is_here(view, window, cx);
+    // In front by the window's own word, or by a script's (`active yes`): an offscreen window is never in front, and every other part of the window
+    // asks `notify::window_active`, which is the window's word where nobody pretends.
+    let keyed = crate::notify::window_active(window) && rhythm::keyboard_is_here(view, window, cx);
     let seed = u64::from(view.terminal.read(cx).pane_id());
     let state = view.mascot.frame(true, keyed, seed, cx);
     let room = Rc::new(Room::default());
