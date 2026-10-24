@@ -42,6 +42,12 @@ impl Workspace {
         self.panes.get(&pane).map(|pane| pane.terminal.clone())
     }
 
+    /// The terminal of the pane that has the keyboard in the tab in front.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn active_terminal(&self) -> Option<Entity<Terminal>> {
+        self.terminal_of(self.tabs.get(self.active)?.focused)
+    }
+
     #[cfg(all(test, feature = "offscreen"))]
     pub(crate) fn close_pane_of_test(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         self.close_pane_by_id(pane, window, cx);

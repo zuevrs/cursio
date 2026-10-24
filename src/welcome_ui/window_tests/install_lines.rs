@@ -1,0 +1,109 @@
+//! The lines that install an agent, with the control that types each into a new shell tab (build31, ob2): the control of each line has a
+//! name that the scripts know, a press asks the window for that line, whole and only that, and the controls are stops of the Tab key as
+//! the card's other buttons are. Cursio runs nothing: what is asked is that a line be typed.
+
+use super::*;
+use gpui_kit::Keystroke;
+
+/// The name of the control of an agent's line. These are the names that a script clicks (`ctl first-tab-install-codex`).
+fn control(agent: Agent) -> &'static str {
+    match agent {
+        Agent::Claude => "first-tab-install-claude-code",
+        Agent::Codex => "first-tab-install-codex",
+        Agent::Gemini => "first-tab-install-gemini-cli",
+        Agent::Cursor => "first-tab-install-cursor-agent",
+        Agent::OpenCode => "first-tab-install-opencode",
+        Agent::Pi => "first-tab-install-pi",
+        Agent::Omp => "first-tab-install-omp",
+        Agent::Grok | Agent::Dsh => panic!("{agent:?} has no install line"),
+    }
+}
+
+#[gpui_kit::test]
+fn each_install_line_has_a_control_that_asks_for_that_line_to_be_typed_in_a_new_tab_and_nothing_more(cx: &mut TestAppContext) {
+    let (home, places) = home_of("install-controls");
+    let (_guard, handle, view) = welcome_window(cx, none_found(), Some(places), WIDE);
+    let (heard, _listening) = listen(cx, &view);
+    let lines = firstrun::install_lines();
+    assert_eq!(lines.len(), 7, "the agents that have a line that is known: {lines:?}");
+
+    // The controls wait for the press-down that shows the lines, as the lines do.
+    for (agent, _) in &lines {
+        assert!(!is_drawn(cx, handle, control(*agent)), "{agent:?}");
+    }
+    click(cx, handle, &view, "first-tab-install");
+    for (agent, _) in &lines {
+        assert!(is_drawn(cx, handle, control(*agent)), "{agent:?}: {:?}", drawn(cx, handle));
+    }
+
+    // A press on each asks for its own line, whole: the first press asks for the first and nothing else.
+    for (agent, line) in &lines {
+        click(cx, handle, &view, control(*agent));
+        assert_eq!(heard.borrow().last(), Some(&Heard::TypeInNewTab((*line).to_string())), "{agent:?}");
+    }
+    let heard = std::mem::take(&mut *heard.borrow_mut());
+    let asked: Vec<Heard> = lines.iter().map(|(_, line)| Heard::TypeInNewTab((*line).to_string())).collect();
+    assert_eq!(heard, asked, "one ask for each press, and no Continue, no sign-in");
+
+    // The card itself wrote nothing, started nothing and copied nothing: only the window can type a line, and it leaves the Return.
+    let left: Vec<String> = std::fs::read_dir(&home).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(left, ["library"], "{left:?}");
+    finish(&home);
+}
+
+/// Where the keyboard is after each press of Tab, from the card itself, until it comes back to a stop that it had: how many stops the Tab
+/// key goes through.
+fn stops_of_tab(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<WelcomeView>) -> usize {
+    let held = cx.update(|cx| view.read(cx).focus.clone());
+    cx.update_window(handle, |_, window, cx| {
+        window.focus(&held, cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    let mut seen: Vec<gpui_kit::FocusHandle> = Vec::new();
+    for _ in 0..40 {
+        let at = cx
+            .update_window(handle, |_, window, cx| {
+                window.dispatch_keystroke(Keystroke::parse("tab").expect("a keystroke"), cx);
+                window.render_frame(cx);
+                window.render_frame(cx);
+                window.focused(cx)
+            })
+            .expect("the window is open")
+            .expect("the keyboard is somewhere in the card");
+        if seen.contains(&at) {
+            break;
+        }
+        seen.push(at);
+    }
+    seen.len()
+}
+
+#[gpui_kit::test]
+fn the_controls_of_the_install_lines_are_stops_of_the_tab_key_one_for_each_line(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = welcome_window(cx, none_found(), None, WIDE);
+    // Show how to install and Continue are the card's stops while the lines are away.
+    let without = stops_of_tab(cx, handle, &view);
+    assert_eq!(without, 2, "Show how to install and Continue");
+    click(cx, handle, &view, "first-tab-install");
+    let with = stops_of_tab(cx, handle, &view);
+    assert_eq!(with - without, firstrun::install_lines().len(), "each line's control is a stop of its own: {without} stops, then {with}");
+}
+
+#[gpui_kit::test]
+fn in_a_narrow_card_each_line_is_read_whole_and_its_control_is_inside_the_window(cx: &mut TestAppContext) {
+    for width in [300.0, 360.0] {
+        let (_guard, handle, view) = welcome_window(cx, none_found(), None, (width, 760.0));
+        click(cx, handle, &view, "first-tab-install");
+        let spots = spots(cx, handle);
+        for (agent, _) in firstrun::install_lines() {
+            let [x, _, w, _] = spots[control(agent)];
+            assert!(x >= 0.0 && x + w <= width + 0.5, "{agent:?} at {width}: the control is at {x}, {w} wide, in a window {width} wide");
+        }
+        // The controls come one under another, in the order of the lines.
+        let tops: Vec<f32> = firstrun::install_lines().iter().map(|(agent, _)| spots[control(*agent)][1]).collect();
+        assert!(tops.windows(2).all(|pair| pair[0] < pair[1]), "{tops:?}");
+        drop(view);
+    }
+}

@@ -9,6 +9,11 @@
 //! stays, says which agent and why, and Continue tries again once before it goes on. What the programs of the agents say of
 //! themselves is asked in the background: the window never waits for one, and says nothing of how an agent stands until they have all
 //! answered.
+//!
+//! Cursio never installs anything. With no agent found, "Show how to install" shows the line that installs each one, and each line has
+//! the control that the Agents page has for it: a press types the line into a new shell tab and leaves its Return to the person
+//! (`WelcomeEvent::TypeInNewTab`, which the window answers as it answers that control, with `Workspace::open_tab_with`). Nothing here
+//! runs a line, and a line that is typed is the person's to run.
 
 use crate::assets;
 use crate::controls;
@@ -73,6 +78,9 @@ pub enum WelcomeEvent {
     /// An agent's own sign-in is to be started in a terminal tab. The welcome goes away for it, as it covers the window, and the window
     /// brings it back when the program of that tab ends (`shell::sign_in_back`), with `Left` put back in it.
     SignIn(Agent),
+    /// A line that installs an agent is to be typed into a new shell tab, and not run: its Return is the person's. The card goes away for
+    /// it, as it covers the window, and does not come back (nothing is waited for: Cursio does not run it).
+    TypeInNewTab(String),
 }
 
 impl EventEmitter<WelcomeEvent> for WelcomeView {}
@@ -187,18 +195,18 @@ fn edge_fades(scroll: ScrollHandle, card: Hsla, seen: Rc<Cell<Option<(bool, bool
     .into_any_element()
 }
 
-/// The command that installs an agent, in its box. It is shown, and never run from here.
+/// The command that installs an agent, in its box. It is shown whole (it wraps in a narrow card, as on the Agents page, and is not cut:
+/// it is read before it is typed), and never run from here.
 fn command_box(theme: &Theme, line: &'static str) -> Div {
     div()
-        .flex_1()
         .min_w_0()
         .px(px(controls::SM))
         .py(px(5.0))
         .rounded(px(controls::RADIUS))
         .tone(theme, Tone::Sunken)
         .text_size(px(11.5))
+        .line_height(px(16.0))
         .text_color(theme.text)
-        .truncate()
         .child(SharedString::from(line))
 }
 
@@ -428,7 +436,7 @@ impl WelcomeView {
             out.push_str(&format!("  line: {} [{}]\n", plan::NONE_FOUND, firstrun::SHOW_HOW_TO_INSTALL));
             if self.installing {
                 for (agent, line) in firstrun::install_lines() {
-                    out.push_str(&format!("    install: {}: {line}\n", agent.title()));
+                    out.push_str(&format!("    install: {}: {line} [{}]\n", agent.title(), firstrun::RUN_IN_A_NEW_TAB));
                 }
             }
         } else if let Some(line) = plan::ready_line(&readiness.ready) {
@@ -503,6 +511,12 @@ impl WelcomeView {
     fn toggle_install_lines(&mut self, cx: &mut Context<Self>) {
         self.installing = !self.installing;
         cx.notify();
+    }
+
+    /// A press on the control of an install line: the window is asked to type the line into a new shell tab. It is not run, and nothing
+    /// is written or copied by the card.
+    fn type_in_new_tab(&mut self, line: &'static str, cx: &mut Context<Self>) {
+        cx.emit(WelcomeEvent::TypeInNewTab(line.to_string()));
     }
 
     /// A click on Sign in: the agent's own sign-in goes to a terminal tab, and what was known of it is forgotten, so that the next look at
@@ -793,19 +807,37 @@ impl WelcomeView {
             || "first-tab-install".to_string(),
         );
         div().flex_none().pt(px(10.0)).flex().flex_col().items_start().child(button).when(self.installing, |column| {
-            column.child(self.install_lines())
+            column.child(self.install_lines(cx))
         })
     }
 
-    /// How each agent is installed, one line each, under the action that shows them. They are only shown: the person runs one.
-    fn install_lines(&self) -> Div {
+    /// How each agent is installed, under the action that shows them: its name with the one control that the Agents page has for a line,
+    /// and the line whole under them. The control types the line into a new shell tab and leaves its Return to the person: nothing is run
+    /// from here, and the controls are stops of the Tab key as the card's other buttons are.
+    fn install_lines(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
-        div().flex_none().flex().flex_col().gap(px(6.0)).pt(px(10.0)).children(firstrun::install_lines().into_iter().map(|(agent, line)| {
+        div().flex_none().w_full().flex().flex_col().gap(px(10.0)).pt(px(10.0)).children(firstrun::install_lines().into_iter().map(|(agent, line)| {
+            let id = format!("first-tab-install-{}", probe::slug(agent.title(), String::new));
+            let name = id.clone();
+            let control = named(
+                widgets::button(SharedString::from(id), firstrun::RUN_IN_A_NEW_TAB, Kind::Quiet, theme)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.type_in_new_tab(line, cx))),
+                move || name,
+            );
             div()
                 .flex()
-                .items_center()
-                .gap(px(10.0))
-                .child(div().flex_none().w(px(104.0)).text_size(px(12.0)).text_color(theme.text_dim).child(agent.title()))
+                .flex_col()
+                .gap(px(4.0))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(8.0))
+                        .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_dim).child(agent.title()))
+                        // The button's own padding is pulled back so that its word ends where the line's box ends.
+                        .child(div().flex_none().mr(px(-14.0)).child(control)),
+                )
                 .child(command_box(&theme, line))
         }))
     }
