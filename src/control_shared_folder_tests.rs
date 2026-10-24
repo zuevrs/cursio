@@ -123,7 +123,7 @@ fn with_two_helpers_there_the_oldest_is_named_and_one_without_a_name_is_told_by_
 #[test]
 fn a_pane_the_list_does_not_have_or_that_has_no_folder_gets_no_note() {
     let sibling = helper(4, Some("builder"), "claude", THERE);
-    assert_eq!(note(&[sibling.clone()], 5), None, "the new pane is not in the list");
+    assert_eq!(note(std::slice::from_ref(&sibling), 5), None, "the new pane is not in the list");
     assert_eq!(note(&[sibling.clone(), PaneInfo { cwd: None, ..helper(5, None, "claude", THERE) }], 5), None);
     assert_eq!(note(&[sibling.clone(), helper(5, None, "claude", "")], 5), None);
     assert_eq!(note(&[PaneInfo { cwd: None, ..sibling }, helper(5, None, "claude", THERE)], 5), None);
