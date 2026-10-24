@@ -34,9 +34,26 @@ fn the_limit_of_the_prompt_tool_is_the_hold_and_the_margin_of_the_other_arms_and
 }
 
 #[test]
-fn the_arm_that_starts_an_agent_with_a_prompt_is_let_take_at_least_as_long_as_the_hold_of_the_command() {
-    // `agent_start` has its own number for the same time (`COMING_UP`, 45 s): it must not be left under the command's hold if that is raised.
-    assert!(Duration::from_secs(COMING_UP) >= crate::control::COMING_UP, "{COMING_UP} s of the tool, {:?} of the command", crate::control::COMING_UP);
-    let limit = comes_to("agent_start", json!({ "command": "claude", "prompt": "go" }), &Options::default()).unwrap().limit;
-    assert!(limit >= crate::control::COMING_UP + Duration::from_secs(MARGIN), "{limit:?}");
+fn the_arms_that_start_an_agent_with_a_prompt_are_let_take_the_hold_of_the_command_and_five_seconds_over_it_and_follow_it() {
+    // b119: one number for the time a Thread has to come up, `control::COMING_UP`. The tool's own (`COMING_UP`, which `agent_start` and
+    // `worktree_new` add the margin to) is derived from it and is `OVER_THE_HOLD` over it, 5 s, as the two numbers were written (45 against
+    // 40): a hold that is raised raises the limit with it, and not only up to the day it passes a second number that was left behind.
+    let hold = crate::control::COMING_UP;
+    let over = Duration::from_secs(5);
+    assert_eq!(OVER_THE_HOLD, 5);
+    assert_eq!(Duration::from_secs(COMING_UP), hold + over);
+    let start = |given: Value| comes_to("agent_start", given, &Options::default()).unwrap().limit;
+    let up = hold + over + Duration::from_secs(MARGIN);
+    assert_eq!(start(json!({ "command": "claude", "prompt": "go" })), up);
+    assert_eq!(start(json!({ "command": "claude", "model": "fast" })), up);
+    // With a wait after it: the time asked for, and the margin of the wait.
+    assert_eq!(start(json!({ "command": "claude", "prompt": "go", "wait": true, "timeout": 20 })), up + Duration::from_secs(20) + Duration::from_secs(MARGIN));
+    // No prompt and no model: no Thread is waited for, and the number is not in it.
+    assert_eq!(start(json!({ "command": "claude" })), Duration::from_secs(30));
+    // The prompt tool's own limit is the hold and the margin, with no part of the 5 s (b105).
+    assert_eq!(limit_of(json!({ "pane": 3, "prompt": "go" })), hold + Duration::from_secs(MARGIN));
+    // A Worktree that is given an agent and a prompt brings a Thread up as well, over what making the Worktree takes (150 s, or 660 with a setup).
+    let worktree = |given: Value| comes_to("worktree_new", given, &Options::default()).unwrap().limit;
+    let without = worktree(json!({ "name": "fix", "agent": "claude" }));
+    assert_eq!(worktree(json!({ "name": "fix", "agent": "claude", "prompt": "go" })), without + hold + over + Duration::from_secs(MARGIN));
 }

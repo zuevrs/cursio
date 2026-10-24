@@ -737,8 +737,12 @@ const MACHINE: &str = "Another computer of the config ([[machine]]) to do this o
 const PANE: &str = "The number pane_list shows, or the name of the pane.";
 
 /// How long a command that starts a program has to bring it up, and how long
-/// a wait is when it was not said.
-const COMING_UP: u64 = 45;
+/// a wait is when it was not said. The time a Thread has to come up is one number, `control::COMING_UP`, which `agent start` with a
+/// prompt or a model waits for and `agent prompt` holds a silent Thread for before it types: the tool's own is derived from it, and
+/// `OVER_THE_HOLD` seconds over it (it was written 45 against that 40), so that raising the hold raises the limit that the runner stops a
+/// command at, and a command is never stopped while it still holds a Thread that is not up yet.
+const COMING_UP: u64 = crate::control::COMING_UP.as_secs() + OVER_THE_HOLD;
+const OVER_THE_HOLD: u64 = 5;
 const WAITS: u64 = 30;
 
 /// A browser command may have to start the browser first.
