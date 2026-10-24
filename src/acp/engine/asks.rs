@@ -1,5 +1,10 @@
 use super::*;
 
+/// How many asks of the agent may wait for the person at once. A runaway agent that asks in each round of a loop would fill the queue with a
+/// card for each, and a person who is shown a hundred has been shown more than they will answer. A request past it is answered `cancelled` at
+/// once, with a line that says why, as one that offers nothing to choose from is; a place that is freed is given to the next that comes.
+pub(crate) const MOST_WAITING_ASKS: usize = 100;
+
 /// What a link is asked as: where it leads, which is what the person decides by, and that it is their browser.
 fn link_title(link: &elicit::Link) -> String {
     format!("Open {} in your browser?", link.domain)
@@ -7,6 +12,19 @@ fn link_title(link: &elicit::Link) -> String {
 
 impl Engine {
     // ---- permissions
+
+    /// Whether so many asks wait that one more is not put to the person (`MOST_WAITING_ASKS`): the request is answered `cancelled` at once, as one
+    /// with nothing to choose from is, and the screen says why. It is asked after what answers a request without a person (nobody to ask,
+    /// `--approve`), which takes no place in the queue, and before what puts a request in it.
+    fn too_many_waiting(&mut self, id: &Value, title: &str, cancelled: Value, out: &mut Vec<Out>) -> bool {
+        if self.asks.len() < MOST_WAITING_ASKS {
+            return false;
+        }
+        out.push(Out::Agent(reply(id, cancelled)));
+        let shown = self.look.dim(&format!("  \u{b7} not asked: {} (too many are waiting)", cut(title, self.room().saturating_sub(40))));
+        self.line(out, Block::Tool, &shown);
+        true
+    }
 
     pub(super) fn permission(&mut self, id: Value, params: &Value, out: &mut Vec<Out>) {
         let (ask, draws) = Ask::of(params, &mut self.transcript);
@@ -46,6 +64,9 @@ impl Engine {
                 self.look.dim(&format!("not allowed: {} (nobody to ask; see --approve)", ask.title))
             );
             self.line(out, Block::Tool, &shown);
+            return;
+        }
+        if self.too_many_waiting(&id, &ask.title, cancelled(), out) {
             return;
         }
         let offer_names: Vec<String> = ask.offers.iter().map(|offer| offer.name.clone()).collect();
@@ -137,6 +158,9 @@ impl Engine {
                     self.line(out, Block::Tool, &shown);
                     return;
                 }
+                if self.too_many_waiting(&id, &first.prompt, cancelled(), out) {
+                    return;
+                }
                 let (chat_id, kept) = (self.next_ask(), vec![None; queries.len()]);
                 let pending = self.question_pending(id, &call, queries, 0, kept, chat_id);
                 self.asks.push_back(pending);
@@ -191,6 +215,9 @@ impl Engine {
                 }
                 if !self.opts.interactive {
                     out.push(Out::Agent(reply(&id, nobody_reply)));
+                    return;
+                }
+                if self.too_many_waiting(&id, &name, cancelled(), out) {
                     return;
                 }
                 let ask = standing_in(&call, &name);
@@ -306,6 +333,10 @@ impl Engine {
             self.line(out, Block::Tool, &shown);
             return;
         }
+        let what = first_line(&elicit::title_of(&form)).unwrap_or_default();
+        if self.too_many_waiting(&id, &what, elicit::cancelled(), out) {
+            return;
+        }
         let chat_id = self.next_ask();
         let pending = self.field_pending(id, form, 0, serde_json::Map::new(), Stage::Field, chat_id);
         self.asks.push_back(pending);
@@ -326,6 +357,9 @@ impl Engine {
             out.push(Out::Agent(reply(&id, elicit::declined())));
             let shown = format!("  {}", self.look.dim(&format!("not answered: {} (nobody to ask)", cut(&link_title(&link), self.room()))));
             self.line(out, Block::Tool, &shown);
+            return;
+        }
+        if self.too_many_waiting(&id, &link_title(&link), elicit::cancelled(), out) {
             return;
         }
         let chat_id = self.next_ask();

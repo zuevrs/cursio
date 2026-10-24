@@ -757,17 +757,28 @@ fn a_flood_of_notices_is_told_in_order_up_to_the_bound_and_then_in_one_line_and_
 }
 
 #[test]
-fn a_request_that_comes_again_with_the_same_id_ten_thousand_times_is_answered_that_many_times_and_the_window_is_told_of_one() {
+fn a_request_that_comes_again_with_the_same_id_ten_thousand_times_is_answered_that_many_times_the_rest_at_once_and_the_window_is_told_of_one() {
     let mut talk = at_work();
     let mut log = chat::ChatLog::default();
     for _ in 0..10_000 {
         talk.hears(permission_request(80, "t1", &ALLOW_OR_NOT));
     }
+    // Mended (build21, `b149`; it pinned ten thousand that wait, until the owner answered `For him`, 2): `MOST_WAITING_ASKS` of them wait, and
+    // each of the rest was answered `cancelled` as it came, with a line that says why.
+    assert_eq!(answers_to(&talk, &json!(80)), 10_000 - MOST_WAITING_ASKS);
+    assert!(talk.plain().contains("(too many are waiting)"), "{}", talk.plain());
     thread_of(&mut talk, &mut log);
     assert_eq!(log.items.iter().filter(|item| matches!(item, chat::Item::Ask(_))).count(), 1, "one card, whatever waits behind it");
     talk.says(chat::Input::Cancel);
-    assert_eq!(answers_to(&talk, &json!(80)), 10_000);
+    assert_eq!(answers_to(&talk, &json!(80)), 10_000, "each once: those that waited are answered by the Stop");
     assert!(talk.asks_is_empty());
+    // The turn still ends and a prompt after it goes.
+    thread_of(&mut talk, &mut log);
+    ends_turn(&mut talk, 3);
+    assert_eq!(dones(&talk.heard()), 1);
+    assert_eq!(talk.exit, None);
+    talk.says(chat::Input::Say { text: "next".into(), files: vec![] });
+    assert_eq!(talk.sent.last().unwrap()["method"], "session/prompt");
 }
 
 // ---- silence and ends
