@@ -92,9 +92,16 @@ pub(in crate::settings_ui) fn rotation_words(why: &str) -> String {
     chars.next().map_or(said.clone(), |first| first.to_uppercase().collect::<String>() + chars.as_str())
 }
 
+thread_local! {
+    /// The line of the account that was made last. Making one opens a tab, which puts the settings away; the page is made again when they
+    /// are next opened, and says it once there, where the person comes back to.
+    static MADE: std::cell::RefCell<Option<(Product, String)>> = const { std::cell::RefCell::new(None) };
+}
+
 impl Accounts {
     pub(super) fn new(theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> Accounts {
-        Accounts { open: None, said: None, name: field("A name, like work", theme, window, cx), base: accounts::accounts_dir() }
+        let said = MADE.with(|made| made.borrow_mut().take()).map(|(product, text)| (product, Said::Made(text)));
+        Accounts { open: None, said, name: field("A name, like work", theme, window, cx), base: accounts::accounts_dir() }
     }
 }
 
@@ -214,7 +221,9 @@ impl SettingsView {
         };
         let Some(sign_in) = sign_in(product, &info.dir) else { return };
         self.account_open_form(product, false, window, cx);
-        self.catalogue.accounts.said = Some((product, Said::Made(made_words(&info.profile, &sign_in))));
+        let made = made_words(&info.profile, &sign_in);
+        MADE.with(|last| *last.borrow_mut() = Some((product, made.clone())));
+        self.catalogue.accounts.said = Some((product, Said::Made(made)));
         cx.emit(if sign_in.runs { SettingsEvent::StartChat(sign_in.line) } else { SettingsEvent::TypeInNewTab(sign_in.line) });
     }
 
