@@ -5,6 +5,7 @@
 //! could start a program). A plain shell has no card on the Board since S3-12, so the tabs of these windows are not shells.
 
 use super::*;
+use crate::wire::pane_info_for_test;
 use crate::workspace::popover_kit;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
@@ -13,22 +14,10 @@ type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
 fn agent(id: u32) -> PaneInfo {
     PaneInfo {
-        id,
         pid: id + 100,
-        cols: 80,
-        rows: 24,
-        scrollback: 100,
         process: "claude".to_string(),
         cwd: Some("/tmp/project".to_string()),
-        title: None,
-        exited: None,
-        status: None,
-        name: None,
-        ports: Vec::new(),
-        parent: None,
-        children: Vec::new(),
-        manager: false,
-        tab: None,
+        ..pane_info_for_test(id)
     }
 }
 

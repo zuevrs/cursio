@@ -3142,29 +3142,12 @@ mod tests {
         use super::{Terminal, TerminalView, Theme};
         use crate::session::Session;
         use crate::theme::Appearance;
-        use crate::wire::PaneInfo;
+        use crate::wire::pane_info_for_test;
         use gpui_kit::{AppContext as _, ClipboardItem, MouseButton, MouseUpEvent, point, px};
 
         let session = Session::connect(false).expect("a server inside the test");
         session.close();
-        let info = PaneInfo {
-            id: 77,
-            pid: 1,
-            cols: 80,
-            rows: 24,
-            scrollback: 100,
-            process: "zsh".into(),
-            cwd: None,
-            title: None,
-            exited: None,
-            status: None,
-            name: None,
-            ports: Vec::new(),
-            parent: None,
-            children: Vec::new(),
-            manager: false,
-            tab: None,
-        };
+        let info = pane_info_for_test(77);
         let theme = Theme::new(Appearance::Dark);
         let terminal = cx.update(|cx| cx.new(|cx| Terminal::attach(&session, &info, theme.term, cx)));
         session.unregister(77);

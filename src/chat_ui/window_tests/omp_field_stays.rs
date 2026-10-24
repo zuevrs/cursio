@@ -8,6 +8,7 @@
 //! wanted and where the field was drawn, so that a failure says what ended the room and when.
 
 use super::*;
+use crate::wire::pane_info_for_test;
 use crate::widgets;
 use std::time::Duration;
 
@@ -67,24 +68,7 @@ fn omp_window(cx: &mut TestAppContext, begins: Begins, first: Vec<Event>) -> (Wi
         let _ = std::fs::set_permissions(&ctx_dir, std::fs::Permissions::from_mode(0o700));
     }
     let server = Session::connect(false).expect("a server inside the test");
-    let info = PaneInfo {
-        id: 3,
-        pid: 1,
-        cols: 80,
-        rows: 24,
-        scrollback: 100,
-        process: "cursio".into(),
-        cwd: None,
-        title: None,
-        exited: None,
-        status: None,
-        name: None,
-        ports: Vec::new(),
-        parent: None,
-        children: Vec::new(),
-        manager: false,
-        tab: None,
-    };
+    let info = PaneInfo { process: "cursio".into(), ..pane_info_for_test(3) };
     let theme = Theme::new(Appearance::Dark);
     cx.update(|cx| {
         gpui_kit::init(cx);

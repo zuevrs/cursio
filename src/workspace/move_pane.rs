@@ -278,6 +278,7 @@ mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wire::pane_info_for_test;
 
     #[test]
     fn the_keyboard_goes_to_the_pane_after_the_one_that_left_else_the_one_before() {
@@ -329,24 +330,7 @@ mod tests {
 
     #[cfg(feature = "offscreen")]
     fn test_pane_info(id: PaneId) -> PaneInfo {
-        PaneInfo {
-            id,
-            pid: id + 100,
-            cols: 80,
-            rows: 24,
-            scrollback: 100,
-            process: "zsh".to_string(),
-            cwd: Some("/tmp".to_string()),
-            title: None,
-            exited: None,
-            status: None,
-            name: None,
-            ports: Vec::new(),
-            parent: None,
-            children: Vec::new(),
-            manager: false,
-            tab: None,
-        }
+        PaneInfo { pid: id + 100, cwd: Some("/tmp".to_string()), ..pane_info_for_test(id) }
     }
 
     #[cfg(feature = "offscreen")]

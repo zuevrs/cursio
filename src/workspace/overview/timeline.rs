@@ -1707,6 +1707,7 @@ mod question_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wire::pane_info_for_test;
 
     #[test]
     fn the_card_is_as_wide_as_the_window_leaves_and_no_wider_than_960_points() {
@@ -2220,22 +2221,11 @@ mod tests {
     #[cfg(feature = "offscreen")]
     fn pane_info(id: u32, process: &str, status: Option<crate::wire::PaneStatus>) -> PaneInfo {
         PaneInfo {
-            id,
             pid: id + 100,
-            cols: 80,
-            rows: 24,
-            scrollback: 100,
             process: process.to_string(),
             cwd: Some("/tmp/project".to_string()),
-            title: None,
-            exited: None,
             status,
-            name: None,
-            ports: Vec::new(),
-            parent: None,
-            children: Vec::new(),
-            manager: false,
-            tab: None,
+            ..pane_info_for_test(id)
         }
     }
 

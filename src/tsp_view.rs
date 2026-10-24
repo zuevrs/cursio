@@ -2360,6 +2360,7 @@ mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wire::pane_info_for_test;
     use crate::theme::Appearance;
     use serde_json::json;
 
@@ -2739,24 +2740,7 @@ mod tests {
             use crate::{session::Session, wire::PaneInfo};
             let _guard = crate::probe::lock_window();
             let session = Session::connect(false).expect("a server inside the test");
-            let info = PaneInfo {
-                id: 3,
-                pid: 1,
-                cols: 80,
-                rows: 24,
-                scrollback: 100,
-                process: "cursio".into(),
-                cwd: None,
-                title: None,
-                exited: None,
-                status: None,
-                name: None,
-                ports: Vec::new(),
-                parent: None,
-                children: Vec::new(),
-                manager: false,
-                tab: None,
-            };
+            let info = PaneInfo { process: "cursio".into(), ..pane_info_for_test(3) };
             let theme = theme();
             let news = tsp::panel::news(&json!({ "k": "col", "c": [
                 { "id": "head", "k": "text", "p": { "text": "Open PRs" } },

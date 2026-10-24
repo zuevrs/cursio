@@ -1,6 +1,6 @@
 use super::*;
 use crate::theme::{Appearance, Theme};
-use crate::wire::PaneInfo;
+use crate::wire::{PaneInfo, pane_info_for_test};
 use gpui_kit::{AppContext as _, Entity, TestAppContext};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Barrier, mpsc};
@@ -9,24 +9,7 @@ use std::time::Duration;
 fn attached_pane(id: u32, scrollback: usize, cx: &mut TestAppContext) -> (Session, Entity<Terminal>) {
     let session = Session::connect(false).expect("a server inside the test");
     session.close();
-    let info = PaneInfo {
-        id,
-        pid: 1,
-        cols: 80,
-        rows: 24,
-        scrollback,
-        process: "zsh".into(),
-        cwd: None,
-        title: None,
-        exited: None,
-        status: None,
-        name: None,
-        ports: Vec::new(),
-        parent: None,
-        children: Vec::new(),
-        manager: false,
-        tab: None,
-    };
+    let info = PaneInfo { scrollback, ..pane_info_for_test(id) };
     let palette = Theme::new(Appearance::Dark).term;
     let terminal = cx.update(|cx| cx.new(|cx| Terminal::attach(&session, &info, palette, cx)));
     session.unregister(id);

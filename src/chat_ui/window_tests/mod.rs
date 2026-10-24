@@ -5,7 +5,7 @@ use super::slots::Slot;
 use super::*;
 use crate::chat::Event;
 use crate::session::Session;
-use crate::wire::PaneInfo;
+use crate::wire::{PaneInfo, pane_info_for_test};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext, WindowOptions};
 
@@ -41,24 +41,7 @@ pub(super) fn chat_window(
     if !up {
         session.close();
     }
-    let info = PaneInfo {
-        id: 3,
-        pid: 1,
-        cols: 80,
-        rows: 24,
-        scrollback: 100,
-        process: "cursio".into(),
-        cwd: None,
-        title: None,
-        exited: None,
-        status: None,
-        name: None,
-        ports: Vec::new(),
-        parent: None,
-        children: Vec::new(),
-        manager: false,
-        tab: None,
-    };
+    let info = PaneInfo { process: "cursio".into(), ..pane_info_for_test(3) };
     let theme = Theme::new(Appearance::Dark);
     cx.update(|cx| {
         gpui_kit::init(cx);

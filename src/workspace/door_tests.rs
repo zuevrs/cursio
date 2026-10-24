@@ -6,7 +6,7 @@ use super::popover_kit::window;
 use super::send::Taker;
 use super::*;
 use crate::theme::Appearance;
-use crate::wire::PaneInfo;
+use crate::wire::{PaneInfo, pane_info_for_test};
 use alacritty_terminal::index::{Column, Line, Point, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
@@ -16,24 +16,7 @@ use gpui_kit::TestAppContext;
 const SELECTED: &str = "alpha line\nbeta line";
 
 pub(super) fn pane_info(id: PaneId) -> PaneInfo {
-    PaneInfo {
-        id,
-        pid: id + 100,
-        cols: 80,
-        rows: 24,
-        scrollback: 100,
-        process: "zsh".to_string(),
-        cwd: Some("/tmp/project".to_string()),
-        title: None,
-        exited: None,
-        status: None,
-        name: None,
-        ports: Vec::new(),
-        parent: None,
-        children: Vec::new(),
-        manager: false,
-        tab: None,
-    }
+    PaneInfo { pid: id + 100, cwd: Some("/tmp/project".to_string()), ..pane_info_for_test(id) }
 }
 
 /// A workspace that has no tab, no scanner and no server that is not closed: the stand-in the tests of the window use.

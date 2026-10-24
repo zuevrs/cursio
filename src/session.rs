@@ -1867,6 +1867,7 @@ mod greeting_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wire::pane_info_for_test;
     use crate::theme::{Appearance, Theme};
     use crate::wire::Incoming as ToServer;
     use alacritty_terminal::term::Config;
@@ -1973,24 +1974,7 @@ mod tests {
     }
 
     fn info(id: u32, name: Option<&str>) -> PaneInfo {
-        PaneInfo {
-            id,
-            pid: 1,
-            cols: 80,
-            rows: 24,
-            scrollback: 100,
-            process: "zsh".into(),
-            cwd: None,
-            title: None,
-            exited: None,
-            status: None,
-            name: name.map(str::to_string),
-            ports: Vec::new(),
-            parent: None,
-            children: Vec::new(),
-            manager: false,
-            tab: None,
-        }
+        PaneInfo { name: name.map(str::to_string), ..pane_info_for_test(id) }
     }
 
     /// The news that has arrived, once it has had a moment to.
