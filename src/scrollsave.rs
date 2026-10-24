@@ -16,9 +16,7 @@
 //! lines, each with its length and a checksum, so that a file that was cut short or damaged gives what is good of it
 //! up to where it stops, and one that is not ours, or of another version, gives nothing.
 
-use std::fs::{self, File, OpenOptions};
-use std::io::Write as _;
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -180,28 +178,10 @@ pub fn decode(bytes: &[u8]) -> Option<Saved> {
     })
 }
 
-/// Writes `bytes` to `target` atomically via a temporary `.part` sibling file, `sync_all` (`fsync`), and `rename`.
+/// Writes `bytes` to `target` atomically via a temporary `.part` sibling file, `sync_all` (`fsync`), and `rename`; a link at `target`
+/// is written where it points (`atomic_file::write`, which this is the older name of: the plugin host and the transcript call it).
 pub fn write_atomic_file(target: &Path, bytes: &[u8], mode: u32) -> std::io::Result<()> {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let parent = target.parent().unwrap_or_else(|| Path::new("."));
-    fs::DirBuilder::new().recursive(true).mode(0o700).create(parent)?;
-    let stem = target
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("state");
-    let part = parent.join(format!("{stem}.{}-{}.part", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
-    let _ = fs::remove_file(&part);
-    let written = (|| -> std::io::Result<()> {
-        let mut file: File = OpenOptions::new().write(true).create_new(true).mode(mode).open(&part)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        fs::rename(&part, target)
-    })();
-    if written.is_err() {
-        let _ = fs::remove_file(&part);
-    }
-    written
+    crate::atomic_file::write(target, bytes, crate::atomic_file::Mode::Exact(mode))
 }
 
 /// Writes the file of a pane, whole, to a name of its own first and then into place. The files of all panes are kept
@@ -649,6 +629,7 @@ pub fn clear_queue_in(state: &Path, keys: &[String]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs::File;
 
     fn folder_for(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("cursio-scrollsave-{}-{name}", std::process::id()));
@@ -879,3 +860,6 @@ mod tests {
         let _ = fs::remove_dir_all(&state);
     }
 }
+
+#[cfg(test)]
+mod link_tests;
