@@ -86,7 +86,8 @@ enum Slot {
     Connecting { _task: Task<()> },
     Ready {
         workspace: Entity<Workspace>,
-        _events: Subscription,
+        /// What the shell listens to of this workspace, for as long as the slot is: a computer that is let go of takes them with it.
+        _events: Vec<Subscription>,
     },
     /// It could not be reached; this says why.
     Failed(String),
@@ -334,7 +335,7 @@ impl Shell {
                 spec: None,
                 slot: Slot::Ready {
                     workspace: local,
-                    _events: events,
+                    _events: vec![events],
                 },
             }],
             active: 0,
@@ -548,10 +549,12 @@ impl Shell {
                 let workspace = cx.new(|cx| {
                     Workspace::new(scheme, config, session, state, Some(machine), machines, window, cx)
                 });
-                let events = cx.subscribe_in(&workspace, window, Self::on_workspace);
-                self._subscriptions.push(
+                // Both go with the slot: held by the shell for good, one for each computer that was ever opened would stay, and call
+                // back for a computer that is gone.
+                let events = vec![
+                    cx.subscribe_in(&workspace, window, Self::on_workspace),
                     cx.observe_in(&workspace, window, |this, _, window, cx| this.refresh_rail(window, cx)),
-                );
+                ];
                 let in_front = self.active == ix;
                 workspace.update(cx, |workspace, cx| workspace.set_in_front(in_front, cx));
                 self.list[ix].slot = Slot::Ready {
