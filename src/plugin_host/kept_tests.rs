@@ -48,6 +48,20 @@ fn a_kv_file_that_was_cut_is_kept_as_kv_json_bad_when_the_next_save_replaces_it(
 }
 
 #[test]
+fn what_could_not_be_read_is_kept_for_the_person_alone_and_is_on_the_disk_before_the_save_takes_its_place() {
+    use std::os::unix::fs::PermissionsExt;
+    let (dir, path) = plugin_with_kv("kv-private", "{\"draft\": ");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let before = crate::atomic_file::kit::synced_here();
+    save_plugin_kv(&dir, "notes", &one("count", 1)).unwrap();
+    let copy = path.with_extension("json.bad");
+    assert_eq!(std::fs::read_to_string(&copy).unwrap(), "{\"draft\": ");
+    assert_eq!(std::fs::metadata(&copy).unwrap().permissions().mode() & 0o777, 0o600, "the copy is the person's alone, whoever could read the file");
+    assert_eq!(crate::atomic_file::kit::synced_here() - before, 2, "the copy and then the table are each on the disk once, in that order");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_kv_file_with_nothing_in_it_or_one_that_reads_leaves_no_copy() {
     for (name, text) in [("empty", ""), ("blank", " \n\t\n"), ("whole", "{\"count\": 7}")] {
         let (dir, path) = plugin_with_kv(&format!("kv-{name}"), text);

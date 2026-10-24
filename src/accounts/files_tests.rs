@@ -32,6 +32,21 @@ fn a_store_that_cannot_be_read_is_kept_beside_the_one_that_replaces_it() {
 }
 
 #[test]
+fn a_store_that_cannot_be_read_is_kept_for_the_person_alone_and_is_on_the_disk_before_the_new_one_takes_its_place() {
+    use std::os::unix::fs::PermissionsExt;
+    let base = folder("kept-private");
+    std::fs::write(base.join(STATE_FILE), "[1, 2]").unwrap();
+    std::fs::set_permissions(base.join(STATE_FILE), std::fs::Permissions::from_mode(0o644)).unwrap();
+    let before = crate::atomic_file::kit::synced_here();
+    add_in(&base, Product::Codex, "beta", 1_760_000_000).unwrap();
+    let copy = base.join("accounts.json.bad");
+    assert_eq!(std::fs::read_to_string(&copy).unwrap(), "[1, 2]");
+    assert_eq!(std::fs::metadata(&copy).unwrap().permissions().mode() & 0o777, 0o600, "the copy is the person's alone, whoever could read the file");
+    assert_eq!(crate::atomic_file::kit::synced_here() - before, 1, "the copy is on the disk before the store is written over (the store itself is not waited for)");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
 fn a_store_that_can_be_read_is_not_copied() {
     let base = folder("whole");
     add_in(&base, Product::Codex, "alpha", 1_760_000_000).unwrap();

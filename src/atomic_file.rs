@@ -9,9 +9,13 @@
 //! cannot leave an empty file where a whole one was: the readers take an empty file for no data, and a person loses what it held.
 //! `write_quick` does not, for a file that is written on the window's own thread or many times a second, where the wait (a full flush
 //! on macOS, tens of milliseconds, more on a busy disk) is a stall that the file is not worth.
+//!
+//! A file that is there and cannot be read is not the same as no file: the write that comes next would take it away with whatever it
+//! held, and what it held is what the person could not get again. `set_aside` keeps it beside itself as `NAME.bad` first, the one way
+//! that every writer of Cursio's own files does it.
 
-use std::fs::{DirBuilder, OpenOptions, Permissions};
-use std::io::{Error, Result, Write as _};
+use std::fs::{DirBuilder, File, OpenOptions, Permissions};
+use std::io::{Error, ErrorKind, Read as _, Result, Write as _};
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
@@ -19,6 +23,8 @@ use std::path::{Path, PathBuf};
 pub(crate) mod kit;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod aside_tests;
 
 /// Who may use a file that is made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,16 +65,18 @@ pub fn resolved(path: &Path) -> Result<PathBuf> {
 /// stands for (`resolved`), is on the disk when it takes its place, and takes it by a rename. A folder that is missing is made for the
 /// person alone (0700). A folder where the file should be is an error and nothing is made.
 pub fn write(path: &Path, bytes: &[u8], mode: Mode) -> Result<()> {
-    put(path, bytes, mode, true)
+    put(path, mode, true, |file| file.write_all(bytes))
 }
 
 /// The same, but it does not wait for the disk: a power cut may leave the file empty or as it was before. For a file that is written
 /// on the window's own thread or many times a second, or that is made again by whatever comes next.
 pub fn write_quick(path: &Path, bytes: &[u8], mode: Mode) -> Result<()> {
-    put(path, bytes, mode, false)
+    put(path, mode, false, |file| file.write_all(bytes))
 }
 
-fn put(path: &Path, bytes: &[u8], mode: Mode, to_disk: bool) -> Result<()> {
+/// `fill` puts what the file is to hold into the new file, which is not at `path` until it has all of it: a copy of a big file is
+/// streamed in, never read into memory first.
+fn put(path: &Path, mode: Mode, to_disk: bool, fill: impl FnOnce(&mut File) -> Result<()>) -> Result<()> {
     let target = resolved(path)?;
     if target.is_dir() {
         return Err(Error::from_raw_os_error(libc::EISDIR));
@@ -76,7 +84,7 @@ fn put(path: &Path, bytes: &[u8], mode: Mode, to_disk: bool) -> Result<()> {
     let folder = target.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new("."));
     DirBuilder::new().recursive(true).mode(0o700).create(folder)?;
     let staging = staging_beside(&target);
-    let written = stage(&staging, bytes, mode, to_disk).and_then(|()| std::fs::rename(&staging, &target));
+    let written = stage(&staging, mode, to_disk, fill).and_then(|()| std::fs::rename(&staging, &target));
     if written.is_err() {
         let _ = std::fs::remove_file(&staging);
     }
@@ -95,23 +103,128 @@ fn staging_beside(target: &Path) -> PathBuf {
 
 /// The new file, with its bytes and its mode from the first moment (one made with the usual mode and changed after is readable by
 /// others for as long as the writing takes). What an earlier process with this number left at the name is taken away, not written into.
-fn stage(staging: &Path, bytes: &[u8], mode: Mode, to_disk: bool) -> Result<()> {
+fn stage(staging: &Path, mode: Mode, to_disk: bool, fill: impl FnOnce(&mut File) -> Result<()>) -> Result<()> {
     let _ = std::fs::remove_file(staging);
+    let mut file = new_file(staging, mode)?;
+    fill(&mut file)?;
+    if to_disk {
+        wait_for_disk(&file)?;
+    }
+    Ok(())
+}
+
+/// A file that was not there, made with its mode from the first moment. One that is there is an error and is not touched.
+fn new_file(path: &Path, mode: Mode) -> Result<File> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     if let Mode::Exact(bits) = mode {
         options.mode(bits);
     }
-    let mut file = options.open(staging)?;
+    let file = options.open(path)?;
     if let Mode::Exact(bits) = mode {
         // The mask of the process takes bits off the mode that a file is made with; the bits that were asked for are what this one has.
         file.set_permissions(Permissions::from_mode(bits))?;
     }
-    file.write_all(bytes)?;
-    if to_disk {
-        #[cfg(test)]
-        kit::SYNCED.with(|count| count.set(count.get() + 1));
-        file.sync_all()?;
+    Ok(file)
+}
+
+/// Waits until the disk has what the file holds, and counts the wait in a test (`kit::SYNCED`).
+fn wait_for_disk(file: &File) -> Result<()> {
+    #[cfg(test)]
+    kit::SYNCED.with(|count| count.set(count.get() + 1));
+    file.sync_all()
+}
+
+/// How a file that cannot be read is kept beside itself (`set_aside`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Aside {
+    /// One copy, `NAME.bad`. A later file that cannot be read takes its place, whole or not at all: there is never a pile, and the copy
+    /// that is there is lost only to one that is whole.
+    Copy,
+    /// The same, with the file itself put in the place of the copy, which costs nothing whatever its size and leaves its path free for
+    /// the next start. A link is never moved: it stays, and so does the file it points at, which may be the person's own in a
+    /// repository of their dotfiles, so what is in it is copied.
+    Move,
+    /// Up to `copies` copies, `NAME.bad`, `NAME.bad.1`, `NAME.bad.2` and on, and at most `bytes` of a file in each: none is written
+    /// over another, and when every place is taken nothing is kept and that is an error.
+    Each { copies: usize, bytes: u64 },
+}
+
+/// Keeps a file that could not be read beside itself, before a write takes its place, and says where in the log (standard error). The
+/// copy is for the person alone from its first byte (what is in the file may be a token or the names of their sessions, whoever could
+/// read the file), and is on the disk when this returns, as `write` does it: it is the one whole copy of what the file held, and the
+/// write that follows takes the file's place. The file's own mode and folder are untouched. Gives the place of the copy.
+pub fn set_aside(path: &Path, how: Aside) -> Result<PathBuf> {
+    let kept = keep_aside(path, how);
+    eprintln!("{}", told(path, &kept));
+    kept
+}
+
+/// The line for the log: the file that could not be read and where it is kept, or why it could not be kept, in the error's own words.
+fn told(path: &Path, kept: &Result<PathBuf>) -> String {
+    match kept {
+        Ok(copy) => format!("cursio: {} could not be read; it is kept as {}", path.display(), copy.display()),
+        Err(error) => format!("cursio: {} could not be read, and could not be kept ({})", path.display(), crate::io_words::why(error)),
     }
-    Ok(())
+}
+
+fn keep_aside(path: &Path, how: Aside) -> Result<PathBuf> {
+    match how {
+        Aside::Move if !std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink()) => {
+            let place = copy_name(path, 0);
+            // A rename takes the place of the copy that is there in one step; where it cannot (another disk, a folder at the name),
+            // the copy below says why.
+            std::fs::rename(path, &place).map(|()| place).or_else(|_| copy_over(path))
+        }
+        Aside::Copy | Aside::Move => copy_over(path),
+        Aside::Each { copies, bytes } => copy_each(path, copies, bytes),
+    }
+}
+
+/// `NAME.bad` for the first copy of `path`, then `NAME.bad.1`, `NAME.bad.2` and on, in the folder of `path` itself (not of what a link
+/// there points at).
+fn copy_name(path: &Path, n: usize) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(if n == 0 { ".bad".to_string() } else { format!(".bad.{n}") });
+    path.with_file_name(name)
+}
+
+/// The one copy, written as a file of its own and put in place by a rename, so that the copy that is there is lost only to a whole one.
+fn copy_over(path: &Path) -> Result<PathBuf> {
+    let mut from = File::open(path)?;
+    let place = copy_name(path, 0);
+    put(&place, PRIVATE, true, |to| std::io::copy(&mut from, to).map(drop))?;
+    Ok(place)
+}
+
+/// The first place that is free, up to `copies`. A place is taken with `create_new`, so a copy that is there (or that another window
+/// is making now) is never written over; a copy that fails half way is taken away again.
+fn copy_each(path: &Path, copies: usize, bytes: u64) -> Result<PathBuf> {
+    for n in 0..copies {
+        let place = copy_name(path, n);
+        let made = File::open(path).and_then(|from| {
+            let mut to = new_file(&place, PRIVATE)?;
+            std::io::copy(&mut from.take(bytes), &mut to).and_then(|_| wait_for_disk(&to)).inspect_err(|_| {
+                let _ = std::fs::remove_file(&place);
+            })
+        });
+        match made {
+            Ok(()) => return Ok(place),
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Err(Error::other(format!("{copies} copies of files that were not read are in the folder already: move them away")))
+}
+
+/// A table of JSON that Cursio reads as a `T` and writes whole: one that is there and is not a `T` (a crash cut it, a hand edit, another
+/// shape of file) is read as an empty table, and the save that comes next would take it away with whatever it held, so it is kept as
+/// `NAME.bad` first (`Aside::Copy`, a copy that is there is replaced). A file that is not there, or has nothing in it, or reads, has
+/// nothing to keep.
+pub fn keep_what_cannot_be_read<T: serde::de::DeserializeOwned>(path: &Path) {
+    let Ok(bytes) = std::fs::read(path) else { return };
+    if bytes.iter().all(u8::is_ascii_whitespace) || serde_json::from_slice::<T>(&bytes).is_ok() {
+        return;
+    }
+    let _ = set_aside(path, Aside::Copy);
 }
