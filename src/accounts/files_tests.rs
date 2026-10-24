@@ -42,7 +42,10 @@ fn a_store_that_cannot_be_read_is_kept_for_the_person_alone_and_is_on_the_disk_b
     let copy = base.join("accounts.json.bad");
     assert_eq!(std::fs::read_to_string(&copy).unwrap(), "[1, 2]");
     assert_eq!(std::fs::metadata(&copy).unwrap().permissions().mode() & 0o777, 0o600, "the copy is the person's alone, whoever could read the file");
-    assert_eq!(crate::atomic_file::kit::synced_here() - before, 1, "the copy is on the disk before the store is written over (the store itself is not waited for)");
+    // Two waits, the copy's (made first, in `put_store`) and the store's own: `add_in` is not a click in the window, so since `save_store`
+    // waits for the disk (`sync_tests.rs`) the store is waited for as well. This was 1 when only the copy waited; the pin is mended to the
+    // new fact and not loosened, it still says the copy is on the disk.
+    assert_eq!(crate::atomic_file::kit::synced_here() - before, 2, "the copy is on the disk before the store is written over, and the store is waited for too");
     let _ = std::fs::remove_dir_all(&base);
 }
 
