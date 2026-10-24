@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::io::Write as _;
-use std::os::unix::fs::{FileExt as _, OpenOptionsExt as _, PermissionsExt as _};
+use std::os::unix::fs::{FileExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -178,25 +178,8 @@ fn write_whole(path: &Path, runs: &[Run]) -> std::io::Result<()> {
         text.push_str(&serde_json::to_string(run).map_err(std::io::Error::other)?);
         text.push('\n');
     }
-    let mut temp = path.as_os_str().to_owned();
-    temp.push(format!(".{}.tmp", std::process::id()));
-    let temp = PathBuf::from(temp);
-    let written = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(true)
-        .write(true)
-        .mode(0o600)
-        .open(&temp)
-        .and_then(|mut file| {
-            file.write_all(text.as_bytes())?;
-            file.sync_all()
-        })
-        .and_then(|()| std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o600)))
-        .and_then(|()| std::fs::rename(&temp, path));
-    if written.is_err() {
-        let _ = std::fs::remove_file(&temp);
-    }
-    written
+    // Whole or not at all, on the disk, for the person alone, and where a link at the path points (`atomic_file`).
+    crate::atomic_file::write(path, text.as_bytes(), crate::atomic_file::PRIVATE)
 }
 
 /// Marks runs as read. How many were not read before.
@@ -286,10 +269,13 @@ pub fn with_read(history: &[Run], ids: &[u64]) -> Vec<Run> {
 
 #[cfg(test)]
 mod files_tests;
+#[cfg(test)]
+mod link_tests;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt as _;
 
     fn run(id: u64, schedule: &str, status: Status, started: i64) -> Run {
         Run {
