@@ -568,7 +568,10 @@ impl SchemeFile {
         for (slot, text) in ansi.iter_mut().zip(&file.ansi) {
             *slot = one("an ansi colour", text)?;
         }
-        let name: String = file.name.chars().filter(|ch| !ch.is_control()).take(60).collect();
+        // The control characters go first and the sixty are letters of the name; the cut is between whole clusters, so a flag or a family on
+        // the edge is kept whole or left out, never half (b163).
+        let name: String = file.name.chars().filter(|ch| !ch.is_control()).collect();
+        let name = crate::graphemes::head(&name, 60).to_string();
         if name.trim().is_empty() {
             return Err("has no name".into());
         }
@@ -1429,3 +1432,5 @@ mod tests {
 mod cluster_cut_tests;
 #[cfg(test)]
 mod scheme_id_tests;
+#[cfg(test)]
+mod name_cut_tests;

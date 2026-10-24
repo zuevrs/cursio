@@ -506,7 +506,9 @@ pub fn parse_terminal(xml: &str, decode: &dyn Fn(&[u8]) -> Option<String>) -> Re
     let Some((name, profile)) = profiles.iter().find(|(name, _)| Some(name.as_str()) == wanted).or(profiles.first()) else {
         return Err("has no profile".into());
     };
-    out.palette_name = Some(name.chars().filter(|ch| !ch.is_control()).take(40).collect());
+    // The same cut as a look file's name (`SchemeFile::parse`): the id of the look is made of this name, so a name torn in half made an id of the half (b163).
+    let name: String = name.chars().filter(|ch| !ch.is_control()).collect();
+    out.palette_name = Some(crate::graphemes::head(&name, 40).to_string());
     let mut undecoded = Vec::new();
     let mut colour_of = |key: &str| -> Option<[u8; 3]> {
         match profile.get(key) {
