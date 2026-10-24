@@ -1,0 +1,141 @@
+//! A sign-in that the first screen started comes back to it: the card is shown again when the program of the sign-in's tab ends.
+//!
+//! Sign in on the card opens the agent's own sign-in in a tab of its own and the card goes away, as it covers the window. This is what
+//! brings it back. It listens to ONE pane, the tab that was opened, and to nothing else: no timer and no polling, and nothing that is kept
+//! once the pane is gone, so a tab that the person closes before the program ends, or a window that is closed, ends the wait with it and
+//! nothing is shown. The pane does not end when the program does (the shell stays, at its prompt), so "over" is the program that was in
+//! front giving the front back to the shell, or the pane's own end.
+//!
+//! What it does then is as little as it can: the card is asked again about that agent (a fresh look, as Set Up Agents does) and shows how
+//! the agent stands now, signed in or still signed out; a card that is already showing is not opened a second time and does not take the
+//! keyboard; and each sign-in comes back once, however many are going on.
+
+use super::*;
+use crate::layout::PaneId;
+use crate::terminal::{Terminal, TerminalEvent};
+use crate::welcome::Agent;
+use crate::welcome_ui::Left;
+
+/// What is in front in the tab: its shell at the prompt, or a program that the shell started.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Front {
+    Shell,
+    Program,
+}
+
+impl Front {
+    /// What a pane says runs in it, by the name that the tab and the rail use (`procinfo`).
+    pub(super) fn of(process: &str) -> Front {
+        if crate::procinfo::is_shell(process) { Front::Shell } else { Front::Program }
+    }
+}
+
+/// What was seen of the pane that the sign-in runs in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Seen {
+    /// What is in front now.
+    Front(Front),
+    /// The pane's own program, the shell, ended.
+    Ended,
+}
+
+/// How far a sign-in has got.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Course {
+    /// Its line was typed (or is about to be) and only the shell has been seen in front: the tab's shell is still starting, and a shell at
+    /// its prompt is not yet a program that has ended.
+    Starting,
+    /// The program has been seen in front.
+    Running,
+    /// The program has ended, or the pane has. Nothing takes a sign-in out of it: it comes back once.
+    Over,
+}
+
+impl Course {
+    pub(super) fn after(self, seen: Seen) -> Course {
+        match (self, seen) {
+            (Course::Over, _) | (_, Seen::Ended) => Course::Over,
+            (Course::Starting, Seen::Front(Front::Program)) => Course::Running,
+            (Course::Running, Seen::Front(Front::Shell)) => Course::Over,
+            (course, Seen::Front(_)) => course,
+        }
+    }
+}
+
+/// One sign-in that is waited for: the agent, the pane it runs in, what the card held when it was left, how far it has got, and the
+/// listening to that pane (which ends with this value, or with the pane).
+pub(super) struct Watch {
+    agent: Agent,
+    pane: PaneId,
+    left: Left,
+    course: Course,
+    _heard: Subscription,
+}
+
+impl Shell {
+    /// Waits for the program of the tab that `pane` is the pane of (a sign-in that the card started) to end, and brings the card back then.
+    pub(super) fn watch_sign_in(
+        &mut self,
+        agent: Agent,
+        left: Left,
+        pane: PaneId,
+        terminal: &Entity<Terminal>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // A tab that was closed has nothing to wait for: its watch goes too (it would never hear of anything).
+        let workspace = self.local();
+        self.sign_ins.retain(|watch| workspace.read(cx).has_pane(watch.pane));
+        let heard = cx.subscribe_in(terminal, window, move |shell, terminal, event: &TerminalEvent, window, cx| {
+            let seen = match event {
+                TerminalEvent::Title => terminal.read(cx).process.as_deref().map(|process| Seen::Front(Front::of(process))),
+                TerminalEvent::Exited(_) => Some(Seen::Ended),
+                _ => None,
+            };
+            if let Some(seen) = seen {
+                shell.sign_in_seen(pane, seen, window, cx);
+            }
+        });
+        self.sign_ins.push(Watch { agent, pane, left, course: Course::Starting, _heard: heard });
+    }
+
+    /// Something was seen of the pane of a sign-in: when that is the end of it, the card comes back.
+    fn sign_in_seen(&mut self, pane: PaneId, seen: Seen, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(at) = self.sign_ins.iter().position(|watch| watch.pane == pane) else { return };
+        // A tab that the person closed first has no end to wait for, even if its terminal is still being held by something (the pane's
+        // own end is never this: the pane is closed by it before it is heard here).
+        if seen != Seen::Ended && !self.local().read(cx).has_pane(pane) {
+            self.sign_ins.remove(at);
+            return;
+        }
+        let course = self.sign_ins[at].course.after(seen);
+        self.sign_ins[at].course = course;
+        if course == Course::Over {
+            // Taken out first: this sign-in comes back once, and its listening ends with it.
+            let watch = self.sign_ins.remove(at);
+            self.sign_in_over(watch.agent, watch.left, window, cx);
+        }
+    }
+
+    /// The sign-in of `agent` is over. What was known of the agent is forgotten, so that the card's look at the agents finds out how it
+    /// stands now. The card that is showing (the person opened it meanwhile, or another sign-in has brought it) is asked again and
+    /// otherwise left as it is; without one a new card is opened, with the switch as the person left it.
+    fn sign_in_over(&mut self, agent: Agent, left: Left, window: &mut Window, cx: &mut Context<Self>) {
+        crate::firstrun::forget(agent);
+        if let Some(card) = self.welcome.clone() {
+            card.update(cx, |card, cx| card.ask_again(agent, cx));
+            return;
+        }
+        self.open_welcome(window, cx);
+        if let Some(card) = self.welcome.clone() {
+            card.update(cx, |card, cx| card.back_from(left, cx));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
+
+// These run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
+#[cfg(all(test, feature = "offscreen"))]
+mod window_tests;
