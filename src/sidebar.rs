@@ -214,7 +214,7 @@ pub fn second_line(look: Look, line: &str, task: Option<&str>) -> String {
 fn one_line(text: &str) -> String {
     let line = text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("");
     let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
-    line.chars().take(160).collect()
+    crate::graphemes::head(&line, 160).to_string()
 }
 
 /// Whether the list of what is going on has the row: an agent is in one of its panes, or a pane of it is not idle

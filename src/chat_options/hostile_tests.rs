@@ -47,7 +47,7 @@ fn every_hostile_text_is_the_name_of_a_level_and_no_panic() {
         assert!(text.contains(said), "{said:?} is not a part of {text:?}");
         let _ = chip_level_of(&setting("x", &[("x", text)]));
         let _ = capitalize_first(said);
-        let _ = short(text, width);
+        hostile::assert_cut_whole(text, width, &short(text, width));
         let _ = model_chip_label(text);
         let _ = model_chip_label(&format!("{text} (auto, off-peak)"));
     });

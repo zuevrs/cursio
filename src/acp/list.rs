@@ -53,7 +53,7 @@ fn title_of(words: &str) -> Option<String> {
     if line.chars().count() <= TITLE {
         return Some(line);
     }
-    let mut cut: String = line.chars().take(TITLE - 1).collect();
+    let mut cut = crate::graphemes::head(&line, TITLE - 1).to_string();
     cut.truncate(cut.trim_end().len());
     cut.push('\u{2026}');
     Some(cut)
@@ -475,6 +475,8 @@ fn gather(cwd: &Path, agent: Agent, rx: &mpsc::Receiver<Ev>, backlog: &Backlog, 
     lister.finish()
 }
 
+#[cfg(test)]
+mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

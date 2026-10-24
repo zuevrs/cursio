@@ -10,6 +10,7 @@ fn what_was_said_in_the_sidebar_is_the_first_line_in_a_hundred_and_sixty_letters
         for said in [text.to_string(), text.repeat(60), format!("\n\n{text}\n{text}")] {
             let out = one_line(&said);
             assert!(!out.contains('\n') && out.chars().count() <= 160, "{} letters", out.chars().count());
+            hostile::assert_cut_whole(&said, 160, &out);
         }
     });
 }

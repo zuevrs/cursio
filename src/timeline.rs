@@ -174,7 +174,7 @@ fn one_line(text: &str, max_chars: usize) -> String {
     if max_chars == 0 {
         return String::new();
     }
-    let mut out: String = collapsed.chars().take(max_chars - 1).collect();
+    let mut out = crate::graphemes::head(&collapsed, max_chars - 1).to_string();
     out.push('…');
     out
 }

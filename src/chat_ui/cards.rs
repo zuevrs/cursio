@@ -52,10 +52,11 @@ pub(super) fn greeting(who: &str, cwd: &str, (commands, files): (bool, bool), th
         .into_any_element()
 }
 
-/// A value that is cut where it is long, with an ellipsis, for a chip.
+/// A value that is cut where it is long, with an ellipsis, for a chip: between whole clusters, never inside a family of emoji or a letter
+/// with its accents (`graphemes::head`).
 pub(super) fn short(value: &str, most: usize) -> String {
     if value.chars().count() > most {
-        let mut cut: String = value.chars().take(most.saturating_sub(1)).collect();
+        let mut cut = crate::graphemes::head(value, most.saturating_sub(1)).to_string();
         cut.push('\u{2026}');
         cut
     } else {

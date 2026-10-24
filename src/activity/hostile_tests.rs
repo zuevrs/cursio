@@ -20,10 +20,10 @@ fn a_path_cut_in_the_middle_is_in_so_many_letters_and_never_cuts_a_letter() {
 }
 
 #[test]
-fn the_first_line_of_a_text_is_one_line_in_so_many_letters_and_the_start_of_the_text() {
+fn the_first_line_of_a_text_is_one_line_in_so_many_letters_cut_between_clusters_and_the_start_of_the_text() {
     hostile::each_cut(12, |text, most| {
         let out = one_line(text, most);
         assert!(!out.contains('\n'), "{out:?}");
-        hostile::assert_cut(text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or(""), most, &out);
+        hostile::assert_cut_whole(text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or(""), most, &out);
     });
 }

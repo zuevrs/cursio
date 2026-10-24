@@ -208,7 +208,7 @@ pub(crate) fn wants(tool: &str, input: &Value) -> Option<String> {
 pub(crate) fn shorten(said: &str) -> Option<String> {
     tidy_message(said).map(|said| {
         if said.chars().count() > 48 {
-            let mut cut: String = said.chars().take(47).collect();
+            let mut cut = crate::graphemes::head(&said, 47).to_string();
             cut.push('\u{2026}');
             cut
         } else {

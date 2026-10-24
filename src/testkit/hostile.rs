@@ -7,6 +7,7 @@
 
 use super::mutate::Rng;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use unicode_segmentation::UnicodeSegmentation;
 
 /// The hostile texts: a name for each, and the text. Every kind of thing a count of bytes gets wrong: letters of two, three and
 /// four bytes, letters that are wider or narrower than one cell, a letter in two parts, a mark with nothing before it, a letter
@@ -149,6 +150,55 @@ pub fn assert_cut(text: &str, most: usize, out: &str) {
     assert!(bare(text).starts_with(&bare(kept)), "{out:?} is not the start of the text");
 }
 
+/// `assert_cut`, and the cut is where a whole cluster of `text` ends: a family of emoji, a flag, a letter with its accents are not torn
+/// (`assert_whole_start`). It is what a helper that cuts a person's text owes (`graphemes::head`), as `assert_cut` is what any cut owes.
+pub fn assert_cut_whole(text: &str, most: usize, out: &str) {
+    assert_cut(text, most, out);
+    assert_whole_start(text, out.strip_suffix('\u{2026}').unwrap_or(out));
+}
+
+/// The letters of `kept`, blanks aside, are those of a start of `text` that ends where a cluster ends. A cut that falls inside a cluster
+/// (after the first member of a family, between the two letters of a flag, between a letter and its accent) is told with the text.
+pub fn assert_whole_start(text: &str, kept: &str) {
+    let want = bare(kept);
+    if want.is_empty() {
+        return;
+    }
+    let mut seen = String::new();
+    for cluster in text.graphemes(true) {
+        seen.extend(cluster.chars().filter(|ch| !ch.is_whitespace()));
+        if seen == want {
+            return;
+        }
+        if seen.len() > want.len() {
+            break;
+        }
+    }
+    panic!("{kept:?} does not end where a cluster of {text:?} ends: a family, a flag or a letter with its accent was cut in two");
+}
+
+/// The same for the end of a text (a cut that keeps the tail, or the tail of a cut in the middle): `kept` is what begins where a cluster of
+/// `text` begins.
+pub fn assert_whole_end(text: &str, kept: &str) {
+    let want = bare(kept);
+    if want.is_empty() {
+        return;
+    }
+    let mut seen: Vec<char> = Vec::new();
+    for cluster in text.graphemes(true).rev() {
+        let mut letters: Vec<char> = cluster.chars().filter(|ch| !ch.is_whitespace()).collect();
+        letters.extend(seen);
+        seen = letters;
+        if seen.iter().collect::<String>() == want {
+            return;
+        }
+        if seen.len() > want.chars().count() {
+            break;
+        }
+    }
+    panic!("{kept:?} does not begin where a cluster of {text:?} begins: a family, a flag or a letter with its accent was cut in two");
+}
+
 /// Runs `work` over `base` with each of the short hostile texts put in at each place where a letter of `base` ends: a file that was
 /// written by hand and has a name in Russian, or a flag, somewhere in it. A panic is told with the text and the place.
 pub fn each_splice(base: &str, mut work: impl FnMut(&str)) {
@@ -214,5 +264,35 @@ mod tests {
         }
         assert!(not_ascii > 300, "{not_ascii} of 400 are not ASCII");
         assert_eq!(valid, 400, "a piece is put at a place where a letter ends");
+    }
+
+    #[test]
+    fn a_cut_inside_a_cluster_is_told_and_one_at_the_edge_of_a_cluster_is_not() {
+        let family = "\u{1F468}\u{200d}\u{1F469}\u{200d}\u{1F467}\u{200d}\u{1F466} \u{441}\u{435}\u{43c}\u{44c}\u{44f}";
+        let whole = "\u{1F468}\u{200d}\u{1F469}\u{200d}\u{1F467}\u{200d}\u{1F466}";
+        for kept in ["", whole, "\u{1F468}\u{200d}\u{1F469}\u{200d}\u{1F467}\u{200d}\u{1F466} \u{441}\u{435}\u{43c}"] {
+            assert_whole_start(family, kept);
+        }
+        for torn in ["\u{1F468}", "\u{1F468}\u{200d}", "\u{1F468}\u{200d}\u{1F469}", "\u{1F468}\u{200d}\u{1F469}\u{200d}\u{1F467}\u{200d}"] {
+            assert!(catch_unwind(|| assert_whole_start(family, torn)).is_err(), "{torn:?} is half a family");
+        }
+        // A flag is two letters, a letter with its accent is two chars.
+        assert!(catch_unwind(|| assert_whole_start("\u{1F1F7}\u{1F1FA}\u{1F1FA}\u{1F1F8}", "\u{1F1F7}\u{1F1FA}\u{1F1FA}")).is_err());
+        assert!(catch_unwind(|| assert_whole_start("e\u{301}e\u{301}", "ee")).is_err(), "the accent is part of the letter before it");
+        assert_whole_start("e\u{301}e\u{301}", "e\u{301}");
+        // Blanks are aside: a cut that trims the blank that came before the cut is at the edge as well.
+        assert_whole_start("ab  cd", "ab");
+        // The end of a text is the same from the other side.
+        for kept in ["", "\u{44f}", "\u{441}\u{435}\u{43c}\u{44c}\u{44f}", "\u{1F468}\u{200d}\u{1F469}\u{200d}\u{1F467}\u{200d}\u{1F466}\u{441}\u{435}\u{43c}\u{44c}\u{44f}"] {
+            assert_whole_end(&family.replace(' ', ""), kept);
+        }
+        for torn in ["\u{1F466}\u{441}\u{435}\u{43c}\u{44c}\u{44f}", "\u{200d}\u{1F466}\u{441}\u{435}\u{43c}\u{44c}\u{44f}", "\u{1F469}\u{200d}\u{1F467}\u{200d}\u{1F466}\u{441}\u{435}\u{43c}\u{44c}\u{44f}"] {
+            assert!(catch_unwind(|| assert_whole_end(&family.replace(' ', ""), torn)).is_err(), "{torn:?} is the end of a family");
+        }
+        assert!(catch_unwind(|| assert_whole_end("e\u{301}e\u{301}", "\u{301}e\u{301}")).is_err());
+        // What `assert_cut` asked of any cut is still asked.
+        assert!(catch_unwind(|| assert_cut_whole("abcdef", 3, "abcd")).is_err(), "more letters than asked for");
+        assert_cut_whole("e\u{301}e\u{301}e\u{301}", 3, "e\u{301}\u{2026}");
+        assert!(catch_unwind(|| assert_cut_whole("e\u{301}e\u{301}e\u{301}", 3, "ee")).is_err());
     }
 }

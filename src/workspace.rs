@@ -225,7 +225,7 @@ fn truncate_title_part(text: &str, max_chars: usize) -> Option<String> {
         return Some(trimmed.to_string());
     }
     let keep = max_chars.saturating_sub(1);
-    let mut out: String = trimmed.chars().take(keep).collect();
+    let mut out = crate::graphemes::head(trimmed, keep).to_string();
     out.push('…');
     Some(out)
 }

@@ -59,13 +59,14 @@ const TIP_WIDTH: usize = 100;
 /// How much of the text is looked at for those lines: a paste of 20 MB in one line must not be read for eight lines of a hundred characters.
 const TIP_READ: usize = 16 << 10;
 
-/// A text of at most `most` characters: longer is cut, with an ellipsis for the last of them, between characters and never in the middle
-/// of one. It counts no further than `most`, so a line of 20 MB costs no more than one of a hundred characters.
+/// A text of at most `most` characters: longer is cut, with an ellipsis for the last of them, between whole clusters and never in the
+/// middle of one. It counts no further than `most` (`graphemes::head` looks at one char more), so a line of 20 MB costs no more than one
+/// of a hundred characters.
 fn cut(text: &str, most: usize) -> String {
     if text.chars().nth(most).is_none() {
         return text.to_string();
     }
-    let mut kept: String = text.chars().take(most.saturating_sub(1)).collect();
+    let mut kept = crate::graphemes::head(text, most.saturating_sub(1)).to_string();
     kept.push('\u{2026}');
     kept
 }
@@ -296,3 +297,5 @@ impl ChatView {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod hostile_tests;

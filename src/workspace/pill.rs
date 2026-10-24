@@ -196,7 +196,7 @@ fn short(name: &str, most: usize) -> String {
     if line.chars().count() <= most {
         return line;
     }
-    let cut: String = line.chars().take(most.saturating_sub(1)).collect();
+    let cut = crate::graphemes::head(&line, most.saturating_sub(1));
     format!("{}\u{2026}", cut.trim_end())
 }
 
@@ -358,6 +358,8 @@ fn note(
     div().absolute().left(px(area.x)).w(px(area.w)).bottom(px(INSET + ABOVE_PANES + lift)).flex().justify_center().child(body).into_any_element()
 }
 
+#[cfg(test)]
+mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

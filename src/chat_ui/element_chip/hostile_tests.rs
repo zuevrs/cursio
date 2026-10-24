@@ -5,6 +5,6 @@ use super::*;
 use crate::testkit::hostile;
 
 #[test]
-fn the_text_of_an_element_chip_is_cut_between_letters_to_so_many() {
-    hostile::each_cut(12, |text, most| hostile::assert_cut(text, most, &cut(text, most)));
+fn the_text_of_an_element_chip_is_cut_between_clusters_to_so_many() {
+    hostile::each_cut(12, |text, most| hostile::assert_cut_whole(text, most, &cut(text, most)));
 }
