@@ -967,7 +967,9 @@ pub fn rotate_on_limit_with_error_in(
         ps.active = Some(next.clone());
     }
     let _ = ensure_private_dir(base);
-    let _ = save_store(base, &store);
+    // A store that could not be written has switched nothing: the next start is on the profile that was active. What is given back is
+    // what "no other profile" gives, so that nobody is told (the note of a rate limit, the handoff of the turn) of a switch that never was.
+    save_store(base, &store).ok()?;
 
     let next = next_name?;
     Some(build_profile_info(base, &store, product, &next, now))
@@ -1379,6 +1381,8 @@ fn format_status(items: &[ProfileInfo], base: &Path, product: Option<Product>, n
 mod files_tests;
 #[cfg(test)]
 mod sync_tests;
+#[cfg(test)]
+mod refused_rotation_tests;
 
 #[cfg(test)]
 mod tests {
