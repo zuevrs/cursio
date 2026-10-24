@@ -7,7 +7,8 @@ use crate::testkit::hostile;
 #[test]
 fn what_a_pane_said_is_one_line_in_so_many_letters() {
     hostile::each_cut(0, |text, _| {
-        for said in [text.to_string(), text.repeat(40), format!("\n  {text}\n{text}")] {
+        // A long line is as long as four cuts, which is more than the cut reads (it reads one letter past the count): not forty copies of a text that is a thousand letters.
+        for said in [text.to_string(), hostile::long_of(text, FEED_SAID * 4), format!("\n  {text}\n{text}")] {
             let out = one_line_of(&said);
             assert!(!out.contains('\n') && out.chars().count() <= FEED_SAID, "{} letters", out.chars().count());
             let redacted = crate::report::redact(said.trim());

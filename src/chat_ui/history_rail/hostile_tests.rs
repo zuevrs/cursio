@@ -7,7 +7,10 @@ use crate::testkit::hostile;
 #[test]
 fn the_words_of_a_row_of_the_strip_are_two_lines_on_one_line_in_so_many_letters() {
     hostile::each_cut(0, |text, _| {
-        for said in [text.to_string(), format!("{text}\n\n{text}\n{text}"), text.repeat(100)] {
+        // A long line is four cuts of letters and has more words than the cut keeps, however many blanks the text is made of (a text of blanks has no words at all).
+        let long = hostile::long_of(text, WORDS * 4);
+        assert!(text.trim().is_empty() || long.split_whitespace().collect::<Vec<_>>().join(" ").chars().count() > WORDS, "{text:?} made a line that is not longer than the cut");
+        for said in [text.to_string(), format!("{text}\n\n{text}\n{text}"), long] {
             let out = two_lines(&said);
             assert!(out.chars().count() <= WORDS && !out.contains('\n'), "{} letters", out.chars().count());
             // One line of words is the start of the text and is cut where a cluster ends (two lines have a dot of ours between them).
@@ -55,7 +58,8 @@ fn what_the_row_of_a_message_says_is_one_line_in_so_many_letters_whatever_the_ma
             format!("**{text}** and _{text}_ and `{text}`"),
             format!("[{text}]({text}) ![{text}]({text})"),
             format!("| {text} | {text} |\n|---|---|\n| {text} | {text} |"),
-            text.repeat(200),
+            // As long as two reads (`READ` letters of an answer are read), not two hundred copies of a text that is a thousand letters.
+            hostile::long_of(text, READ * 2),
         ] {
             for out in [answer_words(&markdown), your_words(&markdown, &[])] {
                 assert!(out.chars().count() <= WORDS && !out.contains('\n'), "{} letters in {out:?}", out.chars().count());
