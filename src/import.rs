@@ -207,9 +207,9 @@ impl Imported {
     /// A name for the font that is safe to put in a file: no control characters, not empty, not long.
     pub(crate) fn set_font(&mut self, family: &str, size: Option<f32>) {
         let family: String = family.chars().filter(|ch| !ch.is_control()).collect();
-        let family = family.trim();
+        let family = crate::graphemes::head(family.trim(), 100);
         if !family.is_empty() {
-            self.font_family = Some(family.chars().take(100).collect());
+            self.font_family = Some(family.to_string());
         }
         if let Some(size) = size.filter(|size| size.is_finite() && *size > 0.0) {
             let clamped = size.clamp(6.0, 72.0);
@@ -1411,3 +1411,6 @@ mod tests {
         assert!(read_text(&text).unwrap().contains("font-size = 12"));
     }
 }
+
+#[cfg(test)]
+mod cluster_cut_tests;
