@@ -63,6 +63,9 @@ mod ask_dock;
 // What the bar under the field has at rest and where the rest of it is (`build16_form_calm`): the rule as data, and its rows in the menu of the model.
 mod calm;
 mod calm_rows;
+// The chip over the field that says where the branch stands: the window gives the Thread a source for what it says (`set_branch_source`).
+mod branch_chip;
+pub use branch_chip::{BranchChip, BranchTone, branch_dot};
 mod context;
 mod cursor;
 mod edit_box;
@@ -668,6 +671,9 @@ pub enum ChatEvent {
     /// The name of the agent in the row over the field of the empty Thread was pressed: the hand-off door that the head of the pane has, at the
     /// place given (the foot of what was pressed).
     HandOff(gpui_kit::Point<gpui_kit::Pixels>),
+    /// The chip over the field that says where the branch stands was pressed: the window shows the Branch view, and gets the box the chip was
+    /// drawn in for a popover that opens from it where the panel at the right has no room.
+    Branch(gpui_kit::Bounds<gpui_kit::Pixels>),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}

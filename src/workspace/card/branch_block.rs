@@ -1,0 +1,209 @@
+//! The Branch view drawn (the plan is `branch_view`): one block that the panel shows above the files of its Branch scope, and that a popover
+//! shows from the chip over the field where the panel has no room. Every part has one fixed height and every line is cut with an ellipsis,
+//! so `branch_view::height` is the height the block takes (the list of files under it is laid out by that), and the same block is drawn
+//! in both places.
+//!
+//! The colours follow the calm rules: his own commits in the ink of the text, the base's in the faint one, the dots in the tokens for
+//! dots (`waiting`, `done`, `danger`), the words that say a state in the pair that reads as text (`warn`, `ok`), and the commits of the
+//! base that clash with the branch lie on a tint of `warn`. There is no line round anything and the one button is the one fill.
+
+use super::*;
+use crate::chat_ui::branch_dot;
+use crate::workspace::card::branch_view::{self, Plan, Tone};
+
+const HEAD: f32 = 28.0;
+const VERDICT: f32 = 24.0;
+const ROW: f32 = 24.0;
+const LINE: f32 = 22.0;
+const FOOT: f32 = 36.0;
+
+/// The colour of words that say how a thing stands: the pair that reads as text, and never the colour of a dot.
+fn word_colour(tone: Tone, theme: Theme) -> gpui_kit::Hsla {
+    match tone {
+        Tone::Waiting => theme.warn,
+        Tone::Done => theme.ok,
+        Tone::Danger => theme.danger,
+        Tone::Quiet => theme.text_dim,
+    }
+}
+
+/// What a commit of the base that clashes with the branch lies on.
+fn clash_tint(theme: Theme) -> gpui_kit::Hsla {
+    crate::theme::mix(theme.raised, theme.warn, 0.14)
+}
+
+impl Workspace {
+    /// The plan of the Branch view for a folder, as the window knows it now; none where there is nothing to show.
+    pub(in crate::workspace) fn branch_plan_of(&self, root: &Path, cx: &gpui_kit::App) -> Option<Plan> {
+        // The Board's sheet is the one place that merges, and it is for the folder of a Task.
+        let merge_door = self.task_here(cx).is_some_and(|here| here.root == root);
+        let facts = self.branch_facts_of(root, merge_door)?;
+        let problem = match facts.pr {
+            Some(Err(error)) => Some(ship::explain(error).0),
+            _ => None,
+        };
+        branch_view::plan(&facts, problem.as_deref())
+    }
+
+    /// The block of the Branch view. `in_popover` is for the buttons (the sheet of a pull request stands over the panel and has no panel
+    /// to stand over there) and for the names that scripts know the parts by. `conflicts` is what the hover on the count of conflicts tells.
+    pub(in crate::workspace) fn branch_block(&self, plan: &Plan, root: &Path, in_popover: bool, conflicts: Option<(String, String)>, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let head = div()
+            .flex_none()
+            .h(px(HEAD))
+            .px(px(design::SM))
+            .flex()
+            .items_center()
+            .gap(px(design::SM))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(12.5))
+                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .text_color(theme.text)
+                    .child(SharedString::from(plan.head.title.clone())),
+            )
+            .child(div().flex_none().text_size(px(11.5)).text_color(theme.text_dim).child(plan.head.state));
+        let words = div()
+            .min_w_0()
+            .truncate()
+            .text_size(px(12.0))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_color(word_colour(plan.verdict.tone, theme))
+            .child(SharedString::from(plan.verdict.words.clone()));
+        // The count of conflicts says, rested on, the two sides of each place (what the probe read of the files).
+        let words = match conflicts {
+            Some((title, body)) if plan.verdict.conflicts.is_some() => {
+                probe::named(div().id("branch-conflicts").min_w_0().child(words).tooltip(widgets::tip_with(title, body, theme)), || "branch-conflicts".to_string()).into_any_element()
+            }
+            _ => words.into_any_element(),
+        };
+        let verdict = div()
+            .flex_none()
+            .h(px(VERDICT))
+            .px(px(design::SM))
+            .flex()
+            .items_center()
+            .gap(px(design::SM))
+            .child(widgets::dot(branch_dot(plan.verdict.tone, theme), 7.0))
+            .child(words);
+        let mut block = div().flex_none().w_full().flex().flex_col().pb(px(8.0)).child(probe::named(head, || "branch-head".to_string())).child(probe::named(verdict, || "branch-verdict".to_string()));
+        for (ix, line) in plan.rows.iter().enumerate() {
+            let own = line.lane == gitops::Lane::Branch;
+            let clash = line.clashes;
+            let ink = if own || clash.is_some() { theme.text } else { theme.text_dim };
+            let row = div()
+                .id(("branch-row", ix))
+                .flex_none()
+                .h(px(ROW))
+                .mx(px(design::XS))
+                .px(px(design::SM))
+                .flex()
+                .items_center()
+                .gap(px(design::SM))
+                .rounded(px(design::R_SMALL))
+                .when(clash.is_some(), |row| row.bg(clash_tint(theme)))
+                .child(widgets::dot(if own { theme.text } else { theme.text_faint }, 7.0))
+                .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(if line.fork { theme.text_faint } else { ink }).child(SharedString::from(line.subject.clone())))
+                .children(clash.map(|count| {
+                    div()
+                        .flex_none()
+                        .h(px(16.0))
+                        .min_w(px(16.0))
+                        .px(px(5.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(design::R_SMALL))
+                        .bg(crate::theme::mix(theme.raised, theme.warn, 0.28))
+                        .text_size(px(11.0))
+                        .text_color(theme.warn)
+                        .child(SharedString::from(count.to_string()))
+                }))
+                .child(div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(line.age.clone())));
+            block = block.child(probe::named(row, move || format!("branch-row-{ix}")));
+        }
+        if let Some(earlier) = plan.earlier.as_ref() {
+            block = block.child(div().flex_none().h(px(LINE)).px(px(design::SM + design::XS)).flex().items_center().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(earlier.clone())));
+        }
+        if let Some(checks) = plan.checks.as_ref() {
+            block = block.child(probe::named(
+                div().flex_none().h(px(LINE)).px(px(design::SM)).flex().items_center().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(checks.clone())),
+                || "branch-checks".to_string(),
+            ));
+        }
+        if let Some(foot) = plan.foot.as_ref() {
+            let button = foot.button.map(|button| {
+                let root = root.to_path_buf();
+                probe::named(
+                    small_button(button.probe(), button.label(), true, theme)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.branch_do(button, &root, in_popover, window, cx))),
+                    move || button.probe().to_string(),
+                )
+            });
+            block = block.child(probe::named(
+                div()
+                    .flex_none()
+                    .h(px(FOOT))
+                    .px(px(design::SM))
+                    .flex()
+                    .items_center()
+                    .gap(px(design::SM))
+                    .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(word_colour(foot.tone, theme)).child(SharedString::from(foot.words.clone())))
+                    .children(button),
+                || "branch-foot".to_string(),
+            ));
+        }
+        probe::named(block, || "branch-view".to_string()).into_any_element()
+    }
+
+    /// What the Branch view shows above the files of the panel's Branch scope, and the height it takes (the rows of the list under it are
+    /// laid out by that).
+    pub(in crate::workspace) fn branch_panel_block(&self, root: &Path, cx: &mut Context<Self>) -> Option<(gpui_kit::AnyElement, f32)> {
+        let plan = self.branch_plan_of(root, cx)?;
+        let tip = self.branch_conflict_tip(root);
+        Some((self.branch_block(&plan, root, false, tip, cx), branch_view::height(&plan)))
+    }
+
+    /// The Branch view as a popover over the field of a Thread, standing on the chip it opened from, where the panel has no room. A click
+    /// beside it, or Escape, puts it away.
+    pub(in crate::workspace) fn render_branch_popover(&self, size: (f32, f32), cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let pop = self.files.card.ship.popover.as_ref()?;
+        let root = self.branch_folder_of(pop.pane)?;
+        let plan = self.branch_plan_of(&root, cx)?;
+        let theme = self.theme;
+        let width = (size.0 - 16.0).clamp(240.0, 340.0);
+        // The chip says where it was drawn in real points; the window is laid out in design points.
+        let left = crate::scale::design(f32::from(pop.from.left())).min(size.0 - width - 8.0).max(8.0);
+        let bottom = (size.1 - crate::scale::design(f32::from(pop.from.top())) + 6.0).max(8.0);
+        let tip = self.branch_conflict_tip(&root);
+        let block = self.branch_block(&plan, &root, true, tip, cx);
+        let card = popover_kit::surface(theme)
+            .absolute()
+            .left(px(left))
+            .bottom(px(bottom))
+            .w(px(width))
+            .p(px(0.0))
+            .occlude()
+            .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
+            .child(block);
+        let focus = self.files.card.ship.focus.clone();
+        Some(
+            div()
+                .id("branch-popover-layer")
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| this.branch_close(window, cx)))
+                .when_some(focus, |layer, focus| {
+                    layer.track_focus(&focus).on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.ship_key(event, window, cx)))
+                })
+                .child(popover_kit::arrive(card, "branch-popover"))
+                .into_any_element(),
+        )
+    }
+}

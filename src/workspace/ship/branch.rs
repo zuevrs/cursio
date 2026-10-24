@@ -1,0 +1,429 @@
+//! What GitHub and git say of the branch of each folder that a Thread is shown in, kept up to date while it is shown, and not only while the
+//! panel at the right is open: the chip over the field needs it. One folder has one entry however many Threads are in it, and each entry
+//! follows the policy of `gitops::watcher` on its own: every 15 seconds while the checks of its pull request run, every 2 minutes otherwise,
+//! slower after a failure, and never while the window cannot be seen.
+//!
+//! The pull request is asked of GitHub as `ship_poll` asks it; while the panel is open on the same folder it is that poll that asks, and
+//! what it heard is handed on here (`branch_fed`), so that a folder is never asked twice. The graph beside the base and the probe of the
+//! merge are local (git only) and are read after every look at the pull request; the probe, which is the dearer one, only when the
+//! commits it is about are not the ones it was made for. Everything is asked away from the window, through `cursio git --json` like all
+//! of `ship`, so that a project on another computer is asked there.
+
+use super::*;
+use crate::gitops::{Graph, Pr, Probe};
+use std::collections::HashMap;
+
+/// What the window knows of the branch of one folder.
+pub(in crate::workspace) struct Folder {
+    /// The branch that this is about: another branch is another pull request, and what was said of the old one is dropped.
+    pub branch: Option<String>,
+    pub watcher: gitops::watcher::Watcher,
+    /// What GitHub last said of the pull request, or why it could not.
+    pub pr: Option<Result<Option<Pr>, gitops::Error>>,
+    /// The commits beside the base, and the probe of the merge, as last read.
+    pub graph: Option<Result<Graph, gitops::Error>>,
+    pub probe: Option<Result<Probe, gitops::Error>>,
+    /// The commits (of the graph, newest first) that the probe was made for: it is made again when they are others.
+    pub probed: Vec<String>,
+    /// When the last look came back.
+    pub at: Option<Instant>,
+    reading: Option<Task<()>>,
+    timer: Option<Task<()>>,
+    armed: Option<Instant>,
+}
+
+impl Folder {
+    pub(in crate::workspace) fn new(branch: Option<String>) -> Folder {
+        Folder {
+            branch,
+            watcher: gitops::watcher::Watcher::new(),
+            pr: None,
+            graph: None,
+            probe: None,
+            probed: Vec::new(),
+            at: None,
+            reading: None,
+            timer: None,
+            armed: None,
+        }
+    }
+
+    /// What to do about this folder now, for a window that can (or cannot) be seen: ask, or wait this long, or nothing.
+    pub(in crate::workspace) fn step(&mut self, visible: bool, now: Instant) -> Step {
+        self.watcher.set_visible(visible);
+        if self.reading.is_some() {
+            return Step::Nothing;
+        }
+        if self.watcher.due(now) {
+            return Step::Ask;
+        }
+        match self.watcher.next_in(now) {
+            Some(wait) if !wait.is_zero() => Step::Wait(wait),
+            _ => Step::Nothing,
+        }
+    }
+}
+
+/// What a look at a folder comes to.
+#[derive(Debug, PartialEq, Eq)]
+pub(in crate::workspace) enum Step {
+    /// It is due: GitHub and git are asked now.
+    Ask,
+    /// It is not, and the timer is set for this long.
+    Wait(Duration),
+    /// A look is under way, or nothing is to be asked: the window is hidden.
+    Nothing,
+}
+
+/// What one look found, as it comes back from the background.
+struct Said {
+    /// None where the panel's poll asked GitHub (what it heard is `branch_fed`).
+    pr: Option<Result<Option<Pr>, gitops::Error>>,
+    graph: Result<Graph, gitops::Error>,
+    /// None where the commits were the ones the probe was made for.
+    probe: Option<Result<Probe, gitops::Error>>,
+    probed: Vec<String>,
+}
+
+/// The commits of a graph that the probe depends on: the rows, newest first.
+fn key_of(graph: &Graph) -> Vec<String> {
+    graph.rows.iter().map(|row| row.commit.oid.clone()).collect()
+}
+
+/// What `cursio git graph` printed, as a graph.
+fn graph_of(said: Result<Value, gitops::Error>) -> Result<Graph, gitops::Error> {
+    let value = said?;
+    field::<Graph>(&value, "graph").ok_or_else(|| gitops::Error::Failed { code: None, output: "what git said of the commits could not be read".to_string() })
+}
+
+/// What `cursio git probe` printed, as a probe.
+fn probe_of(said: Result<Value, gitops::Error>) -> Result<Probe, gitops::Error> {
+    let value = said?;
+    field::<Probe>(&value, "probe").ok_or_else(|| gitops::Error::Failed { code: None, output: "what git said of the merge could not be read".to_string() })
+}
+
+impl Workspace {
+    /// The folders whose branch is wanted now, each with the branch it is on: the folder of every Thread that is shown in the tab in front
+    /// (a folder once, however many Threads it holds), and the folder of the panel while the Branch view is what it shows (there may be
+    /// no Thread in it). A folder that is not a git repository is not among them.
+    pub(in crate::workspace) fn branch_wanted(&self) -> Vec<(PathBuf, Option<String>)> {
+        let mut found: Vec<(PathBuf, Option<String>)> = Vec::new();
+        if let Some(tab) = self.tabs.get(self.active) {
+            for id in tab.root.leaves() {
+                let Some(pane) = self.panes.get(&id).filter(|pane| pane.chat.is_some() && pane.chat_shown) else { continue };
+                let Some(project) = pane.project.as_ref().filter(|project| project.kind == projects::Kind::Git) else { continue };
+                if !found.iter().any(|(root, _)| root.as_path() == project.worktree()) {
+                    found.push((project.worktree().to_path_buf(), project.branch.clone()));
+                }
+            }
+        }
+        if self.files.open
+            && self.files.card.view == card::View::Changes
+            && self.files.card.changes_scope == card::ReviewScope::BranchVsBase
+            && let Some(tree) = self.files.tree.as_ref()
+            && !found.iter().any(|(root, _)| root.as_path() == tree.root())
+        {
+            found.push((tree.root().to_path_buf(), tree.branch().map(str::to_string)));
+        }
+        found
+    }
+
+    /// The folder that a pane's Thread is in, as `branch_wanted` keys it: none where the pane is in no git repository.
+    pub(in crate::workspace) fn branch_folder_of(&self, id: PaneId) -> Option<PathBuf> {
+        let project = self.panes.get(&id)?.project.as_ref().filter(|project| project.kind == projects::Kind::Git)?;
+        Some(project.worktree().to_path_buf())
+    }
+
+    /// Whether the panel's own poll asks GitHub about this folder now: it does while the panel is open and shows it.
+    fn branch_covered(&self, root: &Path) -> bool {
+        self.files.open && self.files.tree.as_ref().is_some_and(|tree| tree.root() == root) && self.files.card.ship.prs.root.as_deref() == Some(root)
+    }
+
+    /// Called with every frame: learns whether the window can be seen (and when that changes, to look again), and looks at the folders.
+    pub(in crate::workspace) fn branch_follow(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.files.card.ship.watching.is_none() {
+            let this = cx.entity().downgrade();
+            self.files.card.ship.watching = Some(window.observe_window_visibility(move |visibility, _, cx| {
+                this.update(cx, |this, cx| this.branch_seen(visibility.is_visible(), cx)).ok();
+            }));
+        }
+        let visible = window.is_visible();
+        if self.files.card.ship.visible != visible {
+            self.files.card.ship.visible = visible;
+        }
+        self.branch_tick(cx);
+    }
+
+    /// The window was shown or hidden: what was not asked while it was hidden is asked when it is shown.
+    fn branch_seen(&mut self, visible: bool, cx: &mut Context<Self>) {
+        self.files.card.ship.visible = visible;
+        if visible {
+            self.branch_tick(cx);
+        }
+    }
+
+    /// Looks at every folder that is wanted: asks the ones that are due, and sets a timer for the next. Does something only when something is.
+    pub(in crate::workspace) fn branch_tick(&mut self, cx: &mut Context<Self>) {
+        #[cfg(test)]
+        if !self.files.card.ship.branches_on {
+            return;
+        }
+        // What is on another computer is asked of it, when it can be.
+        if self.machine.is_some() && self.far.is_none() {
+            return;
+        }
+        let Ok(place) = place_of(&self.config, self.machine.as_deref()) else { return };
+        let visible = self.files.card.ship.visible;
+        for (root, branch) in self.branch_wanted() {
+            let covered = self.branch_covered(&root);
+            let ship = &mut self.files.card.ship;
+            let folder = ship.folders.entry(root.clone()).or_insert_with(|| Folder::new(branch.clone()));
+            if folder.branch != branch {
+                *folder = Folder::new(branch.clone());
+            }
+            match folder.step(visible, Instant::now()) {
+                Step::Ask => self.branch_ask(&root, branch, place.clone(), covered, cx),
+                Step::Wait(wait) => self.branch_arm(&root, wait, cx),
+                Step::Nothing => {}
+            }
+        }
+    }
+
+    /// Asks GitHub (unless the panel's poll does) and git, away from the window, for one folder.
+    fn branch_ask(&mut self, root: &Path, branch: Option<String>, place: Place, covered: bool, cx: &mut Context<Self>) {
+        let Some(folder) = self.files.card.ship.folders.get_mut(root) else { return };
+        folder.watcher.begin(Instant::now());
+        // The base of the pull request is the one to read the graph against; where there is none, git picks the usual one.
+        let base = match folder.pr.as_ref() {
+            Some(Ok(Some(pr))) => Some(pr.base.clone()),
+            _ => None,
+        };
+        let probed = folder.probed.clone();
+        let have_probe = folder.probe.is_some();
+        let asked = root.to_path_buf();
+        folder.reading = Some(cx.spawn(async move |this, cx| {
+            let at = asked.clone();
+            let said = cx
+                .background_executor()
+                .spawn(async move {
+                    let pr = (!covered).then(|| ask(&place, &at, &Do::Pr).map(|value| field::<Option<Pr>>(&value, "pr").flatten()));
+                    // What GitHub says is the base when it says one; and what the panel's poll heard is the same, handed down in `base`.
+                    let base = match &pr {
+                        Some(Ok(Some(found))) => Some(found.base.clone()),
+                        _ => base,
+                    };
+                    let graph = graph_of(ask(&place, &at, &Do::Graph { base }));
+                    let (probe, probed) = match &graph {
+                        Ok(graph) => {
+                            let key = key_of(graph);
+                            if have_probe && key == probed {
+                                (None, key)
+                            } else {
+                                (Some(probe_of(ask(&place, &at, &Do::Probe { base: graph.base.clone() }))), key)
+                            }
+                        }
+                        Err(_) => (None, Vec::new()),
+                    };
+                    Said { pr, graph, probe, probed }
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| this.branch_polled(asked, branch, said, cx));
+        }));
+    }
+
+    /// A look came back.
+    fn branch_polled(&mut self, root: PathBuf, branch: Option<String>, said: Said, cx: &mut Context<Self>) {
+        let Some(folder) = self.files.card.ship.folders.get_mut(&root).filter(|folder| folder.branch == branch) else { return };
+        folder.reading = None;
+        let now = Instant::now();
+        let before = (folder.pr.clone(), folder.graph.clone(), folder.probe.clone());
+        if let Some(pr) = said.pr {
+            folder.pr = Some(pr);
+        }
+        folder.graph = Some(said.graph);
+        match said.probe {
+            Some(probe) => {
+                folder.probe = Some(probe);
+                folder.probed = said.probed;
+            }
+            // The commits are the ones the probe was made for; and a graph that could not be read has no probe that is still true.
+            None if matches!(folder.graph, Some(Err(_))) => {
+                folder.probe = None;
+                folder.probed = Vec::new();
+            }
+            None => {}
+        }
+        let heard = folder.pr.clone().unwrap_or(Ok(None));
+        folder.watcher.record(now, &heard);
+        folder.at = Some(now);
+        let news = before != (folder.pr.clone(), folder.graph.clone(), folder.probe.clone());
+        self.branch_tick(cx);
+        if news {
+            cx.notify();
+        }
+    }
+
+    /// The panel's own poll heard of the pull request of this folder: it is what the folder knows now, and it is not asked of GitHub again for
+    /// as long as the panel's poll is the one that asks.
+    pub(in crate::workspace) fn branch_fed(&mut self, root: &Path, heard: &Result<Option<Pr>, gitops::Error>, cx: &mut Context<Self>) {
+        let Some(folder) = self.files.card.ship.folders.get_mut(root) else { return };
+        let now = Instant::now();
+        folder.watcher.record(now, heard);
+        folder.at = Some(now);
+        if folder.pr.as_ref() != Some(heard) {
+            folder.pr = Some(heard.clone());
+            // The pull request moved: the commits may have, so the graph is read again at the next look, which is now.
+            folder.watcher.nudge();
+            self.branch_tick(cx);
+            cx.notify();
+        }
+    }
+
+    /// The person looked at the branch: what is known is asked again if it is not new (the watcher never lets two asks be less than 15
+    /// seconds apart, however often this is called).
+    pub(in crate::workspace) fn branch_nudge(&mut self, root: &Path, cx: &mut Context<Self>) {
+        if let Some(folder) = self.files.card.ship.folders.get_mut(root) {
+            folder.watcher.nudge();
+        }
+        self.branch_tick(cx);
+    }
+
+    /// Sets the timer for the next look at a folder, when it is not due now: the window is not asked to look in between.
+    fn branch_arm(&mut self, root: &Path, wait: Duration, cx: &mut Context<Self>) {
+        let Some(folder) = self.files.card.ship.folders.get_mut(root) else { return };
+        let now = Instant::now();
+        let due = now + wait;
+        // Already waiting for about then.
+        if folder.armed.is_some_and(|at| at > now && at <= due + Duration::from_millis(500)) {
+            return;
+        }
+        folder.armed = Some(due);
+        folder.timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            let _ = this.update(cx, |this, cx| this.branch_tick(cx));
+        }));
+    }
+
+    /// What the Branch view is made from for a folder, as the window knows it now: what GitHub said, the graph and the probe. The pull
+    /// request is the panel's own while the panel polls this folder (it is the same, handed down by `branch_fed`).
+    pub(in crate::workspace) fn branch_facts_of<'a>(&'a self, root: &Path, merge_door: bool) -> Option<card::branch_view::Facts<'a>> {
+        let folder = self.files.card.ship.folders.get(root)?;
+        Some(card::branch_view::Facts { pr: folder.pr.as_ref(), graph: folder.graph.as_ref(), probe: folder.probe.as_ref(), merge_door, now: unix_now() })
+    }
+
+    /// What the hover on the count of conflicts says: a title and the two sides of each place that clashes, as the probe read them from the
+    /// files; none where there is nothing to tell.
+    pub(in crate::workspace) fn branch_conflict_tip(&self, root: &Path) -> Option<(String, String)> {
+        let folder = self.files.card.ship.folders.get(root)?;
+        let Some(Ok(probe)) = folder.probe.as_ref() else { return None };
+        card::branch_view::conflict_tip(probe)
+    }
+
+    /// What the chip over the field of a Thread says: none where the folder of its pane is no git repository, nothing was heard yet, or
+    /// GitHub could not be asked.
+    pub(in crate::workspace) fn branch_chip_of(&self, id: PaneId) -> Option<crate::chat_ui::BranchChip> {
+        let folder = self.files.card.ship.folders.get(&self.branch_folder_of(id)?)?;
+        card::branch_view::chip(folder.pr.as_ref(), folder.graph.as_ref())
+    }
+}
+
+impl Workspace {
+    /// The chip over the field of a Thread was pressed: the Branch view is shown in the panel at the right where that has room, and as a
+    /// popover from the chip where it has not. `from` is the box the chip was drawn in.
+    pub(in crate::workspace) fn branch_open(&mut self, id: PaneId, from: gpui_kit::Bounds<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        self.note_focus(id, cx);
+        if let Some(root) = self.branch_folder_of(id) {
+            // Looked at, so asked again if it has been a while.
+            self.branch_nudge(&root, cx);
+        }
+        // Whether the panel would be drawn is asked as if it were open: it is what decides between the panel and the popover.
+        let was = std::mem::replace(&mut self.files.open, true);
+        let room = self.dock_drawn(files_panel::Side::Right, window);
+        self.files.open = was;
+        let ship = &mut self.files.card.ship;
+        if room {
+            ship.popover = None;
+            self.files.card.changes_scope = card::ReviewScope::BranchVsBase;
+            self.files.card.ship.stale = true;
+            self.card_open(card::View::Changes, window, cx);
+        } else {
+            ship.chip = false;
+            ship.branch_menu = None;
+            ship.popover = Some(Popover { pane: id, from });
+            self.ship_ask_focus(window, cx);
+            cx.notify();
+        }
+    }
+
+    /// The popover is put away, and the keyboard goes back to the pane.
+    pub(in crate::workspace) fn branch_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.files.card.ship.popover.take().is_some() {
+            self.focus_current(window, cx);
+            cx.notify();
+        }
+    }
+
+    /// The project as the asks of the agent need it, from what the window knows of the branch of this folder (nothing is asked here).
+    pub(in crate::workspace) fn branch_git(&self, root: &Path) -> Option<super::git_asks::Git> {
+        use super::git_asks::{Git, Pull};
+        let folder = self.files.card.ship.folders.get(root)?;
+        let graph = folder.graph.as_ref().and_then(|graph| graph.as_ref().ok());
+        let pr = match folder.pr.as_ref() {
+            Some(Ok(Some(pr))) if pr.state == gitops::PrState::Open => Some(pr),
+            _ => None,
+        };
+        let conflicts = match folder.probe.as_ref() {
+            Some(Ok(Probe::Conflicts { hunks, .. })) => *hunks,
+            _ => 0,
+        };
+        Some(Git {
+            branch: graph.and_then(|graph| graph.branch.clone()).or_else(|| pr.map(|pr| pr.head.clone())),
+            base: pr.map(|pr| pr.base.clone()).or_else(|| graph.map(|graph| graph.base.clone())),
+            pull: pr.map(|pr| Pull { number: pr.number, url: pr.url.clone(), conflicting: pr.mergeable == gitops::Mergeable::Conflicting }),
+            conflicts,
+            behind: graph.map_or(0, |graph| graph.rows.iter().filter(|row| row.lane == gitops::Lane::Base && !row.fork).count()),
+            folder: Some(root.to_string_lossy().into_owned()),
+            ..Git::default()
+        })
+    }
+
+    /// The button at the foot of the Branch view was pressed. Each is a door that already exists: the sheet in which a pull request is
+    /// made, the line of the agent (which is only FILLED, never sent), the sheet of the Board that asks once more before it merges. In the
+    /// popover there is no panel for the sheet to stand over, so there `Create pull request` fills the line of the agent as well.
+    pub(in crate::workspace) fn branch_do(&mut self, button: card::branch_view::Button, root: &Path, in_popover: bool, window: &mut Window, cx: &mut Context<Self>) {
+        use super::git_asks::Ask;
+        use card::branch_view::Button;
+        if in_popover {
+            self.branch_close(window, cx);
+        }
+        match button {
+            Button::CreatePullRequest if !in_popover => self.ship_open_sheet(window, cx),
+            Button::CreatePullRequest => self.branch_ask_agent(Ask::PullRequest, root, window, cx),
+            Button::ResolveConflicts => self.branch_ask_agent(Ask::Conflicts, root, window, cx),
+            Button::Merge => self.open_merge_task(window, cx),
+        }
+    }
+
+    /// An ask of the agent about the branch of this folder: its words go on the line of the agent for the person to read and send.
+    fn branch_ask_agent(&mut self, ask: super::git_asks::Ask, root: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        match self.branch_git(root) {
+            Some(git) => self.ask_the_agent_of(ask, &git, window, cx),
+            None => self.say_here("That ask does not fit the project as it is now.".to_string(), true, cx),
+        }
+    }
+}
+
+/// Now, in seconds since 1970.
+fn unix_now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs() as i64)
+}
+
+/// The folders as the window keeps them.
+pub(in crate::workspace) type Folders = HashMap<PathBuf, Folder>;
+
+#[cfg(test)]
+#[path = "branch_tests.rs"]
+mod tests;
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "branch_window_tests.rs"]
+mod window_tests;

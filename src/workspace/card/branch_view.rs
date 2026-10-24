@@ -1,0 +1,440 @@
+//! What the Branch view says of a branch, as data: the chip over the field in a few words, and the block that the panel shows in its Branch
+//! scope (and a popover shows over the field where the panel has no room): the head, one verdict, at most six commits of the graph, one line
+//! about the checks when something is not green, and ONE line with ONE button at the foot. It is made from what GitHub said of the pull
+//! request (`Pr::holds` is the one list of what keeps it back), the graph beside the base and the probe of the merge, and it asks nothing
+//! and knows no window: `branch_block` draws it, `ship::branch` keeps what it is made from.
+//!
+//! The words are few on purpose: the chip says the FIRST thing that holds the pull request back, the verdict says it once more in a word,
+//! the checks line is only there when it has something to tell, and the foot has a button only where there is one thing to do. While the
+//! checks run there is none: nothing is to be done but to wait.
+
+use crate::chat_ui::{BranchChip, BranchTone};
+use crate::gitops::{self, Graph, Hold, Lane, Pr, PrState, Probe, Summary};
+
+pub(in crate::workspace) type Tone = BranchTone;
+
+/// What the Branch view has to go on.
+pub(in crate::workspace) struct Facts<'a> {
+    /// What GitHub last said of the pull request of the branch (or why it could not): none before it has said anything.
+    pub pr: Option<&'a Result<Option<Pr>, gitops::Error>>,
+    /// The commits of the branch beside its base, and what the probe of the merge found: none before they were read.
+    pub graph: Option<&'a Result<Graph, gitops::Error>>,
+    pub probe: Option<&'a Result<Probe, gitops::Error>>,
+    /// Whether the Board's merge sheet can be opened from here. It is the one place a merge is made, and only the folder of a Task has it.
+    pub merge_door: bool,
+    /// Now, in seconds since 1970, for the ages of the commits.
+    pub now: i64,
+}
+
+/// The one thing that can be done at the foot of the view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::workspace) enum Button {
+    /// Opens the sheet in which a pull request is made.
+    CreatePullRequest,
+    /// Fills the line of the agent with the ask to settle the conflicts. Nothing is sent.
+    ResolveConflicts,
+    /// Opens the sheet that asks once more, and merges by squash and in no other way.
+    Merge,
+}
+
+impl Button {
+    pub(in crate::workspace) fn label(self) -> &'static str {
+        match self {
+            Button::CreatePullRequest => "Create pull request",
+            Button::ResolveConflicts => "Resolve conflicts",
+            Button::Merge => "Merge",
+        }
+    }
+
+    /// What a script calls it.
+    pub(in crate::workspace) fn probe(self) -> &'static str {
+        match self {
+            Button::CreatePullRequest => "branch-create",
+            Button::ResolveConflicts => "branch-resolve",
+            Button::Merge => "branch-merge",
+        }
+    }
+}
+
+/// The head: what the branch is and its state in a word.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::workspace) struct Head {
+    /// `#15 Rename parse to read`, or the name of the branch where there is no pull request.
+    pub title: String,
+    /// `Open`, `Draft`, `Merged`, `Closed`, or `No pull request`.
+    pub state: &'static str,
+}
+
+/// The verdict: the state of the whole in a few words, with the number of conflicts when that is what it says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::workspace) struct Verdict {
+    pub words: String,
+    pub tone: Tone,
+    /// How many places clash, when the probe said so: what the hover on the count tells the two sides of.
+    pub conflicts: Option<usize>,
+}
+
+/// One commit of the graph.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::workspace) struct Line {
+    pub lane: Lane,
+    pub short: String,
+    pub subject: String,
+    /// `22m`, `1h`: how long ago it was written.
+    pub age: String,
+    /// It is where the branch left the base.
+    pub fork: bool,
+    /// How many places this commit of the base clashes in with the branch (the base's new commits are tinted when they do).
+    pub clashes: Option<usize>,
+    /// The names that point at it, the base's first.
+    pub names: Vec<String>,
+}
+
+/// The one line at the foot and its button, if there is something to do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::workspace) struct Foot {
+    pub words: String,
+    pub tone: Tone,
+    pub button: Option<Button>,
+}
+
+/// The whole block.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::workspace) struct Plan {
+    pub head: Head,
+    pub verdict: Verdict,
+    pub rows: Vec<Line>,
+    /// `+3 earlier`, when the log goes on beyond the rows.
+    pub earlier: Option<String>,
+    /// One line about the checks, only where something is not green.
+    pub checks: Option<String>,
+    pub foot: Option<Foot>,
+    /// What the whole state comes to: the colour of the chip in the head of the panel.
+    pub tone: Tone,
+}
+
+// ---- the pull request -----------------------------------------------------------------------
+
+/// What one hold says in the chip, in a few words (the verdict and the sentences of `Hold::says` say more).
+pub(in crate::workspace) fn hold_words(hold: &Hold, base: &str) -> String {
+    let checks = |count: usize, what: &str| if count == 1 { format!("1 check {what}") } else { format!("{count} checks {what}") };
+    match hold {
+        Hold::Merged => "merged".to_string(),
+        Hold::Closed => "closed".to_string(),
+        Hold::Failing { count, .. } => checks(*count, "failing"),
+        Hold::Pending { running, .. } => checks(*running, "running"),
+        Hold::Conflicts => format!("conflicts with {base}"),
+        Hold::ChangesRequested => "changes requested".to_string(),
+        Hold::ReviewRequired => "needs a review".to_string(),
+        Hold::Draft => "draft".to_string(),
+        Hold::Unsure => "checking for conflicts".to_string(),
+        Hold::Unclear => "a check is unclear".to_string(),
+    }
+}
+
+/// What one hold comes to as a colour: only a failure is red, a merged one is done, a closed one is quiet, and what is waited for or is
+/// to be settled is amber.
+pub(in crate::workspace) fn hold_tone(hold: &Hold) -> Tone {
+    match hold {
+        Hold::Merged => Tone::Done,
+        Hold::Closed => Tone::Quiet,
+        Hold::Failing { .. } => Tone::Danger,
+        _ => Tone::Waiting,
+    }
+}
+
+/// Whether nothing keeps the pull request from being merged.
+pub(in crate::workspace) fn is_ready(pr: &Pr) -> bool {
+    pr.state == PrState::Open && pr.holds().is_empty()
+}
+
+/// The words and the dot of the pull request: `#13 · 2 checks running`, `#12 · ready to merge`.
+fn pr_chip(pr: &Pr) -> BranchChip {
+    let holds = pr.holds();
+    let (words, tone) = match holds.first() {
+        Some(hold) => (hold_words(hold, &pr.base), hold_tone(hold)),
+        None => ("ready to merge".to_string(), Tone::Done),
+    };
+    BranchChip { words: format!("#{} \u{b7} {words}", pr.number), tone: Some(tone) }
+}
+
+/// Whether the branch has commits of its own beside its base: what a pull request would be about.
+fn has_own_commits(graph: &Graph) -> bool {
+    graph.branch.is_some() && graph.rows.iter().any(|row| row.lane == Lane::Branch)
+}
+
+/// What the chip over the field says, or none where there is nothing to say: nothing is known yet, GitHub could not be asked (no
+/// repository, no `gh`, no login, no remote: the panel says why, in the words of `ship::explain`), or the branch has no pull request and
+/// nothing of its own to make one of.
+pub(in crate::workspace) fn chip(pr: Option<&Result<Option<Pr>, gitops::Error>>, graph: Option<&Result<Graph, gitops::Error>>) -> Option<BranchChip> {
+    match pr? {
+        Err(_) => None,
+        Ok(Some(pr)) => Some(pr_chip(pr)),
+        Ok(None) => {
+            let graph = graph?.as_ref().ok()?;
+            has_own_commits(graph).then(|| BranchChip { words: "Create pull request".to_string(), tone: None })
+        }
+    }
+}
+
+// ---- the block ------------------------------------------------------------------------------
+
+fn conflicts_said(count: usize, many: bool) -> String {
+    match (count, many) {
+        (_, true) => "many conflicts".to_string(),
+        (1, _) => "1 conflict".to_string(),
+        (count, _) => format!("{} conflicts", crate::diff::thousands(count)),
+    }
+}
+
+/// The conflicts of the probe: how many places clash, and whether there are more files than were read.
+fn clashing(probe: Option<&Result<Probe, gitops::Error>>) -> Option<(usize, bool)> {
+    match probe {
+        Some(Ok(Probe::Conflicts { hunks, many, .. })) => Some((*hunks, *many)),
+        _ => None,
+    }
+}
+
+/// The rows of the graph, each with how long ago it was written and, for a commit of the base that the probe found to clash with the
+/// branch, in how many places.
+fn lines(graph: &Graph, probe: Option<&Result<Probe, gitops::Error>>, now: i64) -> Vec<Line> {
+    let clashes = |oid: &str| -> Option<usize> {
+        let Some(Ok(Probe::Conflicts { files, .. })) = probe else { return None };
+        let total: usize = files.iter().filter(|file| file.by.as_ref().is_some_and(|by| by.oid == oid)).map(|file| file.hunks).sum();
+        (total > 0).then_some(total)
+    };
+    graph
+        .rows
+        .iter()
+        .map(|row| Line {
+            lane: row.lane,
+            short: row.commit.short.clone(),
+            subject: row.commit.subject.clone(),
+            age: crate::elapsed::span((now - row.commit.time).max(0)),
+            fork: row.fork,
+            clashes: if row.lane == Lane::Base { clashes(&row.commit.oid) } else { None },
+            names: row.refs.clone(),
+        })
+        .collect()
+}
+
+fn earlier_said(graph: &Graph) -> Option<String> {
+    (graph.earlier > 0).then(|| format!("+{}{} earlier", crate::diff::thousands(graph.earlier), if graph.capped { "+" } else { "" }))
+}
+
+/// The line about the checks, only where something is not green: how many of how many are running, failing, or (when it is something
+/// else that holds the pull request back) have passed.
+fn checks_line(pr: &Pr) -> Option<String> {
+    if pr.state != PrState::Open || pr.checks.items.is_empty() || is_ready(pr) {
+        return None;
+    }
+    let total = pr.checks.items.len();
+    Some(match pr.checks.summary {
+        Summary::Pending(running) => format!("{running} of {total} running"),
+        Summary::Failing(failing) => format!("{failing} of {total} failing"),
+        Summary::Passing => format!("{total} of {total} checks passed"),
+        Summary::None | Summary::Unknown => return None,
+    })
+}
+
+/// The block for a branch that has a pull request.
+fn with_pull_request(pr: &Pr, graph: Option<&Graph>, probe: Option<&Result<Probe, gitops::Error>>, merge_door: bool, now: i64) -> Plan {
+    let holds = pr.holds();
+    let first = holds.first();
+    let state = match pr.state {
+        PrState::Open if pr.draft => "Draft",
+        PrState::Open => "Open",
+        PrState::Closed => "Closed",
+        PrState::Merged => "Merged",
+    };
+    let conflicts = holds.contains(&Hold::Conflicts);
+    let clash = if conflicts { clashing(probe) } else { None };
+    let verdict = match first {
+        None => Verdict { words: "ready".to_string(), tone: Tone::Done, conflicts: None },
+        Some(Hold::Merged) => Verdict { words: format!("merged into {}", pr.base), tone: Tone::Done, conflicts: None },
+        Some(Hold::Closed) => Verdict { words: "closed without merging".to_string(), tone: Tone::Quiet, conflicts: None },
+        Some(Hold::Pending { .. }) => Verdict { words: "waiting for checks".to_string(), tone: Tone::Waiting, conflicts: None },
+        Some(Hold::Failing { count, .. }) => {
+            Verdict { words: if *count == 1 { "1 check failing".to_string() } else { format!("{count} checks failing") }, tone: Tone::Danger, conflicts: None }
+        }
+        Some(Hold::Conflicts) => match clash {
+            Some((count, many)) => Verdict { words: conflicts_said(count, many), tone: Tone::Waiting, conflicts: Some(count) },
+            None => Verdict { words: format!("conflicts with {}", pr.base), tone: Tone::Waiting, conflicts: None },
+        },
+        Some(other) => Verdict { words: hold_words(other, &pr.base), tone: hold_tone(other), conflicts: None },
+    };
+    // The one thing to do: settle the conflicts of an open pull request (what the first hold says is not always that, so it is looked
+    // for in all of them, since a failing check and a conflict can stand together and the conflict is what the person can settle with the
+    // agent at once); merge one that nothing holds back; and where the checks run or something else is waited for, nothing.
+    let foot = if pr.state != PrState::Open {
+        None
+    } else if conflicts {
+        let words = match clash {
+            Some((count, many)) => conflicts_said(count, many),
+            None => format!("conflicts with {}", pr.base),
+        };
+        Some(Foot { words, tone: Tone::Waiting, button: Some(Button::ResolveConflicts) })
+    } else if holds.is_empty() {
+        Some(Foot { words: "Ready to merge".to_string(), tone: Tone::Done, button: merge_door.then_some(Button::Merge) })
+    } else {
+        None
+    };
+    // While the checks run the button is not there, whatever else is true.
+    let foot = foot.map(|mut foot| {
+        if holds.iter().any(|hold| matches!(hold, Hold::Pending { .. })) {
+            foot.button = None;
+        }
+        foot
+    });
+    Plan {
+        head: Head { title: format!("#{} {}", pr.number, pr.title), state },
+        verdict,
+        rows: graph.map(|graph| lines(graph, probe, now)).unwrap_or_default(),
+        earlier: graph.and_then(earlier_said),
+        checks: checks_line(pr),
+        foot,
+        tone: first.map_or(Tone::Done, hold_tone),
+    }
+}
+
+/// The block for a branch that has no pull request: its commits beside the base, what the merge would be, and the one button that makes
+/// one, or settles the conflicts first where there are any.
+fn without_pull_request(graph: &Graph, probe: Option<&Result<Probe, gitops::Error>>, now: i64) -> Plan {
+    let ahead = graph.rows.iter().filter(|row| row.lane == Lane::Branch).count() + graph.earlier;
+    let clash = clashing(probe);
+    let verdict = match (clash, probe) {
+        (Some((count, many)), _) => Verdict { words: conflicts_said(count, many), tone: Tone::Waiting, conflicts: Some(count) },
+        (None, Some(Ok(Probe::Clean { base }))) => Verdict { words: format!("merges cleanly with {base}"), tone: Tone::Done, conflicts: None },
+        _ => Verdict { words: format!("into {}", graph.base), tone: Tone::Quiet, conflicts: None },
+    };
+    let foot = match clash {
+        Some((count, many)) => Some(Foot { words: conflicts_said(count, many), tone: Tone::Waiting, button: Some(Button::ResolveConflicts) }),
+        None if has_own_commits(graph) => {
+            let words = format!("{} commit{} on this branch", crate::diff::thousands(ahead), if ahead == 1 { "" } else { "s" });
+            Some(Foot { words, tone: Tone::Quiet, button: Some(Button::CreatePullRequest) })
+        }
+        None => None,
+    };
+    Plan {
+        head: Head { title: graph.branch.clone().unwrap_or_default(), state: "No pull request" },
+        verdict,
+        rows: lines(graph, probe, now),
+        earlier: earlier_said(graph),
+        checks: None,
+        foot,
+        tone: Tone::Quiet,
+    }
+}
+
+/// The block of the Branch view, or none where there is nothing to show: nothing is known yet, or the branch has neither a pull request nor
+/// anything of its own (the folder is on its base). Where GitHub could not be asked the graph and the probe still tell what they can, and
+/// the foot has the words of what is the matter (`problem`, from `ship::explain`) and no button.
+pub(in crate::workspace) fn plan(facts: &Facts, problem: Option<&str>) -> Option<Plan> {
+    let graph = facts.graph.and_then(|graph| graph.as_ref().ok());
+    match facts.pr? {
+        Ok(Some(pr)) => Some(with_pull_request(pr, graph, facts.probe, facts.merge_door, facts.now)),
+        Ok(None) => {
+            let graph = graph?;
+            has_own_commits(graph).then(|| without_pull_request(graph, facts.probe, facts.now))
+        }
+        Err(_) => {
+            let graph = graph?;
+            if !has_own_commits(graph) {
+                return None;
+            }
+            let mut plan = without_pull_request(graph, facts.probe, facts.now);
+            plan.foot = problem.map(|words| Foot { words: words.to_string(), tone: Tone::Quiet, button: None });
+            Some(plan)
+        }
+    }
+}
+
+/// How tall the block is drawn, in points, for the rows of a list under it that stand at a place it must account for: every part has one
+/// fixed height and every line is cut with an ellipsis, so this is a sum and not a measure.
+pub(in crate::workspace) fn height(plan: &Plan) -> f32 {
+    const HEAD: f32 = 28.0;
+    const VERDICT: f32 = 24.0;
+    const ROW: f32 = 24.0;
+    const LINE: f32 = 22.0;
+    const FOOT: f32 = 36.0;
+    const GAP: f32 = 8.0;
+    HEAD + VERDICT
+        + plan.rows.len() as f32 * ROW
+        + if plan.earlier.is_some() { LINE } else { 0.0 }
+        + if plan.checks.is_some() { LINE } else { 0.0 }
+        + if plan.foot.is_some() { FOOT } else { 0.0 }
+        + GAP
+}
+
+// ---- the hover on the count of conflicts ----------------------------------------------------
+
+/// How many places the hover tells with their two sides, and how much of a path and of each side: the card holds 420 characters, and
+/// three places of about 130 fill it.
+const TIP_PLACES: usize = 3;
+const TIP_PATH: usize = 34;
+const TIP_SIDE: usize = 34;
+
+/// A text on one line and no longer than `most` characters; the end of a path is what tells it apart, the start of a line of code is.
+fn tip_cut(text: &str, most: usize, keep_end: bool) -> String {
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let letters: Vec<char> = flat.chars().collect();
+    if letters.len() <= most {
+        return flat;
+    }
+    if keep_end {
+        format!("\u{2026}{}", letters[letters.len() - (most - 1)..].iter().collect::<String>())
+    } else {
+        format!("{}\u{2026}", letters[..most - 1].iter().collect::<String>())
+    }
+}
+
+/// What a side wrote, for the hover: its lines on one, cut short, and `nothing` where it deleted what the other changed.
+fn side_said(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+    if lines.is_empty() {
+        return "nothing".to_string();
+    }
+    format!("\"{}\"", tip_cut(&lines.join(" / "), TIP_SIDE, false))
+}
+
+/// What the hover on the count of conflicts says: the title (`3 conflicts with main`), and for the first places that clash the file, the
+/// line and what each side wrote there (`src/a.rs:12 yours "let x = 1;" against main "let x = 2;"`), then how many more there are,
+/// as one line a card can wrap. A file that was read without its sides is its name and how many places it has. None where the probe
+/// found nothing to settle.
+pub(in crate::workspace) fn conflict_tip(probe: &Probe) -> Option<(String, String)> {
+    let Probe::Conflicts { base, files, hunks, .. } = probe else { return None };
+    let (mut items, mut told) = (Vec::new(), 0);
+    for clash in files {
+        if items.len() >= TIP_PLACES {
+            break;
+        }
+        let path = tip_cut(&clash.path, TIP_PATH, true);
+        if clash.sides.is_empty() {
+            items.push(format!("{path} ({})", if clash.hunks == 1 { "1 place".to_string() } else { format!("{} places", clash.hunks) }));
+            told += clash.hunks;
+            continue;
+        }
+        for place in &clash.sides {
+            if items.len() >= TIP_PLACES {
+                break;
+            }
+            items.push(format!(
+                "{path}:{} yours {} against {base} {}",
+                place.line,
+                side_said(&place.branch),
+                side_said(&place.base)
+            ));
+            told += 1;
+        }
+    }
+    let mut body = items.join("; ");
+    if *hunks > told {
+        let more = hunks - told;
+        body.push_str(&format!("; and {more} more {}", if more == 1 { "place" } else { "places" }));
+    }
+    Some((probe.line(), body))
+}
+
+#[cfg(test)]
+#[path = "branch_view_tests.rs"]
+mod tests;

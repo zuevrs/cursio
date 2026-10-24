@@ -214,6 +214,8 @@ impl Workspace {
                     self.keyboard_after_form(window, cx);
                 }
                 self.board_merged(root, branch, after.clone(), cx);
+                // The chip over the field of a Thread in this folder says what GitHub says now, and not what it said before the merge.
+                self.branch_fed(root, &Ok(after.clone()), cx);
                 cx.emit(WorkspaceEvent::Tell(merged_told(number, after.as_ref())));
             }
             Err(error) => {
