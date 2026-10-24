@@ -817,8 +817,10 @@ impl WelcomeView {
     fn install_lines(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         div().flex_none().w_full().flex().flex_col().gap(px(10.0)).pt(px(10.0)).children(firstrun::install_lines().into_iter().map(|(agent, line)| {
-            let id = format!("first-tab-install-{}", probe::slug(agent.title(), String::new));
+            let slug = probe::slug(agent.title(), String::new);
+            let id = format!("first-tab-install-{slug}");
             let name = id.clone();
+            let title_id = format!("first-tab-install-name-{slug}");
             let control = named(
                 widgets::button(SharedString::from(id), firstrun::RUN_IN_A_NEW_TAB, Kind::Quiet, theme)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.type_in_new_tab(line, cx))),
@@ -831,12 +833,18 @@ impl WelcomeView {
                 .child(
                     div()
                         .flex()
+                        .flex_wrap()
                         .items_center()
                         .justify_between()
-                        .gap(px(8.0))
-                        .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_dim).child(agent.title()))
-                        // The button's own padding is pulled back so that its word ends where the line's box ends.
-                        .child(div().flex_none().mr(px(-14.0)).child(control)),
+                        .gap_x(px(8.0))
+                        .child(named(
+                            div().flex_none().text_size(px(12.0)).text_color(theme.text_dim).child(agent.title()),
+                            move || title_id,
+                        ))
+                        // The button's own padding is pulled back so that its word ends where the line's box ends; where the row is too
+                        // narrow for the name and the word, the word goes under the name and starts where the name does (the name is
+                        // never cut: at 300 pt it was "Claud...").
+                        .child(div().flex_none().mx(px(-14.0)).child(control)),
                 )
                 .child(command_box(&theme, line))
         }))
