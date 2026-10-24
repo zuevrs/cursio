@@ -299,10 +299,13 @@ fn a_row_of_an_answer_that_begins_with_code_has_no_fence_and_no_language_word() 
 #[test]
 fn a_row_of_a_very_long_answer_reads_only_as_far_as_it_needs() {
     let long = format!("{}\n{}", "A first line. ".repeat(10_000), "x".repeat(100_000));
-    let began = std::time::Instant::now();
+    // What it costs is the work of this thread, which is its CPU clock and not the wall's: a process that is not run for seconds moves the
+    // wall clock for nothing.
+    let began = crate::testkit::mutate::thread_cpu_time();
     let words = answer_words(&long);
+    let took = crate::testkit::mutate::thread_cpu_time().saturating_sub(began);
     assert!(words.chars().count() <= 160 && words.starts_with("A first line."), "{words}");
-    assert!(began.elapsed() < std::time::Duration::from_millis(50), "a row of 140 KB took {:?}: the whole text was read", began.elapsed());
+    assert!(took < std::time::Duration::from_millis(50), "a row of 140 KB took {took:?} of CPU time: the whole text was read");
 }
 
 // ---- the strip's geometry --------------------------------------------------------------------------------------------------------
