@@ -1,18 +1,34 @@
 use super::*;
 
 /// The widths at which the bar's right side gives a part up, in a window with the tabs along the top at 1x: the traffic lights' room
-/// (88), the sessions' toggle (32), the list of tabs (48), the plus (32) and the gap beyond the free space (8) stand to the left, so the
-/// room is the window less 208. They are the widths at which the buttons, laid out as the bar lays them, end 12 points from the edge (the
-/// control dumps of the 300, 360 and 440 windows say so). The numbers are written out so that a move of a threshold is a change of this test.
+/// (88), the sessions' toggle (32), the layout button (32, in a window of 480 and up: `layout_button_drawn`), the list of tabs (48), the
+/// plus (32) and the gap beyond the free space (8) stand to the left, so the room is the window less 240 (less 208 under 480, where the
+/// button is not drawn). They are the widths at which the buttons, laid out as the bar lays them, end 12 points from the edge (the
+/// control dumps of the 300, 360 and 440 windows say so, and those have no layout button). The numbers are written out so that a move of
+/// a threshold is a change of this test.
+///
+/// Mended to the new fact when the layout button came (`tab_layout_button`, the owner's lift of 2026-10-24): the strip has 32 points less,
+/// so the project's chip, which stayed down to a window of 490, now goes under 522, and at 520, where the owner looked at the strip, it is
+/// not there (the real least window, 560, keeps it). The new task, the door and the files' button go at the widths they went at.
 #[test]
 fn the_bar_gives_up_the_project_then_the_new_task_and_the_door_then_the_files_as_the_window_narrows() {
-    let room = |window: f32| window - (88.0 + 32.0 + 48.0 + 32.0 + 8.0);
-    // The window of 520, where the owner looked at the strip, and every wider one: nothing is given up.
-    for window in [900.0, 640.0, 560.0, 520.0, 490.0] {
+    let room = |window: f32| {
+        let layout_button = if layout_button_drawn(window) { 32.0 } else { 0.0 };
+        window - (88.0 + 32.0 + layout_button + 48.0 + 32.0 + 8.0)
+    };
+    // From 522 up, every window the app opens (560 is the least) and the ones just under: nothing is given up.
+    for window in [900.0, 640.0, 560.0, 522.0] {
         assert_eq!(bar_keeps(room(window)), Keeps { project: true, tasks: true, files: true }, "{window}");
     }
-    // Under 490 the project's chip goes (the pane's head and the Sessions panel say it); the rest stays down to 380.
+    // Under 522 the project's chip goes (the pane's head and the Sessions panel say it); the rest stays down to 380. Under 480 the
+    // layout button is not drawn, and the room it took is back, which is why 479 has more room than 480.
+    assert_eq!(bar_keeps(room(521.0)), Keeps { project: false, tasks: true, files: true });
+    assert_eq!(bar_keeps(room(520.0)), Keeps { project: false, tasks: true, files: true });
+    assert_eq!(bar_keeps(room(490.0)), Keeps { project: false, tasks: true, files: true });
     assert_eq!(bar_keeps(room(489.0)), Keeps { project: false, tasks: true, files: true });
+    assert_eq!(bar_keeps(room(480.0)), Keeps { project: false, tasks: true, files: true });
+    assert_eq!(room(479.0), 479.0 - 208.0);
+    assert_eq!(room(480.0), 480.0 - 240.0);
     assert_eq!(bar_keeps(room(440.0)), Keeps { project: false, tasks: true, files: true });
     assert_eq!(bar_keeps(room(380.0)), Keeps { project: false, tasks: true, files: true });
     // 379 to 308: a new task and the door go too; the search, the files' button and the menu stay.

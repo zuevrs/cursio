@@ -27,6 +27,13 @@ pub(super) fn strip_is_drawn(vertical: bool, covered: bool) -> bool {
     !vertical && !covered
 }
 
+/// Whether the strip has the layout button (`Workspace::layout_toggle`) in a window this wide: only where the list that it leads to could
+/// be drawn (`sidebar::WINDOW_LEAST`). A narrower window has the strip whatever `tabs` says, so the button would be pressed and nothing
+/// would change that the person could see. The list's first row is drawn only that wide already, so it asks nothing.
+pub(super) fn layout_button_drawn(window_width: f32) -> bool {
+    window_width >= crate::sidebar::WINDOW_LEAST
+}
+
 /// Whether the rows of the vertical sidebar are built and drawn: only when the sidebar is on screen and no full-screen
 /// overview or sheet covers the area under the bar.
 pub(super) fn sidebar_rows_drawn(vertical: bool, overview_open: bool, covered: bool) -> bool {
@@ -201,6 +208,22 @@ impl Workspace {
         )
     }
 
+    /// The button that takes the tabs from the strip to the list at the left, and from the list back to the strip. It stands right after the
+    /// Sessions button in both places, and says where it goes: the list from the strip, the strip from the list. It is one more door to
+    /// what the View menu's item and the palette do (`on_toggle_tab_layout`: the `tabs` setting is flipped by that one handler and
+    /// the shell's save, and this button has no rule of its own). It has no key: the menu's item has none. The strip's window draws it
+    /// only where the list could be drawn (`layout_button_drawn`); the list is drawn only there already.
+    pub(super) fn layout_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let (icon, words) = if self.vertical() { (assets::PANEL_TOP, "Horizontal tabs") } else { (assets::LIST, "Vertical tabs") };
+        probe::named(
+            controls::icon_button("tabs-layout", icon, self.theme)
+                .on(Tone::Ground)
+                .tooltip(widgets::tip(words, None, None, self.theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.on_toggle_tab_layout(&ToggleTabLayout, window, cx))),
+            || "tabs-layout".to_string(),
+        )
+    }
+
     /// The bar over the panes, from `left` (where the sidebar ends: nothing without one) to the right edge of the window.
     pub(super) fn render_bar(&self, left: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
@@ -216,6 +239,10 @@ impl Workspace {
         let front = top.front_in_bar.then(|| self.render_front_tab(left == 0.0, cx));
 
         let sessions_toggle = self.sessions_toggle(cx);
+        // The strip has the layout button, after the sessions' toggle, in a window that the list could be drawn in.
+        let window_width = f32::from(crate::scale::viewport(window).width);
+        let layout_button = draw_strip && layout_button_drawn(window_width);
+        let layout_toggle = layout_button.then(|| self.layout_toggle(cx));
         let agents = self.agents(cx);
         let (host, pinned_row, strip_row, has_pins, no_room, hidden, more_before, more_after) = if draw_strip {
             // The machines are told apart only when there is more than one: with this Mac alone a chip would say its name to nobody.
@@ -630,15 +657,16 @@ impl Workspace {
         } else {
             left_room(window.is_fullscreen(), crate::scale::factor())
         };
-        // What stands to the left of the right side and does not give way: the traffic lights' room, the sessions' toggle, the least of
-        // the tabs (the list of them and the plus), and the gap that the free space between them and the right side has on its far side
-        // (it has none of its own when there is no room, but the bar's gap is there on both sides of it); the right side then keeps what
-        // the rest is wide enough for.
+        // What stands to the left of the right side and does not give way: the traffic lights' room, the sessions' toggle, the layout
+        // button (where the strip has it), the least of the tabs (the list of them and the plus), and the gap that the free space between
+        // them and the right side has on its far side (it has none of its own when there is no room, but the bar's gap is there on both
+        // sides of it); the right side then keeps what the rest is wide enough for.
         let taken = pad_left
             + if top.sessions_in_sidebar { 0.0 } else { controls::ICON_BUTTON + controls::SM }
+            + if layout_button { controls::ICON_BUTTON + controls::SM } else { 0.0 }
             + if draw_strip { tabs::ALL_TABS_ROOM + controls::ICON_BUTTON + controls::SM } else { 0.0 }
             + controls::SM;
-        let keeps = bar_keeps(f32::from(crate::scale::viewport(window).width) - left - taken);
+        let keeps = bar_keeps(window_width - left - taken);
         div()
             .absolute()
             .top_0()
@@ -664,6 +692,7 @@ impl Workspace {
                 )
             })
             .when(!top.sessions_in_sidebar, |this| this.child(sessions_toggle))
+            .children(layout_toggle)
             // The machines, only when there is more than one to tell apart.
             .when(draw_strip, |this| {
                 this.children(host)
