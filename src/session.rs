@@ -390,9 +390,21 @@ const GIVE_UP: Duration = Duration::from_secs(4);
 /// moving from one network to another.
 const GIVE_UP_REMOTE: Duration = Duration::from_secs(60);
 
-/// How long a server has to answer a greeting.
+/// How long a server has to answer a greeting: the standalone server on this Mac, which is a process of its own.
 const GREETING: Duration = Duration::from_secs(3);
+/// The same for a computer across the network.
 const GREETING_REMOTE: Duration = Duration::from_secs(20);
+/// The same for the window's own server, a thread of this process (`Session::connect(false)`: every scripted start, `CURSIO_PERSIST=0`,
+/// and the fallback of a standalone server that was not there). Nothing outside the process is waited for, so a greeting that is late
+/// means that this process was not run for that long (a loaded machine, a stopped one), and not that the server is stuck: after 3 s
+/// that was `Err WouldBlock`, a false "not available" line and a second server. One that is stuck is still given up on, a little later.
+const GREETING_INSIDE: Duration = Duration::from_secs(20);
+
+/// How long the greeting of a stream is waited for: what its `Reach` says, and for a stream with none, which is the window's own
+/// server, `GREETING_INSIDE`.
+fn greeting_wait(reach: Option<&Reach>) -> Duration {
+    reach.map_or(GREETING_INSIDE, |reach| reach.greeting)
+}
 
 /// How a window finds its server again after the conversation broke.
 #[derive(Clone)]
@@ -733,7 +745,7 @@ impl Session {
     }
 
     fn over(stream: UnixStream, persistent: bool, reach: Option<Reach>) -> std::io::Result<Session> {
-        let open = greet(stream, reach.as_ref().map_or(GREETING, |reach| reach.greeting))?;
+        let open = greet(stream, greeting_wait(reach.as_ref()))?;
         // Panes that nobody here asked for have numbers of their own.
         let first_free = open
             .panes
@@ -1846,6 +1858,11 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
 #[cfg(test)]
 #[path = "session_ends_tests.rs"]
 mod ends_tests;
+
+/// How long a greeting is waited for on each road (`greeting_wait`).
+#[cfg(test)]
+#[path = "session_greeting_tests.rs"]
+mod greeting_tests;
 
 #[cfg(test)]
 mod tests {
