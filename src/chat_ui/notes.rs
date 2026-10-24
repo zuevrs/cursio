@@ -86,11 +86,13 @@ fn first_sentence(line: &str, fits: Fits) -> Option<(String, String)> {
 /// As many whole words of a line as stand on one line, and the mark that there is more. A word that is longer than the line (an
 /// address) is cut where the line ends, for there is no space to cut it at.
 fn cut_at_a_word(line: &str, fits: Fits) -> String {
+    use unicode_segmentation::UnicodeSegmentation;
     const MORE: char = '\u{2026}';
     let fitting = |cut: &&str| !cut.is_empty() && fits(&format!("{cut}{MORE}"), true);
     let ends = line.match_indices(' ').map(|(at, _)| at).chain(std::iter::once(line.len())).rev();
     let by_words = ends.map(|end| line[..end].trim_end_matches([' ', ',', ';', ':', '-', '.'])).find(fitting);
-    let by_letters = || line.char_indices().map(|(at, _)| &line[..at]).rev().find(fitting);
+    // The cut by letters is the last edge of a whole cluster that fits, never inside a family of emoji or between a letter and its accent.
+    let by_letters = || line.grapheme_indices(true).map(|(at, _)| &line[..at]).rev().find(fitting);
     format!("{}{MORE}", by_words.or_else(by_letters).unwrap_or_default())
 }
 

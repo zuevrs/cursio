@@ -64,12 +64,10 @@ pub struct ImportView {
 
 /// The end of a long path, the part that says where it is.
 fn tail(text: &str, most: usize) -> String {
-    let count = text.chars().count();
-    if count <= most {
+    if text.chars().count() <= most {
         return text.to_string();
     }
-    let end: String = text.chars().skip(count - (most - 1)).collect();
-    format!("\u{2026}{end}")
+    format!("\u{2026}{}", crate::graphemes::tail(text, most.saturating_sub(1)))
 }
 
 impl ImportView {
@@ -594,3 +592,5 @@ impl Render for ImportView {
 
 #[cfg(all(test, feature = "offscreen"))]
 mod keys_tests;
+#[cfg(test)]
+mod hostile_tests;

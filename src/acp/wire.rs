@@ -236,7 +236,7 @@ pub(super) fn commands_of(update: &Value) -> Vec<chat::Command> {
         if items.iter().any(|known| known.name == name) {
             continue;
         }
-        let clip = |words: &str, most: usize| -> String { words.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(most).collect() };
+        let clip = |words: &str, most: usize| -> String { crate::graphemes::head(&words.split_whitespace().collect::<Vec<_>>().join(" "), most).to_string() };
         items.push(chat::Command {
             name: name.to_string(),
             about: text(command, "description").map(|words| clip(words, 240)).unwrap_or_default(),
@@ -331,6 +331,8 @@ pub(super) fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     value.get(key)?.as_str()
 }
 
+#[cfg(test)]
+mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

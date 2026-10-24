@@ -417,7 +417,7 @@ impl Table {
             row.resize(columns, String::new());
             for cell in row.iter_mut() {
                 if cell.chars().count() > MOST_CELL {
-                    *cell = format!("{}\u{2026}", cell.chars().take(MOST_CELL).collect::<String>());
+                    *cell = format!("{}\u{2026}", crate::graphemes::head(cell, MOST_CELL));
                 }
             }
         }
@@ -863,6 +863,8 @@ impl ChatView {
     }
 }
 
+#[cfg(test)]
+mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

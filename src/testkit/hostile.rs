@@ -157,32 +157,30 @@ pub fn assert_cut_whole(text: &str, most: usize, out: &str) {
     assert_whole_start(text, out.strip_suffix('\u{2026}').unwrap_or(out));
 }
 
-/// The letters of `kept`, blanks aside, are those of a start of `text` that ends where a cluster ends. A cut that falls inside a cluster
-/// (after the first member of a family, between the two letters of a flag, between a letter and its accent) is told with the text.
-pub fn assert_whole_start(text: &str, kept: &str) {
+/// Whether the letters of `kept`, blanks aside, are those of a start of `text` that ends where a cluster ends.
+pub fn is_whole_start(text: &str, kept: &str) -> bool {
     let want = bare(kept);
     if want.is_empty() {
-        return;
+        return true;
     }
     let mut seen = String::new();
     for cluster in text.graphemes(true) {
         seen.extend(cluster.chars().filter(|ch| !ch.is_whitespace()));
         if seen == want {
-            return;
+            return true;
         }
         if seen.len() > want.len() {
             break;
         }
     }
-    panic!("{kept:?} does not end where a cluster of {text:?} ends: a family, a flag or a letter with its accent was cut in two");
+    false
 }
 
-/// The same for the end of a text (a cut that keeps the tail, or the tail of a cut in the middle): `kept` is what begins where a cluster of
-/// `text` begins.
-pub fn assert_whole_end(text: &str, kept: &str) {
+/// Whether the letters of `kept`, blanks aside, are those of an end of `text` that begins where a cluster begins.
+pub fn is_whole_end(text: &str, kept: &str) -> bool {
     let want = bare(kept);
     if want.is_empty() {
-        return;
+        return true;
     }
     let mut seen: Vec<char> = Vec::new();
     for cluster in text.graphemes(true).rev() {
@@ -190,13 +188,57 @@ pub fn assert_whole_end(text: &str, kept: &str) {
         letters.extend(seen);
         seen = letters;
         if seen.iter().collect::<String>() == want {
-            return;
+            return true;
         }
         if seen.len() > want.chars().count() {
             break;
         }
     }
-    panic!("{kept:?} does not begin where a cluster of {text:?} begins: a family, a flag or a letter with its accent was cut in two");
+    false
+}
+
+/// The letters of `kept`, blanks aside, are those of a start of `text` that ends where a cluster ends. A cut that falls inside a cluster
+/// (after the first member of a family, between the two letters of a flag, between a letter and its accent) is told with the text.
+pub fn assert_whole_start(text: &str, kept: &str) {
+    assert!(
+        is_whole_start(text, kept),
+        "{kept:?} does not end where a cluster of {text:?} ends: a family, a flag or a letter with its accent was cut in two"
+    );
+}
+
+/// The same for the end of a text (a cut that keeps the tail, or the tail of a cut in the middle): `kept` is what begins where a cluster of
+/// `text` begins.
+pub fn assert_whole_end(text: &str, kept: &str) {
+    assert!(
+        is_whole_end(text, kept),
+        "{kept:?} does not begin where a cluster of {text:?} begins: a family, a flag or a letter with its accent was cut in two"
+    );
+}
+
+/// What a cut of `text` in the middle (`start` then the ellipsis then `end`, as a path or a name is cut) owes: no more letters than `most`,
+/// and, for some ellipsis of `out`, a `start` that ends where a cluster of `text` ends and an `end` that begins where one begins. A text that
+/// was not cut is its own answer.
+pub fn assert_cut_ends(text: &str, most: usize, out: &str) {
+    let letters = out.chars().count();
+    assert!(letters <= most.max(1), "{letters} letters in {out:?}, and {most} were asked for");
+    if out == text {
+        return;
+    }
+    let whole = out.match_indices('\u{2026}').any(|(at, mark)| is_whole_start(text, &out[..at]) && is_whole_end(text, &out[at + mark.len()..]));
+    assert!(whole, "{out:?} is not a start and an end of {text:?}, each at the edge of a cluster: a family, a flag or a letter with its accent was cut in two");
+}
+
+/// What a cut that keeps the end of `text` (the ellipsis, then the tail, as the end of a long path is shown) owes: no more letters than
+/// `most`, and a tail that begins where a cluster of `text` begins.
+pub fn assert_cut_tail(text: &str, most: usize, out: &str) {
+    let letters = out.chars().count();
+    assert!(letters <= most.max(1), "{letters} letters in {out:?}, and {most} were asked for");
+    if out == text {
+        return;
+    }
+    let kept = out.strip_prefix('\u{2026}').unwrap_or_else(|| panic!("{out:?} is a cut that does not begin with the mark"));
+    assert!(bare(text).ends_with(&bare(kept)), "{out:?} is not the end of the text");
+    assert_whole_end(text, kept);
 }
 
 /// Runs `work` over `base` with each of the short hostile texts put in at each place where a letter of `base` ends: a file that was
@@ -294,5 +336,21 @@ mod tests {
         assert!(catch_unwind(|| assert_cut_whole("abcdef", 3, "abcd")).is_err(), "more letters than asked for");
         assert_cut_whole("e\u{301}e\u{301}e\u{301}", 3, "e\u{301}\u{2026}");
         assert!(catch_unwind(|| assert_cut_whole("e\u{301}e\u{301}e\u{301}", 3, "ee")).is_err());
+    }
+
+    #[test]
+    fn a_cut_in_the_middle_and_one_that_keeps_the_end_are_told_where_they_tear_a_cluster() {
+        let family = "\u{1F468}\u{200d}\u{1F469}\u{200d}\u{1F467}\u{200d}\u{1F466}";
+        let text = format!("ab{family}cd{family}ef");
+        assert_cut_ends(&text, 7, "ab\u{2026}ef");
+        assert_cut_ends(&text, 17, &format!("ab{family}\u{2026}ef"));
+        assert!(catch_unwind(|| assert_cut_ends(&text, 7, "ab\u{1F468}\u{2026}ef")).is_err(), "half a family at the start");
+        assert!(catch_unwind(|| assert_cut_ends(&text, 7, "ab\u{2026}\u{1F466}ef")).is_err(), "the last member of a family at the end");
+        assert!(catch_unwind(|| assert_cut_ends(&text, 3, "ab\u{2026}ef")).is_err(), "more letters than asked for");
+        assert_cut_ends("short", 9, "short");
+        assert_cut_tail(&text, 3, "\u{2026}ef");
+        assert_cut_tail(&text, 12, &format!("\u{2026}cd{family}ef"));
+        assert!(catch_unwind(|| assert_cut_tail(&text, 12, &format!("\u{2026}\u{1F466}cd{family}ef"))).is_err(), "the end of a family");
+        assert!(catch_unwind(|| assert_cut_tail(&text, 12, "ef")).is_err(), "a cut says that it is one");
     }
 }

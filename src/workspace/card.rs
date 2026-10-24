@@ -700,10 +700,9 @@ fn middle(path: &str, most: usize) -> String {
             }
         }
     }
-    let chars: Vec<char> = path.chars().collect();
     let keep = most - 1;
     let (start, end) = (keep.div_ceil(2), keep / 2);
-    format!("{}\u{2026}{}", chars[..start].iter().collect::<String>(), chars[chars.len() - end..].iter().collect::<String>())
+    format!("{}\u{2026}{}", crate::graphemes::head(path, start), crate::graphemes::tail(path, end))
 }
 
 // The head of the panel at the right (`files_view`): the switch between Files and Changes, the chip of the pull request when the

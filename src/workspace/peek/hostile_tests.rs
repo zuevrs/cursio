@@ -11,9 +11,12 @@ fn a_file_name_cut_from_its_middle_is_in_so_many_letters_and_keeps_its_start() {
             let out = cut_name(&name, most);
             assert!(out.chars().count() <= most.max(2), "{} letters in {out:?} for {most}", out.chars().count());
             if name.chars().count() > most.max(2) {
+                // The start stands in the first place, or is left out whole (the mark first) where its first cluster is longer than the room
+                // it has: this pin said the first letter of the name, and a family of emoji was kept as its first member (`graphemes`).
                 let first = out.chars().next();
-                assert_eq!(first, name.chars().next(), "{out:?}");
+                assert!(first == name.chars().next() || first == Some('\u{2026}'), "{out:?}");
             }
+            hostile::assert_cut_ends(&name, most.max(2), &out);
         }
     });
 }

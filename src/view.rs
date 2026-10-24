@@ -1840,14 +1840,7 @@ impl TerminalView {
         let preview_lines: Vec<String> = all_lines
             .into_iter()
             .take(4)
-            .map(|line| {
-                let trimmed: String = line.chars().take(72).collect();
-                if line.chars().count() > 72 {
-                    format!("{trimmed}...")
-                } else {
-                    trimmed
-                }
-            })
+            .map(preview_line)
             .collect();
         let preview = if lines > 4 {
             format!("{}\n...", preview_lines.join("\n"))
@@ -2915,6 +2908,15 @@ pub(crate) fn paste_lines(text: &str) -> Vec<&str> {
     trimmed.split("\r\n").flat_map(|part| part.split(['\n', '\r'])).collect()
 }
 
+/// A line of a paste as the confirmation shows it: at most 72 characters, cut between whole clusters, and `...` where it was cut.
+fn preview_line(line: &str) -> String {
+    if line.chars().count() > 72 {
+        format!("{}...", crate::graphemes::head(line, 72))
+    } else {
+        line.to_string()
+    }
+}
+
 /// Whether a paste needs confirmation: when `paste_confirm` is on and `bracketed_paste` is off, a paste of two or more
 /// lines returns the number of lines so the pane can ask first.
 pub(crate) fn needs_paste_confirm(text: &str, bracketed_paste: bool, paste_confirm: bool) -> Option<usize> {
@@ -3279,3 +3281,5 @@ mod tests {
 
 #[cfg(all(test, feature = "offscreen"))]
 mod hint_window_tests;
+#[cfg(test)]
+mod hostile_tests;

@@ -264,7 +264,7 @@ fn failure_of(log: &ChatLog) -> (String, Vec<String>) {
             .map(str::trim)
             .filter(|line| !line.is_empty())
             .take(MOST_DETAILS)
-            .map(|line| line.chars().take(DETAIL_LINE).collect())
+            .map(|line| crate::graphemes::head(line, DETAIL_LINE).to_string())
             .collect(),
         _ => Vec::new(),
     };
@@ -311,7 +311,7 @@ fn refusal_of(log: &ChatLog) -> Option<String> {
 fn detail_lines(words: &str, printed: &[String]) -> Vec<String> {
     let said = plain_error(words).details;
     let mut lines: Vec<String> = Vec::new();
-    for line in said.lines().map(str::trim).filter(|line| !line.is_empty()).map(|line| line.chars().take(DETAIL_LINE).collect::<String>()).chain(printed.iter().cloned()) {
+    for line in said.lines().map(str::trim).filter(|line| !line.is_empty()).map(|line| crate::graphemes::head(line, DETAIL_LINE).to_string()).chain(printed.iter().cloned()) {
         if !lines.contains(&line) {
             lines.push(line);
         }

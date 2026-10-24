@@ -257,8 +257,8 @@ fn first_line(text: &str) -> String {
 /// A request as a tooltip holds it: not more than a few hundred characters.
 fn clipped(text: &str) -> String {
     const MOST: usize = 320;
-    match text.char_indices().nth(MOST) {
-        Some((end, _)) => format!("{}\u{2026}", text[..end].trim_end()),
+    match text.chars().nth(MOST) {
+        Some(_) => format!("{}\u{2026}", crate::graphemes::head(text, MOST).trim_end()),
         None => text.to_string(),
     }
 }
@@ -277,6 +277,8 @@ fn ask_row(line: &AskLine, theme: Theme) -> gpui_kit::Div {
         .child(div().text_size(px(11.0)).text_color(theme.text_faint).truncate().child(SharedString::from(line.sub.clone())))
 }
 
+#[cfg(test)]
+mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

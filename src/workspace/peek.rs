@@ -128,17 +128,17 @@ fn path_room(width: f32, counts: Option<&diff::Count>, parts: Parts) -> usize {
 /// A file name cut to at most `most` letters from its middle, so that its start and its extension stay.
 fn cut_name(name: &str, most: usize) -> String {
     let most = most.max(2);
-    let chars: Vec<char> = name.chars().collect();
-    if chars.len() <= most {
+    let count = name.chars().count();
+    if count <= most {
         return name.to_string();
     }
     let ext = name
         .rfind('.')
         .map(|at| name[at..].chars().count())
-        .filter(|ext| *ext + 2 < most && *ext < chars.len())
+        .filter(|ext| *ext + 2 < most && *ext < count)
         .unwrap_or(0);
     let start = (most - 1 - ext).max(1);
-    format!("{}\u{2026}{}", chars[..start].iter().collect::<String>(), chars[chars.len() - ext..].iter().collect::<String>())
+    format!("{}\u{2026}{}", crate::graphemes::head(name, start), crate::graphemes::tail(name, ext))
 }
 
 /// A path as the head says it: the folders it is in and the name of the file, in at most `most` letters. The name is what tells

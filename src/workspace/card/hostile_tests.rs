@@ -11,5 +11,9 @@ fn a_path_cut_from_its_middle_for_a_card_is_in_so_many_letters() {
             let out = middle(&path, most);
             assert!(out.chars().count() <= most.max(1), "{} letters in {out:?} for {most}", out.chars().count());
         }
+        // A name with no folder in it is cut in its own middle, each end of the cut a whole cluster.
+        for name in [text.replace('/', "_"), format!("{}.rs", text.replace('/', "_"))] {
+            hostile::assert_cut_ends(&name, most.max(1), &middle(&name, most));
+        }
     });
 }

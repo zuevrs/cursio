@@ -311,7 +311,7 @@ pub fn link_of(params: &Value) -> Option<Link> {
     let said = text(params, "message").unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
     let mut message: String = said.chars().filter(|ch| !ch.is_control()).collect();
     if message.chars().count() > MOST_MESSAGE {
-        message = message.chars().take(MOST_MESSAGE - 1).collect();
+        message = crate::graphemes::head(&message, MOST_MESSAGE - 1).to_string();
         message.push('\u{2026}');
     }
     Some(Link { url: url.to_string(), domain, message })
@@ -373,6 +373,8 @@ pub fn number_of(text: &str, whole: bool) -> Option<Value> {
 pub const YES: &str = "Yes";
 pub const NO: &str = "No";
 
+#[cfg(test)]
+mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
