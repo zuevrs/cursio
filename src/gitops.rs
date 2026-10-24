@@ -171,7 +171,7 @@ fn gist(output: &str) -> String {
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Error::NoGit => write!(f, "git is not installed"),
+            Error::NoGit => f.write_str(disk::GIT_NOT_INSTALLED),
             Error::NotARepo => write!(f, "this folder is not a git repository"),
             Error::BadPath { path } => write!(f, "not a path inside the project: {path}"),
             Error::NoChange { path } => write!(f, "nothing has changed at {path}"),

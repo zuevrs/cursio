@@ -82,6 +82,17 @@ fn a_file_of_the_project_that_cannot_be_read_says_why_in_plain_words() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn git_that_is_not_there_is_one_sentence_for_the_tools_the_checkpoints_and_the_diff_of_a_file() {
+    // An agent reads it in the JSON of `cursio git`, one that runs `cursio checkpoint` reads it on its error line, and a person reads
+    // it in the diff pane when git cannot be found for the file that was clicked: one fact, one sentence.
+    let tools = crate::gitops::Error::NoGit.to_string();
+    assert_eq!(tools, "git is not installed");
+    assert_eq!(crate::checkpoint::Error::NoGit.to_string(), tools, "the checkpoints say it as the tools do");
+    // What asks git for a file's diff (`disk::ask_git`) says the same, as it takes its words from the one place the other two do.
+    assert_eq!(crate::disk::GIT_NOT_INSTALLED, tools);
+}
+
 #[cfg(feature = "gui")]
 #[test]
 fn a_picture_of_the_screen_that_cannot_be_kept_says_why() {

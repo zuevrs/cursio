@@ -634,6 +634,10 @@ pub fn git() -> Option<PathBuf> {
     })
 }
 
+/// What it says when `git` finds no git: one sentence for the one fact, whoever tells it (`gitops::Error::NoGit`, which an agent reads
+/// in the JSON of the tools, `checkpoint::Error::NoGit` and what asks git here, whose words are shown in the diff pane).
+pub(crate) const GIT_NOT_INSTALLED: &str = "git is not installed";
+
 /// The most that is taken of what git says at once; what is more is read and let go.
 const GIT_MOST: u64 = 4 * 1024 * 1024;
 
@@ -641,7 +645,7 @@ const GIT_MOST: u64 = 4 * 1024 * 1024;
 /// agent makes at the same time is not made to fail by it), starts no daemon,
 /// and does not wait for a password. What it wrote, when it said it in time.
 pub(crate) fn ask_git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
-    let program = git().ok_or("git is not here")?;
+    let program = git().ok_or(GIT_NOT_INSTALLED)?;
     let mut command = Command::new(program);
     command
         .args(["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=off"])

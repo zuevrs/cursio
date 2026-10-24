@@ -143,7 +143,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Error::NoGit => write!(f, "git is not here"),
+            Error::NoGit => f.write_str(crate::disk::GIT_NOT_INSTALLED),
             Error::NotARepo(why) => write!(f, "{why}"),
             Error::TooBig { what, files, bytes } => {
                 write!(f, "no checkpoint: this folder has {what} ({files} files, {})", size_words(*bytes))
