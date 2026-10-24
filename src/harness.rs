@@ -134,7 +134,7 @@
 //!                     the caret is in it, in UTF-16 units. `describe` lists it as `[composing: ...]`
 //! commit TEXT         what it does when the word is chosen: TEXT is typed into the program, once
 //! quit
-//! wait_for dump 20000 TEXT   wait until TEXT is in what `dump` writes (or `describe`, `rail`, `tabnames`, `chat`,
+//! wait_for dump 20000 TEXT   wait until TEXT is in what `dump` writes (or `describe`, `rail`, `tabnames`, `facts`, `chat`,
 //!                     `history`), for at most that many milliseconds, looking every 50: a step that needs something to
 //!                     have happened waits for it and not for a guess. When the time is out it says what it saw, on
 //!                     stderr, and goes on (the check that follows then fails with the file it reads)
@@ -2834,7 +2834,7 @@ fn unescape(text: &str) -> String {
 }
 
 /// The reports that a `wait_for` may look at: what the step of the same name writes to a file.
-const REPORTS: &[&str] = &["dump", "describe", "rail", "tabnames", "chat", "history"];
+const REPORTS: &[&str] = &["dump", "describe", "rail", "tabnames", "facts", "chat", "history"];
 
 /// What a `wait_for` step asks for.
 #[derive(Debug, PartialEq, Eq)]
@@ -3148,3 +3148,6 @@ mod tests {
         assert_eq!(picture_save_wait(Duration::from_millis(240)), None);
     }
 }
+
+#[cfg(test)]
+mod waits_tests;
