@@ -1629,6 +1629,7 @@ fn link_words(machine: &str, link: &crate::session::Condition) -> Option<(String
             "Reconnect now",
         )),
         Condition::Stuck { short, said } => {
+            // words-allow: A banner over the pane with the pane under it, not a place, and its words are the Computers' own: fix14_states_one_look kept `Cannot reconnect` on purpose
             Some((format!("Cannot reconnect to {machine}: {short}."), said.clone(), "Try again"))
         }
     }
