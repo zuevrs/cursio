@@ -147,10 +147,13 @@ pub fn proc_of(pid: u32) -> Option<Proc> {
     proc_in_process(pid).or_else(|| proc_by_ps(pid))
 }
 
-/// A program that only starts another: the shell a hook is run by, and the like. The agent is not one of these.
+/// A program that only starts another: the shell a hook is run by, and the like. The agent is not one of these. Cursio is one under
+/// every name it is run by (`remote_update::is_cursio_program`): `cursio`, and on a Computer that it updated the file of a build.
 fn is_launcher(comm: &str) -> bool {
     let name = base_of(comm).trim_start_matches('-');
-    crate::procinfo::is_shell(name) || matches!(name, "env" | "cursio" | "nohup" | "timeout" | "time" | "exec" | "sudo")
+    crate::procinfo::is_shell(name)
+        || crate::remote_update::is_cursio_program(name)
+        || matches!(name, "env" | "nohup" | "timeout" | "time" | "exec" | "sudo")
 }
 
 /// How far up the processes the agent is looked for.

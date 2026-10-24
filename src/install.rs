@@ -1432,6 +1432,33 @@ mod tests {
     }
 
     #[test]
+    fn a_program_that_is_the_file_of_a_build_is_made_a_status_line_and_known_for_one() {
+        // A Computer that Cursio updated runs `~/.cursio/bin/cursio-<build>` (`remote_update::file_of`), where `--usage` was refused for
+        // what that file is called: the one place on that Computer where the limits of Claude Code could not be turned on.
+        let before = "{\n  \"model\": \"opus\"\n}\n";
+        let (dir, settings, original) = claude_copy("usage-build-name", Some(before));
+        let program = "/home/me/.cursio/bin/cursio-9d8b40f12";
+        let told = usage_command_at(&settings, &original, program, "install", false);
+        assert!(told.1.is_none(), "{told:?}");
+        let value: Value = serde_json::from_str(&read(&settings)).unwrap();
+        assert_eq!(value["statusLine"], json!({"type": "command", "command": format!("{program} statusline")}));
+        assert!(usage_on_at(&settings), "the line that was set is not known for Cursio's");
+        // The line of another build, which is another file, is Cursio's too: it is not the user's own, to be run inside this one's.
+        let told = usage_command_at(&settings, &original, "/home/me/.cursio/bin/cursio-0123456789", "install", false);
+        assert!(told.1.is_none() && told.0[0].contains("already has Cursio's status line"), "{told:?}");
+        let told = usage_command_at(&settings, &original, program, "uninstall", false);
+        assert!(told.1.is_none(), "{told:?}");
+        assert_eq!(read(&settings), before);
+        // A program of the person's own that starts as a build's file does, and cargo's test binary, are still not made one.
+        for name in ["/home/me/bin/cursio-notes", "/work/target/release/deps/cursio-585a734bdabb9712"] {
+            let told = usage_command_at(&settings, &original, name, "install", false);
+            assert!(told.1.is_some_and(|problem| problem.contains("called cursio")), "{name}");
+            assert_eq!(read(&settings), before, "{name}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn how_the_limits_stand_is_told_in_a_line_and_changes_nothing() {
         let (dir, settings, original) = claude_copy("usage-look", None);
         let line = usage_look_at;
