@@ -209,7 +209,7 @@ fn cut(text: &str, most: usize) -> (String, bool) {
     if text.chars().count() <= most {
         return (text.to_string(), false);
     }
-    let head: String = text.chars().take(most.saturating_sub(1)).collect();
+    let head = crate::graphemes::head(text, most.saturating_sub(1));
     (format!("{}\u{2026}", head.trim_end()), true)
 }
 
@@ -382,7 +382,7 @@ fn fit(limit: usize, render: impl Fn(&Level) -> String) -> String {
     let text = render(&LEVELS[LEVELS.len() - 1]);
     let mark = format!("\n\n[cut: the rest of the brief did not fit in {limit} characters]");
     let room = limit.saturating_sub(mark.chars().count());
-    let head: String = text.chars().take(room).collect();
+    let head = crate::graphemes::head(&text, room);
     let mut text = format!("{head}{mark}");
     if text.chars().count() > limit {
         text = text.chars().take(limit).collect();
@@ -1464,3 +1464,6 @@ mod tests {
         assert!(tight.contains("## Left out to fit\n\n- ") && tight.contains(" of the to-dos not listed"), "and the brief says so:\n{tight}");
     }
 }
+
+#[cfg(test)]
+mod cluster_cut_tests;
