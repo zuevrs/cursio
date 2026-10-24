@@ -111,7 +111,7 @@ pub fn probe(root: &Path, base: &str) -> Result<Probe, Error> {
 /// The same with a git of its own and a time of its own, which is how a test gives it a git that is old or slow.
 fn probe_with(program: &Path, root: &Path, base: &str, patience: Duration) -> Result<Probe, Error> {
     if !branch_name(base) {
-        return Err(Error::BadName { name: base.chars().take(200).collect() });
+        return Err(Error::BadName { name: crate::graphemes::head(base, 200).to_string() });
     }
     match ask(program, root, base, patience) {
         Ok(found) => Ok(found),
@@ -458,3 +458,5 @@ mod tests;
 mod sides_tests;
 #[cfg(test)]
 mod sweep_tests;
+#[cfg(test)]
+mod hostile_tests;
