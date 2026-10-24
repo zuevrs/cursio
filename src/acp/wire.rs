@@ -148,7 +148,10 @@ pub fn parse(line: &str) -> Option<Message> {
         });
     }
     let id = object.get("id")?.clone();
-    let result = match object.get("error") {
+    // An agent that writes `"error": null` beside its `result` (the old JSON-RPC had both) means the result: the error says there was
+    // none. An error that stands alone is a failure, null or not.
+    let has_result = object.contains_key("result");
+    let result = match object.get("error").filter(|error| !error.is_null() || !has_result) {
         Some(error) => Err(Failure {
             code: error.get("code").and_then(Value::as_i64).unwrap_or(0),
             message: error
