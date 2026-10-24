@@ -300,11 +300,13 @@ mod tests {
         }
         claude_file(&homes, &root, "going", cwd, "what is asked now", 20, now);
         let since = now - Duration::from_secs(300);
-        let began = std::time::Instant::now();
+        // What it costs is the work of this thread (the files are in the page cache, just written), which is its CPU clock and not the wall's:
+        // a process that is not run for seconds moves the wall clock for nothing.
+        let began = crate::testkit::mutate::thread_cpu_time();
         let found = live_in(Product::Claude, &homes, &root, since, &[]);
-        let took = began.elapsed();
+        let took = crate::testkit::mutate::thread_cpu_time().saturating_sub(began);
         assert_eq!(found.map(|past| past.id).as_deref(), Some("going"));
-        assert!(took < Duration::from_millis(300), "{took:?}: the files of earlier days were read for it");
+        assert!(took < Duration::from_millis(300), "{took:?} of CPU time: the files of earlier days were read for it");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
