@@ -529,7 +529,16 @@ fn in_the_search_the_arrows_move_over_the_rows_and_not_the_labels_enter_chooses_
     // that a word that finds no list to go to says so here and not as a list with no rows. (Opened in the update that closed the other, and
     // typed into at once, it left no rows in 6 runs of 84 at a load of 20 to 30, and in 1 of 20 of the whole suite.)
     cx.run_until_parked();
+    // The card of the field of an empty Thread goes back to its place when the menu shuts, on the motion clock, which is the wall's: a click
+    // on the chip while the card is still on its way lands where the chip was, and no menu opens (what the 6 runs of 84 did). The frames
+    // above began that move; the clock is taken past its end before the chip is pressed again.
+    cx.update_window(handle, |_, window, cx| {
+        crate::widgets::advance_clock(std::time::Duration::from_millis(500));
+        window.render_frame(cx);
+    })
+    .unwrap();
     let again = menu_boxes(cx, handle, &terminal, &view, "omp", &items, at);
+    assert!(again.contains_key("chat-model-menu"), "the menu is open again: {:?}", names_with(&again, "chat-"));
     assert_eq!(names_with(&again, "chat-setting-model-").len(), 30, "the list is open again, with every model: {again:?}");
     cx.update_window(handle, |_, window, cx| window.input("grok", cx)).unwrap();
     cx.update_window(handle, |_, window, cx| {
