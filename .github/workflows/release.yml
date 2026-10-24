@@ -69,9 +69,8 @@ jobs:
       RUST_VERSION: "1.95" # rust-version of Cargo.toml, as in ci.yml
       CARGO_TERM_COLOR: always
       # CURSIO_LINUX: "0" # take the first # away to make the app without the programs for Linux computers (see "Look at what was made")
-      # What exists, as the words true and false: a secret itself is never put where a log could show it.
-      HAVE_CERT: ${{ secrets.MACOS_CERT_P12_BASE64 != '' && secrets.MACOS_CERT_PASSWORD != '' && secrets.MACOS_SIGN_IDENTITY != '' }}
-      HAVE_NOTARY: ${{ secrets.NOTARY_KEY_P8_BASE64 != '' && secrets.NOTARY_KEY_ID != '' && secrets.NOTARY_ISSUER_ID != '' }}
+      # Which of the six exist, as the words true and false in the order of the list at the top: a secret itself is never put where a log could show it.
+      SECRETS_SET: ${{ format('{0} {1} {2} {3} {4} {5}', secrets.MACOS_CERT_P12_BASE64 != '', secrets.MACOS_CERT_PASSWORD != '', secrets.MACOS_SIGN_IDENTITY != '', secrets.NOTARY_KEY_P8_BASE64 != '', secrets.NOTARY_KEY_ID != '', secrets.NOTARY_ISSUER_ID != '') }}
       # Sign and notarize: all six exist and this is not a pull request. A tag push is a draft; by hand it is what the form says; else a trial.
       SIGN: ${{ github.event_name != 'pull_request' && secrets.MACOS_CERT_P12_BASE64 != '' && secrets.MACOS_CERT_PASSWORD != '' && secrets.MACOS_SIGN_IDENTITY != '' && secrets.NOTARY_KEY_P8_BASE64 != '' && secrets.NOTARY_KEY_ID != '' && secrets.NOTARY_ISSUER_ID != '' }}
       MODE: ${{ github.event_name == 'push' && 'draft' || (github.event_name == 'workflow_dispatch' && inputs.mode) || 'trial' }}
@@ -87,10 +86,12 @@ jobs:
           set -euo pipefail
           # Stops here, before a compiler is fetched, when the tag is not v<version> or the version is not of the form x.y.z[-pre].
           bash release/check_tag.sh
-          if [ "$HAVE_CERT" != "$HAVE_NOTARY" ]; then
-            echo "::warning::only some of the six signing secrets are set (certificate: $HAVE_CERT, notary key: $HAVE_NOTARY): this run signs nothing"
+          # The words are true or false, one for each secret; the count of the true ones is the only thing used.
+          set_count=$(printf '%s\n' $SECRETS_SET | grep -c '^true$' || true)
+          if [ "$set_count" != 0 ] && [ "$set_count" != 6 ]; then
+            echo "::warning::only $set_count of the six signing secrets are set: this run signs nothing (the list is at the top of release.yml)"
           fi
-          echo "mode $MODE, signing $SIGN (certificate secrets $HAVE_CERT, notary secrets $HAVE_NOTARY)" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "mode $MODE, signing $SIGN (signing secrets set: $set_count of 6)" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: dtolnay/rust-toolchain@master
         with:
