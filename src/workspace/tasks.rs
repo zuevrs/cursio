@@ -28,6 +28,8 @@ mod keys_tests;
 mod click_away_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod dsh_screen_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod merge_poll_tests;
 
 /// The branches that the sheet offers to make a task from: the rest are a word away on the command line.
 const MOST_BASES: usize = 12;

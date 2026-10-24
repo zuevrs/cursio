@@ -33,12 +33,12 @@ fn view_of(number: u64, state: &str, mergeable: &str, checks: &[String]) -> Stri
 }
 
 /// Open, three checks passed, merges cleanly: the pull request that nothing holds back.
-fn ready_view(number: u64) -> String {
+pub(super) fn ready_view(number: u64) -> String {
     view_of(number, "OPEN", "MERGEABLE", &["build", "test", "clippy"].map(|name| run_of(name, "COMPLETED", "SUCCESS")))
 }
 
 /// The same once it is merged.
-fn merged_view(number: u64) -> String {
+pub(super) fn merged_view(number: u64) -> String {
     view_of(number, "MERGED", "UNKNOWN", &["build", "test", "clippy"].map(|name| run_of(name, "COMPLETED", "SUCCESS")))
 }
 
@@ -50,12 +50,12 @@ fn failing_view(number: u64) -> String {
 /// A `gh` of the test's own, in a folder of its own: `pr view` prints what the file `view` has (and, once a merge went through, what
 /// `view-after` has, when there is one), `pr merge` says what `merge-err` has and ends as `merge-code` says, and anything else is refused.
 /// Every call is kept, a call to a line.
-struct StandIn {
+pub(super) struct StandIn {
     dir: PathBuf,
 }
 
 impl StandIn {
-    fn new(name: &str) -> StandIn {
+    pub(super) fn new(name: &str) -> StandIn {
         let dir = std::env::temp_dir().canonicalize().unwrap_or_else(|_| std::env::temp_dir()).join(format!("cursio-merge-sheet-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("bin")).unwrap();
@@ -77,11 +77,11 @@ impl StandIn {
         StandIn { dir }
     }
 
-    fn view(&self, json: &str) {
+    pub(super) fn view(&self, json: &str) {
         fs::write(self.dir.join("view"), json).unwrap();
     }
 
-    fn after_the_merge(&self, json: &str) {
+    pub(super) fn after_the_merge(&self, json: &str) {
         fs::write(self.dir.join("view-after"), json).unwrap();
     }
 
@@ -91,11 +91,11 @@ impl StandIn {
     }
 
     /// Each call the stand-in has had, as one line of its arguments.
-    fn calls(&self) -> Vec<String> {
+    pub(super) fn calls(&self) -> Vec<String> {
         fs::read_to_string(self.dir.join("calls")).unwrap_or_default().lines().map(str::to_string).collect()
     }
 
-    fn merges(&self) -> Vec<String> {
+    pub(super) fn merges(&self) -> Vec<String> {
         self.calls().into_iter().filter(|call| call.starts_with("pr merge")).collect()
     }
 }
@@ -109,10 +109,10 @@ impl Drop for StandIn {
 
 // ---- a window with the sheet ------------------------------------------------------------------------------------------------------------
 
-struct Opened {
+pub(super) struct Opened {
     _guard: crate::probe::WindowGuard,
-    handle: AnyWindowHandle,
-    workspace: Entity<Workspace>,
+    pub(super) handle: AnyWindowHandle,
+    pub(super) workspace: Entity<Workspace>,
     /// What the window told the person in a line at the foot (`WorkspaceEvent::Tell`).
     told: Rc<RefCell<Vec<String>>>,
 }
@@ -158,13 +158,13 @@ fn show(cx: &mut TestAppContext, window: &Opened, root: &Path, facts: Option<Res
     cx.run_until_parked();
 }
 
-fn open_sheet(cx: &mut TestAppContext, root: &Path, facts: Option<Result<MergeFacts, String>>) -> Opened {
+pub(super) fn open_sheet(cx: &mut TestAppContext, root: &Path, facts: Option<Result<MergeFacts, String>>) -> Opened {
     let window = opened(cx);
     show(cx, &window, root, facts);
     window
 }
 
-fn pr_of(number: u64) -> Pr {
+pub(super) fn pr_of(number: u64) -> Pr {
     let checks = ["build", "test", "clippy"].map(|name| gitops::Check { name: name.to_string(), state: gitops::CheckState::Passed, workflow: None, url: None });
     Pr {
         number,
@@ -184,7 +184,7 @@ fn state(changed: usize, alone: usize, ahead: usize) -> worktree::State {
     worktree::State { branch: Some("cursio/fix-parser".to_string()), base: "main".to_string(), changed, ahead, alone, merged: false, ..Default::default() }
 }
 
-fn looked(pr: Option<Pr>) -> Option<Result<MergeFacts, String>> {
+pub(super) fn looked(pr: Option<Pr>) -> Option<Result<MergeFacts, String>> {
     Some(Ok(MergeFacts { pr, state: state(0, 0, 3) }))
 }
 
@@ -195,7 +195,7 @@ fn key(cx: &mut TestAppContext, window: &Opened, name: &str) {
 }
 
 /// The sheet's `Merge into main` as the click on it does it.
-fn confirm(cx: &mut TestAppContext, window: &Opened) {
+pub(super) fn confirm(cx: &mut TestAppContext, window: &Opened) {
     window.handle.update(cx, |_, window_, cx| window.workspace.update(cx, |ws, cx| ws.merge_now(window_, cx))).expect("the window is open");
     cx.run_until_parked();
 }
@@ -219,7 +219,7 @@ fn merged_pull(cx: &mut TestAppContext, window: &Opened, root: &Path) -> Option<
 }
 
 /// A folder for the sheet that the merge is asked from: `gh` is run in it, and nothing else is.
-fn folder(name: &str) -> PathBuf {
+pub(super) fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().canonicalize().unwrap_or_else(|_| std::env::temp_dir()).join(format!("cursio-merge-folder-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
@@ -379,7 +379,7 @@ fn a_merge_that_github_refused_leaves_the_poll_of_the_changes_panel_as_it_was(cx
 }
 
 /// What the Changes panel says of the pull request of its folder: the state of the one it last heard of.
-fn panel_says(cx: &mut TestAppContext, window: &Opened) -> Option<PrState> {
+pub(super) fn panel_says(cx: &mut TestAppContext, window: &Opened) -> Option<PrState> {
     cx.update(|cx| window.workspace.read(cx).files.card.ship.pr().map(|pr| pr.state))
 }
 

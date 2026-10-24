@@ -102,6 +102,14 @@ impl Watcher {
         self.in_flight = Some(now);
     }
 
+    /// The ask that is out is given up: it was sent before something changed under it (a merge, a new pull request), so what it brings back
+    /// is not wanted, and it is not waited for either (a lost ask holds the next one back for `STUCK`). The next is due as the rules say from
+    /// the last ask that did come back, and at once when it is nudged. Only the window's own events call this: a person's Refresh must not,
+    /// or a hand that clicks again and again would cancel every ask that was about to answer.
+    pub fn give_up(&mut self) {
+        self.in_flight = None;
+    }
+
     /// What the ask found, when it came back.
     pub fn record(&mut self, now: Instant, result: &Result<Option<Pr>, Error>) {
         self.in_flight = None;
@@ -282,6 +290,28 @@ mod tests {
         assert!(watcher.due(start + secs(180)), "lost: another may go out");
         watcher.record(start + secs(40), &Ok(None));
         assert_eq!(watcher.next_in(start + secs(40)), Some(secs(120)), "it is counted from when it came back");
+    }
+
+    #[test]
+    fn an_ask_that_is_given_up_is_not_waited_for_and_the_next_is_due_by_the_last_that_came_back() {
+        let start = Instant::now();
+        let mut watcher = Watcher::new();
+        asked(&mut watcher, start, &Ok(Some(pr(PrState::Open, &[CheckState::Passed]))));
+        watcher.begin(start + secs(130));
+        watcher.nudge();
+        assert!(!watcher.due(start + secs(131)), "an ask is out: no other until it is back");
+        watcher.give_up();
+        assert!(watcher.due(start + secs(131)), "given up it is not waited for 180 seconds as a lost one is, and the nudge asks at once");
+        // Given up before the nudge, the quiet look is still counted from the last ask that came back.
+        let mut quiet = Watcher::new();
+        asked(&mut quiet, start, &Ok(None));
+        quiet.begin(start + secs(100));
+        quiet.give_up();
+        assert_eq!(quiet.next_in(start + secs(100)), Some(secs(20)));
+        // Nothing was out: it changes nothing.
+        let before = quiet.next_in(start + secs(50));
+        quiet.give_up();
+        assert_eq!(quiet.next_in(start + secs(50)), before);
     }
 
     #[test]
