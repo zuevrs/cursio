@@ -3146,6 +3146,8 @@ mod tests {
     use super::*;
 
     mod calm;
+    #[cfg(feature = "offscreen")]
+    mod gone_words;
 
     fn agent(pane: u32, look: Look) -> Agent {
         rail::reset_slot(&(None, pane));
