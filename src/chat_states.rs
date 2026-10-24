@@ -1404,7 +1404,7 @@ fn cut_at_word(text: &str, most: usize) -> String {
     if text.chars().count() <= most {
         return text.to_string();
     }
-    let head: String = text.chars().take(most.saturating_sub(1)).collect();
+    let head = crate::graphemes::head(text, most.saturating_sub(1));
     let keep = head.rfind(' ').filter(|&at| at * 3 >= head.len() * 2).unwrap_or(head.len());
     format!("{}\u{2026}", head[..keep].trim_end_matches([',', ';', ':', '.', ' ']))
 }

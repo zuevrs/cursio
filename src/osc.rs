@@ -969,11 +969,13 @@ fn clean(text: &str, limit: usize) -> String {
     if flat.chars().count() <= limit {
         return flat;
     }
-    let mut short: String = flat.chars().take(limit.saturating_sub(1)).collect();
+    let mut short = crate::graphemes::head(&flat, limit.saturating_sub(1)).to_string();
     short.push('…');
     short
 }
 
+#[cfg(test)]
+mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

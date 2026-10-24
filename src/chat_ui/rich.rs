@@ -1143,7 +1143,7 @@ fn why_of(details: &[Detail]) -> Option<String> {
         Detail::Output(text) => text.lines().map(|line| tools::strip_ansi(line).trim().to_string()).find(|line| !line.is_empty()),
         _ => None,
     })?;
-    Some(if first.chars().count() > MOST { format!("{}\u{2026}", first.chars().take(MOST).collect::<String>()) } else { first })
+    Some(if first.chars().count() > MOST { format!("{}\u{2026}", crate::graphemes::head(&first, MOST)) } else { first })
 }
 
 // ---- the strip over the field ----------------------------------------------------------------------------------------------------
@@ -1783,6 +1783,8 @@ pub(super) fn subagents_roster(
         .into_any_element()
 }
 
+#[cfg(test)]
+mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

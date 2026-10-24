@@ -568,7 +568,7 @@ pub(super) fn cut(line: &str, most: usize) -> String {
     if line.chars().count() <= most {
         return line.to_string();
     }
-    let mut short: String = line.chars().take(most.saturating_sub(1)).collect();
+    let mut short = crate::graphemes::head(line, most.saturating_sub(1)).to_string();
     short.push('\u{2026}');
     short
 }
@@ -1354,6 +1354,8 @@ fn strip_dropped_suffix(text: &str) -> &str {
     text
 }
 
+#[cfg(test)]
+mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

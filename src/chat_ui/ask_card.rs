@@ -545,7 +545,7 @@ fn cut_to(text: &str, most: usize) -> String {
     if text.chars().count() <= most {
         return text.to_string();
     }
-    let kept: String = text.chars().take(most.saturating_sub(1)).collect();
+    let kept = crate::graphemes::head(text, most.saturating_sub(1));
     format!("{}\u{2026}", kept.trim_end())
 }
 

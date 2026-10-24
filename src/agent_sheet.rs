@@ -235,7 +235,7 @@ fn cut(text: &str) -> String {
     if text.chars().count() <= MAX_SHOWN {
         return text.to_string();
     }
-    let mut cut: String = text.chars().take(MAX_SHOWN).collect();
+    let mut cut = crate::graphemes::head(text, MAX_SHOWN).to_string();
     cut.push('\u{2026}');
     cut
 }

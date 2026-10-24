@@ -11,6 +11,7 @@ fn a_value_on_the_page_of_an_agent_is_cut_between_letters() {
             let out = cut(&value);
             assert!(out.chars().count() <= MAX_SHOWN + 1, "{} letters", out.chars().count());
             assert!(value.starts_with(out.strip_suffix('\u{2026}').unwrap_or(&out)));
+            hostile::assert_cut_whole(&value, MAX_SHOWN + 1, &out);
         }
     });
 }

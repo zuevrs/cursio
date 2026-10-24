@@ -56,7 +56,7 @@ fn one_line(text: &str) -> String {
     if line.chars().count() <= MOST_LETTERS {
         return line;
     }
-    let mut cut: String = line.chars().take(MOST_LETTERS - 1).collect();
+    let mut cut = crate::graphemes::head(&line, MOST_LETTERS - 1).to_string();
     cut.push('\u{2026}');
     cut
 }
@@ -105,6 +105,8 @@ pub(in crate::workspace) fn state_word(look: Option<rail::Look>, rest: Option<ra
     look.or(rest).unwrap_or(rail::Look::Idle).word()
 }
 
+#[cfg(test)]
+mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::super::Column;

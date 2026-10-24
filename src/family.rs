@@ -512,7 +512,7 @@ pub fn refusal_note(message: &str) -> String {
     }
     let line = message.lines().next().unwrap_or_default();
     let line = line.strip_prefix("refused:").map_or(line, str::trim);
-    let mut cut: String = line.chars().take(90).collect();
+    let mut cut = crate::graphemes::head(line, 90).to_string();
     if line.chars().count() > 90 {
         cut.push('\u{2026}');
     }
@@ -539,6 +539,8 @@ pub fn refusal_hint(note: &str) -> Option<String> {
 
 #[cfg(test)]
 mod cost_tests;
+#[cfg(test)]
+mod hostile_tests;
 
 #[cfg(test)]
 mod tests {

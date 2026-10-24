@@ -1245,6 +1245,9 @@ mod control_sign_tests;
 #[cfg(test)]
 #[path = "controls/states_look_tests.rs"]
 mod states_look_tests;
+#[cfg(test)]
+#[path = "controls/hostile_tests.rs"]
+mod hostile_tests;
 
 /// What the tests of the hit areas ask of a frame: the controls it drew under their names for the scripts (`probe::all`) that are under
 /// `HIT` in a side, as `name: width x height` lines, but the ones that `excused` names, each with the reason that it is not hit with
@@ -1707,7 +1710,7 @@ pub fn reason_line(text: &str) -> String {
     if line.chars().count() <= REASON_LETTERS {
         return line.to_string();
     }
-    let cut: String = line.chars().take(REASON_LETTERS).collect();
+    let cut = crate::graphemes::head(line, REASON_LETTERS);
     format!("{}\u{2026}", cut.trim_end())
 }
 

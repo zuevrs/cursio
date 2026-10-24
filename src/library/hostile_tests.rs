@@ -10,6 +10,8 @@ fn the_first_line_of_what_a_thing_says_is_a_hundred_letters_at_most() {
         for said in [text.to_string(), format!("# {text}\n{text}"), text.repeat(60)] {
             let out = first_line(&said);
             assert!(out.chars().count() <= 100 && !out.contains('\n'), "{} letters", out.chars().count());
+            let line = said.lines().map(|line| line.trim().trim_start_matches('#').trim()).find(|line| !line.is_empty()).unwrap_or_default();
+            hostile::assert_cut_whole(line, 100, &out);
         }
     });
 }
