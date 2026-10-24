@@ -7,7 +7,7 @@ use crate::testkit::hostile;
 #[test]
 fn the_title_of_a_thought_is_one_line_cut_between_clusters_to_so_many() {
     hostile::each_cut(0, |text, _| {
-        for said in [text.to_string(), text.repeat(40)] {
+        for said in [text.to_string(), hostile::long_of(text, TITLE_MOST)] {
             let phrase = said.replace(['*', '\n', '\r'], " ");
             let Some(title) = thought_title(&format!("**{phrase}**")) else { continue };
             let line = phrase.split_whitespace().collect::<Vec<_>>().join(" ");

@@ -7,7 +7,7 @@ use crate::testkit::hostile;
 #[test]
 fn the_title_an_agent_gives_a_session_is_its_first_line_cut_between_clusters_to_so_many() {
     hostile::each_cut(0, |text, _| {
-        for said in [text.to_string(), text.repeat(60), format!("\n\n{text}\n{text}"), format!("{text} {text} {text} {text} {text} {text} {text} {text}")] {
+        for said in [text.to_string(), hostile::long_of(text, TITLE), format!("\n\n{text}\n{text}"), format!("{text} {text} {text} {text} {text} {text} {text} {text}")] {
             match title_of(&said) {
                 None => assert!(said.lines().all(|line| one_line(line).is_empty()), "{said:?} has words and no title"),
                 Some(title) => {

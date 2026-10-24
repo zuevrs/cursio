@@ -7,7 +7,7 @@ use crate::testkit::hostile;
 #[test]
 fn the_name_a_person_gives_a_session_is_one_line_cut_between_clusters_to_so_many() {
     hostile::each_cut(0, |text, _| {
-        for said in [text.to_string(), text.repeat(80), format!("  {text}\n{text}\t"), format!("{text} {text} {text} {text} {text} {text} {text} {text} {text} {text}")] {
+        for said in [text.to_string(), hostile::long_of(text, NAME), format!("  {text}\n{text}\t"), format!("{text} {text} {text} {text} {text} {text} {text} {text} {text} {text}")] {
             let Some(name) = clean_name(&said) else {
                 assert!(said.chars().all(|ch| ch.is_whitespace() || ch.is_control()), "{said:?} has words and no name");
                 continue;

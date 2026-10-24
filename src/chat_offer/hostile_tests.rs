@@ -9,7 +9,7 @@ use std::path::PathBuf;
 #[test]
 fn what_a_skill_says_it_does_is_its_first_line_cut_between_clusters_to_a_hundred() {
     hostile::each_cut(0, |text, _| {
-        for said in [text.to_string(), text.repeat(60), format!("  {text}\n a second line")] {
+        for said in [text.to_string(), hostile::long_of(text, 100), format!("  {text}\n a second line")] {
             let item = NativeItem {
                 name: "plan".to_string(),
                 description: said.clone(),

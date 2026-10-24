@@ -7,7 +7,7 @@ use crate::testkit::hostile;
 #[test]
 fn a_line_of_a_paste_in_the_confirmation_is_cut_between_clusters_to_seventy_two() {
     hostile::each_cut(0, |text, _| {
-        for line in [text.to_string(), text.repeat(40)] {
+        for line in [text.to_string(), hostile::long_of(text, 72)] {
             let out = preview_line(&line);
             if line.chars().count() <= 72 {
                 assert_eq!(out, line);
