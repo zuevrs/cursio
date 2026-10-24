@@ -495,14 +495,20 @@ mod tests {
     #[test]
     fn a_program_that_hangs_is_given_up_on_with_what_it_left_behind() {
         let dir = temp("hang");
-        let started = Instant::now();
         let hangs = stand_in(&dir, "hangs", "sleep 30");
-        assert_eq!(run_within(&hangs, &[], Duration::from_millis(300)), Ran::TimedOut);
         // One that leaves a child holding its output open is not waited for either, when it is gone.
         let leaves = stand_in(&dir, "leaves", "sleep 30 &\necho hello");
-        assert_eq!(run_within(&leaves, &[], limit(VERSION_WITHIN)), Ran::Ended { code: Some(0), first_line: "hello".into() });
         // One that says nothing and waits for input is given none.
         let reads = stand_in(&dir, "reads", "read line; echo got-$line");
+        // The system holds the first run of a program back, one at a time over the whole Mac, and what a probe waits for comes after that: in
+        // a queue of fresh programs these three took 25.7 s, with nothing wrong in the probe. The two that end by themselves are run once
+        // first (nothing to read, their output shut, so that what `leaves` leaves behind holds nothing open) and the clock starts after that.
+        // `hangs` is given up on in 300 ms whenever it starts, which is the answer the test wants, so it is not run first.
+        crate::testkit::stage::first_run(&leaves);
+        crate::testkit::stage::first_run(&reads);
+        let started = Instant::now();
+        assert_eq!(run_within(&hangs, &[], Duration::from_millis(300)), Ran::TimedOut);
+        assert_eq!(run_within(&leaves, &[], limit(VERSION_WITHIN)), Ran::Ended { code: Some(0), first_line: "hello".into() });
         assert_eq!(run_within(&reads, &[], limit(VERSION_WITHIN)), Ran::Ended { code: Some(0), first_line: "got-".into() });
         // The two that leave a sleep of thirty seconds behind: not waiting for them is being well under that.
         assert!(started.elapsed() < Duration::from_secs(25), "{:?}", started.elapsed());
