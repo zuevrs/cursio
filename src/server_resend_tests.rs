@@ -85,7 +85,8 @@ fn agent_start_with_a_prompt_says_it_to_a_thread_that_its_window_has_just_asked_
     seat.window_writes(&resend());
     let said = control::agent_start_prompt_from(&mut seat.agent, Some(1), 2, "do the work", false, Some(Duration::from_secs(3)));
     assert_eq!(said, Ok(0), "the prompt was refused for a Resend that no person typed");
-    assert_eq!(seat.heard.recv_timeout(WITHIN), Ok(b"do the work".to_vec()));
+    // b181 mended this pin to the NEW fact: the caller is the agent in pane 1, so the prompt is typed with its mark in front (`control::tagged`).
+    assert_eq!(seat.heard.recv_timeout(WITHIN), Ok(b"[cursio: from pane 1 (pane-1)] do the work".to_vec()));
     // And its Return, a moment later.
     assert_eq!(seat.heard.recv_timeout(WITHIN), Ok(b"\r".to_vec()));
 }
@@ -96,7 +97,8 @@ fn agent_prompt_says_it_to_a_thread_that_its_window_has_just_asked_to_tell_its_c
     seat.window_writes(&resend());
     let said = control::prompt_agent_once_up((&mut seat.agent, Some(1)), 2, "do the work", false, None, false, false, false);
     assert_eq!(said, Ok(0), "the prompt was refused for a Resend that no person typed");
-    assert_eq!(seat.heard.recv_timeout(WITHIN), Ok(b"do the work".to_vec()));
+    // b181 mended this pin to the NEW fact: the caller is the agent in pane 1, so the prompt is typed with its mark in front (`control::tagged`).
+    assert_eq!(seat.heard.recv_timeout(WITHIN), Ok(b"[cursio: from pane 1 (pane-1)] do the work".to_vec()));
 }
 
 #[test]
@@ -211,7 +213,8 @@ fn agent_start_with_a_prompt_says_it_to_a_thread_whose_pane_has_just_lost_focus(
     seat.window_writes(FOCUS_OUT);
     let said = control::agent_start_prompt_from(&mut seat.agent, Some(1), 2, "do the work", false, Some(Duration::from_secs(3)));
     assert_eq!(said, Ok(0), "the prompt was refused for a focus report that no person typed");
-    assert_eq!(seat.heard.recv_timeout(WITHIN), Ok(b"do the work".to_vec()));
+    // b181 mended this pin to the NEW fact: the caller is the agent in pane 1, so the prompt is typed with its mark in front (`control::tagged`).
+    assert_eq!(seat.heard.recv_timeout(WITHIN), Ok(b"[cursio: from pane 1 (pane-1)] do the work".to_vec()));
 }
 
 #[test]
