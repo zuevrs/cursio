@@ -979,6 +979,13 @@ impl Shell {
                 }
                 self.notifier.announce("Cursio", crate::firstrun::sign_in_note(*agent), cx);
             }
+            WelcomeEvent::TypeInNewTab(line) => {
+                // What the same control of Settings, Agents does (`SettingsEvent::TypeInNewTab`): a new shell tab with the line typed and not
+                // run, its Return the person's. The card goes away for it, as it covers the window.
+                self.close_welcome(window, cx);
+                let line = line.clone();
+                self.local().update(cx, |workspace, cx| workspace.open_tab_with(line, false, window, cx));
+            }
         }
     }
 

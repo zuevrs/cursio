@@ -1,6 +1,7 @@
 //! The sign-in that the first screen opens in a tab comes back to it, in a window of GPUI's test platform: the shell over a workspace that
 //! starts nothing (its session is closed), a card over the agents that a test gives it (nothing of this Mac is looked at, no program is
-//! asked), and the programs of the tabs played by what their terminals say is in front, as the server tells it.
+//! asked), and the programs of the tabs played by what their terminals say is in front, as the server tells it. The card's other way to a
+//! tab, an install line that is typed and not run (build31, ob2), has the same window and is answered here too.
 
 use super::*;
 use crate::config::{Config, State};
@@ -193,4 +194,30 @@ fn a_card_that_is_showing_when_the_program_ends_is_not_opened_again(cx: &mut Tes
     in_front(cx, &terminal, "zsh");
     assert_eq!(card(cx, &o).map(|card| card.entity_id()), Some(before), "the card that was showing is the card");
     assert_eq!(waited_for(cx, &o), 0);
+}
+
+#[gpui_kit::test]
+fn the_install_line_of_the_card_is_typed_into_a_new_tab_and_not_run(cx: &mut TestAppContext) {
+    let o = opened(cx);
+    open_card(cx, &o);
+    let workspace = o.shell.read_with(cx, |shell, _| shell.local());
+    let before = workspace.read_with(cx, |workspace, _| workspace.active_terminal().map(|terminal| terminal.entity_id()));
+    let card = card(cx, &o).expect("the card is open");
+    let line = "npm install -g @openai/codex";
+    o.handle.update(cx, |_, _, cx| card.update(cx, |_, cx| cx.emit(WelcomeEvent::TypeInNewTab(line.to_string())))).expect("the window is open");
+    cx.run_until_parked();
+
+    assert!(card_is_gone(cx, &o), "the card goes away for it, as it covers the window");
+    let terminal = workspace.read_with(cx, |workspace, _| workspace.active_terminal()).expect("a tab is in front");
+    assert_ne!(Some(terminal.entity_id()), before, "it is a new tab");
+    // The line is typed into its shell with nothing after it: the Return that runs it is the person's. The sign-in's, which the person
+    // asked to be run, has one (the first test of this file).
+    let typed = terminal.read_with(cx, |terminal, _| terminal.initial_command().map(str::to_string));
+    assert_eq!(typed.as_deref(), Some(line));
+    // An install is not a sign-in: nothing waits for it, and the card does not come back.
+    assert_eq!(waited_for(cx, &o), 0);
+    in_front(cx, &terminal, "zsh");
+    in_front(cx, &terminal, "npm");
+    in_front(cx, &terminal, "zsh");
+    assert!(card_is_gone(cx, &o), "the card does not come back for an install");
 }

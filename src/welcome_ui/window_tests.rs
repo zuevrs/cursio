@@ -109,6 +109,7 @@ const LOW: (f32, f32) = (560.0, 360.0);
 
 mod keys;
 mod coming_back;
+mod install_lines;
 
 /// What the window was asked for, in the order it was asked.
 #[derive(Debug, PartialEq)]
@@ -116,6 +117,7 @@ enum Heard {
     Done,
     Continued { told: Option<String>, note: bool },
     SignIn(Agent),
+    TypeInNewTab(String),
 }
 
 fn listen(cx: &mut TestAppContext, view: &Entity<WelcomeView>) -> (Rc<RefCell<Vec<Heard>>>, gpui_kit::Subscription) {
@@ -127,6 +129,7 @@ fn listen(cx: &mut TestAppContext, view: &Entity<WelcomeView>) -> (Rc<RefCell<Ve
                 WelcomeEvent::Done => Heard::Done,
                 WelcomeEvent::Continued { told, note } => Heard::Continued { told: told.clone(), note: *note },
                 WelcomeEvent::SignIn(agent) => Heard::SignIn(*agent),
+                WelcomeEvent::TypeInNewTab(line) => Heard::TypeInNewTab(line.clone()),
             });
         })
     });
@@ -781,7 +784,8 @@ fn with_no_agent_found_the_marks_are_grey_one_line_says_so_there_is_no_switch_an
     click(cx, handle, &view, "first-tab-install");
     let said = describe(cx, &view);
     for (agent, line) in firstrun::install_lines() {
-        assert!(said.contains(&format!("    install: {}: {line}\n", agent.title())), "{agent:?}\n{said}");
+        // Each line carries the control that types it into a new tab (build31, ob2): the line is said with it, as the other actions are.
+        assert!(said.contains(&format!("    install: {}: {line} [Run in a new terminal tab]\n", agent.title())), "{agent:?}\n{said}");
     }
     assert!(heard.borrow().is_empty(), "{:?}", heard.borrow());
     // A second click puts them away.
