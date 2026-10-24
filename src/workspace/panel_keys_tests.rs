@@ -54,7 +54,10 @@ fn setup_changes(ws: &mut Workspace, root: &Path) {
             more: 0,
         },
         branch_changes: None,
-        at: Instant::now(),
+        // A read is believed for a few seconds of the wall clock (`ship_follow`), and then git is asked again: in a folder that is no
+        // repository it says there is nothing, and the list that the test walks is gone. A test that runs under load takes longer than that
+        // between its window and its last part, so the read is dated ahead and is fresh for as long as the test runs.
+        at: Instant::now() + std::time::Duration::from_secs(3600),
         of: changes,
         settled: Vec::new(),
     });
