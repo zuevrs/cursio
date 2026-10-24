@@ -26,8 +26,10 @@ use std::time::{Duration, Instant};
 
 mod cli;
 mod gh;
+mod graph;
 #[cfg(test)]
 mod merge_tests;
+mod probe;
 /// A `gh` of a test's own for the tests of the window, which are outside this module (`Place::fake_gh` does the same for the tests in it): the
 /// calls of the test's thread run it in the place of the first `gh` on the path, and `None` says there is none. A merge (`pr_merge`) is
 /// never run by a test that names none, so the real `gh` is not asked to merge.
@@ -43,6 +45,8 @@ pub(crate) fn forget_gh_in_tests() {
 mod report;
 pub mod watcher;
 pub use cli::command;
+pub use graph::{Graph, Lane, graph};
+pub use probe::{Probe, probe};
 /// What the window asks of the command line in this process; the headless server has no window to ask.
 #[cfg(feature = "gui")]
 pub use cli::answer;
@@ -494,20 +498,23 @@ pub(crate) fn drain(source: Option<impl Read + std::os::fd::AsRawFd + Send + 'st
 /// that keeps the bare repository of its dotfiles in `GIT_DIR`, or a hook that started this program, has them, and `git -C`
 /// does not override them. Without this, `discard` and `commit` of a project would act on that other one.
 pub(crate) fn forget_repository(command: &mut Command) {
-    for variable in [
-        "GIT_DIR",
-        "GIT_WORK_TREE",
-        "GIT_INDEX_FILE",
-        "GIT_OBJECT_DIRECTORY",
-        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-        "GIT_COMMON_DIR",
-        "GIT_PREFIX",
-        "GIT_NAMESPACE",
-        "GIT_QUARANTINE_PATH",
-    ] {
+    for variable in REPOSITORY_VARIABLES {
         command.env_remove(variable);
     }
 }
+
+/// The variables that point git at another repository, or at other objects, than the folder it is run in.
+const REPOSITORY_VARIABLES: [&str; 9] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_PREFIX",
+    "GIT_NAMESPACE",
+    "GIT_QUARANTINE_PATH",
+];
 
 /// Runs a program in a folder and says what it said. The program gets no terminal (it is the leader of a session of
 /// its own, so that neither git nor ssh can ask a person for a password on one), no stdin but `input`, and a
@@ -576,6 +583,11 @@ fn run_once(
     }
     // After the test's own variables, so that a test can set one of these and see that it does not get through.
     forget_repository(&mut command);
+    // What the caller names itself is meant, and goes through: `probe` gives git an object folder of its own to write into. It comes
+    // after the strip, so that what a shell or a hook has set is still taken away.
+    for (key, value) in envs.iter().filter(|(key, _)| REPOSITORY_VARIABLES.contains(key)) {
+        command.env(key, value);
+    }
     // SAFETY: only `setsid` and the signal mask, which are async-signal-safe, between fork and exec.
     unsafe {
         command.pre_exec(|| {
