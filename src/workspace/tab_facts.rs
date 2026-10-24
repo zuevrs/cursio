@@ -540,7 +540,7 @@ struct Listed {
 
 /// How many rows of what runs the card lists before it counts the rest.
 const PROCS_SHOWN: usize = 4;
-/// How large the mark of a row of the list of programs is (the row is `anatomy::ROW` high).
+/// How large the mark of a row of the list of programs is (the row is `anatomy::ROW` high at the least, and taller with a sentence).
 const PROGRAM_MARK: f32 = 16.0;
 /// How far in a program that another one began stands.
 const PROGRAM_KID: f32 = 10.0;
@@ -805,7 +805,7 @@ fn said_on_last_row(hint: &str, last: Option<&Last>) -> bool {
 /// The facts a card has under its head (`facts::card`), and no `Last` row when the rows of its programs say what that row would: with a
 /// list of programs each agent's row has what THAT agent said (`ProgramRow::said`), and the tab's `Last` row, the sentence of the first
 /// pane that has one, is one of them. A tab with no list (one program) has no row to say it, so its `Last` row stays as it was.
-fn card_rows(found: &Facts, programs: &[Listed], now: u64) -> Vec<facts::Row> {
+fn tab_card_rows(found: &Facts, programs: &[Listed], now: u64) -> Vec<facts::Row> {
     let said_on_a_row = found.last.as_ref().is_some_and(|last| facts::rows_say(programs.iter().map(|listed| &listed.row), last));
     if said_on_a_row { facts::card(&Facts { last: None, ..found.clone() }, now) } else { facts::card(found, now) }
 }
@@ -926,7 +926,7 @@ impl Workspace {
             // What the agent said last has a row of its own, and the line a tab gives when its agent is done is those same words:
             // the card says them once.
             let hint = hint_of(hint.clone(), &found).map(SharedString::from);
-            let rows = card_rows(&found, &programs, unix_now());
+            let rows = tab_card_rows(&found, &programs, unix_now());
             let (label, panes) = (label.clone(), panes.clone());
             // A card with no picture has nothing that moves: it is made again only when the window asks.
             let picture = widgets::moves() && any_picture(&panes, &*cx);
@@ -972,7 +972,7 @@ impl Workspace {
                 let programs: Vec<String> = facts::programs_plain(&rows).into_iter().chain(more).collect();
                 // What each agent said last is on its own row of the card: it is told here after the facts, in the order of the rows.
                 let said: Vec<String> = rows.iter().filter_map(|row| row.said.as_ref().map(|said| format!("{} \"{said}\"", row.name))).collect();
-                let mut card: Vec<String> = card_rows(&found, &listed, now).into_iter().map(|row| format!("{}: {}", row.label, row.value)).collect();
+                let mut card: Vec<String> = tab_card_rows(&found, &listed, now).into_iter().map(|row| format!("{}: {}", row.label, row.value)).collect();
                 card.extend((!said.is_empty()).then(|| format!("Said: {}", said.join(" / "))));
                 card.extend((!programs.is_empty()).then(|| format!("Programs: {}", programs.join(" / "))));
                 format!("tab {ix}: {line} || {}\n", card.join(" | "))
