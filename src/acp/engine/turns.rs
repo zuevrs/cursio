@@ -865,17 +865,12 @@ impl Engine {
     /// asked for a session says `Try again`, the band of one that was not says `Resume Thread`). A terminal has neither, and a Thread that
     /// was to fork a session has its own way out (`stays`), so they say no more.
     fn launcher_words(&self, program: &str) -> String {
-        let name = base_name(program);
-        let registry = if matches!(name.as_str(), "uvx" | "pipx") { "PyPI" } else { "the npm registry" };
         let press = match (self.chat.on, self.opts.resume.is_some(), self.opts.fork.is_some()) {
             (true, true, _) => " Try again starts it once more.",
             (true, false, false) => " Resume Thread tries again.",
             _ => "",
         };
-        let within = crate::elapsed::span(FETCHING_START_WITHIN.as_secs());
-        format!(
-            "`{name}` did not start the agent in {within}: a slow or missing network is the usual cause. It asks {registry} when it starts and downloads a new release first.{press}"
-        )
+        launcher_silent_words(program, press)
     }
 
     pub(super) fn gone(&mut self, code: Option<i32>, out: &mut Vec<Out>) {

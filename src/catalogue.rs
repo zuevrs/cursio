@@ -934,7 +934,8 @@ fn who_of(result: &Value) -> Option<String> {
 
 // ---- asking: the handshake ----------------------------------------------------------------------------------------------
 
-/// How long an agent has to say hello before it is given up on and ended.
+/// How long an agent has to say hello before it is given up on and ended. An agent that a launcher starts is given longer
+/// (`Launch::within`).
 pub const HANDSHAKE_WITHIN: Duration = Duration::from_secs(15);
 
 /// What is run to ask an agent: a program, its words, and the folder it is in. Where the program is only on the person's own
@@ -944,6 +945,18 @@ pub struct Launch {
     pub program: PathBuf,
     pub args: Vec<String>,
     pub cwd: PathBuf,
+    /// The program of the agent's command, as the command names it, when it is a launcher (`npx`, `bunx`, `pnpx`, `uvx`, `pipx`:
+    /// `asked::fetches`), which is not always `program` (a launcher that only the shell finds is run by the shell). What it runs is
+    /// fetched first, so the handshake has longer (`within`) and a silence is worded by it (`check`).
+    pub launcher: Option<String>,
+}
+
+impl Launch {
+    /// How long the agent has to answer `initialize`: `HANDSHAKE_WITHIN`, and for an agent that a launcher starts, which asks the
+    /// registry and downloads what it runs first, what a Thread gives it (`acp::FETCHING_START_WITHIN`, the one number for it).
+    pub fn within(&self) -> Duration {
+        if self.launcher.is_some() { crate::acp::FETCHING_START_WITHIN } else { HANDSHAKE_WITHIN }
+    }
 }
 
 /// How the agent is to be run for the handshake.
@@ -951,17 +964,18 @@ pub fn launch_of(entry: &Entry, dirs: &[PathBuf], by_shell: &HashSet<String>) ->
     let cwd = crate::procinfo::home().filter(|home| home.is_dir()).unwrap_or_else(std::env::temp_dir);
     let rest: Vec<String> = entry.command.iter().skip(1).cloned().collect();
     let first = entry.command.first().cloned().unwrap_or_default();
+    let launcher = crate::asked::fetches(&first).then(|| first.clone());
     // The program of the command, which is not always the one that has to be installed (`npx` runs an adapter).
     let own = if first.contains('/') { is_executable(&expand_home(&first)).then(|| expand_home(&first)) } else { agents::find(&first, dirs) };
     if let Some(program) = own {
-        return Ok(Launch { program, args: rest, cwd });
+        return Ok(Launch { program, args: rest, cwd, launcher });
     }
     if by_shell.contains(&first) && let Some(shell) = std::env::var_os("SHELL").map(PathBuf::from) {
         let posix = shell.file_name().and_then(|name| name.to_str()).is_some_and(|name| matches!(name, "zsh" | "bash" | "sh" | "ksh" | "dash"));
         if posix {
             let mut args = vec!["-l".to_string(), "-i".to_string(), "-c".to_string(), "exec \"$0\" \"$@\"".to_string(), first];
             args.extend(rest);
-            return Ok(Launch { program: shell, args, cwd });
+            return Ok(Launch { program: shell, args, cwd, launcher });
         }
     }
     Err(format!("{first} was not found where programs are looked for"))
@@ -1241,9 +1255,9 @@ fn path_for_agents() -> std::ffi::OsString {
     std::env::join_paths(agents::search_dirs()).unwrap_or_default()
 }
 
-/// The handshake with the time that is allowed.
+/// The handshake with the time that is allowed (`Launch::within`).
 pub fn talk(launch: &Launch) -> Reply {
-    talk_within(launch, HANDSHAKE_WITHIN)
+    talk_within(launch, launch.within())
 }
 
 /// What a check found: how the agent stands, and what it said (the ways it offers to sign in are what Sign in uses).
@@ -1279,7 +1293,13 @@ pub fn check(entry: &Entry, dirs: &[PathBuf], by_shell: &HashSet<String>, signed
     {
         who = preset.check_version(dirs);
     }
-    Checked { state: state_after(&reply, signed_here), reply: Some(reply), who, ways }
+    let state = match (&reply, &launch.launcher) {
+        // It had the whole wait of a launcher and the 15 s of `state_after` would be untrue: it says what usually holds a launcher up,
+        // in the words that a Thread ends with (the row has Check to try again, so no button is named).
+        (Reply::Silent, Some(launcher)) => State::Failed(crate::acp::launcher_silent_words(launcher, "")),
+        _ => state_after(&reply, signed_here),
+    };
+    Checked { state, reply: Some(reply), who, ways }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -1571,6 +1591,10 @@ mod roster_tests;
 #[cfg(test)]
 #[path = "catalogue_talk_tests.rs"]
 mod talk_tests;
+
+#[cfg(test)]
+#[path = "catalogue_launcher_tests.rs"]
+mod launcher_tests;
 
 #[cfg(test)]
 mod hostile_tests;
@@ -1959,7 +1983,7 @@ mod tests {
     const INIT: &str = r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentInfo":{"name":"Stand-in","version":"1.0"},"authMethods":[{"id":"login","name":"Log in","type":"terminal","args":["--login"]}]}}"#;
 
     fn launch(program: &Path, args: &[&str]) -> Launch {
-        Launch { program: program.to_path_buf(), args: args.iter().map(|word| word.to_string()).collect(), cwd: std::env::temp_dir() }
+        Launch { program: program.to_path_buf(), args: args.iter().map(|word| word.to_string()).collect(), cwd: std::env::temp_dir(), launcher: None }
     }
 
     #[test]
