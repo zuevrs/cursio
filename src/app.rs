@@ -21,8 +21,8 @@ pub(crate) fn apply_environment(config: &mut Config) {
         config.font.family = family;
         config.font.family_named = true;
     }
-    if let Some(size) = std::env::var("CURSIO_FONT_SIZE").ok().and_then(|v| v.parse::<f32>().ok()) {
-        config.font.size = size.clamp(6.0, 72.0);
+    if let Some(size) = std::env::var("CURSIO_FONT_SIZE").ok().and_then(|v| font_size_of(&v)) {
+        config.font.size = size;
     }
     if let Some(lines) = std::env::var("CURSIO_SCROLLBACK").ok().and_then(|v| v.parse::<usize>().ok()) {
         config.terminal.scrollback = lines.min(100_000);
@@ -30,7 +30,7 @@ pub(crate) fn apply_environment(config: &mut Config) {
     if std::env::var("CURSIO_OPTION_AS_META").as_deref() == Ok("0") {
         config.terminal.option_as_meta = false;
     }
-    if let Some((width, height)) = env_pair("CURSIO_SIZE") {
+    if let Some((width, height)) = std::env::var("CURSIO_SIZE").ok().and_then(|v| window_size_of(&v)) {
         config.window.width = width;
         config.window.height = height;
     }
@@ -588,11 +588,34 @@ pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
     ]);
 }
 
-fn env_pair(name: &str) -> Option<(f32, f32)> {
-    let value = std::env::var(name).ok()?;
-    let (a, b) = value.split_once(',')?;
-    Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
+/// What `CURSIO_FONT_SIZE` says: a size within the range the config holds it in. `nan` parses as a number and `clamp` hands a NaN on as it
+/// is; the config refuses it (`FontConfig::settle`: every cell would be one pixel wide) and the environment is applied after the config,
+/// so it must not bring it back: it is no size, as `abc` is none.
+fn font_size_of(text: &str) -> Option<f32> {
+    text.parse::<f32>().ok().filter(|size| !size.is_nan()).map(|size| size.clamp(6.0, 72.0))
 }
+
+/// Two numbers that an environment variable says as `x,y`. `nan` and `inf` parse as numbers and are none here: a window that is put at
+/// them, or sized to them, reaches the system as it is.
+fn pair_of(text: &str) -> Option<(f32, f32)> {
+    let (a, b) = text.split_once(',')?;
+    let (a, b): (f32, f32) = (a.trim().parse().ok()?, b.trim().parse().ok()?);
+    (a.is_finite() && b.is_finite()).then_some((a, b))
+}
+
+/// The size that `CURSIO_SIZE` says, no bigger than the biggest real screen (`config::WINDOW_MOST`, as the file's size is). It has no floor,
+/// as the file's has: the scripts run windows of 410 by 500 and 200 by 300 on purpose.
+fn window_size_of(text: &str) -> Option<(f32, f32)> {
+    let (width, height) = pair_of(text)?;
+    Some((width.min(config::WINDOW_MOST.0), height.min(config::WINDOW_MOST.1)))
+}
+
+fn env_pair(name: &str) -> Option<(f32, f32)> {
+    pair_of(&std::env::var(name).ok()?)
+}
+
+#[cfg(test)]
+mod env_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod tests {
