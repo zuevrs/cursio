@@ -140,8 +140,8 @@ pub fn unix_now() -> u64 {
 /// reads a date. A time that a file kept as more is not one that any clock made.
 const LAST_SECOND: u64 = 253_402_300_799;
 
-/// The moment that a file kept as seconds since 1970. A number that no clock holds (a file that was edited by hand or damaged: `UNIX_EPOCH
-/// + Duration::from_secs(u64::MAX)` panics) or that no calendar does (past the year 9999: the days of `sessions::spend` are counted on a
+/// The moment that a file kept as seconds since 1970. A number that no clock holds (a file that was edited by hand or damaged: `UNIX_EPOCH`
+/// plus `Duration::from_secs(u64::MAX)` panics) or that no calendar does (past the year 9999: the days of `sessions::spend` are counted on a
 /// number of seconds that is made for no more) is 1970 itself, so that a line of the Sessions panel says an odd time and the window starts.
 pub fn time_of(secs: u64) -> SystemTime {
     if secs > LAST_SECOND {
