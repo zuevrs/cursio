@@ -5227,6 +5227,12 @@ mod resend_tests;
 #[path = "server_scroll_setting_tests.rs"]
 mod scroll_setting_tests;
 
+/// A start that names a parent the server never gave (b177): the number is taken as this server's own pane, and the caps, the report and
+/// the idempotence key all follow it. Why `cursio agent start|spawn|tab new --machine` do not send the number of a pane of this computer.
+#[cfg(test)]
+#[path = "server_remote_parent_tests.rs"]
+mod remote_parent_tests;
+
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
     use std::process::{Command, Stdio};
