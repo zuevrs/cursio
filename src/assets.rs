@@ -99,6 +99,11 @@ pub const STEER: &str = "cursio/steer.svg";
 /// A window with a column down its left side, and with one down its right: the sessions' panel and the files' and changes'.
 pub const PANEL_LEFT: &str = "cursio/panel-left.svg";
 pub const PANEL_RIGHT: &str = "cursio/panel-right.svg";
+/// The layout button of the tabs (Lucide's list and panel-top, which the kit's default set does not carry): a list, one line under the
+/// other, is where the button of the strip takes the tabs; a window with a band across its top is where the button of the list takes them
+/// back. The list has no frame and the panel has its band, so neither is taken for the Sessions sign (`PANEL_LEFT`) beside it.
+pub const LIST: &str = "cursio/list.svg";
+pub const PANEL_TOP: &str = "cursio/panel-top.svg";
 /// Back, forward and reload: the head of the browser panel (the kit's own).
 pub const ARROW_LEFT: &str = "icons/arrow-left.svg";
 pub const ARROW_RIGHT: &str = "icons/arrow-right.svg";
@@ -365,6 +370,13 @@ const ICONS: &[(&str, &str)] = &[
     // and panel-right).
     icon!("panel-left", r#"<rect width="18" height="18" x="3" y="3" rx="3"/><path d="M9.5 3v18"/>"#),
     icon!("panel-right", r#"<rect width="18" height="18" x="3" y="3" rx="3"/><path d="M14.5 3v18"/>"#),
+    // Three lines, each with a dot before it (Lucide's list), and a window with a band across the top (Lucide's panel-top, on the
+    // frame of the panel signs above, its band at 9.5 as theirs are): the layout button of the tabs, in the strip and in the list.
+    icon!(
+        "list",
+        r#"<path d="M3 5h.01"/><path d="M3 12h.01"/><path d="M3 19h.01"/><path d="M8 5h13"/><path d="M8 12h13"/><path d="M8 19h13"/>"#
+    ),
+    icon!("panel-top", r#"<rect width="18" height="18" x="3" y="3" rx="3"/><path d="M3 9.5h18"/>"#),
     // A pen on a square (Lucide's square-pen): a new task in the bar.
     icon!(
         "square-pen",

@@ -1358,9 +1358,9 @@ impl Workspace {
             .justify_between()
             // The window has no title bar of its own to drag it by: the empty part of this row does the job.
             .child(div().absolute().top_0().left_0().size_full().on_mouse_down(MouseButton::Left, drag_window))
-            // Rex's first row: the button of the sessions at the left and the eye at the right, so that the bar over the
-            // panes has neither.
-            .child(self.sessions_toggle(cx))
+            // Rex's first row: the button of the sessions at the left, the layout button after it (the way back to the tabs along the
+            // top, in the place where the strip has the way here) and the eye at the right, so that the bar over the panes has none.
+            .child(div().flex().items_center().gap(px(controls::SM)).child(self.sessions_toggle(cx)).child(self.layout_toggle(cx)))
             .child(eye);
         let foot = div().flex_none().h(px(FOOT)).px(px(14.0)).flex().items_center().child(probe::named(
             controls::icon_button("new-tab", assets::PLUS, theme)
