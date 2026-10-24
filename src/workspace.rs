@@ -1370,6 +1370,8 @@ impl Render for Workspace {
         self.keep_ages(window, cx);
         self.follow_files(cx);
         self.follow_projects(cx);
+        // What GitHub and git say of the branch of each folder that a Thread is shown in (the chip over the field).
+        self.branch_follow(window, cx);
         self.sync_window_title(window, cx);
         // The sidebar, when the tabs are in it, takes the left of the window from top to bottom.
         let left = self.side_width(f32::from(viewport.width));
@@ -1551,6 +1553,10 @@ impl Render for Workspace {
         }
         if let Some(menu) = &self.files_menu {
             root = root.child(self.render_files_menu(menu, cx));
+        }
+        // The Branch view from the chip over the field, where the panel at the right has no room for it.
+        if let Some(popover) = self.render_branch_popover((f32::from(viewport.width), f32::from(viewport.height)), cx) {
+            root = root.child(popover);
         }
         if let Some(menu) = self.session_menu_layer(cx) {
             root = root.child(menu);

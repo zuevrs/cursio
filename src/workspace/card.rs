@@ -25,6 +25,9 @@ mod session_marks;
 pub(in crate::workspace) use session_marks::Archiving;
 mod session_rows;
 mod session_tail;
+// The Branch view: what it says as data (`branch_view`) and the block that draws it in the panel and in a popover (`branch_block`).
+mod branch_block;
+pub(in crate::workspace) mod branch_view;
 mod ship_view;
 pub(super) mod turn_group;
 mod review_ask;

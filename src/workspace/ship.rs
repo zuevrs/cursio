@@ -17,6 +17,9 @@ use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::Focusable as _;
 use serde_json::Value;
 
+// What GitHub and git say of the branch of each folder that a Thread is shown in, kept up to date while it is shown.
+mod branch;
+
 /// How many branches the pull request sheet offers to go into.
 const MOST_BASES: usize = 6;
 /// How many commits the list under the row of the push shows.
@@ -76,6 +79,10 @@ pub(super) enum Do {
     /// An issue, or a pull request, of GitHub, by what `gitops::named` made of the words of the person (its number, or its address).
     IssueView(String),
     PullView(String),
+    /// The commits of the branch beside its base (`cursio git graph`); no base: the one that git picks for the branch.
+    Graph { base: Option<String> },
+    /// Whether the branch would merge into `base`, asked of a copy of the objects and never of the folder (`cursio git probe`).
+    Probe { base: String },
 }
 
 impl Do {
@@ -188,6 +195,18 @@ impl Do {
             // What follows the two dashes is the name and nothing else, whatever it begins with.
             Do::IssueView(target) => vec!["issue".to_string(), "view".to_string(), "--".to_string(), target.clone()],
             Do::PullView(target) => vec!["pr".to_string(), "view".to_string(), "--".to_string(), target.clone()],
+            Do::Graph { base } => {
+                let mut all = said(&["graph"]);
+                if let Some(base) = base {
+                    opt(&mut all, "--base", base);
+                }
+                all
+            }
+            Do::Probe { base } => {
+                let mut all = said(&["probe"]);
+                opt(&mut all, "--base", base);
+                all
+            }
         }
     }
 
@@ -897,6 +916,23 @@ pub(super) struct Ship {
     /// The base of the branch, for the asks of the Changes view, and the reading of it.
     pub base: Option<BaseRead>,
     pub base_reading: Option<Task<()>>,
+    /// What GitHub and git say of the branch of each folder that a Thread is shown in (`branch`).
+    pub folders: branch::Folders,
+    /// Whether the window can be seen: nothing is asked of GitHub for a window that cannot be.
+    pub visible: bool,
+    /// The window's word that it was shown or hidden.
+    pub watching: Option<Subscription>,
+    /// The Branch view over the field of a Thread, while it is open there because the panel at the right had no room for it.
+    pub popover: Option<Popover>,
+    /// A test asks for the polls of the branches by saying so: a window test must never reach a real `gh`.
+    #[cfg(test)]
+    pub branches_on: bool,
+}
+
+/// The Branch view as a popover from the chip over the field: which pane's Thread it opened from, and the box that the chip was drawn in.
+pub(super) struct Popover {
+    pub pane: PaneId,
+    pub from: gpui_kit::Bounds<gpui_kit::Pixels>,
 }
 
 /// What `cursio git base` said for a branch at a commit: asked once for each, as a commit, a pull or a switch moves it.
@@ -1031,7 +1067,7 @@ impl Ship {
 
     /// Something that can be asked a second time is waiting for the answer.
     pub(super) fn asking(&self) -> bool {
-        self.discarding.asked().is_some() || self.force || self.chip || self.menu || self.branch_menu.is_some()
+        self.discarding.asked().is_some() || self.force || self.chip || self.menu || self.branch_menu.is_some() || self.popover.is_some()
     }
 
     pub(super) fn pr(&self) -> Option<&gitops::Pr> {
@@ -1287,7 +1323,9 @@ impl Workspace {
         prs.watcher.record(now, &result);
         prs.at = Some(now);
         let news = prs.last.as_ref() != Some(&result);
-        prs.last = Some(result);
+        // The folder of a Thread that is shown here is told too, so that it is not asked of GitHub a second time.
+        self.branch_fed(&root, &result, cx);
+        self.files.card.ship.prs.last = Some(result);
         self.ship_arm(cx);
         if news {
             cx.notify();
@@ -1382,6 +1420,7 @@ impl Workspace {
         ship.chip = false;
         ship.menu = false;
         ship.branch_menu = None;
+        ship.popover = None;
         self.focus_current(window, cx);
         cx.notify();
     }

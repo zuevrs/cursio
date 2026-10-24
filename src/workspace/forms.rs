@@ -26,6 +26,8 @@ impl Workspace {
             // Whether the head of the pane has a hand-off door for this chat's agent: the row over the field of the empty Thread shows the agent
             // as that door, or as plain words where there is none.
             let door = workspace.clone();
+            // What the chip over the field says of the branch of the folder this pane is in (the window asks GitHub and git for it).
+            let branch = workspace.clone();
             chat.update(cx, |chat, cx| {
                 chat.set_terminal_source(std::rc::Rc::new(move |cx: &gpui_kit::App, lines| workspace.upgrade()?.read(cx).nearest_terminal(id, lines, cx)));
                 chat.set_family_source(std::rc::Rc::new(move |cx: &gpui_kit::App| {
@@ -41,6 +43,7 @@ impl Workspace {
                     cx,
                 );
                 chat.set_door_source(std::rc::Rc::new(move |cx: &gpui_kit::App| door.upgrade().is_some_and(|workspace| workspace.read(cx).has_door(id, cx))));
+                chat.set_branch_source(std::rc::Rc::new(move |cx: &gpui_kit::App| branch.upgrade()?.read(cx).branch_chip_of(id)));
                 chat.set_machine(self.machine.clone(), cx);
                 chat.set_plugin_actions(super::plugins::composer_actions_of(&self.plugins), cx);
             });
@@ -54,6 +57,8 @@ impl Workspace {
                 ChatEvent::ForkThread(session) => this.fork_thread_here(id, session.clone(), window, cx),
                 // The agent's name in the row over the field of the empty Thread opens the door that the name in the head opens, under itself.
                 ChatEvent::HandOff(at) => this.open_hand_off_door(id, *at, window, cx),
+                // The chip over the field that says where the branch stands: the Branch view, in the panel or as a popover from the chip.
+                ChatEvent::Branch(from) => this.branch_open(id, *from, window, cx),
                 ChatEvent::ForkFrom(ix) => {
                     this.note_focus(id, cx);
                     this.fork_pane_from(id, *ix, window, cx);

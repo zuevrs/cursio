@@ -930,6 +930,8 @@ pub(super) struct Pills {
     /// The item whose row has the card of the last changes, looked at when `changes` was.
     card: Option<usize>,
     asked: Option<(usize, usize, usize)>,
+    /// What the chip of the branch asks the window, and where it was drawn (`branch_chip`).
+    pub(super) branch: super::branch_chip::BranchHold,
 }
 
 impl Pills {
@@ -1471,7 +1473,9 @@ impl ChatView {
         if !wants.commit {
             forget_named("chat-above-commit");
         }
-        if !wants.commit && localhost.is_none() {
+        // Where the branch stands, in one chip (`branch_chip`): the window says what, or that there is nothing to say.
+        let branch = self.branch_chip(cx);
+        if !wants.commit && localhost.is_none() && branch.is_none() {
             return None;
         }
         let ground = field_ground(theme);
@@ -1496,6 +1500,9 @@ impl ChatView {
                 .dropdown_menu_with_anchor(Anchor::BottomLeft, commit_menu(theme, view.clone()));
             let commit = named(div().flex_none().child(commit), || "chat-above-commit".to_string());
             row = row.child(commit);
+        }
+        if let Some(branch) = branch {
+            row = row.child(branch);
         }
         if let Some((url, host_port)) = localhost {
             let open_browser = view.clone();

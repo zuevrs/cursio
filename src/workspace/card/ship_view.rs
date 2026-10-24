@@ -332,6 +332,11 @@ impl Workspace {
                 },
             ));
         let picked = self.files.card.peek.as_ref().map(|peek| (peek.path.as_str(), peek.scope));
+        // The Branch scope begins with where the branch stands (`branch_block`); it has one height, which the rows under it are placed by.
+        let (branch_block, branch_h) = match (review_scope == ReviewScope::BranchVsBase).then(|| self.branch_panel_block(tree.root(), cx)).flatten() {
+            Some((block, height)) => (Some(block), height),
+            None => (None, 0.0),
+        };
         let mut list = div()
             .id("card-changes-list")
             .key_context(controls::stop_context("changes-list"))
@@ -349,6 +354,7 @@ impl Workspace {
             // A click on the list beside what answers it is "no" to what was asked a second time.
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| this.ship_cancel(window, cx)))
             .child(scope_bar)
+            .children(branch_block)
             .child(head);
         let has_banner = if let Some(banner) = self.review_banner(cx) {
             list = list.child(banner);
@@ -381,7 +387,7 @@ impl Workspace {
         let overscan = 2.0 * row_h;
         let vis_top = (scroll_top - overscan).max(0.0);
         let vis_bottom = scroll_top + viewport_h + overscan;
-        let mut cursor_y = design::XS + controls::ICON_BUTTON + GROUP + if has_banner { 36.0 } else { 0.0 };
+        let mut cursor_y = design::XS + controls::ICON_BUTTON + branch_h + GROUP + if has_banner { 36.0 } else { 0.0 };
         let mut listed_total = 0usize;
         let mut built_rows = 0usize;
         // The files that the last turn of a Thread changed come out of the groups that are not staged and are the first section after
@@ -1244,6 +1250,15 @@ impl Workspace {
     fn ship_chip_button(&self, name: &'static str, pr: &gitops::Pr, in_head: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let light = ship::light_of(pr);
+        // The dot takes the colour of the whole state of the branch (`branch_view`): amber while something is waited for or to be settled,
+        // green when it is ready or merged, red when a check failed. Where the branch has no plan to read, it is the pull request's own
+        // dot (`chip_dot`, which `ship_conflict_window_tests` read back).
+        let branch_colour = self
+            .files
+            .tree
+            .as_ref()
+            .and_then(|tree| self.branch_plan_of(tree.root(), cx))
+            .map(|plan| crate::chat_ui::branch_dot(plan.tone, theme));
         let failing = match pr.checks.summary {
             gitops::Summary::Failing(count) if light == Light::Red => format!(" ({count})"),
             _ => String::new(),
@@ -1266,7 +1281,10 @@ impl Workspace {
                 .text_size(px(11.0))
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                 .text_color(theme.text_dim)
-                .child(div().flex_none().child(chip_dot(pr, theme)))
+                .child(div().flex_none().child(match branch_colour {
+                    Some(colour) => widgets::dot(colour, 7.0),
+                    None => chip_dot(pr, theme),
+                }))
                 .child(div().min_w_0().truncate().child(SharedString::from(format!("#{}{failing}", pr.number))))
                 .tooltip(widgets::tip_with(ship::pr_said(pr), pr.title.clone(), theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ship_toggle_chip(window, cx))),
