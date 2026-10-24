@@ -2346,16 +2346,21 @@ mod tests {
 
     #[test]
     fn a_server_that_never_answers_does_not_hold_up_the_window() {
-        // Connects, and then says nothing at all.
+        // Connects, and then says nothing at all. What `greet` does is to give up after the wait it is given, so the test gives it a short one:
+        // the 3 s of a standalone server (and the other two waits) are pinned by value in `session_greeting_tests`, and with `GREETING` here the
+        // test took 3 s and was red for a process that was not run for 5 s or more (16 of 24 held 5 s at moments over its time).
+        let wait = Duration::from_millis(300);
         let (window, silent) = UnixStream::pair().unwrap();
         let started = Instant::now();
         let outcome = std::thread::spawn(move || {
             let _keep = silent;
-            greet(window, GREETING).map(|_| ())
+            greet(window, wait).map(|_| ())
         })
         .join()
         .unwrap();
         assert!(outcome.is_err());
+        // A wall-clock bound by nature (a read that waits uses no CPU to count), kept as it was: it is twenty times the wait, and a process
+        // that is not run for up to 5 s, at any moment of the test, still ends within it.
         assert!(started.elapsed() < Duration::from_secs(6));
     }
 
