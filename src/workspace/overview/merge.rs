@@ -54,7 +54,8 @@ pub(super) fn line_of(pr: &gitops::Pr) -> Option<String> {
     let base = if pr.base.is_empty() { "main" } else { pr.base.as_str() };
     match merge_of(pr) {
         Merge::Merged => Some(format!("Merged into {base} as #{}", pr.number)),
-        Merge::Blocked => Some(format!("Conflicts with {base}: it cannot be merged yet")),
+        // The one sentence of a conflict is `ship::conflict_said`: the popover of the chip in the Changes panel says it in the same words.
+        Merge::Blocked => Some(ship::conflict_said(pr)),
         Merge::Waiting => pr.holds().first().map(|hold| match hold {
             Hold::Pending { total: 1, .. } => "Waiting for its check: it is still running".to_string(),
             Hold::Pending { running, total } => format!("Waiting for checks: {running} of {total} still running"),
