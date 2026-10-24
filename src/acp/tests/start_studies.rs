@@ -180,7 +180,7 @@ fn today_a_prompt_for_a_thread_that_has_printed_nothing_is_typed_as_keys_and_one
 }
 
 /// What a pane shows, as `cursio read` does.
-fn screen_of(server: &std::sync::Arc<Server>, pane: u32) -> String {
+pub(super) fn screen_of(server: &std::sync::Arc<Server>, pane: u32) -> String {
     let (client_stream, server_stream) = UnixStream::pair().unwrap();
     let serving = server.clone();
     std::thread::spawn(move || serving.serve(server_stream));
@@ -191,26 +191,30 @@ fn screen_of(server: &std::sync::Arc<Server>, pane: u32) -> String {
     }
 }
 
+// b89 MENDED THIS PIN TO THE NEW FACT. It said that a Thread, which has a key, left only frames on its screen and no line that the wait can
+// read, so that the wait of a Thread whose agent is not there ended at `COMING_UP` (40 s) with "did not come up". The key branch of
+// `cli::run` prints the technical line after the frames now, as the branch with no key always did (`cli::say_failed_start`), and the screen
+// holds it. `failed_start_screen` pins the wait itself.
 #[test]
-fn a_thread_that_cannot_run_its_agent_leaves_frames_on_its_screen_and_no_line_that_the_wait_can_read() {
+fn a_thread_that_cannot_run_its_agent_leaves_frames_and_the_technical_line_on_its_screen_and_the_wait_reads_the_line() {
     let error = std::io::Error::from(std::io::ErrorKind::NotFound);
     let (code, technical, events) = cli::spawn_failure_events(&chatty(), "/opt/fake/agent", &error);
     assert_eq!(code, 127);
-    // The pane of a Thread has a key, so `run` writes the four events as frames and prints no line (`eprintln!` is for a pane that has no
-    // key). A frame is a command of the terminal that the window reads and the screen does not show, so the screen stays as it was.
+    // The pane of a Thread has a key, so `run` writes the four events as frames, which are commands of the terminal that the window reads and
+    // the screen does not show, and then the technical line on stderr. A terminal ends a line with CR LF.
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    cli::say_failed_start(&mut out, &mut err, Some(&key()), &events, &technical);
     let server = Server::new_test_server();
     let _pane = server.add_test_pane(2, None, "zsh", None);
-    for event in &events {
-        server.feed_test_pane(2, &chat::event_command(&key(), event));
-    }
+    server.feed_test_pane(2, &String::from_utf8(out).unwrap());
+    server.feed_test_pane(2, &String::from_utf8(err).unwrap().replace('\n', "\r\n"));
     let screen = screen_of(&server, 2);
-    assert_eq!(screen.trim(), "", "{screen:?}");
+    assert_eq!(screen.trim(), technical, "{screen:?}");
+    // It is not a `✗` line (`Engine::fatal` writes those, and the engine never ran): the line that the wait reads in a pane that is back at its
+    // shell is the one of `shell_start_error` (`cursio:` and `cannot run`).
     assert_eq!(crate::control::acp_start_error(&screen), None);
-    assert_eq!(crate::control::shell_start_error(&screen), None);
-    // The line that a pane with no key does get is one that the wait reads (`cursio:` and `cannot run`): only the key keeps it from the screen,
-    // so the wait of a Thread whose agent is not there ends at `COMING_UP`, 40 s, with "did not come up".
+    assert_eq!(crate::control::shell_start_error(&screen), Some(technical.clone()));
     assert!(technical.starts_with("cursio: acp: cannot run /opt/fake/agent: "), "{technical}");
-    assert!(crate::control::shell_start_error(&technical).is_some(), "{technical}");
 }
 
 /// The times that `start_agent_mode` takes to start a stand-in program that waits for input, one at a time, sorted. Each is ended before the
