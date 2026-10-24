@@ -1218,8 +1218,8 @@ impl Schedules {
     }
 }
 
-/// The words of the asks of the Changes view (`[prompts]`): each is a sentence that goes on the agent's line, with `{branch}`, `{base}`
-/// and `{pull}` in it where the project's own are to stand. What is left out is the sentence Cursio has. A key that is not one of
+/// The words of the asks of the Changes view (`[prompts]`): each is a sentence that goes on the agent's line, with `{branch}`, `{base}`,
+/// `{folder}` and `{pull}` in it where the project's own are to stand. What is left out is the sentence Cursio has. A key that is not one of
 /// the six is told, once (`cursio doctor`), and the others still hold, as one `[[schedule]]` that is wrong does not stop the rest.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PromptsConfig {
@@ -2335,11 +2335,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 
 # What the "Ask the agent" menu of the Changes view, and the palette's "Ask the Agent to
 # ...", put on the agent's line (you read it, add to it and send it). Each is a sentence;
-# {branch}, {base} and {pull} (the number and address of the pull request) are filled from
-# the project as it is, and an ask whose sentence has one that the project has not (a pull
-# request that is not there yet) is not offered. Keys: git_commit, git_commit_push,
-# git_pull_request (for opening and for updating), git_review, git_fix_comments,
-# git_conflicts. What is left out is Cursio's own sentence.
+# {branch}, {base}, {folder} (where the agent works) and {pull} (the number and address of
+# the pull request) are filled from the project as it is, and an ask whose sentence has one
+# that the project has not (a pull request that is not there yet) is not offered. Keys:
+# git_commit, git_commit_push, git_pull_request (for opening and for updating), git_review,
+# git_fix_comments, git_conflicts. What is left out is Cursio's own sentence.
 # [prompts]
 # git_commit = "Commit what I changed on {branch}, in small commits with clear messages."
 # git_review = "Review {branch} against {base}: what is wrong, what is risky, what is missing."

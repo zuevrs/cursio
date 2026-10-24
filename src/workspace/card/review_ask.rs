@@ -378,7 +378,9 @@ mod tests {
 
     #[test]
     fn the_menu_of_asks_lists_exactly_the_asks_that_fit_for_a_clean_base_a_dirty_branch_and_a_branch_with_a_pull_request() {
-        let on = |branch: &str| git_asks::Git { branch: Some(branch.into()), base: Some("main".into()), ..git_asks::Git::default() };
+        // The ask of conflicts names the folder the agent works in (`{folder}`) and is not offered without it, as every project that was
+        // read has one: so this one has it too (mended to that fact when the words of the ask gained the folder).
+        let on = |branch: &str| git_asks::Git { branch: Some(branch.into()), base: Some("main".into()), folder: Some("/work/p".into()), ..git_asks::Git::default() };
         // Clean, on the base: nothing is listed, so there is no control.
         assert!(lines_of(None, &on("main")).is_empty());
         // Changes on a branch of its own: the review of the listed files first, then what can be done about them.

@@ -44,6 +44,9 @@ pub(super) struct Git {
     pub conflicts: usize,
     /// How many commits the base has that the branch has not.
     pub behind: usize,
+    /// The folder the agent works in (the project's own, or the worktree of a task), as a path where the project is; none when it is
+    /// not known. An ask that says `{folder}` is not offered without it.
+    pub folder: Option<String>,
 }
 
 impl Git {
@@ -164,8 +167,10 @@ impl Ask {
                 "Review {branch} against {base}: read the whole change and tell me what is wrong, what is risky and what is missing. Do not change any file."
             }
             Ask::FixComments => "Read the review comments on pull request {pull}, fix what they ask for, and tell me what you left alone and why.",
+            // It names the folder and says what not to do: a branch brought up to date is not pushed, left or taken over by the way, and
+            // the one thing the person has to decide (which side stayed) is told back, a conflict at a time.
             Ask::Conflicts => {
-                "Bring {branch} up to date with {base} and settle the conflicts so that the changes of both stay. Run the tests when it is done."
+                "Work in {folder}, which is on {branch}. Bring it up to date with {base}: merge {base} in and settle the conflicts so that the changes of both stay. Do not push, do not switch branches and do not touch {base}. Run the tests when it is done, then tell me for each conflict which side you kept and why."
             }
         }
     }
@@ -190,8 +195,8 @@ pub(super) fn offers(git: &Git, config: &Config) -> Vec<Offer> {
         .collect()
 }
 
-/// `{branch}`, `{base}` and `{pull}` in `words` made what the project says. None when one of them is there and the project has not
-/// what it names. A word in braces that is not one of these three is the person's own text and stays as it was written.
+/// `{branch}`, `{base}`, `{pull}` and `{folder}` in `words` made what the project says. None when one of them is there and the project
+/// has not what it names. A word in braces that is not one of these four is the person's own text and stays as it was written.
 fn fill(words: &str, git: &Git) -> Option<String> {
     let mut out = String::with_capacity(words.len() + 80);
     let mut rest = words;
@@ -208,6 +213,7 @@ fn fill(words: &str, git: &Git) -> Option<String> {
             "branch" => git.branch.as_deref().map(clean_line),
             "base" => git.base.as_deref().map(clean_line),
             "pull" => git.pull.as_ref().map(Pull::words),
+            "folder" => git.folder.as_deref().map(clean_line).filter(|folder| !folder.is_empty()),
             _ => {
                 out.push('{');
                 rest = after;
@@ -404,6 +410,7 @@ fn git_of(ship: &ship::Ship, shown: Option<&Path>) -> Git {
         changed,
         conflicts: ship.conflicts(),
         behind,
+        folder: Some(read.root.to_string_lossy().into_owned()),
     }
 }
 
@@ -442,7 +449,14 @@ impl Workspace {
     /// agent in front, the only one, or the one that is picked; with no agent it says so). A project that has changed since the ask was
     /// listed may not fit it any more.
     pub(super) fn ask_the_agent(&mut self, ask: Ask, window: &mut Window, cx: &mut Context<Self>) {
-        match ask.text(&self.git_now(), &self.config) {
+        let git = self.git_now();
+        self.ask_the_agent_of(ask, &git, window, cx);
+    }
+
+    /// The same for a project that is told in `git` and not read from the Changes view: the branch view of a Thread has its own look at
+    /// the branch, and is there with no panel open.
+    pub(super) fn ask_the_agent_of(&mut self, ask: Ask, git: &Git, window: &mut Window, cx: &mut Context<Self>) {
+        match ask.text(git, &self.config) {
             Some(text) => {
                 self.send_to_agent(Send::Ask(text), window, cx);
             }
@@ -535,9 +549,10 @@ mod tests {
         Git { branch: Some("main".into()), base: Some("main".into()), ..Git::default() }
     }
 
-    /// Changes on a branch of its own, with nothing pushed or opened.
+    /// Changes on a branch of its own, with nothing pushed or opened. It has the folder it works in since the words of the ask of
+    /// conflicts name it (`build17_branch_view`): without one that ask is not offered.
     fn dirty_on_a_branch() -> Git {
-        Git { branch: Some("feature/x".into()), base: Some("main".into()), staged: 1, changed: 2, ..Git::default() }
+        Git { branch: Some("feature/x".into()), base: Some("main".into()), staged: 1, changed: 2, folder: Some("/work/p".into()), ..Git::default() }
     }
 
     /// Everything is committed, and the branch has an open pull request.
@@ -590,7 +605,7 @@ mod tests {
         let fix = said(Ask::FixComments, &git);
         assert!(fix.contains("#12 (https://github.com/o/r/pull/12)"), "{fix}");
         let conflicts = said(Ask::Conflicts, &git);
-        assert!(conflicts.contains("feature/x") && conflicts.contains("main"), "{conflicts}");
+        assert!(conflicts.contains("feature/x") && conflicts.contains("main") && conflicts.contains("/work/p"), "{conflicts}");
         assert!(said(Ask::CommitPush, &git).contains("push feature/x"));
         // Another project, other words.
         let other = Git { branch: Some("fix-7".into()), base: Some("develop".into()), changed: 1, ..Git::default() };
@@ -603,7 +618,10 @@ mod tests {
         for git in [dirty_on_a_branch(), branch_with_a_pull(), git.clone(), Git { behind: 2, ..branch_with_a_pull() }, Git { changed: 1, ..clean_on_main() }] {
             for ask in Ask::ALL {
                 if let Some(text) = ask.text(&git, &config) {
-                    assert!(!text.contains("{branch}") && !text.contains("{base}") && !text.contains("{pull}"), "{ask:?}: {text}");
+                    assert!(
+                        !text.contains("{branch}") && !text.contains("{base}") && !text.contains("{pull}") && !text.contains("{folder}"),
+                        "{ask:?}: {text}"
+                    );
                     assert!(text.chars().all(|ch| ch == '\n' || !ch.is_control()), "{ask:?}: {text:?}");
                     assert!(!text.trim().is_empty() && !text.ends_with('\n'), "{ask:?}: {text:?}");
                 }
@@ -925,3 +943,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "git_asks_folder_tests.rs"]
+mod folder_tests;
