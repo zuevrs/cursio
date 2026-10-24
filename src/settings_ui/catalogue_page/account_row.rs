@@ -1,0 +1,271 @@
+//! The accounts of an agent on the Agents page (`build32_add_account_row`, the owner's way A of 2026-10-24): `Add account`, which asks for a
+//! name in a line of its own, makes the profile (`accounts::add_in_a_click`: an empty folder under Cursio's own store, no copy of any
+//! login) and opens the agent's own sign-in in a new tab with the variable that points the agent at that folder; and, where an agent has two
+//! accounts or more, the switch that moves to the next one at a limit (`accounts::set_auto_rotate_in_a_click`, which the engine already
+//! obeys). The new account is not the one in use: only `Switch account` or a rotation changes that. Nothing here reads a profile's folder,
+//! a token or a credentials file; the tab is the person's own terminal and it runs nothing but the agent's sign-in line.
+
+use super::*;
+use crate::{accounts, firstrun};
+use crate::sessions::Product;
+
+/// What the row says under itself, and in which colour it says it.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Said {
+    /// A name that was refused, or an account that could not be made: red, under the field.
+    Refused(String),
+    /// An account that was made: a quiet line.
+    Made(String),
+    /// A choice of the rotation that could not be saved: red, under the switch.
+    Rotation(String),
+}
+
+/// The form and what the accounts part of the panels has said last, for one agent at a time.
+pub(super) struct Accounts {
+    /// The agent whose form is open.
+    pub(super) open: Option<Product>,
+    /// What was said last, and of which agent.
+    pub(super) said: Option<(Product, Said)>,
+    pub(super) name: Entity<Field>,
+    /// Where the profiles are (`accounts::accounts_dir()`; a test says its own).
+    pub(super) base: std::path::PathBuf,
+}
+
+/// The agent of an entry when it has accounts: the five that `accounts::PRODUCTS` names (Claude Code, Codex, Cursor Agent, OpenCode, omp).
+/// `add_in` would also take Gemini CLI, which has a variable too, but the store, its usage text and the rotation list five, and so does the page.
+pub(in crate::settings_ui) fn product_of(entry: &Entry) -> Option<Product> {
+    let product = accounts::product_named(&entry.id).or_else(|| accounts::product_named(&entry.name))?;
+    (accounts::PRODUCTS.contains(&product) && accounts::env_var(product).is_some()).then_some(product)
+}
+
+/// Why a name cannot be an account, in a line, or nothing when it can. `taken` are the accounts the agent has: a folder of the same name
+/// in any case is the same folder on a Mac, so the comparison does not mind the case.
+pub(in crate::settings_ui) fn refusal(name: &str, taken: &[String]) -> Option<String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Some("Give the account a name, like work".to_string());
+    }
+    if accounts::valid_profile_name(name).is_err() {
+        return Some("A name can have letters, digits, - _ and . only, with no space".to_string());
+    }
+    taken.iter().any(|one| one.eq_ignore_ascii_case(name)).then(|| format!("There is already an account called {name}"))
+}
+
+/// What is typed in the new tab, and what the person does there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::settings_ui) struct SignIn {
+    /// The agent's sign-in line, behind `env VARIABLE=folder`: the variable is set for that one program and for nothing else.
+    pub(in crate::settings_ui) line: String,
+    /// Whether the line is run. An agent that has no command for signing in (omp asks on its screen, `/login`) is only typed, so that the
+    /// person starts it.
+    pub(in crate::settings_ui) runs: bool,
+    /// What the person does in the tab.
+    pub(in crate::settings_ui) then: &'static str,
+}
+
+/// The sign-in of `product` into the folder `dir` (`firstrun::sign_in_line` is the line the first screen uses). None where the agent has no
+/// variable for its folder, which is where it has no accounts.
+pub(in crate::settings_ui) fn sign_in(product: Product, dir: &std::path::Path) -> Option<SignIn> {
+    let var = accounts::env_var(product)?;
+    let agent = welcome::Agent::from(product.spec().id);
+    let command = firstrun::sign_in_line(agent);
+    let runs = command != agent.word();
+    let line = format!("env {var}={} {command}", crate::agents::quoted(&dir.display().to_string()));
+    let then = if runs { "Sign in as the other account in the new tab." } else { "In the new tab press Return, then type /login." };
+    Some(SignIn { line, runs, then })
+}
+
+/// The line that says an account was made: that it is not the one in use, and what to do in the tab.
+pub(in crate::settings_ui) fn made_words(profile: &str, sign_in: &SignIn) -> String {
+    format!("Account {profile} is made and not switched to. {}", sign_in.then)
+}
+
+/// Whether there is a switch for the rotation: with one account there is nothing to move to.
+pub(in crate::settings_ui) fn has_switch(accounts: usize) -> bool {
+    accounts >= 2
+}
+
+/// A line of what a failed save of the rotation says, begun with a capital as a line of the page is.
+pub(in crate::settings_ui) fn rotation_words(why: &str) -> String {
+    let said = accounts::could_not_save(why);
+    let mut chars = said.chars();
+    chars.next().map_or(said.clone(), |first| first.to_uppercase().collect::<String>() + chars.as_str())
+}
+
+impl Accounts {
+    pub(super) fn new(theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> Accounts {
+        Accounts { open: None, said: None, name: field("A name, like work", theme, window, cx), base: accounts::accounts_dir() }
+    }
+}
+
+impl SettingsView {
+    /// A test's store of accounts: these profiles are what the page reads and writes, and nothing of this computer's.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(in crate::settings_ui) fn accounts_stand_in(&mut self, base: std::path::PathBuf) {
+        self.catalogue.accounts.base = base;
+    }
+
+    /// The accounts of `product`, as the store has them.
+    fn account_names(&self, product: Product) -> Vec<accounts::ProfileInfo> {
+        accounts::list_in(&self.catalogue.accounts.base, Some(product), crate::limits::now())
+    }
+
+    /// The button that opens the form of a new account, in the row of the panel's buttons.
+    pub(super) fn agent_add_account(&self, entry: &Entry, state: &State, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let product = product_of(entry).filter(|_| *state != State::NotFound)?;
+        let slug = accounts::product_slug(product);
+        let open = self.catalogue.accounts.open == Some(product);
+        Some(self.catalogue_button("agent-account-add", slug, "Add account\u{2026}", Kind::Quiet, cx, move |this, _, window, cx| this.account_open_form(product, !open, window, cx)))
+    }
+
+    /// What goes under the buttons of a panel: the form of a new account when it is open for this agent, what was said of it, and the switch
+    /// of the rotation.
+    pub(super) fn agent_accounts(&self, entry: &Entry, state: &State, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
+        let product = product_of(entry).filter(|_| *state != State::NotFound)?;
+        let (theme, slug) = (self.theme, accounts::product_slug(product));
+        let page = &self.catalogue.accounts;
+        let said = page.said.as_ref().filter(|(of, _)| *of == product).map(|(_, said)| said.clone());
+        let form = (page.open == Some(product)).then(|| {
+            let name = self.text_box("agent-account-name", &page.name, matches!(said, Some(Said::Refused(_))), window, cx).flex_1().min_w(px(140.0));
+            let save = named(
+                widgets::button("agent-account-save", "Add", Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.account_submit(window, cx))),
+                || "agent-account-save".to_string(),
+            );
+            let cancel = named(
+                widgets::button("agent-account-cancel", "Cancel", Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.account_open_form(product, false, window, cx))),
+                || "agent-account-cancel".to_string(),
+            );
+            div().flex().flex_wrap().items_center().gap_x(px(controls::SM)).gap_y(px(controls::SM)).child(name).child(div().flex_none().flex().items_center().gap(px(controls::SM)).child(save).child(cancel))
+        });
+        let line = |text: String, color: Hsla| {
+            let probe = format!("agent-account-said-{slug}");
+            named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(color).child(SharedString::from(text)), move || probe).into_any_element()
+        };
+        let said_line = match &said {
+            Some(Said::Refused(text)) => Some(line(text.clone(), theme.danger)),
+            Some(Said::Made(text)) => Some(line(text.clone(), theme.text_dim)),
+            _ => None,
+        };
+        let switch = has_switch(self.account_names(product).len()).then(|| {
+            let (on, name) = (accounts::auto_rotate_in(&page.base, product), format!("agent-account-auto-{slug}"));
+            let switched = self.switched(
+                SharedString::from(name.clone()).into(),
+                name.clone(),
+                on,
+                move |this: &mut Self, now: bool, cx: &mut Context<Self>| this.account_rotate(product, now, cx),
+                cx,
+            );
+            let flip = switched.flip.clone();
+            let label = div()
+                .id(SharedString::from(format!("{name}-label")))
+                .flex_1()
+                .min_w_0()
+                .cursor_pointer()
+                .text_size(px(12.5))
+                .text_color(theme.text)
+                .on_click(move |event: &ClickEvent, window, cx| flip(event, window, cx))
+                .child(ROTATE);
+            let failed = match &said {
+                Some(Said::Rotation(text)) => Some(line(text.clone(), theme.danger)),
+                _ => None,
+            };
+            div().flex().flex_col().gap(px(2.0)).child(div().flex().items_center().gap(px(controls::SM)).child(switched).child(label)).children(failed)
+        });
+        if form.is_none() && said_line.is_none() && switch.is_none() {
+            return None;
+        }
+        Some(div().flex_none().flex().flex_col().gap(px(controls::SM)).children(form).children(said_line).children(switch))
+    }
+
+    /// The form of a new account is opened for `product` with the keyboard in it, or put away with its field emptied.
+    pub(super) fn account_open_form(&mut self, product: Product, open: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let page = &mut self.catalogue.accounts;
+        page.said = None;
+        page.open = open.then_some(product);
+        page.name.update(cx, |field, cx| field.clear(window, cx));
+        if open {
+            let focus = page.name.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        } else {
+            window.focus(&self.focus, cx);
+        }
+        cx.notify();
+    }
+
+    /// Add: the name is checked, the account is made, and the agent's sign-in is opened in a new tab for it. The account is not made the one
+    /// in use. A name that is refused, or an account that could not be made, is said under the field and nothing is opened.
+    pub(super) fn account_submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(product) = self.catalogue.accounts.open else { return };
+        let name = self.catalogue.accounts.name.read(cx).text().trim().to_string();
+        let taken: Vec<String> = self.account_names(product).into_iter().map(|info| info.profile).collect();
+        if let Some(why) = refusal(&name, &taken) {
+            self.catalogue.accounts.said = Some((product, Said::Refused(why)));
+            cx.notify();
+            return;
+        }
+        let made = accounts::add_in_a_click(&self.catalogue.accounts.base, product, &name, crate::limits::now());
+        let info = match made {
+            Ok(info) => info,
+            Err(why) => {
+                self.catalogue.accounts.said = Some((product, Said::Refused(format!("Could not make it: {why}"))));
+                cx.notify();
+                return;
+            }
+        };
+        let Some(sign_in) = sign_in(product, &info.dir) else { return };
+        self.account_open_form(product, false, window, cx);
+        self.catalogue.accounts.said = Some((product, Said::Made(made_words(&info.profile, &sign_in))));
+        cx.emit(if sign_in.runs { SettingsEvent::StartChat(sign_in.line) } else { SettingsEvent::TypeInNewTab(sign_in.line) });
+    }
+
+    /// The switch: what the agent does at a limit is written for that agent, and a write that fails is said under the switch.
+    fn account_rotate(&mut self, product: Product, on: bool, cx: &mut Context<Self>) {
+        let wrote = accounts::set_auto_rotate_in_a_click(&self.catalogue.accounts.base, Some(product), on);
+        self.catalogue.accounts.said = wrote.err().map(|why| (product, Said::Rotation(rotation_words(&why))));
+        cx.notify();
+    }
+
+    /// Whether the keyboard is in the field of the form of a new account.
+    pub(super) fn account_has_keyboard(&self, window: &Window, cx: &App) -> bool {
+        self.catalogue.accounts.open.is_some() && self.catalogue.accounts.name.read(cx).focus.is_focused(window)
+    }
+
+    /// Escape in the field: it is emptied, and with nothing in it the form is put away.
+    pub(in crate::settings_ui) fn account_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(product) = self.catalogue.accounts.open else { return false };
+        if self.catalogue.accounts.name.read(cx).text().is_empty() {
+            self.account_open_form(product, false, window, cx);
+        } else {
+            self.catalogue.accounts.said = None;
+            self.catalogue.accounts.name.update(cx, |field, cx| field.clear(window, cx));
+        }
+        true
+    }
+
+    /// What the accounts say, for the scripts and for the tests: the form, what was said, and the switch of each agent that has one.
+    pub(super) fn accounts_describe(&self, cx: &App) -> String {
+        let page = &self.catalogue.accounts;
+        let mut out = String::new();
+        if let Some(product) = page.open {
+            out.push_str(&format!("  accounts form: {} name {:?}\n", accounts::product_slug(product), page.name.read(cx).text()));
+        }
+        match &page.said {
+            Some((product, Said::Refused(text))) => out.push_str(&format!("  accounts {} refused: {text}\n", accounts::product_slug(*product))),
+            Some((product, Said::Made(text))) => out.push_str(&format!("  accounts {} made: {text}\n", accounts::product_slug(*product))),
+            Some((product, Said::Rotation(text))) => out.push_str(&format!("  accounts {} rotation: {text}\n", accounts::product_slug(*product))),
+            None => {}
+        }
+        for entry in self.catalogue_shown() {
+            let Some(product) = product_of(entry).filter(|_| self.catalogue_state(&entry.id) != State::NotFound) else { continue };
+            let profiles = self.account_names(product);
+            if has_switch(profiles.len()) {
+                let (slug, on) = (accounts::product_slug(product), accounts::auto_rotate_in(&page.base, product));
+                out.push_str(&format!("  accounts {slug}: {} accounts, moves to the next at a limit {}\n", profiles.len(), if on { "on" } else { "off" }));
+            }
+        }
+        out
+    }
+}
+
+/// The words of the switch.
+pub(in crate::settings_ui) const ROTATE: &str = "Move to the next account at a limit";

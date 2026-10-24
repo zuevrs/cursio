@@ -132,11 +132,11 @@ impl SettingsView {
     }
 
     /// The list: its card of rows, and the two lines under it.
-    pub(super) fn agent_list(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn agent_list(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let lines = self.agent_lines();
         let hidden = self.catalogue.merged.entries.len() - lines.len();
-        let rows: Vec<Div> = lines.iter().map(|(entry, state, line)| self.agent_row(entry, state, line, cx)).collect();
+        let rows: Vec<Div> = lines.iter().map(|(entry, state, line)| self.agent_row(entry, state, line, window, cx)).collect();
         let card = if rows.is_empty() {
             self.list_card(vec![div().child(
                 controls::state_block(
@@ -156,7 +156,7 @@ impl SettingsView {
     }
 
     /// One agent in one row.
-    fn agent_row(&self, entry: &Entry, state: &State, line: &Line, cx: &mut Context<Self>) -> Div {
+    fn agent_row(&self, entry: &Entry, state: &State, line: &Line, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let id = entry.id.clone();
         let working = self.row_working(entry, line);
@@ -207,7 +207,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .child(head)
-            .when(open, |row| row.child(self.agent_panel(entry, state, line, stand, working.is_some(), cx)))
+            .when(open, |row| row.child(self.agent_panel(entry, state, line, stand, working.is_some(), window, cx)))
             .when(!open && self.catalogue.install.as_deref() == Some(id.as_str()), |row| {
                 row.child(div().pl(px(controls::MD + MARK + controls::MD)).pr(px(controls::MD)).pb(px(controls::MD)).child(self.catalogue_install_card(entry, cx)))
             })
@@ -263,7 +263,7 @@ impl SettingsView {
 
     /// What a row says when it is opened: what can be done with the agent besides its one step, how it opens, its account, how to take
     /// Cursio out of it again, and what the row used to say under its name (the command, how it signs in, where it lives).
-    fn agent_panel(&self, entry: &Entry, state: &State, line: &Line, stand: Stand, working: bool, cx: &mut Context<Self>) -> Div {
+    fn agent_panel(&self, entry: &Entry, state: &State, line: &Line, stand: Stand, working: bool, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let id = entry.id.clone();
         let chat = entry.kind == catalogue::Kind::Acp;
@@ -286,6 +286,7 @@ impl SettingsView {
             }
         }
         buttons.extend(self.agent_account(entry, cx));
+        buttons.extend(self.agent_add_account(entry, state, cx));
         if let Some(agent) = line.follows.filter(|_| takes_out(&line.setup)) {
             let name = format!("setup-out-{id}");
             buttons.push(
@@ -336,6 +337,7 @@ impl SettingsView {
                 panel.child(div().flex().flex_wrap().items_center().gap_x(px(controls::MD)).gap_y(px(controls::SM)).children(buttons))
             })
             .when_some(opens, |panel, choice| panel.child(div().flex().child(choice)))
+            .children(self.agent_accounts(entry, state, window, cx))
             .children(said)
             .child(self.catalogue_more(entry, state, cx))
             .when(self.catalogue.install.as_deref() == Some(id.as_str()), |panel| panel.child(self.catalogue_install_card(entry, cx)))

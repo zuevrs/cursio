@@ -1054,7 +1054,7 @@ impl SettingsView {
             for field in self.library.fields() {
                 field.update(cx, |field, cx| field.set_theme(theme, cx));
             }
-            for field in self.catalogue.fields() {
+            for field in self.catalogue.themed_fields() {
                 field.update(cx, |field, cx| field.set_theme(theme, cx));
             }
             for field in self.schedules.form.fields() {
@@ -3155,7 +3155,7 @@ impl SettingsView {
 
     fn agent_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         // The calm Agents page (build6_settings_agents): the one list of agents, and everything else behind one line, More.
-        let mut items = self.catalogue_items(cx);
+        let mut items = self.catalogue_items(window, cx);
         items.push(self.agents_more(window, cx));
         items
     }

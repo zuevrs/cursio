@@ -698,6 +698,16 @@ fn build_profile_info(
 /// Creates a named account profile under `<base>/<product>/<profile>/` and registers it.
 /// If `product` has no active profile yet, the first added profile becomes active.
 pub fn add_in(base: &Path, product: Product, profile: &str, now: i64) -> Result<ProfileInfo, String> {
+    add_with(base, product, profile, now, true)
+}
+
+/// The same for the Agents page (`Add account`), where the new profile is only made: the active one is left as it was, and an agent that
+/// has none stays on its own login until `Switch account` or a rotation turns to a profile. Written as a click is (`save_store_in_a_click`).
+pub fn add_in_a_click(base: &Path, product: Product, profile: &str, now: i64) -> Result<ProfileInfo, String> {
+    add_with(base, product, profile, now, false)
+}
+
+fn add_with(base: &Path, product: Product, profile: &str, now: i64, first_is_active: bool) -> Result<ProfileInfo, String> {
     let env = env_var(product).ok_or_else(|| format!("{} does not support account profiles", product.name()))?;
     let profile = valid_profile_name(profile)?;
     let dir = profile_dir_in(base, product, profile);
@@ -707,10 +717,10 @@ pub fn add_in(base: &Path, product: Product, profile: &str, now: i64) -> Result<
     let mut store = load_store(base);
     let ps = store.products.entry(product_slug(product).to_string()).or_default();
     ps.profiles.entry(profile.to_string()).or_default();
-    if ps.active.is_none() {
+    if first_is_active && ps.active.is_none() {
         ps.active = Some(profile.to_string());
     }
-    save_store(base, &store)?;
+    if first_is_active { save_store(base, &store)? } else { save_store_in_a_click(base, &store)? }
     let info = build_profile_info(base, &store, product, profile, now);
     debug_assert_eq!(info.env_var, env);
     Ok(info)
@@ -901,6 +911,15 @@ pub fn auto_rotate_in(base: &Path, product: Product) -> bool {
 /// Enables or disables automatic profile rotation on rate-limit errors in `base` (globally when `product` is `None`,
 /// or for a specific product when `Some(product)`).
 pub fn set_auto_rotate_in(base: &Path, product: Option<Product>, enabled: bool) -> Result<(), String> {
+    set_auto_rotate_with(base, product, enabled, true)
+}
+
+/// The same for the switch of the Agents page, written as a click is (`save_store_in_a_click`).
+pub fn set_auto_rotate_in_a_click(base: &Path, product: Option<Product>, enabled: bool) -> Result<(), String> {
+    set_auto_rotate_with(base, product, enabled, false)
+}
+
+fn set_auto_rotate_with(base: &Path, product: Option<Product>, enabled: bool, to_disk: bool) -> Result<(), String> {
     let _lock = lock_store(base)?;
     let mut store = load_store(base);
     match product {
@@ -912,13 +931,13 @@ pub fn set_auto_rotate_in(base: &Path, product: Option<Product>, enabled: bool) 
             store.auto_rotate = enabled;
         }
     }
-    save_store(base, &store)
+    if to_disk { save_store(base, &store) } else { save_store_in_a_click(base, &store) }
 }
 
 /// What a rotation says when its change could not be kept: the store would not take it, so the next start is on what it was. `why` is the
 /// cause in the words of the window (`io_words::why`). One sentence for the note of a rate limit (after `Rate limit reached on profile X; `)
 /// and for `cursio account rotate`, so that neither says that there was no other profile where there was one (b114).
-fn could_not_save(why: &str) -> String {
+pub(crate) fn could_not_save(why: &str) -> String {
     format!("could not save the change: {why}")
 }
 
