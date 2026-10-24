@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::chat_options::fixtures;
+use crate::chat_ui::calm;
 use crate::chat_ui::model_menu::{self, REST};
 use serde_json::json;
 use std::time::Duration;
@@ -153,8 +154,11 @@ fn the_first_menu_is_as_wide_for_every_agent_whatever_its_model_is_called(cx: &m
     assert!(widths.iter().all(|(_, width)| (width - widths[0].1).abs() < 0.5), "the menu does not widen and narrow with the words in it: {widths:?}");
 }
 
+// Mended for `build16_form_calm` (it was `every_agent_has_the_rows_that_the_plan_says_and_one_that_has_one_row_opens_that_list_at_once`): the menu has
+// the rows that the rule of the bar gives it below its second hairline (`calm::plan`), the mode first, so an agent that has one row to choose and
+// something below it (every agent of these has a mode) opens the menu and not the list; only one that has nothing below opens the list at once.
 #[gpui_kit::test]
-fn every_agent_has_the_rows_that_the_plan_says_and_one_that_has_one_row_opens_that_list_at_once(cx: &mut TestAppContext) {
+fn every_agent_has_the_rows_that_the_plan_says_and_the_ones_below_its_second_hairline_and_one_with_one_row_and_none_below_opens_that_list_at_once(cx: &mut TestAppContext) {
     use model_menu::{Opens, Part};
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     let mut every = the_seven();
@@ -166,13 +170,23 @@ fn every_agent_has_the_rows_that_the_plan_says_and_one_that_has_one_row_opens_th
             tell(window, cx, &terminal, &view, who, &items);
             let control = crate::chat_options::footer(who, &items).model.expect("a chip of the model");
             let rows = model_menu::rows(&control);
+            // What the rule says is below the second hairline of this Thread, row by row, as the names that a script knows them by.
+            let setup = view.read(cx).setup(cx);
+            let below: Vec<String> = calm::plan(&setup.facts())
+                .lower
+                .into_iter()
+                .filter_map(|lower| calm::row_words(lower, &setup.facts()))
+                .map(|words| format!("chat-model-row-{}", words.key))
+                .collect();
             let boxes = press_chip(window, cx, &items);
             let drawn: Vec<String> = names_with(&boxes, "chat-model-row-").into_iter().filter(|name| !name.ends_with("-lit")).collect();
-            match model_menu::opens(&rows) {
+            match model_menu::opens_with(&rows, below.len()) {
                 Opens::Menu => {
-                    let wanted: Vec<String> = rows.iter().map(|row| format!("chat-model-row-{}", row.part.probe())).collect();
-                    assert_eq!(drawn, wanted, "{case}: a row for each part the agent has, from the top");
+                    let mut wanted: Vec<String> = rows.iter().map(|row| format!("chat-model-row-{}", row.part.probe())).collect();
+                    wanted.extend(below.iter().cloned());
+                    assert_eq!(drawn, wanted, "{case}: a row for each part the agent has, from the top, and the rows of its settings under them");
                     assert!(!boxes.contains_key("chat-model-row-context"), "{case}: none of these says it has a choice of the window");
+                    assert!(below.iter().any(|row| row == "chat-model-row-mode") || case == "Pi", "{case}: the mode is a row of it, where the agent has one");
                 }
                 Opens::List(part) => {
                     assert!(drawn.is_empty() && !boxes.contains_key("chat-model-menu"), "{case}: a menu of one row is not made: {drawn:?}");
@@ -318,12 +332,18 @@ fn the_arrows_walk_the_rows_and_right_opens_the_list_of_the_row_that_is_lit_and_
     assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-context-lit"], "down goes to the first row");
     press(cx, handle, "down");
     press(cx, handle, "down");
-    assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-model-lit"], "and down again to the last");
+    assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-model-lit"], "and down again to the last of the three above the second hairline");
+    // Mended for `build16_form_calm`: the mode is a row under the second hairline (the one row below it for this agent: no usage and no plan was
+    // said), and the keys walk through it as through the rows above, so the walk goes round after it and not after the model.
+    press(cx, handle, "down");
+    assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-mode-lit"], "and on to the row of the mode below the second hairline");
     press(cx, handle, "down");
     assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-context-lit"], "and round to the first");
     press(cx, handle, "up");
+    assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-mode-lit"], "up goes round the other way, to the last row");
+    press(cx, handle, "up");
     let at_model = seen(cx, handle);
-    assert_eq!(lit(&at_model), ["chat-model-row-model-lit"], "up goes round the other way");
+    assert_eq!(lit(&at_model), ["chat-model-row-model-lit"], "and up again to the model");
     assert!(!at_model.contains_key("chat-model-side"), "walking opens nothing: the pointer's rest and a press do");
 
     // Right opens the list of the lit row, and the keyboard is in it: the list opens with its first row lit, so one Down is the second,

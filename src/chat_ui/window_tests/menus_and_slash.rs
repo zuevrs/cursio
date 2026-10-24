@@ -135,6 +135,27 @@ pub(super) fn menu_boxes(cx: &mut TestAppContext, handle: AnyWindowHandle, termi
     .unwrap()
 }
 
+/// What the list of the MODE of an agent draws, a mode that is its usual being no chip of the bar (`build16_form_calm`): the list is reached as every
+/// setting that is not in the bar is, through the chip of the model, and then the row of the mode below the second hairline of its first menu. The
+/// list is the one that the mode's own chip opens, with its rows named as they were (`chat-setting-{id}-{value}`, `chat-menu-{id}-{value}-title` ...).
+pub(super) fn mode_boxes(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, who: &str, items: &[chat::Setting]) -> Boxes {
+    cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        terminal.update(cx, |terminal, cx| {
+            let hello = Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) };
+            terminal.hears(&[hello, Event::Settings { items: items.to_vec() }], cx);
+        });
+        view.update(cx, |_, cx| cx.notify());
+        window.render_frame(cx);
+        window.click(("setting", chip_of(items, "model")), cx);
+        window.render_frame(cx);
+        open_part(window, cx, "mode")
+    })
+    .unwrap()
+}
+
 /// Closes the menu that is open with Escape, as a hand does: the list beside a row of the first menu first and the first menu next, so
 /// one press more for each. Nothing is pressed when no menu is open: a row of a menu is known as `chat-setting-{id}-{value}`, and the chip
 /// that opens it as `chat-setting-{id}`, with one dash fewer; the first menu of the model is `chat-model-menu`.
@@ -318,7 +339,8 @@ pub(super) fn crowded_bar() -> Vec<Event> {
         setting("sandbox", "Sandbox", "other", "ws", "workspace-write"),
         setting("approval", "Approval", "other", "ask", "on-request"),
     ];
-    vec![Event::Settings { items }, Event::Usage { used: 42_000, size: 100_000, cost: None }]
+    // The context is 80 per cent full (mended for `build16_form_calm`: the ring is in the bar from 75, and a crowded bar has it).
+    vec![Event::Settings { items }, Event::Usage { used: 80_000, size: 100_000, cost: None }]
 }
 
 #[gpui_kit::test]
@@ -558,7 +580,8 @@ fn each_mode_is_a_dot_and_its_name_on_one_line_with_its_note_under_it_on_two_lin
             assert_eq!(who, "Pi", "{agent}: only Pi has no mode");
             continue;
         };
-        let boxes = menu_boxes(cx, handle, &terminal, &view, who, &items, chip_of(&items, &mode.id));
+        // Mended for `build16_form_calm`: the mode is no chip of the bar while it is the usual, so its list is the one beside its row in the model's menu.
+        let boxes = mode_boxes(cx, handle, &terminal, &view, who, &items);
         for row in &mode.rows {
             let slug = crate::probe::slug(&row.value, || "value".to_string());
             let (line, dot, title) = (format!("chat-setting-{}-{slug}", mode.id), format!("chat-menu-{}-{slug}-dot", mode.id), format!("chat-menu-{}-{slug}-title", mode.id));
@@ -605,15 +628,14 @@ fn a_menu_that_is_shut_leaves_no_box_of_its_rows_to_be_found_by_a_script(cx: &mu
     let claude = fixtures::learned(&fixtures::claude_code());
     let omp = fixtures::learned(&fixtures::omp_reasoning());
     for (agent, who, items, setting) in [("Claude Code's model and its levels", "Claude", &claude, "model"), ("Claude Code's mode", "Claude", &claude, "mode"), ("omp's mode", "omp", &omp, "mode")] {
-        let open = menu_boxes(cx, handle, &terminal, &view, who, items, chip_of(items, setting));
+        // Mended for `build16_form_calm`: a mode that is the usual is no chip of the bar, its list is the one beside its row in the model's menu.
+        let open = if setting == "mode" { mode_boxes(cx, handle, &terminal, &view, who, items) } else { menu_boxes(cx, handle, &terminal, &view, who, items, chip_of(items, setting)) };
         assert!(!parts(&open).is_empty(), "{agent}: the open menu has the parts of its rows: {open:?}");
-        // The menu of the model is two (the list beside the first menu, and the first menu), and Escape shuts one of them at a time.
+        // The menu of the model is two (the list beside the first menu, and the first menu), and Escape shuts one of them at a time; so is the mode's now.
         cx.update_window(handle, |_, window, cx| {
             window.press("escape", cx);
-            if setting == "model" {
-                window.render_frame(cx);
-                window.press("escape", cx);
-            }
+            window.render_frame(cx);
+            window.press("escape", cx);
         })
         .unwrap();
         // The menu is gone after the update that pressed Escape; the chat is drawn again after it, as it is after anything it is told.
@@ -765,39 +787,43 @@ fn a_drag_along_a_note_selects_its_words_and_brings_no_bar(cx: &mut TestAppConte
 
 // ---- the footer of Codex 2.2.2, one family of chips (chat_footer_codex)
 
+// Mended for `build16_form_calm` (it was `codex_2_2_2_has_its_model_and_its_mode_in_the_bar_what_is_as_it_is_by_default_behind_the_three_dots_and_fast_mode_in_the_menu_of_the_model`):
+// Codex begins in its own mode (`Auto review`, which wore the quiet marker), so the bar at rest has the model and nothing of what the agent is set to:
+// the mode and the collaboration mode (the three dots held it) are rows of the model's menu below its second hairline, and Fast mode, when it is on,
+// is the one chip that the bar has for it.
 #[gpui_kit::test]
-fn codex_2_2_2_has_its_model_and_its_mode_in_the_bar_what_is_as_it_is_by_default_behind_the_three_dots_and_fast_mode_in_the_menu_of_the_model(cx: &mut TestAppContext) {
+fn codex_2_2_2_has_its_model_in_the_bar_what_is_as_it_is_by_default_in_the_menu_of_the_model_and_fast_mode_in_its_list(cx: &mut TestAppContext) {
     use crate::chat_options::fixtures;
     let items = fixtures::learned(&fixtures::codex_new());
     let said = vec![Event::Settings { items }, Event::User { text: "split the parser".into(), queued: false, files: Vec::new() }];
     let (_guard, handle, terminal, view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
         let shut = drawn_at(window, cx, 860.0);
-        // The model, and the mode that edits without asking with its quiet marker, and the three dots for what is as it is by default.
-        for name in ["chat-setting-model", "chat-setting-mode", "chat-opt-mode-mark", "chat-more"] {
-            assert!(shut.contains_key(name), "{name} is in the bar: {:?}", names_with(&shut, "chat-"));
-        }
-        for name in ["chat-setting-collaboration_mode", "chat-setting-fast-mode", "chat-opt-fast-mode-mark"] {
+        // The model, and nothing of what the agent is set to: not the mode, not its marker, not the three dots, which had nothing left to hold.
+        assert!(shut.contains_key("chat-setting-model"), "the model is in the bar: {:?}", names_with(&shut, "chat-"));
+        for name in ["chat-setting-mode", "chat-opt-mode-mark", "chat-more", "chat-setting-collaboration_mode", "chat-setting-fast-mode", "chat-opt-fast-mode-mark"] {
             assert!(!shut.contains_key(name), "{name} is as it is by default and not in the bar: {:?}", names_with(&shut, "chat-"));
         }
-        let (model, mode, mark) = (shut["chat-setting-model"], shut["chat-setting-mode"], shut["chat-opt-mode-mark"]);
-        assert_eq!((model.3, mode.3), (slots::HEIGHT, slots::HEIGHT), "the chips are one height");
-        assert!((mark.2 - 6.0).abs() < 0.5 && (mark.3 - 6.0).abs() < 0.5, "the marker is a small dot: {mark:?}");
-        assert!(mark.0 >= mode.0 && mark.0 + mark.2 <= mode.0 + mode.2, "and it is in the chip of the mode: {mark:?} {mode:?}");
+        assert_eq!(shut["chat-setting-model"].3, slots::HEIGHT, "the chip is as high as the bar");
 
-        // The three dots list what is not in the bar and is not the model's, each as its own menu in the order of the agent: the collaboration
-        // mode, a choice with its words once at its head. Fast mode is not here: it is one row of the menu of the model (`fast_mode_home`).
-        click_on(window, cx, "chat-more");
+        // The menu of the model has the rest under its second hairline, in the order of the agent: the mode, and the collaboration mode, a
+        // choice with its words once at its head. Fast mode is not a row of it: it is one row of the list of models (`fast_mode_home`).
+        click_on(window, cx, "chat-setting-model");
+        let first = drawn_again(window, cx);
+        let rows = names_with(&first, "chat-model-row-");
+        assert_eq!(rows, ["chat-model-row-effort", "chat-model-row-model", "chat-model-row-mode", "chat-model-row-collaboration-mode"], "from the top");
+        assert!(names_with(&first, "chat-").iter().all(|name| !name.contains("fast")), "Fast mode is no row of the first menu: {:?}", names_with(&first, "chat-"));
+        click_on(window, cx, "chat-model-row-collaboration-mode");
         let open = drawn_again(window, cx);
         for row in ["chat-setting-collaboration_mode-default", "chat-setting-collaboration_mode-plan", "chat-menu-collaboration_mode-note"] {
             assert!(open.contains_key(row), "{row} is in the list: {:?}", names_with(&open, "chat-"));
         }
         assert!(
             names_with(&open, "chat-setting-fast").is_empty() && names_with(&open, "chat-menu-fast").is_empty(),
-            "Fast mode is a row of the menu of the model and not of the list: {:?}",
+            "Fast mode is a row of the list of models and not of this list: {:?}",
             names_with(&open, "chat-")
         );
-        window.press("escape", cx);
+        close_menu(window, cx);
 
         // Fast mode turned on: it is in the bar, a short word with the marker, and the other is still not.
         let mut on = fixtures::learned(&fixtures::codex_new());
@@ -806,10 +832,10 @@ fn codex_2_2_2_has_its_model_and_its_mode_in_the_bar_what_is_as_it_is_by_default
         view.update(cx, |view, cx| view.sync(cx));
         let lit = drawn_again(window, cx);
         assert!(lit.contains_key("chat-setting-fast-mode") && lit.contains_key("chat-opt-fast-mode-mark"), "Fast mode is on: {:?}", names_with(&lit, "chat-"));
-        assert!(!lit.contains_key("chat-setting-collaboration_mode"), "the collaboration mode is not: {:?}", names_with(&lit, "chat-"));
-        let (fast, mode) = (lit["chat-setting-fast-mode"], lit["chat-setting-mode"]);
-        assert_eq!((fast.3, fast.1), (mode.3, mode.1), "it is a chip like the mode: as high, on the same row");
-        assert!(fast.0 > mode.0 + mode.2, "after the mode, in the order of the agent: {fast:?} {mode:?}");
+        assert!(!lit.contains_key("chat-setting-collaboration_mode") && !lit.contains_key("chat-setting-mode"), "the others are not: {:?}", names_with(&lit, "chat-"));
+        let (fast, model) = (lit["chat-setting-fast-mode"], lit["chat-setting-model"]);
+        assert_eq!((fast.3, fast.1), (model.3, model.1), "it is a chip like the model: as high, on the same row");
+        assert!(fast.0 > model.0 + model.2, "after the model: {fast:?} {model:?}");
         assert!(fast.2 < 100.0, "a short word and not `Fast mode: On`: {fast:?}");
     })
     .unwrap();

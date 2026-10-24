@@ -35,11 +35,12 @@ fn agent_says(window: &mut Window, cx: &mut App, terminal: &Entity<Terminal>, vi
     drawn_again(window, cx)
 }
 
-/// What the three dots list when they are pressed: the menu of the model, if it is open, is shut first.
-fn the_dots(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Boxes {
+/// What the first menu of the model's chip draws (`build16_form_calm`: what the three dots held of an agent's settings is below its second
+/// hairline now): a menu that is open is shut first, and the list of models is not opened.
+fn the_first_menu(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Boxes {
     cx.update_window(handle, |_, window, cx| {
         close_menu(window, cx);
-        click_on(window, cx, "chat-more");
+        click_on(window, cx, "chat-setting-model");
         drawn_again(window, cx)
     })
     .unwrap()
@@ -64,22 +65,32 @@ fn set(id: &str, value: &str) -> chat::Input {
 fn codex_has_fast_mode_in_the_menu_of_the_model_under_how_much_it_thinks_and_not_behind_the_three_dots(cx: &mut TestAppContext) {
     let (who, items) = codex();
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
-    // The bar: the model and the mode, and the three dots, for the Collaboration mode that is as it is by default. Fast mode is off, so it
-    // is not in the bar either.
+    // The bar: the model, and nothing of what the agent is set to. Mended for `build16_form_calm`: the mode that Codex begins in is not a chip
+    // of the bar, and the three dots, which held the Collaboration mode that is as it is by default, have nothing left to hold. Fast mode is
+    // off, so it is not in the bar either.
     let bar = cx.update_window(handle, |_, window, cx| agent_says(window, cx, &terminal, &view, who, &items)).unwrap();
-    for name in ["chat-setting-model", "chat-setting-mode", "chat-more"] {
-        assert!(bar.contains_key(name), "{name} is in the bar: {:?}", names_with(&bar, "chat-"));
+    assert!(bar.contains_key("chat-setting-model"), "the model is in the bar: {:?}", names_with(&bar, "chat-"));
+    for name in ["chat-setting-mode", "chat-more", "chat-setting-fast-mode"] {
+        assert!(!bar.contains_key(name), "{name} is not in the bar at rest: {:?}", names_with(&bar, "chat-"));
     }
-    assert!(!bar.contains_key("chat-setting-fast-mode"), "Fast mode is off: nothing of it in the bar: {:?}", names_with(&bar, "chat-"));
 
-    // The three dots keep the rest: the Collaboration mode, its two values and what it is for, once. Nothing of Fast mode is behind them.
-    let dots = the_dots(cx, handle);
+    // The first menu of the model keeps the rest below its second hairline: the Collaboration mode, its two values and what it is for, once.
+    // Nothing of Fast mode is a row of it (it is a row of the list of models).
+    let first = the_first_menu(cx, handle);
+    assert!(first.contains_key("chat-model-row-mode") && first.contains_key("chat-model-row-collaboration-mode"), "the rows of the settings: {:?}", names_with(&first, "chat-"));
+    assert!(names_with(&first, "chat-model-row-").iter().all(|name| !name.contains("fast")), "no row of Fast mode in it: {:?}", names_with(&first, "chat-"));
+    let dots = cx
+        .update_window(handle, |_, window, cx| {
+            click_on(window, cx, "chat-model-row-collaboration-mode");
+            drawn_again(window, cx)
+        })
+        .unwrap();
     for row in ["chat-setting-collaboration_mode-default", "chat-setting-collaboration_mode-plan", "chat-menu-collaboration_mode-note"] {
-        assert!(dots.contains_key(row), "{row} is behind the three dots: {:?}", names_with(&dots, "chat-"));
+        assert!(dots.contains_key(row), "{row} is in the list of the row: {:?}", names_with(&dots, "chat-"));
     }
     assert!(
         names_with(&dots, "chat-setting-fast").is_empty() && names_with(&dots, "chat-menu-fast").is_empty(),
-        "Fast mode is no row of the three dots: {:?}",
+        "Fast mode is no row of this list: {:?}",
         names_with(&dots, "chat-")
     );
 
@@ -109,19 +120,19 @@ fn codex_has_fast_mode_in_the_menu_of_the_model_under_how_much_it_thinks_and_not
     assert!(!after.contains_key("chat-setting-fast-mode-switch"), "the menu is shut by it: {:?}", names_with(&after, "chat-"));
 
     // Fast mode turned on: the bar has a short chip for it with its marker, as it had, the row in the menu of the model is the way to turn it
-    // off, and the three dots still have nothing of it.
+    // off, and the first menu still has no row of it of its own.
     let mut on = items.clone();
     on.iter_mut().find(|setting| setting.id == "fast-mode").unwrap().current = "true".into();
     let lit = cx.update_window(handle, |_, window, cx| agent_says(window, cx, &terminal, &view, who, &on)).unwrap();
     assert!(lit.contains_key("chat-setting-fast-mode") && lit.contains_key("chat-opt-fast-mode-mark"), "Fast mode is on: {:?}", names_with(&lit, "chat-"));
-    let (fast_chip, mode) = (lit["chat-setting-fast-mode"], lit["chat-setting-mode"]);
-    assert_eq!((fast_chip.3, fast_chip.1), (mode.3, mode.1), "it is a chip like the mode: as high, on the same row");
-    assert!(fast_chip.0 > mode.0 + mode.2 && fast_chip.2 < 100.0, "after the mode, a short word and not `Fast mode: On`: {fast_chip:?} {mode:?}");
-    let dots = the_dots(cx, handle);
+    let (fast_chip, model_chip) = (lit["chat-setting-fast-mode"], lit["chat-setting-model"]);
+    assert_eq!((fast_chip.3, fast_chip.1), (model_chip.3, model_chip.1), "it is a chip like the model: as high, on the same row");
+    assert!(fast_chip.0 > model_chip.0 + model_chip.2 && fast_chip.2 < 100.0, "after the model, a short word and not `Fast mode: On`: {fast_chip:?} {model_chip:?}");
+    let first = the_first_menu(cx, handle);
     assert!(
-        !dots.contains_key("chat-setting-fast-mode-switch") && names_with(&dots, "chat-menu-fast").is_empty(),
-        "the three dots have no row of Fast mode when it is on either (its chip is in the bar behind them): {:?}",
-        names_with(&dots, "chat-")
+        !first.contains_key("chat-setting-fast-mode-switch") && names_with(&first, "chat-menu-fast").is_empty() && !lit.contains_key("chat-more"),
+        "the first menu has no row of Fast mode when it is on either, and the bar has no three dots: {:?}",
+        names_with(&first, "chat-")
     );
     menu_boxes(cx, handle, &terminal, &view, who, &on, chip_of(&on, "model"));
     assert_eq!(press_fast(cx, handle, "chat-setting-fast-mode-switch"), [set("fast-mode", "false")], "on, the row sends the other value: off");
@@ -134,8 +145,9 @@ fn cursor_has_fast_mode_under_its_thinking_switch_and_no_three_dots_for_nothing(
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     // Fast Mode was the only option of Cursor that the three dots had: with it gone from them there is nothing behind them, and they are
     // not drawn (the overflow stands only where something is behind it).
+    // Mended for `build16_form_calm`: Cursor begins in its own mode (`Agent`), which is not a chip of the bar at rest.
     let bar = cx.update_window(handle, |_, window, cx| agent_says(window, cx, &terminal, &view, who, &items)).unwrap();
-    assert!(bar.contains_key("chat-setting-model") && bar.contains_key("chat-setting-mode"), "{:?}", names_with(&bar, "chat-"));
+    assert!(bar.contains_key("chat-setting-model") && !bar.contains_key("chat-setting-mode"), "{:?}", names_with(&bar, "chat-"));
     assert!(!bar.contains_key("chat-more"), "nothing is left for the three dots: {:?}", names_with(&bar, "chat-"));
     assert!(!bar.contains_key("chat-setting-fast_mode"), "Fast Mode is off: not in the bar: {:?}", names_with(&bar, "chat-"));
 

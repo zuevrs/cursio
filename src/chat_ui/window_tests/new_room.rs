@@ -387,7 +387,9 @@ fn the_rule_that_brings_the_field_down_is_the_height_of_the_list_and_the_room_ov
 
 #[gpui_kit::test]
 fn a_menu_of_the_footer_brings_the_field_down_in_a_pane_too_short_for_it_and_does_not_in_a_tall_one(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, view) = room_window(cx, "/w", vec![claude_settings("default")]);
+    // Mended for `build16_form_calm`: the bar has a chip of the mode only while it is not the usual, so this Thread is in Plan, and the menu is
+    // the one of that chip (the model's chip opens the same kind of menu: `model_menu.rs` holds how that one is placed).
+    let (_guard, handle, _terminal, view) = room_window(cx, "/w", vec![claude_settings("plan")]);
     // A pane of 520: the field is 235 points under the top, and a menu can be 360 tall.
     cx.update_window(handle, |_, window, cx| {
         let before = drawn(window, cx, 900.0, 520.0);
@@ -430,8 +432,9 @@ fn a_menu_of_the_footer_brings_the_field_down_in_a_pane_too_short_for_it_and_doe
 #[gpui_kit::test]
 fn the_chip_of_the_footer_is_where_the_menu_rule_says_it_is(cx: &mut TestAppContext) {
     // The rule for a menu says how far under the card's top the chips are and how far over a chip a menu ends; a menu that is drawn says the
-    // same, for the two that the footer has: the model and the mode.
-    let (_guard, handle, _terminal, _view) = room_window(cx, "/w", vec![claude_settings("default")]);
+    // same, for the two that the footer has: the model and the mode (a mode that is the usual has no chip since `build16_form_calm`: this Thread is
+    // in Plan).
+    let (_guard, handle, _terminal, _view) = room_window(cx, "/w", vec![claude_settings("plan")]);
     cx.update_window(handle, |_, window, cx| {
         let boxes = drawn(window, cx, 900.0, 840.0);
         let (field, chip) = (at(&boxes, "chat-field"), at(&boxes, "chat-setting-mode"));

@@ -967,27 +967,19 @@ mod tests {
     }
 
     #[test]
-    fn the_agent_settings_gear_stands_after_the_settings_and_before_plugins_and_yields_to_narrow_widths() {
-        let mut items = five_settings();
-        items.push(Item { slot: Slot::AgentSettings, width: HEIGHT });
-        let wide = plan(bar_in(860.0), &items);
-        assert_eq!(wide.behind, vec![]);
-        assert_eq!(
-            wide.rows,
-            vec![vec![
-                Slot::Attach,
-                Slot::Model,
-                Slot::Mode,
-                Slot::Other(0),
-                Slot::Other(1),
-                Slot::AgentSettings,
-                Slot::Ring,
-                Slot::Voice,
-                Slot::Send
-            ]]
-        );
-        let narrow = plan(bar_in(360.0), &items);
-        assert_eq!(narrow.shown(), vec![Slot::Attach, Slot::Model, Slot::More, Slot::Send]);
-        assert!(narrow.behind.contains(&Slot::AgentSettings));
+    fn the_bar_at_rest_has_four_things_and_needs_no_overflow_in_a_pane_where_the_old_bar_sent_most_of_its_things_behind_one() {
+        // `build16_form_calm`: the gear of omp's settings left the bar for the menu of the model, and with it the mode and every option that is
+        // as the agent usually has it (`calm::plan`), so a bar at rest is the plus, the model, the voice and the send. The room of 360 points
+        // (a narrow pane) held four of the nine things of `five_settings` and put five behind the overflow; it holds all four of these.
+        let rest: Vec<Item> = [(Slot::Attach, 28.0), (Slot::Model, 200.0), (Slot::Voice, 28.0), (Slot::Send, 28.0)]
+            .into_iter()
+            .map(|(slot, width)| Item { slot, width })
+            .collect();
+        for pane in [360.0, 400.0, 520.0, 860.0] {
+            let rested = plan(bar_in(pane), &rest);
+            assert_eq!(rested.behind, vec![], "{pane} points hold the four things of a bar at rest with nothing behind an overflow: {rested:?}");
+            assert_eq!(rested.shown(), vec![Slot::Attach, Slot::Model, Slot::Voice, Slot::Send], "{pane}");
+        }
+        assert_eq!(plan(bar_in(360.0), &five_settings()).behind.len(), 5, "the old bar of a pane of this width: five things behind the overflow");
     }
 }

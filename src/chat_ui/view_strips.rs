@@ -396,11 +396,13 @@ impl ChatView {
                             .when(!rest.is_empty(), |this| this.child(div().min_w_0().truncate().child(SharedString::from(rest.to_string())))),
                     )
                 })
+                // How many subagents are at work is said once (`build16_form_calm`): by the head of the roster over the field, which says
+                // `Subagents 1/2 running` and what the first is doing, where the agent has told its roster; here only where it has not.
                 .children(chat_tools::running_words(if self.render_summary.told == log.told && self.render_summary.len == log.items.len() {
                     self.render_summary.running_subagents
                 } else {
                     self.tree.running(&log.items)
-                }).map(|words| {
+                }).filter(|_| log.subagents.is_empty()).map(|words| {
                     named(div().flex_none().child(SharedString::from(format!("\u{b7} {words}"))), || "chat-subagents".to_string())
                 }))
                 // What is going on and for how long, and nothing else: how to stop it is said by the Stop at the right end of the bar (`stop_button`).
