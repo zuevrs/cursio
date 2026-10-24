@@ -11,6 +11,7 @@
 use crate::menu::Menu;
 use crate::summon::Frame;
 use crate::wire::{AgentState, Subagent};
+use unicode_segmentation::UnicodeSegmentation;
 
 /// How an agent is, as the rail shows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -599,30 +600,53 @@ mod slot_prune_tests {
     }
 }
 
+/// The first `count` letters of `text` as a person counts them: each is a whole cluster, so that a family of emoji, a flag or a letter
+/// with its accents is never left with a part of itself. `graphemes::head` counts `char`s and leaves nothing of a cluster that is longer
+/// than its count, which an initial must not do: a name that begins with one is told by it.
+pub(crate) fn letters(text: &str, count: usize) -> &str {
+    match text.grapheme_indices(true).nth(count) {
+        Some((end, _)) => &text[..end],
+        None => text,
+    }
+}
+
+/// `letters` in capitals: the first `char` of each as a capital (the first one of what its capital is made of, as ß is S), and what joins
+/// it (an accent, a joiner, a skin tone) as it was.
+fn capitals(letters: &str) -> String {
+    letters
+        .graphemes(true)
+        .flat_map(|letter| {
+            let mut chars = letter.chars();
+            let first = chars.next().and_then(|ch| ch.to_uppercase().next());
+            first.into_iter().chain(chars)
+        })
+        .collect()
+}
+
 /// Two letters to tell an agent by in a small tile: the initials of two
 /// words, else the first two letters. Always capitals (a small lower-case letter is a smudge in the tile of a
-/// tab) and never more than two (a letter that capitals make several of, as ß is SS, still counts as one).
+/// tab) and never more than two (a letter that capitals make several of, as ß is SS, still counts as one). A letter is a whole
+/// cluster: a name that begins with a flag or a family of emoji is told by all of it.
 pub fn monogram(name: &str) -> String {
-    let capital = |ch: char| ch.to_uppercase().next();
     let mut words = name.split_whitespace();
     match (words.next(), words.next()) {
         (None, _) => "?".to_string(),
-        (Some(first), Some(second)) => first.chars().take(1).chain(second.chars().take(1)).filter_map(capital).collect(),
-        (Some(one), None) => one.chars().take(2).filter_map(capital).collect(),
+        (Some(first), Some(second)) => capitals(letters(first, 1)) + &capitals(letters(second, 1)),
+        (Some(one), None) => capitals(letters(one, 2)),
     }
 }
 
 /// The short words that tell computers apart on the tiles of the rail, one for each of `machines` in the order given:
 /// two letters where they are enough (the initials of two words, else the first two letters), more of the name when two
 /// computers would be called the same, and a number after the first three letters when even that is not enough. Always
-/// capitals, as a monogram is, and never more than four letters.
+/// capitals, as a monogram is, and never more than four letters (a letter is a whole cluster, as the monogram's is).
 pub fn host_labels(machines: &[&str]) -> Vec<String> {
     fn label(name: &str, level: usize) -> String {
         let parts: Vec<&str> = name.split(|ch: char| !ch.is_alphanumeric()).filter(|part| !part.is_empty()).collect();
         let short: String = if level == 0 && parts.len() >= 2 {
-            parts.iter().take(2).filter_map(|part| part.chars().next()).collect()
+            parts.iter().take(2).map(|part| letters(part, 1)).collect()
         } else {
-            parts.concat().chars().take(level + 2).collect()
+            letters(&parts.concat(), level + 2).to_string()
         };
         match short.to_uppercase() {
             capitals if capitals.is_empty() => "?".to_string(),
@@ -641,8 +665,7 @@ pub fn host_labels(machines: &[&str]) -> Vec<String> {
         .iter()
         .enumerate()
         .map(|(at, name)| {
-            let first: String = label(name, 1).chars().take(3).collect();
-            format!("{first}{}", at + 1)
+            format!("{}{}", letters(&label(name, 1), 3), at + 1)
         })
         .collect()
 }
@@ -4321,3 +4344,6 @@ The folder is /tmp \u{b7} not a banner
 #[cfg(test)]
 #[path = "rail/currency_tests.rs"]
 mod currency_tests;
+
+#[cfg(test)]
+mod cluster_cut_tests;
