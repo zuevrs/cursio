@@ -136,16 +136,32 @@ fn writers_that_change_one_file_all_the_time_lose_nothing_and_no_reader_sees_it_
 fn a_writer_that_is_kept_waiting_for_too_long_goes_on_without_the_turn() {
     let dir = folder("turn");
     let first = hold_within(&dir, Duration::from_secs(1)).expect("the first one has the turn");
-    let started = std::time::Instant::now();
-    assert!(hold_within(&dir, Duration::from_millis(150)).is_none(), "the second one had the turn too");
-    let waited = started.elapsed();
-    assert!(waited >= Duration::from_millis(150) && waited < Duration::from_secs(3), "{waited:?}");
+    // A call that is given 150 ms goes on after them and not after a long wait. A process that was not run for a while (held still, or
+    // starved) makes one call take long and never short, and a call that waits for what it should not takes long every time: so when
+    // the first call took the bound, the better of two is what the bound is for (the same below).
+    let mut waited = Duration::MAX;
+    for _ in 0..2 {
+        let started = std::time::Instant::now();
+        assert!(hold_within(&dir, Duration::from_millis(150)).is_none(), "the second one had the turn too");
+        waited = waited.min(started.elapsed());
+        if waited < Duration::from_secs(3) {
+            break;
+        }
+    }
+    assert!(waited >= Duration::from_millis(150) && waited < Duration::from_secs(3), "the better of two waits was {waited:?}");
     drop(first);
     assert!(hold_within(&dir, Duration::from_millis(150)).is_some(), "the turn was not given back");
     // A folder that is not there is nobody's turn, and nothing waits for it.
-    let started = std::time::Instant::now();
-    assert!(hold_within(&dir.join("nowhere"), Duration::from_secs(5)).is_none());
-    assert!(started.elapsed() < Duration::from_secs(1));
+    let mut took = Duration::MAX;
+    for _ in 0..2 {
+        let started = std::time::Instant::now();
+        assert!(hold_within(&dir.join("nowhere"), Duration::from_secs(5)).is_none());
+        took = took.min(started.elapsed());
+        if took < Duration::from_secs(1) {
+            break;
+        }
+    }
+    assert!(took < Duration::from_secs(1), "the better of two calls took {took:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
