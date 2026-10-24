@@ -147,12 +147,46 @@ fn said_nothing(log: &ChatLog) -> bool {
     log.items.iter().all(|item| matches!(item, Item::Note { .. }))
 }
 
-/// Whether nothing was said in the conversation and nothing went wrong in it: it has no item, or only quiet notes (`bad` is false). A
-/// plain start puts such notes into the log by itself, with no word from the person (an omp that fell back from its RPC to ACP, an MCP
-/// server that could not start, a notice of the agent's own); they say how the start went and end nothing. A note that says something
-/// failed or a press was refused (`bad`) is something that happened in the room, and ends it.
+/// Whether nothing was said in the conversation and nothing went wrong in it: it has no item, or only what the start puts there by itself
+/// (`by_the_start`): quiet notes (`bad` is false) and the notices of an extension of omp. A plain start puts such rows into the log with no
+/// word from the person (an omp that fell back from its RPC to ACP, an MCP server that could not start, a status that an extension
+/// sets); they say how the start went and end nothing. A note that says something failed or a press was refused (`bad`) is something that
+/// happened in the room, and ends it.
 fn untouched(log: &ChatLog) -> bool {
-    log.items.iter().all(|item| matches!(item, Item::Note { bad: false, .. }))
+    log.items.iter().all(by_the_start)
+}
+
+/// A row that the start of a conversation puts into the log by itself, with no word from the person and none from the agent.
+fn by_the_start(item: &Item) -> bool {
+    match item {
+        Item::Note { bad, .. } => !bad,
+        Item::Thought(text) => is_notice(text),
+        _ => false,
+    }
+}
+
+/// A thought that is a notice of omp and not the agent's thinking. An extension of omp that notifies, sets a status or sets a widget sends
+/// `extension_ui_request`, the bridge words it as a thought of one bracketed line (`omp_rpc::translate_event_to_acp`: `\n[words]\n`, the
+/// engine tells it as `Event::Thought` outside a turn as well) and the log keeps it as a thought row. A thought that is wholly in brackets
+/// and comes before any word of the person (see `untouched`) can only be one: the agent has been asked nothing to think about.
+fn is_notice(text: &str) -> bool {
+    text.trim().strip_prefix('[').and_then(|rest| rest.strip_suffix(']')).is_some_and(|inner| !inner.trim().is_empty())
+}
+
+/// Whether the agent is starting and nothing was said in the Thread: it is not up, not over and asks for nothing, and the log has no row but
+/// what the start puts there by itself (`untouched`). The field stands in the middle through such a start, whatever the start says of itself
+/// (`field_wants_middle`).
+pub fn starts_quietly(log: &ChatLog) -> bool {
+    !log.ready && !log.over && log.asked().is_none() && untouched(log)
+}
+
+/// Whether the room asks for the field to stand in the middle of the pane: the empty room that is the plain one (`plain_fresh`), or the start of
+/// a Thread in which nothing was said (`starting`: `starts_quietly`) that no state covers (`covered`). A Thread that began anew (`anew`) is
+/// not new: it is the room that it always had, with the field at the foot, and it has it there from its first frame, so that the field is not
+/// in the middle while the agent starts and down at the foot once it is up. The field of a Thread in which nothing was said stays where it
+/// first stood.
+pub fn field_wants_middle(plain_fresh: bool, starting: bool, covered: bool, anew: bool) -> bool {
+    plain_fresh || (starting && !covered && !anew)
 }
 
 /// Whether the Thread was asked to go back to a session and could not come up: its program is over and it was never ready (a Thread that was
@@ -412,8 +446,9 @@ impl Starter {
 
 /// Whether the room above the field has nothing in it yet and nothing else is told of it: the conversation is up, and nothing was
 /// said in it. That is what `chat_ui` greets, and what `States` offers a start from in its place. A quiet note that the start put there
-/// by itself is not something said (`untouched`): the field stands in the middle of the room, and a note that nobody asked for must not
-/// be what sends it down to the foot while no word was typed (a new Thread whose field went down by itself was reported on 2026-10-23).
+/// by itself, and the notice of an extension of omp that the bridge words as a thought in brackets, are not something said (`untouched`):
+/// the field stands in the middle of the room, and a row that nobody asked for must not be what sends it down to the foot while no word
+/// was typed (a new Thread whose field went down by itself was reported on 2026-10-23, and for omp again that night).
 /// A note of a failure or of a refusal still ends the room.
 pub fn is_fresh(log: &ChatLog, state: &State) -> bool {
     matches!(state, State::Plain | State::Anew) && log.ready && !log.over && untouched(log)
@@ -656,7 +691,13 @@ impl States {
 
     fn state(&self, cx: &App) -> State {
         let terminal = self.terminal.read(cx);
-        let state = terminal.chat().map_or(State::Plain, |log| state_of(log, self.content, terminal.began_anew()));
+        let state = terminal.chat().map_or(State::Plain, |log| match state_of(log, self.content, terminal.began_anew()) {
+            // A pane that was started to go back to a session (`Terminal::resumes`) knows it before the program has said which: until the
+            // program is up (or over) the Thread waits for it, as it does once the first thing the program says carries the session
+            // (`state_of`). So the room is the wait, and the field is not in the middle for the moments before that.
+            State::Plain if !log.ready && !log.over && !log.login && terminal.resumed_from().is_some() => State::Loading { waiting: None },
+            state => state,
+        });
         // A conversation that is over and was up is plainly the conversation, with a band in the place of the field; one that could not
         // come up or whose program is not installed has its own card in the room.
         match (state, terminal.ended()) {
@@ -1851,6 +1892,80 @@ mod tests {
         // But where the window or the program says something went wrong, it is not.
         said.say_here("a press the window could not carry out");
         assert!(!is_fresh(&said, &state_of(&said, None, false)));
+    }
+
+    fn thought(text: &str) -> Event {
+        Event::Thought { text: text.into() }
+    }
+
+    #[test]
+    fn the_notice_of_an_extension_of_omp_that_is_worded_as_a_thought_does_not_end_the_empty_room() {
+        // An extension of omp that notifies, sets a status or sets a widget sends `extension_ui_request`; the bridge words it as a thought of
+        // one bracketed line (`\n[words]\n`, see `acp::tests::omp_retry_line`) and the engine tells it as a thought outside a turn too. It is no
+        // word of the person and none of the agent, and ends nothing, as a quiet note ends nothing.
+        for chunk in ["\n[hindsight: memory ready]\n", "\n[plan: step 1 / step 2]\n", "\n[Loaded 3 extensions]\n", "\n[a]\n"] {
+            let room = log(vec![hello(true, Some("new-1")), thought(chunk)]);
+            assert!(matches!(room.items.as_slice(), [Item::Thought(_)]), "the notice is in the log, told and not hidden: {:?}", room.items);
+            assert!(is_fresh(&room, &state_of(&room, None, false)), "{chunk:?}");
+            assert_eq!(state_of(&room, None, true), State::Anew, "a Thread that began anew keeps its line, as it does for a quiet note: {chunk:?}");
+        }
+        // Two of them in a row are one thought of the log, and so are a notice and a quiet note.
+        let two = log(vec![hello(true, Some("new-1")), thought("\n[a]\n"), thought("\n[b]\n"), note("waiting", false)]);
+        assert!(matches!(&two.items[0], Item::Thought(joined) if joined == "\n[a]\n\n[b]\n"), "{:?}", two.items);
+        assert!(is_fresh(&two, &state_of(&two, None, false)));
+        // Before the agent is up it is the same: the start that is quiet is still a start.
+        let early = log(vec![hello(false, None), thought("\n[hindsight: loading]\n")]);
+        assert!(starts_quietly(&early) && !is_fresh(&early, &state_of(&early, None, false)), "{:?}", early.items);
+    }
+
+    #[test]
+    fn a_thought_that_is_not_a_notice_and_a_notice_with_a_word_beside_it_still_end_the_empty_room() {
+        let user = Event::User { text: "hi".into(), queued: false, files: vec![] };
+        // What the agent thinks is not in brackets from end to end; a notice that goes on into a thought is one thought.
+        for events in [
+            vec![hello(true, Some("new-1")), thought("Let me look at the folder first.")],
+            vec![hello(true, Some("new-1")), thought("[a notice]\n\nand then it went on to think")],
+            vec![hello(true, Some("new-1")), thought("I read [the file]")],
+            vec![hello(true, Some("new-1")), thought("[]")],
+            vec![hello(true, Some("new-1")), thought("  ")],
+            vec![hello(true, Some("new-1")), thought("\n[hindsight: memory ready]\n"), user.clone()],
+            vec![hello(true, Some("new-1")), user, thought("\n[hindsight: memory ready]\n")],
+            vec![hello(true, Some("new-1")), thought("\n[hindsight: memory ready]\n"), note("it said no", true)],
+            vec![hello(true, Some("new-1")), thought("\n[hindsight: memory ready]\n"), Event::Said { text: "Hello.".into(), fresh: true }],
+        ] {
+            let room = log(events);
+            assert!(!is_fresh(&room, &state_of(&room, None, false)), "{:?}", room.items);
+            assert!(!is_fresh(&room, &state_of(&room, None, true)), "{:?}", room.items);
+            assert!(!starts_quietly(&room), "an agent that is up is not starting: {:?}", room.items);
+        }
+        let thinking = log(vec![hello(false, None), thought("Let me look at the folder first.")]);
+        assert!(!starts_quietly(&thinking), "a thought of the agent is something said, before it is up too");
+    }
+
+    #[test]
+    fn the_start_is_quiet_while_the_agent_is_not_up_and_nothing_was_said_or_went_wrong_in_it() {
+        assert!(starts_quietly(&log(vec![hello(false, None)])));
+        assert!(starts_quietly(&log(vec![Event::Reset])), "before the program has said a word");
+        assert!(starts_quietly(&log(vec![hello(false, None), note("waiting", false)])), "a quiet note of the start");
+        // Up, over, something said, something wrong, or a question that waits for the person: not a start that is quiet.
+        let up = log(vec![hello(true, None)]);
+        let over = log(vec![hello(false, None), Event::Over]);
+        let said = log(vec![hello(false, None), Event::Said { text: "x".into(), fresh: true }]);
+        let wrong = log(vec![hello(false, None), note("it failed", true)]);
+        for room in [up, over, said, wrong] {
+            assert!(!starts_quietly(&room), "{:?}", room.items);
+        }
+    }
+
+    #[test]
+    fn the_field_stands_in_the_middle_for_the_plain_room_and_for_a_new_start_and_not_for_a_thread_that_began_anew() {
+        // `plain_fresh, starting, covered, anew`
+        assert!(field_wants_middle(true, false, false, false), "the plain room with nothing said");
+        assert!(field_wants_middle(false, true, false, false), "a new Thread whose agent starts");
+        assert!(!field_wants_middle(false, true, true, false), "a state covers the start (the wait for a session)");
+        assert!(!field_wants_middle(false, true, false, true), "a Thread that began anew has the field at the foot from its first frame, and keeps it there");
+        assert!(!field_wants_middle(false, false, false, false), "a Thread with something said in it");
+        assert!(!field_wants_middle(false, false, true, true), "and one that is covered or began anew with nothing starting");
     }
 
     #[test]
