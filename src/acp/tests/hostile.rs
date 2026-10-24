@@ -109,17 +109,40 @@ fn a_tool_that_begins_between_turns_is_still_work_while_omps_goal_goes_on_and_is
     talk.update(call("g-tool", "Working on the goal", "other", "in_progress"));
     thread_of(&mut talk, &mut log);
     assert!(log.working.is_some(), "a goal that goes on is work");
+    assert_eq!(talk.told.last().and_then(|told| told.activity.as_deref()), Some("Working on the goal"), "the rail is told what it begins");
     // A goal that is paused, or done, is none.
     for status in ["paused", "completed"] {
         let mut talk = at_work();
         let mut log = chat::ChatLog::default();
         ends_turn(&mut talk, 3);
         talk.update(json!({"sessionUpdate": "goal_updated", "goal": {"id": "g1", "objective": "ship it", "status": status}}));
+        let told_before = talk.told.len();
         talk.update(call("g-tool", "After the goal", "other", "in_progress"));
         thread_of(&mut talk, &mut log);
         assert!(log.working.is_none(), "{status}");
-        assert!(talk.told.iter().rev().take(3).all(|told| told.state != Some(AgentState::Working)), "{status}: {:?}", talk.told);
+        assert!(talk.told[told_before..].iter().all(|told| told.state != Some(AgentState::Working)), "{status}: {:?}", &talk.told[told_before..]);
     }
+}
+
+#[test]
+fn a_compaction_that_the_agent_does_between_turns_does_not_leave_the_thread_working() {
+    let mut talk = at_work();
+    let mut log = chat::ChatLog::default();
+    ends_turn(&mut talk, 3);
+    thread_of(&mut talk, &mut log);
+    let told_before = talk.told.len();
+    // omp compacts a full context by itself, and may do it after it ended the turn: what it says of that is shown, and is no turn.
+    talk.update(json!({"sessionUpdate": "compaction_update", "status": "in_progress", "reason": "threshold"}));
+    talk.update(json!({"sessionUpdate": "compaction_update", "status": "completed", "tokensBefore": 150_000, "tokensAfter": 20_000}));
+    let told = talk.heard();
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Note { text, .. } if text.starts_with("compacted"))), "{told:?}");
+    for event in told {
+        log.apply(event);
+    }
+    assert!(log.working.is_none(), "the Thread would show Working, and its Stop does nothing");
+    assert!(talk.told[told_before..].iter().all(|told| told.state != Some(AgentState::Working)), "{:?}", &talk.told[told_before..]);
+    talk.says(chat::Input::Cancel);
+    assert_eq!(cancels(&talk), 0);
 }
 
 #[test]
@@ -244,6 +267,8 @@ fn an_answer_that_nobody_asked_for_is_left_out_whatever_its_id_is() {
     let mut talk = at_work();
     let sent = talk.sent.len();
     let ids = [
+        json!(1),
+        json!(2),
         json!(9999),
         json!(0),
         json!(u64::MAX),
@@ -808,6 +833,16 @@ fn omp_says(talk: &mut Talk, bridge: &mut OmpRpcBridge, line: &str) {
         return;
     }
     for message in bridge.from_rpc(line).1 {
+        // The bridge names the session it was given by omp; here the engine's own is the one that is meant.
+        let message = match message {
+            Message::Notice { method, mut params } => {
+                if params.get("sessionId").is_some() {
+                    params["sessionId"] = json!("s1");
+                }
+                Message::Notice { method, params }
+            }
+            other => other,
+        };
         talk.ev(Ev::Agent(message));
     }
 }
@@ -846,12 +881,14 @@ fn an_omp_that_ends_a_prompt_twice_or_ends_one_that_was_never_asked_ends_the_tur
 }
 
 #[test]
-fn a_host_tool_that_was_never_registered_is_refused_once_and_the_engine_is_told_nothing() {
+fn a_host_tool_that_was_never_registered_is_refused_once_and_the_thread_says_so_once() {
     let mut bridge = OmpRpcBridge::new();
     let (to_rpc, to_engine) = bridge.from_rpc(r#"{"type":"host_tool_call","id":"h1","toolName":"no_such_tool","args":{"x":[1,2,3]}}"#);
     assert_eq!(to_rpc.len(), 1, "{to_rpc:?}");
     assert!(to_rpc[0].contains("h1") && to_rpc[0].contains("not registered"), "{}", to_rpc[0]);
-    assert!(to_engine.is_empty(), "{to_engine:?}");
+    // The Thread is told once, in the words of its own notice: the refusal is not silence.
+    assert_eq!(to_engine.len(), 1, "{to_engine:?}");
+    assert!(format!("{:?}", to_engine[0]).contains("Refused host tool call: no_such_tool"), "{to_engine:?}");
     // A cancel for a call that was never made, and one with no id, are nothing.
     for frame in [r#"{"type":"host_tool_cancel","id":"h1"}"#, r#"{"type":"host_tool_cancel"}"#, r#"{"type":"host_tool_cancel","id":7}"#] {
         let (to_rpc, to_engine) = bridge.from_rpc(frame);
