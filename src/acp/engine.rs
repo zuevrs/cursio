@@ -784,11 +784,7 @@ impl Engine {
                 if !line.trim().is_empty() {
                     // Kept for the words of an end nobody expected (and shown, for they are the agent's own): the last few lines,
                     // and the head of each, inert.
-                    let line = inert(&line);
-                    let line = match line.char_indices().nth(MOST_LOG_LINE) {
-                        Some((end, _)) => line[..end].to_string(),
-                        None => line.into_owned(),
-                    };
+                    let line = crate::graphemes::head(&inert(&line), MOST_LOG_LINE).to_string();
                     if self.first_printed.len() < FIRST_PRINTED {
                         self.first_printed.push(line.clone());
                     }
