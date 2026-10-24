@@ -1,5 +1,14 @@
 use super::*;
 
+/// The first lines of what a conversation says of itself to a script: which view is in front, who the agent is and where, and, once it has
+/// said that it is ready for a first message, the line `ready: yes`. The words of the `agent:` line are the same in both states (a
+/// `(starting)` only follows them), so a script cannot wait on them for the agent: it waits on this line (`wait_for chat 30000 ready: yes`)
+/// and not for the 2.5 or 3.5 s that a stand-in takes on a quiet machine.
+fn chat_head(shows_chat: bool, who: &str, cwd: &str, ready: bool) -> String {
+    let (view, state) = (if shows_chat { "chat" } else { "screen" }, if ready { "\nready: yes" } else { " (starting)" });
+    format!("view: {view}\nagent: {who} in {cwd}{state}\n")
+}
+
 impl Workspace {
     // ---- what the test harness needs ------------------------------------
 
@@ -153,13 +162,7 @@ impl Workspace {
             }
             return out;
         };
-        let mut out = format!(
-            "view: {}\nagent: {} in {}{}\n",
-            if pane.shows_chat() { "chat" } else { "screen" },
-            log.who,
-            log.cwd,
-            if log.ready { "" } else { " (starting)" },
-        );
+        let mut out = chat_head(pane.shows_chat(), &log.who, &log.cwd, log.ready);
         if let Some(chat) = &pane.chat {
             out.push_str(&format!("draft: {:?}\n", chat.read(cx).draft(cx)));
             if let Some((ix, words)) = chat.read(cx).editing_draft(cx) {
@@ -547,3 +550,6 @@ impl Workspace {
         out
     }
 }
+
+#[cfg(test)]
+mod ready_tests;
