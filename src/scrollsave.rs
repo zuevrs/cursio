@@ -215,8 +215,12 @@ pub fn remove(state: &Path, pane: u32) {
     let _ = fs::remove_file(path(state, pane));
 }
 
-/// Every file is gone: the setting that keeps them was switched off.
+/// Every file is gone: the setting that keeps them was switched off. So are the pieces that a crash left beside the files that links of
+/// the folder point at (`clean_beside_links`), whatever their age: nothing is written now, and a piece holds what a program printed as
+/// much as the file does. They are found first, while the links are still there to be followed. What a link points at is the person's
+/// own file, and stays.
 pub fn clear(state: &Path) {
+    clean_beside_links(state, SystemTime::now(), Duration::ZERO);
     let Ok(entries) = fs::read_dir(folder(state)) else {
         return;
     };
@@ -234,8 +238,21 @@ const LEFT_PIECE_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// A write through a link (the files of the state folder kept in the person's dotfiles) makes its pieces beside the file that the link
 /// points at, in a folder that `prune` does not read, and a crash leaves one there for good. What can be named is taken away: a piece
-/// of the writer's own name (`atomic_file::is_piece_of`) for one of `targets`, once it is a day old.
-fn clean_beside(targets: &[PathBuf], now: SystemTime) {
+/// of the writer's own name (`atomic_file::is_piece_of`) for the file that a link of the state folder points at, once it is `age` old
+/// (`prune` leaves a day for a write that is still going on, `clear` none). The one walk that `prune` and `clear` both take.
+fn clean_beside_links(state: &Path, now: SystemTime, age: Duration) {
+    let targets: Vec<PathBuf> = fs::read_dir(folder(state))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_name().to_str().is_some_and(|name| name.ends_with(".scroll")) && entry.file_type().is_ok_and(|kind| kind.is_symlink()))
+        .filter_map(|link| crate::atomic_file::resolved(&link.path()).ok())
+        .collect();
+    clean_beside(&targets, now, age);
+}
+
+/// The pieces of the writer's own name beside each of `targets` that are `age` old.
+fn clean_beside(targets: &[PathBuf], now: SystemTime, age: Duration) {
     let mut places: std::collections::BTreeMap<&Path, Vec<&str>> = std::collections::BTreeMap::new();
     for target in targets {
         if let (Some(place), Some(name)) = (target.parent(), target.file_name().and_then(|name| name.to_str())) {
@@ -257,7 +274,7 @@ fn clean_beside(targets: &[PathBuf], now: SystemTime) {
             let old = entry
                 .metadata()
                 .and_then(|meta| meta.modified())
-                .is_ok_and(|modified| now.duration_since(modified).unwrap_or_default() > LEFT_PIECE_AGE);
+                .is_ok_and(|modified| now.duration_since(modified).unwrap_or_default() >= age);
             if old {
                 let _ = fs::remove_file(entry.path());
             }
@@ -267,16 +284,16 @@ fn clean_beside(targets: &[PathBuf], now: SystemTime) {
 
 /// Keeps what is kept in bounds: a file that nobody came for in `age` goes, and then the oldest go until the files
 /// together are no more than `cap` bytes. The file of `keep` (the one that was just written) stays. The pieces of a write that a
-/// crash cut off go as well, those beside the files that links of the folder point at too (`clean_beside`).
+/// crash cut off go as well, those beside the files that links of the folder point at too (`clean_beside_links`).
 pub fn prune(state: &Path, cap: u64, age: Duration, keep: Option<u32>) {
     let Ok(entries) = fs::read_dir(folder(state)) else {
         return;
     };
     let now = SystemTime::now();
+    // Before the loop below takes away a link that nobody came for, while there is a link to follow.
+    clean_beside_links(state, now, LEFT_PIECE_AGE);
     let kept = keep.map(|pane| path(state, pane));
     let mut files: Vec<(SystemTime, u64, PathBuf)> = Vec::new();
-    // The files that the links of the folder point at.
-    let mut targets: Vec<PathBuf> = Vec::new();
     for entry in entries.flatten() {
         let file = entry.path();
         let Some(name) = file.file_name().and_then(|name| name.to_str()) else {
@@ -296,18 +313,12 @@ pub fn prune(state: &Path, cap: u64, age: Duration, keep: Option<u32>) {
         if !name.ends_with(".scroll") {
             continue;
         }
-        if meta.file_type().is_symlink()
-            && let Ok(target) = crate::atomic_file::resolved(&file)
-        {
-            targets.push(target);
-        }
         if Some(&file) != kept.as_ref() && now.duration_since(modified).unwrap_or_default() > age {
             let _ = fs::remove_file(&file);
             continue;
         }
         files.push((modified, meta.len(), file));
     }
-    clean_beside(&targets, now);
     let mut total: u64 = files.iter().map(|(_, size, _)| size).sum();
     files.sort_by_key(|(modified, _, _)| *modified);
     for (_, size, file) in files {

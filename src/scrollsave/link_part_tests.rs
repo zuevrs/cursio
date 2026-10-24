@@ -74,3 +74,52 @@ fn a_piece_beside_a_file_that_is_not_the_target_of_a_link_of_the_state_folder_is
     assert!(!own.exists(), "a piece in the state folder itself goes at a minute, as before");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_pieces_beside_the_files_that_links_point_at_go_when_the_setting_that_keeps_the_files_is_switched_off() {
+    let dir = kit::folder("scroll-clear-link-parts");
+    let (state, theirs) = (dir.join("state"), dir.join("dotfiles"));
+    fs::create_dir_all(folder(&state)).unwrap();
+    fs::create_dir_all(&theirs).unwrap();
+    // The links of two panes as in the test of `prune` (one to a file under another name, one to a file that is not there yet), and a
+    // file of the state folder that is not a link.
+    let real = theirs.join("pane-seven.scroll");
+    fs::write(&real, b"kept").unwrap();
+    symlink(&real, path(&state, 7)).unwrap();
+    symlink(theirs.join("pane-eight.scroll"), path(&state, 8)).unwrap();
+    fs::write(path(&state, 3), b"mine").unwrap();
+
+    // Nothing is written any more, so a piece of the writer's own name goes whatever its age: what a crash an hour ago left holds what a
+    // program printed as much as what one of two days ago did. The piece in the state folder itself went at any age before as well.
+    let hour = Duration::from_secs(3_600);
+    let gone = [
+        piece(&theirs, "pane-seven.scroll.4242-3.part", 2 * DAY),
+        piece(&theirs, "pane-seven.scroll.4242-4.part", hour),
+        piece(&theirs, "pane-eight.scroll.77-120.part", 2 * DAY),
+        piece(&folder(&state), "3.scroll.4242-3.part", hour),
+    ];
+    let not_ours = [
+        piece(&theirs, "pane-nine.scroll.4242-3.part", 2 * DAY),
+        piece(&theirs, "pane-seven.scroll.part", 2 * DAY),
+        piece(&theirs, "pane-seven.scroll.4242-x.part", 2 * DAY),
+        piece(&theirs, "pane-seven.scroll.4242.part", 2 * DAY),
+        piece(&theirs, "pane-seven.scroll.4242-3.txt", 2 * DAY),
+        piece(&theirs, "pane-seven.scroll.4242-3.part.keep", 2 * DAY),
+        piece(&theirs, "notes.4242-3.part", 2 * DAY),
+    ];
+
+    clear(&state);
+
+    for gone in &gone {
+        assert!(!gone.exists(), "a piece of a write that a crash cut off is still there after the setting was switched off: {}", gone.display());
+    }
+    for stays in &not_ours {
+        assert!(stays.exists(), "a file that is not a piece of the writer's own for a file of a link was taken: {}", stays.display());
+    }
+    // The files of the state folder are gone, the links too; what a link points at is the person's own file, and stays as it was.
+    for pane in [3, 7, 8] {
+        assert!(fs::symlink_metadata(path(&state, pane)).is_err(), "the file of pane {pane} is still in the state folder");
+    }
+    assert_eq!(fs::read(&real).unwrap(), b"kept");
+    let _ = fs::remove_dir_all(&dir);
+}
