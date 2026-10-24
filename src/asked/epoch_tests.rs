@@ -13,10 +13,46 @@ fn a_session(at: Option<u64>) -> Said {
 fn a_time_that_no_clock_holds_is_1970_and_not_a_panic() {
     assert_eq!(time_of(0), UNIX_EPOCH);
     assert_eq!(time_of(1_700_000_000), UNIX_EPOCH + Duration::from_secs(1_700_000_000));
+    // Mended to the new fact (b147): the last second that a time may be is the last of the year 9999 (see the next test), not the last that
+    // a clock holds, which was `i64::MAX` seconds and which the days of `sessions::spend` are not made for.
     let most = i64::MAX as u64;
-    assert_eq!(time_of(most), UNIX_EPOCH + Duration::from_secs(most), "the last second a clock holds is still itself");
-    for secs in [most + 1, u64::MAX / 2 + 1, u64::MAX - 1, u64::MAX] {
+    for secs in [most, most + 1, u64::MAX / 2 + 1, u64::MAX - 1, u64::MAX] {
         assert_eq!(time_of(secs), UNIX_EPOCH, "{secs}");
+    }
+}
+
+#[test]
+fn a_time_is_none_past_the_last_second_of_the_year_9999_as_the_reader_of_dates_is() {
+    // The same ceiling as `acp::seconds_of`, which reads the years 0 to 9999 and no more.
+    assert_eq!(crate::acp::seconds_of("9999-12-31T23:59:59Z"), i64::try_from(LAST_SECOND).ok());
+    assert_eq!(crate::acp::seconds_of("10000-01-01T00:00:00Z"), None);
+    assert_eq!(time_of(LAST_SECOND), UNIX_EPOCH + Duration::from_secs(LAST_SECOND), "the last second of the last year is still itself");
+    for secs in [LAST_SECOND + 1, LAST_SECOND + 86_400, 1 << 40, 1 << 50, i64::MAX as u64 - 1] {
+        assert_eq!(time_of(secs), UNIX_EPOCH, "{secs}");
+    }
+}
+
+#[test]
+fn what_the_days_of_the_spend_are_counted_on_cannot_wrap_for_a_time_that_time_of_gives() {
+    use crate::sessions::{Usage, Used, spend};
+    let now = UNIX_EPOCH + Duration::from_secs(20_000 * 86_400 + 12 * 3600);
+    let row = |secs: u64| Used {
+        product: Product::Cursor,
+        root: PathBuf::from("/work/app"),
+        at: time_of(secs),
+        usage: Usage { fresh: 5, out: 1, cached: 0 },
+        models: Vec::new(),
+        cost_nanos: 0,
+    };
+    // A clock a day ahead of UTC at its widest, and one as far behind: the sum of the seconds and the offset has room in a number of 64 bits.
+    for offset in [14 * 3600, -12 * 3600] {
+        // The last second of the year 9999 is a day that is ahead of this one, which is counted today, as a clock that is a little ahead is.
+        let last = spend(&[row(LAST_SECOND)], now, offset, 7);
+        assert_eq!((last.sessions, last.days[0].cursor.total()), (1, 6), "offset {offset}");
+        // What is past it is 1970: long ago, and out of the days that are shown.
+        for secs in [LAST_SECOND + 1, i64::MAX as u64, u64::MAX] {
+            assert_eq!(spend(&[row(secs)], now, offset, 7).sessions, 0, "offset {offset}, {secs}");
+        }
     }
 }
 
