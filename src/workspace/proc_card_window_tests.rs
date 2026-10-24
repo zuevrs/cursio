@@ -106,6 +106,9 @@ fn stop_is_a_word_on_every_row(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_plain_row_stops_on_one_press_and_says_stopping(cx: &mut TestAppContext) {
+    // A row that was told to stop says that it did not after `STOP_WAIT` of the motion clock, which is the wall's unless it is pinned: a
+    // machine that did not run the test for three seconds between the press and the look had `DidNotStop` where `Stopping` was asked for.
+    let _clock = widgets::step_clock_in_test();
     let (_guard, handle, workspace, pane) = a_pane_that_runs(cx, thread_with_a_server());
     click(cx, handle, "pane-proc-", &format!("pane-proc-stop-{pane}-{SERVER}"));
     assert_eq!(told(), [(SHELL, vec![SERVER], false)], "one press tells the program once, and asks nothing first");
@@ -157,6 +160,10 @@ fn a_program_that_does_not_stop_says_so_and_offers_force_quit(cx: &mut TestAppCo
 
 #[gpui_kit::test]
 fn the_agents_row_asks_before_it_stops(cx: &mut TestAppContext) {
+    // The agent's row says Stopping after the answer, and `DidNotStop` after `STOP_WAIT` of the motion clock, which is the wall's unless
+    // it is pinned: a machine that did not run the test for three seconds between the answer and the look had the second where the first
+    // was asked for.
+    let _clock = widgets::step_clock_in_test();
     let (_guard, handle, workspace, pane) = a_pane_that_runs(cx, thread_with_a_server());
     click(cx, handle, "pane-proc-", &format!("pane-proc-stop-{pane}-{AGENT}"));
     assert!(told().is_empty(), "the first press only asks: {:?}", told());
@@ -187,6 +194,9 @@ fn the_agents_row_asks_before_it_stops(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_program_that_ends_by_itself_says_done_and_goes_after_a_few_seconds(cx: &mut TestAppContext) {
+    // A Done row goes after `DONE_FOR` of the motion clock, which is the wall's unless it is pinned: a machine that did not run the test
+    // for that long between two frames had the row gone before the look at it. The clock moves only by `pass`.
+    let _clock = widgets::step_clock_in_test();
     let (_guard, handle, workspace, pane) = a_pane_that_runs(cx, thread_with_a_server());
     // The server ends: the sample that the window keeps no longer has it.
     let rest: Vec<ProcStat> = thread_with_a_server().into_iter().filter(|proc| proc.pid != SERVER).collect();
