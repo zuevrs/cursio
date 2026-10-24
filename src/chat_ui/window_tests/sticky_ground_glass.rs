@@ -1,14 +1,16 @@
-//! The card that sticks to the top of the Thread, on a window with the glass (`fix39_sticky_ground_glass`, found by the owner on 2026-10-23 in a
-//! picture of the glass in the light look). The card stood on a block of the pane's colour that was SOLID (`chat-sticky-ground`, filled with the
-//! terminal's background), while the pane round it lets the desktop through: the block showed as a square at the four corners of the rounded
-//! card, in the eight points of air over it and in the four between the card and the drawer of to-dos.
+//! The card that sticks to the top of the Thread, over a pane that is see-through (`fix39_sticky_ground_glass`, found by the owner on 2026-10-23 in a
+//! picture of the glass in the light look, and `fix50_sticky_ground_light`, the same fault in plain Light). The card stood on a block of the pane's
+//! colour that was SOLID (`chat-sticky-ground`, filled with the terminal's background), while the pane round it is not solid: on the glass it
+//! lets the desktop through, and in a plain look the card of the pane is only 0.74 (light) or 0.78 (dark) of itself over the window, so the pane is
+//! not the terminal's own colour (`Theme::pane_is_see_through` is the one name for the fact). The block showed as a square at the four corners of
+//! the rounded card, in the eight points of air over it and in the four between the card and the drawer of to-dos.
 //!
 //! The test platform draws no picture, so what a person sees is read from what the window painted (`Window::painted_quads`), laid one over
-//! another the way the screen does it. On the glass, a point of the air over the card, of the four between the card and the drawer, and of a
-//! corner that a rounded box leaves bare must be bare: nothing of the Thread's own on it, so that the pane's see-through colour is what shows.
-//! A row of the list that would be drawn there is cut where the stand ends instead (`cursor::below_stand`). Without the glass nothing changes:
-//! the stand is one solid quad of the pane's colour, as it always was, and that is pinned too. Only fills are read: the fade inside the card
-//! (a gradient of its own) is the card's look and is not what this is about.
+//! another the way the screen does it. Where the pane is see-through, a point of the air over the card, of the four between the card and the
+//! drawer, and of a corner that a rounded box leaves bare must be bare: nothing of the Thread's own on it, so that the pane's own colour is what
+//! shows. A row of the list that would be drawn there is cut where the stand ends instead (`cursor::below_stand`). Where the card of the pane is
+//! SOLID nothing changes: the stand is one solid quad of the pane's colour, as it always was, and that is pinned too. Only fills are read: the
+//! fade inside the card (a gradient of its own) is the card's look and is not what this is about.
 
 use super::*;
 use crate::acp::plan::{Phase, Todo, TodoStatus};
@@ -41,13 +43,22 @@ fn conversation(todos: bool) -> Vec<Event> {
     said
 }
 
-/// The four looks: the light and the dark, each on the glass and not.
-fn looks() -> [(&'static str, Theme); 4] {
-    [
-        ("light on the glass", Theme::new(Appearance::Light).glassy()),
-        ("dark on the glass", Theme::new(Appearance::Dark).glassy()),
-        ("light", Theme::new(Appearance::Light)),
-        ("dark", Theme::new(Appearance::Dark)),
+/// The looks, each with what its stand must be, said here by hand and not asked of the theme: the light and the dark on the glass and not (the
+/// card of a plain look is 0.74 and 0.78 of itself, so the pane is see-through in all four: the stand has no fill and the rows are cut at its
+/// foot), two schemes that are worked out from a palette and not written by hand (nothing is special to Cursio's own two), and the same light
+/// and dark with a card that is made SOLID, the one pane that a solid ground is the pane itself: its stand keeps its fill and its rows.
+fn looks() -> Vec<(&'static str, Theme, bool)> {
+    let solid_card = |theme: Theme| Theme { card: gpui_kit::Hsla { a: 1.0, ..theme.card }, ..theme };
+    let scheme = |id: &str| Theme::from_scheme(crate::theme::schemes::find(id).expect("a scheme of the catalogue"));
+    vec![
+        ("light on the glass", Theme::new(Appearance::Light).glassy(), true),
+        ("dark on the glass", Theme::new(Appearance::Dark).glassy(), true),
+        ("light", Theme::new(Appearance::Light), true),
+        ("dark", Theme::new(Appearance::Dark), true),
+        ("solarized light", scheme("solarized-light"), true),
+        ("tokyo night", scheme("tokyo-night"), true),
+        ("light with a solid card", solid_card(Theme::new(Appearance::Light)), false),
+        ("dark with a solid card", solid_card(Theme::new(Appearance::Dark)), false),
     ]
 }
 
@@ -214,69 +225,80 @@ fn round_the_stand(boxes: &std::collections::BTreeMap<String, (f32, f32, f32, f3
     at
 }
 
-/// The list read from its end up to its start, a turn of the wheel at a time, in each of the four looks.
-fn read_up(cx: &mut TestAppContext, todos: bool) {
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, conversation(todos));
-    cx.update_window(handle, |_, window, cx| {
-        window.resize(gpui_kit::size(px(WINDOW.0), px(WINDOW.1)));
-        window.bounds_changed(cx);
-        for (look, theme) in looks() {
-            view.update(cx, |view, cx| view.set_theme(theme, cx));
-            view.update(cx, |view, cx| view.list.update(cx, |list, cx| list.scroll_to_end(cx)));
-            let (mut stood, mut with_drawer, mut with_both, mut cut) = (0, 0, 0, 0);
-            for step in 0..STEPS {
-                if step > 0 {
-                    wheel(window, cx, STEP);
-                }
-                let boxes = frames(window, cx);
-                if !boxes.contains_key("chat-sticky-ground") {
-                    continue;
-                }
-                stood += 1;
-                with_drawer += usize::from(boxes.contains_key("chat-todos-drawer"));
-                with_both += usize::from(boxes.contains_key("chat-todos-drawer") && boxes.contains_key("chat-sticky-prompt"));
-                let frame = Frame::of(window);
-                let stand = boxes["chat-sticky-ground"];
-                cut += frame.cut_at(stand.1 + stand.3);
-                for (what, x, y) in round_the_stand(&boxes) {
-                    let seen = frame.colour_at(x, y);
-                    if theme.glass {
-                        assert!(
-                            seen[3] < 0.01,
-                            "{look}, step {step}: {what} ({x:.1}, {y:.1}) is covered by something of the Thread's own, alpha {:.2} {seen:?}: on the glass the pane's see-through colour is what shows there; drawn there: {}",
-                            seen[3],
-                            frame.who_covers(x, y)
-                        );
-                    } else {
-                        assert!(
-                            same(seen, solid(pane(theme))),
-                            "{look}, step {step}: {what} ({x:.1}, {y:.1}) is not the pane's own solid ground, as it always was: {seen:?}; drawn there: {}",
-                            frame.who_covers(x, y)
-                        );
-                    }
-                }
+/// One look, with the list read from its end up to its start, a turn of the wheel at a time: `Err` says the first thing that was not as it
+/// must be, so that a run tells every look that is wrong and not only the first.
+fn read_look(window: &mut Window, cx: &mut App, view: &Entity<ChatView>, todos: bool, look: &str, theme: Theme, see_through: bool) -> Result<(), String> {
+    view.update(cx, |view, cx| view.set_theme(theme, cx));
+    view.update(cx, |view, cx| view.list.update(cx, |list, cx| list.scroll_to_end(cx)));
+    let (mut stood, mut with_drawer, mut with_both, mut cut) = (0, 0, 0, 0);
+    for step in 0..STEPS {
+        if step > 0 {
+            wheel(window, cx, STEP);
+        }
+        let boxes = frames(window, cx);
+        if !boxes.contains_key("chat-sticky-ground") {
+            continue;
+        }
+        stood += 1;
+        with_drawer += usize::from(boxes.contains_key("chat-todos-drawer"));
+        with_both += usize::from(boxes.contains_key("chat-todos-drawer") && boxes.contains_key("chat-sticky-prompt"));
+        let frame = Frame::of(window);
+        let stand = boxes["chat-sticky-ground"];
+        cut += frame.cut_at(stand.1 + stand.3);
+        for (what, x, y) in round_the_stand(&boxes) {
+            let seen = frame.colour_at(x, y);
+            if see_through && seen[3] >= 0.01 {
+                return Err(format!(
+                    "{look}, step {step}: {what} ({x:.1}, {y:.1}) is covered by something of the Thread's own, alpha {:.2} {seen:?}: where the pane is see-through its own colour is what shows there; drawn there: {}",
+                    seen[3],
+                    frame.who_covers(x, y)
+                ));
             }
-            eprintln!("{look}: a stand at {stood} of {STEPS} places, the drawer with it at {with_drawer}, both card and drawer at {with_both}, {cut} boxes cut at the foot");
-            assert!(stood >= 25, "{look}: a stand was there at {stood} of {STEPS} places: the test looked at too few");
-            if todos {
-                assert!(with_both >= 15, "{look}: the card and the drawer were both there at {with_both} places ({with_drawer} with a drawer): too few for the gap between them");
-            }
-            if theme.glass {
-                // What keeps the rows from showing where the stand is: they are cut at its foot. If none were, the points above were bare only because
-                // no row came by, and the test would say nothing.
-                assert!(cut >= 5, "{look}: only {cut} boxes of the list were cut at the foot of the stand: the rows never passed under it");
+            if !see_through && !same(seen, solid(pane(theme))) {
+                return Err(format!(
+                    "{look}, step {step}: {what} ({x:.1}, {y:.1}) is not the pane's own solid ground, as it always was: {seen:?}; drawn there: {}",
+                    frame.who_covers(x, y)
+                ));
             }
         }
-    })
-    .unwrap();
+    }
+    eprintln!("{look}: a stand at {stood} of {STEPS} places, the drawer with it at {with_drawer}, both card and drawer at {with_both}, {cut} boxes cut at the foot");
+    if stood < 25 {
+        return Err(format!("{look}: a stand was there at {stood} of {STEPS} places: the test looked at too few"));
+    }
+    if todos && with_both < 15 {
+        return Err(format!("{look}: the card and the drawer were both there at {with_both} places ({with_drawer} with a drawer): too few for the gap between them"));
+    }
+    // What keeps the rows from showing where the stand is: they are cut at its foot. If none were, the points above were bare only because no row
+    // came by, and the test would say nothing. A stand with a solid ground hides them itself, so they are laid out and painted whole, as they always were.
+    if see_through && cut < 5 {
+        return Err(format!("{look}: only {cut} boxes of the list were cut at the foot of the stand: the rows never passed under it"));
+    }
+    if !see_through && cut != 0 {
+        return Err(format!("{look}: a stand with a solid ground cuts no row at its foot, {cut} were"));
+    }
+    Ok(())
+}
+
+/// The list read from its end up to its start in each of the looks.
+fn read_up(cx: &mut TestAppContext, todos: bool) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, conversation(todos));
+    let broken = cx
+        .update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(WINDOW.0), px(WINDOW.1)));
+            window.bounds_changed(cx);
+            looks().into_iter().filter_map(|(look, theme, see_through)| read_look(window, cx, &view, todos, look, theme, see_through).err()).collect::<Vec<_>>()
+        })
+        .unwrap();
+    assert!(broken.is_empty(), "{} of {} looks are not as they must be:\n{}", broken.len(), looks().len(), broken.join("\n"));
 }
 
 #[gpui_kit::test]
-fn on_the_glass_nothing_of_the_thread_is_solid_in_the_air_over_the_sticky_card_or_at_its_corners(cx: &mut TestAppContext) {
+fn where_the_pane_is_see_through_nothing_of_the_thread_is_solid_in_the_air_over_the_sticky_card_or_at_its_corners(cx: &mut TestAppContext) {
     read_up(cx, false);
 }
 
 #[gpui_kit::test]
-fn on_the_glass_nothing_of_the_thread_is_solid_between_the_sticky_card_and_the_drawer_of_to_dos(cx: &mut TestAppContext) {
+fn where_the_pane_is_see_through_nothing_of_the_thread_is_solid_between_the_sticky_card_and_the_drawer_of_to_dos(cx: &mut TestAppContext) {
     read_up(cx, true);
 }
