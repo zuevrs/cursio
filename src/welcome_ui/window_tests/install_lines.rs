@@ -91,19 +91,34 @@ fn the_controls_of_the_install_lines_are_stops_of_the_tab_key_one_for_each_line(
     assert_eq!(with - without, firstrun::install_lines().len(), "each line's control is a stop of its own: {without} stops, then {with}");
 }
 
+/// The name of the box that holds the agent's name over its line.
+fn name_of(agent: Agent) -> String {
+    control(agent).replace("first-tab-install-", "first-tab-install-name-")
+}
+
 #[gpui_kit::test]
-fn in_a_narrow_card_each_line_is_read_whole_and_its_control_is_inside_the_window(cx: &mut TestAppContext) {
-    for width in [300.0, 360.0] {
+fn in_a_narrow_card_each_line_is_read_whole_with_the_name_uncut_and_its_control_is_inside_the_window(cx: &mut TestAppContext) {
+    let lines = firstrun::install_lines();
+    let mut names: Vec<(f32, Vec<f32>)> = Vec::new();
+    for width in [720.0, 360.0, 300.0] {
         let (_guard, handle, view) = welcome_window(cx, none_found(), None, (width, 760.0));
         click(cx, handle, &view, "first-tab-install");
         let spots = spots(cx, handle);
-        for (agent, _) in firstrun::install_lines() {
-            let [x, _, w, _] = spots[control(agent)];
+        for (agent, _) in &lines {
+            let [x, _, w, _] = spots[control(*agent)];
             assert!(x >= 0.0 && x + w <= width + 0.5, "{agent:?} at {width}: the control is at {x}, {w} wide, in a window {width} wide");
         }
         // The controls come one under another, in the order of the lines.
-        let tops: Vec<f32> = firstrun::install_lines().iter().map(|(agent, _)| spots[control(*agent)][1]).collect();
+        let tops: Vec<f32> = lines.iter().map(|(agent, _)| spots[control(*agent)][1]).collect();
         assert!(tops.windows(2).all(|pair| pair[0] < pair[1]), "{tops:?}");
+        names.push((width, lines.iter().map(|(agent, _)| spots[name_of(*agent).as_str()][2]).collect()));
         drop(view);
+    }
+    // A name is as wide in a narrow card as it is where there is room: the row wraps and the name is never cut ("Claud..." at 300 pt).
+    let (_, whole) = names[0].clone();
+    for (width, seen) in &names[1..] {
+        for (((agent, _), seen), whole) in lines.iter().zip(seen).zip(&whole) {
+            assert!((seen - whole).abs() < 0.6, "{agent:?} at {width}: the name is {seen} wide, and {whole} where there is room");
+        }
     }
 }
