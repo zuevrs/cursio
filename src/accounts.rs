@@ -479,17 +479,22 @@ fn save_store_in_a_click(base: &Path, store: &Store) -> Result<(), String> {
 
 fn put_store(base: &Path, store: &Store, to_disk: bool) -> Result<(), String> {
     ensure_private_dir(base)?;
+    write_store(base, store, to_disk).map_err(|e| crate::io_words::cannot("write", state_file(base).display(), &e))
+}
+
+/// The store put in its file, with the failure as the system gave it: the caller words it (`put_store` names the file, a rotation says
+/// only why, in `could_not_save`).
+fn write_store(base: &Path, store: &Store, to_disk: bool) -> std::io::Result<()> {
     // A store that cannot be read (a crash cut it, a hand edit, another shape) would be replaced by one that has only what is known
     // now: it is kept as `accounts.json.bad` first.
     crate::atomic_file::keep_what_cannot_be_read::<Store>(&state_file(base));
-    let text = serde_json::to_string_pretty(store).map_err(|e| e.to_string())?;
+    let text = serde_json::to_string_pretty(store).map_err(std::io::Error::other)?;
     let text = format!("{text}\n");
-    let written = if to_disk {
+    if to_disk {
         crate::atomic_file::write(&state_file(base), text.as_bytes(), crate::atomic_file::PRIVATE)
     } else {
         limits::write_private(&state_file(base), &text)
-    };
-    written.map_err(|e| crate::io_words::cannot("write", state_file(base).display(), &e))
+    }
 }
 
 struct StoreLock {
@@ -910,26 +915,43 @@ pub fn set_auto_rotate_in(base: &Path, product: Option<Product>, enabled: bool) 
     save_store(base, &store)
 }
 
+/// What a rotation says when its change could not be kept: the store would not take it, so the next start is on what it was. `why` is the
+/// cause in the words of the window (`io_words::why`). One sentence for the note of a rate limit (after `Rate limit reached on profile X; `)
+/// and for `cursio account rotate`, so that neither says that there was no other profile where there was one (b114).
+fn could_not_save(why: &str) -> String {
+    format!("could not save the change: {why}")
+}
+
 /// Marks `current_profile` as exhausted at `now` (with an optional error message for `reset_at` extraction)
-/// and selects and activates the next non-exhausted profile for `product` in `base`.
+/// and selects and activates the next non-exhausted profile for `product` in `base`. `Ok(None)` is that there is none to switch to (or the
+/// agent has no profiles, or the name is not one); `Err` is that the store could not be locked or written, with the cause: a switch that
+/// was not kept is no switch, and "no other profile" is not what is told of it (b114).
 pub fn rotate_on_limit_with_error_in(
     base: &Path,
     product: Product,
     current_profile: &str,
     error_message: Option<&str>,
     now: i64,
-) -> Option<AccountProfile> {
-    env_var(product)?;
-    let _lock = lock_store(base).ok()?;
+) -> Result<Option<AccountProfile>, String> {
+    if env_var(product).is_none() {
+        return Ok(None);
+    }
+    let _lock = lock_store(base)?;
     let slug = product_slug(product);
     let mut store = load_store(base);
     let names = profile_names_in(base, &store, product);
     let target = if !current_profile.trim().is_empty() {
-        valid_profile_name(current_profile).ok()?.to_string()
+        match valid_profile_name(current_profile) {
+            Ok(name) => name.to_string(),
+            Err(_) => return Ok(None),
+        }
     } else if let Some(active) = store.products.get(slug).and_then(|ps| ps.active.clone()) {
         active
     } else {
-        names.first()?.clone()
+        match names.first() {
+            Some(first) => first.clone(),
+            None => return Ok(None),
+        }
     };
 
     let reset_at = error_message.and_then(|msg| parse_reset_at(msg, now));
@@ -967,21 +989,23 @@ pub fn rotate_on_limit_with_error_in(
         ps.active = Some(next.clone());
     }
     let _ = ensure_private_dir(base);
-    // A store that could not be written has switched nothing: the next start is on the profile that was active. What is given back is
-    // what "no other profile" gives, so that nobody is told (the note of a rate limit, the handoff of the turn) of a switch that never was.
-    save_store(base, &store).ok()?;
+    // A store that could not be written has switched nothing: the next start is on the profile that was active. That is given back as the
+    // failure it is, and not as "no other profile", so that nobody is told (the note of a rate limit, the handoff of the turn) of a switch
+    // that never was, nor that there was nothing to switch to.
+    write_store(base, &store, true).map_err(|error| crate::io_words::why(&error))?;
 
-    let next = next_name?;
-    Some(build_profile_info(base, &store, product, &next, now))
+    let Some(next) = next_name else { return Ok(None) };
+    Ok(Some(build_profile_info(base, &store, product, &next, now)))
 }
 
-/// Marks `current_profile` as exhausted at `now` and rotates to the next non-exhausted profile for `product` in `base`.
+/// Marks `current_profile` as exhausted at `now` and rotates to the next non-exhausted profile for `product` in `base` (what
+/// `rotate_on_limit_with_error_in` gives back).
 pub fn rotate_on_limit_in(
     base: &Path,
     product: Product,
     current_profile: &str,
     now: i64,
-) -> Option<AccountProfile> {
+) -> Result<Option<AccountProfile>, String> {
     rotate_on_limit_with_error_in(base, product, current_profile, None, now)
 }
 
@@ -996,11 +1020,18 @@ pub struct RateLimitOutcome {
     pub auto_rotated: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handoff_env: Option<(String, PathBuf)>,
+    /// Why the rotation could not be kept, when it could not (the cause as `io_words::why` words it): nothing was switched, and the note
+    /// says that in place of what it says of the next profile (b114).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_saved: Option<String>,
 }
 
 impl RateLimitOutcome {
     /// Human-readable actionable note emitted when a turn fails with a rate-limit error.
     pub fn note(&self) -> String {
+        if let Some(why) = &self.not_saved {
+            return format!("Rate limit reached on profile {}; {}", self.exhausted_profile, could_not_save(why));
+        }
         match (&self.next_profile, self.auto_rotated) {
             (Some(next), true) => format!(
                 "Rate limit reached on profile {}; next ready profile: {} (auto-rotated active profile)",
@@ -1039,8 +1070,15 @@ pub fn on_rate_limit_in(
         .profile
         .clone();
     let should_rotate = auto_rotate_in(base, product);
+    let mut not_saved = None;
     let next_profile = if should_rotate {
-        rotate_on_limit_with_error_in(base, product, &current, Some(error_message), now)
+        match rotate_on_limit_with_error_in(base, product, &current, Some(error_message), now) {
+            Ok(next) => next,
+            Err(why) => {
+                not_saved = Some(why);
+                None
+            }
+        }
     } else {
         let reset_at = parse_reset_at(error_message, now);
         let _ = set_status_in(base, product, &current, QuotaStatus::Exhausted { reset_at }, now);
@@ -1058,6 +1096,7 @@ pub fn on_rate_limit_in(
         next_profile,
         auto_rotated: should_rotate && handoff_env.is_some(),
         handoff_env,
+        not_saved,
     })
 }
 
@@ -1280,6 +1319,7 @@ pub fn run_in(args: &[String], base: &Path, now: i64) -> Result<String, String> 
             let product = parse_product_arg(agent_word)?;
             let current = parsed.words.get(2).map(String::as_str).unwrap_or("");
             let next = rotate_on_limit_in(base, product, current, now)
+                .map_err(|why| could_not_save(&why))?
                 .ok_or_else(|| format!("no ready non-exhausted profile available for {}", product.name()))?;
             if json {
                 return to_json_line(&next);
@@ -1383,6 +1423,8 @@ mod files_tests;
 mod sync_tests;
 #[cfg(test)]
 mod refused_rotation_tests;
+#[cfg(test)]
+mod not_saved_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1655,7 +1697,7 @@ mod tests {
         assert_eq!(work_info.status, QuotaStatus::Exhausted { reset_at: Some(now + 3600) });
 
         // Direct rotate_on_limit_in marks the given profile exhausted and activates the next non-exhausted one.
-        let rotated = rotate_on_limit_in(&base, Product::Claude, "work", now + 5).unwrap();
+        let rotated = rotate_on_limit_in(&base, Product::Claude, "work", now + 5).unwrap().unwrap();
         assert_eq!(rotated.profile, "personal");
         assert!(rotated.active);
         assert_eq!(active_profile_in(&base, Product::Claude, now + 5).unwrap().profile, "personal");
@@ -1674,7 +1716,7 @@ mod tests {
 
         // Exhausting the last remaining profile returns None for next_profile.
         let none_left = rotate_on_limit_in(&base, Product::Claude, "team", now + 20);
-        assert!(none_left.is_none());
+        assert_eq!(none_left, Ok(None), "no other profile is not a failure to save");
 
         let _ = std::fs::remove_dir_all(&base);
     }

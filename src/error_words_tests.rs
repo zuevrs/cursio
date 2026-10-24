@@ -83,6 +83,33 @@ fn a_file_of_the_project_that_cannot_be_read_says_why_in_plain_words() {
 }
 
 #[test]
+fn a_rotation_that_could_not_be_saved_says_so_and_why_in_the_note_of_a_rate_limit_and_in_the_command() {
+    use crate::accounts::{RateLimitOutcome, add_in, run_in};
+    use crate::sessions::Product;
+    let dir = folder("rotation");
+    add_in(&dir, Product::Claude, "work", 100).unwrap();
+    add_in(&dir, Product::Claude, "team", 100).unwrap();
+    // A folder where the file of the accounts should be: nothing can be written there.
+    std::fs::remove_file(dir.join("accounts.json")).unwrap();
+    std::fs::create_dir(dir.join("accounts.json")).unwrap();
+    let args: Vec<String> = ["rotate", "claude", "work"].iter().map(|word| word.to_string()).collect();
+    let said = run_in(&args, &dir, 101).unwrap_err();
+    assert_eq!(said, "could not save the change: it is a folder, not a file");
+    assert!(!said.contains("os error") && !said.contains("no ready"), "{said}");
+    // The note of the rate limit says it after the profile that hit the limit, in the same words.
+    let outcome = RateLimitOutcome {
+        product: "claude".to_string(),
+        exhausted_profile: "work".to_string(),
+        next_profile: None,
+        auto_rotated: false,
+        handoff_env: None,
+        not_saved: Some("permission was denied".to_string()),
+    };
+    assert_eq!(outcome.note(), "Rate limit reached on profile work; could not save the change: permission was denied");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn git_that_is_not_there_is_one_sentence_for_the_tools_the_checkpoints_and_the_diff_of_a_file() {
     // An agent reads it in the JSON of `cursio git`, one that runs `cursio checkpoint` reads it on its error line, and a person reads
     // it in the diff pane when git cannot be found for the file that was clicked: one fact, one sentence.
