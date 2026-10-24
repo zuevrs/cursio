@@ -1235,6 +1235,53 @@ fn check_machine_parent_caps(parent: Option<u32>) -> Result<(), String> {
     check_local_parent_caps(&config, Some(parent))
 }
 
+/// What a start (`spawn`, `agent start`, `tab new`) tells the server it was started under (`Launch.parent_pane`): the pane the command
+/// runs in, when the server is this computer's, and none for another computer's (b177). A pane number is the number of the server that
+/// gave it: another computer takes it for ITS pane of that number, counts that pane's helpers and depth against the start, types the
+/// helper's report into it and shows it the helper's questions. The caps of this computer are still asked for the pane the command runs
+/// in (`check_machine_parent_caps`).
+fn remote_safe_parent(parent: Option<u32>, machine: Option<&MachineConfig>) -> Option<u32> {
+    match machine {
+        Some(_) => None,
+        None => parent,
+    }
+}
+
+/// The `--idem` key of a start as the server is given it. A server keeps the keys of different parents apart (`check_idem_table`), and a
+/// start on another computer has no parent now (`remote_safe_parent`), so the Managers of two panes would share every key there: the
+/// second would be given the first one's helper, or be refused for a command that is the first one's. The number of the pane the command
+/// runs in goes before the key (`pane7:review`), so the keys stay apart as they did while the number was sent. A start on this computer,
+/// one that is run outside a pane and a key with nothing in it are left as they are.
+fn remote_safe_idem(idem: Option<String>, caller: Option<u32>, machine: Option<&MachineConfig>) -> Option<String> {
+    match (idem, caller, machine) {
+        (Some(key), Some(pane), Some(_)) if !key.trim().is_empty() => Some(format!("pane{pane}:{key}")),
+        (key, _, _) => key,
+    }
+}
+
+/// What a start on another computer says on stderr when it was run in a pane of THIS one: the panes it started have no parent over there
+/// (`remote_safe_parent`), so the end of their work is not reported to the pane, and an agent that does not know it would wait for the
+/// report. None for a start on this computer, one outside a pane, or one that started nothing.
+fn unlinked_note(caller: Option<u32>, machine: Option<&MachineConfig>, started: &[u32]) -> Option<String> {
+    let (pane, machine) = (caller?, machine?);
+    if started.is_empty() {
+        return None;
+    }
+    let list = started.iter().map(u32::to_string).collect::<Vec<_>>().join(" ");
+    let (noun, verb) = if started.len() == 1 { ("pane", "is") } else { ("panes", "are") };
+    let name = &machine.name;
+    Some(format!(
+        "{noun} {list} on {name} {verb} not linked to your pane {pane}, so nothing is reported to it when the work ends (cursio wait --machine {name} {list} waits for it)"
+    ))
+}
+
+/// Says `unlinked_note` on stderr for the computer that the command is about.
+fn say_unlinked(caller: Option<u32>, started: &[u32]) {
+    if let Some(note) = unlinked_note(caller, machine(), started) {
+        eprintln!("cursio: {note}");
+    }
+}
+
 /// Checks local `[orchestration]` caps when `parent` is about to start a child pane.
 pub(crate) fn check_local_parent_caps(config: &Config, parent: Option<u32>) -> Result<(), String> {
     let Some(parent) = parent else {
@@ -1480,21 +1527,25 @@ fn spawn(rest: &[String]) -> Done {
     if let Some(extra) = args.words.first() {
         return Err(format!("{extra}: spawn takes options only (--run COMMAND starts something in it)"));
     }
-    let parent_pane = env_pane();
-    check_machine_parent_caps(parent_pane)?;
+    let caller = env_pane();
+    check_machine_parent_caps(caller)?;
     let mut line = connect(true)?;
-    let launched = launch(
-        &mut line,
-        Launch {
-            cwd: args.option(&["--cwd"]).map(str::to_string).or_else(here),
-            name: args.option(&["--name"]).map(str::to_string),
-            input: args.option(&["--run"]).map(|command| format!("{command}\r")),
-            parent_pane,
-            idem: args.option(&["--idem"]).map(str::to_string),
-        },
-    )?;
+    let launched = launch(&mut line, spawn_launch(&args, caller, machine()))?;
+    say_unlinked(caller, &[launched]);
     println!("{launched}");
     Ok(0)
+}
+
+/// What `spawn` asks the server to start, for a command run in the pane `caller` (none: outside a pane) about `machine` (none: this
+/// computer). Apart from `spawn` so that a test can say what a start on another computer carries.
+fn spawn_launch(args: &Args, caller: Option<u32>, machine: Option<&MachineConfig>) -> Launch {
+    Launch {
+        cwd: args.option(&["--cwd"]).map(str::to_string).or_else(here),
+        name: args.option(&["--name"]).map(str::to_string),
+        input: args.option(&["--run"]).map(|command| format!("{command}\r")),
+        parent_pane: remote_safe_parent(caller, machine),
+        idem: remote_safe_idem(args.option(&["--idem"]).map(str::to_string), caller, machine),
+    }
 }
 
 /// Starts a pane, and says its number.
@@ -2216,26 +2267,10 @@ fn tab_new(rest: &[String]) -> Done {
     };
     let cwd = args.option(&["--cwd"]).map(str::to_string).or_else(here);
     let name = args.option(&["--name"]).map(str::to_string);
-    let idem = args.option(&["--idem"]).map(str::to_string);
-    let parent_pane = env_pane();
-    check_machine_parent_caps(parent_pane)?;
-    let panes: Vec<Launch> = groups
-        .into_iter()
-        .map(|words| {
-            let input = if words.is_empty() || words.iter().all(|w| w.trim().is_empty()) {
-                None
-            } else {
-                Some(format!("{}\r", command_line(&words)))
-            };
-            Launch {
-                cwd: cwd.clone(),
-                name: None,
-                input,
-                parent_pane,
-                idem: None,
-            }
-        })
-        .collect();
+    let caller = env_pane();
+    check_machine_parent_caps(caller)?;
+    let idem = remote_safe_idem(args.option(&["--idem"]).map(str::to_string), caller, machine());
+    let panes = tab_launches(groups, cwd, caller, machine());
     let mut line = connect(true)?;
     // What the one who opens the tab asks for is the same rule as for `tab go`: the window goes to the tab when its person allowed
     // that (`agents_may_focus`), and else leaves it behind with a note.
@@ -2250,6 +2285,7 @@ fn tab_new(rest: &[String]) -> Done {
     };
     let (tab_id, tab_name, opened) = open_tab(&mut line, spec)?;
     let pane_ids: Vec<u32> = opened.iter().map(|info| info.id).collect();
+    say_unlinked(caller, &pane_ids);
     let focus = asked.then(|| focus_for(Config::load().0.agents_may_focus, true));
     if args.flag(&["--json"]) {
         let mut obj = serde_json::Map::new();
@@ -2275,6 +2311,23 @@ fn tab_new(rest: &[String]) -> Done {
         }
     }
     Ok(0)
+}
+
+/// The panes that `tab new` asks the server to start, one for each group of words, for a command run in the pane `caller` (none: outside a
+/// pane) about `machine` (none: this computer). Apart from `tab_new` so that a test can say what a start on another computer carries.
+fn tab_launches(groups: Vec<Vec<String>>, cwd: Option<String>, caller: Option<u32>, machine: Option<&MachineConfig>) -> Vec<Launch> {
+    let parent_pane = remote_safe_parent(caller, machine);
+    groups
+        .into_iter()
+        .map(|words| {
+            let input = if words.is_empty() || words.iter().all(|w| w.trim().is_empty()) {
+                None
+            } else {
+                Some(format!("{}\r", command_line(&words)))
+            };
+            Launch { cwd: cwd.clone(), name: None, input, parent_pane, idem: None }
+        })
+        .collect()
 }
 
 /// Asks the server to open one tab with a group of panes.
@@ -2980,25 +3033,17 @@ fn agent_start(rest: &[String]) -> Done {
     };
     let (command, is_thread) = with_agent_model(start, model)?;
     let timeout = args.seconds(&["--timeout"])?;
-    let parent_pane = env_pane();
-    check_machine_parent_caps(parent_pane)?;
+    let caller = env_pane();
+    check_machine_parent_caps(caller)?;
     let mut line = connect(true)?;
-    let idem = args.option(&["--idem"]).map(str::to_string);
-    let existing: Vec<u32> = if idem.is_some() {
+    let request = agent_start_launch(&args, &command, caller, machine());
+    let existing: Vec<u32> = if request.idem.is_some() {
         panes_of(&mut line).map(|ps| ps.into_iter().map(|p| p.id).collect()).unwrap_or_default()
     } else {
         Vec::new()
     };
-    let pane = launch(
-        &mut line,
-        Launch {
-            cwd: args.option(&["--cwd"]).map(str::to_string).or_else(here),
-            name: args.option(&["--name"]).map(str::to_string),
-            input: Some(format!("{command}\r")),
-            parent_pane,
-            idem,
-        },
-    )?;
+    let pane = launch(&mut line, request)?;
+    say_unlinked(caller, &[pane]);
     if existing.contains(&pane) {
         println!("{pane}");
         return Ok(0);
@@ -3010,7 +3055,19 @@ fn agent_start(rest: &[String]) -> Done {
         println!("{pane}");
         return Ok(0);
     };
-    agent_start_prompt_from(&mut line, parent_pane, pane, prompt, args.flag(&["--wait"]), timeout)
+    agent_start_prompt_from(&mut line, caller, pane, prompt, args.flag(&["--wait"]), timeout)
+}
+
+/// What `agent start` asks the server to start for `command`, for a command run in the pane `caller` (none: outside a pane) about
+/// `machine` (none: this computer). Apart from `agent_start` so that a test can say what a start on another computer carries.
+fn agent_start_launch(args: &Args, command: &str, caller: Option<u32>, machine: Option<&MachineConfig>) -> Launch {
+    Launch {
+        cwd: args.option(&["--cwd"]).map(str::to_string).or_else(here),
+        name: args.option(&["--name"]).map(str::to_string),
+        input: Some(format!("{command}\r")),
+        parent_pane: remote_safe_parent(caller, machine),
+        idem: remote_safe_idem(args.option(&["--idem"]).map(str::to_string), caller, machine),
+    }
 }
 
 fn agent_prompt(rest: &[String]) -> Done {
@@ -4000,3 +4057,7 @@ mod tests {
 
 #[cfg(test)]
 mod cluster_cut_tests;
+
+/// What a start about another computer carries of this one's panes: no parent, a key of the pane's own, and a word on stderr (b177).
+#[cfg(test)]
+mod remote_parent_tests;
