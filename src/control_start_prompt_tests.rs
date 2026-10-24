@@ -67,3 +67,30 @@ fn a_program_in_its_own_screen_is_given_the_prompt_when_its_screen_has_been_stil
     assert_eq!(said, b"do the work");
     assert_eq!(call.join().unwrap(), Ok(0));
 }
+
+#[test]
+fn a_thread_is_known_by_the_name_cursio_and_by_the_name_of_a_build_that_starts_with_it() {
+    // A Mac, and a Cursio that is on a Computer's PATH, run a Thread as `cursio`. A Computer that Cursio updated runs the build that
+    // its link `current` points at (`remote_update::file_of`), and a program is named by the last part of its path: `cursio-<build>`.
+    // Linux's name of a process is cut at 15 characters, and is the name when the arguments of the program cannot be read.
+    for name in ["cursio", "cursio-9d8b40f12", "cursio-9d8b40f1", "cursio-linux-x86_64"] {
+        assert!(is_thread_program(name), "{name}");
+    }
+    // The name must START with `cursio-`, dash included: a program that only has the word in it is not a Thread's. (No program of this
+    // repository is run as `cursio-<word>` and is not a Thread: `Cargo.toml` has one binary. A person's own `cursio-notes` would be
+    // taken for one, and waited for as one until the ceiling.)
+    for name in ["cursiox", "my-cursio", "xcursio-9d8b40f12", "cursi", "zsh", "claude", "codex", "node"] {
+        assert!(!is_thread_program(name), "{name}");
+    }
+}
+
+#[test]
+fn a_program_that_only_has_the_word_cursio_in_its_name_is_given_the_prompt_as_a_program_in_its_own_screen_is() {
+    // Both are started at once, and neither is a Thread: each is given the prompt, as plain keys, once its screen has been still.
+    let started = ["cursiox", "my-cursio"].map(|name| start_with_prompt(name, false, "tool v1\r\n> \r\n", "do the work"));
+    for (_server, written, call) in started {
+        let said = written.recv_timeout(SETTLE * 4).expect("the prompt is said to a program whose screen is still");
+        assert_eq!(said, b"do the work");
+        assert_eq!(call.join().unwrap(), Ok(0));
+    }
+}
