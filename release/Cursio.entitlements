@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  What Cursio may do when it is signed with the hardened runtime, which Apple's notary service asks for. Only
+  .github/workflows/release.yml reads this file (`codesign --options runtime --entitlements`). The ad hoc signature that bundle.sh
+  makes has no hardened runtime and no entitlements.
+
+  The microphone is the only one: dictation (src/voice.rs, src/speech.rs) records from it, and the hardened runtime refuses that
+  without com.apple.security.device.audio-input. The other questions the app puts to a person (speech recognition, screen recording,
+  accessibility, notifications, files and folders) are asked by the system and need no entitlement.
+
+  The code has no JIT, no unsigned executable memory, no loading of a library that Apple did not sign and no AppleScript (checked with
+  rg over src/ on 2026-10-24), so none of com.apple.security.cs.allow-jit, com.apple.security.cs.allow-unsigned-executable-memory,
+  com.apple.security.cs.disable-library-validation or com.apple.security.automation.apple-events is here. The programs Cursio starts
+  (shells, agents, git, the Chromium of the browser tools) are other processes and are not held by this file.
+
+  Not known yet: a build signed with the hardened runtime has never been run. Before the first signed build is published, use it once
+  with dictation, a shell, an agent and the browser tools (docs/RELEASE.md). A missing entitlement shows as a refusal at that use,
+  not when the app starts.
+-->
+<plist version="1.0">
+<dict>
+    <key>com.apple.security.device.audio-input</key>
+    <true/>
+</dict>
+</plist>

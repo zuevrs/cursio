@@ -1,0 +1,74 @@
+#!/bin/sh
+# Looks at a disk image the way a person who downloads it would, and says whether it is the app that was built.
+#
+#   release/check_dmg.sh Cursio-0.1.0-alpha.1-arm64.dmg [target/Cursio.app]
+#
+# It checks that the image is whole (`hdiutil verify`), mounts it read-only at a folder of its own (nothing under /Volumes), lists
+# what is in it, checks the link to /Applications and the executable bit, checks the app's signature (`codesign --verify --deep
+# --strict`), compares the app with the one that was built when that is given (`diff -r`: no output is the same), lets the image go
+# and then looks that it is no longer attached. Exit 0 when every one holds, 1 at the first that does not. Needs only what macOS has.
+set -eu
+
+die() { echo "check_dmg.sh: FAIL $*" >&2; exit 1; }
+ok() { echo "check_dmg.sh: ok   $*"; }
+
+[ "$(uname -s)" = "Darwin" ] || die "this is a thing of macOS (hdiutil)"
+dmg="${1:-}"
+built="${2:-}"
+[ -n "$dmg" ] && [ -f "$dmg" ] || die "usage: check_dmg.sh DMG [BUILT_APP]   (DMG is a file)"
+[ -z "$built" ] || [ -d "$built" ] || die "$built is not a folder"
+dmg="$(cd "$(dirname "$dmg")" && pwd -P)/$(basename "$dmg")"
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/cursio-check.XXXXXX")
+mnt="$work/mnt"
+mounted=""
+unmount() {
+    [ -n "$mounted" ] || return 0
+    n=0
+    until hdiutil detach "$mounted" -quiet >/dev/null 2>&1; do
+        n=$((n + 1))
+        if [ "$n" -ge 4 ]; then hdiutil detach "$mounted" -force -quiet >/dev/null 2>&1 || true; break; fi
+        sleep 2
+    done
+    mounted=""
+}
+cleanup() { unmount; rm -rf "$work"; }
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+attached() { hdiutil info | grep -F 'image-path' | grep -F -e "$dmg" > /dev/null; }
+! attached || die "$dmg is attached already: eject it first (hdiutil detach)"
+
+hdiutil verify -quiet "$dmg" > /dev/null || die "hdiutil verify says the image is not whole"
+ok "hdiutil verify: the checksum of the image is valid"
+
+mkdir -p "$mnt"
+hdiutil attach "$dmg" -readonly -noverify -nobrowse -noautoopen -mountpoint "$mnt" > /dev/null || die "the image would not mount"
+mounted="$mnt"
+echo "check_dmg.sh: in the image:"
+ls -la "$mnt" | sed 's/^/    /'
+
+app=$(ls -d "$mnt"/*.app 2> /dev/null | head -1 || true)
+[ -n "$app" ] || die "there is no .app in the image"
+[ "$(ls -d "$mnt"/*.app | wc -l | tr -d ' ')" = "1" ] || die "there is more than one .app in the image"
+[ -L "$mnt/Applications" ] && [ "$(readlink "$mnt/Applications")" = "/Applications" ] || die "the link to /Applications is missing or points elsewhere"
+ok "one app, and the link to /Applications"
+
+exe_name=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+[ -x "$app/Contents/MacOS/$exe_name" ] || die "$exe_name inside the app is not executable"
+ok "the program inside is executable ($(lipo -archs "$app/Contents/MacOS/$exe_name"), version $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist"))"
+
+codesign --verify --deep --strict "$app" || die "codesign says the signature of the app in the image does not hold"
+ok "codesign --verify --deep --strict: the signature holds"
+
+if [ -n "$built" ]; then
+    different=$(diff -r "$built" "$app" 2>&1 || true)
+    [ -z "$different" ] || { echo "$different" | head -20 >&2; die "the app in the image is not the one that was built"; }
+    ok "diff -r with $built: no difference"
+fi
+
+unmount
+! attached || die "the image is still attached after it was ejected"
+ok "ejected: the image is no longer attached"
