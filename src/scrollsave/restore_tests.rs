@@ -37,7 +37,7 @@ fn the_scrollback_of_a_newer_version_is_not_taken_away_by_a_pane_that_asks_for_i
     assert!(!path(&state, 4).exists());
     // And what this build wrote is taken once, as always.
     write(&state, 5, &saved).unwrap();
-    assert_eq!(take(&state, 5).map(|taken| taken.lines), Some(2));
+    assert_eq!(take(&state, 5).map(|taken| taken.text), Some(saved.text.clone()));
     assert!(!path(&state, 5).exists());
     let _ = fs::remove_dir_all(&state);
 }
