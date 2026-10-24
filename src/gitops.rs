@@ -30,6 +30,8 @@ mod graph;
 #[cfg(test)]
 mod merge_tests;
 mod probe;
+#[cfg(test)]
+mod branch_changes_tests;
 /// A `gh` of a test's own for the tests of the window, which are outside this module (`Place::fake_gh` does the same for the tests in it): the
 /// calls of the test's thread run it in the place of the first `gh` on the path, and `None` says there is none. A merge (`pr_merge`) is
 /// never run by a test that names none, so the real `gh` is not asked to merge.
@@ -1045,6 +1047,15 @@ pub struct BranchChanges {
     pub base: String,
     pub merge_base: Oid,
     pub files: Vec<File>,
+    /// How many files there were past the end of the list (at most `MOST_FILES` are listed): the Branch view says `3,000+ files` then.
+    /// None for a list that is whole, and for a server from before the field.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub more: usize,
+    /// How many lines the branch put in and took out against the merge-base: what git counts for the files it knows, and the lines of the
+    /// plain files it does not know yet. None where that is not the whole of it (a new folder, more new files than are read, a count that
+    /// git did not give) and for a server from before the field: a number that is not the whole is not told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counts: Option<diff::Count>,
 }
 
 /// Finds the base branch (`main`/`master`/`origin/main`/`origin/master` or the task's base branch) and its merge-base
@@ -1096,8 +1107,18 @@ pub fn base_standing(root: &Path) -> Result<Option<Base>, Error> {
     Ok(Some(Base { name, behind }))
 }
 
+/// How many new files (that git does not know yet) have their lines counted for the Branch view, and how much of each is read for it: the
+/// numbers that the Changes list counts its new files with.
+const BRANCH_NEW_COUNTED: usize = 200;
+const BRANCH_NEW_BYTES: u64 = 256 * 1024;
+
 /// Lists the files that changed since `git merge-base <base> HEAD` (plus any untracked files in the working tree).
 pub fn branch_changes(root: &Path) -> Result<BranchChanges, Error> {
+    branch_changes_within(root, MOST_FILES)
+}
+
+/// `branch_changes` with the most files it lists given: `MOST_FILES` for the window, a few for a test of the cut.
+fn branch_changes_within(root: &Path, most: usize) -> Result<BranchChanges, Error> {
     let (base, merge_base) = base_merge_oid(root)?;
     let ran = git_ok(root, &["diff", "--name-status", "-z", "--no-renames", &merge_base], QUICK, true, None)?;
     let out = ran.out();
@@ -1115,23 +1136,56 @@ pub fn branch_changes(root: &Path) -> Result<BranchChanges, Error> {
             _ => Some(Kind::Modified),
         };
         files.push(File { path, index: None, worktree: kind, from: None, conflict: None, untracked: false });
-        if files.len() >= MOST_FILES {
+        if files.len() >= most {
             break;
         }
     }
+    // What the list was cut short of: the files git named that were not read, and the new ones that did not fit.
+    let mut more = parts.len().saturating_sub(ix) / 2;
+    // Whether every new file is in the list (git's own answer about them was whole, and none was left out): the lines are told only then.
+    let mut all_new = false;
     if let Ok(st) = status(root) {
+        more += st.more;
+        all_new = st.more == 0;
         for file in st.files {
-            if files.len() >= MOST_FILES {
-                break;
-            }
             if file.untracked && !files.iter().any(|existing| existing.path == file.path) {
-                files.push(file);
+                if files.len() >= most {
+                    more += 1;
+                    all_new = false;
+                } else {
+                    files.push(file);
+                }
             }
         }
     }
     files.sort_by(|a, b| a.path.cmp(&b.path));
-    files.truncate(MOST_FILES);
-    Ok(BranchChanges { base, merge_base, files })
+    files.truncate(most);
+    let counts = if all_new { branch_counts(root, &merge_base, &files) } else { None };
+    Ok(BranchChanges { base, merge_base, files, more, counts })
+}
+
+/// How many lines the branch put in and took out: what `git diff --numstat` says of the working tree against the merge-base (every file it
+/// knows, not only those that are listed), and the lines of the plain files that git does not know yet. None where that cannot be the
+/// whole of it: git did not say, said more than is kept, a new file is a folder (its files are not read), or there are more new files
+/// than are read.
+fn branch_counts(root: &Path, merge_base: &str, files: &[File]) -> Option<diff::Count> {
+    let args = ["diff", "--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", merge_base];
+    let ran = git_ok(root, &args, QUICK, true, None).ok().filter(|ran| !ran.cut)?;
+    let mut total = diff::Count::default();
+    for count in diff::parse_numstat(&ran.stdout).values() {
+        total.added += count.added;
+        total.removed += count.removed;
+    }
+    let new: Vec<&File> = files.iter().filter(|file| file.untracked).collect();
+    if new.len() > BRANCH_NEW_COUNTED || new.iter().any(|file| file.path.ends_with('/')) {
+        return None;
+    }
+    for file in new {
+        if let Some((_, lines)) = disk::new_file(root, &file.path, BRANCH_NEW_BYTES) {
+            total.added += lines;
+        }
+    }
+    Some(total)
 }
 
 /// What git writes for one file in a scope, to be read with `diff::parse`. A hunk of it is staged or unstaged by its

@@ -433,6 +433,26 @@ pub(in crate::workspace) fn card_height(plan: &Plan) -> f32 {
     parts(plan) + 2.0 * crate::design::card::PAD
 }
 
+// ---- the line under the view ------------------------------------------------------------------
+
+/// The one line under the view in the panel's Branch scope: how many files changed since `base`, and how many lines that came to
+/// (`3 files changed since main · +186 −24`, the minus sign U+2212). `more` says that the list was cut at its end and there were more
+/// files, so the number is at least what it says (`3,000+`). Where the lines are not known (`lines` is none) the pair is left out.
+pub(in crate::workspace) fn changed_line(files: usize, more: bool, base: &str, lines: Option<(usize, usize)>) -> String {
+    let count = format!("{}{}", crate::diff::thousands(files), if more { "+" } else { "" });
+    let noun = if files == 1 && !more { "file" } else { "files" };
+    let mut line = format!("{count} {noun} changed since {base}");
+    if let Some((added, removed)) = lines {
+        line.push_str(&format!(" \u{b7} +{} \u{2212}{}", crate::diff::thousands(added), crate::diff::thousands(removed)));
+    }
+    line
+}
+
+/// The line, from what the branch changed as a server said it (an older one says no lines, and the pair is then left out).
+pub(in crate::workspace) fn changed_line_of(changes: &gitops::BranchChanges) -> String {
+    changed_line(changes.files.len(), changes.more > 0, &changes.base, changes.counts.map(|count| (count.added, count.removed)))
+}
+
 // ---- the hover on the count of conflicts ----------------------------------------------------
 
 /// How many places the hover tells with their two sides, and how much of a path and of each side: the card holds 420 characters, and
