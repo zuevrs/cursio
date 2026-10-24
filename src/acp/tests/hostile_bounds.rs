@@ -2,8 +2,9 @@
 //! a late ask, a change of a setting that is never answered, a message of omp that is left out, a flood of notes and of asks. Each
 //! test holds to what `hostile.rs` holds to: the turn that is at work can still be ended, and a prompt after it goes.
 
-use super::hostile::{answers_to, at_work, dones, ends_turn, thread_of};
+use super::hostile::{answers_to, at_work, dones, ends_turn, omp_says, thread_of, tools_of};
 use super::*;
+use crate::acp::omp_rpc::{MAX_RPC_LINE_BYTES, OmpRpcBridge, parse_stdout_frame};
 
 /// The state the rail was last told.
 fn rail(talk: &Talk) -> Option<AgentState> {
@@ -334,4 +335,92 @@ fn a_flood_of_answers_and_of_changes_does_not_grow_what_is_kept_of_them() {
     assert_eq!(picked_now(&mut talk, "model"), "m2", "the last that the agent took is what it has");
     talk.says(chat::Input::Say { text: "next".into(), files: vec![] });
     assert_eq!(talk.sent.last().unwrap()["method"], "session/prompt");
+}
+
+// ---- b151: a message of omp over the bound is left out in words, once for a turn
+
+/// What the Thread says of a message of omp that was longer than `MAX_RPC_LINE_BYTES` (2 MiB).
+const FRAME_LEFT_OUT: &str = "\u{2026} a message of more than 2 MiB from omp is left out";
+
+/// A whole end of a tool, as omp writes one, that is `len` bytes long (the bridge reads it where it is not over the bound).
+fn tool_end_of(len: usize) -> String {
+    let head = r#"{"type":"tool_execution_end","toolCallId":"tc1","toolName":"read","result":{"content":[{"type":"text","text":""#;
+    let tail = r#""}]}}"#;
+    format!("{head}{}{tail}", "x".repeat(len.saturating_sub(head.len() + tail.len())))
+}
+
+/// A Thread of omp over rpc whose first turn is at work, with the row of one tool that began, and the Thread's model.
+fn omp_at_work() -> (Talk, OmpRpcBridge, chat::ChatLog) {
+    let mut talk = Talk::new(Options { omp_rpc: true, prompt: Some("go".into()), ..chatty() });
+    let mut bridge = OmpRpcBridge::new();
+    talk.up();
+    assert_eq!(talk.sent.last().unwrap()["method"], "session/prompt");
+    bridge.from_engine(&talk.sent.last().unwrap().to_string());
+    omp_says(&mut talk, &mut bridge, r#"{"type":"tool_execution_start","toolCallId":"tc1","toolName":"read","args":{"path":"a.rs"}}"#);
+    (talk, bridge, chat::ChatLog::default())
+}
+
+fn said_times(log: &chat::ChatLog, words: &str) -> usize {
+    log.items.iter().filter(|item| matches!(item, chat::Item::Note { text, .. } if text == words)).count()
+}
+
+#[test]
+fn a_message_of_omp_over_the_bound_is_left_out_in_one_line_for_the_turn_however_many_come() {
+    let (mut talk, mut bridge, mut log) = omp_at_work();
+    let over = tool_end_of(MAX_RPC_LINE_BYTES + 1);
+    assert!(parse_stdout_frame(&over).is_none(), "a frame over the bound is not read");
+    thread_of(&mut talk, &mut log);
+    assert_eq!(said_times(&log, FRAME_LEFT_OUT), 0, "nothing is said before one is left out");
+    let sent = talk.sent.len();
+    for _ in 0..4 {
+        omp_says(&mut talk, &mut bridge, &over);
+    }
+    thread_of(&mut talk, &mut log);
+    assert_eq!(said_times(&log, FRAME_LEFT_OUT), 1, "{:?}", log.items);
+    assert_eq!(talk.sent.len(), sent, "it is no message: nothing is answered to it");
+    // What the tool's row shows is what it showed: the end that was left out is the end that it never had (the task leaves this as it is).
+    assert_eq!(tools_of(&log, "tc1"), [chat::ToolState::Running]);
+    // The turn ends, and the next turn is told its own: the count begins anew with a turn.
+    omp_says(&mut talk, &mut bridge, r#"{"type":"agent_end","messages":[]}"#);
+    thread_of(&mut talk, &mut log);
+    assert!(log.working.is_none() && talk.exit.is_none());
+    talk.says(chat::Input::Say { text: "next".into(), files: vec![] });
+    assert_eq!(talk.sent.last().unwrap()["method"], "session/prompt");
+    bridge.from_engine(&talk.sent.last().unwrap().to_string());
+    thread_of(&mut talk, &mut log);
+    for _ in 0..2 {
+        omp_says(&mut talk, &mut bridge, &over);
+    }
+    thread_of(&mut talk, &mut log);
+    assert_eq!(said_times(&log, FRAME_LEFT_OUT), 2, "one for each turn");
+    omp_says(&mut talk, &mut bridge, r#"{"type":"agent_end","messages":[]}"#);
+    thread_of(&mut talk, &mut log);
+    assert!(log.working.is_none());
+}
+
+#[test]
+fn the_bound_is_the_same_two_mebibytes_and_what_is_not_omps_or_not_a_message_is_not_said_to_be_left_out() {
+    // At the bound a frame is read, as it was: it is a message, and nothing is left out. (The end of the line is blank, which a parse skips
+    // at once: a frame of 2 MiB of words would take a test build most of a minute to read three times.)
+    let (mut talk, mut bridge, mut log) = omp_at_work();
+    let end = r#"{"type":"agent_end","messages":[]}"#;
+    let exact = format!("{end}{}", " ".repeat(MAX_RPC_LINE_BYTES - end.len()));
+    assert_eq!(exact.len(), MAX_RPC_LINE_BYTES);
+    assert!(parse_stdout_frame(&exact).is_some(), "a frame at the bound is read");
+    omp_says(&mut talk, &mut bridge, &exact);
+    thread_of(&mut talk, &mut log);
+    assert!(log.working.is_none(), "it was read: it ended the turn");
+    assert_eq!(said_times(&log, FRAME_LEFT_OUT), 0);
+    // What omp prints to its error output is not a message, however long it is.
+    let long = "x".repeat(MAX_RPC_LINE_BYTES + 1);
+    talk.ev(Ev::Log(long.clone()));
+    thread_of(&mut talk, &mut log);
+    assert_eq!(said_times(&log, FRAME_LEFT_OUT), 0);
+    // And an agent that is not omp over rpc has no such bound: a long line of its talk is no message of omp.
+    let mut talk = at_work();
+    let mut log = chat::ChatLog::default();
+    talk.ev(Ev::Noise(long));
+    thread_of(&mut talk, &mut log);
+    assert_eq!(said_times(&log, FRAME_LEFT_OUT), 0);
+    assert!(!log.items.iter().any(|item| matches!(item, chat::Item::Note { .. })), "{:?}", log.items);
 }

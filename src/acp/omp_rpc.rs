@@ -971,6 +971,12 @@ pub enum RpcStdoutFrame {
 /// Maximum byte length of a single JSON line accepted by `parse_command` or `parse_stdout_frame` (2 MiB).
 pub const MAX_RPC_LINE_BYTES: usize = 2 * 1024 * 1024;
 
+/// What a Thread says of a message of omp that was longer than `MAX_RPC_LINE_BYTES` and was left out (the engine says it once for a turn,
+/// `Engine::frame_left_out`). The bound in it is written from the constant, so the line and the bound cannot say two things.
+pub fn left_out_words() -> String {
+    format!("\u{2026} a message of more than {} MiB from omp is left out", MAX_RPC_LINE_BYTES >> 20)
+}
+
 /// Maximum in-flight RPC requests or elicitation dialogs tracked by `OmpRpcBridge`.
 pub const MAX_PENDING_RPC: usize = 512;
 

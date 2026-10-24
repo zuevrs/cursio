@@ -945,9 +945,13 @@ fn an_omp_frame_over_the_bound_is_talk_and_the_turn_still_ends() {
     thread_of(&mut talk, &mut log);
     assert!(log.working.is_none(), "the turn is over");
     assert_eq!(talk.exit, None);
-    // The row of the tool whose end was too long is not ended: it stays as it began, in a turn that is over. What the Thread should say of a
-    // frame that was left out (a line, as for the tools that a turn left out), or whether the bound is the right one, is a question for
-    // him (`For him`, 3): this pins what is, and is mended to what he answers.
+    // Mended (build21, `b151`; it pinned silence, until the owner answered `For him`, 3): the Thread says, in one line, that a message of more
+    // than the bound was left out, and says it once for the turn whatever the number of them (`hostile_bounds` pins that and the bound).
+    let left_out = "\u{2026} a message of more than 2 MiB from omp is left out";
+    let said = log.items.iter().filter(|item| matches!(item, chat::Item::Note { text, bad: false } if text == left_out)).count();
+    assert_eq!(said, 1, "{:?}", log.items);
+    // The row of the tool whose end was too long is not ended: it stays as it began, in a turn that is over. What it shows after is not what
+    // the owner asked to change, and it is as it was.
     assert_eq!(tools_of(&log, "tc1"), [chat::ToolState::Running]);
     talk.says(chat::Input::Say { text: "next".into(), files: vec![] });
     assert_eq!(talk.sent.last().unwrap()["method"], "session/prompt");
