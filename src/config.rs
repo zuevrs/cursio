@@ -2867,7 +2867,10 @@ fn write_state_file(
     use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    let parent = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+    // A link at the path (the layout kept in a repository of dotfiles) stays a link: the new file takes the place of the one that it
+    // points at (`atomic_file::resolved`). What is kept by the path itself (the wake map) is still kept by that.
+    let target = crate::atomic_file::resolved(path)?;
+    let parent = target.parent().unwrap_or_else(|| std::path::Path::new("."));
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(parent)?;
     let wake_map = {
         let mut map = disk_wake_map(path);
@@ -2894,11 +2897,11 @@ fn write_state_file(
         }
         serde_json::to_string_pretty(&val).map_err(std::io::Error::other)?
     };
-    let mode = std::fs::metadata(path)
+    let mode = std::fs::metadata(&target)
         .ok()
         .map(|meta| meta.permissions().mode() & 0o777)
         .unwrap_or(0o600);
-    let stem = path.file_name().and_then(|name| name.to_str()).unwrap_or("state.json");
+    let stem = target.file_name().and_then(|name| name.to_str()).unwrap_or("state.json");
     let temporary = parent.join(format!("{stem}.{}-{}.tmp", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
     let _ = std::fs::remove_file(&temporary);
     let written = (|| -> std::io::Result<()> {
@@ -2909,7 +2912,7 @@ fn write_state_file(
             .open(&temporary)?;
         write_bytes(&mut file, text.as_bytes())?;
         file.sync_all()?;
-        std::fs::rename(&temporary, path)
+        std::fs::rename(&temporary, &target)
     })();
     if written.is_err() {
         let _ = std::fs::remove_file(&temporary);
@@ -2919,7 +2922,11 @@ fn write_state_file(
 
 fn move_aside_bad(path: &std::path::Path) {
     let bad = path.with_extension("json.bad");
-    match std::fs::rename(path, &bad).or_else(|_| std::fs::copy(path, &bad).map(|_| ())) {
+    // A link is not moved: it stays where it is and so does the file it points at, which may be the person's own in a repository, and
+    // what is in it is copied. The next save writes the new layout where the link points.
+    let is_link = std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink());
+    let moved = if is_link { std::fs::copy(path, &bad).map(|_| ()) } else { std::fs::rename(path, &bad).or_else(|_| std::fs::copy(path, &bad).map(|_| ())) };
+    match moved {
         Ok(()) => eprintln!("cursio: {} could not be read; it is kept as {}", path.display(), bad.display()),
         Err(error) => eprintln!("cursio: {} could not be read, and could not be kept ({error})", path.display()),
     }
@@ -4528,3 +4535,6 @@ mod tests {
         assert_eq!(back.tabs[0].agents, state.tabs[0].agents);
     }
 }
+
+#[cfg(test)]
+mod link_tests;
