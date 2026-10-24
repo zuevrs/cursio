@@ -40,7 +40,7 @@ pub fn name_from_prompt(prompt: &str) -> Option<String> {
         let joined = if name.is_empty() { word.clone() } else { format!("{name}-{word}") };
         if joined.chars().count() > MOST_NAME {
             if name.is_empty() {
-                name = word.chars().take(MOST_NAME).collect();
+                name = crate::graphemes::head(word, MOST_NAME).to_string();
             }
             break;
         }
@@ -59,15 +59,14 @@ pub fn unique_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
     for number in 2..10_000usize {
         let tail = format!("-{number}");
         let room = MOST_NAME.saturating_sub(tail.chars().count());
-        let base: String = name.chars().take(room).collect();
-        let base = base.trim_end_matches('-');
+        let base = crate::graphemes::head(name, room).trim_end_matches('-');
         let candidate = format!("{base}{tail}");
         if !taken(&candidate) {
             return candidate;
         }
     }
     // Ten thousand taken: past anything a person has; the number is made to differ by what it is, and the backend says if it is taken.
-    format!("{}-{}", name.chars().take(MOST_NAME - 12).collect::<String>().trim_end_matches('-'), std::process::id())
+    format!("{}-{}", crate::graphemes::head(name, MOST_NAME - 12).trim_end_matches('-'), std::process::id())
 }
 
 /// The name for a prompt among the names that are taken: the name its words make, or `task` for no words, and a number after it
@@ -79,6 +78,8 @@ pub fn name_for(prompt: &str, taken: impl Fn(&str) -> bool) -> String {
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod cluster_tests;
 
 #[cfg(test)]
 mod tests {
