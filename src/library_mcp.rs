@@ -647,9 +647,13 @@ pub fn apply(library: &Library, plan: &Plan) -> Vec<Line> {
 }
 
 fn write_plan(library: &Library, plan: &Plan) -> Result<(), String> {
+    let target = resolved(&plan.file);
+    // Two changes of one agent's file at the same moment take turns, as every other writer of an agent's file does (`install::hold`):
+    // the turn is from the first read to the last write, so that the second finds the file as the first left it and says so below,
+    // instead of writing over it, or meeting the staging file of the ledger or of the agent's file that the first is writing.
+    let _held = crate::install::hold(&target);
     let old = load_ledger(library)?;
     let mut ledger = old.clone();
-    let target = resolved(&plan.file);
     let now = read_agent_file(&target).map_err(|why| format!("{} {why}", shown(&plan.file)))?;
     let now_digest = now.as_deref().map(digest_text);
     if now_digest != plan.before.as_deref().map(digest_text) {
@@ -796,6 +800,9 @@ pub fn forget(library: &Library, folders: &Folders, name: &str) -> Vec<Line> {
     }
     out
 }
+
+#[cfg(test)]
+mod turn_tests;
 
 #[cfg(test)]
 mod tests {
