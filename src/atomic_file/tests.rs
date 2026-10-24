@@ -183,14 +183,18 @@ fn a_reader_never_sees_half_of_a_file_that_two_writers_are_writing() {
                 })
             })
             .collect();
+        // One read at least, whatever the order that the threads were started in under load: the check is of what a read sees, and a
+        // reader that began after the writers ended would have seen nothing and failed the count below for a reason that is not the code's.
         let reader = scope.spawn(|| {
             let mut reads = 0;
-            while !done.load(Ordering::Relaxed) {
+            loop {
                 let seen = std::fs::read(&path).expect("the file is there all the time");
                 assert!(seen == a || seen == b, "half of a file, or an empty one, was seen: {} bytes", seen.len());
                 reads += 1;
+                if done.load(Ordering::Relaxed) {
+                    break reads;
+                }
             }
-            reads
         });
         for writer in writers {
             writer.join().unwrap();
