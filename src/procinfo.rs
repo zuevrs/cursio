@@ -64,6 +64,12 @@ pub fn friendly_name(args: &[String], fallback: &str) -> String {
     let Some(first) = args.first().map(|arg| base(arg)).filter(|name| !name.is_empty()) else {
         return fallback.to_string();
     };
+    // A Cursio that a Mac Computer runs through its link, `~/.cursio/bin/current`, is that link in its arguments (`current_exe` does not follow
+    // it there), and the last part of the path is a name that says nothing: it is Cursio, as `cursio` is where the file has that name. The
+    // places that are given only this name (`control::is_thread_program`) cannot ask the path again, so it is told here, while there is one.
+    if first == "current" && crate::remote_update::is_cursio_path(args[0].trim_start_matches('-')) {
+        return "cursio".to_string();
+    }
     // The Python that comes with the command line tools is `Python`.
     let lowered = first.to_ascii_lowercase();
     let interpreter = matches!(
@@ -494,6 +500,37 @@ mod tests {
         );
         assert_eq!(friendly_name(&args(&["node"]), "node"), "node");
         assert_eq!(friendly_name(&[], "x"), "x");
+    }
+
+    #[test]
+    fn a_program_that_a_mac_computer_ran_through_its_link_is_called_cursio_and_one_that_is_only_called_current_is_called_so() {
+        // `current_exe` says the link `~/.cursio/bin/current` on a Mac that a Computer's Cursio was run through (Linux says the file it
+        // points at), the server gives its panes `CURSIO_BIN` as that path, and the arguments of a pane's `cursio acp` begin with it. The
+        // last part of that path, `current`, is not what the person ran: it is Cursio, as it is `cursio` where it is a file of that name (b129).
+        // (The system's own name for such a process is the file's, `cursio-<build>`: measured on Darwin 25.5, and it is only the fall back here.)
+        let thread = ["acp", "--name", "omp", "--", "omp", "acp"];
+        for program in ["/Users/me/.cursio/bin/current", "/home/me/.cursio/bin/current", ".cursio/bin/current"] {
+            let run: Vec<&str> = std::iter::once(program).chain(thread).collect();
+            assert_eq!(friendly_name(&args(&run), "cursio-9d8b40f1"), "cursio", "{program}");
+        }
+        // Where the name is already Cursio's, it is as it was: the file of a build (Linux) and the bare name.
+        for (program, name) in [("/home/me/.cursio/bin/cursio-9d8b40f12", "cursio-9d8b40f12"), ("/Applications/Cursio.app/Contents/MacOS/cursio", "cursio")] {
+            let run: Vec<&str> = std::iter::once(program).chain(thread).collect();
+            assert_eq!(friendly_name(&args(&run), "?"), name, "{program}");
+        }
+        // A program that is only called `current` is called so: nothing tells it from the link but the folder it is in.
+        for program in [
+            "current",
+            "./current",
+            "/usr/local/bin/current",
+            "/Users/me/.cursio/current",
+            "/Users/me/cursio/bin/current",
+            "/Users/me/x.cursio/bin/current",
+        ] {
+            let run: Vec<&str> = std::iter::once(program).chain(thread).collect();
+            assert_eq!(friendly_name(&args(&run), "?"), "current", "{program}");
+        }
+        assert_eq!(friendly_name(&args(&["/Users/me/.cursio/bin/current/x"]), "?"), "x");
     }
 
     #[test]

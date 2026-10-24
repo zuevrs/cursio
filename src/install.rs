@@ -933,7 +933,9 @@ fn usage_command_at(path: &Path, original: &Path, program: &str, verb: &str, dry
 /// (`Line::Cursio`, "already has") and not mend it. So when `exe` is the file of a build (`remote_update::is_cursio_program`, not the
 /// bare `cursio`) and `current` beside it, in the folder an update makes (`remote_update::CURRENT`, which `limits::is_ours` knows by
 /// that path), points at it, the link is what is written: it names whichever build is run. Anything else is written as it is: the
-/// `cursio` of an app or of a cargo build, a build that `current` does not name, a folder that no update made.
+/// `cursio` of an app or of a cargo build, a build that `current` does not name, a folder that no update made, and the link itself, which
+/// is what `exe` is on a Mac Computer (`current_exe` does not follow it there). That is why this place asks the NAME rule and not
+/// `remote_update::is_cursio_path`: the link is the stable name already, and it is no file of a build to be put in the place of.
 fn stable_program(exe: &Path) -> PathBuf {
     let as_is = || exe.to_path_buf();
     let Some(name) = exe.file_name().map(|name| name.to_string_lossy()) else { return as_is() };

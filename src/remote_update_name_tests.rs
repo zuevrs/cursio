@@ -1,7 +1,8 @@
 // The one rule for "is this program Cursio's own" (`is_cursio_program`, b104), which every place that asks of a program's name takes: the
 // wait of `agent start` and `agent prompt` for a Thread (`control::is_thread_program`), the walk up from a hook to its agent
 // (`outside::is_launcher`), what is a status line of Cursio's (`limits::is_ours`) and the program that is made the Codex of a
-// Thread's adapter (`acp::cli`). Each of those has its own test of what it does with the rule; these are of the rule.
+// Thread's adapter (`acp::cli`). Each of those has its own test of what it does with the rule; these are of the rule. `is_cursio_path`
+// (b129) is the same rule for a place that has a path, with the link `current` of a Mac Computer's Cursio added to it.
 
 use super::*;
 
@@ -75,4 +76,60 @@ fn the_numbers_of_the_rule_are_the_ones_that_build_rs_writes() {
     let writes = include_str!("../build.rs");
     assert!(writes.contains(r#""--short=9""#), "build.rs does not ask for 9 digits of the commit any more");
     assert!(writes.contains(r#"format!("{head}+{:07x}""#), "build.rs does not write 7 digits of the changes any more");
+}
+
+#[test]
+fn a_path_is_cursios_by_the_name_of_its_file_in_any_folder_and_by_the_link_of_an_update_in_the_folder_that_makes_it() {
+    // The rule for a path is the rule for a name over its last part: whatever is Cursio's by name is so wherever it is.
+    for id in IDS {
+        let file = file_of(id).unwrap();
+        for dir in ["", "/", "./", "/usr/local/bin/", "/home/me/.cursio/bin/", "~/.cursio/bin/", "$HOME/.cursio/bin/", "/Users/my name/.cursio/bin/"] {
+            assert!(is_cursio_path(format!("{dir}{file}")), "{dir}{file}");
+        }
+    }
+    for dir in ["", "/", "/usr/local/bin/", "/Applications/Cursio.app/Contents/MacOS/"] {
+        assert!(is_cursio_path(format!("{dir}cursio")), "{dir}cursio");
+    }
+    // The link of an update is what a Mac tells a program of itself (`current_exe`, the first argument of its process), and it is Cursio's
+    // by the folder it is in, `CURRENT`, written out from a home, the shell's or by a relative path.
+    for path in [
+        "/Users/me/.cursio/bin/current",
+        "/home/me/.cursio/bin/current",
+        "/Users/my name/.cursio/bin/current",
+        "~/.cursio/bin/current",
+        "$HOME/.cursio/bin/current",
+        ".cursio/bin/current",
+        "./.cursio/bin/current",
+        "/.cursio/bin/current",
+    ] {
+        assert!(is_cursio_path(path), "{path}");
+    }
+}
+
+#[test]
+fn a_program_that_is_only_called_current_is_no_ones_but_its_owners_and_neither_is_a_path_that_is_not_the_link() {
+    for path in [
+        // The name alone, and the name in another folder than the one that an update makes.
+        "current",
+        "./current",
+        "/usr/local/bin/current",
+        "/Users/me/.cursio/current",
+        "/Users/me/cursio/bin/current",
+        "/Users/me/.cursio/bin2/current",
+        "/Users/me/x.cursio/bin/current",
+        // What goes on past the link, another name in its folder, a name that only ends or begins like it, and the case it was not written in.
+        "/Users/me/.cursio/bin/current/x",
+        "/Users/me/.cursio/bin/previous",
+        "/Users/me/.cursio/bin/current2",
+        "/Users/me/.cursio/bin/xcurrent",
+        "/Users/me/.cursio/bin/Current",
+        // No file at all, and what is not the file of a build.
+        "",
+        "/",
+        "..",
+        "/Users/me/.cursio/bin/cursio-notes",
+        "/work/target/release/deps/cursio-585a734bdabb9712",
+    ] {
+        assert!(!is_cursio_path(path), "{path:?}");
+    }
 }

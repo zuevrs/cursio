@@ -114,3 +114,33 @@ fn a_helper_that_runs_as_the_file_of_a_build_is_a_helper_as_cursios_own_is() {
         }
     }
 }
+
+#[test]
+fn a_helper_that_runs_through_the_link_of_a_mac_computer_is_a_helper_as_cursios_own_is() {
+    // `current_exe` says the link `~/.cursio/bin/current` on a Mac that a Computer's Cursio was run through (Linux says the file it points
+    // at), and the server gives its panes `CURSIO_BIN` as that path: the helpers of a pane there are run by it, and the arguments of the
+    // process begin with it. They were listed as programs of the person's, as the file of a build was before b118 (b129).
+    for program in ["/Users/me/.cursio/bin/current", "/Users/my name/.cursio/bin/current", "/home/me/.cursio/bin/current", ".cursio/bin/current"] {
+        for verb in ["acp", "mcp", "hooks"] {
+            assert!(is_cursio_helper(&args(&[program, verb, "--name", "omp"])), "{program} {verb}");
+        }
+        // The verb still tells a helper from what a person runs of Cursio's command line.
+        assert!(!is_cursio_helper(&args(&[program, "screen"])), "{program} screen");
+        assert!(!is_cursio_helper(&args(&[program])), "{program}");
+    }
+    // A program that is only called `current` is a program of the person's, wherever it is but in the folder that an update makes.
+    for program in [
+        "current",
+        "./current",
+        "/usr/local/bin/current",
+        "/Users/me/.cursio/current",
+        "/Users/me/cursio/bin/current",
+        "/Users/me/x.cursio/bin/current",
+        "/Users/me/.cursio/bin/current/x",
+        "/Users/me/.cursio/bin/previous",
+    ] {
+        for verb in ["acp", "mcp", "hooks"] {
+            assert!(!is_cursio_helper(&args(&[program, verb])), "{program} {verb}");
+        }
+    }
+}

@@ -145,6 +145,23 @@ fn only_the_link_of_an_update_is_known_as_the_link_and_a_program_that_is_called_
 }
 
 #[test]
+fn the_program_of_a_mac_computer_is_the_link_already_and_is_written_as_it_is() {
+    // `current_exe` says the link that a Computer's Cursio was run through on a Mac (Linux says the file it points at), so there
+    // `stable_program` is given `<home>/.cursio/bin/current` itself, which is the name that every update keeps: nothing is to be put in
+    // its place, and the line that names it is Cursio's for the next `install`, `status` and `uninstall` (b129, a pin: it was so).
+    let home = folder("mac-link");
+    let bin = home.join(".cursio/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let build = file_of(BUILDS[0]).unwrap();
+    stage::executable(&bin.join(&build), "#!/bin/sh\necho x\n");
+    std::os::unix::fs::symlink(&build, bin.join("current")).unwrap();
+    let link = bin.join("current");
+    assert_eq!(stable_program(&link), link);
+    assert!(limits::is_ours(&format!("{} statusline", stable_program(&link).display())));
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
 fn what_is_not_the_file_of_a_build_that_the_link_names_is_written_as_it_is_today() {
     let home = folder("as-is");
     let build = file_of(BUILDS[0]).unwrap();

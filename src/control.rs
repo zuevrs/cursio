@@ -2655,6 +2655,10 @@ const THREAD_READY: &str = "Ctrl-C stops what it is doing";
 /// points at, and a program is named by the last part of its path, so there it is `cursio-<build>` (`remote_update::file_of`). Which names
 /// are Cursio's is `remote_update::is_cursio_program`, the one rule that every place asks (b104): a name that only starts with `cursio-`
 /// is not enough, for a program of a person's own called `cursio-notes` would be waited for as a Thread, until `COMING_UP`.
+///
+/// This place has only a NAME (`PaneInfo::process`), so it asks the name rule and not `remote_update::is_cursio_path`. The path was
+/// there where the name was made and `procinfo::friendly_name` cut it: that is where a Mac Computer's link `.cursio/bin/current` is told
+/// as `cursio` (b129), and a program that is only called `current` stays `current`, which is no Thread.
 fn is_thread_program(process: &str) -> bool {
     crate::remote_update::is_cursio_program(process)
 }

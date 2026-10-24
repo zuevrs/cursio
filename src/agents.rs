@@ -215,11 +215,12 @@ pub fn binary_of(command: &str) -> Option<&str> {
 }
 
 /// Whether a word is Cursio: by its name, by a path to it, or by where a pane
-/// keeps it. A name is Cursio's by the rule that every place asks (`remote_update::is_cursio_program`): `cursio`, or the file of a
-/// build, as a Computer that Cursio updated runs it (`CURSIO_BIN` is `~/.cursio/bin/cursio-<build>` in its panes).
+/// keeps it. A path is Cursio's by the rule that every place that has one asks (`remote_update::is_cursio_path`): `cursio`, or the file
+/// of a build, as a Computer that Cursio updated runs it on Linux (`CURSIO_BIN` is `~/.cursio/bin/cursio-<build>` in its panes), or the
+/// link `~/.cursio/bin/current`, which is what `CURSIO_BIN` is on a Mac Computer (`current_exe` does not follow the link there).
 fn is_cursio(word: &str) -> bool {
     let word = word.trim_matches(['"', '\'']);
-    matches!(word, "$CURSIO_BIN" | "${CURSIO_BIN}") || word.rsplit('/').next().is_some_and(crate::remote_update::is_cursio_program)
+    matches!(word, "$CURSIO_BIN" | "${CURSIO_BIN}") || crate::remote_update::is_cursio_path(word)
 }
 
 /// What follows the `--` in a command that is run by `cursio acp`: the agent's
