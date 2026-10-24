@@ -804,9 +804,18 @@ impl Engine {
     /// What is done when a question is answered: the next that waits is asked, or the work goes on.
     fn on_to_the_next_ask(&mut self, out: &mut Vec<Out>) {
         if self.asks.is_empty() {
-            let doing = self.doing.clone();
-            self.tell(Told { state: Some(AgentState::Working), activity: doing, ..Told::default() }, out);
+            // An ask that comes when no turn is open (a late one, or one that a report held back is let go after) leaves nothing at work: once it
+            // is answered the rail goes back to Done, for no end of a turn would take Working away. Inside a turn, or while omp's goal goes on,
+            // the agent is at work again, and is told so. A report that is let go begins a turn, and then the turn tells Working.
+            let idle = self.phase == Phase::Idle && self.queue.is_empty() && !self.at_work();
+            if !idle {
+                let doing = self.doing.clone();
+                self.tell(Told { state: Some(AgentState::Working), activity: doing, ..Told::default() }, out);
+            }
             self.flush_held_wakes(out);
+            if idle && self.phase == Phase::Idle {
+                self.tell(Told { state: Some(AgentState::Done), ..Told::default() }, out);
+            }
         } else {
             self.draw_ask(out);
         }
