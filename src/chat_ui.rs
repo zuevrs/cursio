@@ -138,6 +138,10 @@ mod window_tests;
 mod queue_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod hit_tests;
+// The creature of the icon in the corner of the empty Thread (`design12_mascot_empty_thread`): its cells and its life as arithmetic. Nothing
+// draws it yet, so only the tests build it (the dead-code cap in `dead_rules.rs` is full); `build18_mascot_paint` takes the gate off.
+#[cfg(test)]
+mod mascot;
 
 // The scale that the conversation is set on. Every room between rows, every padding and every gap is one of these five steps, so
 // that the rhythm is the same wherever it is looked at: a tight list (S1), the gap inside a row (S2), the gap between the rows of a
