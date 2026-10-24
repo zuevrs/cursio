@@ -108,6 +108,8 @@ mod tab_layout_button_tests;
 mod hostile_size_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod font_nan_tests;
+#[cfg(test)]
+mod own_face_cluster_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1059,7 +1061,7 @@ fn own_face(agent: Option<&rail::Agent>, one_letter: bool) -> widgets::Face {
     match agent {
         Some(agent) => match agent.logo() {
             Some(path) => widgets::Face::Logo(path),
-            None if one_letter => widgets::Face::Initials(agent.monogram().chars().take(1).collect()),
+            None if one_letter => widgets::Face::Initials(rail::letters(&agent.monogram(), 1).to_string()),
             None => widgets::Face::Initials(agent.monogram()),
         },
         None => widgets::Face::Glyph(assets::PROMPT),
