@@ -515,14 +515,16 @@ impl Args {
         }
     }
 
-    /// `--timeout SECONDS` and its like, as the time they say. `number` lets every finite number through and `Duration::from_secs_f64`
-    /// panics on one that no clock can count (`1e30`), which ended the command with a panic and not with a word, so that one is refused
-    /// here in the words of any other bad number.
+    /// `--timeout SECONDS` and its like, as the time they say. `number` lets every finite number through, and a number that no clock can
+    /// count ended the command with a panic and not with a word: `Duration::from_secs_f64` panics on `1e30`, and the deadline that
+    /// `agent stop` sets, `Instant::now() + limit`, panics from about `9e18` seconds, long before a `Duration` is full. A wait of more than
+    /// `u32::MAX` seconds (136 years) is no wait that anyone means, so it is refused here in the words of any other bad number.
     pub fn seconds(&self, names: &[&str]) -> Result<Option<Duration>, String> {
         let Some(secs) = self.number(names)? else { return Ok(None) };
-        Duration::try_from_secs_f64(secs)
-            .map(Some)
-            .map_err(|_| format!("{} wants a number, not {}", names[0], self.option(names).unwrap_or("")))
+        if secs > f64::from(u32::MAX) {
+            return Err(format!("{} wants a number, not {}", names[0], self.option(names).unwrap_or("")));
+        }
+        Ok(Some(Duration::from_secs_f64(secs)))
     }
 }
 
