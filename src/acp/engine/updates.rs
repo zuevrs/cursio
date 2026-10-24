@@ -37,8 +37,13 @@ impl Engine {
         let Some(id) = id.as_u64() else {
             return;
         };
-        if let Some((setting, before, value)) = self.changes.remove(&id) {
-            self.changed(&setting, &before, &value, result, out);
+        if let Some(change) = self.changes.remove(&id) {
+            // A change that was taken back for want of an answer (`take_back_unanswered`) is answered late, once, and only said if it was done.
+            if change.taken_back {
+                self.changed_late(&change, result, out);
+            } else {
+                self.changed(&change.id, &change.before, &change.value, result, out);
+            }
             return;
         }
         if let Some(pos) = self.pending_steers.iter().position(|s| s.id == id) {
