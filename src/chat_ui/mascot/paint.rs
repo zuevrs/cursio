@@ -16,11 +16,16 @@ use super::rhythm::{self, Heard};
 use super::tables::Figure;
 use crate::chat_ui::{COLUMN, ChatView, S4, pane};
 use crate::layout::Rect;
+use crate::probe;
 use crate::scale;
 use crate::theme::{Appearance, Theme};
 use gpui_kit::{AnyElement, Bounds, Context, Div, Hsla, IntoElement, ParentElement, PathBuilder, Pixels, Point, Styled, WeakEntity, Window, canvas, div, fill, point, px, size};
 use std::cell::Cell;
 use std::rc::Rc;
+
+/// The name that a scripted run knows the creature's box by (`probe`): it is there while the creature stands in the corner and gone in the very
+/// frame that it does not, so that a script can `track` it and see it go with the first message, a sheet or a window that is too small.
+pub const MARK: &str = "chat-mascot";
 
 /// How far the creature keeps from what the room holds, and from the top of the pane, in points: with the column of 780 and the box 111 from
 /// the right edge, 24 is what makes the corner free in a window wider than 1,050 points (`W - 111 - 24 >= (W + 780) / 2`).
@@ -186,12 +191,15 @@ fn layer(state: State, theme: Theme, room: Rc<Room>, heard: Rc<Heard>, view: Wea
             let stands = room.seen(bounds.origin, k).and_then(|(composer, starters)| place(pane, content(composer, starters)));
             heard.set_drawn(stands.is_some());
             let Some(at) = stands else {
+                probe::forget_exact(MARK);
                 #[cfg(test)]
                 LAST.with(|last| *last.borrow_mut() = None);
                 return;
             };
             let drawing = drawing(look, state, at);
             let (quads, paths) = paint(&drawing, bounds.origin, k, ink, ground, window);
+            let corner = point(bounds.origin.x + px(at.x * k), bounds.origin.y + px(at.y * k));
+            probe::note(MARK, Bounds::new(corner, size(px(at.w * k), px(at.h * k))));
             #[cfg(test)]
             LAST.with(|last| *last.borrow_mut() = Some(Painted { at, state, drawing, ink, ground, quads, paths }));
             #[cfg(not(test))]
@@ -213,6 +221,7 @@ pub fn room(view: &mut ChatView, on: bool, composer: Div, hang: Option<AnyElemen
     if !on {
         // Every Thread asks this in every frame, so a Thread that has no creature spends nothing on it: no focus is looked at and no pane id read.
         view.mascot.frame(false, false, 0, cx);
+        probe::forget_exact(MARK);
         #[cfg(test)]
         LAST.with(|last| *last.borrow_mut() = None);
         return (composer, hang, None);

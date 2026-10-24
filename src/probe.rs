@@ -225,6 +225,20 @@ pub fn named<E: gpui_kit::ParentElement>(element: E, name: impl FnOnce() -> Stri
     element.children(mark(name))
 }
 
+/// A control that is painted by hand and finds its place only as it paints (a canvas that stands where a rule of the frame says, or not at
+/// all) has no element of its own to carry a mark: it says where it stood, in the window's pixels, with this. `forget_exact` is its end.
+#[cfg(feature = "offscreen")]
+pub fn note(name: &str, bounds: gpui_kit::Bounds<gpui_kit::Pixels>) {
+    let (opacity, dx, dy) = current_motion();
+    let at = (f32::from(bounds.origin.x), f32::from(bounds.origin.y), f32::from(bounds.size.width), f32::from(bounds.size.height), opacity, dx, dy);
+    with_seen(|seen| {
+        seen.insert(name.to_string(), at);
+    });
+}
+
+#[cfg(not(feature = "offscreen"))]
+pub fn note(_: &str, _: gpui_kit::Bounds<gpui_kit::Pixels>) {}
+
 /// What a label is called in a name: its letters and digits, or this
 /// instead when it has none (a language written in its own letters).
 pub fn slug(label: &str, instead: impl FnOnce() -> String) -> String {

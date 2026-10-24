@@ -9,7 +9,8 @@
 //!
 //! The creature's clock is the executor's (`BackgroundExecutor::now`), the same clock that the task's timer sleeps by, so a frame that a task
 //! asked for never reads a time before the one that the task was set for (two clocks, one for the sleep and one for the reading, would make a
-//! task wake a hair early and ask again). In a test it is the executor's virtual clock, which a test steps by hand.
+//! task wake a hair early and ask again). In a test it is the executor's virtual clock, which a test steps by hand. In a scripted run that steps
+//! motion by hand (`CURSIO_MOTION=step`) it is the motion clock that `tick` steps (`widgets::now`) and no task is made: each `tick` draws a frame.
 //!
 //! The pointer and the wheel are heard by listeners that the layer puts up in each frame. The keys are NOT: a key listener sits on the dispatch
 //! node of the element that puts it up, and only the nodes between the root and the focused field are asked, so the listener of a canvas that
@@ -24,6 +25,13 @@ use gpui_kit::{App, Bounds, Context, MouseMoveEvent, Pixels, ScrollWheelEvent, S
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+
+/// What time it is for the creature: the executor's clock, the one that the task's timer sleeps by (see the top of this file). In a run that steps
+/// motion by hand (`CURSIO_MOTION=step`) it is the motion clock that `tick` steps instead, which is what lets a script live a minute of the
+/// creature's life in a few steps and take a picture of any moment of it: the wall clock of such a run is nobody's time.
+fn clock(cx: &App) -> Instant {
+    if widgets::step_mode() { widgets::now() } else { cx.background_executor().now() }
+}
 
 /// How long the creature goes on after the last input, in seconds: the study's 20. Then it is drawn once at rest and the window is asked for
 /// nothing more until the next input.
@@ -129,13 +137,13 @@ pub fn keyboard_is_here(view: &ChatView, window: &Window, cx: &App) -> bool {
 pub fn listen(window: &mut Window, pane: Bounds<Pixels>, heard: &Rc<Heard>, view: &WeakEntity<ChatView>) {
     let (moved, moved_view) = (heard.clone(), view.clone());
     window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-        if phase.capture() && pane.contains(&event.position) && moved.input(cx.background_executor().now()) {
+        if phase.capture() && pane.contains(&event.position) && moved.input(clock(cx)) {
             let _ = moved_view.update(cx, |_, cx| cx.notify());
         }
     });
     let (scrolled, scrolled_view) = (heard.clone(), view.clone());
     window.on_mouse_event(move |event: &ScrollWheelEvent, phase, _, cx| {
-        if phase.capture() && pane.contains(&event.position) && scrolled.input(cx.background_executor().now()) {
+        if phase.capture() && pane.contains(&event.position) && scrolled.input(clock(cx)) {
             let _ = scrolled_view.update(cx, |_, cx| cx.notify());
         }
     });
@@ -173,12 +181,12 @@ impl Mascot {
         if self.keys.is_none() {
             let heard = self.heard.clone();
             self.keys = Some(cx.observe_keystrokes(move |this, _, window, cx| {
-                if keyboard_is_here(this, window, cx) && heard.input(cx.background_executor().now()) {
+                if keyboard_is_here(this, window, cx) && heard.input(clock(cx)) {
                     cx.notify();
                 }
             }));
         }
-        let now = cx.background_executor().now();
+        let now = clock(cx);
         let born = match self.born {
             Some(born) => born,
             None => {
@@ -206,6 +214,10 @@ impl Mascot {
 
     /// Sets the one task: it sleeps `at - seconds`, and then asks for a frame, if the creature is on the screen to be moved.
     fn sleep_until(&mut self, at: f32, seconds: f32, cx: &mut Context<ChatView>) {
+        // A run that steps motion by hand draws a frame at each step, and a timer of the wall clock would be nobody's time there.
+        if widgets::step_mode() {
+            return;
+        }
         let wait = Duration::from_secs_f32((at - seconds).max(0.0));
         let task = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(wait).await;
