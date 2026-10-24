@@ -246,6 +246,13 @@ fn agent_env(program: &str, set: impl Fn(&str) -> bool) -> Vec<(&'static str, &'
     table.iter().filter(|(name, _)| !set(name)).copied().collect()
 }
 
+/// Whether `exe`, the program that runs, may be given to a Codex adapter as its `codex` (`CODEX_PATH`): the relay is `<exe> app-server`,
+/// which the subcommand makes, not the name. It is Cursio's own name, `cursio`, or on a Computer that Cursio updated the file of a
+/// build (`remote_update::is_cursio_program`); cargo's test binary, `cursio-<16 digits>`, is neither, and would run the tests.
+fn is_cursio_file(exe: &Path) -> bool {
+    exe.file_name().is_some_and(|name| crate::remote_update::is_cursio_program(&name.to_string_lossy()))
+}
+
 #[cfg(test)]
 fn account_env_in(
     base: &Path,
@@ -419,7 +426,7 @@ pub(super) fn start_agent_mode(
         if command.iter().any(|w| w.contains("@agentclientprotocol/codex-acp"))
             && std::env::var_os("CODEX_PATH").is_none()
             && let Ok(exe) = std::env::current_exe()
-            && exe.file_name().is_some_and(|name| name == "cursio")
+            && is_cursio_file(&exe)
         {
             cmd.env("CURSIO_CODEX", crate::codex_bridge::codex_program()).env("CODEX_PATH", exe);
         }
@@ -1006,6 +1013,19 @@ mod tests {
         // Any other program is given nothing, and a name that only has opencode in it is another program.
         for program in ["omp", "claude", "codex", "opencode-acp", "my-opencode", "/opt/opencode/bin/run", ""] {
             assert!(agent_env(program, nothing_set).is_empty(), "{program}");
+        }
+    }
+
+    #[test]
+    fn a_codex_adapter_is_given_this_program_as_its_codex_under_its_own_name_or_as_the_file_of_a_build_and_never_as_a_test_binary() {
+        // A Computer that Cursio updated runs `~/.cursio/bin/cursio-<build>`, and its Threads of Codex went to the real `codex` with no
+        // relay, for what that file is called (`app-server` is run by the subcommand, not by the name).
+        for exe in ["/usr/local/bin/cursio", "cursio", "/home/me/.cursio/bin/cursio-9d8b40f12", "/home/me/.cursio/bin/cursio-9d8b40f12+0f0f0f0"] {
+            assert!(is_cursio_file(Path::new(exe)), "{exe}");
+        }
+        // Cargo's test binary is `cursio-<16 digits>`: given as `codex` it would be run as `app-server`, and run the tests.
+        for exe in ["/work/target/release/deps/cursio-585a734bdabb9712", "/home/me/bin/cursio-notes", "/usr/bin/cursiox", "/usr/bin/codex", "/"] {
+            assert!(!is_cursio_file(Path::new(exe)), "{exe}");
         }
     }
 
