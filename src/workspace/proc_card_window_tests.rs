@@ -132,6 +132,10 @@ fn a_row_goes_away_when_the_program_is_gone(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_program_that_does_not_stop_says_so_and_offers_force_quit(cx: &mut TestAppContext) {
+    // The margin before the offer is half a second of the motion clock, which is the wall's plus what `pass` adds: a machine that did not
+    // run the test for that long between the press and the look (as a loaded one does) had the Force quit offered too early. The clock
+    // moves only by `pass`.
+    let _clock = widgets::step_clock_in_test();
     let (_guard, handle, workspace, pane) = a_pane_that_runs(cx, thread_with_a_server());
     click(cx, handle, "pane-proc-", &format!("pane-proc-stop-{pane}-{SERVER}"));
     pass(cx, STOP_WAIT - Duration::from_millis(500));
