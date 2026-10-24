@@ -1,0 +1,157 @@
+//! The accounts of an agent on the Agents page, in the window (`build32_add_account_row`): `Add account` in the panel asks for a name in a line
+//! of its own, refuses what `add_in` would refuse and says why, makes the account once, hands the new tab the agent's sign-in with the variable
+//! of its folder, and does not make the account the one in use; and the switch of the rotation is there from two accounts on and writes for
+//! that agent. The store is a folder of the test's own, and what a tab is asked to type is only heard, never typed anywhere.
+
+use super::agent_list::{entries_named, home_of, the_list};
+use super::agents_calm::{click_on, open_panel};
+use super::*;
+use crate::accounts;
+use crate::atomic_file::kit;
+use crate::catalogue::State;
+use crate::sessions::Product;
+
+/// What the window asks the shell for: the lines of the tabs it opens, with whether they are run.
+fn listen_for_tabs(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> (Rc<RefCell<Vec<(String, bool)>>>, gpui_kit::Subscription) {
+    let lines = Rc::new(RefCell::new(Vec::<(String, bool)>::new()));
+    let heard = lines.clone();
+    let listening = cx.update(|cx| {
+        cx.subscribe(view, move |_, event: &SettingsEvent, _| match event {
+            SettingsEvent::StartChat(line) => heard.borrow_mut().push((line.clone(), true)),
+            SettingsEvent::TypeInNewTab(line) => heard.borrow_mut().push((line.clone(), false)),
+            _ => {}
+        })
+    });
+    (lines, listening)
+}
+
+/// The page with Claude Code and omp ready, the store in `base`, and the panel of `open` shown.
+fn the_page(cx: &mut TestAppContext, base: &std::path::Path, open: &str) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
+    let home = home_of("account-row");
+    let agents = entries_named(&["Claude Code", "omp"]).into_iter().map(|entry| (entry, State::Ready)).collect();
+    let (guard, handle, view) = the_list(cx, &Config::default(), agents, &home);
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, _| view.accounts_stand_in(base.to_path_buf()))).expect("the window is open");
+    open_panel(cx, handle, &view, open);
+    (guard, handle, view)
+}
+
+fn type_name(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, text: &str) {
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.type_catalogue("account", text, window, cx))).expect("the window is open");
+    drawn(cx, handle);
+}
+
+#[gpui_kit::test]
+fn a_name_that_is_refused_says_why_and_makes_nothing_and_a_good_one_makes_the_account_once_and_opens_the_sign_in(cx: &mut TestAppContext) {
+    let base = kit::folder("window-account-add");
+    let (_guard, handle, view) = the_page(cx, &base, "claude-code");
+    let (tabs, _listening) = listen_for_tabs(cx, &view);
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("agent-account-add-claude"), "the panel has the button: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(!boxes.has("agent-account-name"), "the form is not there until the button is pressed");
+    click_on(cx, handle, "agent-account-add-claude");
+    assert!(drawn(cx, handle).has("agent-account-name"), "a press asks for a name in the page's own line");
+
+    type_name(cx, handle, &view, "my work");
+    click_on(cx, handle, "agent-account-save");
+    let said_now = said(cx, &view);
+    assert!(said_now.contains("accounts claude refused: A name can have letters, digits, - _ and . only, with no space\n"), "{said_now}");
+    assert!(drawn(cx, handle).has("agent-account-said-claude"), "the reason is drawn under the field");
+    assert!(accounts::list_in(&base, Some(Product::Claude), 1).is_empty() && tabs.borrow().is_empty(), "nothing is made and no tab is opened");
+
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.account_escape(window, cx))).expect("the window is open");
+    type_name(cx, handle, &view, "work");
+    click_on(cx, handle, "agent-account-save");
+    let made = accounts::list_in(&base, Some(Product::Claude), 1);
+    assert_eq!(made.iter().map(|info| info.profile.as_str()).collect::<Vec<_>>(), ["work"], "the account is made, once");
+    assert!(!made[0].active && accounts::active_profile_in(&base, Product::Claude, 1).is_none(), "and it is not the one in use");
+    let tabs = tabs.borrow().clone();
+    assert_eq!(tabs.len(), 1, "one tab: {tabs:?}");
+    let (line, run) = &tabs[0];
+    assert!(*run, "the sign-in of Claude Code has a command, so it is run");
+    assert!(line.starts_with("env CLAUDE_CONFIG_DIR=") && line.ends_with("/claude/work claude auth login"), "{line}");
+    assert!(line.contains(&base.display().to_string()), "the variable is the folder of the profile: {line}");
+    let said_now = said(cx, &view);
+    assert!(said_now.contains("accounts claude made: Account work is made and not switched to. Sign in as the other account in the new tab.\n"), "{said_now}");
+    assert!(!said_now.contains("accounts form:"), "the form is put away");
+
+    // The same name again is the account that is there: refused, and no second tab.
+    click_on(cx, handle, "agent-account-add-claude");
+    type_name(cx, handle, &view, "WORK");
+    click_on(cx, handle, "agent-account-save");
+    assert!(said(cx, &view).contains("accounts claude refused: There is already an account called WORK\n"), "{}", said(cx, &view));
+    assert_eq!(accounts::list_in(&base, Some(Product::Claude), 1).len(), 1);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[gpui_kit::test]
+fn an_agent_with_no_sign_in_command_is_given_its_line_typed_and_not_run_and_the_account_in_use_is_left_alone(cx: &mut TestAppContext) {
+    let base = kit::folder("window-account-omp");
+    accounts::add_in(&base, Product::Omp, "main", 1).unwrap();
+    let (_guard, handle, view) = the_page(cx, &base, "omp");
+    let (tabs, _listening) = listen_for_tabs(cx, &view);
+    click_on(cx, handle, "agent-account-add-omp");
+    type_name(cx, handle, &view, "second");
+    click_on(cx, handle, "agent-account-save");
+    let tabs = tabs.borrow().clone();
+    assert_eq!(tabs.len(), 1, "{tabs:?}");
+    assert!(!tabs[0].1, "typed, so that the person starts it");
+    assert!(tabs[0].0.starts_with("env PI_CODING_AGENT_DIR=") && tabs[0].0.ends_with("/omp/second omp"), "{}", tabs[0].0);
+    assert!(said(cx, &view).contains("In the new tab press Return, then type /login."), "{}", said(cx, &view));
+    assert_eq!(accounts::active_profile_in(&base, Product::Omp, 2).unwrap().profile, "main", "the one in use does not change");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[gpui_kit::test]
+fn the_switch_is_not_there_with_one_account_and_is_there_with_two_and_writes_for_that_agent_alone(cx: &mut TestAppContext) {
+    let base = kit::folder("window-account-switch");
+    accounts::add_in(&base, Product::Claude, "work", 1).unwrap();
+    let (_guard, handle, view) = the_page(cx, &base, "claude-code");
+    assert!(!drawn(cx, handle).has("agent-account-auto-claude"), "one account: nothing to move to");
+    assert!(!said(cx, &view).contains("moves to the next at a limit"), "{}", said(cx, &view));
+
+    accounts::add_in(&base, Product::Claude, "play", 2).unwrap();
+    accounts::add_in(&base, Product::Omp, "one", 2).unwrap();
+    cx.update_window(handle, |_, _, cx| view.update(cx, |_, cx| cx.notify())).expect("the window is open");
+    assert!(drawn(cx, handle).has("agent-account-auto-claude"), "two accounts: the switch");
+    let said_now = said(cx, &view);
+    assert!(said_now.contains("  accounts claude: 2 accounts, moves to the next at a limit off\n"), "the store's default is what it shows: {said_now}");
+    assert!(!said_now.contains("accounts omp:"), "omp has one account and no switch: {said_now}");
+
+    click_on(cx, handle, "agent-account-auto-claude");
+    assert!(accounts::auto_rotate_in(&base, Product::Claude), "the store is written");
+    assert!(!accounts::auto_rotate_in(&base, Product::Omp) && !accounts::auto_rotate_in(&base, Product::Codex), "for Claude alone");
+    assert!(said(cx, &view).contains("  accounts claude: 2 accounts, moves to the next at a limit on\n"), "{}", said(cx, &view));
+    click_on(cx, handle, "agent-account-auto-claude");
+    assert!(!accounts::auto_rotate_in(&base, Product::Claude));
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[gpui_kit::test]
+fn a_switch_that_cannot_be_saved_says_so_under_itself_and_stays_where_the_store_has_it(cx: &mut TestAppContext) {
+    let base = kit::folder("window-account-unsaved");
+    accounts::add_in(&base, Product::Claude, "work", 1).unwrap();
+    accounts::add_in(&base, Product::Claude, "team", 1).unwrap();
+    std::fs::remove_file(base.join("accounts.json")).unwrap();
+    std::fs::create_dir(base.join("accounts.json")).unwrap();
+    let (_guard, handle, view) = the_page(cx, &base, "claude-code");
+    click_on(cx, handle, "agent-account-auto-claude");
+    let said_now = said(cx, &view);
+    assert!(said_now.contains("accounts claude rotation: Could not save the change: "), "{said_now}");
+    assert!(!said_now.contains("os error"), "{said_now}");
+    assert!(said_now.contains("moves to the next at a limit off"), "the switch shows the store: {said_now}");
+    assert!(drawn(cx, handle).has("agent-account-said-claude"), "and the reason is drawn under it");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[gpui_kit::test]
+fn an_agent_with_no_variable_for_its_folder_or_one_that_is_not_here_has_no_row(cx: &mut TestAppContext) {
+    let base = kit::folder("window-account-none");
+    let home = home_of("account-none");
+    let agents = entries_named(&["Claude Code", "Codex"]);
+    let (_guard, handle, view) = the_list(cx, &Config::default(), vec![(agents[0].clone(), State::Ready), (agents[1].clone(), State::NotFound)], &home);
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, _| view.accounts_stand_in(base.clone()))).expect("the window is open");
+    open_panel(cx, handle, &view, "claude-code");
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("agent-account-add-claude") && !boxes.has("agent-account-add-codex"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    let _ = std::fs::remove_dir_all(&base);
+}

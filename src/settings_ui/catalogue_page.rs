@@ -15,6 +15,7 @@ use gpui_kit::{App, ClipboardItem};
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
+pub(super) mod account_row;
 pub(super) mod more;
 pub(super) mod rows;
 
@@ -60,6 +61,8 @@ pub(super) struct CataloguePage {
     note: Option<String>,
     /// The agent whose Remove was pressed once: a second press removes it.
     sure: Option<String>,
+    /// The form of a new account of an agent, and what the accounts of the panels said last.
+    accounts: account_row::Accounts,
 }
 
 fn field(hint: &'static str, theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> Entity<Field> {
@@ -101,6 +104,7 @@ impl CataloguePage {
             env: field("Variables it reads, like MY_API_KEY (names only)", theme, window, cx),
             note: None,
             sure: None,
+            accounts: account_row::Accounts::new(theme, window, cx),
         };
         page.refresh(config);
         page
@@ -127,6 +131,11 @@ impl CataloguePage {
         [&self.name, &self.line, &self.env]
     }
 
+    /// Every field of the page, for the theme to be told of: the form of an agent of your own and the name of a new account.
+    pub(super) fn themed_fields(&self) -> [&Entity<Field>; 4] {
+        [&self.name, &self.line, &self.env, &self.accounts.name]
+    }
+
     pub(super) fn entry(&self, id: &str) -> Option<&Entry> {
         self.merged.entries.iter().find(|entry| entry.id == id)
     }
@@ -137,6 +146,7 @@ impl SettingsView {
     /// each agent that a sign-in was started for is asked again, silently.
     pub(super) fn catalogue_open(&mut self, cx: &mut Context<Self>) {
         self.catalogue.refresh(&self.config);
+        self.catalogue.accounts.base = crate::accounts::accounts_dir();
         self.setup_forget();
         self.catalogue.sure = None;
         self.catalogue.install = None;
@@ -394,6 +404,10 @@ impl SettingsView {
 
     /// Add: what was typed is checked word by word, and only what is right is written to the config, as an `[[acp_agent]]`.
     pub(super) fn catalogue_submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.account_has_keyboard(window, cx) {
+            self.account_submit(window, cx);
+            return;
+        }
         let (name, line, env) = self.catalogue_form_texts(cx);
         match catalogue::from_form(&name, &line, &env, &self.catalogue.merged.entries) {
             Err(why) => {
@@ -411,11 +425,14 @@ impl SettingsView {
 
     /// Whether the keyboard is in a field of the form.
     pub(super) fn catalogue_has_keyboard(&self, window: &Window, cx: &App) -> bool {
-        self.catalogue.adding && self.catalogue.fields().into_iter().any(|field| field.read(cx).focus.is_focused(window))
+        self.account_has_keyboard(window, cx) || self.catalogue.adding && self.catalogue.fields().into_iter().any(|field| field.read(cx).focus.is_focused(window))
     }
 
     /// Escape in a field of the form empties it; with nothing in it, it is for the settings.
     pub(super) fn catalogue_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.account_has_keyboard(window, cx) {
+            return self.account_escape(window, cx);
+        }
         let typed = self.catalogue.fields().into_iter().find(|field| field.read(cx).focus.is_focused(window) && !field.read(cx).text().is_empty()).cloned();
         let Some(field) = typed else { return false };
         field.update(cx, |field, cx| field.clear(window, cx));
@@ -425,6 +442,10 @@ impl SettingsView {
 
     /// Tab goes to the next field of the form, and Shift-Tab to the one before it.
     pub(super) fn catalogue_tab(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // The name of a new account is the one field of its form: Tab stays in it.
+        if self.account_has_keyboard(window, cx) {
+            return;
+        }
         let fields = self.catalogue.fields();
         let at = fields.iter().position(|field| field.read(cx).focus.is_focused(window)).unwrap_or(0);
         let to = fields[if back { (at + 2) % 3 } else { (at + 1) % 3 }];
@@ -432,17 +453,19 @@ impl SettingsView {
         window.focus(&focus, cx);
     }
 
-    /// Types into a field of the form: `name`, `line` or `env`.
+    /// Types into a field of the form: `name`, `line` or `env`; or, `account`, into the name of a new account.
     pub fn type_catalogue(&mut self, which: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         // A field is typed in where it is seen: its fold is open.
         self.open_more();
         let field = match which {
             "line" => &self.catalogue.line,
             "env" => &self.catalogue.env,
+            "account" => &self.catalogue.accounts.name,
             _ => &self.catalogue.name,
         };
         field.update(cx, |field, cx| field.type_text(text, window, cx));
         self.catalogue.note = None;
+        self.catalogue.accounts.said = None;
         cx.notify();
     }
 
@@ -500,6 +523,7 @@ impl SettingsView {
             out.push_str(&format!("  catalogue open: {id}\n"));
         }
         out.push_str(&self.agents_stands());
+        out.push_str(&self.accounts_describe(cx));
         if page.sure.is_some() {
             out.push_str("  catalogue remove: waiting for the second press\n");
         }
@@ -542,13 +566,13 @@ impl SettingsView {
     }
 
     /// What is on the page above the fold: what went wrong in reading the catalogue, the one sentence, and the list in a card.
-    pub(super) fn catalogue_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
+    pub(super) fn catalogue_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let mut items: Vec<Item> = Vec::new();
         for problem in &self.catalogue.merged.problems {
             items.push(Item::Trouble(SharedString::from(problem.clone())));
         }
         items.push(Item::About(rows::SENTENCE));
-        items.push(Item::Card { label: AGENT_LIST, words: AGENT_LIST_WORDS, body: self.agent_list(cx).into_any_element() });
+        items.push(Item::Card { label: AGENT_LIST, words: AGENT_LIST_WORDS, body: self.agent_list(window, cx).into_any_element() });
         items
     }
 
