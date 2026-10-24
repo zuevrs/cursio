@@ -43,6 +43,35 @@ impl Pair {
     }
 }
 
+/// The fills that a state word can be laid on besides the grounds of `drawn`, each as one solid colour and as the file that draws it has it: the chip of a run in the
+/// Automations card (`rail_ui/runs.rs`: the picked step of the well), the quiet button at rest, pointed at and held down (`design::quiet`: the chips of a pane's head), the
+/// two chips of the Board that wear a tint of a state (`workspace/overview.rs`), the pill of the picked tab at its top and at its foot (`design::picked_look` over the
+/// ground, where the second line of a vertical tab stands), the sidebar's row that is pointed at, and every tone of the ladder and the card with a row on it that is
+/// pointed at, picked and held down (`design::hover|selected|pressed`). The chip token on the pane is `a chip` of the grounds and is not said again.
+fn lit_fills(theme: &Theme) -> Vec<(String, Hsla)> {
+    let solid = |colour: Hsla| Hsla { a: 1.0, ..colour };
+    let raised = solid(design::fill(theme, Tone::Raised));
+    let ground = solid(design::fill(theme, Tone::Ground));
+    let (quiet, pill) = (design::quiet(theme), design::picked_look(theme));
+    let mut fills = vec![
+        ("the chip of a run".to_string(), design::selected(theme, Tone::Sunken)),
+        ("a quiet button at rest".to_string(), quiet.fill),
+        ("a quiet button pointed at".to_string(), quiet.hover),
+        ("a quiet button held down".to_string(), quiet.pressed),
+        ("the Board's chip of an agent that asks".to_string(), mix(raised, theme.waiting, 0.2)),
+        ("the Board's chip of an agent that failed".to_string(), mix(raised, theme.danger, 0.16)),
+        ("the pill of the picked tab, at its top".to_string(), over(pill.top, ground)),
+        ("the pill of the picked tab, at its foot".to_string(), over(pill.bottom, ground)),
+        ("a row of the sidebar that is pointed at".to_string(), design::hover_over(theme, theme.sidebar)),
+    ];
+    for tone in Tone::ALL {
+        for (state, fill) in [("pointed at", design::hover(theme, tone)), ("picked", design::selected(theme, tone)), ("pressed", design::pressed(theme, tone))] {
+            fills.push((format!("a {tone:?} row that is {state}"), fill));
+        }
+    }
+    fills
+}
+
 /// The table of one scheme, as the window draws it (flat: the glass only moves the text and has its own tests).
 fn drawn(scheme: &Scheme) -> Vec<Pair> {
     let theme = Theme::from_scheme(scheme);
@@ -78,6 +107,18 @@ fn drawn(scheme: &Scheme) -> Vec<Pair> {
         add("words", format!("text_faint on {name}"), theme.text_faint, ground, FAINT_LEAST);
         for (what, ink) in [("danger", theme.danger), ("warn", theme.warn), ("ok", theme.ok)] {
             add("state words", format!("{what} words on {name}"), ink, ground, WORDS);
+        }
+    }
+    // The same three words on every fill that a row, a chip or a button is LIT with (`lit_fills`), which the grounds above are not: in Cursio Light they read 3.4 to just
+    // under 4.5 there until `build19_light_contrast` (the chip of a run 3.8, the second line of the picked tab 3.6, a row held down on a well 3.4), 45 of 75 pairs. They are
+    // held in the light schemes only, which is what the owner asked for. The dark ones are short on a few of the same fills, only where a row is held down or picked
+    // (Cursio Dark's `danger` on 7, two to six fills of five derived schemes, 3.7 to 4.5 to 1): `design13_light_contrast` put it to him and recommends to leave them, so
+    // a row for them here is his word to be had first.
+    if !dark {
+        for (name, fill) in lit_fills(&theme) {
+            for (what, ink) in [("danger", theme.danger), ("warn", theme.warn), ("ok", theme.ok)] {
+                add("state words", format!("{what} words on {name}"), ink, fill, WORDS);
+            }
         }
     }
     // The accent as words, drawn as it is (the lines of `accent_rules` that say `// accent: press` for a word: the port link of a tab, `Make branch`, the link
