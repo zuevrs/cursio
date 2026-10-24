@@ -647,9 +647,25 @@ impl Engine {
                         self.said(prompt, Vec::new(), out);
                     }
                 }
+                // A plain character is dropped until the agent is up: the first one of a start says so (b73). A sign-in at the terminal is
+                // the program's own, and the card that asks for it says what waits.
+                Key::Char(_) if self.phase != Phase::Login => self.still_starting(out),
                 _ => {}
             },
         }
+    }
+
+    /// The first plain character that is dropped while the agent starts says so, once for each start (`enter` begins it again): the terminal's
+    /// own screen, as the launcher's `still starting` line does (`tick`). The Thread is told nothing, for any row of the log takes away its
+    /// line of the start (`Starting NAME...` is drawn while the log is empty) and its field keeps what is typed there and cannot send until the
+    /// agent is usable: the text that is lost is only what is typed at this screen (the Terminal face of the pane, or `cursio acp` by hand).
+    fn still_starting(&mut self, out: &mut Vec<Out>) {
+        if self.still_starting_said {
+            return;
+        }
+        self.still_starting_said = true;
+        let shown = self.look.dim("Still starting. Type again in a moment.");
+        self.note(out, &shown);
     }
 
     /// Splits what goes along with a message from what this agent cannot be given: a picture for an agent that takes none, and a file

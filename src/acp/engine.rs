@@ -676,6 +676,8 @@ pub struct Engine {
     pub(super) ended_children: HashMap<u32, Option<String>>,
     /// Last cumulative `(usage, cost_nanos)` reported by `usage_update` in this session, for computing the delta.
     pub(super) last_usage: Option<(crate::sessions::Usage, u64)>,
+    /// Whether the terminal's own screen was told, in this start of the agent, that a character typed at it was dropped (see `still_starting`).
+    still_starting_said: bool,
     /// Whether the terminal's own screen was told that a launcher is still at work, past the window of a program on the disk (see `tick`): once.
     fetching_said: bool,
 }
@@ -761,6 +763,7 @@ impl Engine {
             compacting: false,
             ended_children: HashMap::new(),
             last_usage: None,
+            still_starting_said: false,
             fetching_said: false,
         }
     }
@@ -841,6 +844,11 @@ impl Engine {
     }
 
     fn enter(&mut self, phase: Phase) {
+        // The agent is begun again (after a sign-in at the terminal, or the fall back of omp): that is another start, and what was said of
+        // the characters that it drops is said once more (`still_starting`).
+        if matches!(phase, Phase::Init(_)) {
+            self.still_starting_said = false;
+        }
         self.phase = phase;
         self.since = self.now;
     }
