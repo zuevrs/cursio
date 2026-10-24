@@ -350,14 +350,21 @@ pub fn look(job: &Job) -> Result<There, String> {
     Ok(There::parse(&done.stdout))
 }
 
+/// The most letters of what the other computer printed that are said of a script that failed: its shell and ssh may say a page.
+const MOST_SAID: usize = 300;
+
 fn failed(host: &str, done: &Executed) -> String {
     let said = done.stderr.trim();
-    if said.is_empty() { format!("{host} could not do it (it said {})", done.code) } else { format!("{host} could not do it: {said}") }
+    if said.is_empty() {
+        format!("{host} could not do it (it said {})", done.code)
+    } else {
+        format!("{host} could not do it: {}", crate::graphemes::head(said, MOST_SAID))
+    }
 }
 
 /// What a script of this module said when it ended with a code of its own.
 fn told(host: &str, done: &Executed, build: &str) -> String {
-    let said = crate::graphemes::head(done.stderr.trim(), 300);
+    let said = crate::graphemes::head(done.stderr.trim(), MOST_SAID);
     match done.code {
         NOT_THE_BUILD => format!(
             "What was put on {host} says {said:?}, not build {build}: nothing was switched, and what runs there is as it was. \

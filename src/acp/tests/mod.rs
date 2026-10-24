@@ -27,6 +27,7 @@ mod omp_config_backup;
 mod start_prompt;
 mod start_studies;
 mod launcher_start;
+mod log_line_cut;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {
