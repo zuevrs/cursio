@@ -70,8 +70,10 @@ fn scope_words(scope: ReviewScope) -> (&'static str, &'static str) {
     }
 }
 
-/// The request to the agent for a review of the changes in `files`. `project` and `branch` say where they are.
-fn review_request(scope: ReviewScope, project: &str, branch: Option<&str>, files: &[Asked]) -> String {
+/// The request to the agent for a review of the changes in `files`. `project` and `branch` say where they are. `cut` is that git's answer
+/// was cut to the most that is kept, so that `files` is not all of them: the agent is told that there are at least that many, and not that
+/// there are that many (b52).
+fn review_request(scope: ReviewScope, project: &str, branch: Option<&str>, files: &[Asked], cut: bool) -> String {
     let (what, how) = scope_words(scope);
     let counted: Vec<(usize, usize)> = files.iter().filter_map(|file| file.counts).collect();
     let total = if counted.is_empty() {
@@ -83,11 +85,12 @@ fn review_request(scope: ReviewScope, project: &str, branch: Option<&str>, files
         Some(branch) => format!("`{}` (branch `{}`)", plain(project), plain(branch)),
         None => format!("`{}`", plain(project)),
     };
-    let mut text = format!(
-        "Review {what} in {place}: {} file{}{total}.\n\nFiles:\n",
-        files.len(),
-        if files.len() == 1 { "" } else { "s" },
-    );
+    let count = if cut {
+        format!("{} changed files", diff::at_least(files.len(), true))
+    } else {
+        format!("{} file{}", files.len(), if files.len() == 1 { "" } else { "s" })
+    };
+    let mut text = format!("Review {what} in {place}: {count}{total}.\n\nFiles:\n");
     for file in files.iter().take(MOST_NAMED) {
         let counts = file.counts.map(|(added, removed)| format!("+{added} -{removed}"));
         let details: Vec<&str> = [Some(file.said.as_str()).filter(|said| !said.is_empty()), counts.as_deref()].into_iter().flatten().collect();
@@ -98,7 +101,7 @@ fn review_request(scope: ReviewScope, project: &str, branch: Option<&str>, files
         }
     }
     if files.len() > MOST_NAMED {
-        text.push_str(&format!("- and {} more files that are not named here\n", files.len() - MOST_NAMED));
+        text.push_str(&format!("- and {} more files that are not named here\n", diff::at_least(files.len() - MOST_NAMED, cut)));
     }
     text.push_str(&format!(
         "\nRead them with {how}. Look for bugs and cases that are not handled, security problems, tests that are missing or too weak, \
@@ -138,7 +141,9 @@ impl Workspace {
         };
         let files = asked_files(&rows, count_of);
         let project = tree.root().file_name().map_or_else(|| "the project".to_string(), |name| name.to_string_lossy().into_owned());
-        Some(review_request(scope, &project, tree.branch(), &files))
+        // Git's answer was cut only for the uncommitted changes (`changes_head_now`): the other scopes are made of rows that are kept as they are.
+        let cut = scope == ReviewScope::Uncommitted && self.files.card.ship.cut();
+        Some(review_request(scope, &project, tree.branch(), &files, cut))
     }
 
     /// The lines of the menu of asks as they are now: the review of what is listed when something is, then each ask about git that fits
@@ -280,6 +285,8 @@ fn ask_row(line: &AskLine, theme: Theme) -> gpui_kit::Div {
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
+mod cut_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::gitops::{File, Kind};
@@ -327,7 +334,7 @@ mod tests {
             Asked { letter: "A", path: "src/b.rs".into(), said: "new".into(), counts: Some((100, 0)) },
             Asked { letter: "U", path: "notes.md".into(), said: "new".into(), counts: None },
         ];
-        let text = review_request(ReviewScope::Uncommitted, "cursio", Some("par/r10"), &files);
+        let text = review_request(ReviewScope::Uncommitted, "cursio", Some("par/r10"), &files, false);
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines[0], "Review the changes that are not committed yet, staged or not in `cursio` (branch `par/r10`): 3 files, +110 -2.");
         assert_eq!(lines[1], "");
@@ -340,11 +347,11 @@ mod tests {
         assert!(text.contains("Do not change any file unless I ask you to."), "it asks for a review and not for changes");
         assert!(!text.ends_with('\n'), "the line it goes on adds the space that follows");
         // Each scope is read in its own way.
-        assert!(review_request(ReviewScope::StagedOnly, "p", None, &files).contains("`git diff --staged`"));
-        let branch = review_request(ReviewScope::BranchVsBase, "p", Some("feature"), &files);
+        assert!(review_request(ReviewScope::StagedOnly, "p", None, &files, false).contains("`git diff --staged`"));
+        let branch = review_request(ReviewScope::BranchVsBase, "p", Some("feature"), &files, false);
         assert!(branch.contains("against the branch it was cut from") && branch.contains("merge base"), "{branch}");
         // One file is said in the singular, and no count is made of lines that were not counted.
-        let one = review_request(ReviewScope::StagedOnly, "p", None, &files[2..]);
+        let one = review_request(ReviewScope::StagedOnly, "p", None, &files[2..], false);
         assert!(one.lines().next().unwrap().ends_with("in `p`: 1 file."), "{one}");
     }
 
@@ -352,7 +359,7 @@ mod tests {
     fn a_change_of_many_files_names_the_first_and_counts_the_rest() {
         let files: Vec<Asked> =
             (0..MOST_NAMED + 7).map(|ix| Asked { letter: "M", path: format!("f{ix}.rs"), said: String::new(), counts: None }).collect();
-        let text = review_request(ReviewScope::Uncommitted, "p", None, &files);
+        let text = review_request(ReviewScope::Uncommitted, "p", None, &files, false);
         assert_eq!(text.lines().filter(|line| line.starts_with("- M ")).count(), MOST_NAMED);
         assert!(text.contains("- and 7 more files that are not named here"), "{text}");
         assert!(text.lines().next().unwrap().contains(&format!("{} files", MOST_NAMED + 7)));
@@ -362,7 +369,7 @@ mod tests {
     fn a_control_character_in_a_name_does_not_reach_the_line_as_a_key() {
         let hostile = File { from: Some("a\u{1b}[201~b".into()), index: Some(Kind::Renamed), worktree: None, ..file("x\u{1b}[201~; rm -rf ~\ny.rs") };
         let files = asked_files(&[row(Group::Staged, hostile)], |_| None);
-        let text = review_request(ReviewScope::StagedOnly, "pro\u{7}ject", Some("br\u{3}anch"), &files);
+        let text = review_request(ReviewScope::StagedOnly, "pro\u{7}ject", Some("br\u{3}anch"), &files, false);
         assert!(text.chars().all(|ch| ch == '\n' || !ch.is_control()), "{text:?}");
         assert!(text.contains("x\u{fffd}[201~; rm -rf ~\u{fffd}y.rs"), "{text:?}");
     }

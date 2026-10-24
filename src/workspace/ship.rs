@@ -517,13 +517,20 @@ pub(super) fn commit_block(staged: usize, conflicts: usize, message_empty: bool,
     }
 }
 
-/// How many files are staged, in words.
-pub(super) fn staged_said(count: usize) -> String {
+/// How many files are staged, in words. Where git's answer was cut (`cut`) there are at least that many, so the count says so and is not
+/// put in the singular (b52). None staged among the files that are kept is still "nothing staged".
+pub(super) fn staged_said(count: usize, cut: bool) -> String {
     match count {
         0 => "nothing staged".to_string(),
-        1 => "1 file staged".to_string(),
-        more => format!("{more} files staged"),
+        1 if !cut => "1 file staged".to_string(),
+        more => format!("{} files staged", crate::diff::at_least(more, cut)),
     }
+}
+
+/// How many files are in conflict, in the words of the foot that says so before anything else. Where git's answer was cut (`cut`) there
+/// are at least that many (b52).
+pub(super) fn conflicts_to_settle(count: usize, cut: bool) -> String {
+    format!("{} conflict{} to settle first", crate::diff::at_least(count, cut), if count == 1 && !cut { "" } else { "s" })
 }
 
 // ---- push and pull -----------------------------------------------------------------
@@ -1059,6 +1066,16 @@ impl Ship {
 
     pub(super) fn staged(&self) -> usize {
         self.read.as_ref().map_or(0, |read| read.status.staged().count())
+    }
+
+    /// Git's answer was cut to the most that are kept (`gitops::Status::more`): a count made from its files is a lower bound (b52).
+    pub(super) fn cut(&self) -> bool {
+        self.read.as_ref().is_some_and(|read| read.status.more > 0)
+    }
+
+    /// How many files are staged, in the words of the foot, with a cut list told as one.
+    pub(super) fn staged_words(&self) -> String {
+        staged_said(self.staged(), self.cut())
     }
 
     pub(super) fn conflicts(&self) -> usize {
@@ -2159,7 +2176,7 @@ impl Workspace {
         let text = self.ship_text(cx);
         out.push_str(&format!(
             "ship commit: {}, message {} chars, amend {}, {}\n",
-            staged_said(ship.staged()),
+            ship.staged_words(),
             text.trim().chars().count(),
             if ship.amend { "on" } else { "off" },
             match self.ship_blocked(cx) {
@@ -2570,7 +2587,10 @@ mod tests {
         // An amend needs no staged file: it may be only the words that change.
         assert_eq!(commit_block(0, 0, false, true, false), None);
         assert_eq!(commit_block(0, 0, true, true, false), Some("Write the message first"));
-        assert_eq!((staged_said(0).as_str(), staged_said(1).as_str(), staged_said(12).as_str()), ("nothing staged", "1 file staged", "12 files staged"));
+        assert_eq!(
+            (staged_said(0, false).as_str(), staged_said(1, false).as_str(), staged_said(12, false).as_str()),
+            ("nothing staged", "1 file staged", "12 files staged")
+        );
     }
 
     fn branch(name: Option<&str>, oid: Option<&str>, upstream: Option<&str>, ahead: usize, behind: usize) -> Branch {

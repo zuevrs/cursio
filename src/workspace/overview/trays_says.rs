@@ -64,6 +64,7 @@ pub(super) fn card_counts(counts: Option<Counts>, column: Column, delta: Delta) 
     match (column, delta) {
         (Column::ReviewReady, Delta::Lines(lines)) => Some(format!("+{} -{}", lines.added, lines.removed)),
         (Column::ReviewReady, Delta::Files(files)) => Some(format!("{files} {}", if files == 1 { "file" } else { "files" })),
+        (Column::ReviewReady, Delta::FilesCut(files)) => Some(format!("{} files", crate::diff::at_least(files, true))),
         _ => None,
     }
 }

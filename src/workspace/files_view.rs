@@ -192,7 +192,8 @@ impl Workspace {
         let only = self.files.changed_only && changed > 0;
         // What the head has room for at this width (`card::head_fit`): where it is crowded, the words of the chip of the pull request are
         // cut with an ellipsis first, then the count of the changes goes, and last the chip. The way to put the panel away is never clipped.
-        let digits = if changed > 0 { changed.to_string().len() } else { 0 };
+        // The room is that of the words of the count (`3,000+` where the list was cut), not of the number alone.
+        let digits = self.changes_badge().map_or(0, |badge| badge.chars().count());
         // The tabs of plugins that stand in the switch keep their room: the chip and the count give way for them.
         let tabs = self.plugin_tabs();
         let shown = plugin_panels::tabs_in_switch(rect.w, &tabs);

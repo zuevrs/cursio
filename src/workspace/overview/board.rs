@@ -293,6 +293,13 @@ pub(super) struct Counted {
     pub(super) lines: diff::Count,
 }
 
+impl Counted {
+    /// The files were counted from a list that was cut at the most that is kept (`disk::is_cut`): there are at least that many (b52).
+    pub(super) fn cut(&self) -> bool {
+        crate::disk::is_cut(self.files)
+    }
+}
+
 /// The lines of all the files together. A binary file has no lines to count.
 fn total_of(counts: &HashMap<String, diff::Count>) -> diff::Count {
     counts.values().filter(|count| !count.binary).fold(diff::Count::default(), |sum, count| diff::Count {
@@ -323,6 +330,8 @@ pub(super) enum Delta {
     /// Files differ and the lines are not known, or there are none to count (binary files).
     Files(usize),
     Lines(diff::Count),
+    /// As `Files`, and there are at least that many: the list that was counted was cut at the most that is kept (b52).
+    FilesCut(usize),
 }
 
 /// The changes of a tab: the count when it has been made, else the number of files the facts of the tab give, which are read
@@ -331,6 +340,7 @@ pub(super) fn delta_of(known: Option<usize>, counted: Option<&Counted>) -> Delta
     match (counted, known) {
         (Some(counted), _) if counted.files == 0 => Delta::Clean,
         (Some(counted), _) if counted.lines.added + counted.lines.removed > 0 => Delta::Lines(counted.lines),
+        (Some(counted), _) if counted.cut() => Delta::FilesCut(counted.files),
         (Some(counted), _) => Delta::Files(counted.files),
         (None, Some(0)) => Delta::Clean,
         (None, Some(files)) => Delta::Files(files),
@@ -353,6 +363,8 @@ pub(super) struct Words<'a> {
     pub(super) look: Option<rail::Look>,
     /// How many files are left to look over.
     pub(super) files: usize,
+    /// That count is a lower bound: the changes were counted from a list that was cut (`Counted::cut`).
+    pub(super) files_cut: bool,
     /// What is wrong with the pull request.
     pub(super) trouble: Option<&'a str>,
 }
@@ -395,8 +407,8 @@ pub(super) fn said_line(column: Column, words: &Words) -> String {
             // under every one of them, and the line over the trays already says that nothing waits.
             (Column::IdleDone, _) => String::new(),
             (Column::ReviewReady, 0) => "Ready to look over".to_string(),
-            (Column::ReviewReady, 1) => "1 file to look over".to_string(),
-            (Column::ReviewReady, files) => format!("{files} files to look over"),
+            (Column::ReviewReady, 1) if !words.files_cut => "1 file to look over".to_string(),
+            (Column::ReviewReady, files) => format!("{} files to look over", diff::at_least(files, words.files_cut)),
         }
     })
 }
@@ -458,6 +470,7 @@ impl Glance {
             last: input.last,
             look: input.look,
             files: counted.map(|counted| counted.files).or(known).unwrap_or(0),
+            files_cut: counted.is_some_and(Counted::cut),
             trouble: merge::trouble_of(column, standing.task, pr),
         };
         Glance {
@@ -480,6 +493,7 @@ impl Glance {
             Delta::Clean => "clean".to_string(),
             Delta::Files(files) => format!("{files} files"),
             Delta::Lines(lines) => format!("+{} -{}", lines.added, lines.removed),
+            Delta::FilesCut(files) => format!("{} files", diff::at_least(files, true)),
         };
         let buttons: Vec<&str> = self.offer.acts().map(|act| act.label()).collect();
         format!(
@@ -1358,7 +1372,7 @@ mod tests {
 
     #[test]
     fn a_card_says_what_its_agent_asks_before_anything_else_and_what_is_done_about_a_pull_request_in_trouble() {
-        let words = Words { note: None, asked: None, doing: None, last: None, look: None, files: 0, trouble: None };
+        let words = Words { note: None, asked: None, doing: None, last: None, look: None, files: 0, files_cut: false, trouble: None };
         // A question is what a card that asks says; without one, the agent's last words; without those, that it waits.
         let asking = Words { asked: Some("Needs you: Allow Bash(git push)?"), last: Some("Done."), look: Some(rail::Look::Waiting), ..words };
         assert_eq!(said_line(Column::NeedsInput, &asking), "Needs you: Allow Bash(git push)?");
@@ -1389,7 +1403,7 @@ mod tests {
 
     #[test]
     fn a_card_of_a_run_that_failed_keeps_its_failed_words_in_review_and_in_done_as_it_had_them_in_the_first_tray() {
-        let words = Words { note: None, asked: None, doing: None, last: None, look: None, files: 0, trouble: None };
+        let words = Words { note: None, asked: None, doing: None, last: None, look: None, files: 0, files_cut: false, trouble: None };
         // The person has looked: the card lies in Review (or Done), and what it said stays what it said and does not fall back on the
         // agent's last words alone, which read as if it had gone well.
         let failed = Words {
@@ -1417,7 +1431,7 @@ mod tests {
 
     #[test]
     fn what_a_row_and_a_lane_tell_of_a_task_is_the_agents_own_words_and_never_the_filler_of_a_card() {
-        let words = Words { note: None, asked: None, doing: None, last: None, look: None, files: 3, trouble: None };
+        let words = Words { note: None, asked: None, doing: None, last: None, look: None, files: 3, files_cut: false, trouble: None };
         // The filler of every column: nothing is told, so the row and the lane say nothing (and the card says its filler).
         for column in [Column::NeedsInput, Column::Working, Column::ReviewReady, Column::IdleDone] {
             assert_eq!(told_line(column, &words), None, "{}", column.label());
@@ -1443,7 +1457,7 @@ mod tests {
     #[test]
     fn what_is_said_is_one_line_of_plain_words_and_not_longer_than_a_card_shows() {
         let long = "word ".repeat(80);
-        let words = Words { note: None, asked: Some(&long), doing: None, last: None, look: None, files: 0, trouble: None };
+        let words = Words { note: None, asked: Some(&long), doing: None, last: None, look: None, files: 0, files_cut: false, trouble: None };
         let said = said_line(Column::NeedsInput, &words);
         assert!(said.chars().count() <= SAID_CHARS, "{}", said.chars().count());
         assert!(said.ends_with('\u{2026}'), "{said}");

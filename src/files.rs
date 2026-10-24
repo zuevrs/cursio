@@ -251,6 +251,12 @@ impl Tree {
         self.changes.len()
     }
 
+    /// Whether that count is a lower bound: the list of changes was cut at the most that is kept (`disk::is_cut`), so a count of it is
+    /// written with `diff::at_least`.
+    pub fn changes_cut(&self) -> bool {
+        crate::disk::is_cut(self.changed())
+    }
+
     /// Whether any file has.
     pub fn has_changes(&self) -> bool {
         !self.changes.is_empty()

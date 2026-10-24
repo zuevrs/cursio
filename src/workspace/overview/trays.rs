@@ -1835,3 +1835,8 @@ mod list_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "trays_flow_tests.rs"]
 mod flow_tests;
+
+/// What a card says of a folder whose changes were counted from a list that was cut at the most that is kept (b52): `3,000+ files`.
+#[cfg(test)]
+#[path = "trays_cut_tests.rs"]
+mod cut_tests;

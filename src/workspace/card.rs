@@ -2374,12 +2374,19 @@ impl Workspace {
         })
     }
 
+    /// The count beside Changes in the head of the panel: how many files have changed, and `3,000+` where the list of them was cut at the
+    /// most that is kept (b52). None when none have.
+    pub(super) fn changes_badge(&self) -> Option<String> {
+        let tree = self.files.tree.as_ref()?;
+        (tree.changed() > 0).then(|| diff::at_least(tree.changed(), tree.changes_cut()))
+    }
+
     pub(super) fn card_switch(&self, counted: bool, shown: usize, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let current = self.files.card.view;
-        let changed = self.files.tree.as_ref().map_or(0, |tree| tree.changed());
+        let badge = self.changes_badge();
         controls::segmented(theme).children(View::RIGHT.into_iter().map(|view| {
-            let count = (view == View::Changes && changed > 0 && counted).then_some(changed);
+            let count = badge.clone().filter(|_| view == View::Changes && counted);
             let stop_name = format!("card-{}", view.slug());
             // The choice of the pane between Chat and Terminal, made to fit a head.
             let seg = probe::named(
@@ -2388,9 +2395,7 @@ impl Workspace {
                     .justify_center()
                     .gap(px(design::XS))
                     .text_size(px(12.0))
-                    .when_some(count, |segment, count| {
-                        segment.child(div().text_size(px(10.5)).text_color(theme.text_faint).child(count.to_string()))
-                    })
+                    .when_some(count, |segment, count| segment.child(div().text_size(px(10.5)).text_color(theme.text_faint).child(count)))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.card_show(view, window, cx))),
                 move || format!("card-{}", view.slug()),
             );

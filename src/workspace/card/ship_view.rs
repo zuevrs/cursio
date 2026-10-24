@@ -69,6 +69,12 @@ pub(super) fn changes_count_words(shown: usize, cut: usize) -> String {
     format!("{shown} file{}", if shown == 1 { "" } else { "s" })
 }
 
+/// The words over a section of files: its name and how many files it holds. Where the line over the list says that the list was cut
+/// (`cut`), the files of a section are at least that many, and the count says so (b52).
+fn group_words(label: &str, count: usize, cut: bool) -> String {
+    format!("{label} \u{b7} {}", diff::at_least(count, cut))
+}
+
 /// What the button of a Changes view that could not ask git does to what is kept: it forgets that git failed, and that it was left
 /// alone for a few seconds after it, so that the next look asks at once.
 fn forget_the_failure(ship: &mut ship::Ship) {
@@ -403,7 +409,7 @@ impl Workspace {
         if !folded {
             for (section, places) in &sections {
                 let here: Vec<(usize, &Row)> = places.iter().map(|&place| (place, &rows[place])).collect();
-                list = list.child(self.ship_group_head(*section, here.len(), (turn_shown, stage_all_on == Some(*section)), cx));
+                list = list.child(self.ship_group_head(*section, here.len(), (turn_shown, stage_all_on == Some(*section)), head_cut, cx));
                 cursor_y += GROUP;
                 let remaining = MOST_LISTED.saturating_sub(listed_total);
                 let shown = &here[..here.len().min(remaining)];
@@ -457,8 +463,9 @@ impl Workspace {
 
     /// The words over a section of files, how many there are, and the button that does something to all of them. `turn_shown` says that
     /// the last turn of a Thread has a section, which makes what is left of the changed files `Other changes`; `stage_all` that the
-    /// section has the one `Stage all`, which puts everything that is not in conflict in the next commit, wherever it stands.
-    fn ship_group_head(&self, section: Section, count: usize, (turn_shown, stage_all): (bool, bool), cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// section has the one `Stage all`, which puts everything that is not in conflict in the next commit, wherever it stands. `cut` is that
+    /// the list was cut (the line over it says so), so that the count of a section is a least.
+    fn ship_group_head(&self, section: Section, count: usize, (turn_shown, stage_all): (bool, bool), cut: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let ship = &self.files.card.ship;
         let busy = ship.busy.is_some();
@@ -467,7 +474,7 @@ impl Workspace {
             Section::Group(Group::Changes) if turn_shown => "Other changes",
             Section::Group(group) => group.label(),
         };
-        let head = heading(format!("{label} \u{b7} {count}"), theme);
+        let head = heading(group_words(label, count, cut), theme);
         let staged = section == Section::Group(Group::Staged);
         let button = if staged {
             Some(("ship-unstage-all", "Unstage all", "Take everything out of the next commit"))
@@ -1025,9 +1032,9 @@ impl Workspace {
                     .text_size(px(11.5))
                     .text_color(if conflicts > 0 { theme.danger } else if staged == 0 { theme.text_faint } else { theme.text_dim })
                     .child(SharedString::from(if conflicts > 0 {
-                        format!("{conflicts} conflict{} to settle first", if conflicts == 1 { "" } else { "s" })
+                        ship::conflicts_to_settle(conflicts, ship.cut())
                     } else {
-                        ship::staged_said(staged)
+                        ship.staged_words()
                     })),
             )
             .child(branch)
@@ -2048,6 +2055,9 @@ mod ship_head_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "ship_conflict_window_tests.rs"]
 mod ship_conflict_window_tests;
+#[cfg(test)]
+#[path = "ship_cut_tests.rs"]
+mod ship_cut_tests;
 
 
 
