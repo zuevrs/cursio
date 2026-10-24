@@ -173,6 +173,8 @@ fn every_capsule_of_the_program_is_in_the_table_with_its_kind_and_a_reason_and_n
     assert!(faults.is_empty(), "the capsules of the program are not as the table says:\n{}", faults.join("\n"));
 }
 
+// `LATER_CAP` is 0 since r74, where `<=` reads as `==`: the comparison stays a ceiling for the day a place has to wait again.
+#[allow(clippy::absurd_extreme_comparisons)]
 #[test]
 fn the_places_that_wait_for_other_workers_are_where_they_were_and_only_get_fewer() {
     let mut later = 0;

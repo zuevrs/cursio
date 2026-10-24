@@ -29,10 +29,13 @@ fn pull(state: PrState, mergeable: Mergeable, items: &[(&str, CheckState)]) -> g
     }
 }
 
+/// One row of `OPEN`: what the case says of itself, its checks, what GitHub says of whether it merges, the dot it must get and its tooltip's line.
+type OpenCase = (&'static str, &'static [(&'static str, CheckState)], Mergeable, Light, &'static str);
+
 /// An open pull request for each pair of what its checks come to and what GitHub says of whether it merges: the dot of its chip and the line
 /// of its tooltip. Failing checks stay red, a conflict makes everything else amber (also when there are no checks or one that is not known),
 /// and GitHub that has not worked it out yet (`Mergeable::Unknown`) changes nothing.
-const OPEN: [(&str, &[(&str, CheckState)], Mergeable, Light, &str); 15] = [
+const OPEN: [OpenCase; 15] = [
     ("every check passed", &[PASSED], Mergeable::Yes, Light::Green, "#12 open, all checks passed"),
     ("every check passed", &[PASSED], Mergeable::Conflicting, Light::Amber, "#12 open, conflicts with main, all checks passed"),
     ("every check passed", &[PASSED], Mergeable::Unknown, Light::Green, "#12 open, all checks passed"),
