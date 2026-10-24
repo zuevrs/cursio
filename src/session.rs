@@ -686,7 +686,10 @@ impl Session {
                 }),
             )
         } else {
-            Session::over(crate::server::embedded(), false, None)
+            let session = Session::over(crate::server::embedded(), false, None)?;
+            #[cfg(test)]
+            ends_with_the_test(&session);
+            Ok(session)
         }
     }
 
@@ -1279,6 +1282,19 @@ impl Drop for Held {
     }
 }
 
+/// A session that a test makes of its own (`connect(false)`) is closed when the thread of the test ends, which is libtest's one thread for
+/// each test: a session has no end of its own, so each one left the threads of its reading, its writing and its server in the process for
+/// good (the 548 tests of the chat's window left 3,654 threads in one process, where a process may have 4,096, and a run of many tests in one
+/// process died of `spawn` saying "Resource temporarily unavailable"). What it cannot end is the server's own loop of looking at its panes
+/// (`watch_panes`) and the plugin host that loop keeps alive: they go on for the life of the process.
+#[cfg(test)]
+fn ends_with_the_test(session: &Session) {
+    thread_local! {
+        static MADE_BY_THIS_TEST: std::cell::RefCell<Vec<Held>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    MADE_BY_THIS_TEST.with(|made| made.borrow_mut().push(Held::new(session.clone())));
+}
+
 /// Cuts the socket in use. The thread that reads from it finds out, and goes looking for the server again.
 fn cut(shared: &Shared) {
     if let Some(stream) = lock(&shared.stream).as_ref() {
@@ -1824,6 +1840,11 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
         }
     }
 }
+
+/// What the end of a test does to the session that it made (`ends_with_the_test`).
+#[cfg(test)]
+#[path = "session_ends_tests.rs"]
+mod ends_tests;
 
 #[cfg(test)]
 mod tests {
