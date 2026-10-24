@@ -52,3 +52,25 @@ fn a_record_with_nothing_in_it_or_one_that_reads_leaves_no_copy() {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+#[test]
+fn a_link_at_the_record_stays_a_link_and_the_file_it_points_at_has_the_record() {
+    let dir = kit::folder("source-links");
+    let path = source_record_path(&dir, "notes");
+    let old = serde_json::to_vec(&record("1111111")).unwrap();
+    kit::links_stay_links(&path, &old, || {
+        let _ = write_source_record(&dir, "notes", &record("2222222"));
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_record_is_on_the_disk_once_for_each_write_and_once_more_when_a_copy_is_kept_first() {
+    let (dir, _) = data_with_record("source-sync", "{\"url\": ");
+    let before = kit::synced_here();
+    write_source_record(&dir, "notes", &record("1111111")).unwrap();
+    assert_eq!(kit::synced_here() - before, 2, "the copy and then the record");
+    write_source_record(&dir, "notes", &record("2222222")).unwrap();
+    assert_eq!(kit::synced_here() - before, 3, "the record that is read has no copy");
+    let _ = std::fs::remove_dir_all(&dir);
+}
