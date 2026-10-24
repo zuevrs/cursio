@@ -884,20 +884,32 @@ impl Workspace {
     }
 
     /// The name of a machine, with its icon: the one that is in front is a heading, and the others are what to click to
-    /// go there.
+    /// go there. A computer that cannot be reached has the alert sign where its icon stands (`machines::lead_of`), and then no
+    /// dot at the far end, which would say it twice.
     fn side_machine(&self, ix: usize, first: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        use crate::machines::{Lead, Status};
         let theme = self.theme;
         let (chip, front) = {
             let machines = self.machines.read(cx);
             (machines.chips[ix].clone(), machines.active == ix)
         };
         let name = if chip.is_remote() { chip.name.to_string() } else { model::machine_name(None) };
-        let marker = match (chip.status, chip.attention > 0 && !front) {
-            (crate::machines::Status::Connecting, _) => Some(theme.working()),
-            (crate::machines::Status::Failed | crate::machines::Status::Stuck(_), _) => Some(theme.danger),
-            (crate::machines::Status::Reconnecting(_), _) => Some(theme.warn),
-            (crate::machines::Status::Ready, true) => Some(theme.waiting),
+        let lead = crate::machines::lead_of(chip.status, chip.is_remote());
+        let marker = match (lead, chip.status, chip.attention > 0 && !front) {
+            (Lead::Alert(_), ..) => None,
+            (Lead::Own, Status::Connecting, _) => Some(theme.working()),
+            (Lead::Own, Status::Ready, true) => Some(theme.waiting),
             _ => None,
+        };
+        let lead = match lead {
+            Lead::Alert(severity) => probe::named(
+                div().flex_none().size(px(controls::ICON)).child(glyph(assets::ALERT, controls::ICON, severity.ink(&theme))),
+                move || format!("side-machine-sign-{ix}"),
+            )
+            .into_any_element(),
+            Lead::Own => {
+                glyph(if chip.is_remote() { assets::SERVER } else { assets::LAPTOP }, controls::ICON, theme.text_dim).into_any_element()
+            }
         };
         let machines = self.machines.clone();
         probe::named(
@@ -918,7 +930,7 @@ impl Workspace {
                         .pressed_tone(&theme, Tone::Ground)
                         .on_click(move |_: &ClickEvent, _, cx| machines.update(cx, |machines, cx| machines.select(ix, cx)))
                 })
-                .child(glyph(if chip.is_remote() { assets::SERVER } else { assets::LAPTOP }, controls::ICON, theme.text_dim))
+                .child(lead)
                 .child(
                     div()
                         .flex_1()
@@ -929,7 +941,7 @@ impl Workspace {
                         .text_color(if front { theme.text } else { theme.text_dim })
                         .child(SharedString::from(name)),
                 )
-                .children(marker.map(|colour| widgets::dot(colour, 7.0))),
+                .children(marker.map(|colour| probe::named(widgets::dot(colour, 7.0), move || format!("side-machine-dot-{ix}")))),
             move || format!("side-machine-{ix}"),
         )
         .into_any_element()
