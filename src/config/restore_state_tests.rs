@@ -8,6 +8,9 @@
 use super::*;
 use serde_json::{Value, json};
 
+/// What a newer build did to a layout: one edit of its JSON.
+type Spoil = fn(&mut Value);
+
 /// The files, oldest first, by the commit that changed the shape.
 pub(crate) const HISTORY: &[(&str, &str)] = &[
     ("6ef31307", include_str!("fixtures/state_6ef31307.json")),
@@ -238,7 +241,7 @@ fn a_layout_with_more_in_it_than_this_build_knows_is_read_with_what_it_knows() {
 
 #[test]
 fn a_word_that_a_newer_build_wrote_and_this_one_has_never_heard_of_costs_that_word_and_not_the_tabs() {
-    let words: [(&str, fn(&mut Value)); 4] = [
+    let words: [(&str, Spoil); 4] = [
         ("a way for the window to come", |value| value["style"] = json!("ribbon")),
         ("an edge for the rail", |value| value["rail_side"] = json!("top")),
         ("an agent that is not one of the products", |value| value["tabs"][1]["agents"]["2"]["product"] = json!("zed")),
@@ -259,7 +262,7 @@ fn a_word_that_a_newer_build_wrote_and_this_one_has_never_heard_of_costs_that_wo
 
 #[test]
 fn a_kind_of_pane_that_a_newer_build_made_leaves_out_that_tab_and_the_others_come_back_with_the_file_kept() {
-    let spoils: [(&str, fn(&mut Value)); 2] = [
+    let spoils: [(&str, Spoil); 2] = [
         ("a kind of pane", |value| value["tabs"][1]["root"] = json!({ "browser": { "url": "https://example.invalid" } })),
         ("a way to split", |value| value["tabs"][1]["root"]["split"]["axis"] = json!("diagonal")),
     ];
