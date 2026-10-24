@@ -207,7 +207,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .child(head)
-            .when(open, |row| row.child(self.agent_panel(entry, state, line, stand, working.is_some(), window, cx)))
+            .when(open, |row| row.child(self.agent_panel(entry, state, line, window, cx)))
             .when(!open && self.catalogue.install.as_deref() == Some(id.as_str()), |row| {
                 row.child(div().pl(px(controls::MD + MARK + controls::MD)).pr(px(controls::MD)).pb(px(controls::MD)).child(self.catalogue_install_card(entry, cx)))
             })
@@ -263,8 +263,10 @@ impl SettingsView {
 
     /// What a row says when it is opened: what can be done with the agent besides its one step, how it opens, its account, how to take
     /// Cursio out of it again, and what the row used to say under its name (the command, how it signs in, where it lives).
-    fn agent_panel(&self, entry: &Entry, state: &State, line: &Line, stand: Stand, working: bool, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn agent_panel(&self, entry: &Entry, state: &State, line: &Line, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
+        let stand = stand_of(state, line);
+        let working = self.row_working(entry, line).is_some();
         let id = entry.id.clone();
         let chat = entry.kind == catalogue::Kind::Acp;
         let step = self.row_step(entry, line, stand, working);

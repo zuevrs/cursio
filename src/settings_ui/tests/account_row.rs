@@ -115,5 +115,6 @@ fn a_rotation_that_cannot_be_saved_is_said_in_the_words_of_the_rotation() {
     assert!(said.starts_with("Could not save the change: "), "{said}");
     assert!(said.contains("folder") && !said.contains("os error"), "{said}");
     assert!(accounts::add_in_a_click(&base, Product::Claude, "third", 101).is_err(), "an account that cannot be recorded is not made");
+    assert!(!base.join("claude").join("third").exists(), "and no folder of it is left to be listed as one");
     let _ = std::fs::remove_dir_all(&base);
 }
