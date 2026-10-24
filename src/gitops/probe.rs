@@ -194,6 +194,46 @@ impl Drop for Quarantine {
     }
 }
 
+/// How long a quarantine is left alone before it is taken for one that a killed probe left: a probe has `DEADLINE`, so a folder that nothing has
+/// changed for a day belongs to no probe that is at work.
+const STALE_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// The pid in the name of a quarantine, when the WHOLE name is one: `cursio-probe-PID-N-NANOS`, three numbers of the sizes that `Quarantine::make`
+/// writes, and nothing else. A name that only begins alike (`cursio-probe-notes`, `cursio-probe-1-2-3-more`) is somebody's own.
+fn quarantine_pid(name: &str) -> Option<u32> {
+    let mut parts = name.strip_prefix("cursio-probe-")?.split('-');
+    let (pid, made, nanos) = (parts.next()?, parts.next()?, parts.next()?);
+    // `parse` takes a `+` and a number of another script's digits, which a name that `make` wrote never has.
+    let digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
+    if parts.next().is_some() || !(digits(pid) && digits(made) && digits(nanos)) {
+        return None;
+    }
+    made.parse::<u64>().ok()?;
+    nanos.parse::<u32>().ok()?;
+    pid.parse().ok()
+}
+
+/// Removes from `temp` the quarantines that a probe left when it was killed hard (a power cut, `kill -9`: the `Drop` above never ran): a FOLDER
+/// whose whole name is the shape `make` gives, that nothing has changed for `STALE_AFTER` and whose process `alive` does not know. A link, a file,
+/// a name that only begins alike, a fresh folder and the folder of a live process stay: the rule that `minitidy` has for its scratch folders.
+/// What cannot be read or removed is left for the next probe to try. How many were removed.
+fn sweep(temp: &Path, now: std::time::SystemTime, alive: &dyn Fn(u32) -> bool) -> usize {
+    let Ok(entries) = std::fs::read_dir(temp) else { return 0 };
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let Some(pid) = entry.file_name().to_str().and_then(quarantine_pid) else { continue };
+        // The type and the times of an entry are its own, never of what a link leads to: a link of this name is no folder and is left.
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            continue;
+        }
+        let idle = entry.metadata().and_then(|found| found.modified()).ok().and_then(|changed| now.duration_since(changed).ok());
+        if idle.is_some_and(|idle| idle >= STALE_AFTER) && !alive(pid) && std::fs::remove_dir_all(entry.path()).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
 /// A folder as an entry of `GIT_ALTERNATE_OBJECT_DIRECTORIES`, which is a list with a colon between the entries: a folder with a colon
 /// (or a quote, a backslash or a line break) in its name is written in double quotes, as git reads one.
 fn alternate(folder: &str) -> String {
@@ -334,6 +374,8 @@ fn last_touched(said: &[u8], wanted: &[String]) -> HashMap<String, Commit> {
 }
 
 fn ask(program: &Path, root: &Path, base: &str, patience: Duration) -> Result<Probe, Stop> {
+    // The first thing of a probe, before its clock starts: what an earlier one left when it was killed is cleared away.
+    sweep(&std::env::temp_dir(), std::time::SystemTime::now(), &crate::outside::is_alive);
     let asking = Asking { program, root, until: Instant::now() + patience, patience };
     // Whether this git can do it at all comes first, and with an older one that is all that is asked of it.
     let version = asking.git(&["--version"], &[])?;
@@ -414,3 +456,5 @@ fn ask(program: &Path, root: &Path, base: &str, patience: Duration) -> Result<Pr
 mod tests;
 #[cfg(test)]
 mod sides_tests;
+#[cfg(test)]
+mod sweep_tests;
