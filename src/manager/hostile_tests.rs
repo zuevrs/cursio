@@ -10,6 +10,8 @@ fn what_a_pane_said_is_one_line_in_so_many_letters() {
         for said in [text.to_string(), text.repeat(40), format!("\n  {text}\n{text}")] {
             let out = one_line_of(&said);
             assert!(!out.contains('\n') && out.chars().count() <= FEED_SAID, "{} letters", out.chars().count());
+            let redacted = crate::report::redact(said.trim());
+            hostile::assert_cut_whole(redacted.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default(), FEED_SAID, &out);
         }
     });
 }

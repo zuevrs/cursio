@@ -133,7 +133,7 @@ fn one_line_of(said: &str) -> String {
     if line.chars().count() <= FEED_SAID {
         return line.to_string();
     }
-    let mut cut: String = line.chars().take(FEED_SAID - 1).collect();
+    let mut cut = crate::graphemes::head(line, FEED_SAID - 1).to_string();
     cut.push('\u{2026}');
     cut
 }

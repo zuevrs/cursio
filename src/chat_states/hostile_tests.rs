@@ -19,5 +19,6 @@ fn a_sentence_cut_at_a_word_is_in_so_many_letters() {
     hostile::each_cut(12, |text, most| {
         let out = cut_at_word(text, most);
         assert!(out.chars().count() <= most.max(1), "{} letters in {out:?} for {most}", out.chars().count());
+        hostile::assert_cut_whole(text, most, &out);
     });
 }

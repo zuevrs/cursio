@@ -51,7 +51,7 @@ fn menu_name(name: &str) -> String {
     if name.chars().count() <= MENU_NAME {
         name.to_string()
     } else {
-        format!("{}\u{2026}", name.chars().take(MENU_NAME - 1).collect::<String>().trim_end())
+        format!("{}\u{2026}", crate::graphemes::head(name, MENU_NAME - 1).trim_end())
     }
 }
 
@@ -273,6 +273,8 @@ impl Workspace {
     }
 }
 
+#[cfg(test)]
+mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

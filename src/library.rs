@@ -556,8 +556,7 @@ pub fn first_line(text: &str) -> String {
         .map(|line| line.trim().trim_start_matches('#').trim())
         .find(|line| !line.is_empty())
         .unwrap_or_default();
-    let line: String = line.chars().take(100).collect();
-    line
+    crate::graphemes::head(line, 100).to_string()
 }
 
 /// The variables a text uses, in the order they first appear, once each. A `\{{` is not one.

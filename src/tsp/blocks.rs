@@ -247,9 +247,11 @@ fn clip_chars(text: &str, most: usize) -> String {
     if text.chars().count() <= most {
         return text.to_string();
     }
-    format!("{}\u{2026}", text.chars().take(most).collect::<String>())
+    format!("{}\u{2026}", crate::graphemes::head(text, most))
 }
 
+#[cfg(test)]
+mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

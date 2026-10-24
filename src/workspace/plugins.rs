@@ -55,7 +55,7 @@ pub(crate) fn cut(text: &str, most: usize) -> String {
     if line.chars().count() <= most {
         return line.to_string();
     }
-    let kept: String = line.chars().take(most.saturating_sub(1)).collect();
+    let kept = crate::graphemes::head(line, most.saturating_sub(1));
     format!("{}\u{2026}", kept.trim_end())
 }
 
@@ -1154,6 +1154,9 @@ impl Workspace {
 #[cfg(test)]
 #[path = "plugins/ink_tests.rs"]
 mod ink_tests;
+#[cfg(test)]
+#[path = "plugins/hostile_tests.rs"]
+mod hostile_tests;
 
 #[cfg(test)]
 mod tests {
