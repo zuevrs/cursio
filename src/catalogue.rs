@@ -1998,7 +1998,9 @@ mod tests {
             "agent",
             &format!("read a; echo \"$a\" >> '{log}'; echo '{init}'; read b; echo \"$b\" >> '{log}'; echo '{status}'; sleep 20", log = log.display()),
         );
-        let reply = talk_within(&launch(&agent, &[]), Duration::from_secs(10));
+        // The reply is what is under test, and the time is only how long a hang takes to show: the first run of a script that was just
+        // written is held back by the system, one program at a time over the whole Mac, and 10 s were seen to pass in a queue of them.
+        let reply = talk_within(&launch(&agent, &[]), Duration::from_secs(60));
         let Reply::Initialized { signed_in, ways, .. } = &reply else { panic!("{reply:?}") };
         assert_eq!((*signed_in, ways.len()), (Some(true), 1));
         assert_eq!(state_after(&reply, false), State::Ready, "it says so, whatever it lists");
