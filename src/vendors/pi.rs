@@ -162,24 +162,9 @@ impl VendorHooks for PiHooks {
         plugins::command(verb, Which::Pi, dry)
     }
 
+    /// The same as in the agent's own folder: a file there that is not Cursio's own is somebody's, and is neither written over nor taken away.
     fn install_or_remove_in(&self, folder: &Path, verb: &str, dry: bool, _trust: bool) -> (Vec<String>, Option<String>) {
-        let path = Which::Pi.file_in(folder);
-        match verb {
-            "install" if !dry => {
-                if let Some(parent) = path.parent() {
-                    let _ = std::fs::create_dir_all(parent);
-                }
-                match std::fs::write(&path, Which::Pi.source()) {
-                    Ok(()) => (vec![format!("put Cursio's extension in {}", path.display())], None),
-                    Err(e) => (Vec::new(), Some(format!("cannot write {}: {e}", path.display()))),
-                }
-            }
-            "uninstall" if !dry => {
-                let _ = std::fs::remove_file(&path);
-                (vec![format!("took Cursio's extension out of {}", path.display())], None)
-            }
-            _ => plugins::command(verb, Which::Pi, dry),
-        }
+        plugins::command_in(verb, Which::Pi, folder, dry)
     }
 }
 
