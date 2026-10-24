@@ -826,7 +826,7 @@ mod tests {
         }
     }
 
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     // ---- a long line is read in time that grows with it, and what comes back is what it was ---------------------------------
 
@@ -927,12 +927,15 @@ mod tests {
         false
     }
 
-    /// The answer of `work` if it comes within `limit`: a version of it that is quadratic is found out then, and not after the minute that
-    /// it takes (the thread that is left is let go of when the test ends).
-    fn within<T: Send + 'static>(limit: Duration, work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    /// The answer of `work` and the CPU time that its thread took for it, if it comes within `limit` of the wall clock: a version of it that is
+    /// quadratic is found out then, and not after the minute that it takes (the thread that is left is let go of when the test ends). What it
+    /// costs is the CPU clock of its thread and not the wall's, which moves for nothing when the process is not run for seconds.
+    fn within<T: Send + 'static>(limit: Duration, work: impl FnOnce() -> T + Send + 'static) -> Option<(T, Duration)> {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let _ = tx.send(work());
+            let began = crate::testkit::mutate::thread_cpu_time();
+            let answer = work();
+            let _ = tx.send((answer, crate::testkit::mutate::thread_cpu_time().saturating_sub(began)));
         });
         rx.recv_timeout(limit).ok()
     }
@@ -941,13 +944,11 @@ mod tests {
     fn one_long_line_of_one_character_or_of_marks_that_nothing_answers_is_made_plain_in_a_blink() {
         // 200,000 characters each: a plain one, an opening bracket, a mark with a word after it that nothing shuts (with and without the space).
         for (what, line) in [("a", "a".repeat(200_000)), ("[", "[".repeat(200_000)), ("*a ", "*a ".repeat(66_000)), ("* a ", "* a ".repeat(50_000)), ("[a](", "[a](".repeat(50_000)), ("_a ", "_a ".repeat(66_000))] {
-            let began = Instant::now();
             let text = line.clone();
-            let plain = within(Duration::from_secs(5), move || plain_of(&text));
-            let took = began.elapsed();
-            assert!(plain.is_some() && took < Duration::from_secs(1), "{what}: {took:?}");
+            let (plain, took) = within(Duration::from_secs(5), move || plain_of(&text)).unwrap_or_else(|| panic!("{what}: not made plain within 5 s"));
+            assert!(took < Duration::from_secs(1), "{what}: {took:?} of CPU time");
             // There is no mark in it that has a partner, so what comes back is the line as it is.
-            assert_eq!(plain.unwrap(), line.trim(), "{what}");
+            assert_eq!(plain, line.trim(), "{what}");
         }
     }
 
