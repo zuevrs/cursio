@@ -57,12 +57,13 @@ fn what_a_computer_that_was_brought_up_to_date_runs_a_thread_under_is_the_name_o
     assert_eq!(crate::procinfo::friendly_name(&local, "?"), "cursio");
 }
 
+/// What a call of `agent start --prompt` on its own thread answers.
+type Call = std::thread::JoinHandle<Result<i32, String>>;
+
 /// A Thread's pane (number 2, a child of the Manager, number 1) that is run as `process` and has printed only the command line that was
 /// typed into its shell: it is slow to start. `agent start --prompt` is called on it from a thread of its own. What it writes into
 /// the pane comes out of the receiver, in the order it was written.
-fn start_a_silent_thread(
-    process: &str,
-) -> (std::sync::Arc<Server>, std::sync::mpsc::Receiver<Vec<u8>>, std::thread::JoinHandle<Result<i32, String>>) {
+fn start_a_silent_thread(process: &str) -> (std::sync::Arc<Server>, std::sync::mpsc::Receiver<Vec<u8>>, Call) {
     let server = Server::new_test_server();
     let _manager = server.add_test_pane(1, None, "cursio", Some("claude"));
     let typed = server.add_test_pane(2, Some(1), process, Some("agent"));
