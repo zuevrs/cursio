@@ -34,6 +34,7 @@ mod goal_end;
 mod failed_start_screen;
 mod still_starting;
 mod hostile_bounds;
+mod goal_dropped;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {

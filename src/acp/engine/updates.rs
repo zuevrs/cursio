@@ -413,9 +413,10 @@ impl Engine {
                 return;
             }
             Some("goal_updated") => {
-                let goal: Option<chat::Goal> = update
-                    .get("goal")
-                    .and_then(|v| omp_rpc::parse_goal(v).or_else(|| serde_json::from_value(v.clone()).ok()));
+                // What `parse_goal` reads as none is none: a goal omp dropped, one with no objective, what is not a goal. It reads Cursio's own
+                // shape too (the bridge's, with the budgets in snake case), so a second reading of the value as a `chat::Goal` had nothing to add
+                // but a goal made of defaults: no status goes on, and the Thread said Working for a goal that was gone (b164).
+                let goal: Option<chat::Goal> = update.get("goal").and_then(omp_rpc::parse_goal);
                 self.window(out, chat::Event::Goal { goal: goal.clone() });
                 if self.phase == Phase::Idle {
                     let state = match &goal {
