@@ -46,7 +46,8 @@ fn the_exit_of_a_command_that_ended_badly_is_on_the_card_behind_a_first_line_of_
 
 /// What the watch keeps of a computer whose `cursio ps --json` ended badly. `poll` gives it the line `why_of` made (cut once, with the exit at
 /// the end: `Err(why_of(&done))`), and the watch used to cut that line a second time at 120, so a first line of 111 letters or more lost the exit
-/// that a person looks for. It is the same line now, whatever its length, and it is what the entry of that computer in the rail says.
+/// that a person looks for. It is the same line now, whatever its length, and it is what the entry of that computer in the rail keeps; the card
+/// says it cut in its words to the room of its three lines, with the exit at the end (b130, `rail::gone_tests`).
 #[test]
 fn the_exit_of_a_failed_ps_is_kept_by_the_watch_behind_a_first_line_of_any_length() {
     let kept_by_the_watch = |done: &remote::Executed| {
@@ -71,15 +72,21 @@ fn the_exit_of_a_failed_ps_is_kept_by_the_watch_behind_a_first_line_of_any_lengt
             assert!(why.ends_with(&exit) && why.chars().count() <= 140, "{letters} letters, exit {code}: {why:?}");
         }
     }
-    // The rail's entry for a computer that two asks in a row could not reach says that line, exit and all.
+    // The rail's entry for a computer that two asks in a row could not reach keeps that line, exit and all.
     let now = std::time::Instant::now();
     let mut watch = farwatch::Watch::new("box", now);
     let line = why_of(&said(255, &"x".repeat(135)));
     watch.answered(Err(line.clone()), now);
     watch.answered(Err(line.clone()), now);
     let entry = watch.gone(now).expect("two asks that failed in a row");
-    assert_eq!(entry.gone.and_then(|gone| gone.why), Some(line.clone()));
-    assert!(entry.message.is_some_and(|words| words.contains(&line)), "the card says the line whole");
+    let gone = entry.gone.expect("the entry is of a computer that cannot be reached");
+    assert_eq!(gone.why.as_deref(), Some(line.as_str()));
+    // b130: the card no longer says whole a line that is longer than the room of its three lines (`rail::SAID_ROOM`; this one is 140 letters,
+    // and the words round it take more): what it says is what `Gone::words` makes of it, the words before the exit cut and the exit at the end.
+    let words = entry.message.expect("the entry has words for the card");
+    assert_eq!(words, gone.words());
+    assert!(words.contains(" (exit 255). Cursio "), "the card says the exit: {words}");
+    assert!(!words.contains(&line) && words.chars().count() <= crate::rail::SAID_ROOM, "and its words are cut to the room of the card: {words}");
 }
 
 /// A computer that could not be asked at all says why in ssh's own words: the one cut of them is made where `send_by` gives them
