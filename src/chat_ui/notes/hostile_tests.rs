@@ -12,6 +12,7 @@ fn a_line_of_a_note_is_cut_at_a_word_or_a_letter_and_ends_with_the_mark() {
             let out = cut_at_a_word(&line, &fits);
             assert!(out.ends_with('\u{2026}') && out.chars().count() <= width.max(1), "{out:?} for {width}");
             assert!(line.starts_with(out.strip_suffix('\u{2026}').unwrap_or(&out)), "{out:?}");
+            hostile::assert_cut_whole(&line, width, &out);
         }
     });
 }

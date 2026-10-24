@@ -388,11 +388,7 @@ fn cut(line: &str, most: usize) -> String {
     if line.chars().count() <= most {
         return line.to_string();
     }
-    let end = line
-        .char_indices()
-        .nth(most.saturating_sub(1))
-        .map_or(line.len(), |(at, _)| at);
-    format!("{}\u{2026}", &line[..end])
+    format!("{}\u{2026}", crate::graphemes::head(line, most.saturating_sub(1)))
 }
 
 impl VendorAcpQuirks for CursorQuirks {

@@ -195,12 +195,10 @@ fn command_box(theme: &Theme, line: &'static str) -> Div {
 
 /// The end of a long path, the part that says where it is: `…/projects/cursio`.
 fn tail(text: &str, most: usize) -> String {
-    let count = text.chars().count();
-    if count <= most {
+    if text.chars().count() <= most {
         return text.to_string();
     }
-    let end: String = text.chars().skip(count - (most - 1)).collect();
-    format!("\u{2026}{end}")
+    format!("\u{2026}{}", crate::graphemes::tail(text, most.saturating_sub(1)))
 }
 
 /// What went wrong with one agent, as a sentence a person can use: the first of the lines that the writing gave, with the agent's name
@@ -945,6 +943,8 @@ impl Render for WelcomeView {
     }
 }
 
+#[cfg(test)]
+mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

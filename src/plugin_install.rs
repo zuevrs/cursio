@@ -1555,7 +1555,7 @@ fn cap_text(raw: &str, max_chars: usize) -> String {
     if trimmed.chars().count() <= max_chars {
         trimmed.to_string()
     } else {
-        let mut s: String = trimmed.chars().take(max_chars.saturating_sub(1)).collect();
+        let mut s = crate::graphemes::head(trimmed, max_chars.saturating_sub(1)).to_string();
         s.push('\u{2026}');
         s
     }
@@ -1717,6 +1717,8 @@ pub fn search_catalogs(
     (ranked, warnings)
 }
 
+#[cfg(test)]
+mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

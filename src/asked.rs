@@ -412,7 +412,7 @@ fn dsh_listed_times(sessions: &Path, listed: &mut [Listed]) {
 fn reason_of(printed: &str) -> Option<String> {
     let line = printed.lines().map(str::trim).rfind(|line| !line.is_empty())?;
     let line = line.strip_prefix("cursio: acp --list: ").unwrap_or(line);
-    Some(line.chars().take(200).collect())
+    Some(crate::graphemes::head(line, 200).to_string())
 }
 
 /// The command that asks: `cursio acp --list` for the folder, with the agent's own program and arguments after the
@@ -576,7 +576,7 @@ fn believed(mut listed: Listed) -> Option<Listed> {
     }
     listed.title = listed.title.and_then(|title| {
         let line = title.split(|ch: char| ch.is_whitespace() || ch.is_control()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
-        (!line.is_empty()).then(|| line.chars().take(160).collect())
+        (!line.is_empty()).then(|| crate::graphemes::head(&line, 160).to_string())
     });
     Some(listed)
 }

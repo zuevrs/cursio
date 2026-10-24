@@ -845,7 +845,7 @@ pub fn skills(found: &[NativeItem], who: &str) -> Vec<Skill> {
         .filter(|item| matches!(item.kind, NativeKind::Command | NativeKind::Skill))
         .map(|item| Skill {
             name: item.name.clone(),
-            about: item.description.lines().next().unwrap_or_default().trim().chars().take(100).collect(),
+            about: crate::graphemes::head(item.description.lines().next().unwrap_or_default().trim(), 100).to_string(),
             badge: item.source.tag().trim_matches(['[', ']']).to_string(),
             path: item.path.clone(),
             foreign: item.source != NativeSource::Project && Some(item.source) != own,
@@ -986,6 +986,8 @@ pub fn files(index: &[String], typed: &str, most: usize) -> Vec<Offer> {
 #[cfg(all(test, feature = "offscreen"))]
 mod dsh_screen_tests;
 
+#[cfg(test)]
+mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
