@@ -165,6 +165,7 @@ pub(super) enum Counted {
 pub(super) fn notes_left_out_words() -> String {
     format!("\u{2026} notes beyond {MOST_NOTES} in this turn are left out")
 }
+
 /// How many lines of a plan are shown; it is long, and what is shown of it is to judge by.
 pub(super) const MOST_PLAN: usize = 40;
 pub(super) const MOST_LINE: usize = 160;
