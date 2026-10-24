@@ -1341,6 +1341,20 @@ impl Workspace {
         cx.notify();
     }
 
+    /// What GitHub says of the pull request changed under the panel (a merge ended, a pull request was made): the panel looks again now.
+    /// A look that is out was sent before the change and says the old thing; when it came back it would also use up the nudge that asks
+    /// again (`Watcher::record`), and the chip and the line `ship pr:` would keep the old word until the quiet look, two minutes on. It is
+    /// given up (a dropped task never delivers; the watcher is told, or it would hold the next look back as for a lost one, 180 seconds).
+    /// The person's own Refresh is `ship_refresh_pr` and leaves it: a hand that clicks again and again must not cancel the look that is
+    /// about to answer, and two looks stay 15 seconds apart for it.
+    pub(super) fn ship_pr_changed(&mut self, cx: &mut Context<Self>) {
+        let prs = &mut self.files.card.ship.prs;
+        if prs.reading.take().is_some() {
+            prs.watcher.give_up();
+        }
+        self.ship_refresh_pr(cx);
+    }
+
     /// Makes the places the commit box is typed in, and gives the keyboard back to the pane when what asked for it is over.
     /// Called with every frame: a window is needed for the first, which a click does not always have.
     pub(super) fn ship_keep(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1893,7 +1907,7 @@ impl Workspace {
             sheet.work = None;
             sheet.state = state;
         }
-        self.ship_refresh_pr(cx);
+        self.ship_pr_changed(cx);
     }
 
     /// Opens an address in the browser (a scripted run only notes it).
