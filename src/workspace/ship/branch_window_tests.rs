@@ -644,3 +644,6 @@ mod mark_window_tests;
 
 #[path = "branch_card_window_tests.rs"]
 mod card_window_tests;
+
+#[path = "branch_line_window_tests.rs"]
+mod line_window_tests;

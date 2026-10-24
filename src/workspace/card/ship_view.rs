@@ -343,6 +343,8 @@ impl Workspace {
             Some((block, height)) => (Some(block), height),
             None => (None, 0.0),
         };
+        // The Branch scope under its view is that view and ONE line (`branch_line_of`), and not the list of the files again.
+        let branch_line = self.branch_line_of().map(|words| self.branch_line_block(words, cx));
         let mut list = div()
             .id("card-changes-list")
             .key_context(controls::stop_context("changes-list"))
@@ -360,14 +362,22 @@ impl Workspace {
             // A click on the list beside what answers it is "no" to what was asked a second time.
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| this.ship_cancel(window, cx)))
             .child(scope_bar)
-            .children(branch_block)
-            .child(head);
+            .children(branch_block);
+        let one_line = branch_line.is_some();
+        list = match branch_line {
+            Some(line) => list.child(line),
+            None => list.child(head),
+        };
         let has_banner = if let Some(banner) = self.review_banner(cx) {
             list = list.child(banner);
             true
         } else {
             false
         };
+        if one_line {
+            self.files.card.changes_rows_drawn.set(0);
+            return widgets::scrolling(list, &self.files.card.scroll_changes).into_any_element();
+        }
         if rows.is_empty() {
             self.files.card.changes_rows_drawn.set(0);
             list = list.child(empty_changes(self.in_repository(tree), theme));
@@ -1665,7 +1675,8 @@ impl Workspace {
 
     /// The listed change rows in the visual order drawn by `ship_list` (in the sections of `turn_group::sections`, up to `MOST_LISTED`).
     pub(in crate::workspace) fn ship_visual_rows(&self) -> Vec<Row> {
-        if self.files.card.changes_folded {
+        // Nothing is listed where the Branch scope is the view and its one line, and the keys have no row to walk.
+        if self.files.card.changes_folded || self.branch_line_of().is_some() {
             return Vec::new();
         }
         let ship = &self.files.card.ship;

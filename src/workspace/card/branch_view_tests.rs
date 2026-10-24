@@ -339,3 +339,6 @@ mod mark_tests;
 
 #[path = "branch_card_tests.rs"]
 mod card_tests;
+
+#[path = "branch_line_tests.rs"]
+mod line_tests;

@@ -23,6 +23,8 @@ const FOOT: f32 = 36.0;
 /// The tag of the fork row: 16 points high and at most 88 across.
 const TAG_HIGH: f32 = 16.0;
 const TAG_MOST: f32 = 88.0;
+/// The line under the view in the panel's Branch scope: one row, and over it a hairline.
+const BRANCH_LINE: f32 = 32.0;
 
 /// The colour of words that say how a thing stands: the pair that reads as text, and never the colour of a dot.
 fn word_colour(tone: Tone, theme: Theme) -> gpui_kit::Hsla {
@@ -315,6 +317,45 @@ impl Workspace {
         let plan = self.branch_plan_of(root, cx)?;
         let tip = self.branch_conflict_tip(root);
         Some((self.branch_block(&plan, root, false, tip, cx), branch_view::height(&plan)))
+    }
+
+    /// The words of the one line under the Branch view, where the panel's Branch scope is the view and that line: the view is there (it is
+    /// what the line stands under) and the files that the branch changed are known. None otherwise, and the scope then keeps the list of
+    /// the files that it always had (`ship_list`, and `ship_visual_rows` for the keys).
+    pub(in crate::workspace) fn branch_line_of(&self) -> Option<String> {
+        if self.files.card.changes_scope != ReviewScope::BranchVsBase {
+            return None;
+        }
+        let root = self.files.tree.as_ref()?.root();
+        // The same plan as the panel draws the view from: the door of the merge and the words of what is the matter change no more than
+        // its foot, and the view is there or it is not.
+        branch_view::plan(&self.branch_facts_of(root, false)?, None)?;
+        let read = self.files.card.ship.read.as_ref().filter(|read| read.root == root)?;
+        Some(branch_view::changed_line_of(read.branch_changes.as_ref()?))
+    }
+
+    /// The hairline and the one line under the view (`branch_line_of`) in `words`, dim, with the robot's menu at its right end: the one
+    /// door of the list that the line does not drop (the review of the files that the branch changed is asked from it, as it was).
+    pub(in crate::workspace) fn branch_line_block(&self, words: String, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        div()
+            .flex_none()
+            .px(px(design::SM))
+            .flex()
+            .flex_col()
+            .child(probe::named(design::divider(&theme, design::Tone::Raised), || "branch-rule".to_string()))
+            .child(probe::named(
+                div()
+                    .flex_none()
+                    .h(px(BRANCH_LINE))
+                    .flex()
+                    .items_center()
+                    .gap(px(design::SM))
+                    .child(div().flex_1().min_w_0().truncate().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(words)))
+                    .children(self.ask_agent_button(cx)),
+                || "branch-line".to_string(),
+            ))
+            .into_any_element()
     }
 
     /// The Branch view as a popover over the field of a Thread, standing on the chip it opened from, where the panel has no room. A click
