@@ -28,6 +28,7 @@ mod start_prompt;
 mod start_studies;
 mod launcher_start;
 mod log_line_cut;
+mod currency_cut;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {
