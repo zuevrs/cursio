@@ -717,17 +717,19 @@ fn a_block_that_comes_in_pieces_costs_what_it_costs_to_read_it_once() {
     let pieces = pieces_of(&mut rng, &text, 400);
     let mut growing = Growing::new(Lang::Rust);
     let mut so_far = String::new();
-    let start = Instant::now();
+    // What it costs is the work of this thread, which is its CPU clock and not the wall's: a process that is not run for seconds moves the
+    // wall clock for nothing.
+    let start = crate::testkit::mutate::thread_cpu_time();
     for piece in &pieces {
         so_far.push_str(piece);
         growing.update(&so_far);
     }
-    let took = start.elapsed();
+    let took = crate::testkit::mutate::thread_cpu_time().saturating_sub(start);
     assert_eq!(growing.len(), 2000);
     assert!(growing.lexed() <= 2000 + pieces.len() + 1, "{} lines read for 2000 lines in {} pieces", growing.lexed(), pieces.len());
     assert_eq!(rows(&growing), lines_of(Lang::Rust, &text));
-    eprintln!("2,000 lines in {} pieces: {} lines read, {took:?}", pieces.len(), growing.lexed());
-    assert!(took < Duration::from_secs(2), "{took:?}");
+    eprintln!("2,000 lines in {} pieces: {} lines read, {took:?} of CPU time", pieces.len(), growing.lexed());
+    assert!(took < Duration::from_secs(2), "{took:?} of CPU time");
 }
 
 #[test]
