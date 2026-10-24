@@ -11,7 +11,7 @@ use crate::acp::omp_rpc::{MAX_RPC_LINE_BYTES, OmpRpcBridge, parse_stdout_frame};
 use crate::acp::wire::Message;
 
 /// A Thread whose first turn (the request with the id 3) is at work.
-fn at_work() -> Talk {
+pub(super) fn at_work() -> Talk {
     let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
     talk.up();
     assert_eq!(talk.sent.last().unwrap()["method"], "session/prompt");
@@ -19,18 +19,18 @@ fn at_work() -> Talk {
     talk
 }
 
-fn ends_turn(talk: &mut Talk, id: u64) {
+pub(super) fn ends_turn(talk: &mut Talk, id: u64) {
     talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": "end_turn"}}));
 }
 
 /// What a window keeps of what it was told since it last looked.
-fn thread_of(talk: &mut Talk, log: &mut chat::ChatLog) {
+pub(super) fn thread_of(talk: &mut Talk, log: &mut chat::ChatLog) {
     for event in talk.heard() {
         log.apply(event);
     }
 }
 
-fn dones(told: &[chat::Event]) -> usize {
+pub(super) fn dones(told: &[chat::Event]) -> usize {
     told.iter().filter(|event| matches!(event, chat::Event::Done { .. })).count()
 }
 
@@ -39,11 +39,11 @@ fn cancels(talk: &Talk) -> usize {
 }
 
 /// How many times the agent was given an answer to its request `id`.
-fn answers_to(talk: &Talk, id: &Value) -> usize {
+pub(super) fn answers_to(talk: &Talk, id: &Value) -> usize {
     talk.sent.iter().filter(|sent| sent.get("method").is_none() && sent["id"] == *id).count()
 }
 
-fn tools_of(log: &chat::ChatLog, id: &str) -> Vec<chat::ToolState> {
+pub(super) fn tools_of(log: &chat::ChatLog, id: &str) -> Vec<chat::ToolState> {
     log.items
         .iter()
         .filter_map(|item| match item {
@@ -164,9 +164,10 @@ fn a_permission_that_comes_when_no_turn_is_open_is_asked_and_answered_once_and_t
     assert_eq!(answers_to(&talk, &json!(81)), 1);
     assert!(log.asked().is_none());
     assert!(log.working.is_none(), "no turn is open: nothing for Stop to stop");
-    // What the rail says once it is answered is a question for him (`For him`, 2): it is told Working, as it is for an ask in a turn, and no
-    // end of a turn comes to take it away. This pins what is, and is mended to what he answers.
-    assert_eq!(talk.told.last().and_then(|told| told.state), Some(AgentState::Working));
+    // Mended (build21, `b150`; it pinned Working before: told as for an ask in a turn, and no end of a turn came to take it away): no turn
+    // is open, so once the ask is answered the rail goes back to Done. An ask inside a turn is not this: `hostile_bounds` pins that the
+    // rail stays Working there until the turn ends.
+    assert_eq!(talk.told.last().and_then(|told| told.state), Some(AgentState::Done));
     talk.says(chat::Input::Say { text: "next".into(), files: vec![] });
     assert_eq!(talk.sent.last().unwrap()["method"], "session/prompt");
 }
@@ -848,7 +849,7 @@ fn a_file_or_a_terminal_that_the_agent_asks_for_is_refused_and_nothing_is_read_o
 
 /// What omp writes to its standard output, as the process layer takes it into the engine (`cli.rs`): a frame that the bridge can read
 /// becomes the messages it makes of it, and what it cannot read (no frame at all, or longer than `MAX_RPC_LINE_BYTES`) is talk.
-fn omp_says(talk: &mut Talk, bridge: &mut OmpRpcBridge, line: &str) {
+pub(super) fn omp_says(talk: &mut Talk, bridge: &mut OmpRpcBridge, line: &str) {
     if parse_stdout_frame(line).is_none() {
         talk.ev(Ev::Noise(line.to_string()));
         return;
