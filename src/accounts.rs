@@ -698,29 +698,37 @@ fn build_profile_info(
 /// Creates a named account profile under `<base>/<product>/<profile>/` and registers it.
 /// If `product` has no active profile yet, the first added profile becomes active.
 pub fn add_in(base: &Path, product: Product, profile: &str, now: i64) -> Result<ProfileInfo, String> {
-    add_with(base, product, profile, now, true)
+    add_with(base, product, profile, now, false)
 }
 
 /// The same for the Agents page (`Add account`), where the new profile is only made: the active one is left as it was, and an agent that
 /// has none stays on its own login until `Switch account` or a rotation turns to a profile. Written as a click is (`save_store_in_a_click`).
 pub fn add_in_a_click(base: &Path, product: Product, profile: &str, now: i64) -> Result<ProfileInfo, String> {
-    add_with(base, product, profile, now, false)
+    add_with(base, product, profile, now, true)
 }
 
-fn add_with(base: &Path, product: Product, profile: &str, now: i64, first_is_active: bool) -> Result<ProfileInfo, String> {
+fn add_with(base: &Path, product: Product, profile: &str, now: i64, click: bool) -> Result<ProfileInfo, String> {
     let env = env_var(product).ok_or_else(|| format!("{} does not support account profiles", product.name()))?;
     let profile = valid_profile_name(profile)?;
     let dir = profile_dir_in(base, product, profile);
+    let was_there = dir.is_dir();
     ensure_private_dir(&dir)?;
 
     let _lock = lock_store(base)?;
     let mut store = load_store(base);
     let ps = store.products.entry(product_slug(product).to_string()).or_default();
     ps.profiles.entry(profile.to_string()).or_default();
-    if first_is_active && ps.active.is_none() {
+    if !click && ps.active.is_none() {
         ps.active = Some(profile.to_string());
     }
-    if first_is_active { save_store(base, &store)? } else { save_store_in_a_click(base, &store)? }
+    let saved = if click { save_store_in_a_click(base, &store) } else { save_store(base, &store) };
+    if let Err(why) = saved {
+        // A folder that this call made and that no store knows is not an account: folders are listed as accounts too.
+        if click && !was_there {
+            let _ = std::fs::remove_dir(&dir);
+        }
+        return Err(why);
+    }
     let info = build_profile_info(base, &store, product, profile, now);
     debug_assert_eq!(info.env_var, env);
     Ok(info)

@@ -207,7 +207,7 @@ impl SettingsView {
         let info = match made {
             Ok(info) => info,
             Err(why) => {
-                self.catalogue.accounts.said = Some((product, Said::Refused(format!("Could not make it: {why}"))));
+                self.catalogue.accounts.said = Some((product, Said::Refused(format!("The account was not made: {why}"))));
                 cx.notify();
                 return;
             }

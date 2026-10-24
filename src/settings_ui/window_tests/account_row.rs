@@ -11,9 +11,12 @@ use crate::atomic_file::kit;
 use crate::catalogue::State;
 use crate::sessions::Product;
 
+/// The lines of the tabs that the window asked for, each with whether it is run.
+type Tabs = Rc<RefCell<Vec<(String, bool)>>>;
+
 /// What the window asks the shell for: the lines of the tabs it opens, with whether they are run.
-fn listen_for_tabs(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> (Rc<RefCell<Vec<(String, bool)>>>, gpui_kit::Subscription) {
-    let lines = Rc::new(RefCell::new(Vec::<(String, bool)>::new()));
+fn listen_for_tabs(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> (Tabs, gpui_kit::Subscription) {
+    let lines = Tabs::default();
     let heard = lines.clone();
     let listening = cx.update(|cx| {
         cx.subscribe(view, move |_, event: &SettingsEvent, _| match event {
