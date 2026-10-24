@@ -49,6 +49,11 @@ usage: cursio git [--root DIR | --pane PANE] [--json] [--machine NAME] VERB ...
                               what git says of one file, or of the whole project: what is not staged yet, or with
                               --staged what is; with --max, cut after the last whole line that fits (a file that git
                               does not track yet is in `status`, not in a diff)
+  graph [--base BRANCH]       the commits of this branch and of its base since they parted, the newest first on two lanes: six
+                              at most, with how many are after them (the base is the one `base` tells, unless --base names one)
+  probe [--base BRANCH]       whether this branch would merge into its base, asked before anyone merges: clean, or the files
+                              and the hunks that clash and who changed each file last (git 2.38 or newer; the project is not
+                              written to, and when git is older or does not answer in 2 seconds nothing is told)
 
 It works through git, and through gh for pull requests (signed in as you are). --root is the project's folder (the
 current one by default); --pane is a pane's (a number or a name from `cursio ps`), the folder of the project it is in;
@@ -573,6 +578,26 @@ fn execute(args: &[String]) -> Result<Said, Told> {
             }
             Ok(said)
         }
+        verb @ ("graph" | "probe") => {
+            let named = line.value("--base")?;
+            if !line.rest()?.is_empty() {
+                return Err(Told::Usage(format!("{verb}: it names no files; the base is named with --base")));
+            }
+            let base = match named {
+                Some(name) => name,
+                None => match base_merge_oid(root)?.0 {
+                    name if name != "HEAD" => name,
+                    _ => return Err(Told::Usage(format!("{verb}: this branch has no base to tell, so name one with --base"))),
+                },
+            };
+            if verb == "graph" {
+                let graph = graph(root, &base)?;
+                Ok(said(graph_text(&graph), "graph", graph))
+            } else {
+                let probe = probe(root, &base)?;
+                Ok(said(probe_text(&probe), "probe", probe))
+            }
+        }
         other => Err(Told::Usage(format!("not something to do: {other}"))),
     }
 }
@@ -608,6 +633,57 @@ pub fn command(args: &[String]) -> i32 {
     print!("{out}");
     eprint!("{err}");
     code
+}
+
+/// A stranger's words (a subject, a name, a path) as one line that a terminal can be given.
+fn one_line(text: &str) -> String {
+    inert(text).replace(['\n', '\t'], " ")
+}
+
+/// A branch and its base as lines for a person: a star for each commit, the branch's in the first column and the base's in the second.
+pub(super) fn graph_text(graph: &Graph) -> String {
+    let branch = graph.branch.as_deref().unwrap_or("HEAD");
+    if graph.rows.is_empty() {
+        return format!("this branch and {} are at the same commit\n", graph.base);
+    }
+    let mut text = format!("{branch} beside {}\n", graph.base);
+    for row in &graph.rows {
+        let column = if row.lane == Lane::Base { "  " } else { "" };
+        let commit = &row.commit;
+        text.push_str(&format!("{column}* {} {} ({})", commit.short, one_line(&commit.subject), one_line(&commit.author)));
+        if row.parents.len() > 1 {
+            text.push_str(" (a merge)");
+        }
+        for name in &row.refs {
+            text.push_str(&format!(" [{}]", one_line(name)));
+        }
+        if row.fork {
+            text.push_str(&format!(" <- where {branch} left {}", graph.base));
+        }
+        text.push('\n');
+    }
+    if graph.earlier > 0 {
+        text.push_str(&format!("+{}{} earlier\n", graph.earlier, if graph.capped { " or more" } else { "" }));
+    }
+    text
+}
+
+/// What the probe found, for a person: the line, then each file that clashes.
+pub(super) fn probe_text(probe: &Probe) -> String {
+    let mut text = format!("{}\n", probe.line());
+    if let Probe::Conflicts { files, many, .. } = probe {
+        for file in files {
+            let by = match &file.by {
+                Some(commit) => format!(", last changed by {} in {}: {}", one_line(&commit.author), commit.short, one_line(&commit.subject)),
+                None => String::new(),
+            };
+            text.push_str(&format!("  {}: {}{by}\n", one_line(&file.path), plural(file.hunks, "hunk")));
+        }
+        if *many {
+            text.push_str(&format!("  and more files than the {} that were read\n", files.len()));
+        }
+    }
+    text
 }
 
 #[cfg(test)]

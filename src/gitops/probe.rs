@@ -1,0 +1,328 @@
+//! Whether a branch would merge into its base, asked BEFORE anyone merges (`cursio git probe`). Since git 2.38 `git merge-tree
+//! --write-tree` makes the merge in memory and says which files clash; it never touches the folder, the index or a ref. The one thing it
+//! writes is the objects of its result (the merged files and the trees), and for a merge of 20,000 files changed on each side that is
+//! 22,100 loose objects, 86 MB, left in the repository. So the call is made into a QUARANTINE: an object folder of its own in the
+//! temporary folder, with the repository's own objects beside it as an alternate to read from, and the folder is deleted when the
+//! answer has been read (`.par/ref/research10_branch_card/study.md`, Part 3).
+//!
+//! The answer is `Clean`, `Conflicts` (which files, how many hunks, and which commit of the base touched each file last) or `Unknown`: a
+//! git older than 2.38 (its `merge-tree` is another command with another output, which is not read, so nothing else is asked of it), a
+//! call that did not end in `DEADLINE`, or a merge that git could not make (histories with nothing in common). The hunks are counted in
+//! the files of the result tree, where git wrote its markers, with the markers' own style so that a person's `merge.conflictStyle` does
+//! not change the count.
+
+use super::graph::is_oid;
+use super::*;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// How long the whole question has, whatever the number of calls to git: a merge of thousands of changed files takes seconds in a cold
+/// object folder, and a card does not wait for that.
+pub const DEADLINE: Duration = Duration::from_secs(2);
+
+/// How many conflicted files are read, for their hunks and for who touched them last. A merge with more files than that is `many`.
+pub const MOST_CLASHES: usize = 20;
+
+/// What the probe found against one base.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum Probe {
+    /// The merge goes through with nothing to settle.
+    Clean { base: String },
+    /// It does not.
+    Conflicts {
+        base: String,
+        /// The files that clash, in the order of their paths, at most `MOST_CLASHES`.
+        files: Vec<Clash>,
+        /// The places that clash, in all the files that were read.
+        hunks: usize,
+        /// There are more files than were read: `hunks` is not all of them.
+        #[serde(default, skip_serializing_if = "is_false")]
+        many: bool,
+    },
+    /// It could not be told: git is too old, or did not answer in time, or could not make the merge.
+    Unknown { base: String },
+}
+
+/// A file that clashes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Clash {
+    pub path: String,
+    /// How many places in it clash. A file that is not text, or that one side deleted, or that a rename made two of, counts one.
+    pub hunks: usize,
+    /// The commit of the base that changed this file last, which is the one that made the clash. None when the log of the base did not
+    /// name the file, or did not say in time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<Commit>,
+}
+
+impl Probe {
+    /// What a card says of it in a line: `3 conflicts with main`, and `many conflicts with main` when there were more files than were read.
+    pub fn line(&self) -> String {
+        match self {
+            Probe::Clean { base } => format!("merges cleanly with {base}"),
+            Probe::Conflicts { base, many: true, .. } => format!("many conflicts with {base}"),
+            Probe::Conflicts { base, hunks: 1, .. } => format!("1 conflict with {base}"),
+            Probe::Conflicts { base, hunks, .. } => format!("{} conflicts with {base}", crate::diff::thousands(*hunks)),
+            Probe::Unknown { base } => format!("cannot tell whether it conflicts with {base}"),
+        }
+    }
+}
+
+/// Whether the branch the folder is on would merge into `base`, as far as can be told in `DEADLINE`. An error is for a question that
+/// was wrong (not a repository, no commit of that name), `Unknown` for one that cannot be answered.
+pub fn probe(root: &Path, base: &str) -> Result<Probe, Error> {
+    if !root.is_dir() {
+        return Err(Error::NotARepo);
+    }
+    let program = disk::git().ok_or(Error::NoGit)?;
+    // A test can ask for more than a call is given: a machine that is busy is not what ends it.
+    #[cfg(test)]
+    let patience = DEADLINE.max(super::tests::patience());
+    #[cfg(not(test))]
+    let patience = DEADLINE;
+    probe_with(&program, root, base, patience)
+}
+
+/// The same with a git of its own and a time of its own, which is how a test gives it a git that is old or slow.
+fn probe_with(program: &Path, root: &Path, base: &str, patience: Duration) -> Result<Probe, Error> {
+    if !branch_name(base) {
+        return Err(Error::BadName { name: base.chars().take(200).collect() });
+    }
+    match ask(program, root, base, patience) {
+        Ok(found) => Ok(found),
+        Err(Stop::Unknown) => Ok(Probe::Unknown { base: base.to_string() }),
+        Err(Stop::Wrong(error)) => Err(error),
+    }
+}
+
+/// Why there is no answer.
+enum Stop {
+    /// It cannot be told.
+    Unknown,
+    /// The question was wrong.
+    Wrong(Error),
+}
+
+/// The calls of one question to one git, and the time that is left for them.
+struct Asking<'a> {
+    program: &'a Path,
+    root: &'a Path,
+    until: Instant,
+    patience: Duration,
+}
+
+impl Asking<'_> {
+    /// One call, in what is left of the time (a call that is not done by then is ended, and nothing is known). Nothing of it asks for a
+    /// lock, starts a daemon or reads the person's own way of writing a conflict.
+    fn git(&self, args: &[&str], envs: &[(&str, &str)]) -> Result<Ran, Stop> {
+        let left = self.until.saturating_duration_since(Instant::now());
+        if left < Duration::from_millis(20) {
+            return Err(Stop::Unknown);
+        }
+        let mut all = vec!["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=off", "-c", "merge.conflictStyle=merge"];
+        all.extend_from_slice(args);
+        let mut envs = envs.to_vec();
+        envs.push(("GIT_OPTIONAL_LOCKS", "0"));
+        run(self.program, self.root, &all, &envs, None, left).map_err(|problem| match problem {
+            Trouble::Timeout => Stop::Unknown,
+            other => Stop::Wrong(trouble(other, self.patience, Error::NoGit)),
+        })
+    }
+}
+
+/// Whether `git --version` says 2.38 or newer, the first release with `merge-tree --write-tree`: `git version 2.39.5 (Apple Git-154)`.
+fn has_write_tree(said: &str) -> bool {
+    let Some(version) = said.trim().strip_prefix("git version ") else { return false };
+    let mut numbers = version.split(|letter: char| !letter.is_ascii_digit()).map(|number| number.parse::<u32>());
+    matches!((numbers.next(), numbers.next()), (Some(Ok(major)), Some(Ok(minor))) if (major, minor) >= (2, 38))
+}
+
+/// An object folder that is the probe's own, in the temporary folder, and is gone with the value.
+struct Quarantine(PathBuf);
+
+/// What makes one name differ from the next one of this process.
+static MADE: AtomicU64 = AtomicU64::new(0);
+
+impl Quarantine {
+    fn make() -> Option<Quarantine> {
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.subsec_nanos());
+        for _ in 0..8 {
+            let name = format!("cursio-probe-{}-{}-{nanos}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed));
+            let path = std::env::temp_dir().join(name);
+            let mut folder = std::fs::DirBuilder::new();
+            std::os::unix::fs::DirBuilderExt::mode(&mut folder, 0o700);
+            match folder.create(&path) {
+                Ok(()) => return Some(Quarantine(path)),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(_) => return None,
+            }
+        }
+        None
+    }
+}
+
+impl Drop for Quarantine {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A folder as an entry of `GIT_ALTERNATE_OBJECT_DIRECTORIES`, which is a list with a colon between the entries: a folder with a colon
+/// (or a quote, a backslash or a line break) in its name is written in double quotes, as git reads one.
+fn alternate(folder: &str) -> String {
+    if !folder.contains([':', '"', '\\', '\n']) {
+        return folder.to_string();
+    }
+    let mut quoted = String::from('"');
+    for letter in folder.chars() {
+        match letter {
+            '"' => quoted.push_str("\\\""),
+            '\\' => quoted.push_str("\\\\"),
+            '\n' => quoted.push_str("\\n"),
+            other => quoted.push(other),
+        }
+    }
+    quoted.push('"');
+    quoted
+}
+
+/// What `merge-tree --write-tree --name-only -z` said when it had conflicts: the tree of the result, then each path that clashes, each
+/// ended by a NUL.
+fn tree_and_paths(said: &[u8]) -> Option<(String, Vec<String>)> {
+    let mut parts = said.split(|&byte| byte == 0);
+    let tree = String::from_utf8_lossy(parts.next()?).trim().to_string();
+    if !is_oid(&tree) {
+        return None;
+    }
+    Some((tree, parts.filter(|part| !part.is_empty()).map(|part| String::from_utf8_lossy(part).into_owned()).collect()))
+}
+
+/// How many places clash in a file that git wrote its markers in: each `<<<<<<<` with its `=======` and `>>>>>>>`. A marker line is the
+/// seven letters, and a space and a name after the first and last. What is cut before the end (a file bigger than what is read) still
+/// counts the place it was in.
+fn count_hunks(text: &[u8]) -> usize {
+    enum In {
+        Outside,
+        Ours,
+        Theirs,
+    }
+    let (mut place, mut hunks) = (In::Outside, 0);
+    for line in text.split(|&byte| byte == b'\n') {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        match place {
+            In::Outside if line == b"<<<<<<<" || line.starts_with(b"<<<<<<< ") => place = In::Ours,
+            In::Ours if line == b"=======" => place = In::Theirs,
+            In::Theirs if line == b">>>>>>>" || line.starts_with(b">>>>>>> ") => {
+                hunks += 1;
+                place = In::Outside;
+            }
+            _ => {}
+        }
+    }
+    hunks + usize::from(!matches!(place, In::Outside))
+}
+
+/// What `git log -z --name-only --format=%x1e...` said, as the commit that changed each of `wanted` last (the first to name a file is the
+/// newest). A commit is `RS hash US short US author US time US subject NUL`, then a line break and its paths, each ended by a NUL.
+fn last_touched(said: &[u8], wanted: &[String]) -> HashMap<String, Commit> {
+    let mut found = HashMap::new();
+    for record in said.split(|&byte| byte == 0x1e) {
+        let Some(end) = record.iter().position(|&byte| byte == 0) else { continue };
+        let (header, paths) = record.split_at(end);
+        let header = String::from_utf8_lossy(header);
+        let fields: Vec<&str> = header.splitn(5, '\x1f').collect();
+        let [oid, short, author, time, subject] = fields.as_slice() else { continue };
+        if !is_oid(oid) {
+            continue;
+        }
+        let commit = Commit { oid: oid.to_string(), short: short.to_string(), subject: subject.to_string(), author: author.to_string(), time: time.parse().unwrap_or(0) };
+        for path in paths.split(|&byte| byte == 0) {
+            let path = String::from_utf8_lossy(path.strip_prefix(b"\n").unwrap_or(path)).into_owned();
+            if wanted.contains(&path) {
+                found.entry(path).or_insert_with(|| commit.clone());
+            }
+        }
+    }
+    found
+}
+
+fn ask(program: &Path, root: &Path, base: &str, patience: Duration) -> Result<Probe, Stop> {
+    let asking = Asking { program, root, until: Instant::now() + patience, patience };
+    // Whether this git can do it at all comes first, and with an older one that is all that is asked of it.
+    let version = asking.git(&["--version"], &[])?;
+    if !version.ok() || !has_write_tree(&version.out()) {
+        return Err(Stop::Unknown);
+    }
+    // Where the repository keeps its objects (the shared folder, for a linked worktree), the top of the project, and the two commits as
+    // they are now: the merge and the log after it are of these and not of two names that a commit could move in between. The top is
+    // there because `merge-tree` says a path that clashes from the folder it is run in (`a.txt` for `sub/a.txt`, run in `sub`), so what
+    // is asked after this is asked from the top, where a path is the project's own.
+    let base_commit = format!("{base}^{{commit}}");
+    let ran = asking.git(&["rev-parse", "--path-format=absolute", "--git-path", "objects", "--show-toplevel", "HEAD^{commit}", &base_commit], &[])?;
+    if !ran.ok() {
+        // The first line of what git complained of: `fatal: ambiguous argument 'nosuch^{commit}': unknown revision`, not what it printed before.
+        let said = String::from_utf8_lossy(&ran.stderr);
+        let first = said.lines().find(|line| !line.trim().is_empty()).unwrap_or_default().trim();
+        return Err(Stop::Wrong(known(first, ran.code).unwrap_or_else(|| Error::Failed { code: ran.code, output: first.to_string() })));
+    }
+    let said = ran.out();
+    let mut lines = said.lines();
+    let (Some(objects), Some(top), Some(head), Some(tip)) = (lines.next(), lines.next(), lines.next(), lines.next()) else {
+        return Err(Stop::Unknown);
+    };
+    if !is_oid(head) || !is_oid(tip) {
+        return Err(Stop::Unknown);
+    }
+    let top = PathBuf::from(top);
+    let asking = Asking { root: &top, ..asking };
+    let quarantine = Quarantine::make().ok_or(Stop::Unknown)?;
+    let folder = quarantine.0.to_str().ok_or(Stop::Unknown)?;
+    let alternates = alternate(objects);
+    let quarantined = [("GIT_OBJECT_DIRECTORY", folder), ("GIT_ALTERNATE_OBJECT_DIRECTORIES", alternates.as_str())];
+    let ran = asking.git(&["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", head, tip], &quarantined)?;
+    let base = base.to_string();
+    match ran.code {
+        Some(0) => return Ok(Probe::Clean { base }),
+        // Exit 1 is conflicts. Git says 1 for a name that it cannot merge as well, and then it has no tree to tell.
+        Some(1) => {}
+        _ => return Err(Stop::Unknown),
+    }
+    let Some((tree, paths)) = tree_and_paths(&ran.stdout) else { return Err(Stop::Unknown) };
+    if paths.is_empty() {
+        return Err(Stop::Unknown);
+    }
+    let many = paths.len() > MOST_CLASHES;
+    let read = &paths[..paths.len().min(MOST_CLASHES)];
+    // The hunks are what the count is made of: a card that said two when there are three would be wrong, and so a call that does not
+    // end in time is an `Unknown` and not a smaller number.
+    let mut files = Vec::new();
+    for path in read {
+        let ran = asking.git(&["cat-file", "blob", &format!("{tree}:{path}")], &quarantined)?;
+        // Not a blob (a folder where there was a file) is one place, as a file that is not text or that was deleted on one side is.
+        let hunks = if ran.ok() { count_hunks(&ran.stdout).max(1) } else { 1 };
+        files.push(Clash { path: path.clone(), hunks, by: None });
+    }
+    // Who touched the files is a word beside the count, so when the log is slow or fails the count stands without it.
+    let range = format!("{head}..{tip}");
+    let specs: Vec<String> = read.iter().map(|path| format!(":(top,literal){path}")).collect();
+    let mut args = vec![
+        "log", "-z", "--name-only", "--no-renames", "--no-merges", "--no-color", "--no-show-signature", "--encoding=UTF-8",
+        "--format=%x1e%H%x1f%h%x1f%an%x1f%at%x1f%s", &range, "--",
+    ];
+    args.extend(specs.iter().map(String::as_str));
+    if let Ok(ran) = asking.git(&args, &[])
+        && ran.ok()
+    {
+        let touched = last_touched(&ran.stdout, read);
+        for file in &mut files {
+            file.by = touched.get(&file.path).cloned();
+        }
+    }
+    let hunks = files.iter().map(|file| file.hunks).sum();
+    Ok(Probe::Conflicts { base, files, hunks, many })
+}
+
+#[cfg(test)]
+mod tests;
