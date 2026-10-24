@@ -1,0 +1,97 @@
+# Install Cursio
+
+Cursio is a terminal for coding agents. This page is for the app you download. To build it from the source yourself, see the README.
+
+**You need** a Mac with Apple silicon (M1 or newer) and macOS 15 or newer. Cursio is tried on macOS 15 and 26. Intel Macs and older macOS are not supported.
+
+**Not in the app:** the coding agents. Install the ones you use, such as Claude Code or Codex. Cursio finds them on your Mac. The browser tools for agents also need a Chromium-based browser that you already have (Chrome, Brave, Edge, Chromium or Vivaldi).
+
+## 1. Download
+
+Take `Cursio-<version>-arm64.dmg` and the file `Cursio-<version>-arm64.dmg.sha256` from the release page. To check that the dmg arrived whole, put the two files in one folder and run this in Terminal, in that folder:
+
+```sh
+shasum -a 256 -c Cursio-<version>-arm64.dmg.sha256
+```
+
+It must print `OK`.
+
+## 2. Install
+
+Double-click the dmg. Drag **Cursio** onto **Applications**. Then eject the disk image (the eject button beside "Cursio" in Finder).
+
+## 3. Open it the first time
+
+This version is not signed with an Apple developer account yet. Apple has not looked at it, so macOS stops it the first time. You allow it once. (The release page says when a version is signed and this step is gone.)
+
+1. Open **Cursio** from Applications. macOS says that it could not verify that Cursio is free of malware. Click **Done**. Do not click Move to Trash.
+2. Open **System Settings**, then **Privacy & Security**. Scroll down to **Security**. Cursio is named there: click **Open Anyway**. macOS asks for your password or Touch ID.
+3. Open Cursio again. If macOS asks once more, click **Open**.
+
+Open Anyway says that you trust this download, so do the check in step 1 first. Apple describes the same steps on its page "Safely open apps on your Mac".
+
+If you work in Terminal and you trust the file, this does the same as the three steps:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Cursio.app
+```
+
+## 4. The first screen
+
+The first time, Cursio shows **Welcome to Cursio**. It shows a mark for each coding agent it found on your Mac, and one switch: **Let Cursio watch and teach my agents**. The switch is on.
+
+When you click **Continue**, Cursio changes only the agents' own settings folders (for Claude Code that is `~/.claude`, for Codex `~/.codex`). It puts in hooks, which tell Cursio when an agent works, waits or asks you, and a short skill, which tells the agent how to use Cursio. **What exactly?** lists each file. Switch it off to leave your agents alone.
+
+You can set up an agent later, or take Cursio out of it again, in Settings, on the Agents page: open the agent's row and use **Take Cursio out of it**. The palette (⇧⌘P) has **Set up agents** to show the first screen again.
+
+## 5. What it asks for, and when
+
+macOS asks you, the first time Cursio needs each of these, and Cursio cannot give itself any of them. You can change each answer later in System Settings, Privacy & Security.
+
+| What | When macOS asks | Why |
+|---|---|---|
+| Microphone and Speech Recognition | The first time you use dictation: hold Control-Option-V (dictation is on by default). | To turn what you say into text, which is typed into the terminal you are in. It listens while you hold the key. A short tap listens until you stop talking. |
+| Notifications | The first time Cursio shows one. It shows them only while its window is behind others. | An agent is done or waiting for you, a command that ran for 10 seconds or more has ended, or a program rang the bell. |
+| Screen Recording | The first time a picture is taken of another app's window, or of a frame that you draw with **Point at the screen** (Control-Option-P). | A picture of one window or one frame, never of the whole screen. |
+| Accessibility | Only when an agent uses `cursio screen` to click or type. | The mouse and the keyboard, for real. What is done is written to `screen.log` in `~/Library/Application Support/Cursio`, without the words that were typed. |
+| Files and Folders (Desktop, Documents, Downloads) | When a program that you run in a pane first reads them. | macOS names Cursio because the program runs inside it. |
+| Local Network | Maybe, when you connect to a Computer on your own network. | ssh and wake-on-LAN to your own machines. |
+
+## 6. What leaves your Mac
+
+Cursio has no server and no account. It sends no analytics and no crash reports, and it never checks for updates.
+
+It does start programs that you already have. They use the network the way they always do:
+
+- your coding agents: what an agent sends is between you and that agent;
+- `gh`, the GitHub command line program, if you have it and are signed in to it: for a Folder with a GitHub remote, while a Thread of that Folder is shown, Cursio asks `gh` about the pull request of the branch and its checks. It asks every 2 minutes, every 15 seconds while the checks run, and not while the window cannot be seen. It also asks when you make, report on or merge a pull request. That is `gh` talking to GitHub with your own sign-in;
+- `git`, when you push or pull from Cursio;
+- `ssh`, for a Computer;
+- `curl`, when you attach a web address to a message;
+- a Chromium-based browser, when an agent uses the browser tools.
+
+Dictation is recognized on your Mac when the language is installed for it (System Settings, Keyboard, Dictation). If it is not, macOS sends the audio to Apple's servers for that use.
+
+**Report a problem...** (open the palette with ⇧⌘P and type it) writes a file for you to read. It takes out what looks like a key, a token or a password, but read it before you send it. Cursio sends nothing: you send the file yourself.
+
+## 7. Update
+
+There is no updater. Quit Cursio, download the new dmg, drag Cursio onto Applications and choose Replace. Your settings and your sessions stay where they are.
+
+While versions are not signed, each one is a new app to macOS. Open it with Open Anyway again (step 3), and macOS asks again for the things in section 5.
+
+## 8. Remove
+
+First, if you let Cursio set up your agents, take it out of them: Settings, Agents, open each agent's row and use **Take Cursio out of it**. Or run this in Terminal:
+
+```sh
+/Applications/Cursio.app/Contents/MacOS/cursio hooks uninstall
+```
+
+What is left in an agent without Cursio does nothing. Then quit Cursio and drag it from Applications to the Trash.
+
+Cursio keeps your settings and plugins in `~/.config/cursio`, and its state and logs in `~/Library/Application Support/Cursio`. Delete them too if you want it gone entirely.
+
+## Licences
+
+Cursio is under the MIT or the Apache-2.0 licence, at your option. The licences of the software inside it are in `THIRD-PARTY-LICENSES.txt`, which is on the release page and inside the app, in `Cursio.app/Contents/Resources`. See also `NOTICES.md`.
