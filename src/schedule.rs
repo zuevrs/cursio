@@ -1,4 +1,4 @@
-//! The language of a schedule: when a rig is started by itself.
+//! The language of a schedule: when an Automation is started by itself.
 //!
 //! ```text
 //! every 30m            every 2h             every 1d          (a time after the last run)
@@ -6,7 +6,7 @@
 //! weekdays 18:30       weekly mon 10:00     weekly mon,thu 10:00
 //! */15 9-17 * * mon-fri                                       (a cron line of five fields; @daily and the like)
 //! on file_changed "src/**/*.rs" debounce 30s                  (files changed, and quiet for 30 seconds)
-//! on agent_done "review/builder"                              (an agent of a rig is done with its turn)
+//! on agent_done "review/builder"                              (the agent in a pane called review/builder is done with its turn)
 //! ```
 //!
 //! What a spec says is read once into a `Spec`, and `next_after` is the one question asked of it: given the clock, when
@@ -106,7 +106,8 @@ pub enum Spec {
     At(Calendar),
     /// Files that match a glob change, and nothing changes for `debounce` seconds.
     FileChanged { glob: String, debounce: i64 },
-    /// The agent of a seat of a rig is done with its turn.
+    /// The agent in a pane called `NAME/SEAT`, or in a run of the Automation called `NAME`, is done with its turn: the first field is the
+    /// NAME and the second the SEAT.
     AgentDone { rig: String, seat: String },
 }
 
@@ -362,12 +363,12 @@ impl Spec {
                         }
                     }
                     "agent_done" => {
-                        let seat = need(&words, 2, spec, "the seat (\"rig/seat\")")?;
+                        let seat = need(&words, 2, spec, "the seat (\"NAME/SEAT\")")?;
                         match seat.text.split_once('/') {
-                            Some((rig, name)) if !rig.is_empty() && !name.is_empty() && !name.contains('/') => {
-                                (Spec::AgentDone { rig: rig.to_string(), seat: name.to_string() }, 3)
+                            Some((front, name)) if !front.is_empty() && !name.is_empty() && !name.contains('/') => {
+                                (Spec::AgentDone { rig: front.to_string(), seat: name.to_string() }, 3)
                             }
-                            _ => return fail(seat.at, "a seat is written as rig/seat"),
+                            _ => return fail(seat.at, "a seat is written as NAME/SEAT: a pane called NAME/SEAT, or a run of the Automation NAME"),
                         }
                     }
                     other => {
@@ -592,8 +593,11 @@ mod tests {
             (r#"on file_changed "oops"#, 16, "never closed"),
             (r#"on file_changed """#, 16, "empty"),
             (r#"on file_changed "a" debounce"#, 28, "how long"),
-            (r#"on agent_done "builder""#, 14, "rig/seat"),
-            (r#"on agent_done "a/""#, 14, "rig/seat"),
+            // b179: the seat is told as NAME/SEAT, with what it names (a pane called so, or a run of the Automation called NAME). These
+            // rows pinned the old first half of the words, a name of a thing that is gone; they are mended to the new words of the error.
+            ("on agent_done", 13, r#"the seat ("NAME/SEAT") is missing"#),
+            (r#"on agent_done "builder""#, 14, "a seat is written as NAME/SEAT: a pane called NAME/SEAT, or a run of the Automation NAME"),
+            (r#"on agent_done "a/""#, 14, "a seat is written as NAME/SEAT: a pane called NAME/SEAT, or a run of the Automation NAME"),
         ];
         for (spec, at, says) in table {
             let error = Spec::parse(spec).expect_err(spec);
