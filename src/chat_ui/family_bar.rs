@@ -1,20 +1,22 @@
 //! The one bar over a chat's field for the panes that the chat started (`cursio agent start` from its agent): a head that says how many were
 //! started and how they stand (`3 agents started · 1 working, 1 needs you`), and a row for each pane with its name, its latest event in words
 //! (`reviewer · Needs you`, `fixer · Failed: Build failed`, `builder · Done`, what a working one is at), the way to it (Open) and the
-//! way to stop it (Stop). A pane that asks has its question under its row and a place to answer it where it stands (`Answer...`, Send): what
-//! is written there is typed into that pane, as an answer in the rail is. A start that the caps refused is one row over the others.
+//! way to stop it (Stop). A pane that asks has its question under its row and, under that, what the person does about it where it stands: the
+//! offers of the ask itself as buttons when it has some (`Allow once`, `Always allow`, `Reject`: the Board's card for the same ask has the
+//! same buttons, and a press is the Board's press), else a place to write the answer (`Answer...`, Send), which is typed into that pane, as an
+//! answer in the rail is. A start that the caps refused is one row over the others.
 //!
 //! The bar took over what the feed over the field said (a second card with a line for each thing the panes did, newest first, and an Open on
 //! each line: every pane twice, and a pane that did five things five times). What happened over time is in the Sessions panel, which keeps the
 //! feed; here each pane is one row that says its latest event. With many panes the list has a most height and scrolls inside itself.
 //!
 //! What the panes are, who started them and what they did last is the window's to say (`family::Source`, `family::FeedSource`): the chat knows
-//! no panes. It draws what it is told and tells the window what the person pressed (`ChatEvent::FamilyOpen|FamilyStop|FamilyAnswer`).
+//! no panes. It draws what it is told and tells the window what the person pressed (`ChatEvent::FamilyOpen|FamilyStop|FamilyAnswer|FamilyChoose`).
 
 use super::*;
 use crate::controls::{self, FieldState};
 use crate::design::card as anatomy;
-use crate::family::{self, Bar, Event, FeedSource, Kin};
+use crate::family::{self, Bar, Event, FeedSource, Kin, Offers};
 use crate::rail::Look;
 
 /// How tall the list is at most before it scrolls inside itself: six rows fit when one of them asks (a head over it of one line makes the
@@ -40,6 +42,12 @@ pub(super) struct Roster {
 /// The names of the controls of one row, which a script clicks.
 fn names(pane: u32) -> [String; 5] {
     ["row", "open", "stop", "answer", "field"].map(|what| format!("chat-family-{what}-{pane}"))
+}
+
+/// What the names of the buttons of the offers of one row begin with (`chat-family-choose-4-0`, `-1`, ...): the dash at the end keeps pane 4
+/// from taking the buttons of pane 41 with it.
+fn choose_names(pane: u32) -> String {
+    format!("chat-family-choose-{pane}-")
 }
 
 impl ChatView {
@@ -111,7 +119,11 @@ impl ChatView {
         for kin in &bar.kids {
             let event = kin.event(latest.get(&kin.pane).copied());
             let asks = kin.said.as_deref().filter(|_| event == Event::Asking).map(|said| format!(" | asks: {said}")).unwrap_or_default();
-            out.push(format!("family bar row: {} | {}{asks}", kin.name, event.words()));
+            let offers = kin.offers.as_ref().filter(|_| event == Event::Asking).map(|offers| {
+                let labels: Vec<&str> = offers.options().iter().map(|choice| choice.label.as_str()).collect();
+                format!(" | offers: {}", labels.join(" / "))
+            });
+            out.push(format!("family bar row: {} | {}{asks}{}", kin.name, event.words(), offers.unwrap_or_default()));
         }
         out
     }
@@ -123,6 +135,7 @@ impl ChatView {
         let shown: Vec<u32> = bar.kids.iter().map(|kin| kin.pane).collect();
         for gone in self.family.shown.iter().filter(|pane| !shown.contains(pane)) {
             names(*gone).iter().for_each(|name| forget_named(name));
+            forget_named(&choose_names(*gone));
         }
         self.family.shown = shown;
         if bar.is_empty() {
@@ -135,15 +148,16 @@ impl ChatView {
         if bar.cost.words().is_none() || bar.kids.is_empty() {
             crate::probe::forget_exact("chat-family-cost");
         }
-        // A place to answer for each pane that asks, and none for a pane that does not.
-        self.family.fields.retain(|pane, _| bar.kids.iter().any(|kin| kin.pane == *pane && kin.look == Look::Waiting));
-        for kin in bar.kids.iter().filter(|kin| kin.look == Look::Waiting) {
+        // A place to answer for each pane that asks and has no offers to press, and none for a pane that does not ask or has some.
+        self.family.fields.retain(|pane, _| bar.kids.iter().any(|kin| kin.pane == *pane && kin.look == Look::Waiting && kin.offers.is_none()));
+        for kin in bar.kids.iter().filter(|kin| kin.look == Look::Waiting && kin.offers.is_none()) {
             self.family.fields.entry(kin.pane).or_insert_with(|| cx.new(|cx| Field::new("Answer\u{2026}", theme, 12.5, window, cx)));
         }
         let open = !self.family.shut && !bar.kids.is_empty();
         if !open {
             for kin in &bar.kids {
                 names(kin.pane).iter().for_each(|name| forget_named(name));
+                forget_named(&choose_names(kin.pane));
             }
         }
         // A chip that a row no longer has (Stop of a pane that is no longer at work, the place to answer of a pane that no longer asks) is
@@ -151,9 +165,15 @@ impl ChatView {
         for kin in bar.kids.iter().filter(|kin| open && !matches!(kin.look, Look::Working | Look::Waiting)) {
             forget_named(&format!("chat-family-stop-{}", kin.pane));
         }
-        for kin in bar.kids.iter().filter(|kin| open && kin.look != Look::Waiting) {
+        for kin in bar.kids.iter().filter(|kin| open && (kin.look != Look::Waiting || kin.offers.is_some())) {
             forget_named(&format!("chat-family-answer-{}", kin.pane));
             forget_named(&format!("chat-family-field-{}", kin.pane));
+        }
+        // The buttons of the offers are drawn again as the pane has them now, as many as it has: the names of the last frame go before it.
+        if open {
+            for kin in &bar.kids {
+                forget_named(&choose_names(kin.pane));
+            }
         }
         let view = cx.entity().downgrade();
         let rows = open.then(|| {
@@ -365,8 +385,9 @@ fn kin_row(kin: &Kin, event: Event, answer: Option<(Entity<Field>, bool)>, theme
     named(div().w_full().flex().flex_col().gap(px(anatomy::ROW_GAP)).child(line).children(under), move || names(pane)[0].clone()).into_any_element()
 }
 
-/// What stands under the row of a pane that asks: its question, and the well to answer it in with the button that sends the answer. Enter
-/// sends it as well, and Escape gives the keyboard back to the field of the chat.
+/// What stands under the row of a pane that asks: its question, and what the person does about it. An ask that offers things to press has
+/// them as buttons (`offer_buttons`) and no well: the answer is one of them. An ask that has none needs words, and has the well to write
+/// them in with the button that sends them. Enter sends them as well, and Escape gives the keyboard back to the field of the chat.
 fn ask_under(kin: &Kin, answer: Option<(Entity<Field>, bool)>, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
     let pane = kin.pane;
     let question = kin.said.as_deref().map(str::trim).filter(|said| !said.is_empty()).map(|said| {
@@ -379,7 +400,7 @@ fn ask_under(kin: &Kin, answer: Option<(Entity<Field>, bool)>, theme: Theme, vie
             .text_color(theme.text)
             .child(SharedString::from(said.to_string()))
     });
-    let place = answer.map(|(field, focused)| {
+    let place = kin.offers.as_ref().map(|offers| offer_buttons(pane, offers, theme, view)).or_else(|| answer.map(|(field, focused)| {
         let (send, keyed, shut) = (view.clone(), view.clone(), view.clone());
         let state = if focused { FieldState::Focused } else { FieldState::Rest };
         let well = div()
@@ -403,7 +424,39 @@ fn ask_under(kin: &Kin, answer: Option<(Entity<Field>, bool)>, theme: Theme, vie
             send.update(cx, |this, cx| this.family_answer(pane, window, cx)).ok();
         });
         div().w_full().flex().items_center().gap(px(anatomy::GAP)).child(well).child(button)
-    });
+    }));
     // In line with the name, past the mark of the row.
     div().w_full().flex().flex_col().gap(px(anatomy::ROW_GAP)).pl(px(14.0 + anatomy::GAP)).children(question).children(place).into_any_element()
+}
+
+/// The offers of the ask of a pane as buttons, the Board's way (`ask_buttons`): in the agent's order, the first that does not refuse filled
+/// and the others a quiet tone, each cut to the letters the Board's card gives it (`family::OFFER_LETTERS`) and no wider than the row. They
+/// stand side by side and wrap where the pane is narrow, or one under the other where the Board's card would put them so
+/// (`Offers::in_column`). A press says which offer it was (`ChatEvent::FamilyChoose`); the window presses it as it presses the card's. They
+/// are no stops of the Tab key, as the words of the row are not: Tab belongs to the pane.
+fn offer_buttons(pane: u32, offers: &Offers, theme: Theme, view: &WeakEntity<ChatView>) -> Div {
+    let primary = offers.primary();
+    let column = offers.in_column();
+    let buttons = offers.options().iter().enumerate().filter_map(|(at, choice)| {
+        let press = offers.press(at)?;
+        let kind = if Some(at) == primary { widgets::Kind::Primary } else { widgets::Kind::Secondary };
+        let label = SharedString::from(widgets::tip_words(&choice.label, family::OFFER_LETTERS));
+        let chosen = view.clone();
+        let button = widgets::button(SharedString::from(format!("chat-family-choose-{pane}-{at}")), label, kind, theme)
+            .max_w_full()
+            .tab_stop(false)
+            .on_click(move |_: &ClickEvent, _, cx| {
+                let press = press.clone();
+                chosen.update(cx, |_, cx| cx.emit(ChatEvent::FamilyChoose(pane, press))).ok();
+            });
+        Some(named(button, move || format!("chat-family-choose-{pane}-{at}")).into_any_element())
+    });
+    div()
+        .w_full()
+        .min_w_0()
+        .flex()
+        .gap(px(design::SM))
+        .when(column, |this| this.flex_col().items_start())
+        .when(!column, |this| this.flex_row().flex_wrap())
+        .children(buttons)
 }

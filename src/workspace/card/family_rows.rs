@@ -134,13 +134,41 @@ impl Workspace {
                         };
                         // A pane's own words are read by the person, but a key in them is taken out here as it is in the lines of the feed.
                         let said = said.map(|said| crate::report::redact(&said));
-                        family::Kin { pane, name, look: agent.look, said }
+                        let offers = (agent.look == rail::Look::Waiting).then(|| self.offers_of(pane, agent, cx)).flatten();
+                        family::Kin { pane, name, look: agent.look, said, offers }
                     }
-                    None => family::Kin { pane, name: self.name_of(pane, &shown.terminal.read(cx).heading()), look: rail::Look::Idle, said: None },
+                    None => family::Kin { pane, name: self.name_of(pane, &shown.terminal.read(cx).heading()), look: rail::Look::Idle, said: None, offers: None },
                 })
             })
             .collect();
         family::Bar::new(kids, refused).with_cost(self.family_cost(&[chat], &agents, cx))
+    }
+
+    /// What the ask of the pane offers to press, as the card of its tab on the Board has it (`card_ask_of`: the same queue of asks, and for a
+    /// Terminal agent the dialog that is on its screen, read as a list). None when the ask offers nothing to press (it needs words) and when
+    /// nothing in the queue asks of the pane.
+    fn offers_of(&self, pane: PaneId, agent: &rail::Agent, cx: &gpui_kit::App) -> Option<family::Offers> {
+        use crate::waiting::Source;
+        let item = self.waiting_items_of(agent, cx).into_iter().next()?;
+        let mut options = item.options;
+        if options.is_empty()
+            && let Some(menu) = self.pane_screen_marked(pane, cx).as_deref().and_then(crate::menu::find)
+        {
+            options = crate::waiting::choices(&menu.options);
+        }
+        family::Offers::new(options, item.source == Source::Acp)
+    }
+
+    /// An offer of the ask of a pane that the chat started was pressed in the bar over its field. The press is the Board's, made for the tab
+    /// the pane is in (`board_choose` is the one place that says what a press does: a Thread answers in its own words, a Terminal agent's
+    /// dialog is typed by the shell after its hold, and an offer that cannot be pressed from here opens the tab). A pane that is in no tab is
+    /// gone, and nothing is pressed.
+    pub(in crate::workspace) fn family_choose(&mut self, pane: PaneId, press: &family::Press, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ix) = self.tabs.iter().position(|tab| tab.root.contains(pane)) else {
+            return;
+        };
+        let pressed = crate::workspace::overview::OfferPressed { option: press.option, risk: press.risk, label: press.label.clone(), thread: press.thread };
+        self.board_choose(ix, Some(pane), &pressed, window, cx);
     }
 
     /// What the family under the panes `heads` cost so far, as the agents in it say (`family::cost_under`). Only a Thread tells: it keeps

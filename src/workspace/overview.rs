@@ -14,8 +14,10 @@ use gpui_kit::{BorderStyle, Bounds, ContentMask, Corners, Div, Pixels, fill, qua
 
 /// The cards of the Board: their facts, their buttons, and what is read for them.
 mod board;
-/// What a button of a card does: the card of a tab on the strip, which asks for the person, has the two of the Board's.
-pub(super) use board::Act;
+/// What a button of a card does: the card of a tab on the strip, which asks for the person, has the two of the Board's. `OfferPressed` is
+/// an offer of an ask that was pressed (the Board's `Pressed`, which this file's `Pressed` of the bar's door is not), which the bar over a
+/// Manager's field presses the same way (`Workspace::family_choose`).
+pub(super) use board::{Act, Pressed as OfferPressed};
 /// Stop on the card of an agent at work: how a press stands (`Stop`), what the card says while it waits, and what it does to the agents.
 mod stop;
 /// Merge on the card of a task that is done: when its pull request is ready, what its card says before and after, and what the Board keeps

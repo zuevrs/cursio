@@ -5,6 +5,7 @@
 //! that was begun by a pane that was begun by another stands under the head of the line.
 
 use crate::rail::Look;
+use crate::waiting::{Choice, Risk};
 use crate::wire::FeedKind;
 
 /// A pane that no listed pane began, and the listed panes that stand under it.
@@ -176,6 +177,69 @@ pub struct Kin {
     pub look: Look,
     /// What it asks while it waits (the question itself), else what it does.
     pub said: Option<String>,
+    /// What it offers to press while it asks, as its card on the Board has it: none for a pane that asks in words (it needs an answer
+    /// that is written) and for a pane that asks nothing.
+    pub offers: Option<Offers>,
+}
+
+// ---- what a pane that asks offers to press -------------------------------------------------------------------------------------
+
+/// How many letters an offer has on its button before it is cut short (`widgets::tip_words`): a dialog's own offer can be a sentence
+/// (`Yes, and don't ask again for psql commands in ...`). It is the Board's number for the card of the same ask (`OPTION_MOST` in
+/// `workspace/overview/trays_ask.rs`), said here once more because the chat that draws the bar cannot call the Board: the window's tests
+/// pin the two together (`family_decide_tests.rs`).
+pub const OFFER_LETTERS: usize = 26;
+
+/// What a pane that asks offers to press: the offers of the ask itself, in the agent's order, each with how much it costs to say yes, and
+/// whether the ask is a Thread's (its own buttons can be pressed from another place of the window) or a Terminal agent's (a dialog on
+/// its screen). The bar over a Manager's field draws them as the Board's card of the same ask does (`ask_buttons`), and a press of one is
+/// the Board's press (`Workspace::board_choose`), so what the person reads and what is sent are the same in both. An ask that offers
+/// nothing has no `Offers`: it needs words, and the bar keeps its well for it as the Board keeps its `Open`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Offers {
+    options: Vec<Choice>,
+    thread: bool,
+}
+
+/// An offer of an ask that was pressed in the bar: its place in the agent's list, how much it costs to say yes, the words it was drawn
+/// with (what the window checks a Terminal agent's dialog against before it types), and whether the ask is a Thread's or a Terminal
+/// agent's. It is what the Board's card makes of the same press (`Pressed`), in plain fields, because the chat knows no panes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Press {
+    pub option: usize,
+    pub risk: Risk,
+    pub label: String,
+    pub thread: bool,
+}
+
+impl Offers {
+    /// The offers of an ask in the agent's order, or none when it made none.
+    pub fn new(options: Vec<Choice>, thread: bool) -> Option<Offers> {
+        (!options.is_empty()).then_some(Offers { options, thread })
+    }
+
+    /// The offers, in the agent's order.
+    pub fn options(&self) -> &[Choice] {
+        &self.options
+    }
+
+    /// The offer that is the thing to do here, which is filled: the first that does not refuse (a refusal never is, however the agent
+    /// ordered its list), as the Board's card has it.
+    pub fn primary(&self) -> Option<usize> {
+        self.options.iter().position(|choice| choice.risk != Risk::Deny)
+    }
+
+    /// Whether the offers go one under the other, each on a row of its own: more than two of them, one of which has a long word. Short
+    /// ones stand side by side and wrap. The Board's card has the same rule (`ask_in_column`).
+    pub fn in_column(&self) -> bool {
+        self.options.len() > 2 && self.options.iter().any(|choice| choice.label.chars().count() > 14)
+    }
+
+    /// The press of the offer at `at`, as the card of the same ask makes it; none for a place the list does not have.
+    pub fn press(&self, at: usize) -> Option<Press> {
+        let choice = self.options.get(at)?;
+        Some(Press { option: at, risk: choice.risk, label: choice.label.clone(), thread: self.thread })
+    }
 }
 
 /// What each pane did last, from the lines that the feed of a manager has (`lines` are newest first, as `manager::lines` gives them): the first
@@ -841,7 +905,54 @@ mod tests {
     }
 
     fn kin(pane: u32, look: Look, said: Option<&str>) -> Kin {
-        Kin { pane, name: format!("agent {pane}"), look, said: said.map(str::to_string) }
+        Kin { pane, name: format!("agent {pane}"), look, said: said.map(str::to_string), offers: None }
+    }
+
+    fn offers(labels: &[&str], thread: bool) -> Option<Offers> {
+        Offers::new(crate::waiting::choices(labels), thread)
+    }
+
+    #[test]
+    fn an_ask_that_offers_nothing_has_no_offers_and_any_other_keeps_the_agents_order() {
+        assert_eq!(offers(&[], true), None, "a question that needs words has a well, not buttons");
+        let three = offers(&["Allow once", "Allow always", "Reject"], true).expect("three offers");
+        let words: Vec<&str> = three.options().iter().map(|choice| choice.label.as_str()).collect();
+        assert_eq!(words, ["Allow once", "Allow always", "Reject"]);
+        assert!(three.press(0).is_some_and(|press| press.thread), "a Thread's ask says so in each press");
+        assert!(offers(&["Yes"], false).expect("one offer").press(0).is_some_and(|press| !press.thread));
+    }
+
+    #[test]
+    fn the_first_offer_that_does_not_refuse_is_the_one_to_do_and_a_refusal_never_is() {
+        let primary = |labels: &[&str]| offers(labels, true).expect("offers").primary();
+        assert_eq!(primary(&["Allow once", "Allow always", "Reject"]), Some(0));
+        // An agent that lists its refusal first still has the first thing that lets it go on filled.
+        assert_eq!(primary(&["Reject", "Allow once"]), Some(1));
+        assert_eq!(primary(&["No", "Cancel"]), None, "when every offer refuses none is the thing to do");
+        // An offer that says nothing of what it does is not a refusal.
+        assert_eq!(primary(&["Maybe", "No"]), Some(0));
+    }
+
+    #[test]
+    fn offers_go_in_a_column_when_there_are_more_than_two_and_one_has_a_long_word() {
+        let column = |labels: &[&str]| offers(labels, true).expect("offers").in_column();
+        assert!(!column(&["Allow once", "Always allow", "Reject"]), "short words stand side by side");
+        assert!(!column(&["Yes, and do not ask again for this", "No"]), "two offers never go in a column");
+        assert!(column(&["Yes", "Yes, and do not ask again for this", "No"]));
+        // Fourteen letters is not long, fifteen is.
+        assert!(!column(&["abcdefghijklmn", "a", "b"]));
+        assert!(column(&["abcdefghijklmno", "a", "b"]));
+    }
+
+    #[test]
+    fn a_press_says_what_the_boards_card_says_of_the_same_offer() {
+        let ask = offers(&["Allow once", "Allow always", "Reject"], true).expect("offers");
+        let want = [(0, Risk::Allow, "Allow once"), (1, Risk::Always, "Allow always"), (2, Risk::Deny, "Reject")];
+        for (at, risk, label) in want {
+            assert_eq!(ask.press(at), Some(Press { option: at, risk, label: label.to_string(), thread: true }));
+        }
+        assert_eq!(ask.press(3), None, "a place the list does not have is no press");
+        assert!(!offers(&["Yes"], false).expect("offers").press(0).expect("a press").thread, "a Terminal agent's ask says so");
     }
 
     #[test]
