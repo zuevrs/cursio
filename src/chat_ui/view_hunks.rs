@@ -117,6 +117,7 @@ impl ChatView {
     /// The chip of the model: the agent's mark, the model's name and, after it and dimmer, with no dot between, how much it thinks
     /// (`with_effort`; the bar asks for the chip without that word where the room is short). What it opens is for `model_menu::opens` to
     /// say: nothing (a label), the one list that the agent has to show, or the first menu with a row for each of the parts.
+    #[allow(clippy::too_many_arguments)]
     fn model_chip(
         &self,
         cx: &mut Context<Self>,

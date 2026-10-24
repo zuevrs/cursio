@@ -99,13 +99,18 @@ pub(super) fn opens_with(rows: &[Row], extras: usize) -> Opens {
     if extras > 0 { Opens::Menu } else { opens(rows) }
 }
 
+/// What makes the list that opens beside a row.
+type SideList = Rc<dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu>;
+/// What a press on a row does.
+type PressDoes = Rc<dyn Fn(&mut Window, &mut App)>;
+
 /// What a row below the second hairline does.
 #[derive(Clone)]
 pub(super) enum How {
     /// A list beside the row, as the rows above have it, and how wide it is at least.
-    List(Rc<dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu>, f32),
+    List(SideList, f32),
     /// A press does it and the menu is done: a switch is turned over, a door is opened, a plugin runs.
-    Press(Rc<dyn Fn(&mut Window, &mut App)>),
+    Press(PressDoes),
 }
 
 /// A row below the second hairline (`calm::Lower`): what it says (`calm::row_words`) and what it does.
@@ -296,7 +301,7 @@ impl ModelMenu {
     fn open_side(&mut self, at: usize, keys: bool, window: &mut Window, cx: &mut Context<Self>) {
         self._rest = None;
         self.lit = Some(at);
-        let build: Rc<dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu> = match (self.part_at(at), self.extra_at(at)) {
+        let build: SideList = match (self.part_at(at), self.extra_at(at)) {
             (Some(part), _) => Rc::new(list_menu(part, &self.control, self.live.clone(), &self.view)),
             (None, Some(Extra { how: How::List(menu, _), .. })) => menu.clone(),
             _ => {
