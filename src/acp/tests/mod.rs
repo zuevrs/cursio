@@ -23,6 +23,7 @@ mod model_start;
 mod loaded_history;
 mod omp_config_files;
 mod omp_retry_line;
+mod omp_config_backup;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {

@@ -1251,6 +1251,8 @@ mod tests {
         assert_eq!(config.roles.get("default").map(String::as_str), Some("a/b"), "the other roles stay");
         let text = std::fs::read_to_string(dir.join("config.yml")).unwrap();
         assert!(text.contains("dark: gruvbox"), "and so does the rest of the file:\n{text}");
+        let kept = std::fs::read_to_string(dir.join("config.yml.cursio-backup")).expect("the file as it was is kept beside it (b32)");
+        assert_eq!(kept, "theme:\n  dark: gruvbox\nmodelRoles:\n  default: a/b\n");
         std::fs::remove_dir_all(&dir).ok();
         assert!(matches!(write_role(None, "smol", "c/d"), Err(Error::Failed(_))), "where no folder is known, nothing is written");
     }

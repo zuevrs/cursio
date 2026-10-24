@@ -42,8 +42,11 @@ fn a_config_that_is_not_there_is_made_and_the_rest_of_one_that_is_stays() {
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.starts_with("# mine\ntheme: dark\n") && text.contains("default: a/b") && text.contains("smol: x/y"), "{text}");
     assert!(text.ends_with("notes: |\n  two\n  lines\n"), "{text}");
-    let names: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
-    assert_eq!(names, ["config.yml"], "nothing is left beside it");
+    // b32: the first change of a config that was there keeps it as it was (`config.yml.cursio-backup`), so the copy is the one other
+    // file beside it; this pin said `["config.yml"]` before. No staging file is left either way.
+    let mut names: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    assert_eq!(names, ["config.yml", "config.yml.cursio-backup"], "nothing is left beside it but its copy");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
