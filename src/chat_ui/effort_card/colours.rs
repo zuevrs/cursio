@@ -15,6 +15,10 @@ const SEEN: f32 = 3.0;
 const SEEN_SLACK: f32 = 0.05;
 /// The least that words read on the card's ground.
 pub const WORDS: f32 = 4.5;
+/// The place of the last stop that has a fill: six stops are the most, and their last but one is at four fifths of the track.
+const LAST_BELOW_TOP: f32 = 0.8;
+/// The ink of a dot on a fill that white does not read on: nearly black, the same on every ground.
+const DEEP_INK: Hsla = Hsla { h: 0.0, s: 0.0, l: 0.06, a: 1.0 };
 
 /// `0xRRGGBB` as a colour.
 pub fn hex(rgb: u32) -> Hsla {
@@ -85,7 +89,12 @@ pub fn colours(theme: &Theme, look: &EffortLook, place: f32) -> Colours {
     let cell_on = theme::mix(base, glow, if dark { 0.92 } else { 0.55 });
 
     let name = theme::readable(theme::mix(base, glow, 0.35 + 0.55 * lift), card, WORDS);
-    let dot_on_fill = firmed(handle, 0.70, fill_to);
+    // A stop's dot on the fill is the handle's white where white reads 3 : 1 on the palest the fill gets (the last stop below the top, where
+    // the cells take over), and a deep ink where it does not (a pale look such as lime or cyan). It is one choice for the look and not for the
+    // place, so that the dots never flip from light to dark while the handle glides.
+    let palest = theme::mix(fill_from, glow, 0.15 + 0.55 * ease(LAST_BELOW_TOP));
+    let ink = if theme::contrast(handle, palest) >= SEEN + SEEN_SLACK { handle } else { DEEP_INK };
+    let dot_on_fill = firmed(ink, 0.70, fill_to);
     let dot_on_well = firmed(theme.text, 0.35, well);
 
     Colours { well, fill_from, fill_to, dot_on_fill, dot_on_well, show_ground, cell_off, cell_on, handle, handle_ring, glyph, glow, name }
