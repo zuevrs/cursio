@@ -1,0 +1,270 @@
+//! The one line at the end of a Thread that is at work, which says what the agent does now (`design18_thread_alive`: from the Thread alone a
+//! person could not tell whether the agent works, and in Cursor the end of the conversation says what it is doing).
+//!
+//! It is no row. It hangs under the last row of the list, in the room that the list keeps there (`rest`), so that `Spans`, the find and the
+//! selection do not know of it, and it is drawn from the same log as the fold line, so that it goes in the very frame in which the turn ends
+//! and the fold line comes. It says a verb that shimmers as the pill's does and what the verb is done to (`Reading src/main.rs`), `Working`
+//! where the agent says nothing, and from ten seconds on how long the turn has gone on. The pill keeps its own words: the line is a second
+//! place for them, in the flow where the eye already is.
+//!
+//! What it says is decided in three small steps, each one plain data so that a test needs no window: `words` (what a state of the agent says),
+//! `Standing::stands` (whether anything else in the window already says it, or asks) and `Live` (when the line comes, when it changes its
+//! words and how much room it keeps), which is told the time and reads no clock of its own.
+
+use super::*;
+
+/// The room that the line takes under the last row: the air over it and its own box.
+pub(super) const ROOM: f32 = 28.0;
+/// The air between the bottom of the last row and the line.
+const AIR: f32 = 4.0;
+/// The seconds of a turn from which the line says how long it has gone on (the pill says it from the first second).
+const TIME_FROM: u64 = 10;
+/// How long a turn must be at work before the line comes, and how long what the agent does must stand before the line takes its words: a
+/// call that is over in less than that does not make the line blink.
+const COME_AFTER: Duration = Duration::from_millis(300);
+const HOLD: Duration = Duration::from_millis(300);
+/// The most that the verb and what it is done to may be, in chars cut at a whole cluster (the box cuts a long path with an ellipsis).
+const VERB_MOST: usize = 24;
+const REST_MOST: usize = 200;
+
+/// What the line says: the verb (which shimmers), what it is done to, and how long the turn has gone on once it is long.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct LiveLine {
+    pub verb: String,
+    pub rest: String,
+    pub time: Option<String>,
+}
+
+/// The line for an agent that is at work (`working`) and does `doing` (the words of `activity`, `Reading src/main.rs`; none where it says
+/// nothing) for `secs` seconds. None where it is not at work.
+pub(super) fn words(working: bool, doing: Option<&str>, secs: u64) -> Option<LiveLine> {
+    if !working {
+        return None;
+    }
+    let (verb, rest) = doing.map(doing_parts).filter(|(verb, _)| !verb.is_empty()).unwrap_or(("Working", ""));
+    Some(LiveLine {
+        verb: crate::graphemes::head(verb, VERB_MOST).to_string(),
+        rest: crate::graphemes::head(rest, REST_MOST).to_string(),
+        time: (secs >= TIME_FROM).then(|| crate::elapsed::took_secs(secs)),
+    })
+}
+
+/// What a Thread says about itself that decides whether the line may stand.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Standing {
+    pub working: bool,
+    pub ready: bool,
+    pub over: bool,
+    /// A question or a permission waits for the person: the card over the field says it, and nothing else does.
+    pub asked: bool,
+    /// The pill says that the provider is limiting requests and when the agent tries again.
+    pub retrying: bool,
+    /// The pane's computer is gone or on its way back: the pane is veiled and says so.
+    pub link_down: bool,
+}
+
+impl Standing {
+    pub(super) fn of(log: &crate::chat::ChatLog, link_down: bool) -> Standing {
+        Standing { working: log.working.is_some(), ready: log.ready, over: log.over, asked: log.asked().is_some(), retrying: log.retry.is_some(), link_down }
+    }
+
+    /// Whether the agent is at work and nothing else in the window says so, or asks, or has gone.
+    pub(super) fn stands(self) -> bool {
+        self.working && self.ready && !self.over && !self.asked && !self.retrying && !self.link_down
+    }
+}
+
+/// What the agent does now, from the items of the conversation: the call that goes on (in the words of the cards of the tabs), or `Thinking`
+/// when its last word is a thought; none for the rest, which the line says as `Working`.
+pub(super) fn doing_of(items: &[Item]) -> Option<String> {
+    let doing = crate::activity::of_items(items, true);
+    match doing.now {
+        Some(crate::activity::Now::At { .. }) => doing.act_words(),
+        _ if matches!(items.last(), Some(Item::Thought(_))) => Some("Thinking".to_string()),
+        _ => None,
+    }
+}
+
+/// What a frame knows when the line may stand: what the agent does and for how long.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Facts {
+    pub doing: Option<String>,
+    pub secs: u64,
+}
+
+/// The facts of a conversation, none where the line may not stand. Nothing is read of the items where it may not.
+pub(super) fn facts(log: &crate::chat::ChatLog, link_down: bool) -> Option<Facts> {
+    if !Standing::of(log, link_down).stands() {
+        return None;
+    }
+    let secs = log.working.as_ref().map_or(0, |working| working.for_how_long().as_secs());
+    // A run that takes pictures says no seconds (as the pill does): what time went by is not in a picture.
+    #[cfg(feature = "offscreen")]
+    let secs = if widgets::deterministic_clock() { 0 } else { secs };
+    Some(Facts { doing: doing_of(&log.items), secs })
+}
+
+/// The words that the line stands on: what is compared to know that it changed, and held for `HOLD` before it does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Said {
+    verb: String,
+    rest: String,
+}
+
+/// What the line shows now, and how far it has come in.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Shown {
+    pub line: LiveLine,
+    /// 0 to 1: how far the line has faded in (always 1 where motion is not wanted).
+    pub alpha: f32,
+}
+
+/// What a frame is given: the line (none where there is none), the room that it keeps under the last row, and whether the frame has to
+/// ask for the next one.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Laid {
+    pub line: Option<Shown>,
+    pub room: f32,
+    pub frames: bool,
+}
+
+/// The room under the last row that the line keeps, and the move it makes between none and `ROOM`: as the room of the rest, so that where
+/// the rest keeps a room that is larger the line costs nothing, and in a pane that keeps none the end rises once when the line comes and
+/// falls once when it goes, over `Tempo::LEAVE`.
+#[derive(Default)]
+struct Reserve {
+    to: f32,
+    from: f32,
+    began: Option<Instant>,
+}
+
+impl Reserve {
+    fn at(&self, now: Instant) -> f32 {
+        let Some(began) = self.began else { return self.to };
+        let done = now.saturating_duration_since(began).as_secs_f32() / widgets::Tempo::LEAVE.time.as_secs_f32();
+        if done >= 1.0 { self.to } else { self.from + (self.to - self.from) * widgets::Tempo::LEAVE.curve.at(done) }
+    }
+
+    fn aim(&mut self, to: f32, now: Instant, moves: bool) {
+        if (to - self.to).abs() > f32::EPSILON {
+            self.from = self.at(now);
+            self.to = to;
+            self.began = moves.then_some(now);
+        }
+    }
+
+    fn moving(&self, now: Instant) -> bool {
+        self.began.is_some() && self.at(now) != self.to
+    }
+}
+
+/// What the line stands on across frames: when this stretch of work began, what was last said and since when, what the line shows and
+/// since when, and the room it keeps.
+#[derive(Default)]
+pub(super) struct Live {
+    since: Option<Instant>,
+    said: Option<(Said, Instant)>,
+    up: Option<(Said, Instant)>,
+    reserve: Reserve,
+}
+
+impl Live {
+    /// The line in the frame of `now`, from the facts of the Thread (none where the line may not stand). It comes `COME_AFTER` after the
+    /// first frame of a stretch of work and fades in; after that it takes new words only when they have stood for `HOLD`; and it goes in
+    /// the frame in which the Thread says that it may not stand. `moves` is whether motion is wanted.
+    pub(super) fn lay(&mut self, facts: Option<&Facts>, now: Instant, moves: bool) -> Laid {
+        let mut frames = false;
+        let line = match facts {
+            None => {
+                (self.since, self.said, self.up) = (None, None, None);
+                None
+            }
+            Some(facts) => {
+                let line = words(true, facts.doing.as_deref(), facts.secs).expect("the agent is at work");
+                let said = Said { verb: line.verb.clone(), rest: line.rest.clone() };
+                let since = *self.since.get_or_insert(now);
+                if self.said.as_ref().is_none_or(|(held, _)| *held != said) {
+                    self.said = Some((said.clone(), now));
+                }
+                let said_at = self.said.as_ref().map_or(now, |(_, at)| *at);
+                match self.up.as_mut() {
+                    None if now.saturating_duration_since(since) >= COME_AFTER => self.up = Some((said, now)),
+                    None => frames = true,
+                    Some((up, _)) if *up != said => {
+                        if now.saturating_duration_since(said_at) >= HOLD {
+                            *up = said;
+                        } else {
+                            frames = true;
+                        }
+                    }
+                    Some(_) => {}
+                }
+                self.up.as_ref().map(|(up, came)| {
+                    let alpha = if moves { (now.saturating_duration_since(*came).as_secs_f32() / widgets::Dur::NORMAL.as_secs_f32()).min(1.0) } else { 1.0 };
+                    Shown { line: LiveLine { verb: up.verb.clone(), rest: up.rest.clone(), time: line.time.clone() }, alpha }
+                })
+            }
+        };
+        self.reserve.aim(if line.is_some() { ROOM } else { 0.0 }, now, moves);
+        frames |= line.as_ref().is_some_and(|shown| shown.alpha < 1.0) || self.reserve.moving(now);
+        Laid { room: self.reserve.at(now), line, frames }
+    }
+}
+
+/// The clock of the line: the window's own, which a script steps by hand and a test pins.
+pub(super) fn clock() -> Instant {
+    widgets::now()
+}
+
+/// The words after the verb: a file is cut at its folder where there is no room (its name stays, as in the rows of tools), anything else
+/// is one run that is cut at its end.
+fn rest_el(verb: &str, rest: &str) -> Div {
+    let is_file = matches!(verb, "Reading" | "Editing") && !rest.contains(char::is_whitespace);
+    let (folder, name) = if is_file { crate::chat_tools::split_path(rest) } else { ("", rest) };
+    if is_file && !folder.is_empty() {
+        div()
+            .min_w_0()
+            .flex()
+            .overflow_hidden()
+            .child(div().min_w_0().truncate().child(SharedString::from(folder.to_string())))
+            .child(div().flex_none().child(SharedString::from(name.to_string())))
+    } else {
+        div().min_w_0().truncate().child(SharedString::from(rest.to_string()))
+    }
+}
+
+fn line_el(shown: &Shown, theme: Theme) -> AnyElement {
+    let line = &shown.line;
+    let verb: AnyElement = if widgets::moves() {
+        ShimmerText::new(line.verb.clone()).id("chat-live-shimmer").duration(widgets::Dur::SHIMMER).spread(widgets::SHIMMER_SPREAD).into_any_element()
+    } else {
+        SharedString::from(line.verb.clone()).into_any_element()
+    };
+    // What the line says is in the name of a second probe, so that a script reads the words from the boxes (`chat-live-says-reading-src-main-rs`).
+    let says = crate::graphemes::head(&crate::probe::slug(&format!("{} {}", line.verb, line.rest), || "words".to_string()), 64).to_string();
+    let verb = named(named(div().flex_none().child(verb), || "chat-live-verb".to_string()), move || format!("chat-live-says-{says}"));
+    let inner = div()
+        .h(px(ROOM - AIR))
+        .flex()
+        .items_center()
+        .gap(px(S1))
+        .text_size(px(THREAD_META))
+        .text_color(dim(theme))
+        .child(verb)
+        .when(!line.rest.is_empty(), |this| this.child(rest_el(&line.verb, &line.rest)))
+        .when_some(line.time.clone(), |this, time| this.child(div().flex_none().child(SharedString::from(format!("\u{b7} {time}")))));
+    named(in_column(inner), || "chat-live-line".to_string()).when(shown.alpha < 1.0, |this| this.opacity(shown.alpha)).into_any_element()
+}
+
+/// The row with the line hung under its own bottom edge, in the room that the list keeps there, when it is the last row of the list
+/// (`last`) and there is a line. It hangs under the box that the end of the list glides in (`glide`), so that it rides the glide of a row
+/// that grows and never stands over text that has not yet come in.
+pub(super) fn hang(row: AnyElement, last: bool, shown: Option<&Shown>, theme: Theme) -> AnyElement {
+    let Some(shown) = shown.filter(|_| last) else { return row };
+    div()
+        .relative()
+        .w_full()
+        .child(row)
+        .child(div().absolute().top(relative(1.0)).left_0().right_0().pt(px(AIR)).child(line_el(shown, theme)))
+        .into_any_element()
+}
