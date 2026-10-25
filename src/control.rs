@@ -11,7 +11,7 @@ use crate::config::{Config, Focus, MachineConfig, focus_for};
 use crate::menu;
 use crate::procinfo;
 use crate::remote;
-use crate::server::Line;
+use crate::server::{AgentFacts, Line, is_agent_pane};
 use crate::vendors::power::{self, Level};
 use crate::wire::{AgentState, Launch, PaneExplain, PaneInfo, Reply, Request, TabSpec};
 use serde_json::{Value, json};
@@ -1349,10 +1349,17 @@ pub(crate) fn check_helper_power(parent: Option<u32>, lines: &[&str]) -> Result<
 }
 
 /// The verdict of `check_helper_power` among the panes of the local server, with the reading of a pane's words given, so that a test says what
-/// the Manager was started with. The command line has no `started_as_agent` to ask, so a pane is an agent here when an agent said something in
-/// it, its foreground program is a known agent, or an agent of a card is found running under its shell; the `cursio` that runs this command
-/// is none of those (it is the person's own command in a plain shell).
-fn power_verdict_among(
+/// the Manager was started with.
+///
+/// Whether the pane is an agent is the server's own question, `server::is_agent_pane`, asked with the facts that the command line has (b192):
+/// that an agent said something in the pane (its status), that its foreground program is a known agent, and that an agent of a card is found
+/// running under its shell (`found`: the command line has no `started_as_agent` to ask, so it reads the process tree instead). It does NOT have
+/// what the server has, and so it answers differently from `Pane::is_agent` for a pane where only such a fact decides: a status that is only a
+/// helper's note (a person's plain shell that started a helper: the server says it is no agent, this takes it for one), a pane started with a
+/// command, and a Thread's pane (the server says agent, this does not unless an agent is found). The `cursio` that runs this command is none
+/// of these (it is the person's own command in a plain shell), which is why the foreground's being some program is no fact here.
+/// `server_power_tests.rs` has each of these in a test named for it (`agent_pane_*`).
+pub(crate) fn power_verdict_among(
     panes: &[PaneInfo],
     config: &Config,
     parent: u32,
@@ -1361,22 +1368,22 @@ fn power_verdict_among(
 ) -> Result<(), String> {
     let info = panes.iter().find(|pane| pane.id == parent);
     let words = info.and_then(words_of);
-    if let Some(info) = info
-        && info.status.is_none()
-        && !crate::server::is_agent_process(&info.process, config)
-        && words.is_none()
-    {
-        return Ok(());
+    if let Some(info) = info {
+        let facts = AgentFacts { said: info.status.is_some(), found: words.is_some(), ..AgentFacts::default() };
+        if !is_agent_pane(facts, &info.process, config) {
+            return Ok(());
+        }
     }
     let name = info.and_then(|info| info.name.clone()).unwrap_or_else(|| format!("pane {parent}"));
     power::verdict(asked, &name, words.as_deref())
 }
 
-/// Whether a `PaneInfo` is an agent pane (and not a plain shell) for counting subagent depth.
+/// Whether a `PaneInfo` is an agent pane (and not a plain shell) for counting subagent depth: `server::is_agent_pane` with the facts that the
+/// command line has (a status, a known agent's program) and the one reading of its own, that any program that is not a shell (or tmux) counts
+/// (`AgentFacts::any_program`), which is wider than the server's `Pane::is_agent` and kept so (b192). It cannot tell a helper's note from what
+/// an agent said, and has nothing of how the pane was started or whether it runs a Thread. `server_power_tests.rs` says where that shows.
 pub(crate) fn is_agent_info(info: &PaneInfo, config: &Config) -> bool {
-    info.status.is_some()
-        || crate::server::is_agent_process(&info.process, config)
-        || (!procinfo::is_shell(&info.process) && info.process != "tmux")
+    is_agent_pane(AgentFacts { said: info.status.is_some(), any_program: true, ..AgentFacts::default() }, &info.process, config)
 }
 
 pub(crate) fn relations_of(panes: &[PaneInfo], config: &Config) -> Vec<crate::server::Relation> {
@@ -3116,7 +3123,9 @@ pub(crate) fn shared_folder_note(panes: &[PaneInfo], parent: u32, new_pane: u32,
         .iter()
         .filter(|other| other.id != new_pane && other.parent == Some(parent) && other.exited.is_none())
         .filter(|other| {
-            other.status.is_some() || is_thread_program(&other.process) || crate::server::is_agent_process(&other.process, config)
+            // The command line cannot see whether a pane holds the key of a Thread, so a Thread's program stands for it (`AgentFacts::thread`).
+            let facts = AgentFacts { said: other.status.is_some(), thread: is_thread_program(&other.process), ..AgentFacts::default() };
+            is_agent_pane(facts, &other.process, config)
         })
         .filter(|other| other.cwd.as_deref().is_some_and(|there| same_pane_folder(there, folder)))
         .min_by_key(|other| other.id)?;
