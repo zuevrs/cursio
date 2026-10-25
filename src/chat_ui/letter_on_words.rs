@@ -18,17 +18,23 @@ use gpui_kit::Keystroke;
 const PLAIN_PUNCTUATION: &str = ".,;:!?()[]{}-_=+/\\|@#$%&*<>";
 
 /// The text that a key puts in the field when the keyboard is on the words: the one character of a letter, a digit, a space or a plain mark, with
-/// Shift or without. None for everything else (see the top of the file).
-pub(super) fn letter_of(keys: &Keystroke) -> Option<&str> {
+/// Shift or without. None for everything else (see the top of the file). A keystroke that names one character and carries none (what a script's
+/// `key q` sends; the keyboard of a Mac always gives a letter its character) is that character, so that a script can walk the same road.
+pub(super) fn letter_of(keys: &Keystroke) -> Option<String> {
     let modifiers = keys.modifiers;
     if modifiers.control || modifiers.platform || modifiers.alt || modifiers.function {
         return None;
     }
-    let text = keys.key_char.as_deref()?;
+    let text = match keys.key_char.as_deref() {
+        Some(text) => text,
+        None if keys.key == "space" => " ",
+        None if !modifiers.shift && keys.key.chars().count() == 1 => keys.key.as_str(),
+        None => return None,
+    };
     let mut chars = text.chars();
     let (first, rest) = (chars.next()?, chars.next());
     let plain = first == ' ' || first.is_alphanumeric() || PLAIN_PUNCTUATION.contains(first);
-    (rest.is_none() && plain).then_some(text)
+    (rest.is_none() && plain).then(|| text.to_string())
 }
 
 /// Whether the keyboard's input source is one that composes (an input mode that is not a plain Roman layout: Kotoeri, Pinyin, Hangul): the first
@@ -115,7 +121,7 @@ impl ChatView {
         }
         self.let_go_of_selection(window, cx);
         window.focus(&self.focus, cx);
-        self.type_text(text, window, cx);
+        self.type_text(&text, window, cx);
         self.letters_by_hand = true;
         cx.notify();
         true
@@ -135,11 +141,20 @@ mod tests {
     #[test]
     fn letters_digits_space_and_plain_marks_are_taken_with_shift_or_without() {
         for text in ["a", "Z", "ы", "Ж", "7", " ", "/", "@", "#", "?", "-"] {
-            assert_eq!(letter_of(&key(text)), Some(text), "{text:?}");
+            assert_eq!(letter_of(&key(text)).as_deref(), Some(text), "{text:?}");
         }
         let mut shifted = key("A");
         shifted.modifiers.shift = true;
-        assert_eq!(letter_of(&shifted), Some("A"));
+        assert_eq!(letter_of(&shifted).as_deref(), Some("A"));
+    }
+
+    #[test]
+    fn a_keystroke_that_names_one_character_and_carries_none_is_that_character_unless_it_is_shifted() {
+        assert_eq!(letter_of(&Keystroke::parse("q").unwrap()).as_deref(), Some("q"));
+        assert_eq!(letter_of(&Keystroke::parse("space").unwrap()).as_deref(), Some(" "));
+        assert_eq!(letter_of(&Keystroke::parse("shift-q").unwrap()), None);
+        assert_eq!(letter_of(&Keystroke::parse("cmd-q").unwrap()), None);
+        assert_eq!(letter_of(&Keystroke::parse("enter").unwrap()), None);
     }
 
     #[test]
