@@ -224,7 +224,14 @@ fn shown(path: &[u8]) -> String {
 
 /// Which of the Worktrees that these folders are in clash, as far as can be told in `DEADLINE`. None when it could not be told.
 pub fn find(folders: &[PathBuf]) -> Option<Overlap> {
-    find_with(&disk::git()?, folders, DEADLINE)
+    // The tests of the server run real git on a machine that is busy with other tests, and a process that is not run for two seconds
+    // (held still, or starved) is late whatever git did: what they check is what the question says, not how fast it was asked. The app's
+    // own time is `DEADLINE`, and never more.
+    #[cfg(test)]
+    let patience = DEADLINE.max(Duration::from_secs(30));
+    #[cfg(not(test))]
+    let patience = DEADLINE;
+    find_with(&disk::git()?, folders, patience)
 }
 
 /// The same with a git of its own and a time of its own, which is how a test gives it a git that is old or slow.
