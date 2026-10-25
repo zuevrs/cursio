@@ -72,6 +72,8 @@ impl Render for ChatView {
         // much it thinks in it: a level that the chip does not say any more, or a mode that the agent no longer has, is not where it was.
         forget_named("chat-setting-");
         forget_named("chat-model-");
+        // The card of the effort row, beside those rows: its box and the stops are drawn only while the card is open.
+        forget_named("chat-effort-");
         forget_named("chat-opt-");
         // The words, the dot, the note and the brain of the rows of those menus (`chat-menu-mode-plan-note`): they go with the menu, as its rows do.
         forget_named("chat-menu-");

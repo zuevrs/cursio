@@ -346,7 +346,8 @@ impl Render for EffortCard {
         }
 
         // ---- the clock of the show, and the one task that asks for the next frame
-        let running = motion && top && window.is_window_active();
+        // `notify::window_active` is the window's own answer, or what a script said with `active yes|no` (an offscreen window never gets the keyboard).
+        let running = motion && top && crate::notify::window_active(window);
         if top {
             self.top_since.get_or_insert(now);
         } else {
