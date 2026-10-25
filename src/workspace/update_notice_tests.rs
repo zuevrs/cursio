@@ -15,11 +15,9 @@ use gpui_kit::TestAppContext;
 const REPO: &str = "cursio-dev/cursio";
 const INSTALLED: &str = "0.1.0-alpha.1";
 
-/// A folder of this test's own.
+/// A folder of this test's own: new and empty, and gone when the test ends, whether it passed or failed.
 fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("cursio-update-window-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::testkit::scratch::fresh(&format!("update-window-{name}"));
     assert!(!dir.to_string_lossy().contains('\''), "the script below quotes the folder in single quotes");
     dir
 }
