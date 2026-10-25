@@ -94,8 +94,9 @@ fn drawn(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Boxes {
     cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap()
 }
 
-/// The first menu of the model's chip over `list` with `lit` the agent's level, and the card open beside the `Effort` row, as a press on the
-/// row opens it. The keyboard was in the field to write in, where it is when a Thread opens.
+/// The first menu of the model's chip over `list` with `lit` the agent's level, and the block of the levels under its rows, which is there
+/// from the first frame (MENDED for `build43_effort_in_menu`: it was a card that a press on the row of `Effort` opened beside the menu, and
+/// there is no such row any more). No list is open. The keyboard was in the field to write in, where it is when a Thread opens.
 fn card_over(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, list: &[(&str, &str, &str)], lit: &str) -> Boxes {
     // A menu that is open is shut by Escape in updates of their own, the executor running after each (a card first, and then the menu): the
     // keyboard is in the menu, so this comes before the keyboard is put in the field.
@@ -111,9 +112,24 @@ fn card_over(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity
         window.focus(&field, cx);
     })
     .unwrap();
-    let first = menu_boxes(cx, handle, terminal, view, "Claude", &settings_with(list, lit), 0);
-    assert!(first.contains_key("chat-model-row-effort"), "the first menu has the row of Effort: {:?}", names_with(&first, "chat-"));
-    cx.update_window(handle, |_, window, cx| open_part(window, cx, "effort")).unwrap()
+    let items = settings_with(list, lit);
+    let boxes = cx
+        .update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(860.0), px(760.0)));
+            window.bounds_changed(cx);
+            terminal.update(cx, |terminal, cx| {
+                let hello = Event::Hello { who: "Claude".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) };
+                terminal.hears(&[hello, Event::Settings { items: items.clone() }], cx);
+            });
+            view.update(cx, |_, cx| cx.notify());
+            window.render_frame(cx);
+            window.click(("setting", chip_of(&items, "model")), cx);
+            window.render_frame(cx);
+            drawn_again(window, cx)
+        })
+        .unwrap();
+    assert!(boxes.contains_key("chat-effort-card") && !boxes.contains_key("chat-model-row-effort"), "the first menu has the block and no row of Effort: {:?}", names_with(&boxes, "chat-"));
+    boxes
 }
 
 /// The first menu over `list` with no list beside it, and the card opened the way a keyboard opens it: Down to the row of `Effort`, Right.
@@ -149,26 +165,27 @@ fn stop_at(boxes: &Boxes, index: usize, count: usize) -> f32 {
     track.0 + x_of(index as f32 / (count - 1) as f32, track.2)
 }
 
+// MENDED for `build43_effort_in_menu` (it was `the_card_stands_at_the_right_of_the_menu_with_a_stop_for_each_level_and_the_names_a_script_knows_it_by`):
+// the block is inside the menu's panel, under its rows, and no stop is named as a row of a side list any more (`chat-model-side-row-N`): the list of
+// the Model row can be open beside the same menu, and a script that presses its rows by those names must not find a stop of the same name.
 #[gpui_kit::test]
-fn the_card_stands_at_the_right_of_the_menu_with_a_stop_for_each_level_and_the_names_a_script_knows_it_by(cx: &mut TestAppContext) {
+fn the_block_stands_in_the_menu_with_a_stop_for_each_level_and_the_names_a_script_knows_it_by(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     without_motion(cx, |cx| {
         let boxes = card_over(cx, handle, &terminal, &view, &FIVE, "medium");
         let (menu, card) = (boxes["chat-model-menu"], boxes["chat-effort-card"]);
-        assert!(card.0 >= menu.0 + menu.2 - 0.5 && card.0 <= menu.0 + menu.2 + 8.0, "the card is at the right of the menu, and close: {card:?} {menu:?}");
-        assert!((card.1 - menu.1).abs() <= 2.0, "its top is level with the menu's top: {card:?} {menu:?}");
+        assert!(within(card, menu), "the block is inside the panel of the menu: {card:?} {menu:?}");
+        assert!(card.1 >= boxes["chat-model-row-model"].1 + boxes["chat-model-row-model"].3, "and under its rows: {card:?}");
         assert!((card.2 - CARD_W).abs() <= 0.5, "it is as wide as it is made: {card:?}");
         for name in ["chat-effort-title", "chat-effort-name", "chat-effort-faster", "chat-effort-smarter", "chat-effort-track", "chat-effort-handle"] {
-            assert!(boxes.contains_key(name) && within(boxes[name], card), "{name} is drawn inside the card: {:?} {card:?}", boxes.get(name));
+            assert!(boxes.contains_key(name) && within(boxes[name], card), "{name} is drawn inside the block: {:?} {card:?}", boxes.get(name));
         }
         let stops = names_with(&boxes, "chat-effort-stop-");
         assert_eq!(stops, ["chat-effort-stop-0", "chat-effort-stop-1", "chat-effort-stop-2", "chat-effort-stop-3", "chat-effort-stop-4"], "a stop for each level, in order along the track");
         // The names that the rows of the list had, so that what knew them goes on knowing them.
         let rows = names_with(&boxes, "chat-setting-effort-");
         assert_eq!(rows, ["chat-setting-effort-default", "chat-setting-effort-low", "chat-setting-effort-medium", "chat-setting-effort-high", "chat-setting-effort-max"]);
-        let side = names_with(&boxes, "chat-model-side-row-");
-        assert_eq!(side.len(), 5, "and the names of the rows of the side: {side:?}");
-        assert!(boxes.contains_key("chat-model-row-effort-lit"), "the row that the card belongs to is the lit one");
+        assert!(names_with(&boxes, "chat-model-side-row-").is_empty(), "no stop is a row of a side list: {:?}", names_with(&boxes, "chat-model-side-row-"));
         assert!(!boxes.keys().any(|name| name.starts_with("chat-level-")), "nothing is the old pill: {:?}", names_with(&boxes, "chat-level"));
         // The handle is on the stop of the level in use, which is the middle one of the five.
         assert!((handle_at(&boxes) - stop_at(&boxes, 2, 5)).abs() <= 1.5, "the handle stands on `Medium`: {:?}", boxes.get("chat-effort-handle"));

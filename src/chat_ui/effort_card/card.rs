@@ -1,6 +1,7 @@
-//! The card that stands beside the lit `Effort` row of the model's menu: the title and the lit level's name, `Faster` and `Smarter` over the
-//! ends of a track with a stop for each level the agent has, the handle, `Recommended` under the agent's own default, and at the top stop the
-//! show of the agent's look (`vendors::effort_look`, drawn by `paint`).
+//! The block that stands under the rows of the model's menu, in the same panel (it stood in a card beside the lit `Effort` row until
+//! `build43_effort_in_menu`): the title and the lit level's name, `Faster` and `Smarter` over the ends of a track with a stop for each level the
+//! agent has, the handle, `Recommended` under the agent's own default, and at the top stop the show of the agent's look (`vendors::effort_look`,
+//! drawn by `paint`). It draws no panel of its own: the menu's is the one it stands in.
 //!
 //! The kit's slider is only the behaviour here, as it was for the pill that this card replaces (`git log -- src/chat_ui/level_slider.rs`): its
 //! track is what is pressed, its indicator the length the handle runs over, and what it says is the stop under the hand. Everything that is
@@ -10,13 +11,13 @@
 //!
 //! A choice goes the way a row's press does, `ChatView::set`: a press on the track or a stop, a drag that is let go, and the arrow keys each ask
 //! the agent once for the stop they end on. A drag asks nothing until it lets go; the handle follows the hand between the stops and goes to the
-//! nearest one. The card stays open after the pointer has chosen, so that the choice is seen (and the show of the top stop with it); Return is
-//! the end of the whole menu, as it is on a row, and Escape shuts the card and leaves the first menu.
+//! nearest one. The menu stays open after the pointer has chosen, so that the choice is seen (and the show of the top stop with it); Return is
+//! the end of the whole menu, as it is on a row, and Escape shuts the menu.
 //!
-//! Names for scripts: the card `chat-effort-card`, the track `chat-effort-track`, each stop's zone `chat-effort-stop-N` and also the names that
-//! the rows of the list had (`chat-setting-{id}-{value}`, `chat-model-side-row-N`), the handle `chat-effort-handle`, the lit level's name
-//! `chat-effort-name`, `chat-effort-recommended`, the ends `chat-effort-faster` and `chat-effort-smarter`, the agent's words about the lit level
-//! `chat-effort-note` and its refusal `chat-effort-refusal`.
+//! Names for scripts: the block `chat-effort-card`, the track `chat-effort-track`, each stop's zone `chat-effort-stop-N` and also the name that
+//! the rows of the list had (`chat-setting-{id}-{value}`), the handle `chat-effort-handle`, the lit level's name `chat-effort-name`,
+//! `chat-effort-recommended`, the ends `chat-effort-faster` and `chat-effort-smarter`, the agent's words about the lit level `chat-effort-note`
+//! and its refusal `chat-effort-refusal`; the menu names the hairline over the block `chat-effort-rule`.
 
 use super::arrival;
 use super::colours::{self, Colours};
@@ -29,7 +30,6 @@ use crate::vendors::{DEFAULT_EFFORT_LOOK, EffortLook};
 use gpui_kit::base::actions::{Confirm, SelectDown, SelectLeft, SelectRight, SelectUp};
 use gpui_kit::base::{Slider as Behaviour, SliderIndicator, SliderTrack};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
-use gpui_kit::component::ThemeStyled as _;
 use gpui_kit::{Focusable, FontWeight, Hsla, Subscription};
 use std::time::{Duration, Instant};
 
@@ -464,10 +464,11 @@ impl Render for EffortCard {
             let zone = div().absolute().top_0().h_full();
             let zone = if ix == 0 { zone.left(px(-PAD)) } else { zone.left(relative(cuts[ix - 1])) };
             let zone = if ix == count - 1 { zone.right(px(-PAD)) } else { zone.right(relative(1.0 - cuts[ix])) };
-            let (id, side) = (stops.id.clone(), format!("chat-model-side-row-{ix}"));
+            let id = stops.id.clone();
             let zone = named(zone, move || format!("chat-effort-stop-{ix}"));
-            let zone = named(zone, move || format!("chat-setting-{id}-{slug}"));
-            zones.push(named(zone, move || side));
+            // A stop is no row of a side list, so it has no `chat-model-side-row-N`: the list of the Model row can be open beside the same menu,
+            // and a script that presses its rows by those names must never find a stop of the same name.
+            zones.push(named(zone, move || format!("chat-setting-{id}-{slug}")));
         }
         // The handle's own box, which a script presses or drags: the canvas draws it, and this says where it is.
         let handle = named(
@@ -574,7 +575,6 @@ impl Render for EffortCard {
                 }))
                 .role(gpui_kit::Role::Group)
                 .aria_label(SharedString::from(said))
-                .popover_style(cx)
                 .w(px(CARD_W))
                 .p(px(CARD_PAD))
                 .flex()

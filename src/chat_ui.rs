@@ -144,8 +144,8 @@ mod hit_tests;
 // The creature of the icon in the corner of the empty Thread (`design12_mascot_empty_thread`): its cells and its life as arithmetic, the layer
 // that paints it and what moves it (`build18_mascot_paint`).
 mod mascot;
-// The card beside the lit `Effort` row of the model's menu: a track of the agent's levels whose top stop plays a show of the agent's own look
-// (`design16_effort_slider`).
+// The block under the rows of the model's menu, in the same panel: a track of the agent's levels whose top stop plays a show of the agent's own look
+// (`design16_effort_slider`; it stood in a card beside the menu's lit `Effort` row until `build43_effort_in_menu`).
 mod effort_card;
 // A letter typed while the keyboard is on the words of a Thread goes to the field (`build35_letter_on_words`).
 mod letter_on_words;
