@@ -59,7 +59,9 @@ macOS asks you, the first time Cursio needs each of these, and Cursio cannot giv
 
 ## 6. What leaves your Mac
 
-Cursio has no server and no account. It sends no analytics and no crash reports, and it never checks for updates.
+Cursio has no server and no account. It sends no analytics and no crash reports.
+
+The one thing it asks the network for by itself is which version of Cursio is the newest. Once a day, when Cursio starts, it asks `github.com` for the address of the latest release: one request, made by `curl`, that says `Cursio` as the program's name and carries no version number of yours and no account (GitHub sees your network address, as it does for any request). Cursio reads the version number out of the answer and nothing else. If a newer version is out, Cursio shows a mark in the top bar. It never downloads or installs anything. It does not ask while an agent is at work in the window, and it does not ask at any time but its start. To turn it off, switch off **Look for updates** in Settings, on the About page, or put `check_updates = false` in `~/.config/cursio/config.toml`: Cursio then asks nothing and shows nothing. A build that is not a release (one made from the source) does not ask at all.
 
 It does start programs that you already have. They use the network the way they always do:
 
@@ -67,7 +69,7 @@ It does start programs that you already have. They use the network the way they 
 - `gh`, the GitHub command line program, if you have it and are signed in to it: for a Folder with a GitHub remote, while a Thread of that Folder is shown, Cursio asks `gh` about the pull request of the branch and its checks. It asks every 2 minutes, every 15 seconds while the checks run, and not while the window cannot be seen. It also asks when you make, report on or merge a pull request. That is `gh` talking to GitHub with your own sign-in;
 - `git`, when you push or pull from Cursio;
 - `ssh`, for a Computer;
-- `curl`, when you attach a web address to a message;
+- `curl`, when you attach a web address to a message, and for the question about the newest version above;
 - a Chromium-based browser, when an agent uses the browser tools.
 
 Dictation is recognized on your Mac when the language is installed for it (System Settings, Keyboard, Dictation). If it is not, macOS sends the audio to Apple's servers for that use.
@@ -76,7 +78,7 @@ Dictation is recognized on your Mac when the language is installed for it (Syste
 
 ## 7. Update
 
-There is no updater. Quit Cursio, download the new dmg, drag Cursio onto Applications and choose Replace. Your settings and your sessions stay where they are.
+There is no updater: Cursio never downloads or installs a new version. When a newer one is out it shows a mark in the top bar (section 6 says how it knows, and how to turn that off), and **Update** in the mark's list opens the download page. Then quit Cursio, download the new dmg, drag Cursio onto Applications and choose Replace. Your settings and your sessions stay where they are.
 
 While versions are not signed, each one is a new app to macOS. Open it with Open Anyway again (step 3), and macOS asks again for the things in section 5.
 

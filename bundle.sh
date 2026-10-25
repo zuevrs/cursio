@@ -6,6 +6,14 @@
 #   open target/Cursio.app
 set -e
 cd "$(dirname "$0")"
+# The repository that the app asks which version of Cursio is the newest (src/update_check.rs reads it at build time with option_env!). Only a
+# release sets it (OWNER/NAME): there is NO default here, so a bundle that anyone builds for themselves has none and never asks. An empty
+# value is no value, and the compile does not see it.
+if [ -n "${CURSIO_RELEASE_REPO:-}" ]; then
+    export CURSIO_RELEASE_REPO
+else
+    unset CURSIO_RELEASE_REPO
+fi
 cargo build --release
 target="${CARGO_TARGET_DIR:-target}"
 app="$target/Cursio.app"

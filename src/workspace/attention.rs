@@ -296,6 +296,7 @@ impl Workspace {
         }));
         self.start_asking_for_runs(window, cx);
         self.plugins_ask();
+        self.start_update_check(cx);
     }
 
     /// Something happened to the panes that this window did not do: the

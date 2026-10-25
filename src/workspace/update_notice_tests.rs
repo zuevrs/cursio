@@ -1,0 +1,267 @@
+//! The notice that a newer Cursio is out, as the window holds it (`update_notice.rs`): what it learns from the check, what it keeps for the
+//! next start, when it asks and when it does not. The windows are GPUI's test platform with plain panes. `curl` is a stand-in script of the
+//! test's own, staged by `testkit::stage`; the repository and the file are given to the window (`update_check_with`), so nothing here reads
+//! the environment, starts the real `curl` or touches the data folder of the person who runs the tests.
+
+use super::door_tests::{quiet_workspace, tab_of};
+use super::popover_kit::window;
+use super::update_notice::{Action, Newer, Notice};
+use super::*;
+use crate::testkit::stage;
+use crate::update_check::{self, Record};
+use crate::wire::{AgentState, PaneStatus};
+use gpui_kit::TestAppContext;
+
+const REPO: &str = "cursio-dev/cursio";
+const INSTALLED: &str = "0.1.0-alpha.1";
+
+/// A folder of this test's own.
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("cursio-update-window-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    assert!(!dir.to_string_lossy().contains('\''), "the script below quotes the folder in single quotes");
+    dir
+}
+
+/// A `curl` that writes down that it was started (a line in `calls`) and gives the head of a release that has this tag.
+fn curl(dir: &Path, tag: &str) -> PathBuf {
+    let here = dir.display();
+    let head = format!("HTTP/2 302 \\r\\nlocation: https://github.com/{REPO}/releases/tag/{tag}\\r\\n\\r\\n");
+    stage::executable(&dir.join("curl"), format!("#!/bin/sh\necho started >> '{here}/calls'\nprintf '{head}'\n"))
+}
+
+/// How many times the stand-in was started.
+fn runs(dir: &Path) -> usize {
+    std::fs::read_to_string(dir.join("calls")).map_or(0, |calls| calls.lines().count())
+}
+
+fn at_work() -> PaneStatus {
+    PaneStatus {
+        state: AgentState::Working,
+        message: Some("Running tests".to_string()),
+        serial: 1,
+        task: Some("Look for updates".to_string()),
+        activity: None,
+        agent: Some("claude".to_string()),
+        subagents: Vec::new(),
+        session: None,
+        doing: None,
+    }
+}
+
+fn cursio_row(newest: &str) -> Newer {
+    Newer {
+        name: "Cursio".to_string(),
+        installed: INSTALLED.to_string(),
+        newest: newest.to_string(),
+        action: Action::OpenPage(format!("https://github.com/{REPO}/releases/latest")),
+    }
+}
+
+/// Starts the check of this window, as the app does but with a stand-in program and a file of the test's own.
+fn start(cx: &mut TestAppContext, workspace: &Entity<Workspace>, dir: &Path) {
+    let (program, path) = (dir.join("curl"), dir.join("update.json"));
+    cx.update(|cx| {
+        workspace.update(cx, |ws, cx| {
+            ws.update.installed = INSTALLED.to_string();
+            ws.update_check_with(Some(REPO.to_string()), program.into(), path, cx);
+        })
+    });
+    cx.run_until_parked();
+}
+
+fn rows(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Vec<Newer> {
+    cx.update(|cx| workspace.read(cx).update.rows.clone())
+}
+
+#[test]
+fn a_record_gives_one_row_for_cursio_when_its_version_is_newer_than_the_one_that_runs_and_none_otherwise() {
+    let mut notice = Notice { installed: INSTALLED.to_string(), repo: Some(REPO.to_string()), ..Notice::default() };
+    let record = |newest: &str| Record { answered: 1_800_000_000, newest: newest.to_string(), ..Record::default() };
+    notice.learn(record("0.1.0-alpha.2"));
+    assert_eq!(notice.rows, [cursio_row("0.1.0-alpha.2")]);
+    assert_eq!(notice.looked, Some(1_800_000_000));
+    // The same version, an older one and none: nothing is newer.
+    for newest in [INSTALLED, "0.1.0-alpha.0", ""] {
+        notice.learn(record(newest));
+        assert!(notice.rows.is_empty(), "{newest:?} is not newer than {INSTALLED}");
+    }
+    // What was never answered says no time.
+    notice.learn(Record::default());
+    assert_eq!(notice.looked, None);
+    // A window with no repository (a build that never asks) has no row, whatever a file says.
+    let mut never = Notice { installed: INSTALLED.to_string(), ..Notice::default() };
+    never.learn(record("9.9.9"));
+    assert!(never.rows.is_empty());
+}
+
+#[test]
+fn what_the_window_showed_is_its_own_and_an_answer_does_not_take_it_away() {
+    let mut notice = Notice { installed: INSTALLED.to_string(), repo: Some(REPO.to_string()), ..Notice::default() };
+    notice.learn(Record { newest: "0.1.0-alpha.2".into(), shown: "0.1.0-alpha.2".into(), ..Record::default() });
+    assert_eq!(notice.record.shown, "0.1.0-alpha.2", "what the file said was shown");
+    // An answer that was asked for with a record that had been copied before the card was drawn does not say it.
+    notice.learn(Record { answered: 5, newest: "0.1.0-alpha.2".into(), ..Record::default() });
+    assert_eq!(notice.record.shown, "0.1.0-alpha.2");
+}
+
+#[gpui_kit::test]
+fn the_window_learns_what_the_check_found_and_a_second_start_the_same_day_asks_nothing(cx: &mut TestAppContext) {
+    let dir = folder("learns");
+    curl(&dir, "v0.1.0-alpha.2");
+    let (_guard, handle, workspace) = window(cx, |window, cx| quiet_workspace(window, cx));
+    assert!(rows(cx, &workspace).is_empty(), "nothing is known before the check has run");
+    start(cx, &workspace, &dir);
+    assert_eq!(rows(cx, &workspace), [cursio_row("0.1.0-alpha.2")], "the answer came to the window");
+    assert_eq!(runs(&dir), 1);
+    let kept = Record::load(&dir.join("update.json"));
+    assert_eq!((kept.newest.as_str(), kept.answered != 0), ("0.1.0-alpha.2", true), "and it is kept for the next start");
+    assert_eq!(cx.update(|cx| workspace.read(cx).update.looked), Some(kept.answered));
+    // The next start, the same day: the row comes back from the file and the program is not started.
+    let second = cx.update_window(handle, |_, window, cx| cx.new(|cx| quiet_workspace(window, cx))).expect("the window is open");
+    start(cx, &second, &dir);
+    assert_eq!(rows(cx, &second), [cursio_row("0.1.0-alpha.2")]);
+    assert_eq!(runs(&dir), 1, "a second start inside 24 hours starts no curl");
+}
+
+#[gpui_kit::test]
+fn a_window_that_is_told_no_repository_never_starts_the_program_and_knows_nothing(cx: &mut TestAppContext) {
+    let dir = folder("no-repo");
+    curl(&dir, "v9.9.9");
+    Record { answered: 1, newest: "9.9.9".into(), ..Record::default() }.save(&dir.join("update.json"));
+    let (_guard, _handle, workspace) = window(cx, |window, cx| quiet_workspace(window, cx));
+    let (program, path) = (dir.join("curl"), dir.join("update.json"));
+    cx.update(|cx| workspace.update(cx, |ws, cx| ws.update_check_with(None, program.into(), path, cx)));
+    cx.run_until_parked();
+    assert_eq!(runs(&dir), 0);
+    assert!(rows(cx, &workspace).is_empty(), "no repository, no row, whatever the file says");
+    assert!(cx.update(|cx| workspace.read(cx).update.task.is_none()), "no task was started");
+    // And the window of the app itself, in a test, has none told: the environment of the tests has no repository.
+    assert_eq!(update_check::release_repo(), None);
+}
+
+#[gpui_kit::test]
+fn with_the_check_off_nothing_is_asked_and_what_an_earlier_start_found_is_let_go(cx: &mut TestAppContext) {
+    let dir = folder("off");
+    curl(&dir, "v9.9.9");
+    let path = dir.join("update.json");
+    Record { answered: 1, newest: "9.9.9".into(), shown: "9.9.9".into(), ..Record::default() }.save(&path);
+    let (_guard, _handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        ws.config.check_updates = Some(false);
+        ws
+    });
+    start(cx, &workspace, &dir);
+    assert_eq!(runs(&dir), 0, "off: no curl");
+    assert!(rows(cx, &workspace).is_empty(), "and nothing is shown");
+    assert_eq!(Record::load(&path), Record::default(), "what was found is dropped from the file");
+}
+
+#[gpui_kit::test]
+fn turning_the_switch_off_takes_the_row_and_the_file_at_once_and_an_answer_on_its_way_is_dropped(cx: &mut TestAppContext) {
+    let dir = folder("switch");
+    curl(&dir, "v0.1.0-alpha.2");
+    let (_guard, _handle, workspace) = window(cx, |window, cx| quiet_workspace(window, cx));
+    start(cx, &workspace, &dir);
+    assert_eq!(rows(cx, &workspace).len(), 1);
+    cx.update(|cx| {
+        workspace.update(cx, |ws, cx| {
+            let off = Config { check_updates: Some(false), ..ws.config.clone() };
+            ws.apply_config(&off, cx);
+        })
+    });
+    assert!(rows(cx, &workspace).is_empty(), "the row goes with the switch");
+    assert_eq!(Record::load(&dir.join("update.json")), Record::default(), "and what was found is let go");
+    // An answer that was on its way when the switch was turned is not shown.
+    let late = Record { answered: update_check::now(), newest: "9.9.9".into(), ..Record::default() };
+    cx.update(|cx| workspace.update(cx, |ws, cx| ws.update_learn(late, true, cx)));
+    assert!(rows(cx, &workspace).is_empty());
+    // Turned on again it asks nothing by itself: the next start does.
+    cx.update(|cx| {
+        workspace.update(cx, |ws, cx| {
+            let on = Config { check_updates: Some(true), ..ws.config.clone() };
+            ws.apply_config(&on, cx);
+        })
+    });
+    cx.run_until_parked();
+    assert_eq!(runs(&dir), 1);
+}
+
+/// A window with one agent at work in a pane; `end` puts the work away.
+fn at_work_window(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, Entity<Workspace>) {
+    let (guard, _handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[1], "agent", window, cx);
+        ws.panes[&1].terminal.update(cx, |term, _| term.status = Some(at_work()));
+        ws
+    });
+    (guard, workspace)
+}
+
+fn end_work(cx: &mut TestAppContext, workspace: &Entity<Workspace>) {
+    cx.update(|cx| {
+        let terminal = workspace.read(cx).panes[&1].terminal.clone();
+        terminal.update(cx, |term, _| term.status = None)
+    });
+}
+
+/// A minute passes and what waited for it looks again.
+fn a_minute(cx: &mut TestAppContext) {
+    cx.run_until_parked();
+    cx.executor().advance_clock(update_check::WAIT);
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn an_agent_at_work_holds_the_ask_and_it_is_made_at_the_look_after_the_work_ends(cx: &mut TestAppContext) {
+    let dir = folder("working");
+    curl(&dir, "v0.1.0-alpha.2");
+    let (_guard, workspace) = at_work_window(cx);
+    start(cx, &workspace, &dir);
+    assert_eq!(runs(&dir), 0, "an agent is at work: no ask");
+    for _ in 0..3 {
+        a_minute(cx);
+        assert_eq!(runs(&dir), 0, "and none a minute later");
+    }
+    end_work(cx, &workspace);
+    assert_eq!(runs(&dir), 0, "the work ends between two looks: nothing is asked in between");
+    a_minute(cx);
+    assert_eq!(runs(&dir), 1, "at the next look it is asked");
+    assert_eq!(rows(cx, &workspace).len(), 1);
+}
+
+#[gpui_kit::test]
+fn an_agent_at_work_for_ten_looks_leaves_the_ask_to_the_next_start(cx: &mut TestAppContext) {
+    let dir = folder("giveup");
+    curl(&dir, "v0.1.0-alpha.2");
+    let (_guard, workspace) = at_work_window(cx);
+    start(cx, &workspace, &dir);
+    for _ in 0..update_check::MOST_WAITS + 1 {
+        a_minute(cx);
+    }
+    end_work(cx, &workspace);
+    for _ in 0..3 {
+        a_minute(cx);
+    }
+    assert_eq!(runs(&dir), 0, "it gave up: there is no look after the tenth wait");
+    assert!(rows(cx, &workspace).is_empty());
+}
+
+#[gpui_kit::test]
+fn a_switch_turned_off_while_the_window_waits_is_the_end_of_the_wait(cx: &mut TestAppContext) {
+    let dir = folder("waiting-off");
+    curl(&dir, "v0.1.0-alpha.2");
+    let (_guard, workspace) = at_work_window(cx);
+    start(cx, &workspace, &dir);
+    cx.update(|cx| {
+        workspace.update(cx, |ws, cx| {
+            let off = Config { check_updates: Some(false), ..ws.config.clone() };
+            ws.apply_config(&off, cx);
+        })
+    });
+    end_work(cx, &workspace);
+    a_minute(cx);
+    a_minute(cx);
+    assert_eq!(runs(&dir), 0, "the switch is looked at again at each look");
+}

@@ -272,6 +272,7 @@ mod statusbar;
 mod timeline;
 mod loadmeter;
 mod update_version;
+mod update_check;
 
 use wire::Request;
 

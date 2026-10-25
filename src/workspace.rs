@@ -60,6 +60,7 @@ mod proc_rows;
 mod proc_card;
 mod kids_beside;
 mod file_beside;
+mod update_notice;
 #[cfg(all(test, feature = "offscreen"))]
 mod kids_beside_omp_tests;
 #[cfg(test)]
@@ -112,6 +113,8 @@ mod font_nan_tests;
 mod own_face_cluster_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod restore_old_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod update_notice_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1030,6 +1033,8 @@ pub struct Workspace {
     notices: notice::Notices,
     /// The window title last sent to the platform (`window.set_window_title`), so it is updated only when it changes.
     last_window_title: String,
+    /// What the window knows of a newer Cursio being out, and the card, the mark and the list that say so (`update_notice.rs`).
+    update: update_notice::Notice,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the

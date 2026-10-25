@@ -177,6 +177,7 @@ impl Workspace {
             tab_pill: pill::Pills::default(),
             notices: notice::Notices::default(),
             last_window_title: String::new(),
+            update: update_notice::Notice::default(),
         };
         workspace.restore(&state, window, cx);
         workspace.start_listening(window, cx);

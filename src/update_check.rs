@@ -1,0 +1,279 @@
+//! The one thing Cursio asks the network for of its own accord: which version of Cursio is the newest.
+//!
+//! The question is one request, made by `curl` (Cursio has no client of its own), for the head of
+//! `https://github.com/OWNER/NAME/releases/latest`, which GitHub answers with a redirect and no body. It is not followed: the address in
+//! the answer is the whole of what is wanted. `.../releases/tag/TAG` names the newest full release, `.../releases` says there is none yet
+//! (a repository that has only pre-releases, or nothing), and anything else (a 404 of a repository that is not open yet, a login page, a
+//! network that is not there) says NOTHING: no note, no card, no mark, and the next start asks again, twice in a day at the most. The
+//! request has no version number of Cursio in it, no account and no cookie; it says `Cursio` as its user agent and no more.
+//!
+//! It is asked at most once in 24 hours, when the app starts and never at another time, and not while an agent is at work in the window
+//! (the window waits a minute and looks again, ten times at the most: `step`). `check_updates = false` in the config asks nothing and
+//! forgets what was found. The day of the last ANSWER, the version it named and the version whose card was shown are kept in `update.json`
+//! in Cursio's folder (`Record`), written the way every file of Cursio's own is.
+//!
+//! WHICH repository is not in the code. `CURSIO_RELEASE_REPO` (`OWNER/NAME`) of the run, else what the build was given (`bundle.sh` passes
+//! it through when it is set, and the release workflow sets it to its own repository). With neither, which is every build a developer makes,
+//! every trial window and every test, the program is never started: `release_repo` is nothing and nobody asks.
+//!
+//! Nothing here has a window; the window's side is `workspace/update_notice.rs`. What is decided is pure (`read_head`, `due`, `step`,
+//! `repo_from`) and has literal tests; what is run is `ask` and `run`, tested on a stand-in `curl` that is a script of the test's own.
+
+use crate::{atomic_file, update_version};
+use serde::{Deserialize, Serialize};
+use std::ffi::OsStr;
+use std::io::Read as _;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+/// The name of the variable that says which repository is asked, at run time.
+pub const REPO_VARIABLE: &str = "CURSIO_RELEASE_REPO";
+
+/// A day, in seconds: an answer that came is good for this long, and a failed ask is counted for this long.
+pub const DAY: u64 = 86_400;
+
+/// How many asks that failed may be made in a day: the next start asks again once, and then not before tomorrow.
+const MOST_FAILED_A_DAY: usize = 2;
+
+/// How long a window with an agent at work waits before it looks again, and how many times: ten minutes in all, and then it
+/// gives up until the next start.
+pub const WAIT: Duration = Duration::from_secs(60);
+pub const MOST_WAITS: u32 = 10;
+
+/// What is read of what the program writes: the head of a redirect is a few hundred bytes. More is not the answer of GitHub.
+const MOST_HEAD_BYTES: u64 = 64 * 1024;
+
+/// The most characters of the address in an answer that are read.
+const MOST_ADDRESS: usize = 512;
+
+/// What the request says about itself. No number of a version is in it.
+const USER_AGENT: &str = "Cursio";
+
+/// The words of the program's command line before the address: a head only, ten seconds at the most, https only, no `-L` (the
+/// redirect is read and not followed), `--` so that the address is never taken for an option.
+const CURL_WORDS: [&str; 9] = ["--silent", "--head", "--max-time", "10", "--proto", "=https", "--user-agent", USER_AGENT, "--"];
+
+/// What the repository that is asked is, when it is told. Neither of the two said it (or what they said is not `OWNER/NAME`): nothing,
+/// and then nothing is asked. The run's own word wins over the build's, and an empty one is no word.
+pub fn release_repo() -> Option<String> {
+    repo_from(std::env::var(REPO_VARIABLE).ok().as_deref(), option_env!("CURSIO_RELEASE_REPO"))
+}
+
+/// `release_repo` with the two words given, so that a test does not depend on the environment of its process.
+fn repo_from(run: Option<&str>, build: Option<&str>) -> Option<String> {
+    let said = [run, build].into_iter().flatten().map(str::trim).find(|text| !text.is_empty())?;
+    valid_repo(said).then(|| said.to_string())
+}
+
+/// Whether `text` is `OWNER/NAME` as GitHub has them: two names of letters, digits, `-`, `_` and `.`, neither of them a dot alone.
+pub fn valid_repo(text: &str) -> bool {
+    let name = |part: &str| {
+        !part.is_empty()
+            && part.len() <= 100
+            && part != "."
+            && part != ".."
+            && part.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+    };
+    text.split_once('/').is_some_and(|(owner, repo)| name(owner) && name(repo))
+}
+
+/// The page that a person is sent to, and the address that is asked: the latest release of the repository.
+pub fn latest_url(repo: &str) -> String {
+    format!("https://github.com/{repo}/releases/latest")
+}
+
+/// What GitHub said.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Answer {
+    /// The latest full release is this version (the tag without its `v`).
+    Newest(String),
+    /// The repository has no full release yet.
+    NoRelease,
+    /// Nothing that can be read: an error, a status that is not a redirect, another address, no network.
+    Nothing,
+}
+
+/// The answer in the head that the program wrote: the status line, then the headers, one of them `location`. A status that is not a
+/// redirect, no location, a place that is not this repository's releases, a tag that is not a version, all say nothing.
+pub fn read_head(head: &str, repo: &str) -> Answer {
+    let mut lines = head.lines();
+    let status = lines.next().unwrap_or("");
+    let code: u16 = status.split_whitespace().nth(1).and_then(|code| code.parse().ok()).unwrap_or(0);
+    if !(300..400).contains(&code) {
+        return Answer::Nothing;
+    }
+    let location = lines
+        .map_while(|line| (!line.trim().is_empty()).then_some(line))
+        .find_map(|line| line.split_once(':').filter(|(name, _)| name.trim().eq_ignore_ascii_case("location")).map(|(_, value)| value.trim()));
+    match location {
+        Some(location) => read_location(location, repo),
+        None => Answer::Nothing,
+    }
+}
+
+/// The place that GitHub sent to, as an answer about `repo`.
+fn read_location(location: &str, repo: &str) -> Answer {
+    if location.is_empty() || location.len() > MOST_ADDRESS {
+        return Answer::Nothing;
+    }
+    let prefix = "https://github.com";
+    let path = match location.get(..prefix.len()) {
+        // The host ends at the slash: `github.com.example.org` and `github.com@example.org` are other places.
+        Some(head) if head.eq_ignore_ascii_case(prefix) && location[prefix.len()..].starts_with('/') => &location[prefix.len()..],
+        _ if location.starts_with('/') && !location.starts_with("//") => location,
+        _ => return Answer::Nothing,
+    };
+    let path = path.split(['?', '#']).next().unwrap_or("").trim_end_matches('/');
+    let mut parts = path.trim_start_matches('/').split('/');
+    let (Some(owner), Some(name)) = (parts.next(), parts.next()) else { return Answer::Nothing };
+    // A repository that was renamed is sent on to its new name: that is not an answer about this one.
+    if !format!("{owner}/{name}").eq_ignore_ascii_case(repo) || parts.next() != Some("releases") {
+        return Answer::Nothing;
+    }
+    match parts.next() {
+        None => Answer::NoRelease,
+        Some("tag") => match (parts.next(), parts.next()) {
+            (Some(tag), None) => update_version::from_tag(tag).map_or(Answer::Nothing, Answer::Newest),
+            _ => Answer::Nothing,
+        },
+        Some(_) => Answer::Nothing,
+    }
+}
+
+/// Asks `program` (`curl`) for the head of the latest release of `repo` and reads what comes back. A program that cannot be started,
+/// that ends in an error, that writes more than a head is, or that writes what is not an answer, is `Nothing`.
+pub fn ask(program: &OsStr, repo: &str) -> Answer {
+    let spawned = Command::new(program).args(CURL_WORDS).arg(latest_url(repo)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+    let Ok(mut child) = spawned else { return Answer::Nothing };
+    let mut head = Vec::new();
+    if let Some(out) = child.stdout.take() {
+        let _ = out.take(MOST_HEAD_BYTES + 1).read_to_end(&mut head);
+    }
+    if head.len() as u64 > MOST_HEAD_BYTES {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Answer::Nothing;
+    }
+    if !child.wait().is_ok_and(|status| status.success()) {
+        return Answer::Nothing;
+    }
+    read_head(&String::from_utf8_lossy(&head), repo)
+}
+
+/// What is kept between starts, in `update.json`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Record {
+    /// When the last answer came, in seconds since 1970; 0 when none has. An answer is anything that was read: a version, or that there is
+    /// no full release yet. A failed ask is not one.
+    pub answered: u64,
+    /// The version that answer named; empty when it named none.
+    pub newest: String,
+    /// When the asks that failed were made (seconds), the ones of the last day.
+    pub failed: Vec<u64>,
+    /// The version whose card was shown: the card comes once for each version.
+    pub shown: String,
+}
+
+impl Record {
+    /// Where it is kept.
+    pub fn path() -> PathBuf {
+        crate::config::data_dir().join("update.json")
+    }
+
+    /// What `path` holds; nothing there, or what cannot be read (it is kept beside as `update.json.bad` before the next save), is a record of
+    /// nothing, which asks at once.
+    pub fn load(path: &Path) -> Record {
+        atomic_file::keep_what_cannot_be_read::<Record>(path);
+        let mut record: Record = std::fs::read(path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
+        // A file that someone filled does not grow what is held in memory.
+        let extra = record.failed.len().saturating_sub(MOST_FAILED_A_DAY * 2);
+        record.failed.drain(..extra);
+        record
+    }
+
+    /// Writes it whole. Not waited for on the disk: it is made again by the next answer.
+    pub fn save(&self, path: &Path) {
+        if let Ok(bytes) = serde_json::to_vec_pretty(self) {
+            let _ = atomic_file::write_quick(path, &bytes, atomic_file::PRIVATE);
+        }
+    }
+
+    /// The version that is newer than `installed`, when the last answer named one.
+    pub fn newer_than(&self, installed: &str) -> Option<&str> {
+        (!self.newest.is_empty() && update_version::is_newer(installed, &self.newest)).then_some(self.newest.as_str())
+    }
+}
+
+/// Whether an ask may be made at `now` (seconds since 1970): not when an answer came in the last 24 hours, and, when asks have failed,
+/// not the third in a day. A time in the future (the clock was put back) counts for nothing, so that a wrong clock cannot stop the asks.
+pub fn due(record: &Record, now: u64) -> bool {
+    let lately = |at: u64| now.checked_sub(at).is_some_and(|age| age < DAY);
+    !(record.answered != 0 && lately(record.answered)) && record.failed.iter().filter(|at| lately(**at)).count() < MOST_FAILED_A_DAY
+}
+
+/// What a window does when it looks at whether to ask.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// Ask now.
+    Ask,
+    /// An agent is at work: look again after `WAIT`.
+    Wait,
+    /// It was at work for all the waits: no ask until the next start.
+    GiveUp,
+}
+
+/// `waited` is how many times the window has waited already.
+pub fn step(working: bool, waited: u32) -> Step {
+    match (working, waited < MOST_WAITS) {
+        (false, _) => Step::Ask,
+        (true, true) => Step::Wait,
+        (true, false) => Step::GiveUp,
+    }
+}
+
+/// Seconds since 1970.
+pub fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs())
+}
+
+/// The check on a record in hand, for the window: asks when it is `due`, and gives the record as it is after. An answer replaces the
+/// version that was found; an ask that failed is counted and leaves what was found before it as it was. Nothing is read or written here:
+/// the window is the one that keeps the record (it knows which card it showed), so there is one writer of the file and not two.
+pub fn check(program: &OsStr, repo: &str, mut record: Record, now: u64) -> Record {
+    if !due(&record, now) {
+        return record;
+    }
+    match ask(program, repo) {
+        Answer::Newest(version) => {
+            record.answered = now;
+            record.newest = version;
+            record.failed.clear();
+        }
+        Answer::NoRelease => {
+            record.answered = now;
+            record.newest.clear();
+            record.failed.clear();
+        }
+        Answer::Nothing => {
+            record.failed.retain(|at| now.checked_sub(*at).is_some_and(|age| age < DAY));
+            record.failed.push(now);
+        }
+    }
+    record
+}
+
+/// `check` on what `path` holds, keeping what came there: the whole of a check as the tests run it, with no window.
+#[cfg(test)]
+pub fn run(program: &OsStr, repo: &str, path: &Path, now: u64) -> Record {
+    let before = Record::load(path);
+    let after = check(program, repo, before.clone(), now);
+    if after != before {
+        after.save(path);
+    }
+    after
+}
+
+#[cfg(test)]
+mod tests;

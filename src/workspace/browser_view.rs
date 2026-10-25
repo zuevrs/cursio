@@ -3470,6 +3470,7 @@ mod tests {
                     tab_pill: super::pill::Pills::default(),
                     notices: super::notice::Notices::default(),
                     last_window_title: String::new(),
+                    update: super::update_notice::Notice::default(),
                 }
             })
         }
