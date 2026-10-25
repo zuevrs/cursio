@@ -179,6 +179,12 @@ impl ChatView {
         !self.states.read(cx).hides_the_list(cx)
     }
 
+    /// Whether the bar is open and the keyboard is in its field: what a press on the sign in the head of the pane, or the key, has done.
+    #[cfg(test)]
+    pub(crate) fn find_has_keyboard(&self, window: &Window, cx: &App) -> bool {
+        self.find.is_open() && self.find_field.read(cx).focus.is_focused(window)
+    }
+
     /// Command-F for this Thread, whoever asks: the key with the keyboard in the Thread (`render`), or the window's own Find with the keyboard
     /// anywhere else in the window (the palette's row, the key with the keyboard on a panel). The sheet of omp's settings has a search of its
     /// own, the sheet of another agent has none (and the find of the Thread behind it is not for the person), and else it is the Thread's bar.
