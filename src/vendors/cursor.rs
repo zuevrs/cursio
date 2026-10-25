@@ -77,6 +77,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     // No feed: the newest Cursor Agent is only a date and a hash inside its install script (`2026.10.22-27dcf5f`), not a version that can be
     // compared. It gets no row and no guess.
     update_feed: super::update_feed::Feed::None,
+    // Named by `cursor-agent --help` (the task build34_update_notices_agents, looked at on 2026-10-25). With no feed there is no row to put a
+    // button in: the line is kept for the day a feed is found.
+    update_line: Some("cursor-agent update"),
 };
 
 /// What the words of a Cursor Agent start line mean for its power (`power`). It is at least `Safe`: its Plan and Ask modes are read only

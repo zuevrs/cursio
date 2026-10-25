@@ -81,6 +81,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     power: POWER,
     // omp's own `omp update` reads the same npm package (`.par/ref/omp/CHANGELOG.md`: it reads `/<package>/latest` and falls back to GitHub).
     update_feed: super::update_feed::Feed::Npm("@oh-my-pi/pi-coding-agent"),
+    // `omp --help` lists `update`: "Check for and install updates" (`.par/ref/omp/help.txt`).
+    update_line: Some("omp update"),
 };
 
 /// What the words of an omp start line mean for its power (`power`). It is at least `Safe`: `--approval-mode always-ask` is one of the three

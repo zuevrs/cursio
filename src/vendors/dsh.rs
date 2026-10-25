@@ -75,6 +75,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     power: super::power::NO_POWER,
     // No feed: nobody has looked at where dsh tells its newest version.
     update_feed: super::update_feed::Feed::None,
+    // None: no line was verified.
+    update_line: None,
 };
 
 /// The profile that is dsh's screen. dsh runs nothing bare (`dsh` alone ends with `error: --profile <name> is required`) and its own

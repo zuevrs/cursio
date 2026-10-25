@@ -79,6 +79,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     power: POWER,
     // The package that replaced `@mariozechner/pi-coding-agent` (the same one that `install_line` names).
     update_feed: super::update_feed::Feed::Npm("@earendil-works/pi-coding-agent"),
+    // Named by pi's own `--help` for pi itself (the task build34_update_notices_agents, looked at on 2026-10-25: help text only).
+    update_line: Some("pi update --self"),
 };
 
 /// pi "has no approval step: it runs a tool call without asking" (the note of the card's own sheet below), so it is `Full` whatever it is

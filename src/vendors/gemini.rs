@@ -71,6 +71,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     power: POWER,
     // The npm package that `install_line` names.
     update_feed: super::update_feed::Feed::Npm("@google/gemini-cli"),
+    // None: no line was verified (it runs its own update where `enableAutoUpdate` is on). A newer one is told and has no button.
+    update_line: None,
 };
 
 /// What the words of a Gemini CLI start line mean for its power (`power`). Gemini's default mode "Prompts for approval" (`chat_options.rs`

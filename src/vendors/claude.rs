@@ -86,6 +86,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The body of this file of Claude Code's own download place is the number of its newest version, as plain text (asked for on 2026-10-25;
     // the install script the agent's own page serves reads the same file first).
     update_feed: super::update_feed::Feed::Text("https://downloads.claude.ai/claude-code-releases/latest"),
+    // Named by Claude Code's own `--help` (the task build34_update_notices_agents, looked at on 2026-10-25: help text only, nothing was run).
+    update_line: Some("claude update"),
 };
 
 /// What the words of a Claude Code start line mean for its power (`power`). In its default mode Claude asks before it changes anything

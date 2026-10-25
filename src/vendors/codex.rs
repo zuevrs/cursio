@@ -82,6 +82,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     power: POWER,
     // The latest release of openai/codex is a tag such as `rust-v0.164.0` (asked for on 2026-10-25); `update_version::from_tag` reads it.
     update_feed: super::update_feed::Feed::GithubTag("openai/codex"),
+    // Named by Codex's own `--help` (the task build34_update_notices_agents, looked at on 2026-10-25: help text only, nothing was run).
+    update_line: Some("codex update"),
 };
 
 /// What the words of a Codex start line mean for its power (`power`). Codex is at least `Safe`: its `read-only` mode "asks before edits or
