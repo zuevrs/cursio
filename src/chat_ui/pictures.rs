@@ -953,8 +953,7 @@ mod in_a_window {
 
     /// A real PNG of this size on a disk of the test's own.
     fn picture_file(name: &str, width: u32, height: u32) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("cursio-thread-pictures-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::testkit::scratch::dir("thread-pictures");
         let pixels: Vec<u8> = (0..width * height).flat_map(|at| [(at % width * 255 / width) as u8, (at / width * 255 / height) as u8, 90, 255]).collect();
         let path = dir.join(name);
         std::fs::write(&path, crate::term_images::encode_uncompressed_png(width, height, 6, &pixels).unwrap()).unwrap();

@@ -1459,8 +1459,7 @@ mod in_a_window {
     /// A picture of this size, a real PNG on a disk of the test's own, as an agent's ask gives it: its address, and its bytes for a window
     /// that is not on the computer that has the file.
     fn picture_of(name: &str, width: u32, height: u32) -> chat::AskPicture {
-        let dir = std::env::temp_dir().join(format!("cursio-ask-pictures-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::testkit::scratch::dir("ask-pictures");
         let pixels: Vec<u8> = (0..width * height).flat_map(|at| [(at % width * 255 / width) as u8, (at / width * 255 / height) as u8, 90, 255]).collect();
         let png = crate::term_images::encode_uncompressed_png(width, height, 6, &pixels).unwrap();
         let path = dir.join(format!("{name}.png"));
@@ -1679,8 +1678,7 @@ mod in_a_window {
 
     /// A file of this computer that is no picture, named as one, as an agent's ask may give it.
     fn not_a_picture(name: &str) -> chat::AskPicture {
-        let dir = std::env::temp_dir().join(format!("cursio-ask-pictures-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::testkit::scratch::dir("ask-pictures");
         let path = dir.join(format!("{name}.png"));
         std::fs::write(&path, b"these words are no picture").unwrap();
         chat::AskPicture { alt: format!("The {name} picture"), uri: format!("file://{}", path.display()), data_uri: None }
