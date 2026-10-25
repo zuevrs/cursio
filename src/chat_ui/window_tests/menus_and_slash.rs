@@ -179,11 +179,12 @@ pub(super) fn drawn_again(window: &mut Window, cx: &mut App) -> Boxes {
     boxes_drawn()
 }
 
-/// The names of the boxes that begin with `prefix`, in the order of the screen from the top.
+/// The names of the boxes that begin with `prefix`, in the order of the screen from the top and, where two are as high, from the left (the stops
+/// of the effort card are one row, and the order of the levels is the order along it).
 pub(super) fn names_with(boxes: &Boxes, prefix: &str) -> Vec<String> {
-    let mut names: Vec<(&String, f32)> = boxes.iter().filter(|(name, _)| name.starts_with(prefix)).map(|(name, at)| (name, at.1)).collect();
-    names.sort_by(|a, b| a.1.total_cmp(&b.1));
-    names.into_iter().map(|(name, _)| name.clone()).collect()
+    let mut names: Vec<(&String, f32, f32)> = boxes.iter().filter(|(name, _)| name.starts_with(prefix)).map(|(name, at)| (name, at.1, at.0)).collect();
+    names.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.2.total_cmp(&b.2)));
+    names.into_iter().map(|(name, ..)| name.clone()).collect()
 }
 
 /// Where the pointer is put, as a hand puts it: over the middle of what is drawn under `name`.
