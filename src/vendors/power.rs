@@ -366,14 +366,17 @@ pub fn level_of(argv: &[String]) -> Option<Level> {
 
 /// The words of the agent that runs under a pane's shell, as it was started: those of the nearest program in the shell's process tree that
 /// names an agent of a card (`level_of` reads them). The server reads it for a pane it holds, and a command line for a pane it was told of
-/// (`--machine`, `worktree new`), by the same function, so that the two never disagree. `None` where no such program is there, the pane has
-/// none, or its words cannot be read (a process that ended, another user's).
-pub fn agent_words_under(shell_pid: u32) -> Option<Vec<String>> {
+/// (`--machine`, `worktree new`), by the same function, so that the two never disagree. `except` is a process to leave out: a command line
+/// that reads the pane it was run in leaves out ITSELF, whose own words (`cursio worktree new t --agent claude`) name an agent that is not
+/// the one in the pane. `None` where no such program is there, the pane has none, or its words cannot be read (a process that ended,
+/// another user's).
+pub fn agent_words_below(shell_pid: u32, except: Option<u32>) -> Option<Vec<String>> {
     if shell_pid == 0 {
         return None;
     }
     crate::procinfo::child_tree(shell_pid as libc::pid_t)
         .into_iter()
+        .filter(|pid| Some(*pid) != except)
         .filter_map(|pid| crate::procinfo::process_args(pid as libc::pid_t))
         .find(|words| level_of(words).is_some())
 }

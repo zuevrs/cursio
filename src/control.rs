@@ -12,6 +12,7 @@ use crate::menu;
 use crate::procinfo;
 use crate::remote;
 use crate::server::Line;
+use crate::vendors::power::{self, Level};
 use crate::wire::{AgentState, Launch, PaneExplain, PaneInfo, Reply, Request, TabSpec};
 use serde_json::{Value, json};
 use std::io::Read as _;
@@ -1258,6 +1259,16 @@ fn check_machine_parent_caps(parent: Option<u32>) -> Result<(), String> {
     check_local_parent_caps(&config, Some(parent))
 }
 
+/// `check_helper_power` for the start of a command run with `--machine`, the one start that the command line judges alone (the other
+/// computer's server is sent no parent, `remote_safe_parent`, so it takes the start for a person's). A start on this computer is judged by
+/// its own server, which every start passes (`Server::check_power`).
+fn check_machine_power(parent: Option<u32>, lines: &[&str]) -> Result<(), String> {
+    if machine().is_none() {
+        return Ok(());
+    }
+    check_helper_power(parent, lines)
+}
+
 /// What a start (`spawn`, `agent start`, `tab new`) tells the server it was started under (`Launch.parent_pane`): the pane the command
 /// runs in, when the server is this computer's, and none for another computer's (b177). A pane number is the number of the server that
 /// gave it: another computer takes it for ITS pane of that number, counts that pane's helpers and depth against the start, types the
@@ -1315,6 +1326,50 @@ pub(crate) fn check_local_parent_caps(config: &Config, parent: Option<u32>) -> R
         Err(_) => Vec::new(),
     };
     crate::server::check_orchestration_caps(&config.orchestration, &relations, Some(parent))
+}
+
+/// Checks what a start asks for against the power of the agent that makes it (the owner's `orch_power` A of 2026-10-24: a helper never
+/// starts with more power than its Manager). The server takes this look at every start it is given (`Server::check_power`); this is the same
+/// look, by the same functions, for the starts that it cannot take in time: one for ANOTHER computer's server (`check_machine_power`), and
+/// `worktree new --agent`, which makes the folder before it starts the agent, and a refused start must leave no folder. `parent` is the pane the
+/// command runs in and `lines` are what it would type to start the agents; a start with no parent is a person's, and so is one from a plain
+/// shell's pane. A pane that the local server does not show is an agent whose words cannot be read.
+pub(crate) fn check_helper_power(parent: Option<u32>, lines: &[&str]) -> Result<(), String> {
+    let Some(parent) = parent else {
+        return Ok(());
+    };
+    let asked = power::asked_by_all(lines.iter().copied());
+    if !asked.above(Level::Safe) {
+        return Ok(());
+    }
+    let config = Config::load().0;
+    let panes = connect_to(None, false).and_then(|mut line| panes_of(&mut line)).unwrap_or_default();
+    // This command is a child of the pane's shell like the agent is, so it leaves itself out when it looks for the agent's words.
+    power_verdict_among(&panes, &config, parent, asked, |info| power::agent_words_below(info.pid, Some(std::process::id())))
+}
+
+/// The verdict of `check_helper_power` among the panes of the local server, with the reading of a pane's words given, so that a test says what
+/// the Manager was started with. The command line has no `started_as_agent` to ask, so a pane is an agent here when an agent said something in
+/// it, its foreground program is a known agent, or an agent of a card is found running under its shell; the `cursio` that runs this command
+/// is none of those (it is the person's own command in a plain shell).
+fn power_verdict_among(
+    panes: &[PaneInfo],
+    config: &Config,
+    parent: u32,
+    asked: Level,
+    words_of: impl Fn(&PaneInfo) -> Option<Vec<String>>,
+) -> Result<(), String> {
+    let info = panes.iter().find(|pane| pane.id == parent);
+    let words = info.and_then(words_of);
+    if let Some(info) = info
+        && info.status.is_none()
+        && !crate::server::is_agent_process(&info.process, config)
+        && words.is_none()
+    {
+        return Ok(());
+    }
+    let name = info.and_then(|info| info.name.clone()).unwrap_or_else(|| format!("pane {parent}"));
+    power::verdict(asked, &name, words.as_deref())
 }
 
 /// Whether a `PaneInfo` is an agent pane (and not a plain shell) for counting subagent depth.
@@ -1552,6 +1607,7 @@ fn spawn(rest: &[String]) -> Done {
     }
     let caller = env_pane();
     check_machine_parent_caps(caller)?;
+    check_machine_power(caller, args.option(&["--run"]).as_slice())?;
     let mut line = connect(true)?;
     let launched = launch(&mut line, spawn_launch(&args, caller, machine()))?;
     say_unlinked(caller, &[launched]);
@@ -2308,6 +2364,7 @@ fn tab_new(rest: &[String]) -> Done {
     check_machine_parent_caps(caller)?;
     let idem = remote_safe_idem(args.option(&["--idem"]).map(str::to_string), caller, machine());
     let panes = tab_launches(groups, cwd, caller, machine());
+    check_machine_power(caller, &panes.iter().filter_map(|pane| pane.input.as_deref()).collect::<Vec<_>>())?;
     let mut line = connect(true)?;
     // What the one who opens the tab asks for is the same rule as for `tab go`: the window goes to the tab when its person allowed
     // that (`agents_may_focus`), and else leaves it behind with a note.
@@ -3120,6 +3177,7 @@ fn agent_start(rest: &[String]) -> Done {
     let timeout = args.seconds(&["--timeout"])?;
     let caller = env_pane();
     check_machine_parent_caps(caller)?;
+    check_machine_power(caller, &[command.as_str()])?;
     let mut line = connect(true)?;
     let request = agent_start_launch(&args, &command, caller, machine());
     let existing: Vec<u32> = if request.idem.is_some() {
@@ -4183,3 +4241,8 @@ mod cluster_cut_tests;
 /// What a start about another computer carries of this one's panes: no parent, a key of the pane's own, and a word on stderr (b177).
 #[cfg(test)]
 mod remote_parent_tests;
+
+/// What a start asks for against the power of the pane that makes it, as the command line looks at it where the server cannot: `--machine`
+/// starts, and `worktree new --agent` (build30_helper_power_down).
+#[cfg(test)]
+mod helper_power_tests;
