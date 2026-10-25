@@ -893,9 +893,9 @@ pub struct ChatView {
     cancelled_subagents: HashSet<String>,
     /// The roster of the panes that this chat started (see `family_bar`).
     family: family_bar::Roster,
-    /// Cached `(cwd, branch)` for `header_bar` so rendering does not hit the filesystem on every frame.
+    /// Cached `(cwd, branch)` for `surroundings` so rendering does not hit the filesystem on every frame.
     cached_branch: Option<(String, Option<String>)>,
-    /// Cached `(items_len, mcp_servers)` for `header_bar` so rendering only scans new items.
+    /// Cached `(items_len, mcp_servers)` for `surroundings` so rendering only scans new items.
     cached_mcp_servers: (usize, Vec<String>),
     /// What the thread is given of Cursio's own tools, in words for the tip of the pill under the field; none where it is given none. Read when
     /// the thread is made: a thread that runs keeps the tools it began with.

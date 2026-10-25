@@ -160,8 +160,9 @@ impl ChatView {
 
     // ---- Command-F: finding words in the conversation (see `find`) ----
 
-    /// Opens the bar of the find over the conversation (Command-F, or the button in the head of the chat), with the keyboard in it and what
-    /// was looked for last selected, so that typing replaces it. Where it is open already, the keyboard comes back to it.
+    /// Opens the bar of the find over the conversation (Command-F, and so the sign in the head of the pane, which is the same command), with
+    /// the keyboard in it and what was looked for last selected, so that typing replaces it. Where it is open already, the keyboard comes back
+    /// to it.
     pub(crate) fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.find.is_open() {
             self.find_update(false, cx, |find, items| find.open(items));
@@ -371,46 +372,6 @@ impl ChatView {
                 .px(px(S4))
                 .pt(px(S2))
                 .child(named(bar, || "chat-find-bar".to_string()))
-                .into_any_element(),
-        )
-    }
-
-    /// The button in the head of the chat that opens the bar of the find (Command-F does it too).
-    pub(super) fn find_button(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = self.theme;
-        let button = round_button("chat-find-open", assets::SEARCH, theme, CHIP)
-            .stop("chat-find-open")
-            .border_1()
-            // accent: transient — the find bar's edge while it is open
-            .border_color(if self.find.is_open() { theme.accent } else { theme.card_border })
-            .tooltip(widgets::tip("Find in this Thread", None, Some("\u{2318}F".to_string()), theme))
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_find(window, cx)));
-        named(div().flex_none().child(button), || "chat-find-open".to_string()).into_any_element()
-    }
-
-    /// The strip at the top right of the chat column: the Find button. The `Env` pill that stood beside it is gone: where a session runs is
-    /// said once, in the strip under the field, and only when it is not plain.
-    pub(super) fn header_bar(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        self.terminal.read(cx).chat()?;
-
-        Some(
-            div()
-                .flex_none()
-                .w_full()
-                .flex()
-                .justify_center()
-                .px(px(S4))
-                .pt(px(S2))
-                .child(
-                    div()
-                        .w_full()
-                        .max_w(px(COLUMN))
-                        .flex()
-                        .items_center()
-                        .justify_end()
-                        .gap(px(S2))
-                        .child(self.find_button(cx)),
-                )
                 .into_any_element(),
         )
     }

@@ -939,7 +939,7 @@ fn a_close_within_300ms_of_the_last_key_keeps_the_last_key(cx: &mut TestAppConte
 }
 
 #[gpui_kit::test]
-fn header_bar_has_no_pins_chip_even_when_a_pins_file_for_the_session_exists(cx: &mut TestAppContext) {
+fn the_thread_has_no_pins_chip_even_when_a_pins_file_for_the_session_exists(cx: &mut TestAppContext) {
     let pins_dir = crate::config::data_dir().join("pins");
     std::fs::create_dir_all(&pins_dir).unwrap();
     let hash = crate::sha256::hex(b"Claude\ns1");
@@ -961,7 +961,8 @@ fn header_bar_has_no_pins_chip_even_when_a_pins_file_for_the_session_exists(cx: 
         crate::probe::forget();
         window.render_frame(cx);
         let all = crate::probe::all();
-        assert!(all.contains("chat-find-open:"), "expected the header_bar's Find button in:\n{all}");
+        // Mended to the new fact (design19_find_strip): the find button is a sign in the head of the pane, not a strip over the Thread.
+        assert!(!all.contains("chat-find-open:"), "the Thread has no find button of its own in:\n{all}");
         assert!(!all.contains("chat-pins:"), "unexpected chat-pins chip in:\n{all}");
         assert!(!all.contains("msg-pin-0:"), "unexpected msg-pin-0 in:\n{all}");
     })
