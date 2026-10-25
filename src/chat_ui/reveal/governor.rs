@@ -30,6 +30,9 @@ pub const SPREAD_MAX_MS: u64 = 300;
 pub const HOLD_MS: u64 = 120;
 /// How long the end of a turn is given to show what is left: the last step is at most this and a step after the end.
 pub const END_MS: u64 = 100;
+/// How much of the first piece of an answer is in view as it comes: about the first words. A row with nothing in it is never drawn, and
+/// what brings the row in is its own rise; what is more in that piece comes into view as a piece does.
+pub const FIRST_CHARS: usize = 24;
 
 /// A piece of words that came, and over what time it comes into view.
 #[derive(Clone, Copy, Debug)]
@@ -92,6 +95,13 @@ impl Governor {
         if total <= self.arrived {
             return;
         }
+        if self.arrived == 0 && self.shown == 0 {
+            let first = total.min(FIRST_CHARS);
+            (self.settled, self.arrived, self.last_at) = (first, first, now);
+            if total <= first {
+                return;
+            }
+        }
         let chars = total - self.arrived;
         let spread = (chars as u64 * 1000 / SPEED).clamp(SPREAD_MIN_MS, SPREAD_MAX_MS);
         self.ramps.push(Ramp { at: now, chars, spread });
@@ -145,7 +155,11 @@ impl Governor {
             let holds_until = self.last_at + HOLD_MS;
             if self.ending.is_none() && cut::ends_in_a_word(text) && t < holds_until {
                 next = Some(holds_until.div_ceil(STEP_MS) * STEP_MS);
-                cut::snap(text, self.arrived)
+                // Never nothing: the first word of an answer is shown as it is, though its end is not known.
+                match cut::snap(text, self.arrived) {
+                    0 if self.shown == 0 => self.arrived,
+                    held => held,
+                }
             } else {
                 self.arrived
             }
