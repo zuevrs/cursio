@@ -220,9 +220,8 @@ fn merged_pull(cx: &mut TestAppContext, window: &Opened, root: &Path) -> Option<
 
 /// A folder for the sheet that the merge is asked from: `gh` is run in it, and nothing else is.
 pub(super) fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().canonicalize().unwrap_or_else(|_| std::env::temp_dir()).join(format!("cursio-merge-folder-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
+    let dir = crate::testkit::scratch::fresh(&format!("merge-folder-{name}"));
+    let dir = dir.canonicalize().unwrap_or(dir);
     fs::write(dir.join("kept.txt"), "the worktree's own file").unwrap();
     dir
 }

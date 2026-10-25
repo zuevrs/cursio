@@ -104,10 +104,7 @@ mod tests {
     use super::*;
 
     fn folder(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("cursio-everywhere-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+        crate::testkit::scratch::fresh(&format!("everywhere-{name}"))
     }
 
     /// Writes a file with these lines and makes it this old.

@@ -17,10 +17,7 @@ pub(super) fn entries_named(names: &[&str]) -> Vec<Entry> {
 
 /// A home that is the test's own, with nothing in it.
 pub(super) fn home_of(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("cursio-agent-list-window-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+    crate::testkit::scratch::fresh(&format!("agent-list-window-{name}"))
 }
 
 /// The Agents page with these agents in its list, each in the state given, and their files in `home`.

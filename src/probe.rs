@@ -356,6 +356,9 @@ pub struct WindowGuard {
 pub fn lock_window() -> WindowGuard {
     static WINDOW_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let path = std::env::temp_dir().join(format!("cursio-window-lock-{}", std::process::id()));
+    // One file for every thread of the process, locked on purpose, so no test can take it away: it goes when the process ends.
+    static TAKEN_AWAY_AT_EXIT: std::sync::Once = std::sync::Once::new();
+    TAKEN_AWAY_AT_EXIT.call_once(|| crate::testkit::scratch::remove_at_exit(&path));
     let file = std::fs::OpenOptions::new().create(true).write(true).truncate(false).open(path).ok();
     #[cfg(unix)]
     if let Some(ref f) = file {

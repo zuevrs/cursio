@@ -292,10 +292,7 @@ mod tests {
     }
 
     fn file(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("cursio-runs-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir.join("history.jsonl")
+        crate::testkit::scratch::fresh(&format!("runs-{name}")).join("history.jsonl")
     }
 
     #[test]

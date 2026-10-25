@@ -725,6 +725,10 @@ pub fn event_command(token: &Token, event: &Event) -> String {
 /// window writes it there, and the program that tells the agent knows by the place that it is Cursio's own text and not a file of
 /// the person's.
 pub fn context_dir() -> std::path::PathBuf {
+    // A test build keeps it with the other folders of the test process, which go when it ends (the name is the same).
+    #[cfg(test)]
+    return crate::testkit::scratch::process_dir("cursio-context");
+    #[cfg(not(test))]
     std::env::temp_dir().join("cursio-context")
 }
 

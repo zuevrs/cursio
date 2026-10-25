@@ -801,8 +801,7 @@ pub fn resume_command(chat: &str, id: &str) -> Option<String> {
 /// `command_for` gives, and says `script`.
 #[cfg(test)]
 pub fn stand_in_cursio(name: &str, script: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("cursio-asked-place-{}-{name}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::testkit::scratch::fresh(&format!("asked-place-{name}"));
     let path = crate::testkit::stage::executable(&dir.join("cursio"), format!("#!/bin/sh\n[ -n \"$CURSIO_WARM\" ] && exit 0\n{script}\n"));
     // It is run once, to no effect, until it runs: the first run of a program that was never run is held back by the system on
     // macOS (about 0.2 s, one program at a time over the whole Mac), and this is where a test pays it, and not the first

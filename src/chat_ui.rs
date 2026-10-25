@@ -567,6 +567,10 @@ fn pasted_dir() -> PathBuf {
 
 /// Where what an `@` mention read (the changes, the terminal, a page) is kept, the same way.
 fn context_dir() -> PathBuf {
+    // In a test build it is the one that `chat::context_dir()` names, which goes when the test process ends.
+    #[cfg(test)]
+    return crate::chat::context_dir();
+    #[cfg(not(test))]
     std::env::temp_dir().join("cursio-context")
 }
 

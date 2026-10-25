@@ -1123,10 +1123,7 @@ pub fn command(args: &[String]) -> i32 {
 /// A folder of a test's own, empty.
 #[cfg(test)]
 pub(crate) fn tests_folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("cursio-import-{name}-{}-{}", std::process::id(), now_seconds()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+    crate::testkit::scratch::fresh(&format!("import-{name}"))
 }
 
 #[cfg(test)]
