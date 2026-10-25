@@ -76,7 +76,7 @@ if [ -d icon/AppIcon.icon ]; then
             --output-partial-info-plist "$compiled/icon.plist" --app-icon AppIcon \
             --include-all-app-icons --enable-on-demand-resources NO \
             --development-region en --target-device mac \
-            --minimum-deployment-target 13.0 --platform macosx >"$compiled/said" 2>&1 \
+            --minimum-deployment-target 15.0 --platform macosx >"$compiled/said" 2>&1 \
             && [ -f "$compiled/Assets.car" ] && ! grep -q 'warning:' "$compiled/said"; then
             cp "$compiled/Assets.car" "$app/Contents/Resources/Assets.car"
             icon_name='<key>CFBundleIconName</key><string>AppIcon</string>'
@@ -103,7 +103,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
     $icon_name
     <key>CFBundleShortVersionString</key><string>$version</string>
     <key>CFBundleVersion</key><string>$version</string>
-    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>NSHighResolutionCapable</key><true/>
