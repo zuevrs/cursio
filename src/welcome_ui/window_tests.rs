@@ -110,6 +110,7 @@ const LOW: (f32, f32) = (560.0, 360.0);
 mod keys;
 mod coming_back;
 mod install_lines;
+mod update_line;
 
 /// What the window was asked for, in the order it was asked.
 #[derive(Debug, PartialEq)]
@@ -911,10 +912,11 @@ fn in_the_smallest_window_the_marks_the_switch_with_its_sentence_what_exactly_an
     assert!(exactly_y + exactly_h <= bottom + 1.0, "What exactly? is wholly in what the body shows: {exactly_y}+{exactly_h} in a body to {bottom}");
 }
 
-/// The small windows that the Welcome is looked at in, with the least of them first: four lower than `SHORT` (the smallest, two more
-/// that the report's pictures could be taken at, and one in the band that was roomy before `SHORT` went from 440 to 500) and the first that
-/// is not short, where the roomy card has to hold the same.
-const SMALL_SIZES: [(f32, f32); 5] = [LOW, (560.0, 400.0), (720.0, 420.0), (640.0, 480.0), (700.0, 500.0)];
+/// The small windows that the Welcome is looked at in, with the least of them first: five lower than `SHORT` (the smallest, two more
+/// that the report's pictures could be taken at, and two in the band that was roomy before `SHORT` went from 440 to 500, and from 500 to 540
+/// with the update line of build33_update_notices, u5: the roomy card, which has that line under the sentence, holds what these windows
+/// hold from 540 on, and under it the line stands in the foot) and the first that is not short, where the roomy card has to hold the same.
+const SMALL_SIZES: [(f32, f32); 7] = [LOW, (560.0, 400.0), (720.0, 420.0), (640.0, 480.0), (700.0, 500.0), (720.0, 530.0), (700.0, 540.0)];
 
 /// `count` of Claude Code, Cursor Agent and Gemini CLI that have to sign in, and Codex, which is ready: the screen of the report's `c-small`
 /// with one, and with more of them the one that has the most lines under the marks.
@@ -1007,8 +1009,15 @@ fn no_control_is_over_another_or_beyond_the_side_of_the_card_at_either_size_in_a
             let spots = spots(cx, handle);
             let [x, _, w, _] = spots["welcome-close"];
             let side = x + w;
-            // What is in the head and the foot of the card is not in the body that scrolls, and may be drawn where the body would be.
-            let card = ["welcome-close", "welcome-next"];
+            // What is in the head and the foot of the card is not in the body that scrolls, and may be drawn where the body would be. The
+            // update line is the foot's where the window is short or no agent is ready (build33_update_notices, u5: the new fact of this
+            // test), and it ends before Continue begins.
+            let line_in_foot = size.1 < SHORT || plan::readiness(rows).ready.is_empty();
+            let card: Vec<&str> = if line_in_foot { vec!["welcome-close", "welcome-next", "welcome-update-line"] } else { vec!["welcome-close", "welcome-next"] };
+            if line_in_foot {
+                let [line_x, _, line_w, _] = spots["welcome-update-line"];
+                assert!(line_x + line_w <= spots["welcome-next"][0], "{state} at {size:?}: the line in the foot ends at {} and Continue begins at {}", line_x + line_w, spots["welcome-next"][0]);
+            }
             let body: Vec<(&String, &[f32; 4])> = spots.iter().filter(|(name, _)| !card.contains(&name.as_str())).collect();
             assert!(body.len() >= 3, "{state} at {size:?}: {:?}", spots.keys().collect::<Vec<_>>());
             for (ix, (a, [ax, ay, aw, ah])) in body.iter().enumerate() {

@@ -17,6 +17,11 @@ use crate::firstrun::{self, Phase, Row};
 pub const ONE_SENTENCE: &str = "Cursio watches your agents to tell you when one needs you, and teaches them to use it. \
     It changes only their own settings folders, and you can undo it in Settings.";
 
+/// The one dim line under the sentence: Cursio looks once a day, at start, for a newer Cursio (`update_check.rs`), and this is where that is
+/// said and where it is turned off. The Welcome has no switch for it: the look is on from the start, and `Settings, About` has its switch.
+/// It says what the request is (which version is newest, asked of GitHub) and how often, and nothing of the person.
+pub const UPDATE_LINE: &str = "Once a day Cursio asks GitHub which version is newest. Settings, About turns that off.";
+
 /// The words of the one switch.
 pub const SWITCH_WORDS: &str = "Let Cursio watch and teach my agents";
 
