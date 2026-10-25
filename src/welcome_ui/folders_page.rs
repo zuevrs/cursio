@@ -29,7 +29,7 @@ pub(super) struct Folders {
     asked: bool,
     /// The folders that the read found, and which of them is ticked. None until it has ended, and when it found none.
     pick: Option<Pick>,
-    /// The stops of the Tab key: one for each folder, and the last for "Choose another folder\u{2026}".
+    /// The stops of the Tab key: one for each folder, and the last for "Choose another folder...".
     stops: Vec<FocusHandle>,
     pub(super) page: Page,
     /// The keyboard goes to the ticked folder in the next frame that is drawn: a card is given the window only when it is drawn.
@@ -225,7 +225,7 @@ impl WelcomeView {
         self.finish(note_failed, cx);
     }
 
-    /// "Choose another folder\u{2026}": the system's dialog for a folder; the one that is chosen is started in as the ticked one is.
+    /// "Choose another folder...": the system's dialog for a folder; the one that is chosen is started in as the ticked one is.
     fn choose_another(&mut self, cx: &mut Context<Self>) {
         if self.folders.choosing.is_some() {
             return;
@@ -270,12 +270,14 @@ impl WelcomeView {
     }
 
     /// One folder: the agent's mark, the folder's name over where it is, and when an agent last worked in it; the ticked one is lit and
-    /// has a tick at its end. A name or a path that does not fit is cut at the end by the row, and a path that is very long keeps its end.
+    /// has a tick at its end. A name or a path that does not fit is cut at its end by the row, after a whole grapheme when it is very long.
+    /// It is a stop of the Tab key that a script can name (`keyboard` says `welcome-folder-N`), as the other stops of the window are.
     fn folder_row(&self, ix: usize, folder: &Folder, ticked: bool, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let ring = ticked && window.last_input_was_keyboard() && self.folders.stop(ix).is_some_and(|stop| stop.is_focused(window));
         let mut row = div()
             .id(("welcome-folder", ix))
+            .key_context(controls::stop_context(format!("welcome-folder-{ix}")))
             .flex_none()
             .w_full()
             .h(px(48.0))
@@ -297,18 +299,20 @@ impl WelcomeView {
         }
         named(
             row.child(agent_tile(theme, folder.agent.name(), 24.0, None))
-                .child(
+                .child(named(
                     div()
                         .flex_1()
                         .min_w_0()
                         .flex()
                         .flex_col()
-                        .child(div().truncate().text_size(px(13.5)).text_color(theme.text).child(SharedString::from(
-                            crate::graphemes::head(&folder.name, NAME_LONGEST).to_string(),
-                        )))
-                        .child(div().truncate().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(tail(&folder.shown, PATH_LONGEST)))),
-                )
-                .child(div().flex_none().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(folder.ago.clone())))
+                        .child(div().truncate().text_size(px(13.5)).text_color(theme.text).child(SharedString::from(cut(&folder.name, NAME_LONGEST))))
+                        .child(div().truncate().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(cut(&folder.shown, PATH_LONGEST)))),
+                    move || format!("welcome-folder-text-{ix}"),
+                ))
+                .child(named(
+                    div().flex_none().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(folder.ago.clone())),
+                    move || format!("welcome-folder-ago-{ix}"),
+                ))
                 .child(div().flex_none().size(px(16.0)).when(ticked, move |mark| {
                     mark.child(crate::workspace::glyph(assets::CHECK, controls::ICON, theme.text))
                 })),
@@ -324,6 +328,7 @@ impl WelcomeView {
         let ring = window.last_input_was_keyboard() && self.folders.stop(at).is_some_and(|stop| stop.is_focused(window));
         let mut row = div()
             .id("welcome-folders-other")
+            .key_context(controls::stop_context("welcome-folders-other"))
             .flex_none()
             .w_full()
             .h(px(40.0))
@@ -429,5 +434,57 @@ impl WelcomeView {
 /// the rest). Folders are named by people, and a name may be as long as the system lets it be.
 const NAME_LONGEST: usize = 80;
 
-/// The most of a path that a row holds: a longer one keeps its end, which says where the folder is.
+/// The most of a path that a row holds: a longer one is cut at its end, as the row's own end cuts one that is only too wide for the
+/// row, so its start stays, which says where the folder lives (the folder's own name is the line above).
 const PATH_LONGEST: usize = 90;
+
+/// A person's text cut after a whole grapheme, with an ellipsis, when it has more than `most` characters. The row's own end finishes
+/// what is still too wide; this keeps a hostile name from being laid out in full.
+fn cut(text: &str, most: usize) -> String {
+    let kept = crate::graphemes::head(text, most);
+    if kept.len() == text.len() {
+        kept.to_string()
+    } else {
+        format!("{kept}\u{2026}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cut;
+    use unicode_segmentation::UnicodeSegmentation;
+
+    #[test]
+    fn a_short_text_is_shown_whole() {
+        assert_eq!(cut("alpha", 80), "alpha");
+        assert_eq!(cut("", 80), "");
+        assert_eq!(cut("abcde", 5), "abcde");
+    }
+
+    #[test]
+    fn a_long_text_is_cut_at_its_end_and_says_so() {
+        assert_eq!(cut("abcdef", 5), "abcde\u{2026}");
+        let long = "x".repeat(500);
+        let shown = cut(&long, 80);
+        assert_eq!(shown.chars().count(), 81);
+        assert!(shown.ends_with('\u{2026}'));
+    }
+
+    #[test]
+    fn a_cut_never_goes_through_the_middle_of_a_grapheme() {
+        // A family is seven characters in one picture, a flag is two, and an accent is a letter and a mark.
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}";
+        let flag = "\u{1F1EB}\u{1F1F7}";
+        let accented = "e\u{301}";
+        for text in [format!("ab{family}{family}"), format!("ab{flag}{flag}"), format!("ab{accented}{accented}")] {
+            let boundaries: Vec<usize> = text.grapheme_indices(true).map(|(at, _)| at).chain([text.len()]).collect();
+            for most in 0..text.chars().count() {
+                let shown = cut(&text, most);
+                let kept = shown.trim_end_matches('\u{2026}');
+                assert!(text.starts_with(kept), "{kept:?} is a start of {text:?}");
+                assert!(kept.chars().count() <= most, "{kept:?} holds more than {most} characters");
+                assert!(boundaries.contains(&kept.len()), "{kept:?} ends inside a grapheme of {text:?}");
+            }
+        }
+    }
+}
