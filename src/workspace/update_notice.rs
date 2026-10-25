@@ -19,8 +19,10 @@
 //!   the word (`dot_alone`). It stays while a newer version is out and the check is on.
 //! - the LIST, a popover that the mark opens: a row for each newer thing, with its button, and one line of when it was looked.
 //!
-//! All three are drawn in the window's own layer, under the sheets that `Shell` draws (Settings, the form of a task), and none of them is
-//! drawn while a pane asks the person something: the card waits for the question to be answered.
+//! All three are drawn in the window's own layer, under the sheets that `Shell` draws (Settings, the first screen, the import), and the
+//! card is not drawn while a pane asks the person something: it waits for the question to be answered. While one of those sheets is open
+//! the shell says so (`set_update_covered`): the card waits under it, and comes when it is gone, and the list is put away, so that nothing
+//! of the notice shows beside a sheet, dimmed and cut in half. The mark is the bar's, and stays.
 
 use super::*;
 use crate::design::{self, Surface as _, Tone, card as anatomy};
@@ -143,6 +145,9 @@ pub(super) struct Notice {
     pub(super) installed: String,
     /// The task that reads, waits and asks.
     pub(super) task: Option<Task<()>>,
+    /// Whether a sheet of the shell (Settings, the Welcome, the import) is over the window: the card and the list wait under it, as a
+    /// card beside a sheet would show half hidden and dimmed, and are there again when it is gone.
+    pub(super) covered: bool,
 }
 
 impl Default for Notice {
@@ -158,6 +163,7 @@ impl Default for Notice {
             path: Record::path(),
             installed: env!("CARGO_PKG_VERSION").to_string(),
             task: None,
+            covered: false,
         }
     }
 }
@@ -408,11 +414,27 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The card that is up, if it may be drawn now: not over the overview, and not while a pane asks the person something (it waits, and is
-    /// drawn when the question is answered).
+    /// Whether a sheet of the shell is over this window (the shell says so as it draws).
+    pub fn update_covered(&self) -> bool {
+        self.update.covered
+    }
+
+    /// A sheet of the shell came or went. Under one the card is not drawn and the list is put away (the keyboard is the sheet's); a card
+    /// that was not drawn is not kept as shown, so it comes when the sheet is gone.
+    pub fn set_update_covered(&mut self, covered: bool, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.update.covered, covered) != covered {
+            if covered {
+                self.update.list = false;
+            }
+            cx.notify();
+        }
+    }
+
+    /// The card that is up, if it may be drawn now: not over the overview or a sheet of the shell, and not while a pane asks the person
+    /// something (it waits, and is drawn when the question is answered).
     fn update_card_now(&self, cx: &gpui_kit::App) -> Option<Newer> {
         let card = self.update.card.clone().filter(|card| self.update_rows().contains(card))?;
-        if self.overview.is_some() || self.update.list {
+        if self.overview.is_some() || self.update.list || self.update.covered {
             return None;
         }
         let agents = self.agents(cx);

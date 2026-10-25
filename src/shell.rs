@@ -43,6 +43,8 @@ mod watching;
 mod quick;
 mod point_words;
 mod sign_in_back;
+#[cfg(all(test, feature = "offscreen"))]
+mod update_cover_tests;
 use point_words::{picture_added_to, picture_on_the_line};
 use watching::{FarJob, Watching};
 
@@ -3743,6 +3745,16 @@ impl Render for Shell {
             Slot::Ready { workspace, .. } => workspace.clone().into_any_element(),
             _ => self.render_status(self.active, cx),
         };
+        // The notice that a newer Cursio is out waits while a sheet is over the window (build33_update_notices): beside the sheet it
+        // would show dimmed and cut in half. The window under is told when this changes, and every sheet notifies the shell as it opens
+        // and closes.
+        if let Slot::Ready { workspace, .. } = &self.list[self.active].slot {
+            let covered = self.settings.is_some() || self.welcome.is_some() || self.import.is_some();
+            if workspace.read(cx).update_covered() != covered {
+                let workspace = workspace.clone();
+                cx.defer(move |cx| workspace.update(cx, |workspace, cx| workspace.set_update_covered(covered, cx)));
+            }
+        }
         div()
             .size_full()
             .relative()
