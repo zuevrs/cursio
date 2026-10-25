@@ -60,7 +60,7 @@ pub(super) fn bring_to_front(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     cx.run_until_parked();
 }
 
-/// The card open over Claude's five levels with `lit` the agent's, opened by a press on the chip and on the row of `Effort`.
+/// The menu open over Claude's five levels with `lit` the agent's, opened by a press on the chip, and the block of the levels held by the keys.
 pub(super) fn card_open(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, lit: &str) {
     let items = settings_with(lit);
     cx.update_window(handle, |_, window, cx| {
@@ -76,9 +76,9 @@ pub(super) fn card_open(cx: &mut TestAppContext, handle: AnyWindowHandle, termin
         window.render_frame(cx);
     })
     .unwrap();
-    // The keyboard opens it (Down to the row of Effort, Right), so that the card has the keys: the handle is moved by the arrows below.
-    key(cx, handle, "down");
-    key(cx, handle, "right");
+    // The keyboard holds the block (MENDED for `build43_effort_in_menu`: Up from a menu with no row lit goes to it, where it was Down to the row of
+    // Effort and Right), so that the block has the keys: the handle is moved by the arrows below.
+    key(cx, handle, "up");
     let boxes = cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap();
     assert!(boxes.contains_key("chat-effort-card"), "the card is open: {:?}", names_with(&boxes, "chat-"));
 }
@@ -117,8 +117,6 @@ fn a_card_at_a_lower_stop_asks_for_no_frame_and_the_show_asks_at_the_pace_of_the
     assert_eq!(frames_in(cx, handle, Duration::from_secs(2)), 0, "off the top stop, after the short moves, no frame is asked for");
     key(cx, handle, "escape");
     cx.run_until_parked();
-    key(cx, handle, "escape");
-    cx.run_until_parked();
 }
 
 #[gpui_kit::test]
@@ -135,8 +133,6 @@ fn the_short_moves_of_a_choice_ask_for_a_frame_at_the_pace_of_the_display_for_a_
     assert_eq!(frames_in(cx, handle, Duration::from_secs(1)), 0, "and then nothing");
     key(cx, handle, "escape");
     cx.run_until_parked();
-    key(cx, handle, "escape");
-    cx.run_until_parked();
 }
 
 #[gpui_kit::test]
@@ -149,8 +145,6 @@ fn a_window_that_is_not_in_front_shows_no_show_and_asks_for_no_frame_at_the_top_
     pass(cx, handle, Duration::from_millis(100));
     let shown = frames_in(cx, handle, Duration::from_secs(1));
     assert!((58..=66).contains(&shown), "the window comes to the front and the show moves at the pace of the display: {shown}");
-    key(cx, handle, "escape");
-    cx.run_until_parked();
     key(cx, handle, "escape");
     cx.run_until_parked();
 }
@@ -191,10 +185,8 @@ fn a_card_that_is_shut_asks_for_nothing_after_it_and_its_callback_goes_with_it(c
     key(cx, handle, "escape");
     cx.run_until_parked();
     let boxes = cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap();
-    assert!(!boxes.contains_key("chat-effort-card"), "Escape shuts the card");
-    assert_eq!(frames_in(cx, handle, Duration::from_secs(2)), 0, "a card that is shut asks for no frame");
-    key(cx, handle, "escape");
-    cx.run_until_parked();
+    assert!(!boxes.contains_key("chat-effort-card") && !boxes.contains_key("chat-model-menu"), "one Escape shuts the menu with the block");
+    assert_eq!(frames_in(cx, handle, Duration::from_secs(2)), 0, "a block that is shut asks for no frame");
 }
 
 /// What a script says of the window (`active yes` and `active no`, `notify::pretend_active`) stands for the window being in front or not, as it does
@@ -224,8 +216,6 @@ fn a_script_that_says_the_window_is_in_front_gets_the_show_and_one_that_says_it_
     assert_eq!(frames_in(cx, handle, Duration::from_secs(2)), 0, "the script says the window is behind: no frame is asked for");
     key(cx, handle, "escape");
     cx.run_until_parked();
-    key(cx, handle, "escape");
-    cx.run_until_parked();
 }
 
 #[gpui_kit::test]
@@ -244,8 +234,6 @@ fn a_display_of_sixty_hertz_gets_a_frame_at_each_refresh_and_one_of_a_hundred_an
     pass_at(cx, handle, Duration::from_secs(2), Duration::from_millis(4));
     let at_fast = frames_asked() - before;
     assert!((125..=134).contains(&at_fast), "a refresh of 4 ms is held to a frame each 15 ms, 66 a second: {at_fast} in two seconds");
-    key(cx, handle, "escape");
-    cx.run_until_parked();
     key(cx, handle, "escape");
     cx.run_until_parked();
 }

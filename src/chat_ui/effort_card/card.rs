@@ -201,6 +201,13 @@ impl EffortCard {
         }
     }
 
+    /// The menu's arrows have come to the block: the ring of its focus is drawn round the track from now on, as for a control that a key has
+    /// reached (the keyboard itself is given by the menu, with the focus handle).
+    pub fn hold(&mut self, cx: &mut Context<Self>) {
+        self.keys = true;
+        cx.notify();
+    }
+
     /// Asks the agent for the stop at `index`, when it is not the one it has, the way a press on a row does (`ChatView::set`). The handle goes
     /// there at once and stays until the settings say it is there (or the agent refuses, or three seconds have passed).
     fn choose(&mut self, index: usize, cx: &mut Context<Self>) {
@@ -530,7 +537,7 @@ impl Render for EffortCard {
         };
 
         // ---- the keys: one stop at a time, the ends. Up and Down give the keyboard back to the rows of the first menu, Return is the end of the
-        // menu and Escape (which the menu takes before the card sees it) shuts the card.
+        // menu and so is Escape (the menu takes it: there is no card to shut first).
         let keys = cx.listener(|this, event: &KeyDownEvent, _, cx| {
             let key = event.keystroke.key.as_str();
             match key {
