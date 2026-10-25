@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""The cases of release/gen_notices.py for a crate that ships no licence file.
+
+A small fake workspace is made in a temporary folder: a root crate called `cursio` that depends, by path, on one crate for each case
+(no network, no registry), and the generator is run on it as a person runs it.
+
+    python3 release/gen_notices_test.py
+"""
+import importlib.util
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location("gen_notices", HERE / "gen_notices.py")
+gen = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gen)
+
+HEADING = "The crate ships no licence file. This is the standard text of the licence it names, with the authors its Cargo.toml names."
+# name -> (license, authors, a licence file to put in its folder or None)
+CRATES = {
+    "mit-comma": ("MIT", ["Doe, Jane <jane@example.org>", "Rae Smith <rae@example.org>"], None),
+    "mit-one": ("MIT", ["Ada Lovelace <ada@example.org>"], None),
+    "mit-email-only": ("MIT", ["<nobody@example.org>"], None),
+    "apache-none": ("Apache-2.0", [], None),
+    "order-zlib-apache-mit": ("Zlib OR Apache-2.0 OR MIT", ["A B"], None),
+    "order-isc-zlib": ("ISC OR Zlib", ["A B"], None),
+    "order-apache-bsd3": ("Apache-2.0 OR BSD-3-Clause", ["A B"], None),
+    "order-bsd2-bsd3": ("BSD-2-Clause OR BSD-3-Clause", ["A B"], None),
+    "old-slash": ("MIT/Apache-2.0", ["A B"], None),
+    "unlicense": ("Unlicense", ["A B"], None),
+    "cczero": ("CC0-1.0", ["A B"], None),
+    "boost": ("BSL-1.0", ["A B"], None),
+    "bsd2": ("BSD-2-Clause", ["A B"], None),
+    "zlib": ("Zlib", ["A B"], None),
+    "mpl": ("MPL-2.0", ["A B"], None),
+    "and-expr": ("MIT AND Unicode-3.0", ["A B"], None),
+    "with-expr": ("Apache-2.0 WITH LLVM-exception", ["A B"], None),
+    "has-file": ("MIT", ["A B"], "LICENSE-MIT"),
+}
+
+
+def toml_list(items):
+    return "[" + ", ".join('"' + i.replace('"', '\\"') + '"' for i in items) + "]"
+
+
+class Notices(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory(prefix="gen-notices-")
+        root = Path(cls.tmp.name)
+        deps = ""
+        for name, (licence, authors, file) in CRATES.items():
+            d = root / "crates" / name
+            (d / "src").mkdir(parents=True)
+            (d / "src" / "lib.rs").write_text("")
+            (d / "Cargo.toml").write_text(
+                f'[package]\nname = "{name}"\nversion = "1.2.3"\nedition = "2021"\nlicense = "{licence}"\n'
+                f"authors = {toml_list(authors)}\n")
+            if file:
+                (d / file).write_text("THE LICENCE FILE OF THE CRATE ITSELF\n")
+            deps += f'{name} = {{ path = "crates/{name}" }}\n'
+        (root / "src").mkdir()
+        (root / "src" / "lib.rs").write_text("")
+        (root / "Cargo.toml").write_text(f'[package]\nname = "cursio"\nversion = "0.0.0"\nedition = "2021"\n\n[dependencies]\n{deps}')
+        subprocess.run(["cargo", "generate-lockfile", "--offline"], cwd=root, check=True, capture_output=True)
+        out = root / "licences.txt"
+        r = subprocess.run([sys.executable, str(HERE / "gen_notices.py"), "--root", str(root), "--out", str(out)],
+                           capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+        cls.said = r.stdout
+        cls.text = out.read_text()
+        cls.sections = {}
+        parts = cls.text.split(gen.RULE + "\n")
+        for part in parts:
+            first = part.split(" 1.2.3", 1)[0]
+            if first in CRATES:
+                cls.sections[first] = part
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_every_standard_licence_has_its_text(self):
+        for name in gen.STANDARD:
+            self.assertGreater(len((gen.TEXTS / f"{name}.txt").read_text().strip()), 300, name)
+
+    def test_the_heading_says_it_in_plain_words(self):
+        for name in ("mit-one", "apache-none", "unlicense", "boost"):
+            self.assertIn(HEADING, self.sections[name], name)
+
+    def test_the_authors_are_the_copyright_line_and_the_address_is_dropped(self):
+        s = self.sections["mit-one"]
+        self.assertIn("\nCopyright (c) Ada Lovelace\n", s)
+        # The line of the package header still names the address as the package wrote it; the copyright line does not.
+        self.assertNotIn("Copyright (c) Ada Lovelace <", s)
+
+    def test_a_name_with_a_comma_stays_whole(self):
+        s = self.sections["mit-comma"]
+        self.assertIn("\nCopyright (c) Doe, Jane; Rae Smith\n", s)
+        self.assertNotIn("Copyright (c) Doe, Jane; Rae Smith <", s)
+        self.assertNotIn("jane@example.org\n\nThe MIT", s)
+
+    def test_an_author_that_is_only_an_address_is_not_a_name(self):
+        s = self.sections["mit-email-only"]
+        self.assertIn("\nCopyright (c) The authors of the crate mit-email-only\n", s)
+        self.assertNotIn("Copyright (c) <", s)
+
+    def test_no_authors_invents_no_name(self):
+        s = self.sections["apache-none"]
+        self.assertIn("\nCopyright (c) The authors of the crate apache-none\n", s)
+        self.assertIn("Apache License", s)
+        self.assertIn("TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION", s)
+
+    def test_an_or_expression_takes_the_first_in_the_order(self):
+        self.assertIn("--- MIT (standard text)", self.sections["order-zlib-apache-mit"])
+        self.assertIn("--- ISC (standard text)", self.sections["order-isc-zlib"])
+        self.assertIn("--- Apache-2.0 (standard text)", self.sections["order-apache-bsd3"])
+        self.assertIn("--- BSD-3-Clause (standard text)", self.sections["order-bsd2-bsd3"])
+        self.assertIn("--- MIT (standard text)", self.sections["old-slash"])
+
+    def test_the_single_licences_have_their_own_text(self):
+        self.assertIn("Neither the name of", self.sections["order-bsd2-bsd3"])
+        self.assertIn("Boost Software License", self.sections["boost"])
+        self.assertIn("1. The origin of this software must not be misrepresented", self.sections["zlib"])
+        self.assertIn("Redistributions in binary form must reproduce", self.sections["bsd2"])
+        self.assertNotIn("Neither the name of", self.sections["bsd2"])
+
+    def test_a_dedication_to_the_public_domain_has_no_copyright_line(self):
+        for name in ("unlicense", "cczero"):
+            self.assertIn("--- ", self.sections[name])
+            self.assertNotIn("Copyright (c)", self.sections[name], name)
+        self.assertIn("free and unencumbered software", self.sections["unlicense"])
+        self.assertIn("CC0 1.0 Universal", self.sections["cczero"])
+
+    def test_a_licence_with_no_fixed_text_keeps_its_line_and_is_listed_for_a_person(self):
+        for name in ("mpl", "and-expr", "with-expr"):
+            s = self.sections[name]
+            self.assertIn("(this package carries no licence file; the licence is the one named above)", s, name)
+            self.assertNotIn("standard text", s, name)
+        tail = self.text.split("whose licence has no standard text here:\n", 1)[1]
+        self.assertIn("  mpl 1.2.3 (MPL-2.0)", tail)
+        self.assertIn("  and-expr 1.2.3 (MIT AND Unicode-3.0)", tail)
+        self.assertIn("  with-expr 1.2.3 (Apache-2.0 WITH LLVM-exception)", tail)
+        self.assertNotIn("mit-one", tail)
+
+    def test_a_crate_with_its_own_file_keeps_it_and_gets_no_standard_text(self):
+        s = self.sections["has-file"]
+        self.assertIn("THE LICENCE FILE OF THE CRATE ITSELF", s)
+        self.assertNotIn("standard text", s)
+        self.assertNotIn("has-file", self.text.split("(above):\n", 1)[1])
+
+    def test_the_summary_counts_the_two_kinds(self):
+        given = len(CRATES) - 3 - 1  # all but the three with no fixed text and the one with a file
+        self.assertIn(f"{given} crates whose package has no licence file, with the standard text of the licence they name (above):", self.text)
+        self.assertIn("3 crates whose package has no licence file and whose licence has no standard text here:", self.text)
+        self.assertIn(f"{given} without a licence file given the standard text, 3 without one and left for a person", self.said)
+
+    def test_the_choice_and_the_line_as_plain_functions(self):
+        self.assertEqual(gen.standard_licence("MIT OR Apache-2.0"), "MIT")
+        self.assertEqual(gen.standard_licence("Apache-2.0/MIT"), "MIT")
+        self.assertEqual(gen.standard_licence("mit or zlib"), "MIT")
+        self.assertIsNone(gen.standard_licence("(MIT OR Apache-2.0) AND Unicode-3.0"))
+        self.assertIsNone(gen.standard_licence("GPL-3.0-only"))
+        self.assertIsNone(gen.standard_licence(None))
+        self.assertEqual(gen.copyright_line({"name": "x", "authors": ["A <a@b.c>", "B"]}), "Copyright (c) A, B")
+        self.assertEqual(gen.copyright_line({"name": "x", "authors": None}), "Copyright (c) The authors of the crate x")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)
