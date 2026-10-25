@@ -4,14 +4,13 @@
 
 use super::*;
 use std::os::unix::fs::PermissionsExt as _;
+use crate::testkit::scratch::Scratch;
 use std::time::Instant;
 
-/// A folder of this test's own: the user's alone, as `keep_file` wants it.
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("cursio-paste-chip-{name}-{}", std::process::id()));
-    let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
-    let _ = std::fs::remove_dir_all(&dir);
-    dir
+/// A folder of this test's own: the user's alone, as `keep_file` wants it, and gone when the test ends, a pass or not (it is not made until
+/// the test or `keep` makes it).
+fn scratch(name: &str) -> Scratch {
+    Scratch::new(&format!("paste-chip-{name}"))
 }
 
 /// The path of a paste in the folder where the window keeps what it made for a message, for a test that never writes it.
@@ -126,7 +125,6 @@ fn the_tooltip_in_the_field_says_what_a_press_does_and_the_key_that_pastes_as_te
     // What the paste read at once is not read again: the file can go and the chip says the same.
     std::fs::remove_file(&kept.path).unwrap();
     assert_eq!(tip_in_field(&path), said);
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
@@ -143,7 +141,6 @@ fn a_chip_that_was_brought_back_or_sent_says_its_first_lines_from_the_file_once(
     assert_eq!(preview(&path).as_deref(), Some("alpha\nbeta\ngamma"));
     // A file that was never there says nothing.
     assert_eq!(preview(&dir.join("paste-ffffffffffff.txt").to_string_lossy()), None);
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
@@ -169,7 +166,6 @@ fn the_text_is_one_file_whole_that_gives_back_every_byte_and_the_same_text_is_th
     let strays: Vec<String> =
         std::fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).filter(|name| !name.starts_with("paste-")).collect();
     assert!(strays.is_empty(), "left behind: {strays:?}");
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
@@ -189,8 +185,6 @@ fn a_write_that_fails_leaves_no_half_of_a_file_under_the_name_and_a_half_that_wa
     assert!(refused.is_err(), "kept in a folder that cannot be written in");
     assert_eq!(std::fs::read_dir(&shut).unwrap().count(), 0, "nothing was left");
     std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o700)).unwrap();
-    std::fs::remove_dir_all(&shut).ok();
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
@@ -202,7 +196,6 @@ fn a_folder_that_others_can_write_in_is_no_place_for_a_paste() {
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
     assert!(keep("p".repeat(2_000), &dir).is_ok());
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
@@ -238,7 +231,6 @@ fn a_paste_of_twenty_megabytes_is_a_chip_without_a_wait_and_a_file_that_is_the_t
         // What the chip says of it is its lines and its size, even though the file is too long for the lines to be counted from the disk.
         assert!(about(Some(kept.size), kept.lines).ends_with(" \u{b7} 20.0 MB"), "{}", about(Some(kept.size), kept.lines));
     }
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
