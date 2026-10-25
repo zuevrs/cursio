@@ -160,7 +160,7 @@ fn codexs_approve_for_me_is_edits_and_its_hook_trust_flag_and_the_yolo_it_has_no
     // There is no `--yolo` in this Codex, and the card does not pretend there is one.
     all_ask(Level::Safe, &["codex --yolo", "codex -y", "codex --force", "codex --auto"]);
     for word in VendorId::Codex.spec().power.words {
-        assert!(!word.flags.iter().any(|flag| *flag == "--yolo"), "{word:?}");
+        assert!(!word.flags.contains(&"--yolo"), "{word:?}");
     }
 }
 

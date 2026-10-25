@@ -457,7 +457,7 @@ fn agent_pane_a_helpers_note_makes_a_persons_shell_no_agent_to_the_server_and_on
     assert_eq!(asked_of(shell_with_a_helper), (false, true, true));
     // An agent that spoke in the same shell is an agent to all, whatever else was said there.
     assert_eq!(asked_of(Case { process: "claude", said: Said::HelperNote, ..NOTHING }), (true, true, true));
-    assert_eq!(asked_of(Case { started: true, said: Said::HelperNote, ..NOTHING }).0, true);
+    assert!(asked_of(Case { started: true, said: Said::HelperNote, ..NOTHING }).0);
 }
 
 #[test]
