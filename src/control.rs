@@ -35,7 +35,9 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
                               what the agent in a pane is asking (a permission, a
                               choice), one option to a line; with the number of an
                               option (or yes, no), the keys that choose it; with
-                              --label, only when that option is TEXT (else exit 1)
+                              --label, only when that option is TEXT (else exit 1).
+                              An agent may answer a helper's question or refuse
+                              its ask; allowing what it asks is the user's (exit 5)
        cursio wait PANE... [--for STATE] [--state STATE] [--any] [--stalled-after SECONDS] [--timeout SECONDS] [--json]
                               wait until the agent is done, waiting for you or has
                               failed (or --for working, exit, quiet; --state idle,
@@ -89,7 +91,7 @@ Cursio is a terminal cockpit and session server for coding agents. Any outer cod
 ## 2. Sending Input & Answering Prompts (`send`, `keys`, `answer`)
 - `cursio send <pane> [--no-enter] [--] <text...>`: Type text into `<pane>` and press Return (`-` reads stdin).
 - `cursio keys <pane> <key...>`: Send terminal keystrokes (`enter`, `esc`, `tab`, `up`, `down`, `ctrl-c`, etc.).
-- `cursio answer <pane> [option [--label <text>]]`: Inspect or answer an interactive menu/permission prompt on `<pane>`'s screen.
+- `cursio answer <pane> [option [--label <text>]]`: Inspect or answer an interactive menu/permission prompt on `<pane>`'s screen. An agent answers a helper's questions and may refuse what it asks; choosing an option that allows it is refused (exit 5), for what a helper asks to be allowed is the user's to allow (Board or the helper's pane).
 
 ## 3. Rich Waiting & Deterministic Exit Codes (`wait`)
 - `cursio wait <pane...> [--state <idle|blocked|exited|stalled>] [--any] [--stalled-after <secs>] [--timeout <secs>] [--json]`
