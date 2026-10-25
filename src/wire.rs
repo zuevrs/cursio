@@ -838,6 +838,13 @@ pub(crate) fn pane_info_for_test(id: u32) -> PaneInfo {
     }
 }
 
+/// What a card says of a helper whose Worktree changed the same file as another helper's: the other's name and the first path they both changed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SameFile {
+    pub name: String,
+    pub path: String,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub enum Reply {
     Welcome {
@@ -892,6 +899,12 @@ pub enum Reply {
         /// of the state's word. None for a pane that is not quiet, and from a server from before, which never said it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         quiet: Option<u64>,
+        /// The helper's Worktree changed a file that another helper's Worktree of the same Manager changed too (`server_overlap`): who the other
+        /// is and the first path, for what a card says (`Same file as NAME`). It is a field of its own and not a second thing in `quiet`, because a
+        /// window from before reads `quiet` as a number and would not read the pane at all: with its own key it is one that such a window passes
+        /// over. None for a helper that clashes with none, and from a server from before.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        same_file: Option<SameFile>,
     },
     /// The Ask dialog that the program in a pane has open over the Tern Surface Protocol, or that it has none now.
     Ask { pane: u32, ask: Option<crate::tsp::Ask> },
@@ -1386,6 +1399,7 @@ mod tests {
             pid: Some(4242),
             parent: Some(2),
             quiet: Some(17),
+            same_file: None,
         };
         let bytes = control(&reply);
         let Outgoing::Reply(read) = read_raw(&mut &bytes[..]).unwrap().into_outgoing().unwrap() else {
@@ -1397,7 +1411,7 @@ mod tests {
         assert!(!String::from_utf8_lossy(&bytes).contains("chat"));
         assert!(String::from_utf8_lossy(&bytes).contains(r#""pid":4242"#) && String::from_utf8_lossy(&bytes).contains(r#""parent":2"#));
         // A pane that nobody began has no parent to say, and one that was told of no pid says none.
-        let bare = control(&Reply::Info { pane: 3, process: "zsh".into(), cwd: None, status: None, ports: Vec::new(), chat: None, pid: None, parent: None, quiet: None });
+        let bare = control(&Reply::Info { pane: 3, process: "zsh".into(), cwd: None, status: None, ports: Vec::new(), chat: None, pid: None, parent: None, quiet: None, same_file: None });
         assert!(!String::from_utf8_lossy(&bare).contains("pid") && !String::from_utf8_lossy(&bare).contains("parent"));
 
         // What a server of the build before this one sends: no key, and no word that it gives them, no pid and no parent.
@@ -1405,7 +1419,7 @@ mod tests {
         let read: Reply = serde_json::from_slice(old).unwrap();
         assert_eq!(
             read,
-            Reply::Info { pane: 3, process: "zsh".into(), cwd: None, status: None, ports: Vec::new(), chat: None, pid: None, parent: None, quiet: None }
+            Reply::Info { pane: 3, process: "zsh".into(), cwd: None, status: None, ports: Vec::new(), chat: None, pid: None, parent: None, quiet: None, same_file: None }
         );
         let old = br#"{"Welcome":{"version":2,"server_id":7,"pid":1,"panes":[]}}"#;
         let Reply::Welcome { chat_tokens, plugins, manager, .. } = serde_json::from_slice(old).unwrap() else { panic!("not a welcome") };
@@ -1445,6 +1459,7 @@ mod tests {
             pid: None,
             parent: None,
             quiet: None,
+            same_file: None,
         });
         assert!(String::from_utf8_lossy(&said).contains(r#""chat":"00112233445566778899aabbccddeeff""#));
         let Outgoing::Reply(Reply::Info { chat, .. }) = read_raw(&mut &said[..]).unwrap().into_outgoing().unwrap() else { panic!("not an info") };

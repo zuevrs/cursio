@@ -45,6 +45,8 @@ pub(super) struct Quiet {
     pub(super) told: bool,
     /// The whole minutes of silence that the windows were last told, none while the pane is not quiet.
     pub(super) shown: Option<u64>,
+    /// What the windows were last told of a file that this pane's Worktree shares with another helper's (`server_overlap`).
+    pub(super) same_file: Option<wire::SameFile>,
 }
 
 /// Whether a pane is quiet, and for how many whole minutes: it works, its program has not ended, and it has printed nothing for `after`.
@@ -121,21 +123,29 @@ impl Server {
         }
     }
 
-    /// Tells the parent of a quiet helper, through the door that the reports of a helper that finished use. The child's lock is not held: it
-    /// is taken first and the parent's second, as `propagate_to_parent_with` does.
+    /// Tells the parent of a quiet helper, through the door that the reports of a helper that finished use.
     fn tell_parent_quiet(&self, child: u32, spell: Spell, now: Instant) {
-        let Some(parent) = self.pane(spell.parent) else {
-            return;
-        };
         let who = if spell.who.trim().is_empty() { "agent".to_string() } else { spell.who.trim().to_string() };
+        let note = note_words(&who, spell.silence.as_secs(), spell.step.as_deref());
         let report = ChildReport {
             child_pane: child,
-            child_name: who.clone(),
+            child_name: who,
             state: AgentState::Working,
             duration: spell.silence,
             detail: spell.step.clone().unwrap_or_default(),
             at: now,
             folder: None,
+            said: None,
+        };
+        self.tell_parent(spell.parent, report, note, now);
+    }
+
+    /// Hands a report about a helper that is at work to its parent, by the door of the parent's kind: a Thread gets a `SubagentWake` that carries the
+    /// report and `note` (which the engine keeps as a note and tells the model), a Terminal gets the report in its inbox, which tells it only when
+    /// it is idle and nobody types. The child's lock is not held: it is taken first and the parent's second, as `propagate_to_parent_with` does.
+    pub(super) fn tell_parent(&self, parent_id: u32, report: ChildReport, note: String, now: Instant) {
+        let Some(parent) = self.pane(parent_id) else {
+            return;
         };
         let parent_inner = lock(&parent.inner);
         if parent.chat.is_some() {
@@ -143,18 +153,18 @@ impl Server {
                 return;
             }
             let wake = wire::SubagentWake {
-                parent_pane: spell.parent,
-                child_pane: child,
-                child_name: Some(who.clone()),
+                parent_pane: parent_id,
+                child_pane: report.child_pane,
+                child_name: Some(report.child_name.clone()),
                 state: AgentState::Working,
-                message: Some(note_words(&who, spell.silence.as_secs(), spell.step.as_deref())),
+                message: Some(note),
                 ask: None,
                 report: Some(format_single_child_report(&report, 0)),
                 waited: false,
             };
             parent.write(crate::chat::input_command(&crate::chat::Input::SubagentWake(wake)).into_bytes());
         } else {
-            lock(&self.parent_reports).entry(spell.parent).or_default().enqueue(report);
+            lock(&self.parent_reports).entry(parent_id).or_default().enqueue(report);
             self.flush_parent_inbox_locked(&parent, &parent_inner, now);
         }
     }

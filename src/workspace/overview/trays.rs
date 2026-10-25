@@ -250,6 +250,24 @@ fn count_chip(theme: &Theme, number: usize, cards: usize) -> Div {
 /// The least contrast that small words need to be read, as the web counts it.
 const READABLE: f32 = 4.5;
 
+/// What a card says in place of the state's word (b27, b28): the words of a helper that clashes with another's Worktree, or that has shown nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Remark {
+    /// Its Worktree and another helper's (this name) changed one file.
+    SameFile(String),
+    /// It has shown nothing for this many whole minutes while it works.
+    Quiet(u64),
+}
+
+impl Remark {
+    fn words(&self) -> String {
+        match self {
+            Remark::SameFile(name) => steps::same_file_words(name),
+            Remark::Quiet(minutes) => steps::quiet_words(*minutes),
+        }
+    }
+}
+
 /// What the foot of a card is set in (its picture, its words, and the dot of a card that asks): the amber that tells what asks for the
 /// person, the red of a run that failed on the Board's card (the owner's pictures of the three lanes have it so), and the quiet text for
 /// everything else. The accent is not for this (calm rule 5: state is told by words and the status colours), and a card's foot is the one
@@ -263,8 +281,8 @@ enum FootInk {
     Failed,
     /// Any other card: its words say it, and no colour does.
     Quiet,
-    /// The card of a helper at work that has shown nothing for 15 minutes (`Face::quiet`): its words, `Quiet 15 min`, take `warn`, the colour that
-    /// reads as TEXT for a state (`waiting` is for dots and fills), and its dot stays what its state says.
+    /// The card of a helper that has a remark to make (`Face::quiet`, `Remark`: `Quiet 15 min`, `Same file as NAME`): its words take `warn`, the colour
+    /// that reads as TEXT for a state (`waiting` is for dots and fills), and its dot stays what its state says.
     Hush,
 }
 
@@ -520,8 +538,8 @@ struct Face {
     /// How its own agent stands, in the one set of words of every list of agents, for a card that stands with its family (`card_word`): its
     /// tray is its family's most urgent member's, and only this tells the card's own state. None for a card that is in the tray of its own.
     word: Option<String>,
-    /// The whole minutes that the helper has shown nothing while it works, from the limit of 15 (`card_quiet`): its foot and its word say
-    /// `Quiet 15 min` and take the ink of a state word.
+    /// The card says a remark in place of the state's word (`card_remark`: `Same file as NAME`, or `Quiet 15 min`): its foot and its word take the
+    /// ink of a state word.
     quiet: bool,
     /// The last steps of the agent, each with how long ago; none is the agent said nothing that is kept.
     steps: Vec<(String, String)>,
@@ -591,10 +609,25 @@ impl Workspace {
             Kin::Head(_) => !laid.kids[ix].is_empty(),
             Kin::Alone => false,
         };
-        with_family.then(|| match self.card_quiet(ix, stand, agents) {
-            Some(minutes) => steps::quiet_words(minutes),
+        with_family.then(|| match self.card_remark(ix, stand, agents) {
+            Some(remark) => remark.words(),
             None => steps::state_word(stand.look, self.card_rest(ix, stand, agents)).to_string(),
         })
+    }
+
+    /// What the card of the tab at `ix` says in place of the state's word, when there is something to say: a helper whose Worktree changed the
+    /// same file as another helper's (`Same file as NAME`: a person can act on it) before one that has been quiet for a quarter of an hour. A card
+    /// that asks for the person or that failed says its own, and neither.
+    fn card_remark(&self, ix: usize, stand: &Stand, agents: &[rail::Agent]) -> Option<Remark> {
+        let pane = stand.pane.unwrap_or(self.tabs[ix].focused);
+        let failed = stand.look == Some(rail::Look::Error);
+        if !stand.asks
+            && !failed
+            && let Some(same) = self.session.same_file(pane)
+        {
+            return Some(Remark::SameFile(same.name));
+        }
+        self.card_quiet(ix, stand, agents).map(Remark::Quiet)
     }
 
     /// The whole minutes that the helper of the card of the tab at `ix` has shown nothing, when it works and its server says it has shown none
@@ -632,7 +665,7 @@ impl Workspace {
         let state = stand.look.or(self.card_rest(ix, &stand, agents));
         let foot = self.card_foot(ix, column, &kin, &stand, agents);
         let word = self.card_word(ix, &kin, laid, &stand, agents);
-        let quiet = self.card_quiet(ix, &stand, agents).is_some();
+        let quiet = self.card_remark(ix, &stand, agents).is_some();
         let family = match &kin {
             Kin::Head(count) => *count,
             Kin::Alone | Kin::Kid => Count::default(),
@@ -691,6 +724,10 @@ impl Workspace {
             .into_iter()
             .map(|(when, text)| (crate::elapsed::ago(steps::seconds_since(now, when)), text))
             .collect();
+        // Which file it shares with another helper's Worktree, first: the card's word says who, and this says what (`Remark::SameFile`).
+        if let Some(same) = self.session.same_file(self.tabs[ix].focused) {
+            said.insert(0, (String::new(), steps::same_file_detail(&same.path)));
+        }
         if said.is_empty()
             && let Some(last) = self.tab_facts(ix, cx).last
         {
@@ -733,8 +770,8 @@ impl Workspace {
         if let Kin::Head(count) = kin {
             return count.words();
         }
-        if let Some(minutes) = self.card_quiet(ix, stand, agents) {
-            return steps::quiet_words(minutes);
+        if let Some(remark) = self.card_remark(ix, stand, agents) {
+            return remark.words();
         }
         let agent = stand.pane.or(Some(self.tabs[ix].focused)).and_then(|pane| self.card_agent(pane, agents));
         // What the agent says when nothing in the tab asks, failed or works decides between `Done` and `Idle`: an agent that has said
@@ -766,7 +803,7 @@ impl Workspace {
     pub(in crate::workspace) fn foot_ink_words(&self, ix: usize, agents: &[rail::Agent], board: bool) -> String {
         let stand = self.card_stand(ix, agents);
         let failed = board && stand.look == Some(rail::Look::Error);
-        let ink = FootInk::of_card(stand.asks, failed, self.card_quiet(ix, &stand, agents).is_some());
+        let ink = FootInk::of_card(stand.asks, failed, self.card_remark(ix, &stand, agents).is_some());
         format!("{} {}", ink.word(), hex_of(over(ink.colour(&self.theme), design::fill(&self.theme, Tone::Raised))))
     }
 
@@ -1876,3 +1913,8 @@ mod cut_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "trays_quiet_tests.rs"]
 mod quiet_tests;
+
+/// Two helpers whose Worktrees changed one file: `Same file as NAME` in the foot and the word of both cards, which one says before `Quiet` (b28).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "trays_same_file_tests.rs"]
+mod same_file_tests;

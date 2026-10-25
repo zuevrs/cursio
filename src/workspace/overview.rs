@@ -1896,6 +1896,10 @@ impl Workspace {
                     out.push_str(&format!("      foot: {}\n", self.foot_words(ix, laid, &agents, cx)));
                     // What the foot is set in: the colour of what asks for the person, or the quiet one (`FootInk`).
                     out.push_str(&format!("      ink: {}\n", self.foot_ink_words(ix, &agents, overview.mode == ViewMode::Board)));
+                    // Which file two Worktrees share, for a card that says `Same file as NAME` (no line for any other).
+                    if let Some(same) = self.session.same_file(self.tabs[ix].focused) {
+                        out.push_str(&format!("      detail: {}\n", steps::same_file_detail(&same.path)));
+                    }
                 }
             }
         }

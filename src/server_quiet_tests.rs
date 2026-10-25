@@ -210,6 +210,7 @@ fn the_word_that_a_window_gets_is_the_one_a_window_of_the_build_before_ignores()
         pid: None,
         parent: Some(1),
         quiet: Some(15),
+        same_file: None,
     });
     let text = String::from_utf8_lossy(&said).into_owned();
     assert!(text.contains(r#""quiet":15"#), "{text}");

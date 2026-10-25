@@ -32,6 +32,10 @@ fn clashes(overlap: &super::overlap::Overlap) -> Vec<Vec<&str>> {
     overlap.clashes.iter().map(|clash| clash.paths.iter().map(String::as_str).collect()).collect()
 }
 
+fn inside(overlap: &super::overlap::Overlap) -> Vec<Vec<usize>> {
+    overlap.worktrees.iter().map(|tree| tree.inside.clone()).collect()
+}
+
 fn commit(place: &Place, tree: &Path, message: &str) {
     place.git(tree, &["add", "-A"]);
     place.git(tree, &["commit", "-q", "-m", message]);
@@ -47,7 +51,7 @@ fn two_worktrees_that_changed_different_files_do_not_clash() {
 
     let overlap = found(&[&one, &two]);
 
-    assert_eq!(overlap.worktrees, [vec![0], vec![1]], "both are Worktrees of one repository");
+    assert_eq!(inside(&overlap), [vec![0], vec![1]], "both are Worktrees of one repository");
     assert!(overlap.clashes.is_empty(), "{overlap:?}");
 }
 
@@ -168,7 +172,7 @@ fn two_helpers_in_one_worktree_are_one_and_the_persons_own_checkout_is_not_a_wor
 
     let overlap = found(&[&one, &one.join("src"), &repo, &outside, &two]);
 
-    assert_eq!(overlap.worktrees, [vec![0, 1], vec![4]], "the checkout and a folder with no repository are in none");
+    assert_eq!(inside(&overlap), [vec![0, 1], vec![4]], "the checkout and a folder with no repository are in none");
 }
 
 /// A `git` that says what it was asked and ends as told: for the cases where git is old, late or not there.
