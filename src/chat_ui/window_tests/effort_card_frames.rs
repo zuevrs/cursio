@@ -1,8 +1,9 @@
-//! When the effort card asks for a frame (`chat_ui::effort_card::rhythm`, `design16_effort_slider`): the show of the top stop is a frame every
-//! twelfth of a second while the card is open, the handle is at the top stop, the window is in front and motion is wanted; the short moves of a
-//! choice (the handle's glide and the letters of the name) are a frame each sixtieth of a second for a third of a second at most; and anywhere
-//! else NO frame is asked for. A frame is asked for by a timer that the card makes (`Asks`) and that goes off, and these tests count the timers
-//! that went off while time went by on the executor's clock, which is the clock that the card lives by.
+//! When the effort card asks for a frame (`chat_ui::effort_card::rhythm`, `design16_effort_slider`, `build41_effort_show_polish`): the show of the top
+//! stop is a frame at each refresh of the display, and no more than 66 a second, while the card is open, the handle is at the top stop, the window is
+//! in front and motion is wanted; the short moves of a choice (the handle's glide and the letters of the name) ask the same for a third of a
+//! second at most; and anywhere else NO frame is asked for. A frame is asked for by a callback for the next frame that the card makes (`Pace`),
+//! and these tests deliver the next frame as a display does, at the pace of the refresh they are given, while time goes by on the executor's clock,
+//! which is the clock that the card lives by, and count the frames that the card asked for.
 
 use super::*;
 use crate::chat_ui::effort_card::frames_asked;
@@ -12,8 +13,10 @@ use std::time::Duration;
 /// Claude's five levels, the first the agent's own default.
 const FIVE: [(&str, &str, &str); 5] = [("default", "Default", ""), ("low", "Low", ""), ("medium", "Medium", ""), ("high", "High", ""), ("max", "Max", "")];
 
-/// The steps that time goes by in: finer than a tick of the show (a twelfth of a second).
-const STEP: Duration = Duration::from_millis(20);
+/// The steps that time goes by in: a refresh of a display of 120 Hz (8 ms), so that the cap of the card (66 frames a second) is what is counted. A
+/// display of 60 Hz is `REFRESH_60`.
+const STEP: Duration = Duration::from_millis(8);
+const REFRESH_60: Duration = Duration::from_millis(17);
 
 fn settings_with(current: &str) -> Vec<chat::Setting> {
     let choices = FIVE.iter().map(|(value, name, _)| chat::Choose { value: (*value).into(), name: (*name).into(), note: String::new(), group: String::new() }).collect();
@@ -23,20 +26,28 @@ fn settings_with(current: &str) -> Vec<chat::Setting> {
     ]
 }
 
-/// Time goes by on the executor's clock, which the card lives by, and the window is drawn at each step as it would be where something asked
-/// for a frame: the card asks again from the frame that it is given, so a window that is drawn more often than asked changes nothing.
-fn pass(cx: &mut TestAppContext, handle: AnyWindowHandle, by: Duration) {
+/// Time goes by on the executor's clock, which the card lives by, a refresh at a time (`step`): the next frame is delivered to the window, as the
+/// display does it (the callbacks that were asked for run), and the window is drawn, where the card asks again from the frame that it is given.
+fn pass_at(cx: &mut TestAppContext, handle: AnyWindowHandle, by: Duration, step: Duration) {
     let mut gone = Duration::ZERO;
     while gone < by {
-        cx.executor().advance_clock(STEP);
-        widgets::advance_clock(STEP);
+        cx.executor().advance_clock(step);
+        widgets::advance_clock(step);
         cx.run_until_parked();
-        cx.update_window(handle, |_, window, cx| window.render_frame(cx)).unwrap();
-        gone += STEP;
+        cx.update_window(handle, |_, window, cx| {
+            window.simulate_next_frame(cx);
+            window.render_frame(cx)
+        })
+        .unwrap();
+        gone += step;
     }
 }
 
-/// How many frames the card asked for while `span` went by: the timers that went off.
+fn pass(cx: &mut TestAppContext, handle: AnyWindowHandle, by: Duration) {
+    pass_at(cx, handle, by, STEP);
+}
+
+/// How many frames the card asked for while `span` went by.
 fn frames_in(cx: &mut TestAppContext, handle: AnyWindowHandle, span: Duration) -> u32 {
     let before = frames_asked();
     pass(cx, handle, span);
@@ -83,7 +94,7 @@ fn key(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
 }
 
 #[gpui_kit::test]
-fn a_card_at_a_lower_stop_asks_for_no_frame_and_the_show_asks_for_twelve_a_second_at_the_top_and_none_after_it(cx: &mut TestAppContext) {
+fn a_card_at_a_lower_stop_asks_for_no_frame_and_the_show_asks_at_the_pace_of_the_display_at_the_top_and_none_after_it(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     bring_to_front(cx, handle);
     card_open(cx, handle, &terminal, &view, "high");
@@ -91,12 +102,13 @@ fn a_card_at_a_lower_stop_asks_for_no_frame_and_the_show_asks_for_twelve_a_secon
     pass(cx, handle, Duration::from_millis(500));
     assert_eq!(frames_in(cx, handle, Duration::from_secs(2)), 0, "at a lower stop, at rest, the card asks for no frame at all");
 
-    // End: the handle goes to the top stop and the name comes in; after that the show asks for a frame each twelfth of a second.
+    // End: the handle goes to the top stop and the name comes in; after that the show asks for a frame at the pace of the display. A display of
+    // 120 Hz (the steps of 8 ms) gets every second refresh: 62 or 63 frames a second, never more than 66.
     key(cx, handle, "end");
     confirm(cx, &terminal, "max");
     pass(cx, handle, Duration::from_millis(600));
     let shown = frames_in(cx, handle, Duration::from_secs(2));
-    assert!((22..=26).contains(&shown), "twelve frames a second for two seconds at the top stop: {shown}");
+    assert!((118..=132).contains(&shown), "sixty frames a second for two seconds at the top stop on a display of 120 Hz: {shown}");
 
     // Home: the handle leaves the top stop, the show is called off and so is every frame that it asked for.
     key(cx, handle, "home");
@@ -110,7 +122,7 @@ fn a_card_at_a_lower_stop_asks_for_no_frame_and_the_show_asks_for_twelve_a_secon
 }
 
 #[gpui_kit::test]
-fn the_short_moves_of_a_choice_ask_for_at_most_a_frame_each_sixtieth_for_a_third_of_a_second(cx: &mut TestAppContext) {
+fn the_short_moves_of_a_choice_ask_for_a_frame_at_the_pace_of_the_display_for_a_third_of_a_second_at_most(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     bring_to_front(cx, handle);
     card_open(cx, handle, &terminal, &view, "low");
@@ -119,7 +131,7 @@ fn the_short_moves_of_a_choice_ask_for_at_most_a_frame_each_sixtieth_for_a_third
     key(cx, handle, "right");
     confirm(cx, &terminal, "medium");
     let moving = frames_in(cx, handle, Duration::from_millis(500));
-    assert!((1..=24).contains(&moving), "a glide and a name coming in are some frames and not a stream of them: {moving}");
+    assert!((1..=32).contains(&moving), "a glide and a name coming in are some frames and not a stream of them: {moving}");
     assert_eq!(frames_in(cx, handle, Duration::from_secs(1)), 0, "and then nothing");
     key(cx, handle, "escape");
     cx.run_until_parked();
@@ -136,7 +148,7 @@ fn a_window_that_is_not_in_front_shows_no_show_and_asks_for_no_frame_at_the_top_
     bring_to_front(cx, handle);
     pass(cx, handle, Duration::from_millis(100));
     let shown = frames_in(cx, handle, Duration::from_secs(1));
-    assert!((10..=14).contains(&shown), "the window comes to the front and the show moves at twelve a second: {shown}");
+    assert!((58..=66).contains(&shown), "the window comes to the front and the show moves at the pace of the display: {shown}");
     key(cx, handle, "escape");
     cx.run_until_parked();
     key(cx, handle, "escape");
@@ -144,7 +156,7 @@ fn a_window_that_is_not_in_front_shows_no_show_and_asks_for_no_frame_at_the_top_
 }
 
 #[gpui_kit::test]
-fn where_motion_is_off_the_top_stop_is_one_still_frame_and_no_timer_is_made(cx: &mut TestAppContext) {
+fn where_motion_is_off_the_top_stop_is_one_still_frame_and_no_frame_is_asked_for(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     bring_to_front(cx, handle);
     cx.update(|cx| {
@@ -170,12 +182,12 @@ fn where_motion_is_off_the_top_stop_is_one_still_frame_and_no_timer_is_made(cx: 
 }
 
 #[gpui_kit::test]
-fn a_card_that_is_shut_asks_for_nothing_after_it_and_its_timer_goes_with_it(cx: &mut TestAppContext) {
+fn a_card_that_is_shut_asks_for_nothing_after_it_and_its_callback_goes_with_it(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     bring_to_front(cx, handle);
     card_open(cx, handle, &terminal, &view, "max");
     let shown = frames_in(cx, handle, Duration::from_secs(1));
-    assert!(shown >= 10, "the show runs while the card is open at the top: {shown}");
+    assert!(shown >= 50, "the show runs while the card is open at the top: {shown}");
     key(cx, handle, "escape");
     cx.run_until_parked();
     let boxes = cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap();
@@ -204,12 +216,34 @@ fn a_script_that_says_the_window_is_in_front_gets_the_show_and_one_that_says_it_
     card_open(cx, handle, &terminal, &view, "max");
     pass(cx, handle, Duration::from_millis(500));
     let shown = frames_in(cx, handle, Duration::from_secs(1));
-    assert!((10..=14).contains(&shown), "the script says the window is in front: the show moves at twelve a second: {shown}");
+    assert!((58..=66).contains(&shown), "the script says the window is in front: the show moves at the pace of the display: {shown}");
     // The window is brought to the front for real and the script says that it is not: its word is the one that counts.
     bring_to_front(cx, handle);
     crate::notify::pretend_active(Some(false));
     pass(cx, handle, Duration::from_millis(300));
     assert_eq!(frames_in(cx, handle, Duration::from_secs(2)), 0, "the script says the window is behind: no frame is asked for");
+    key(cx, handle, "escape");
+    cx.run_until_parked();
+    key(cx, handle, "escape");
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn a_display_of_sixty_hertz_gets_a_frame_at_each_refresh_and_one_of_a_hundred_and_forty_four_gets_no_more_than_sixty_six_a_second(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    bring_to_front(cx, handle);
+    card_open(cx, handle, &terminal, &view, "max");
+    pass(cx, handle, Duration::from_millis(500));
+    // A refresh every 17 ms: the card asks at every one of them, which is as many frames as there are refreshes (59 in a second).
+    let before = frames_asked();
+    pass_at(cx, handle, Duration::from_secs(1), REFRESH_60);
+    let at_sixty = frames_asked() - before;
+    assert!((57..=60).contains(&at_sixty), "a refresh of 17 ms gets a frame each: {at_sixty}");
+    // A refresh every 4 ms (250 Hz, finer than any display) is held to a frame each 15 ms: 66 a second at the most.
+    let before = frames_asked();
+    pass_at(cx, handle, Duration::from_secs(2), Duration::from_millis(4));
+    let at_fast = frames_asked() - before;
+    assert!((125..=134).contains(&at_fast), "a refresh of 4 ms is held to a frame each 15 ms, 66 a second: {at_fast} in two seconds");
     key(cx, handle, "escape");
     cx.run_until_parked();
     key(cx, handle, "escape");

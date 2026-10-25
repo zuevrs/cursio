@@ -1,11 +1,15 @@
-//! The show at the top stop of the track, as arithmetic: a kind, a seed and a tick go in, the light of each cell of a small grid comes out. No
-//! window and no clock are in this file, so that every number of it is pinned by a test, and the same seed at the same tick is the same
+//! The show at the top stop of the track, as arithmetic: a kind, a seed and a time go in, the light of each cell of a small grid comes out. No
+//! window and no clock are in this file, so that every number of it is pinned by a test, and the same seed at the same time is the same
 //! picture on every machine (the mascot's engine is the pattern: `chat_ui::mascot::engine`).
 //!
 //! The grid is three rows high and about as many columns as the track has room for (never more than `MOST_COLS`): a cell is a small square,
 //! its light is 0 (off, a faint dot is still drawn) to 1 (the lit colour of the look), and the painter makes one canvas of them, never a view
 //! for each cell. Each of the nine kinds of `vendors::effort_look::Show` is one agent's. Every kind is brighter towards the handle, which is
 //! at the right end of the grid, so that the track reads as something that runs to it.
+//!
+//! A kind is drawn as a picture for each TICK (`TICKS_A_SECOND` of them in a second), and what the window is given at a moment in between
+//! is the mix of the two pictures it falls between (`frame_at`), so that a cell fades from one light to the next and a head that moves a
+//! cell in a tick glides over it, whatever the pace of the frames that the display asks for.
 
 use crate::vendors::effort_look::Show;
 
@@ -15,8 +19,12 @@ pub const ROWS: usize = 3;
 pub const MOST_COLS: usize = 48;
 /// The fewest columns that make a picture of a show.
 pub const LEAST_COLS: usize = 10;
-/// How many pictures of the show there are in a second: the show asks the window for no more frames than this.
+/// How many pictures of each kind there are in a second. The window shows a frame at each refresh of the display, and what lies between two
+/// of these pictures is their mix, so this is the pace of the figures and no longer the pace of the frames.
 pub const TICKS_A_SECOND: u32 = 12;
+/// The moment of the show, in seconds, that is drawn where it does not move (motion off, a script that does not step it): the moment of each
+/// kind that reads best as a picture, not the first, which is a track nearly dark. It is a whole tick, so that it is a picture of one tick.
+pub const STILL_T: f32 = 2.0;
 
 /// How many columns a track `width` points wide has when each cell takes `pitch` points.
 pub fn columns_for(width: f32, pitch: f32) -> usize {
@@ -107,6 +115,21 @@ pub fn frame(show: Show, seed: u64, tick: u32, cols: usize) -> Cells {
         Show::Bars => bars(&mut cells, seed, t),
     }
     cells
+}
+
+/// The picture of `show` at `t` seconds after it began: the pictures of the two ticks that `t` falls between, mixed by how far through the
+/// tick it is. The light of every cell is then a continuous function of the time, and the most it changes in a fraction of a second is that
+/// fraction of the change between two ticks (a cell goes from off to the full in no less than a tick).
+pub fn frame_at(show: Show, seed: u64, t: f32, cols: usize) -> Cells {
+    let ticks = t.max(0.0) * TICKS_A_SECOND as f32;
+    let (tick, through) = (ticks.floor() as u32, ticks.fract());
+    let from = frame(show, seed, tick, cols);
+    if through <= 0.0 {
+        return from;
+    }
+    let to = frame(show, seed, tick.saturating_add(1), cols);
+    let light = from.light.iter().zip(&to.light).map(|(a, b)| a + (b - a) * through).collect();
+    Cells { cols: from.cols, light, head: from.head + (to.head - from.head) * through }
 }
 
 /// A bright head runs along each row to the handle and leaves a trail that fades behind it.
