@@ -5,7 +5,9 @@
 //! selection do not know of it, and it is drawn from the same log as the fold line, so that it goes in the very frame in which the turn ends
 //! and the fold line comes. It says a verb that shimmers as the pill's does and what the verb is done to (`Reading src/main.rs`), `Working`
 //! where the agent says nothing, and from ten seconds on how long the turn has gone on. The pill keeps its own words: the line is a second
-//! place for them, in the flow where the eye already is.
+//! place for them, in the flow where the eye already is. A run that takes pictures to keep (`widgets::deterministic_clock`, and not stepped by
+//! hand) has the line from its first frame with the words of that frame (`Facts::steady`): it draws only where a script looks, so a wait that
+//! is counted on the frames that are drawn would make a picture depend on how long the script took.
 //!
 //! What it says is decided in three small steps, each one plain data so that a test needs no window: `words` (what a state of the agent says),
 //! `Standing::stands` (whether anything else in the window already says it, or asks) and `Live` (when the line comes, when it changes its
