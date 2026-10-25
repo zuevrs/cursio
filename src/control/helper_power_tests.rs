@@ -65,7 +65,17 @@ fn the_words_name_the_manager_by_the_name_it_was_given() {
 #[test]
 fn unknown_is_not_refused_and_a_manager_that_cannot_be_read_is_safe() {
     // A Manager whose card says nothing is not known to have less, and a helper whose card says nothing asks for nothing that is known.
-    for manager in [&["omp"][..], &["cursor-agent"], &["opencode"], &["grok"], &["dsh"]] {
+    // Mended to the NEW fact (b191): omp, Cursor Agent and OpenCode were in this list, for cards that said nothing. Their cards have words now,
+    // so a plain start of them is Safe like Claude's and a Full helper is refused them; one started with a word that raises is Full.
+    for manager in [&["grok"][..], &["dsh"]] {
+        let info = pane(MANAGER, manager[0]);
+        assert_eq!(verdict(FULL_LINE, &info, Some(manager), MANAGER), Ok(()), "{manager:?}");
+    }
+    for manager in [&["omp"][..], &["cursor-agent"], &["opencode"]] {
+        let info = pane(MANAGER, manager[0]);
+        assert_eq!(verdict(FULL_LINE, &info, Some(manager), MANAGER), Err(refusal("for full access", "pane 7")), "{manager:?}");
+    }
+    for manager in [&["omp", "--auto-approve"][..], &["cursor-agent", "--force"], &["opencode", "--auto"]] {
         let info = pane(MANAGER, manager[0]);
         assert_eq!(verdict(FULL_LINE, &info, Some(manager), MANAGER), Ok(()), "{manager:?}");
     }

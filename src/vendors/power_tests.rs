@@ -25,8 +25,10 @@ fn every_vendor_has_a_power_table_even_one_that_says_unknown() {
         if table.is_known() { known.push(vendor.spec().key) } else { unknown.push(vendor.spec().key) }
     }
     // The pin of the table as it is: a fact about one more agent is a row in its card, and this list is mended to it, over the line.
-    assert_eq!(known, ["claude", "codex", "pi", "gemini"]);
-    assert_eq!(unknown, ["omp", "cursor", "opencode", "grok", "dsh"]);
+    // Mended to the NEW fact (b191): omp, Cursor Agent and OpenCode have the words of their own `--help` (read on 2026-10-25) and are known;
+    // Grok and dsh still say nothing, and pi (no approval step at all) was known already, with no word to give.
+    assert_eq!(known, ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini"]);
+    assert_eq!(unknown, ["grok", "dsh"]);
     for vendor in VendorId::ALL {
         let table = vendor.spec().power;
         if !table.is_known() {
@@ -65,9 +67,15 @@ fn the_power_of_words_is_what_the_card_says_raised_by_the_words_that_are_given()
     assert_eq!(power("gemini --yolo", VendorId::Gemini), Level::Full);
     // pi has no approval step: it is Full with no word at all. An agent whose card says nothing is unknown whatever it is given.
     assert_eq!(power("pi", VendorId::Pi), Level::Full);
-    for vendor in [VendorId::Omp, VendorId::Cursor, VendorId::OpenCode, VendorId::Grok, VendorId::Dsh] {
+    // Mended to the NEW fact (b191): this loop held omp, Cursor Agent and OpenCode too, which said nothing then. They have their own words now:
+    // the three flags of the line below are none of omp's or OpenCode's (so they are Safe, what a plain start of them is), and `--yolo` is
+    // Cursor Agent's own word for Full.
+    for vendor in [VendorId::Grok, VendorId::Dsh] {
         assert_eq!(power("--dangerously-skip-permissions --yolo --full-auto", vendor), Level::Unknown, "{vendor:?}");
     }
+    assert_eq!(power("--dangerously-skip-permissions --yolo --full-auto", VendorId::Omp), Level::Safe);
+    assert_eq!(power("--dangerously-skip-permissions --yolo --full-auto", VendorId::OpenCode), Level::Safe);
+    assert_eq!(power("--dangerously-skip-permissions --yolo --full-auto", VendorId::Cursor), Level::Full);
     // A word of one agent is not a word of another.
     assert_eq!(power("claude --full-auto", VendorId::Claude), Level::Safe);
     assert_eq!(power("codex --dangerously-skip-permissions", VendorId::Codex), Level::Safe);
@@ -171,8 +179,11 @@ fn a_line_that_asks_for_nothing_known_is_unknown_or_safe_and_never_above() {
     assert_eq!(asks("   \r\n"), Level::Unknown);
     assert_eq!(asks("ls -la"), Level::Unknown);
     assert_eq!(asks("aider --yes-always"), Level::Unknown, "an agent that has no card");
-    assert_eq!(asks("omp --dangerously-skip-permissions"), Level::Unknown, "a card that says nothing");
-    assert_eq!(asks("cursor-agent --force"), Level::Unknown);
+    // Mended to the NEW fact (b191): these two said `Unknown` ("a card that says nothing"). omp's card has words now, and none of them is
+    // Claude's flag, so the start asks for nothing; Cursor Agent's `--force` is a word of its own help and asks for Full. Grok still says nothing.
+    assert_eq!(asks("omp --dangerously-skip-permissions"), Level::Safe, "a flag that the card of omp does not name");
+    assert_eq!(asks("cursor-agent --force"), Level::Full);
+    assert_eq!(asks("grok --dangerously-skip-permissions"), Level::Unknown, "a card that says nothing");
     assert_eq!(asks("claude"), Level::Safe);
     assert_eq!(asks("codex resume abc"), Level::Safe);
     assert_eq!(asks("# claude --dangerously-skip-permissions"), Level::Unknown, "a comment starts nothing");
@@ -240,8 +251,12 @@ fn a_manager_is_read_from_the_words_its_process_was_started_with() {
     assert_eq!(level(&["gemini", "--yolo"]), Some(Level::Full));
     // pi has no approval step, and a card that says nothing says unknown.
     assert_eq!(level(&["pi"]), Some(Level::Full));
-    assert_eq!(level(&["omp"]), Some(Level::Unknown));
-    assert_eq!(level(&["cursor-agent", "--force"]), Some(Level::Unknown));
+    // Mended to the NEW fact (b191): omp and Cursor Agent said `Unknown` here. Their cards have words now: a plain omp is at least Safe, and
+    // `cursor-agent --force` is Full. Grok and dsh still say nothing.
+    assert_eq!(level(&["omp"]), Some(Level::Safe));
+    assert_eq!(level(&["cursor-agent", "--force"]), Some(Level::Full));
+    assert_eq!(level(&["grok"]), Some(Level::Unknown));
+    assert_eq!(level(&["dsh"]), Some(Level::Unknown));
     // A prompt that quotes the flag is one word of the argv, as the shell gave it.
     assert_eq!(level(&["claude", "--print", "tell me what --dangerously-skip-permissions does"]), Some(Level::Safe));
     // A Thread Manager: the adapter behind the `--` is the agent, and `--approve all` is Cursio's own word for every agent.
@@ -297,13 +312,29 @@ fn a_helper_is_refused_what_its_manager_does_not_have() {
 #[test]
 fn unknown_on_either_side_is_not_refused_and_a_manager_that_cannot_be_read_is_safe() {
     // The helper's side: an agent of a card that says nothing, or none, asks for nothing that is known.
-    for line in ["omp --dangerously-skip-permissions", "aider --yes-always", "cursor-agent --force", "opencode --yolo"] {
+    // Mended to the NEW fact (b191): `cursor-agent --force` was in this list, for a card that said nothing; it is a word of Cursor Agent's own
+    // help now (Full), so it is refused below. `omp --dangerously-skip-permissions` and `opencode --yolo` stay: flags that their cards do not
+    // name. Grok and dsh are the cards that still say nothing.
+    for line in ["omp --dangerously-skip-permissions", "aider --yes-always", "opencode --yolo", "grok --yolo", "dsh --dangerously-skip-permissions"] {
         assert_eq!(refused(line, Some(&["claude"])), Ok(()), "{line}");
     }
+    for (line, what) in [("cursor-agent --force", "for full access"), ("omp --auto-approve", "for full access"), ("opencode --auto", "for full access"), ("omp --plan-yolo", "to change files without asking")] {
+        let said = format!("refused: a helper does not get more power than its Manager: it asked {what} and {MANAGER} has less; ask the user to start it");
+        assert_eq!(refused(line, Some(&["claude"])), Err(said), "{line}");
+    }
     // The Manager's side: an agent whose card says nothing is not known to have less, so it is not refused anything.
-    for manager in [&["omp"][..], &["cursor-agent"], &["opencode"], &["grok"], &["dsh"]] {
+    // Mended to the NEW fact (b191): omp, Cursor Agent and OpenCode were in this list, and a plain start of them is not unknown any more but
+    // Safe, like Claude's, so a Full helper is refused them; started with the words that raise them they have the level of those words.
+    for manager in [&["grok"][..], &["dsh"]] {
         assert_eq!(refused(FULL_CLAUDE, Some(manager)), Ok(()), "{manager:?}");
         assert_eq!(refused("codex --full-auto", Some(manager)), Ok(()), "{manager:?}");
+    }
+    for manager in [&["omp"][..], &["cursor-agent"], &["opencode"]] {
+        assert!(refused(FULL_CLAUDE, Some(manager)).is_err(), "{manager:?}");
+        assert!(refused("codex --full-auto", Some(manager)).is_err(), "{manager:?}");
+    }
+    for manager in [&["omp", "--auto-approve"][..], &["cursor-agent", "--force"], &["opencode", "--auto"]] {
+        assert_eq!(refused(FULL_CLAUDE, Some(manager)), Ok(()), "{manager:?}");
     }
     // A Manager whose words cannot be read, or name no agent of a card, counts as Safe.
     assert!(refused(FULL_CLAUDE, None).is_err());
