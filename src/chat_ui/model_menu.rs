@@ -330,9 +330,15 @@ impl ModelMenu {
         }
     }
 
-    /// How many rows the menu has in all: the parts, then the rows below the second hairline.
+    /// How many places the arrows walk to in all: the rows of the parts, then the rows below the second hairline, then the block of the levels
+    /// where the agent has one, which is ONE place however many stops it has (its own keys move the handle).
     fn count(&self) -> usize {
-        self.rows.len() + self.extras.len()
+        self.rows.len() + self.extras.len() + usize::from(self.block.is_some())
+    }
+
+    /// The place of the block of the levels among the places that the arrows walk to: the last, under all the rows.
+    fn block_at(&self) -> Option<usize> {
+        self.block.as_ref().map(|_| self.rows.len() + self.extras.len())
     }
 
     /// The row `at` as a row below the second hairline, where it is one.
@@ -403,6 +409,20 @@ impl ModelMenu {
         }
     }
 
+    /// The block of the levels is the place the arrows came to (or that the pointer rests on): the list of a row is shut, the block is lit as a
+    /// place (no row is) and, where `keys` says the keyboard is wanted there, it has the keyboard, with the ring of its focus drawn round the
+    /// track: Left, Right, Home and End move the handle, Return ends the menu, Up and Down leave it for the rows.
+    fn hold_block(&mut self, keys: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self._rest = None;
+        self.lit = self.block_at();
+        self.close_side(window, cx);
+        if keys && let Some(block) = self.block.clone() {
+            block.update(cx, |block, cx| block.hold(cx));
+            block.focus_handle(cx).focus(window, cx);
+        }
+        cx.notify();
+    }
+
     /// Shuts the list, and the keyboard is the first menu's again.
     fn close_side(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.side.take().is_some() {
@@ -441,6 +461,11 @@ impl ModelMenu {
     /// of that list, as the one menu of the models had it: what is typed next is searched. A press lights no row of the other lists, because
     /// the pointer is where it is; a pointer that only rests leaves the keyboard where it was.
     fn press(&mut self, at: usize, keys: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // The block of the levels is no row with a list: where the keyboard is wanted it takes it, and that is all.
+        if Some(at) == self.block_at() {
+            self.hold_block(keys, window, cx);
+            return;
+        }
         // A row that does what it says does it, and the menu is done.
         if let Some(Extra { how: How::Press(act), .. }) = self.extra_at(at) {
             let act = act.clone();
@@ -488,7 +513,8 @@ impl ModelMenu {
         cx.emit(DismissEvent);
     }
 
-    /// The arrows up and down walk the rows and come round at the ends, as they do in every menu; a list that is open goes with the lit row.
+    /// The arrows up and down walk the rows and then the block of the levels, which is one stop, and come round at the ends, as they do in every
+    /// menu; a list that is open goes with the lit row. Where the walk comes to the block the keyboard is the block's.
     fn walk(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
         let count = self.count() as isize;
         let next = match self.lit {
@@ -497,6 +523,10 @@ impl ModelMenu {
             Some(at) => (at as isize + step).rem_euclid(count),
         } as usize;
         self.lit = Some(next);
+        if Some(next) == self.block_at() {
+            self.hold_block(true, window, cx);
+            return;
+        }
         if self.side.is_some() {
             self.open_side(next, false, window, cx);
         }
@@ -524,8 +554,11 @@ impl ModelMenu {
 
     fn confirm(&mut self, _: &Confirm, window: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
-        if let Some(at) = self.lit {
-            self.press(at, true, window, cx);
+        match self.lit {
+            // The block of the levels has taken its choice already, as a pointer's does: Return is the end of the menu, as it is on a row of a list.
+            Some(at) if Some(at) == self.block_at() => cx.emit(DismissEvent),
+            Some(at) => self.press(at, true, window, cx),
+            None => {}
         }
     }
 
@@ -690,7 +723,19 @@ impl Render for ModelMenu {
             if !items.is_empty() {
                 items.push(named(design::divider(&theme, Tone::Floating).my(gpui_kit::px(2.0)), || "chat-effort-rule".to_string()).into_any_element());
             }
-            items.push(block.clone().into_any_element());
+            // The pointer on the block shuts the list that is open beside a row, as it does on a row that has none.
+            items.push(
+                div()
+                    .id("chat-model-block")
+                    .w_full()
+                    .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
+                        if *hovered && let Some(at) = this.block_at() {
+                            this.point_at(at, window, cx);
+                        }
+                    }))
+                    .child(block.clone())
+                    .into_any_element(),
+            );
         }
         // The panel is as wide as the block needs (it is as wide as the card was, and the air of the panel at each side of it) where there is one.
         let panel = if self.block.is_some() { px(effort_card::CARD_W) + gpui_kit::px(8.0) } else { px(PANEL) };

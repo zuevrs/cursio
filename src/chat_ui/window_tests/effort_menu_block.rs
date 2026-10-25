@@ -29,18 +29,22 @@ fn within(inner: (f32, f32, f32, f32), outer: (f32, f32, f32, f32)) -> bool {
 
 /// The first menu of the model's chip over `list`, `lit` the agent's level: a press on the chip and nothing else, so that no list is open.
 fn first_menu(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, list: &[(&str, &str, &str)], lit: &str) -> Boxes {
-    let items = settings_with(list, lit);
+    menu_over(cx, handle, terminal, view, &settings_with(list, lit))
+}
+
+/// The first menu of the model's chip over the settings `items`: a press on the chip and nothing else, so that no list is open.
+pub(super) fn menu_over(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, items: &[chat::Setting]) -> Boxes {
     cx.update_window(handle, |_, window, cx| {
         close_menu(window, cx);
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
         window.bounds_changed(cx);
         terminal.update(cx, |terminal, cx| {
             let hello = Event::Hello { who: "Claude".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) };
-            terminal.hears(&[hello, Event::Settings { items: items.clone() }], cx);
+            terminal.hears(&[hello, Event::Settings { items: items.to_vec() }], cx);
         });
         view.update(cx, |_, cx| cx.notify());
         window.render_frame(cx);
-        window.click(("setting", chip_of(&items, "model")), cx);
+        window.click(("setting", chip_of(items, "model")), cx);
         window.render_frame(cx);
         drawn_again(window, cx)
     })

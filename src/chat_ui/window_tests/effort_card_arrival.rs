@@ -25,9 +25,8 @@ fn seconds(at: usize) -> f32 {
     (at + 1) as f32 * STEP.as_secs_f32()
 }
 
+/// Shuts the menu with the block: one Escape (MENDED for `build43_effort_in_menu`: it took two, the card first and the menu next).
 fn shut(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    key(cx, handle, "escape");
-    cx.run_until_parked();
     key(cx, handle, "escape");
     cx.run_until_parked();
 }

@@ -132,7 +132,8 @@ fn card_over(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity
     boxes
 }
 
-/// The first menu over `list` with no list beside it, and the card opened the way a keyboard opens it: Down to the row of `Effort`, Right.
+/// The first menu over `list` with no list beside it, and the block of the levels held the way a keyboard holds it: Up from a menu with no row lit
+/// goes to the last place the arrows walk to, which is the block (MENDED for `build43_effort_in_menu`: it was Down to the row of `Effort`, Right).
 fn card_by_keys(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, list: &[(&str, &str, &str)], lit: &str) -> Boxes {
     let items = settings_with(list, lit);
     cx.update_window(handle, |_, window, cx| {
@@ -149,8 +150,7 @@ fn card_by_keys(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Ent
         window.render_frame(cx);
     })
     .unwrap();
-    key(cx, handle, "down");
-    key(cx, handle, "right");
+    key(cx, handle, "up");
     drawn(cx, handle)
 }
 
@@ -314,7 +314,7 @@ fn right_takes_the_handle_one_stop_up_and_has_nowhere_to_go_from_the_last(cx: &m
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     without_motion(cx, |cx| {
         let boxes = card_by_keys(cx, handle, &terminal, &view, &FIVE, "medium");
-        assert!(boxes.contains_key("chat-effort-card"), "Down and Right open the card: {:?}", names_with(&boxes, "chat-"));
+        assert!(boxes.contains_key("chat-effort-card"), "Up from a menu with no row lit goes to the block: {:?}", names_with(&boxes, "chat-"));
         assert!((handle_at(&boxes) - stop_at(&boxes, 2, 5)).abs() <= 1.5, "the handle stands on the level that is in use: {boxes:?}");
         cx.update_window(handle, |_, _, _| forget_told()).unwrap();
         key(cx, handle, "right");
@@ -377,24 +377,31 @@ fn home_goes_to_the_first_stop_and_end_to_the_last_in_one_press_each(cx: &mut Te
     });
 }
 
+// MENDED for `build43_effort_in_menu` (it was `up_and_down_give_the_keys_back_to_the_rows_of_the_first_menu_and_the_card_goes_with_them`, and `return_ends_the_whole_menu_and_escape_shuts_the_card_first_and_the_menu_next`):
+// the block is a place of the menu's own, so Down from it is the first row and the block STAYS drawn; and there is no card to shut first, so ONE Escape
+// is the end of the menu.
 #[gpui_kit::test]
-fn up_and_down_give_the_keys_back_to_the_rows_of_the_first_menu_and_the_card_goes_with_them(cx: &mut TestAppContext) {
-    let (_guard, handle, terminal, view) = chat_window(cx, false, vec![]);
+fn up_and_down_give_the_keys_back_to_the_rows_of_the_first_menu_and_the_block_stays_where_it_is(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     without_motion(cx, |cx| {
         let boxes = card_by_keys(cx, handle, &terminal, &view, &FIVE, "medium");
-        assert!(boxes.contains_key("chat-effort-card"));
+        assert!(boxes.contains_key("chat-effort-card") && !names_with(&boxes, "chat-model-row-").iter().any(|name| name.ends_with("-lit")), "the block is held and no row is lit: {:?}", names_with(&boxes, "chat-model-"));
         cx.update_window(handle, |_, _, _| forget_told()).unwrap();
         key(cx, handle, "down");
         let boxes = drawn(cx, handle);
-        assert!(!boxes.contains_key("chat-effort-card"), "Down leaves the card, and the list of the row that is lit is not the card's: {:?}", names_with(&boxes, "chat-"));
-        assert!(boxes.contains_key("chat-model-menu") && boxes.contains_key("chat-model-row-model-lit"), "the row under `Effort` is lit now: {:?}", names_with(&boxes, "chat-model-"));
+        assert!(boxes.contains_key("chat-effort-card"), "Down leaves the block's keys and not the block: {:?}", names_with(&boxes, "chat-"));
+        assert!(boxes.contains_key("chat-model-menu") && boxes.contains_key("chat-model-row-model-lit"), "the first row is lit now: {:?}", names_with(&boxes, "chat-model-"));
         assert!(said_so().is_empty(), "and nothing was asked of the agent by walking: {:?}", said_so());
+        // Right is the lit row's now (it opens the list of models), not the block's: the handle stays and nothing is asked.
+        key(cx, handle, "right");
+        let boxes = drawn(cx, handle);
+        assert!(said_so().is_empty() && boxes.contains_key("chat-model-side"), "Right opens the list of the lit row and does not move the handle: {:?} {:?}", said_so(), names_with(&boxes, "chat-model-"));
         close_all(cx, handle);
     });
 }
 
 #[gpui_kit::test]
-fn return_ends_the_whole_menu_and_escape_shuts_the_card_first_and_the_menu_next(cx: &mut TestAppContext) {
+fn return_ends_the_whole_menu_and_one_escape_does_the_same(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, false, vec![]);
     without_motion(cx, |cx| {
         card_by_keys(cx, handle, &terminal, &view, &FIVE, "medium");
@@ -402,16 +409,12 @@ fn return_ends_the_whole_menu_and_escape_shuts_the_card_first_and_the_menu_next(
         cx.run_until_parked();
         let boxes = drawn(cx, handle);
         assert!(!boxes.contains_key("chat-model-menu") && !boxes.contains_key("chat-effort-card"), "Return is the end of the whole menu, as it is on a row: {:?}", names_with(&boxes, "chat-"));
-        // Escape: the card first, and the first menu next.
+        // Escape: there is no card to shut first, so the menu is shut at once.
         card_by_keys(cx, handle, &terminal, &view, &FIVE, "medium");
         key(cx, handle, "escape");
         cx.run_until_parked();
         let boxes = drawn(cx, handle);
-        assert!(!boxes.contains_key("chat-effort-card") && boxes.contains_key("chat-model-menu"), "the first Escape shuts the card and leaves the menu: {:?}", names_with(&boxes, "chat-"));
-        key(cx, handle, "escape");
-        cx.run_until_parked();
-        let boxes = drawn(cx, handle);
-        assert!(!boxes.contains_key("chat-model-menu"), "the second shuts the menu: {:?}", names_with(&boxes, "chat-"));
+        assert!(!boxes.contains_key("chat-model-menu") && !boxes.contains_key("chat-effort-card"), "one Escape shuts the menu with the block: {:?}", names_with(&boxes, "chat-"));
     });
 }
 
@@ -474,15 +477,17 @@ fn a_level_that_the_agent_refuses_takes_the_handle_back_and_the_agents_words_sta
     without_motion(cx, |cx| {
         let boxes = card_over(cx, handle, &terminal, &view, &FIVE, "medium");
         assert!(!boxes.contains_key("chat-effort-refusal"), "at rest the card has no refusal: {boxes:?}");
-        let y = middle(boxes["chat-effort-track"]).1;
-        let stop = |index: usize| (stop_at(&boxes, index, 5), y);
+        // MENDED for `build43_effort_in_menu`: the menu stands over its chip and grows UP, so the words of a refusal that are added under the track
+        // move the track up by their height (the card beside the menu grew down, and the track stayed). A press is where the track is NOW: the
+        // places are read from what is drawn last, not from the first frame.
+        let stop = |boxes: &Boxes, index: usize| (stop_at(boxes, index, 5), middle(boxes["chat-effort-track"]).1);
         let tell = |cx: &mut TestAppContext, events: Vec<Event>| cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&events, cx)));
         let refusal_of = |value: &str, said: &str| Event::Note { text: format!("effort did not change to {value}: {said}"), bad: true };
 
         // Max is pressed, and the handle goes there and waits.
         cx.update_window(handle, |_, window, cx| {
             forget_told();
-            let (x, y) = stop(4);
+            let (x, y) = stop(&boxes, 4);
             press_at(window, cx, x, y);
         })
         .unwrap();
@@ -505,7 +510,7 @@ fn a_level_that_the_agent_refuses_takes_the_handle_back_and_the_agents_words_sta
         // Another press is another asking: the words of the old one are gone.
         cx.update_window(handle, |_, window, cx| {
             forget_told();
-            let (x, y) = stop(3);
+            let (x, y) = stop(&now, 3);
             press_at(window, cx, x, y);
         })
         .unwrap();
@@ -516,7 +521,7 @@ fn a_level_that_the_agent_refuses_takes_the_handle_back_and_the_agents_words_sta
         // The agent's no can come in one batch with the settings that took the level, with no frame between: the handle never stays on it.
         cx.update_window(handle, |_, window, cx| {
             forget_told();
-            let (x, y) = stop(1);
+            let (x, y) = stop(&now, 1);
             press_at(window, cx, x, y);
         })
         .unwrap();
@@ -566,21 +571,19 @@ fn recommended_stands_under_the_agents_own_default_inside_the_card_and_an_agent_
     });
 }
 
+// MENDED for `build43_effort_in_menu` (it was `escape_after_a_press_open_shuts_the_card_first_and_the_menu_next`): a press on a stop leaves the keyboard
+// where the press put it, and Escape from there is the end of the menu at once.
 #[gpui_kit::test]
-fn escape_after_a_press_open_shuts_the_card_first_and_the_menu_next(cx: &mut TestAppContext) {
-    // The card is opened by a press on the row, which leaves the keyboard in the first menu: Escape goes to the menu, which shuts the card and
-    // then itself, as it does when the keys opened the card.
+fn escape_after_a_press_shuts_the_menu_with_one_press(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, false, vec![]);
     without_motion(cx, |cx| {
         let boxes = card_over(cx, handle, &terminal, &view, &FIVE, "medium");
         assert!(boxes.contains_key("chat-effort-card"));
+        cx.update_window(handle, |_, window, cx| press_at(window, cx, middle(boxes["chat-effort-stop-3"]).0, middle(boxes["chat-effort-track"]).1)).unwrap();
+        assert!(drawn(cx, handle).contains_key("chat-model-menu"), "the menu stays after the press");
         key(cx, handle, "escape");
         cx.run_until_parked();
         let boxes = drawn(cx, handle);
-        assert!(!boxes.contains_key("chat-effort-card") && boxes.contains_key("chat-model-menu"), "the first Escape shuts the card and leaves the menu: {:?}", names_with(&boxes, "chat-"));
-        key(cx, handle, "escape");
-        cx.run_until_parked();
-        let boxes = drawn(cx, handle);
-        assert!(!boxes.contains_key("chat-model-menu"), "the second shuts the menu: {:?}", names_with(&boxes, "chat-"));
+        assert!(!boxes.contains_key("chat-model-menu") && !boxes.contains_key("chat-effort-card"), "one Escape shuts the menu with the block: {:?}", names_with(&boxes, "chat-"));
     });
 }

@@ -96,6 +96,8 @@ fn within(inner: (f32, f32, f32, f32), outer: (f32, f32, f32, f32)) -> bool {
     inner.0 >= outer.0 - 0.5 && inner.1 >= outer.1 - 0.5 && inner.0 + inner.2 <= outer.0 + outer.2 + 0.5 && inner.1 + inner.3 <= outer.1 + outer.3 + 0.5
 }
 
+// MENDED for `build43_effort_in_menu`: Claude Code's five levels stand as a BLOCK under the rows of the menu, so there is no row of `Effort` and no
+// card beside the menu; the row of Model is the first and opens its list, and the block stays where it is while that list is open.
 #[gpui_kit::test]
 fn a_press_on_the_chip_opens_the_first_menu_of_rows_and_a_press_on_a_row_opens_its_list_beside_it_level_with_it(cx: &mut TestAppContext) {
     let items = fixtures::learned(&fixtures::claude_code());
@@ -105,41 +107,31 @@ fn a_press_on_the_chip_opens_the_first_menu_of_rows_and_a_press_on_a_row_opens_i
         tell(window, cx, &terminal, &view, "Claude", &items);
         assert!(!drawn_again(window, cx).contains_key("chat-model-menu"), "nothing is open before the chip is pressed");
         let first = press_chip(window, cx, &items);
-        let (menu, effort, model) = (first["chat-model-menu"], first["chat-model-row-effort"], first["chat-model-row-model"]);
+        let (menu, model, card) = (first["chat-model-menu"], first["chat-model-row-model"], first["chat-effort-card"]);
         assert!(!first.contains_key("chat-model-row-context"), "Claude Code has no choice of the window, so no row for it: {:?}", names_with(&first, "chat-model-"));
-        assert!(effort.1 < model.1 && within(effort, menu) && within(model, menu), "Effort is over Model, inside the menu: {effort:?} {model:?} {menu:?}");
-        assert!((effort.3 - crate::controls::MENU_ROW).abs() < 0.5 && (model.3 - effort.3).abs() < 0.5, "a row is as high as every menu's row: {effort:?}");
+        assert!(!first.contains_key("chat-model-row-effort"), "its levels are no row: they stand under the rows: {:?}", names_with(&first, "chat-model-"));
+        assert!(within(model, menu) && within(card, menu) && model.1 + model.3 <= card.1, "Model is over the block, inside the menu: {model:?} {card:?} {menu:?}");
+        assert!((model.3 - crate::controls::MENU_ROW).abs() < 0.5, "a row is as high as every menu's row: {model:?}");
         assert!(!first.contains_key("chat-model-side"), "no list is open until a row is pressed or the pointer rests: {:?}", names_with(&first, "chat-"));
-        assert!(!first.contains_key("chat-model-row-effort-lit") && !first.contains_key("chat-model-row-model-lit"), "no row is lit yet");
+        assert!(!first.contains_key("chat-model-row-model-lit"), "no row is lit yet");
 
-        click_on(window, cx, "chat-model-row-effort");
-        let side = drawn_again(window, cx);
-        // MENDED (design16_effort_slider): the row of Effort opens the effort card, not a list of rows. The card stands at the right of the menu and
-        // close, as a list does, but it has a head over its track, so its first stop is not level with the row: it is the card's TOP that is level
-        // with the menu's top, and the stops are inside it. The stops keep the names that the rows of the list had.
-        let (list, card, level) = (side["chat-model-side"], side["chat-effort-card"], side["chat-model-side-row-0"]);
-        assert!(list.0 >= menu.0 + menu.2 - 0.5 && list.0 <= menu.0 + menu.2 + 8.0, "the card is at the right of the menu, and close: {list:?} {menu:?}");
-        assert!((card.1 - menu.1).abs() <= 2.0 && within(level, card), "the card's top is level with the menu's and its first stop is inside it: {level:?} {card:?} {menu:?}");
-        assert!(side.contains_key("chat-model-row-effort-lit") && !side.contains_key("chat-model-row-model-lit"), "the lit row is the open one");
-        assert!(side.contains_key("chat-model-menu"), "the first menu stays while its card is open");
-        let levels = names_with(&side, "chat-setting-effort-");
-        assert_eq!(levels.len(), 5, "the five levels of Claude Code are the stops of the card, in the order of the track: {levels:?}");
-        assert!(names_with(&side, "chat-setting-model-").is_empty(), "the list of models is not open: {:?}", names_with(&side, "chat-"));
-        assert!(!side.keys().any(|name| name.starts_with("chat-level-")), "no track of levels: {:?}", names_with(&side, "chat-level"));
-
-        // The other row opens its own list in place of the first, level with itself.
         click_on(window, cx, "chat-model-row-model");
         let other = drawn_again(window, cx);
         let (list, row, level) = (other["chat-model-side"], other["chat-model-row-model"], other["chat-model-side-row-0"]);
-        assert!((level.1 - row.1).abs() <= 2.0 && list.0 >= menu.0 + menu.2 - 0.5, "{level:?} {row:?} {list:?}");
-        assert!(other.contains_key("chat-model-row-model-lit") && !other.contains_key("chat-model-row-effort-lit"), "the lit row went with the list");
-        assert!(names_with(&other, "chat-setting-effort-").is_empty() && names_with(&other, "chat-setting-model-").len() == 3, "{:?}", names_with(&other, "chat-"));
+        assert!((level.1 - row.1).abs() <= 2.0 && list.0 >= menu.0 + menu.2 - 0.5, "the list of models is beside the menu, level with its row: {level:?} {row:?} {list:?}");
+        assert!(other.contains_key("chat-model-row-model-lit"), "the lit row is the open one");
+        assert!(other.contains_key("chat-effort-card") && other.contains_key("chat-model-menu"), "the block and the menu stay while a list is open: {:?}", names_with(&other, "chat-"));
+        assert_eq!(names_with(&other, "chat-setting-model-").len(), 3, "the three models: {:?}", names_with(&other, "chat-"));
+        assert_eq!(names_with(&other, "chat-setting-effort-").len(), 5, "the five levels of Claude Code are the stops of the block, in the order of the track: {:?}", names_with(&other, "chat-"));
+        assert!(!other.keys().any(|name| name.starts_with("chat-level-")), "no track of levels of the old pill: {:?}", names_with(&other, "chat-level"));
     })
     .unwrap();
 }
 
+// MENDED for `build43_effort_in_menu`: the panel is as wide as the block of the levels needs where an agent has one (296 points), and as it was
+// (264) where it has none, so the width is the same for every agent OF ONE KIND and never depends on the words in it.
 #[gpui_kit::test]
-fn the_first_menu_is_as_wide_for_every_agent_whatever_its_model_is_called(cx: &mut TestAppContext) {
+fn the_first_menu_is_as_wide_for_every_agent_of_a_kind_whatever_its_model_is_called(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     let mut widths = Vec::new();
     for (case, who, items) in the_seven() {
@@ -147,14 +139,24 @@ fn the_first_menu_is_as_wide_for_every_agent_whatever_its_model_is_called(cx: &m
         let opened = step(cx, handle, |window, cx| {
             pane(window, cx, 860.0);
             tell(window, cx, &terminal, &view, who, &items);
-            press_chip(window, cx, &items).get("chat-model-menu").map(|menu| menu.2)
+            let boxes = press_chip(window, cx, &items);
+            boxes.get("chat-model-menu").map(|menu| (menu.2, boxes.contains_key("chat-effort-card")))
         });
-        if let Some(width) = opened {
-            widths.push((case, width));
+        if let Some((width, block)) = opened {
+            widths.push((case, width, block));
         }
     }
     assert!(widths.len() >= 4, "most agents have more than one row: {widths:?}");
-    assert!(widths.iter().all(|(_, width)| (width - widths[0].1).abs() < 0.5), "the menu does not widen and narrow with the words in it: {widths:?}");
+    for kind in [true, false] {
+        let of_kind: Vec<_> = widths.iter().filter(|(_, _, block)| *block == kind).collect();
+        if let Some((_, first, _)) = of_kind.first() {
+            assert!(of_kind.iter().all(|(_, width, _)| (width - first).abs() < 0.5), "the menu does not widen and narrow with the words in it (agents {} a block): {of_kind:?}", if kind { "with" } else { "without" });
+        }
+    }
+    assert!(widths.iter().any(|(_, _, block)| *block), "some of these agents have a block of levels: {widths:?}");
+    if let (Some((_, wide, _)), Some((_, plain, _))) = (widths.iter().find(|(_, _, block)| *block), widths.iter().find(|(_, _, block)| !*block)) {
+        assert!((wide - plain - 32.0).abs() < 0.5, "a panel with the block is 296 points where the other is 264: {widths:?}");
+    }
 }
 
 // Mended for `build16_form_calm` (it was `every_agent_has_the_rows_that_the_plan_says_and_one_that_has_one_row_opens_that_list_at_once`): the menu has
@@ -185,9 +187,13 @@ fn every_agent_has_the_rows_that_the_plan_says_and_the_ones_below_its_second_hai
             let drawn: Vec<String> = names_with(&boxes, "chat-model-row-").into_iter().filter(|name| !name.ends_with("-lit")).collect();
             match model_menu::opens_with(&rows, below.len()) {
                 Opens::Menu => {
-                    let mut wanted: Vec<String> = rows.iter().map(|row| format!("chat-model-row-{}", row.part.probe())).collect();
+                    // MENDED for `build43_effort_in_menu`: an agent whose levels go from less to more has them as the block under the rows, which
+                    // is no row, and the plan still says `Effort` for it (the plan is data: where the levels are drawn is the menu's).
+                    let block = crate::chat_ui::effort_card::takes_a_card(&control);
+                    let mut wanted: Vec<String> = rows.iter().filter(|row| !(block && row.part == Part::Effort)).map(|row| format!("chat-model-row-{}", row.part.probe())).collect();
                     wanted.extend(below.iter().cloned());
                     assert_eq!(drawn, wanted, "{case}: a row for each part the agent has, from the top, and the rows of its settings under them");
+                    assert_eq!(boxes.contains_key("chat-effort-card"), block, "{case}: the block of the levels is under the rows where the levels have an order, and only there");
                     assert!(!boxes.contains_key("chat-model-row-context"), "{case}: none of these says it has a choice of the window");
                     assert!(below.iter().any(|row| row == "chat-model-row-mode") || case == "Pi", "{case}: the mode is a row of it, where the agent has one");
                 }
@@ -211,10 +217,12 @@ fn an_agent_that_says_it_has_a_choice_of_the_window_has_it_as_the_first_row_and_
         pane(window, cx, 860.0);
         tell(window, cx, &terminal, &view, "Claude", &items);
         let first = press_chip(window, cx, &items);
-        let (context, effort, model) = (first["chat-model-row-context"], first["chat-model-row-effort"], first["chat-model-row-model"]);
-        assert!(context.1 < effort.1 && effort.1 < model.1, "Context, Effort, then Model: {context:?} {effort:?} {model:?}");
-        // The rule that sets Model apart from what is chosen about it is between Effort and Model: the gap there is wider than between the others.
-        assert!(model.1 - (effort.1 + effort.3) > effort.1 - (context.1 + context.3) + 1.0, "a hairline before Model: {context:?} {effort:?} {model:?}");
+        // MENDED for `build43_effort_in_menu`: the levels are the block under the rows, so the rows are Context and Model, and the block is under them.
+        let (context, model, card) = (first["chat-model-row-context"], first["chat-model-row-model"], first["chat-effort-card"]);
+        assert!(!first.contains_key("chat-model-row-effort"), "no row of Effort: {:?}", names_with(&first, "chat-model-"));
+        assert!(context.1 < model.1 && model.1 < card.1, "Context, Model, then the block of the levels: {context:?} {model:?} {card:?}");
+        // The rule that sets Model apart from what is chosen about it is between Context and Model: the gap there is wider than the 2 points between rows.
+        assert!(model.1 - (context.1 + context.3) > 5.0, "a hairline before Model: {context:?} {model:?}");
         click_on(window, cx, "chat-model-row-context");
         let side = drawn_again(window, cx);
         assert_eq!(names_with(&side, "chat-setting-context-"), ["chat-setting-context-200k", "chat-setting-context-1m"], "the two sizes, from the top");
@@ -259,9 +267,12 @@ fn a_model_that_is_listed_with_a_long_window_as_well_has_the_window_as_a_row_tha
     });
 }
 
+// MENDED for `build43_effort_in_menu`: the row that rested first was Effort, which is the block under the rows now and opens no list; the first
+// of the two rows is the mode (the row below the second hairline that every one of these agents has) and the second is Model, as it was.
 #[gpui_kit::test]
 fn the_pointer_at_rest_on_a_row_opens_its_list_and_one_that_only_passes_over_a_row_opens_nothing(cx: &mut TestAppContext) {
     let items = fixtures::learned(&fixtures::claude_code());
+    let modes = items.iter().find(|setting| setting.id == "mode").expect("a mode").choices.len();
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     cx.update_window(handle, |_, window, cx| {
         pane(window, cx, 860.0);
@@ -271,11 +282,11 @@ fn the_pointer_at_rest_on_a_row_opens_its_list_and_one_that_only_passes_over_a_r
     .unwrap();
     let moves = crate::widgets::moves();
     // A pointer that comes to a row and stays opens its list once it has rested; where nothing moves (reduced motion) it opens at once.
-    cx.update_window(handle, |_, window, cx| point_at(window, cx, "chat-model-row-effort")).unwrap();
+    cx.update_window(handle, |_, window, cx| point_at(window, cx, "chat-model-row-mode")).unwrap();
     if moves {
         cx.update_window(handle, |_, window, cx| {
             let early = drawn_again(window, cx);
-            assert!(!early.contains_key("chat-model-side") && early.contains_key("chat-model-row-effort-lit"), "the row is lit at once and its list waits: {:?}", names_with(&early, "chat-"));
+            assert!(!early.contains_key("chat-model-side") && early.contains_key("chat-model-row-mode-lit"), "the row is lit at once and its list waits: {:?}", names_with(&early, "chat-"));
         })
         .unwrap();
         cx.executor().advance_clock(REST - Duration::from_millis(40));
@@ -286,8 +297,8 @@ fn the_pointer_at_rest_on_a_row_opens_its_list_and_one_that_only_passes_over_a_r
     }
     cx.update_window(handle, |_, window, cx| {
         let open = drawn_again(window, cx);
-        assert!(open.contains_key("chat-model-side") && names_with(&open, "chat-setting-effort-").len() == 5, "the list of Effort is open: {:?}", names_with(&open, "chat-"));
-        // The pointer goes to the other row and passes: nothing of Model opens before it has rested, and the list of Effort stays until it does.
+        assert!(open.contains_key("chat-model-side") && names_with(&open, "chat-setting-mode-").len() == modes, "the list of the mode is open: {:?}", names_with(&open, "chat-"));
+        // The pointer goes to the other row and passes: nothing of Model opens before it has rested, and the list of the mode stays until it does.
         point_at(window, cx, "chat-model-row-model");
     })
     .unwrap();
@@ -296,16 +307,16 @@ fn the_pointer_at_rest_on_a_row_opens_its_list_and_one_that_only_passes_over_a_r
         cx.run_until_parked();
         cx.update_window(handle, |_, window, cx| {
             let passing = drawn_again(window, cx);
-            assert!(names_with(&passing, "chat-setting-model-").is_empty() && !names_with(&passing, "chat-setting-effort-").is_empty(), "{:?}", names_with(&passing, "chat-"));
-            // And it leaves for Effort again before the rest: Model's list never opens.
-            point_at(window, cx, "chat-model-row-effort");
+            assert!(names_with(&passing, "chat-setting-model-").is_empty() && !names_with(&passing, "chat-setting-mode-").is_empty(), "{:?}", names_with(&passing, "chat-"));
+            // And it leaves for the mode again before the rest: Model's list never opens.
+            point_at(window, cx, "chat-model-row-mode");
         })
         .unwrap();
         cx.executor().advance_clock(REST + Duration::from_millis(60));
         cx.run_until_parked();
         cx.update_window(handle, |_, window, cx| {
             let after = drawn_again(window, cx);
-            assert!(names_with(&after, "chat-setting-model-").is_empty() && names_with(&after, "chat-setting-effort-").len() == 5, "{:?}", names_with(&after, "chat-"));
+            assert!(names_with(&after, "chat-setting-model-").is_empty() && names_with(&after, "chat-setting-mode-").len() == modes, "{:?}", names_with(&after, "chat-"));
             point_at(window, cx, "chat-model-row-model");
         })
         .unwrap();
@@ -314,12 +325,15 @@ fn the_pointer_at_rest_on_a_row_opens_its_list_and_one_that_only_passes_over_a_r
     }
     cx.update_window(handle, |_, window, cx| {
         let rested = drawn_again(window, cx);
-        assert!(names_with(&rested, "chat-setting-effort-").is_empty() && names_with(&rested, "chat-setting-model-").len() == 3, "the list of Model has taken its place: {:?}", names_with(&rested, "chat-"));
-        assert!(rested.contains_key("chat-model-row-model-lit") && !rested.contains_key("chat-model-row-effort-lit"));
+        assert!(names_with(&rested, "chat-setting-mode-").is_empty() && names_with(&rested, "chat-setting-model-").len() == 3, "the list of Model has taken its place: {:?}", names_with(&rested, "chat-"));
+        assert!(rested.contains_key("chat-model-row-model-lit") && !rested.contains_key("chat-model-row-mode-lit"));
     })
     .unwrap();
 }
 
+// MENDED for `build43_effort_in_menu`: the levels are the block under the rows and are no row, so the walk is Context, Model, the mode below the second
+// hairline and then the BLOCK as one place (none of the rows is lit there: the keys are the block's, `window_tests/effort_menu_keys.rs` pins them); and the
+// row that Return opens a list from, third before, is the first (Context) here.
 #[gpui_kit::test]
 fn the_arrows_walk_the_rows_and_right_opens_the_list_of_the_row_that_is_lit_and_return_does_the_same(cx: &mut TestAppContext) {
     let items = with_all_three();
@@ -334,16 +348,19 @@ fn the_arrows_walk_the_rows_and_right_opens_the_list_of_the_row_that_is_lit_and_
     press(cx, handle, "down");
     assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-context-lit"], "down goes to the first row");
     press(cx, handle, "down");
-    press(cx, handle, "down");
-    assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-model-lit"], "and down again to the last of the three above the second hairline");
+    assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-model-lit"], "and down again to the last of the two above the second hairline");
     // Mended for `build16_form_calm`: the mode is a row under the second hairline (the one row below it for this agent: no usage and no plan was
-    // said), and the keys walk through it as through the rows above, so the walk goes round after it and not after the model.
+    // said), and the keys walk through it as through the rows above.
     press(cx, handle, "down");
     assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-mode-lit"], "and on to the row of the mode below the second hairline");
     press(cx, handle, "down");
+    assert!(lit(&seen(cx, handle)).is_empty(), "and on to the block of the levels, which is no row and has none lit");
+    press(cx, handle, "down");
     assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-context-lit"], "and round to the first");
     press(cx, handle, "up");
-    assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-mode-lit"], "up goes round the other way, to the last row");
+    assert!(lit(&seen(cx, handle)).is_empty(), "up goes round the other way, to the block");
+    press(cx, handle, "up");
+    assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-mode-lit"], "and up again to the last row");
     press(cx, handle, "up");
     let at_model = seen(cx, handle);
     assert_eq!(lit(&at_model), ["chat-model-row-model-lit"], "and up again to the model");
@@ -365,10 +382,9 @@ fn the_arrows_walk_the_rows_and_right_opens_the_list_of_the_row_that_is_lit_and_
     // Return on a row opens its list as Right does.
     step(cx, handle, |window, cx| press_chip(window, cx, &items));
     press(cx, handle, "down");
-    press(cx, handle, "down");
     press(cx, handle, "enter");
     let open = seen(cx, handle);
-    assert_eq!(names_with(&open, "chat-setting-effort-").len(), 4, "Return on Effort opens its four levels: {:?}", names_with(&open, "chat-"));
+    assert_eq!(names_with(&open, "chat-setting-context-").len(), 2, "Return on Context opens its two sizes: {:?}", names_with(&open, "chat-"));
     shut(cx, handle);
     shut(cx, handle);
 }
@@ -386,7 +402,8 @@ fn left_and_escape_shut_the_list_first_and_the_menu_next(cx: &mut TestAppContext
         press_chip(window, cx, &items);
     });
     // Left from a list: the list is shut and the menu stays, with the keyboard on the rows again.
-    click(cx, handle, "chat-model-row-effort");
+    // MENDED for `build43_effort_in_menu`: the row that opened a list here was Effort, which is the block under the rows now; it is Context.
+    click(cx, handle, "chat-model-row-context");
     assert!(has_list(&seen(cx, handle)));
     press(cx, handle, "left");
     let after = seen(cx, handle);
@@ -416,7 +433,7 @@ fn left_and_escape_shut_the_list_first_and_the_menu_next(cx: &mut TestAppContext
     assert!(!has_menu(&seen(cx, handle)));
     // And a list that is opened and left again, row after row, leaves nothing open.
     step(cx, handle, |window, cx| press_chip(window, cx, &items));
-    for row in ["context", "effort", "model"] {
+    for row in ["context", "mode", "model"] {
         click(cx, handle, &format!("chat-model-row-{row}"));
         press(cx, handle, "left");
     }
@@ -435,7 +452,7 @@ fn typing_in_the_list_of_models_goes_to_the_search_and_narrows_it(cx: &mut TestA
         tell(window, cx, &terminal, &view, "omp", &items);
         press_chip(window, cx, &items);
     });
-    press(cx, handle, "down");
+    // MENDED for `build43_effort_in_menu`: Model is the first row now (the levels under the rows are a block, not the row above it), so one Down.
     press(cx, handle, "down");
     press(cx, handle, "right");
     let open = seen(cx, handle);
@@ -501,14 +518,14 @@ fn a_choice_sends_what_it_always_sent_the_chip_says_it_and_the_menu_is_shut(cx: 
     });
     assert!(chip < before, "`Opus` is shorter than `Default (recommended)`: {chip} against {before}");
     // How much it thinks is a level of the same kind.
+    // MENDED for `build43_effort_in_menu`: the levels are the block of the menu itself, so there is no row to press first.
     step(cx, handle, |window, cx| press_chip(window, cx, &now));
-    click(cx, handle, "chat-model-row-effort");
     forget_told();
     click(cx, handle, "chat-setting-effort-low");
     assert_eq!(said_so(), [chat::Input::Set { id: "effort".into(), value: "low".into() }]);
-    // MENDED (design16_effort_slider): a press on a stop of the effort card chooses and the card STAYS OPEN, so that the choice (and the show of the
-    // top stop) is seen. Return is the end of the whole menu and Escape shuts the card, as `window_tests/effort_card.rs` pins; the lists of the other
-    // rows are shut by a choice as they were.
+    // MENDED (design16_effort_slider, again for `build43_effort_in_menu`): a press on a stop of the block chooses and the block and the menu STAY OPEN,
+    // so that the choice (and the show of the top stop) is seen. Return is the end of the whole menu and so is one Escape, as `window_tests/effort_card.rs`
+    // pins; the lists of the other rows are shut by a choice as they were.
     let kept = seen(cx, handle);
     assert!(kept.contains_key("chat-model-menu") && kept.contains_key("chat-effort-card"), "the card and the menu stay: {:?}", names_with(&kept, "chat-"));
     let mut low = now.clone();
@@ -529,7 +546,8 @@ fn a_press_away_from_the_menu_shuts_it_and_a_press_on_the_list_that_is_not_on_a_
         tell(window, cx, &terminal, &view, "Claude", &items);
         press_chip(window, cx, &items);
     });
-    click(cx, handle, "chat-model-row-effort");
+    // MENDED for `build43_effort_in_menu`: the list that stands beside the menu is Model's (the levels are the block of the menu, not a list beside it).
+    click(cx, handle, "chat-model-row-model");
     let open = seen(cx, handle);
     // On the edge of the list, between its rows and its frame, nothing is shut.
     let list = open["chat-model-side"];
@@ -550,7 +568,8 @@ fn in_a_narrow_pane_the_menu_and_its_list_stay_inside_the_window_and_the_list_go
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     for width in [860.0f32, 520.0, 410.0, 350.0] {
         let window_box = (0.0, 0.0, width, 760.0);
-        for (at, part) in ["context", "effort", "model"].into_iter().enumerate() {
+        // MENDED for `build43_effort_in_menu`: Effort is the block of the menu and has no list beside it; the rows that open one are Context and Model.
+        for (at, part) in ["context", "model"].into_iter().enumerate() {
             shut(cx, handle);
             let first = step(cx, handle, |window, cx| {
                 pane(window, cx, width);
@@ -570,11 +589,8 @@ fn in_a_narrow_pane_the_menu_and_its_list_stay_inside_the_window_and_the_list_go
             assert!(open.contains_key("chat-model-side-row-0"), "{width}: its rows are drawn");
             // At the right of the menu where there is room for the list at its least width, at its left where there is room only there, and
             // where there is none on either side the list is pushed in from the window's edge and may cover the menu.
-            // MENDED (design16_effort_slider): the card of Effort is as wide as it is made, 288, where the list was 180 at the least: the room
-            // that the card needs beside the menu is its own width (`least_width` in `model_menu.rs`).
             let least = match part {
                 "model" => 260.0,
-                "effort" => crate::chat_ui::effort_card::CARD_W,
                 _ => 180.0,
             };
             let (right, left) = (list.0 >= menu.0 + menu.2 - 0.5, list.0 + list.2 <= menu.0 + 0.5);
