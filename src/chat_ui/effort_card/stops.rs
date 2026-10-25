@@ -1,0 +1,122 @@
+//! The stops of the track: which levels an agent's `Effort` gets a card for, in the agent's own order, and which stop is its own default.
+//!
+//! Only what is in the agent's own list is drawn: a level is never made up, renamed or put in another order here. A control gets a card
+//! when it has three to six levels that go from less to more by the words every agent uses (`low` before `high`), as the track says
+//! `Faster` at its left end and `Smarter` at its right one; anything else (two levels, more than six, words that have no order) keeps
+//! the rows of the list, which are also the way a screen reader and a script reach every level. The rule is the old slider's
+//! (`git log --diff-filter=D -- src/chat_ui/level_slider.rs`), which the owner's calm pill had.
+
+use crate::chat_options::{self, LevelRow, ModelControl};
+
+/// The most stops a track has: with more levels the stops would be closer than a finger is wide.
+pub const MOST_STOPS: usize = 6;
+/// The fewest: two levels are a switch, not a track.
+pub const LEAST_STOPS: usize = 3;
+
+/// What a level is called with the agent's letters and spaces taken out: `Extra High`, `extra-high` and `xhigh` are compared in words.
+fn letters(text: &str) -> String {
+    text.chars().filter(|ch| ch.is_alphanumeric()).collect::<String>().to_lowercase()
+}
+
+/// How far up the scale a level is, from what the agents call theirs, or none where the words say no place on it (the agent's own default,
+/// a name that nobody has used). A rank is only compared with the ranks of the same list: nothing is said of what the words mean to the
+/// model, only that `low` comes before `high`.
+fn rank_of(level: &LevelRow) -> Option<u8> {
+    [&level.value, &level.label].into_iter().find_map(|word| match letters(word).as_str() {
+        "off" | "none" | "no" | "false" | "disabled" => Some(0),
+        "minimal" | "min" | "minimum" | "lowest" => Some(1),
+        "low" => Some(2),
+        "medium" | "med" | "mid" | "moderate" => Some(3),
+        "high" => Some(4),
+        "xhigh" | "extrahigh" | "veryhigh" => Some(5),
+        "max" | "maximum" | "highest" => Some(6),
+        _ => None,
+    })
+}
+
+/// Whether a level is the agent's own choice and not a point of the scale: `Default`, `Provider default` and `Auto`. It has no rank, and
+/// its stop is the one that the card calls `Recommended`.
+pub fn is_own_choice(level: &LevelRow) -> bool {
+    chat_options::is_usual(&level.label) || level.label.eq_ignore_ascii_case("auto")
+}
+
+/// Whether the levels go from less to more in the order that the agent lists them: every one that is not its own choice has a rank, and
+/// the ranks rise. At least two have one, or there is no scale to put a track along.
+fn in_order(levels: &[LevelRow]) -> bool {
+    let (mut before, mut ranked) = (None, 0);
+    for level in levels.iter().filter(|level| !is_own_choice(level)) {
+        let Some(rank) = rank_of(level) else { return false };
+        if before.is_some_and(|before| rank <= before) {
+            return false;
+        }
+        (before, ranked) = (Some(rank), ranked + 1);
+    }
+    ranked >= 2
+}
+
+/// One stop of the track: a level as the agent words it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stop {
+    pub value: String,
+    pub label: String,
+    /// What the agent says of this level, where it says something (Codex's "Balances speed and reasoning depth for everyday tasks").
+    pub tip: Option<String>,
+    /// Whether it is the agent's own choice (`Default`, `Provider default`, `Auto`).
+    pub own: bool,
+}
+
+/// The stops of one agent's track, and where it is now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stops {
+    /// The id of the setting that a level is asked of the agent by.
+    pub id: String,
+    pub stops: Vec<Stop>,
+    /// The stop that the agent is at.
+    pub current: usize,
+    /// The agent's own default, where its list has one: the stop that is `Recommended`. An agent that names none shows none.
+    pub default: Option<usize>,
+}
+
+impl Stops {
+    /// The track of this control, or none where its levels keep the rows of the list (see the top of this file).
+    pub fn of(control: &ModelControl) -> Option<Stops> {
+        let levels = &control.levels;
+        // A list with no level lit has no place to put the handle, and a setting with no id cannot be asked for.
+        let id = control.levels_id.clone()?;
+        let current = levels.iter().position(|level| level.current)?;
+        if !(LEAST_STOPS..=MOST_STOPS).contains(&levels.len()) || !in_order(levels) {
+            return None;
+        }
+        let stops: Vec<Stop> = levels
+            .iter()
+            .map(|level| Stop { value: level.value.clone(), label: level.label.clone(), tip: level.tip.clone(), own: is_own_choice(level) })
+            .collect();
+        let default = stops.iter().position(|stop| stop.own);
+        Some(Stops { id, stops, current, default })
+    }
+
+    /// How many stops there are.
+    pub fn len(&self) -> usize {
+        self.stops.len()
+    }
+
+    /// The last stop, the agent's top level.
+    pub fn top(&self) -> usize {
+        self.stops.len() - 1
+    }
+
+    /// Where stop `index` stands along the way from the first stop to the last, 0 to 1.
+    pub fn place(&self, index: usize) -> f32 {
+        index as f32 / self.top() as f32
+    }
+
+    /// The stop one step from `index` towards more (`+1`) or less (`-1`), or the same one at an end of the track.
+    pub fn step(&self, index: usize, by: isize) -> usize {
+        (index as isize + by).clamp(0, self.top() as isize) as usize
+    }
+}
+
+/// Whether the model control of an agent gets a card for its levels.
+pub fn takes_a_card(control: &ModelControl) -> bool {
+    Stops::of(control).is_some()
+}

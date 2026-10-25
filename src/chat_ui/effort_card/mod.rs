@@ -9,3 +9,7 @@
 //! choice). The card replaces the list only where the agent's levels have an order (`takes_a_card`); every other list keeps its rows.
 
 mod engine;
+mod stops;
+
+#[cfg(test)]
+mod tests;

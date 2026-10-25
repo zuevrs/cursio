@@ -1,0 +1,4 @@
+//! Tests of the effort card, by topic, one file for each so that a worker who adds to one never collides with another: `stops` (which agents
+//! get a card, in what order, with which default), `geometry` (where the zones, the stops and the handle stand, and what a drag gives).
+
+mod stops;
