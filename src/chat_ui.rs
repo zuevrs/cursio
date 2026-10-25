@@ -144,6 +144,9 @@ mod hit_tests;
 // The creature of the icon in the corner of the empty Thread (`design12_mascot_empty_thread`): its cells and its life as arithmetic, the layer
 // that paints it and what moves it (`build18_mascot_paint`).
 mod mascot;
+// The card beside the lit `Effort` row of the model's menu: a track of the agent's levels whose top stop plays a show of the agent's own look
+// (`design16_effort_slider`).
+mod effort_card;
 
 // The scale that the conversation is set on. Every room between rows, every padding and every gap is one of these five steps, so
 // that the rhythm is the same wherever it is looked at: a tight list (S1), the gap inside a row (S2), the gap between the rows of a
