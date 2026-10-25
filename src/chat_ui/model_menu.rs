@@ -291,6 +291,20 @@ impl ModelMenu {
         }
     }
 
+    /// Says what is on now in each row again, from the agent's settings as they are at this draw. A pointer that chooses on the card of the levels
+    /// leaves the menu open (so that the choice and the show of the top stop are seen), and the row of `Effort` beside it must say what was chosen.
+    /// Only the values change: the rows are the same ones while the menu is open.
+    fn read_values(&mut self, cx: &App) {
+        let Some(chat) = self.view.upgrade() else { return };
+        let terminal = chat.read(cx).terminal.clone();
+        let Some(log) = terminal.read(cx).chat() else { return };
+        let Some(live) = chat_options::footer(&log.who, &log.settings).model else { return };
+        let fresh = rows(&live);
+        if fresh.len() == self.rows.len() && fresh.iter().zip(&self.rows).all(|(now, was)| now.part == was.part) {
+            self.rows = fresh;
+        }
+    }
+
     /// How many rows the menu has in all: the parts, then the rows below the second hairline.
     fn count(&self) -> usize {
         self.rows.len() + self.extras.len()
@@ -562,6 +576,7 @@ impl Render for ModelMenu {
             // Dispatched from the draw, it is run when the draw is over, and the list that this draw has put on the screen is there to take it.
             window.dispatch_action(Box::new(SelectDown), cx);
         }
+        self.read_values(cx);
         let theme = self.live.get();
         // The rows have the corners and the wash of the library's own, so that this menu and the lists beside it read as one.
         let radius = cx.theme().radius.min(gpui_kit::px(8.0));
