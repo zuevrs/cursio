@@ -121,8 +121,9 @@ pub struct EffortCard {
     hand: Option<usize>,
     /// The last level this card asked the agent for.
     sent: Option<Sent>,
-    /// Where the handle was drawn last, 0 to 1, and the glide it is on.
-    at: f32,
+    /// Where the handle was drawn last, 0 to 1 (none before the first frame, which puts it on the agent's level, so that a card that opens
+    /// shows no glide from the left end), and the glide it is on.
+    at: Option<f32>,
     glide: Option<Glide>,
     /// The stop whose name is drawn, and when it came, while its letters are still coming in.
     name_stop: Option<usize>,
@@ -163,7 +164,7 @@ impl EffortCard {
             keys: false,
             hand: None,
             sent: None,
-            at: 0.0,
+            at: None,
             glide: None,
             name_stop: None,
             name_since: None,
@@ -249,29 +250,33 @@ impl EffortCard {
     }
 
     /// Where the handle is drawn this frame, 0 to 1: under the hand while it holds the handle, else gliding to its stop where motion is wanted
-    /// and on it at once where it is not.
+    /// and on it at once where it is not. The first frame puts it on the agent's level: it glides only when a level changes under a card that is
+    /// open, never from the left end as a card comes.
     fn placed(&mut self, target: f32, held: bool, motion: bool, now: Instant) -> f32 {
+        let at = self.at.unwrap_or(target);
         if held || !motion {
             self.glide = None;
-            self.at = target;
+            self.at = Some(target);
             return target;
         }
         if self.glide.is_none_or(|glide| (glide.to - target).abs() > 1e-4) {
-            if (self.at - target).abs() < 1e-4 {
+            if (at - target).abs() < 1e-4 {
                 self.glide = None;
-                return self.at;
+                self.at = Some(at);
+                return at;
             }
-            self.glide = Some(Glide { from: self.at, to: target, since: now });
+            self.glide = Some(Glide { from: at, to: target, since: now });
         }
-        let Some(glide) = self.glide else { return self.at };
+        let Some(glide) = self.glide else { return at };
         let elapsed = now.saturating_duration_since(glide.since);
-        if elapsed >= rhythm::GLIDE {
+        let here = if elapsed >= rhythm::GLIDE {
             self.glide = None;
-            self.at = glide.to;
+            glide.to
         } else {
-            self.at = rhythm::glided(glide.from, glide.to, elapsed);
-        }
-        self.at
+            rhythm::glided(glide.from, glide.to, elapsed)
+        };
+        self.at = Some(here);
+        here
     }
 }
 
