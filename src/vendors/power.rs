@@ -364,6 +364,20 @@ pub fn level_of(argv: &[String]) -> Option<Level> {
     spelled.found.first().map(|found| found.level)
 }
 
+/// The words of the agent that runs under a pane's shell, as it was started: those of the nearest program in the shell's process tree that
+/// names an agent of a card (`level_of` reads them). The server reads it for a pane it holds, and a command line for a pane it was told of
+/// (`--machine`, `worktree new`), by the same function, so that the two never disagree. `None` where no such program is there, the pane has
+/// none, or its words cannot be read (a process that ended, another user's).
+pub fn agent_words_under(shell_pid: u32) -> Option<Vec<String>> {
+    if shell_pid == 0 {
+        return None;
+    }
+    crate::procinfo::child_tree(shell_pid as libc::pid_t)
+        .into_iter()
+        .filter_map(|pid| crate::procinfo::process_args(pid as libc::pid_t))
+        .find(|words| level_of(words).is_some())
+}
+
 /// The refusal of a start that asks for `asked`, when the Manager, called `name`, has less; none when the start may go on. A Manager whose
 /// words could not be read, or name no agent of a card, counts as `Safe`; one whose card says nothing is `Unknown` and is not refused anything;
 /// a start that asks for nothing known is never refused. The words are the owner's, and start with `refused:` so that the command line
