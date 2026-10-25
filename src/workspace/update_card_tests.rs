@@ -449,3 +449,36 @@ fn a_sheet_that_comes_while_the_list_is_open_puts_the_list_away_and_the_mark_ope
     click(cx, handle, "", "update-mark");
     assert!(drawn(&boxes(cx, handle), "update-list"));
 }
+#[gpui_kit::test]
+fn the_description_says_what_the_notice_draws_so_that_a_script_waits_for_the_line(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace, _path) = open(cx, 1440.0, "describe", false);
+    let said = |cx: &mut TestAppContext| cx.update(|cx| workspace.read(cx).describe(cx));
+    let line = |what: &str| format!("update: Cursio 0.1.0-alpha.1 -> 0.1.0-alpha.2 ({what})\n");
+    assert!(said(cx).contains(&line("card up")), "{}", said(cx));
+    click(cx, handle, "", "update-card-later");
+    boxes(cx, handle);
+    assert!(said(cx).contains(&line("mark only")), "{}", said(cx));
+    click(cx, handle, "", "update-mark");
+    boxes(cx, handle);
+    assert!(said(cx).contains(&line("list open")), "{}", said(cx));
+    // One line, and none when nothing is newer: the descriptions that every other window of a test and of a picture gives are as they were.
+    assert_eq!(said(cx).matches("update: ").count(), 1);
+    cx.update(|cx| {
+        workspace.update(cx, |ws, cx| {
+            ws.update.rows.clear();
+            cx.notify();
+        })
+    });
+    assert!(!said(cx).contains("update: "), "{}", said(cx));
+}
+
+#[gpui_kit::test]
+fn the_description_says_that_a_card_waits_under_a_sheet(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace, _path) = open_full(cx, 1440.0, "describe-covered", false, false, true);
+    boxes(cx, handle);
+    let said = cx.update(|cx| workspace.read(cx).describe(cx));
+    assert!(said.contains("(card waits)\n"), "{said}");
+    cover(cx, &workspace, false);
+    boxes(cx, handle);
+    assert!(cx.update(|cx| workspace.read(cx).describe(cx)).contains("(card up)\n"));
+}
