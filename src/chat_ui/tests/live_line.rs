@@ -11,7 +11,11 @@ fn at(base: Instant, ms: u64) -> Instant {
 }
 
 fn facts(doing: Option<&str>, secs: u64) -> Facts {
-    Facts { doing: doing.map(str::to_string), secs }
+    Facts { doing: doing.map(str::to_string), secs, steady: false }
+}
+
+fn steady(doing: Option<&str>) -> Facts {
+    Facts { steady: true, ..facts(doing, 0) }
 }
 
 fn tool(kind: &str, title: &str, state: ToolState) -> Item {
@@ -329,4 +333,31 @@ fn where_motion_is_not_wanted_the_room_is_a_step() {
     live.lay(Some(&said), t0, false);
     assert_eq!(live.lay(Some(&said), at(t0, 300), false).room, ROOM);
     assert_eq!(live.lay(None, at(t0, 400), false).room, 0.0);
+}
+
+#[test]
+fn a_run_of_pictures_has_the_line_at_the_first_frame_with_the_words_of_that_frame() {
+    let (mut live, t0) = (Live::default(), Instant::now());
+    let laid = live.lay(Some(&steady(Some("Reading src/a.rs"))), t0, false);
+    let shown = laid.line.expect("no wait of 300 ms in a run that is not stepped: what a picture shows must not depend on how long a script took");
+    assert_eq!((shown.line.verb.as_str(), shown.line.rest.as_str(), shown.alpha), ("Reading", "src/a.rs", 1.0));
+    assert!(!laid.frames, "nothing is waited for, so no frame is asked");
+    assert_eq!(laid.room, ROOM, "and the room is there with it");
+}
+
+#[test]
+fn a_run_of_pictures_takes_new_words_in_the_next_frame_and_none_is_held() {
+    let (mut live, t0) = (Live::default(), Instant::now());
+    live.lay(Some(&steady(None)), t0, false);
+    let laid = live.lay(Some(&steady(Some("Running cargo test"))), at(t0, 1), false);
+    assert_eq!(laid.line.expect("the line stands").line.verb, "Running");
+    assert!(!laid.frames);
+    assert!(live.lay(None, at(t0, 2), false).line.is_none(), "and it goes with the turn, as everywhere");
+}
+
+#[test]
+fn a_clock_that_is_stepped_by_hand_counts_the_waits_as_it_did() {
+    let (mut live, t0) = (Live::default(), Instant::now());
+    assert!(live.lay(Some(&facts(None, 0)), t0, false).line.is_none(), "not steady: the 300 ms are counted");
+    assert!(live.lay(Some(&facts(None, 0)), at(t0, 300), false).line.is_some());
 }

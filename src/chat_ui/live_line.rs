@@ -90,6 +90,10 @@ pub(super) fn doing_of(items: &[Item]) -> Option<String> {
 pub(super) struct Facts {
     pub doing: Option<String>,
     pub secs: u64,
+    /// A run that takes pictures to keep (and does not step the clock by hand): the line is there from the first frame and says what the agent does
+    /// in that frame. Such a run draws only where a script looks, so a wait counted on the frames that are drawn would make a picture depend on how
+    /// long the script took between two looks (the Dark one without the line and the Light one, a moment later, with it).
+    pub steady: bool,
 }
 
 /// The facts of a conversation, none where the line may not stand. Nothing is read of the items where it may not.
@@ -101,7 +105,13 @@ pub(super) fn facts(log: &crate::chat::ChatLog, link_down: bool) -> Option<Facts
     // A run that takes pictures says no seconds (as the pill does): what time went by is not in a picture.
     #[cfg(feature = "offscreen")]
     let secs = if widgets::deterministic_clock() { 0 } else { secs };
-    Some(Facts { doing: doing_of(&log.items), secs })
+    // Where the clock is stepped by hand (`CURSIO_MOTION=step`) the waits are counted on that clock, which is exact; only a run of pictures that
+    // is not stepped has no clock to count on.
+    #[cfg(feature = "offscreen")]
+    let steady = widgets::deterministic_clock() && !widgets::step_mode();
+    #[cfg(not(feature = "offscreen"))]
+    let steady = false;
+    Some(Facts { doing: doing_of(&log.items), secs, steady })
 }
 
 /// The words that the line stands on: what is compared to know that it changed, and held for `HOLD` before it does.
@@ -188,10 +198,10 @@ impl Live {
                 }
                 let said_at = self.said.as_ref().map_or(now, |(_, at)| *at);
                 match self.up.as_mut() {
-                    None if now.saturating_duration_since(since) >= COME_AFTER => self.up = Some((said, now)),
+                    None if facts.steady || now.saturating_duration_since(since) >= COME_AFTER => self.up = Some((said, now)),
                     None => frames = true,
                     Some((up, _)) if *up != said => {
-                        if now.saturating_duration_since(said_at) >= HOLD {
+                        if facts.steady || now.saturating_duration_since(said_at) >= HOLD {
                             *up = said;
                         } else {
                             frames = true;
