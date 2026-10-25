@@ -553,6 +553,18 @@ impl ModelMenu {
             (Anchor::TopLeft, self.bounds.size.width + px(GAP_SIDE - 4.0))
         }
     }
+
+    /// Where the card of the levels stands, as how far its left edge is from the left edge of its row: beside the first menu where the PANE
+    /// has room for it, else over the menu's rows, but never out of the pane (`effort_card::left_edge`). A list is kept inside the window; the
+    /// card is kept inside the pane, which in a window that holds a rail or other panes is less (r86: it stood over the pane's edge at 480).
+    fn card_place(&self, window: &Window, cx: &App) -> Pixels {
+        let menu = (f32::from(self.bounds.origin.x), f32::from(self.bounds.origin.x + self.bounds.size.width));
+        // A pane that no frame has drawn yet is the window (the first frame of a chat in a window of its own).
+        let pane = self.view.upgrade().and_then(|view| view.read(cx).rest.marks.pane_span()).unwrap_or((0.0, f32::from(window.bounds().size.width)));
+        let at = effort_card::left_edge(menu, pane, crate::scale::lens(effort_card::CARD_W), crate::scale::lens(GAP_SIDE), crate::scale::lens(effort_card::FIELD_INSET));
+        // The row stands 4 points inside the menu.
+        crate::scale::raw(at - (menu.0 + 4.0))
+    }
 }
 
 /// A mark with nothing to see, at the corner of what it is in and as big as it, that says where that is.
@@ -582,6 +594,7 @@ impl Render for ModelMenu {
         let radius = cx.theme().radius.min(gpui_kit::px(8.0));
         let wash = design::wash(&theme);
         let (anchor, left) = match &self.side {
+            Some(Side { body: Body::Card(_), .. }) => (Anchor::TopLeft, self.card_place(window, cx)),
             Some(side) => self.side_place(self.list_width(side.at), window),
             None => (Anchor::TopLeft, px(0.0)),
         };

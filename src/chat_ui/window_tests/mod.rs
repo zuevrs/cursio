@@ -154,6 +154,7 @@ mod ghost_chips;
 mod model_menu;
 mod effort_card;
 mod effort_card_frames;
+mod effort_card_widths;
 mod page_switch;
 mod row_look;
 mod family_cost;
