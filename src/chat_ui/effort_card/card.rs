@@ -18,8 +18,10 @@
 //! `chat-effort-name`, `chat-effort-recommended`, the ends `chat-effort-faster` and `chat-effort-smarter`, the agent's words about the lit level
 //! `chat-effort-note` and its refusal `chat-effort-refusal`.
 
+use super::arrival;
 use super::colours::{self, Colours};
-use super::paint::{self, CARD_PAD, CARD_W, GAP, PAD, TRACK_H, Track};
+use super::engine;
+use super::paint::{self, CARD_PAD, CARD_W, GAP, PAD, ShowFrame, TRACK_H, Track};
 use super::rhythm::{self, Pace};
 use super::stops::Stops;
 use crate::chat_ui::*;
@@ -33,6 +35,8 @@ use std::time::{Duration, Instant};
 
 /// How near an end of the track the stop that is `Recommended` may be and its words stand under it: half of them is 34 points, and the rest is air.
 const RECOMMENDED_NEAR: f32 = 40.0;
+/// How far below its place a letter of a name starts, in points: it rises as it comes in (the pattern of `motion::arrive`).
+const LETTER_RISE: f32 = 5.0;
 
 /// What the card tells the menu it stands in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,6 +113,14 @@ struct Glide {
     since: Instant,
 }
 
+/// The sweep that brings the grid of the show in (`inwards`) or takes it out, how much of the track the grid covered when it began, and when.
+#[derive(Clone, Copy)]
+struct Sweep {
+    inwards: bool,
+    from: f32,
+    since: Instant,
+}
+
 /// The card, a small view of its own so that it keeps the hand, the keys and the clock it is given between frames.
 pub struct EffortCard {
     view: WeakEntity<ChatView>,
@@ -130,6 +142,15 @@ pub struct EffortCard {
     name_since: Option<Instant>,
     /// When the handle came to the top stop, which is time 0 of the show.
     top_since: Option<Instant>,
+    /// Whether the handle was at the top stop at the last frame (none before the first one), how much of the track the grid of the show covers from
+    /// the handle's end, and the sweep that is changing it: the grid is brought in and taken out, never switched.
+    was_top: Option<bool>,
+    cover: f32,
+    sweep: Option<Sweep>,
+    /// Whether the handle came to the top stop by a move that was seen, and not with the card as it opened: the burst, the ring and the sparks are for that.
+    arrived: bool,
+    /// The moment of the show that was drawn last while it ran, at which the grid that is being taken out stands still.
+    frozen: f32,
     pace: Pace,
     _events: Subscription,
     _watch: Subscription,
@@ -169,6 +190,11 @@ impl EffortCard {
             name_stop: None,
             name_since: None,
             top_since: None,
+            was_top: None,
+            cover: 0.0,
+            sweep: None,
+            arrived: false,
+            frozen: engine::STILL_T,
             pace: Pace::default(),
             _events,
             _watch,
@@ -278,10 +304,43 @@ impl EffortCard {
         self.at = Some(here);
         here
     }
+
+    /// How much of the track the grid of the show covers this frame, 0 to 1 from the handle's end. The grid is brought in by a sweep as the handle
+    /// comes to the top stop and taken out by one as it leaves, and a sweep that is turned round goes on from where it was. The first frame of a
+    /// card, a window where motion is not wanted and one that is not in front have the grid there or not at once (`wanted` is false): a card never
+    /// opens with a show that sweeps in.
+    fn covered(&mut self, top: bool, wanted: bool, now: Instant) -> f32 {
+        let first = self.was_top.replace(top).is_none();
+        let goal = if top { 1.0 } else { 0.0 };
+        if first || !wanted {
+            (self.cover, self.sweep, self.arrived) = (goal, None, false);
+            return goal;
+        }
+        match self.sweep {
+            Some(sweep) if sweep.inwards == top => {}
+            _ if (self.cover - goal).abs() < 1e-4 => self.sweep = None,
+            _ => {
+                self.sweep = Some(Sweep { inwards: top, from: self.cover, since: now });
+                self.arrived = top;
+            }
+        }
+        if let Some(sweep) = self.sweep {
+            let since = now.saturating_duration_since(sweep.since).as_secs_f32();
+            self.cover = if sweep.inwards { arrival::cover_in(sweep.from, since) } else { arrival::cover_out(sweep.from, since) };
+            if (self.cover - goal).abs() < 1e-4 {
+                (self.cover, self.sweep) = (goal, None);
+            }
+        }
+        if !top {
+            self.arrived = false;
+        }
+        self.cover
+    }
 }
 
 /// A letter of the name, `came` of the way in (0 not there, 1 as written): it grows out of a blur, which is the letter twice more, a little to
-/// each side and faint, drawing together as it comes.
+/// each side and faint, drawing together as it comes, and it rises from a little below its place as it does (the offset of the drawing, so that
+/// nothing moves under it).
 fn letter(ch: char, ink: Hsla, came: f32) -> AnyElement {
     let ch = if ch == ' ' { '\u{a0}' } else { ch };
     let one = |ink: Hsla| div().flex_none().text_color(ink).child(SharedString::from(ch.to_string()));
@@ -292,6 +351,7 @@ fn letter(ch: char, ink: Hsla, came: f32) -> AnyElement {
     let ghost = |dx: f32| div().absolute().top_0().left(px(dx)).child(one(Hsla { a: ink.a * (1.0 - came) * 0.45, ..ink }));
     div()
         .relative()
+        .top(px(LETTER_RISE * (1.0 - came)))
         .flex_none()
         .child(ghost(-blur))
         .child(ghost(blur))
@@ -330,7 +390,7 @@ impl Render for EffortCard {
         let held = self.hand.is_some();
         let target = if held { self.slider.read(cx).percentage().end.clamp(0.0, 1.0) } else { stops.place(shown) };
         let place = self.placed(target, held, motion, now);
-        let top = place >= 0.999;
+        let top = place >= paint::TOP_FROM;
         let stop = &stops.stops[shown];
         let label = match (shown == stops.top(), look.word) {
             (true, Some(word)) => word.to_string(),
@@ -347,15 +407,26 @@ impl Render for EffortCard {
 
         // ---- the clock of the show, and the one chain of callbacks that asks for the next frame
         // `notify::window_active` is the window's own answer, or what a script said with `active yes|no` (an offscreen window never gets the keyboard).
-        let running = motion && top && crate::notify::window_active(window);
+        let in_front = crate::notify::window_active(window);
+        let running = motion && top && in_front;
         if top {
             self.top_since.get_or_insert(now);
         } else {
             self.top_since = None;
         }
         let since = self.top_since.map_or(Duration::ZERO, |began| now.saturating_duration_since(began));
-        let beat = rhythm::beat(running, since, motion && (self.glide.is_some() || name_for.is_some()));
+        // A sweep is a motion too: a window that is not in front has its grid there or gone at once, as one that wants no motion does, and a sweep
+        // that is under way when the window is left is carried to its end at once.
+        let cover = self.covered(top, motion && in_front, now);
+        let moving = motion && (self.glide.is_some() || name_for.is_some() || self.sweep.is_some());
+        let beat = rhythm::beat(running, since, moving);
         self.pace.ask(beat.frames, window, cx);
+        if running {
+            self.frozen = beat.t;
+        }
+        // What an arrival throws (the burst, the ring and the sparks) is drawn for its first moments after the handle came by a move that was seen.
+        let came = since.as_secs_f32();
+        let arrival = (self.arrived && top && motion && came < arrival::LONGEST).then_some(came);
 
         // ---- the colours
         // The name is coloured by the stop it names and the fill by where the handle is, which is between two stops while it glides or is held.
@@ -409,7 +480,7 @@ impl Render for EffortCard {
             stops: count,
             default: stops.default,
             place,
-            show: top.then_some((look.show, seed_of(&who), beat.t)),
+            show: (top || cover > 0.0).then_some(ShowFrame { kind: look.show, seed: seed_of(&who), t: if top { beat.t } else { self.frozen }, cover, arrival }),
             shape: look.handle,
             logo: logo_of(&who),
             held,

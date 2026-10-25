@@ -15,7 +15,7 @@ const FIVE: [(&str, &str, &str); 5] = [("default", "Default", ""), ("low", "Low"
 
 /// The steps that time goes by in: a refresh of a display of 120 Hz (8 ms), so that the cap of the card (66 frames a second) is what is counted. A
 /// display of 60 Hz is `REFRESH_60`.
-const STEP: Duration = Duration::from_millis(8);
+pub(super) const STEP: Duration = Duration::from_millis(8);
 const REFRESH_60: Duration = Duration::from_millis(17);
 
 fn settings_with(current: &str) -> Vec<chat::Setting> {
@@ -43,7 +43,7 @@ fn pass_at(cx: &mut TestAppContext, handle: AnyWindowHandle, by: Duration, step:
     }
 }
 
-fn pass(cx: &mut TestAppContext, handle: AnyWindowHandle, by: Duration) {
+pub(super) fn pass(cx: &mut TestAppContext, handle: AnyWindowHandle, by: Duration) {
     pass_at(cx, handle, by, STEP);
 }
 
@@ -55,13 +55,13 @@ fn frames_in(cx: &mut TestAppContext, handle: AnyWindowHandle, span: Duration) -
 }
 
 /// The window is in front, as it is for a person who has clicked it (a window of the test platform is not in front until something brings it).
-fn bring_to_front(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+pub(super) fn bring_to_front(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     cx.update_window(handle, |_, window, _| window.activate_window()).unwrap();
     cx.run_until_parked();
 }
 
 /// The card open over Claude's five levels with `lit` the agent's, opened by a press on the chip and on the row of `Effort`.
-fn card_open(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, lit: &str) {
+pub(super) fn card_open(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, lit: &str) {
     let items = settings_with(lit);
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
@@ -85,11 +85,11 @@ fn card_open(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity
 
 /// The agent says the level that it is at now, as an engine does a moment after it has taken a choice (the card's own ask waits for that for
 /// three seconds and then goes back to the level in use, which a test that lasts longer than that must not meet).
-fn confirm(cx: &mut TestAppContext, terminal: &Entity<Terminal>, level: &str) {
+pub(super) fn confirm(cx: &mut TestAppContext, terminal: &Entity<Terminal>, level: &str) {
     cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Settings { items: settings_with(level) }], cx)));
 }
 
-fn key(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
+pub(super) fn key(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
     cx.update_window(handle, |_, window, cx| window.press(keys, cx)).unwrap();
 }
 
