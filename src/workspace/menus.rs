@@ -219,7 +219,11 @@ impl Workspace {
             head: if kind == PaneMenuKind::Head {
                 self.header_menu_rows(id, cx)
                     .into_iter()
-                    .map(|(label, key, what, enabled)| MenuLine { enabled, ..MenuLine::new(label, key, "", LineDo::Head(what)) })
+                    .map(|(label, key, what, enabled)| {
+                        // The key beside a line that has one: the sign of Find that had no room in the head is Command-F.
+                        let keys = if what == HeaderMenuDo::FindInThread { "\u{2318}F" } else { "" };
+                        MenuLine { enabled, ..MenuLine::new(label, key, keys, LineDo::Head(what)) }
+                    })
                     .collect()
             } else {
                 Vec::new()
