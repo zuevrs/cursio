@@ -149,6 +149,8 @@ mod mascot;
 mod effort_card;
 // A letter typed while the keyboard is on the words of a Thread goes to the field (`build35_letter_on_words`).
 mod letter_on_words;
+// The one quiet line after the last row of a Thread at work, which says what the agent does now (`design18_thread_alive`).
+mod live_line;
 
 // The scale that the conversation is set on. Every room between rows, every padding and every gap is one of these five steps, so
 // that the rhythm is the same wherever it is looked at: a tight list (S1), the gap inside a row (S2), the gap between the rows of a
@@ -965,6 +967,8 @@ pub struct ChatView {
     new_page: bool,
     /// The creature in the corner of the empty Thread: what it has heard, when it came on the screen and the task that wakes it (see `mascot`).
     mascot: mascot::rhythm::Mascot,
+    /// The line after the last row that says what the agent does now, and the room that it keeps (see `live_line`).
+    live: live_line::Live,
 }
 
 /// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
@@ -1399,6 +1403,7 @@ impl ChatView {
             history,
             new_page: config_of_the_thread().new_page(),
             mascot: Default::default(),
+            live: Default::default(),
         };
         if let Some(log) = view.terminal.read(cx).chat() {
             let texts: Vec<String> = log
