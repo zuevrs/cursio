@@ -31,6 +31,9 @@ use gpui_kit::component::ThemeStyled as _;
 use gpui_kit::{Focusable, FontWeight, Hsla, Subscription};
 use std::time::{Duration, Instant};
 
+/// How near an end of the track the stop that is `Recommended` may be and its words stand under it: half of them is 34 points, and the rest is air.
+const RECOMMENDED_NEAR: f32 = 40.0;
+
 /// What the card tells the menu it stands in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CardEvent {
@@ -414,13 +417,18 @@ impl Render for EffortCard {
 
         // ---- under the track: `Recommended` under the agent's own default, and what the agent says of the lit level (or why it refused)
         let recommended = stops.default.map(|index| {
-            let x = paint::x_of(stops.place(index), CARD_W - 2.0 * CARD_PAD);
-            div().relative().w_full().h(px(16.0)).child(
-                div().absolute().top_0().left(px(x)).w_0().flex().justify_center().child(named(
-                    div().whitespace_nowrap().text_size(px(META)).text_color(theme.text_dim).child("Recommended"),
-                    || "chat-effort-recommended".to_string(),
-                )),
-            )
+            let x = paint::x_of(stops.place(index), CARD_W - 2.0 * CARD_PAD - 2.0);
+            let words = named(div().whitespace_nowrap().text_size(px(META)).text_color(theme.text_dim).child("Recommended"), || "chat-effort-recommended".to_string());
+            let row = div().relative().w_full().h(px(16.0));
+            // Under the stop, and where that is near an end of the track (the first stop is Claude's Default) at that end, so that the words
+            // never stand out of the card: a box of no width at the stop, which the words are centred on, is where they are in between.
+            if x < RECOMMENDED_NEAR {
+                row.child(div().absolute().top_0().left_0().child(words))
+            } else if x > CARD_W - 2.0 * CARD_PAD - 2.0 - RECOMMENDED_NEAR {
+                row.child(div().absolute().top_0().right_0().child(words))
+            } else {
+                row.child(div().absolute().top_0().left(px(x)).w_0().flex().justify_center().child(words))
+            }
         });
         // Two lines are kept for the agent's words where it words its levels, so that the card is as tall on a level with a short note as on
         // one with a long one (a note of its own height would move the track under the hand).
