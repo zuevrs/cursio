@@ -27,6 +27,8 @@
 
 mod cut;
 mod governor;
+#[cfg(all(test, feature = "offscreen"))]
+mod tests;
 
 use super::*;
 use governor::Governor;
