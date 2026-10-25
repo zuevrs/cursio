@@ -5,20 +5,23 @@
 //!
 //! The slices: `stops` (which agents' levels get a card, in the agent's own order, and which stop is its own default), `engine` (the show as
 //! arithmetic: a seed and a tick in, the lights of the cells out), `colours` (every colour of the card from the theme and the look), `paint`
-//! (the one canvas of the track), `rhythm` (when a frame is asked for) and `card` (the view that holds them and the keys, the hand and the
-//! choice). The card replaces the list only where the agent's levels have an order (`takes_a_card`); every other list keeps its rows.
+//! (the one canvas of the track), `rhythm` (when a frame is asked for), `place` (where it stands sideways: inside the pane at any width) and
+//! `card` (the view that holds them and the keys, the hand and the choice). The card replaces the list only where the agent's levels have an
+//! order (`takes_a_card`); every other list keeps its rows.
 
 mod card;
 mod colours;
 mod engine;
 mod paint;
+mod place;
 mod rhythm;
 mod stops;
 
 pub(super) use card::{CardEvent, EffortCard};
 pub(super) use paint::CARD_W;
+pub(super) use place::{FIELD_INSET, left_edge};
 #[cfg(test)]
-pub(super) use paint::{HANDLE, x_of};
+pub(super) use paint::{CARD_PAD, HANDLE, x_of};
 #[cfg(test)]
 pub(super) use rhythm::frames_asked;
 pub(super) use stops::takes_a_card;

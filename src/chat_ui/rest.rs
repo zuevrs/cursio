@@ -119,6 +119,8 @@ impl Room {
 #[derive(Default)]
 pub(super) struct Marks {
     pane: Cell<(f32, f32)>,
+    /// Where the pane stood sideways in the last frame: its left edge from the window's left, and how wide it was, in real points.
+    span: Cell<(f32, f32)>,
     card: Cell<f32>,
     working: Cell<bool>,
     to: Cell<Option<f32>>,
@@ -130,6 +132,14 @@ impl Marks {
     /// How tall the pane was in the last frame, in real points.
     pub(super) fn pane_height(&self) -> f32 {
         self.pane.get().1
+    }
+
+    /// Where the pane stood sideways in the last frame, as its left edge and its right edge in real points from the left of the window: what a
+    /// popup that must stay inside the pane is kept to (a window may hold other panes and a rail beside this one, so the window's edge is not
+    /// the pane's). None until a frame has drawn the pane.
+    pub(super) fn pane_span(&self) -> Option<(f32, f32)> {
+        let (left, width) = self.span.get();
+        (width > 0.0).then_some((left, left + width))
     }
 
     /// Where the bottom of the list was in the last frame, in real points from the top of the window.
@@ -161,12 +171,13 @@ impl Marks {
     }
 }
 
-/// A mark at the corner of the pane, with nothing to see, that says where the pane is and how tall.
+/// A mark at the corner of the pane, with nothing to see, that says where the pane is, how tall and how wide.
 pub(super) fn pane_mark(marks: &Rc<Marks>, view: &WeakEntity<ChatView>) -> AnyElement {
     let (marks, view) = (marks.clone(), view.clone());
     gpui_kit::canvas(
         move |bounds, _, cx| {
             marks.pane.set((f32::from(bounds.top()), f32::from(bounds.size.height)));
+            marks.span.set((f32::from(bounds.left()), f32::from(bounds.size.width)));
             marks.asked(&view, cx);
         },
         |_, _, _, _| {},

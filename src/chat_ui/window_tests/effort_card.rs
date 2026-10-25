@@ -10,7 +10,7 @@ use crate::chat_ui::effort_card::{CARD_W, HANDLE, x_of};
 /// What the stand-in agents of the pictures say for the levels: `(value, name, note)`.
 const THREE: [(&str, &str, &str); 3] = [("low", "Low", ""), ("medium", "Medium", ""), ("high", "High", "")];
 const FOUR: [(&str, &str, &str); 4] = [("low", "Low", ""), ("medium", "Medium", ""), ("high", "High", ""), ("xhigh", "Extra High", "")];
-const FIVE: [(&str, &str, &str); 5] = [("default", "Default", ""), ("low", "Low", ""), ("medium", "Medium", ""), ("high", "High", ""), ("max", "Max", "")];
+pub(super) const FIVE: [(&str, &str, &str); 5] = [("default", "Default", ""), ("low", "Low", ""), ("medium", "Medium", ""), ("high", "High", ""), ("max", "Max", "")];
 const SIX: [(&str, &str, &str); 6] =
     [("off", "Off", ""), ("minimal", "Minimal", ""), ("low", "Low", ""), ("medium", "Medium", ""), ("high", "High", ""), ("xhigh", "Xhigh", "")];
 
@@ -30,7 +30,7 @@ fn levels(list: &[(&str, &str, &str)], current: &str) -> chat::Setting {
 }
 
 /// Three models, so that the first menu has the model row and no field to search in, and the levels of the list.
-fn settings_with(list: &[(&str, &str, &str)], current: &str) -> Vec<chat::Setting> {
+pub(super) fn settings_with(list: &[(&str, &str, &str)], current: &str) -> Vec<chat::Setting> {
     vec![models_of(&[("", "a", "Alpha", ""), ("", "b", "Beta", ""), ("", "c", "Gamma", "")], "a"), levels(list, current)]
 }
 
@@ -69,7 +69,7 @@ fn mouse_drag_to(window: &mut Window, cx: &mut App, x: f32, y: f32) {
 
 /// Motion is off for `body` (the system asked for less) and on again after it, also when it fails. The flag is the process's, so a test takes
 /// its window first (the lock that the window tests share) and only then turns motion off.
-fn without_motion(cx: &mut TestAppContext, body: impl FnOnce(&mut TestAppContext)) {
+pub(super) fn without_motion(cx: &mut TestAppContext, body: impl FnOnce(&mut TestAppContext)) {
     cx.update(|cx| {
         cx.set_reduce_motion(true);
         crate::widgets::follow_the_system(cx);
