@@ -94,8 +94,9 @@ fn check(server: &Server, now: Instant) -> bool {
     }
 }
 
+/// What the Manager was typed, without the Enter that follows each report as a chunk of its own.
 fn said_to(rx: &mpsc::Receiver<Vec<u8>>) -> Vec<String> {
-    rx.try_iter().map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).collect()
+    rx.try_iter().map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).filter(|text| text != "\r").collect()
 }
 
 fn same_file_of(server: &Server, pane: u32) -> Option<wire::SameFile> {
@@ -180,7 +181,8 @@ fn the_manager_is_told_once_and_both_helpers_carry_the_other_s_name_and_the_firs
     for minute in [1, 2, 3, 20, 40] {
         check(&server, start + minute * MINUTE);
     }
-    assert!(said_to(&manager).is_empty(), "told once for the pair and its paths");
+    let more = said_to(&manager);
+    assert!(more.is_empty(), "told once for the pair and its paths: {more:?}");
     assert!(same_file_of(&server, 2).is_some(), "the card keeps saying it");
 }
 

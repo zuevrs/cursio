@@ -105,6 +105,7 @@ fn a_helper_that_is_put_back_has_no_word_and_no_detail(cx: &mut TestAppContext) 
     opened.2.update(cx, |ws, _| {
         ws.session.set_same_file_for_test(2, None);
         ws.session.set_same_file_for_test(3, None);
+        ws.session.set_same_file_for_test(4, None);
     });
     let dump = described(cx, &opened, ViewMode::Board);
     assert!(!dump.contains("Same file") && !dump.contains("Both changed"), "{dump}");
