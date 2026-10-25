@@ -672,8 +672,8 @@ impl Workspace {
             + if top.sessions_in_sidebar { 0.0 } else { controls::ICON_BUTTON + controls::SM }
             + if layout_button { controls::ICON_BUTTON + controls::SM } else { 0.0 }
             + if draw_strip { tabs::ALL_TABS_ROOM + controls::ICON_BUTTON + controls::SM } else { 0.0 }
-            // The mark that a newer Cursio is out (`update_notice`): a dot and a word, or the dot alone in a window under 480 points.
-            + update_notice::mark_room(self.update_mark_drawn(), window_width)
+            // The mark that a newer Cursio or agent is out (`update_notice`): a dot and a word, or the dot alone in a window under 480 points.
+            + update_notice::mark_room(self.update_mark_count(), window_width)
             + controls::SM;
         let keeps = bar_keeps(window_width - left - taken);
         div()

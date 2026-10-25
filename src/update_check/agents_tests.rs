@@ -413,3 +413,42 @@ fn a_record_of_an_older_build_loads_with_nothing_of_the_agents_and_one_that_is_f
     assert_eq!(cut.agents.len(), VendorId::ALL.len(), "a file that someone filled does not grow what is held");
     assert!(cut.agents_failed.len() <= 4);
 }
+
+#[test]
+fn the_agents_that_have_a_newer_version_are_the_ones_whose_two_versions_say_so_in_the_order_of_the_agents_page() {
+    // Codex is listed before Claude Code here and comes after it in the answer: the Agents page is the order.
+    let record = Record {
+        agents: vec![
+            found("codex", "0.9.0", "0.10.0"),
+            found("claude", "2.1.2", "2.1.9"),
+            found("omp", "1.0.0", "1.0.0"),
+            found("pi", "3.0.0", "2.0.0"),
+            found("gemini", "0.5.0", "0.6.0"),
+            found("dsh", "0.1.0", "0.2.0"),
+            found("nobody", "0.1.0", "0.2.0"),
+            found("opencode", "dev", "1.2.3"),
+        ],
+        ..Record::default()
+    };
+    let older = |vendor: VendorId, installed: &str, newest: &str| Newer { vendor, installed: installed.into(), newest: newest.into() };
+    assert_eq!(
+        newer(&record),
+        [older(VendorId::Claude, "2.1.2", "2.1.9"), older(VendorId::Codex, "0.9.0", "0.10.0"), older(VendorId::Gemini, "0.5.0", "0.6.0")],
+        "the same version, an older newest, a version that is no version, a card with no feed and a key of no card are no row"
+    );
+    assert!(newer(&Record::default()).is_empty());
+    // The Agents page puts Gemini CLI before Pi, OpenCode and omp; the cards have omp, Pi and OpenCode before Gemini CLI. The notice follows the page.
+    let all_newer = Record {
+        agents: vec![
+            found("omp", "3.0.0", "3.1.0"),
+            found("opencode", "1.0.0", "1.2.3"),
+            found("pi", "1.0.0", "1.1.0"),
+            found("gemini", "0.5.0", "0.6.0"),
+            found("codex", "0.9.0", "0.10.0"),
+            found("claude", "2.1.2", "2.1.9"),
+        ],
+        ..Record::default()
+    };
+    let order: Vec<&str> = newer(&all_newer).iter().map(|row| row.vendor.spec().key).collect();
+    assert_eq!(order, ["claude", "codex", "gemini", "pi", "opencode", "omp"]);
+}

@@ -125,18 +125,21 @@ fn the_words_of_the_card_the_tooltip_and_the_list_are_one_fact_written_from_the_
     let row = row();
     assert_eq!(row.headline(), "Cursio 0.1.0-alpha.2 is out");
     assert_eq!(row.detail(), "You have 0.1.0-alpha.1. Update opens the download page.");
-    assert_eq!(row.action.label(), "Update");
+    assert_eq!(row.action.label(), Some("Update"));
 }
 
 #[test]
 fn the_mark_is_the_dot_alone_under_480_points_and_takes_its_room_from_the_bar() {
     assert!(update_notice::dot_alone(479.9) && !update_notice::dot_alone(480.0) && !update_notice::dot_alone(1440.0));
     assert!(update_notice::dot_alone(360.0) && update_notice::dot_alone(0.0));
-    // Nothing drawn takes no room; the dot alone takes a button of the bar and its gap; the word takes more, never less than the dot.
-    assert_eq!(update_notice::mark_room(false, 360.0), 0.0);
-    assert_eq!(update_notice::mark_room(false, 1440.0), 0.0);
-    assert_eq!(update_notice::mark_room(true, 360.0), controls::ICON_BUTTON + controls::SM);
-    assert!(update_notice::mark_room(true, 1440.0) > update_notice::mark_room(true, 360.0));
+    // Nothing drawn takes no room; the dot alone takes a button of the bar and its gap, however many things are newer; the word takes more,
+    // never less than the dot, and `2 updates` takes more than `Update`.
+    assert_eq!(update_notice::mark_room(0, 360.0), 0.0);
+    assert_eq!(update_notice::mark_room(0, 1440.0), 0.0);
+    assert_eq!(update_notice::mark_room(1, 360.0), controls::ICON_BUTTON + controls::SM);
+    assert_eq!(update_notice::mark_room(3, 360.0), controls::ICON_BUTTON + controls::SM);
+    assert!(update_notice::mark_room(1, 1440.0) > update_notice::mark_room(1, 360.0));
+    assert!(update_notice::mark_room(2, 1440.0) > update_notice::mark_room(1, 1440.0));
 }
 
 #[test]
@@ -144,22 +147,22 @@ fn a_card_comes_for_a_version_that_has_not_had_it_and_a_version_that_had_it_does
     let mut notice = Notice { installed: INSTALLED.to_string(), repo: Some(REPO.to_string()), ..Notice::default() };
     let record = |shown: &str, newest: &str| Record { answered: 5, newest: newest.to_string(), shown: shown.to_string(), ..Record::default() };
     notice.learn(record("", NEWEST));
-    assert_eq!(notice.card, Some(row()), "a version that has not had its card");
+    assert_eq!(notice.card, vec![row()], "a version that has not had its card");
     // The card that is up stays up when the next answer is the same: nothing that was asked for takes it away.
     notice.learn(record("", NEWEST));
-    assert_eq!(notice.card, Some(row()));
+    assert_eq!(notice.card, vec![row()]);
     notice.learn(record(NEWEST, NEWEST));
-    assert_eq!(notice.card, Some(row()), "drawn already, and not put away: it is still up");
+    assert_eq!(notice.card, vec![row()], "drawn already, and not put away: it is still up");
     // Put away, it is not made again for the same version, a restart included (the file says it was shown).
-    notice.card = None;
+    notice.card = Vec::new();
     notice.learn(record(NEWEST, NEWEST));
-    assert_eq!(notice.card, None);
+    assert_eq!(notice.card, Vec::new());
     let mut restarted = Notice { installed: INSTALLED.to_string(), repo: Some(REPO.to_string()), ..Notice::default() };
     restarted.learn(record(NEWEST, NEWEST));
-    assert_eq!((restarted.card, restarted.rows.len()), (None, 1), "the mark is there, the card is not");
+    assert_eq!((restarted.card, restarted.rows.len()), (Vec::new(), 1), "the mark is there, the card is not");
     // A version after it has its own card.
     notice.learn(record(NEWEST, "0.1.0-alpha.3"));
-    assert_eq!(notice.card.map(|card| card.newest), Some("0.1.0-alpha.3".to_string()));
+    assert_eq!(notice.card.iter().map(|card| card.newest.as_str()).collect::<Vec<_>>(), ["0.1.0-alpha.3"]);
 }
 
 #[gpui_kit::test]
@@ -232,7 +235,7 @@ fn the_mark_opens_a_list_with_a_row_for_cursio_and_the_card_is_not_over_it(cx: &
     assert!(press[0] > row_box[0] && near(press[1] + press[3] / 2.0, row_box[1] + row_box[3] / 2.0), "the button is at the right end of its row: {press:?} {row_box:?}");
     assert!(drawn(&all, "update-mark"), "the mark is under the list, and stays");
     // The card is over for this version: it does not come back when the list is shut.
-    assert!(cx.update(|cx| workspace.read(cx).update.card.is_none()));
+    assert!(cx.update(|cx| workspace.read(cx).update.card.is_empty()));
     click(cx, handle, "", "update-mark");
     let all = boxes(cx, handle);
     assert!(!drawn(&all, "update-list") && !drawn(&all, "update-card") && drawn(&all, "update-mark"), "{:?}", all.keys().collect::<Vec<_>>());
