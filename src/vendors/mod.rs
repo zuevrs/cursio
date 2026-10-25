@@ -22,6 +22,8 @@ mod terminal_stop_tests;
 mod extension_files_tests;
 #[cfg(test)]
 mod power_tests;
+#[cfg(test)]
+mod power_words_tests;
 
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]

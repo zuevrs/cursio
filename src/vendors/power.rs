@@ -66,13 +66,19 @@ impl Level {
 /// One word of a start line that raises an agent, with where our code says what it means. `flags` are the spellings of one option (`-s` and
 /// `--sandbox`); `value` is the word the option has to be given for this to hold (`danger-full-access`), or none for a flag that stands alone.
 /// Only whole words count: `--model full-auto` is a model and not the flag, and a prompt that quotes the flag is one long word.
+///
+/// Since b191 a word can also be NAMED and raise nothing (`level: Safe`): a flag, or a value of one, that looks as if it raised the agent and
+/// does not, or whose help does not say how wide it is. It changes no reading (nothing is lower than `Safe`, so the highest word is the same
+/// with or without it); it is there so that the reason is written where the next reader of the card looks, and a test reads each one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PowerWord {
     pub flags: &'static [&'static str],
     pub value: Option<&'static str>,
-    /// What the word raises the agent to: `Edits` or `Full` (a word that lowers asks nothing of a cap).
+    /// What the word raises the agent to: `Edits` or `Full`; `Safe` for a word that is named and raises nothing (a word never lowers: what
+    /// lowers an agent asks nothing of a cap, and is not read).
     pub level: Level,
-    /// Where our code says it, in plain words: the owner reads the table of levels from this.
+    /// Where our code, or the agent's own `--help` as it was read on a day that is named, says it, in plain words: the owner reads the table of
+    /// levels from this. A word at `Safe` begins with `not raised:` and says why.
     pub why: &'static str,
 }
 

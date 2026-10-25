@@ -87,16 +87,74 @@ pub const SPEC: VendorSpec = VendorSpec {
 
 /// What the words of a Claude Code start line mean for its power (`power`). In its default mode Claude asks before it changes anything
 /// (`chat_options.rs` fixture `claude_code`: "prompts for dangerous operations"; the sheet below calls the default `Ask`), so it is at least
-/// `Safe`. `--dangerously-skip-permissions` is the one start word our code names. `--permission-mode` and the like are named nowhere in our
-/// code, so they are not read: a fact about them goes here once the agent's own `--help` has been looked at on purpose.
+/// `Safe`. The words are the one our own code names (`--dangerously-skip-permissions`) and, since b191, what `claude --help` says of
+/// `--permission-mode` (the choices acceptEdits, auto, bypassPermissions, manual, dontAsk and plan) and of the flags next to it, as the
+/// orchestrator read it on 2026-10-25. A row at `Safe` is a flag that is NAMED and raises nothing, with its reason in `why`, so that nobody
+/// adds it by habit: `auto` and `--allowedTools` are the two that look wide and are not read as wide, because the help does not say.
 const POWER: super::power::PowerTable = super::power::PowerTable {
     floor: super::power::Level::Safe,
-    words: &[super::power::PowerWord {
-        flags: &["--dangerously-skip-permissions"],
-        value: None,
-        level: super::power::Level::Full,
-        why: "our config template calls the command `Claude, no questions` (config.rs, the `[[agents]]` example) and agents.rs tests it",
-    }],
+    words: &[
+        super::power::PowerWord {
+            flags: &["--dangerously-skip-permissions"],
+            value: None,
+            level: super::power::Level::Full,
+            why: "our config template calls the command `Claude, no questions` (config.rs, the `[[agents]]` example) and agents.rs tests it",
+        },
+        super::power::PowerWord {
+            flags: &["--permission-mode"],
+            value: Some("bypassPermissions"),
+            level: super::power::Level::Full,
+            why: "`claude --help` lists it among the choices of --permission-mode (read on 2026-10-25), and the agent words that mode \"Bypass all permission checks\" (chat_options.rs fixture `claude_code`)",
+        },
+        super::power::PowerWord {
+            flags: &["--permission-mode"],
+            value: Some("acceptEdits"),
+            level: super::power::Level::Edits,
+            why: "`claude --help` lists it among the choices of --permission-mode (read on 2026-10-25), and the agent words that mode \"Auto-accept file edit operations\" (chat_options.rs fixture `claude_code`)",
+        },
+        super::power::PowerWord {
+            flags: &["--permission-mode"],
+            value: Some("plan"),
+            level: super::power::Level::Safe,
+            why: "not raised: the agent words that mode \"Planning mode, no actual tool execution\" (chat_options.rs fixture `claude_code`)",
+        },
+        super::power::PowerWord {
+            flags: &["--permission-mode"],
+            value: Some("manual"),
+            level: super::power::Level::Safe,
+            why: "not raised: read on 2026-10-25 from `claude --help` as asking nothing of a cap (Safe or lower)",
+        },
+        super::power::PowerWord {
+            flags: &["--permission-mode"],
+            value: Some("dontAsk"),
+            level: super::power::Level::Safe,
+            why: "not raised: the agent words that mode \"Don't prompt for permissions, deny if not pre-approved\" (chat_options.rs fixture `claude_code`): it denies what it was not told it may do, so it is not more than the default (b190 made the chip say so too)",
+        },
+        super::power::PowerWord {
+            flags: &["--permission-mode"],
+            value: Some("auto"),
+            level: super::power::Level::Safe,
+            why: "not raised: `claude --help` lists it among the choices of --permission-mode (read on 2026-10-25) and does not say what it allows, and a word that is not said is not guessed; it is raised when the owner says what it allows",
+        },
+        super::power::PowerWord {
+            flags: &["--allow-dangerously-skip-permissions"],
+            value: None,
+            level: super::power::Level::Safe,
+            why: "not raised: it only makes the bypass available as a choice (\"Enable bypassing all permission checks\", `claude --help`, read on 2026-10-25); the bypass itself is `--permission-mode bypassPermissions` or `--dangerously-skip-permissions`, the words above",
+        },
+        super::power::PowerWord {
+            flags: &["--allowedTools"],
+            value: None,
+            level: super::power::Level::Safe,
+            why: "not raised: it names tools to allow without asking and `claude --help` (read on 2026-10-25) does not say which of them are wide, so no level can be read from it; a narrower rule is a later, written decision",
+        },
+        super::power::PowerWord {
+            flags: &["--permission-prompts"],
+            value: Some("none"),
+            level: super::power::Level::Safe,
+            why: "not raised: `none` denies every prompt (`claude --help`, read on 2026-10-25), which lowers what the agent may do and asks nothing of a cap",
+        },
+    ],
 };
 
 /// What the settings sheet says of Claude Code (`agent_sheet`). `model` and `env` were seen on a real `~/.claude/settings.json`;

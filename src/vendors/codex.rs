@@ -84,8 +84,11 @@ pub const SPEC: VendorSpec = VendorSpec {
 
 /// What the words of a Codex start line mean for its power (`power`). Codex is at least `Safe`: its `read-only` mode "asks before edits or
 /// commands" (`chat_options.rs` fixture `codex`), however wide its default is. The words are those our code names: the sandbox values are
-/// the sheet's own below (`Project`, `Full access`), and `-s` is `--sandbox` (`sessions.rs`). `-a` / `--ask-for-approval` are named nowhere in
-/// our code, so they are not read.
+/// the sheet's own below (`Project`, `Full access`), and `-s` is `--sandbox` (`sessions.rs`). Since b191 the card also holds what `codex --help`
+/// says of `-a` / `--ask-for-approval` and `--approve-for-me`, as the orchestrator read it on 2026-10-25; a row at `Safe` is a flag that is
+/// NAMED and raises nothing, with its reason in `why`. There is no `--yolo` in this Codex, and none is named here. `-a never` beside
+/// `-s danger-full-access` is Full by the sandbox word above (the highest word wins); beside `-s read-only` it still counts as Edits, because no
+/// word lowers another: for a Manager that reads one step too high, and for a helper one too strict.
 const POWER: super::power::PowerTable = super::power::PowerTable {
     floor: super::power::Level::Safe,
     words: &[
@@ -112,6 +115,30 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             value: Some("workspace-write"),
             level: super::power::Level::Edits,
             why: "the sheet below words this sandbox value `Project`: what a new Thread may change; the window reads `workspace write` as edits (chat_ui/cards.rs `risk_of`)",
+        },
+        super::power::PowerWord {
+            flags: &["-a", "--ask-for-approval"],
+            value: Some("never"),
+            level: super::power::Level::Edits,
+            why: "`codex --help` (read on 2026-10-25): \"Never ask for user approval. Execution failures are immediately returned to the model\"; it works inside the sandbox, which stays workspace-write unless `-s` says wider, and `-s danger-full-access` is the Full word above",
+        },
+        super::power::PowerWord {
+            flags: &["-a", "--ask-for-approval"],
+            value: Some("on-request"),
+            level: super::power::Level::Safe,
+            why: "not raised: `codex --help` (read on 2026-10-25) lists it among the approval policies and it asks nothing of a cap; only `never` is a word that raises",
+        },
+        super::power::PowerWord {
+            flags: &["--approve-for-me"],
+            value: None,
+            level: super::power::Level::Edits,
+            why: "`codex --help` (read on 2026-10-25): \"Route approval requests through automatic review using the workspace-write sandbox\", so it goes as far as that sandbox, the `Edits` word above",
+        },
+        super::power::PowerWord {
+            flags: &["--dangerously-bypass-hook-trust"],
+            value: None,
+            level: super::power::Level::Safe,
+            why: "not raised: `codex --help` (read on 2026-10-25) says it is about the trust of hooks, and raises nothing for what the tools may do without asking",
         },
     ],
 };

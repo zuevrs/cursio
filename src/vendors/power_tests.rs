@@ -41,7 +41,13 @@ fn a_word_of_a_table_raises_the_agent_and_says_where_our_code_says_it() {
         for word in vendor.spec().power.words {
             let key = vendor.spec().key;
             assert!(!word.flags.is_empty() && word.flags.iter().all(|flag| flag.starts_with('-') && flag.len() > 1), "{key}: {word:?}");
-            assert!(matches!(word.level, Level::Edits | Level::Full), "{key}: a word that does not raise asks nothing of a cap: {word:?}");
+            // Mended to the NEW fact (b191): a table may also hold a word that is NAMED and raises nothing (`Safe`), only so that its reason is
+            // written where the card is read. What is not named still asks nothing of a cap, and a named one has to say that it is not raised.
+            match word.level {
+                Level::Edits | Level::Full => {}
+                Level::Safe => assert!(word.why.starts_with("not raised: "), "{key}: a word that does not raise says so, and why: {word:?}"),
+                Level::Unknown => panic!("{key}: a word is at least Safe: {word:?}"),
+            }
             assert!(word.value.is_none_or(|value| !value.is_empty() && !value.starts_with('-')), "{key}: {word:?}");
             assert!(word.why.len() > 30, "{key}: say where our code says it: {word:?}");
         }
