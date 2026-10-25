@@ -365,10 +365,13 @@ impl ChatView {
         let secs = if widgets::deterministic_clock() { 0 } else { working.for_how_long().as_secs() };
         #[cfg(not(feature = "offscreen"))]
         let secs = working.for_how_long().as_secs();
+        // mock: design18_thread_alive. Way B: the pill gives up its words while the line under the last row says them.
+        let secs = live_line::mock_secs().unwrap_or(secs);
+        let gives_way = live_line::way() == Some(live_line::Way::B) && live_line::wanted(log, false);
         // One thing shimmers at a time: the verb of what it is doing, when it says one (`Reading`, `Searching`, `Editing`), else the word
         // that it is at work. While omp waits to ask the provider again it says that in a line of its own, and neither of them (`retry_line`).
         let retry = log.retry.as_ref();
-        let verb = working.doing.as_deref().map(doing_parts).filter(|(verb, _)| !verb.is_empty() && retry.is_none());
+        let verb = working.doing.as_deref().map(doing_parts).filter(|(verb, _)| !verb.is_empty() && retry.is_none() && !gives_way);
         let label = if let Some(notice) = retry {
             retry_line(notice, theme)
         } else if widgets::moves() && verb.is_none() {
@@ -378,7 +381,7 @@ impl ChatView {
         };
         Some(
             pill.child(widgets::dot_grid(12.0, theme.working(), "chat-working-spin"))
-                .child(label)
+                .when(!gives_way, |this| this.child(label))
                 .when_some(verb, |this, (verb, rest)| {
                     let verb: AnyElement = if widgets::moves() {
                         ShimmerText::new(verb.to_string()).id("chat-doing").duration(widgets::Dur::SHIMMER).spread(widgets::SHIMMER_SPREAD).into_any_element()
