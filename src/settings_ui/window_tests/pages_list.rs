@@ -23,14 +23,20 @@ fn in_a_low_window_the_list_of_pages_is_taken_to_the_page_that_is_open_and_back(
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let low = narrow(cx, handle, 900.0, 420.0);
     let link = low.at("open-config");
-    // The pages under the room of the list are laid out below the file link, where nothing shows them.
-    assert!(row(&low, Page::Plugins).y >= link.y, "at 900 x 420 the last page is under the list: {:?} {link:?}", row(&low, Page::Plugins));
+    // The pages under the room of the list are laid out below the file link, where nothing shows them. (Mended to the new fact, build33_update_notices,
+    // u4: the last page is About now, Plugins is the one before it, and both are under the list.)
+    assert!(row(&low, Page::Plugins).y >= link.y, "at 900 x 420 the pages at the foot are under the list: {:?} {link:?}", row(&low, Page::Plugins));
+    assert!(row(&low, Page::About).y >= link.y, "at 900 x 420 the last page is under the list: {:?} {link:?}", row(&low, Page::About));
     assert!(row(&low, Page::Appearance).bottom() <= link.y, "the first is in it");
 
     // A jump to the last page (what a result of the search does) takes the list to it: its row is in the list and over the file link.
+    let after = go(cx, handle, &view, Page::About);
+    let (about, link) = (row(&after, Page::About), after.at("open-config"));
+    assert!(about.y >= 0.0 && about.bottom() <= link.y + 0.5, "the open page is in the list: {about:?} over the file link {link:?}");
+    // The one before it comes in with a jump of its own.
     let after = go(cx, handle, &view, Page::Plugins);
     let (plugins, link) = (row(&after, Page::Plugins), after.at("open-config"));
-    assert!(plugins.y >= 0.0 && plugins.bottom() <= link.y + 0.5, "the open page is in the list: {plugins:?} over the file link {link:?}");
+    assert!(plugins.y >= 0.0 && plugins.bottom() <= link.y + 0.5, "{plugins:?} over the file link {link:?}");
     // Computers is in the middle of the list: a jump to it brings it in too.
     let after = go(cx, handle, &view, Page::Computers);
     let (computers, link) = (row(&after, Page::Computers), after.at("open-config"));
@@ -46,9 +52,9 @@ fn in_a_window_that_is_high_enough_the_list_does_not_move(cx: &mut TestAppContex
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let tall = narrow(cx, handle, 900.0, 900.0);
     let first = row(&tall, Page::Appearance).y;
-    let after = go(cx, handle, &view, Page::Plugins);
+    let after = go(cx, handle, &view, Page::About);
     assert!(same(row(&after, Page::Appearance).y, first), "all the pages fit: nothing scrolls ({first} -> {})", row(&after, Page::Appearance).y);
-    assert!(row(&after, Page::Plugins).bottom() <= after.at("open-config").y);
+    assert!(row(&after, Page::About).bottom() <= after.at("open-config").y);
 }
 
 #[test]
@@ -67,9 +73,9 @@ fn the_list_of_pages_in_a_low_window_goes_on_below_at_first_and_above_at_its_foo
     let edges = |cx: &mut TestAppContext| {
         view.read_with(cx, |view, _| page_list_edges(f32::from(view.pages_scroll.offset().y), f32::from(view.pages_scroll.max_offset().y)))
     };
-    assert_eq!(edges(cx), (false, true), "the first page is open and six are under the last row that fits");
-    go(cx, handle, &view, Page::Plugins);
-    assert_eq!(edges(cx), (true, false), "the last page is open: the list was taken to its foot");
+    assert_eq!(edges(cx), (false, true), "the first page is open and seven are under the last row that fits (six before the About page)");
+    go(cx, handle, &view, Page::About);
+    assert_eq!(edges(cx), (true, false), "the last page is open (About, since build33_update_notices, u4; Plugins was): the list was taken to its foot");
     go(cx, handle, &view, Page::Appearance);
     assert_eq!(edges(cx), (false, true), "and back to the top");
     let tall = narrow(cx, handle, 900.0, 900.0);

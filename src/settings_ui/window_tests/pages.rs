@@ -266,7 +266,8 @@ fn the_pages_are_down_the_side_in_groups_that_room_keeps_apart_and_the_file_is_b
         }
         seen
     });
-    assert_eq!(words.len(), 5, "{words:?}");
+    // Six since the About page (`about_page.rs`), which stands last and alone: the room above it is the room between groups.
+    assert_eq!(words.len(), 6, "{words:?}");
     // The groups have no word over them: the room between the last page of one and the first of the next is more than the room
     // between two pages of a group, and that is all that tells them apart.
     let (mut within, mut between) = (Vec::<f32>::new(), Vec::<f32>::new());

@@ -1,0 +1,117 @@
+//! The About page of the settings (`about_page.rs`): the last page of the list, the version that runs, the row of a newer version that has
+//! its button only when the check found one, and the switch of the daily look (`check_updates`). The windows are GPUI's test platform:
+//! nothing is read from the data folder (a build that is told no repository asks nothing and reads nothing) and no page is opened.
+
+use super::*;
+use crate::config_edit::Pick;
+
+const LATEST: &str = "https://github.com/cursio-dev/cursio/releases/latest";
+
+/// The rows that the search lists for what was typed.
+fn search_titles(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, typed: &str) -> Vec<(Page, &'static str)> {
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.search.update(cx, |field, cx| field.clear(window, cx));
+            view.type_search(typed, window, cx);
+        })
+    })
+    .expect("the window is open");
+    drawn(cx, handle);
+    cx.update(|cx| view.read(cx).results_shown.iter().map(|(page, title, _)| (*page, *title)).collect())
+}
+
+/// The page told of a newer version, as the check's file would tell it when the page was opened.
+fn told_of_a_newer(cx: &mut TestAppContext, view: &Entity<SettingsView>) {
+    cx.update(|cx| {
+        view.update(cx, |view, cx| {
+            view.about.newer = Some(("0.1.0-alpha.99".to_string(), LATEST.to_string()));
+            cx.notify();
+        })
+    });
+}
+
+#[test]
+fn the_about_page_is_the_last_of_the_list_so_that_the_place_a_person_kept_is_where_it_was() {
+    assert_eq!(Page::ALL.last().copied(), Some(Page::About));
+    assert_eq!(Page::ALL.len(), 14);
+    // The pages that were there before it keep their places in the list (a place is kept by its number).
+    assert_eq!(Page::ALL.iter().position(|page| *page == Page::Plugins), Some(12));
+    assert_eq!((Page::About.title(), Page::About.name().as_str()), ("About", "about"));
+    // It is a group of its own, and the group has no word over it.
+    assert!(Page::ALL.iter().filter(|page| page.group() == Page::About.group()).count() == 1);
+}
+
+#[gpui_kit::test]
+fn the_page_has_the_version_that_runs_and_the_switch_and_no_button_when_nothing_is_newer(cx: &mut TestAppContext) {
+    let (_guard, handle, _view) = settings_window(cx, Page::About, &Config::default());
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("page-about") && boxes.has("about-version") && boxes.has("update-check"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(!boxes.has("about-update"), "nothing newer is known: no row of a newer version, and no button");
+    assert!(boxes.at("page-about").y > boxes.at("page-plugins").y, "the page is under the last of the others");
+    assert!(boxes.at("about-version").y < boxes.at("update-check").y, "the version first, the switch under it");
+    assert!(boxes.at("update-check").bottom() <= boxes.at("settings-body").bottom(), "the switch is on the first screen of the page");
+}
+
+#[gpui_kit::test]
+fn the_switch_is_on_from_the_start_and_the_first_press_says_false_for_the_key_of_the_config(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::About, &Config::default());
+    let (picked, _listening) = listen(cx, &view);
+    click(cx, handle, "update-check");
+    assert_eq!(*picked.borrow(), [Pick::CheckUpdates(false)], "the key is true when it is not said, so the first press turns it off");
+}
+
+#[gpui_kit::test]
+fn a_config_that_says_false_has_the_switch_off_and_the_press_turns_it_on(cx: &mut TestAppContext) {
+    let off = Config { check_updates: Some(false), ..Config::default() };
+    let (_guard, handle, view) = settings_window(cx, Page::About, &off);
+    let (picked, _listening) = listen(cx, &view);
+    click(cx, handle, "update-check");
+    assert_eq!(*picked.borrow(), [Pick::CheckUpdates(true)]);
+}
+
+#[gpui_kit::test]
+fn a_newer_version_has_its_row_with_an_update_button_that_opens_the_page_and_the_switch_off_takes_it_away(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::About, &Config::default());
+    told_of_a_newer(cx, &view);
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("about-update"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(boxes.at("about-version").y < boxes.at("about-update").y && boxes.at("about-update").y < boxes.at("update-check").y, "version, newer, switch");
+    click(cx, handle, "about-update");
+    assert_eq!(cx.opened_url().as_deref(), Some(LATEST));
+    // The check is turned off: what it found is not on the page.
+    cx.update(|cx| {
+        view.update(cx, |view, cx| {
+            view.config.check_updates = Some(false);
+            cx.notify();
+        })
+    });
+    let boxes = drawn(cx, handle);
+    assert!(!boxes.has("about-update") && boxes.has("update-check"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+}
+
+#[gpui_kit::test]
+fn a_search_for_update_finds_the_page_and_the_words_of_the_switch_are_those_of_the_card(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    for typed in ["update", "updates", "newer version", "github"] {
+        let found = search_titles(cx, handle, &view, typed);
+        assert!(found.iter().any(|(page, title)| *page == Page::About && *title == "Look for updates"), "{typed}: {found:?}");
+    }
+    let rows = cx.update(|cx| view.read(cx).searchable_of(Page::About));
+    let titles: Vec<&str> = rows.iter().map(|(title, ..)| *title).collect();
+    assert_eq!(titles, ["Version", "Look for updates"], "no row of a newer version while none is known");
+    let look = rows.iter().find(|(title, ..)| *title == "Look for updates").unwrap();
+    assert_eq!(look.1, "Once a day when Cursio starts, it asks GitHub which version is newest");
+    told_of_a_newer(cx, &view);
+    let rows = cx.update(|cx| view.read(cx).searchable_of(Page::About));
+    assert_eq!(rows.iter().map(|(title, ..)| *title).collect::<Vec<_>>(), ["Version", "A newer version is out", "Look for updates"]);
+}
+
+#[test]
+fn a_build_that_asks_nothing_knows_of_no_newer_version_whatever_a_file_says() {
+    // No repository is told to a test binary (`release_repo`), so the page does not read the data folder at all.
+    let about = about_page::About::read(&Config::default());
+    assert_eq!(about.installed, env!("CARGO_PKG_VERSION"));
+    assert!(about.newer.is_none());
+    let off = about_page::About::read(&Config { check_updates: Some(false), ..Config::default() });
+    assert!(off.newer.is_none());
+}
