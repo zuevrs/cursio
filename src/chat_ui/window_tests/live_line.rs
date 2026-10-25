@@ -310,10 +310,15 @@ fn the_line_stands_under_an_answer_that_is_being_written_and_the_answer_does_not
     assert!(line.1 >= answer.1 + answer.3, "the line is under the text: {line:?} under {answer:?}");
     // More text comes: the answer grows and the line rides under it, the top of the answer where it was.
     hear(cx, handle, &terminal, &view, vec![Event::Said { text: "\n\nAnother paragraph, then a third.".into(), fresh: false }]);
-    // The words are set in the next frames, and the end of the list glides to its new height over a moment.
-    cx.run_until_parked();
-    drawn(cx, handle, &view, 860.0, 900.0);
-    cx.run_until_parked();
+    // MENDED in r97 to the new fact of `design20_thread_reveal`: the words of an answer that is being written come into view at the pace of
+    // `reveal`, which reads the EXECUTOR's clock (a test that steps `widgets::now()` with `pass` does not move it: before r97 the second
+    // paragraph was in view in the next frame), so the pace is stepped the way its own tests step it (`reveal/tests.rs`, `step`) until all is
+    // in view (the pace's longest wait for one burst is a third of a second); then the end of the list glides to its new height over a moment.
+    for _ in 0..40 {
+        cx.executor().advance_clock(Duration::from_millis(16));
+        cx.run_until_parked();
+        drawn(cx, handle, &view, 860.0, 900.0);
+    }
     pass(400);
     let two = drawn(cx, handle, &view, 860.0, 900.0);
     let (grown, line_two) = (last_answer(&two), two["chat-live-line"]);
