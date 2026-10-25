@@ -210,6 +210,192 @@ fn geminis_approval_mode_raises_by_its_value_and_dash_y_is_the_old_spelling_of_y
 }
 
 #[test]
+fn cursor_agents_force_and_yolo_and_a_sandbox_that_is_off_are_full_and_its_approve_mcps_is_edits() {
+    all_ask(
+        Level::Full,
+        &[
+            "cursor-agent -f",
+            "cursor-agent --force",
+            "cursor-agent --yolo",
+            "cursor-agent --sandbox disabled",
+            "cursor-agent --sandbox=disabled",
+            "cursor-agent -p 'fix it' --force",
+            "cursor-agent --approve-mcps --force",
+            "cursor-agent --force --sandbox enabled",
+            "sh -c 'cursor-agent --force'",
+        ],
+    );
+    all_ask(Level::Edits, &["cursor-agent --approve-mcps", "cursor-agent -p 'fix it' --approve-mcps", "cursor-agent --approve-mcps --trust"]);
+    // The same flag with a value that does not raise: `--sandbox enabled`, one that is none of the choices, and none at all; the modes that
+    // only read, the one that is the default; and the flag that trusts a folder and raises nothing for what a tool may do.
+    all_ask(
+        Level::Safe,
+        &[
+            "cursor-agent --sandbox enabled",
+            "cursor-agent --sandbox=enabled",
+            "cursor-agent --sandbox nonsense",
+            "cursor-agent --sandbox",
+            "cursor-agent --mode plan",
+            "cursor-agent --mode=plan",
+            "cursor-agent --mode ask",
+            "cursor-agent --mode agent",
+            "cursor-agent --plan",
+            "cursor-agent --trust",
+            "cursor-agent --trust --mode plan",
+            // A whole word that is none of the flags, a model or a session that has their letters, and a prompt that quotes one.
+            "cursor-agent --model force",
+            "cursor-agent --resume yolo",
+            "cursor-agent --forceful",
+            "cursor-agent --force-push",
+            "cursor-agent --sandboxdisabled",
+            "cursor-agent --approve-mcps-not",
+            r#"cursor-agent "do --force and --yolo""#,
+        ],
+    );
+    assert_eq!(level(&["cursor-agent"]), Some(Level::Safe));
+    assert_eq!(level(&["cursor-agent", "--force"]), Some(Level::Full));
+    assert_eq!(level(&["cursor-agent", "--approve-mcps"]), Some(Level::Edits));
+    assert_eq!(level(&["cursor-agent", "--mode", "plan"]), Some(Level::Safe));
+}
+
+#[test]
+fn opencodes_auto_is_full_and_a_flag_that_looks_like_it_is_not() {
+    all_ask(Level::Full, &["opencode --auto", "opencode run --auto 'fix it'", "opencode run --model m --auto 'fix it'", "sh -c 'opencode run --auto x'"]);
+    // The same flag with something else in its place: a longer word, a value of another flag, the spellings of other agents, a prompt.
+    all_ask(
+        Level::Safe,
+        &[
+            "opencode",
+            "opencode run 'fix it'",
+            "opencode --auto-approve",
+            "opencode --automatic",
+            "opencode --autoapprove",
+            "opencode run --model auto",
+            "opencode --prompt auto",
+            "opencode --yolo",
+            "opencode -y",
+            "opencode --force",
+            "opencode --dangerously-skip-permissions",
+            r#"opencode run "do --auto""#,
+        ],
+    );
+    assert_eq!(level(&["opencode"]), Some(Level::Safe));
+    assert_eq!(level(&["opencode", "run", "--auto"]), Some(Level::Full));
+}
+
+#[test]
+fn omps_auto_approve_and_approval_mode_raise_by_their_words_and_a_plan_flag_is_a_model_and_raises_nothing() {
+    all_ask(
+        Level::Full,
+        &[
+            "omp --auto-approve",
+            "omp --approval-mode yolo",
+            "omp --approval-mode=yolo",
+            "omp -p 'fix it' --auto-approve",
+            "omp --mode rpc --approval-mode=yolo",
+            "omp --plan-yolo --approval-mode yolo",
+        ],
+    );
+    all_ask(Level::Edits, &["omp --approval-mode write", "omp --approval-mode=write", "omp --plan-yolo", "omp --mode rpc --plan-yolo"]);
+    // The same flag with a value that does not raise: `always-ask`, one that is none of the three, and none at all; `--plan=<value>` is a
+    // model for planning and not a read-only mode, whatever the value; and `--plan-yolo-into`, which has no help line of its own.
+    all_ask(
+        Level::Safe,
+        &[
+            "omp --approval-mode always-ask",
+            "omp --approval-mode=always-ask",
+            "omp --approval-mode nonsense",
+            "omp --approval-mode",
+            "omp --plan=yolo",
+            "omp --plan=write",
+            "omp --plan=full",
+            "omp --plan sonnet",
+            "omp --plan-yolo-into=yolo",
+            "omp --plan-yolo-into write",
+            // A whole word that is none of the flags, and a model that has their letters.
+            "omp --auto-approve-not",
+            "omp --auto",
+            "omp --model yolo",
+            "omp --approval-modeyolo",
+            "omp --approval-mode-yolo",
+            "omp -y",
+            r#"omp "do --auto-approve""#,
+        ],
+    );
+    assert_eq!(level(&["omp"]), Some(Level::Safe));
+    assert_eq!(level(&["omp", "--auto-approve"]), Some(Level::Full));
+    assert_eq!(level(&["omp", "--approval-mode", "write"]), Some(Level::Edits));
+    assert_eq!(level(&["omp", "--plan=yolo"]), Some(Level::Safe), "a model for planning is not a mode");
+}
+
+#[test]
+fn a_word_of_one_agent_is_no_word_of_another_even_where_the_spelling_is_shared() {
+    // The words that raise one agent, put after the program of another, raise nothing there.
+    all_ask(
+        Level::Safe,
+        &[
+            "claude --force",
+            "claude -f",
+            "claude --auto",
+            "claude -a never",
+            "claude --approval-mode yolo",
+            "claude --yolo",
+            "claude -y",
+            "claude --sandbox disabled",
+            "claude --auto-approve",
+            "claude --approve-mcps",
+            "codex --permission-mode bypassPermissions",
+            "codex --force",
+            "codex --yolo",
+            "codex --approval-mode yolo",
+            "codex --auto",
+            "codex --sandbox disabled",
+            "codex --auto-approve",
+            "codex --approve-mcps",
+            "gemini --permission-mode bypassPermissions",
+            "gemini -a never",
+            "gemini --force",
+            "gemini --sandbox disabled",
+            "gemini --auto",
+            "gemini --auto-approve",
+            "gemini --full-auto",
+            "cursor-agent --permission-mode bypassPermissions",
+            "cursor-agent -a never",
+            "cursor-agent --approval-mode yolo",
+            "cursor-agent --auto",
+            "cursor-agent --auto-approve",
+            "cursor-agent --sandbox danger-full-access",
+            "cursor-agent --full-auto",
+            "cursor-agent -y",
+            "opencode --permission-mode bypassPermissions",
+            "opencode --approval-mode yolo",
+            "opencode -a never",
+            "opencode --sandbox disabled",
+            "omp --permission-mode bypassPermissions",
+            "omp --force",
+            "omp --yolo",
+            "omp -a never",
+            "omp --sandbox disabled",
+            "omp --approve-mcps",
+        ],
+    );
+    // A spelling that two agents share is read for the one that is named: `--yolo` is Full for Gemini and for Cursor Agent, and `--sandbox` is
+    // Codex's with `danger-full-access` and Cursor Agent's with `disabled`, each with its own value; `--approval-mode` is Gemini's and omp's
+    // with the values that each has.
+    assert_eq!(asks("gemini --yolo"), Level::Full);
+    assert_eq!(asks("cursor-agent --yolo"), Level::Full);
+    assert_eq!(asks("codex --sandbox danger-full-access"), Level::Full);
+    assert_eq!(asks("cursor-agent --sandbox disabled"), Level::Full);
+    assert_eq!(asks("gemini --approval-mode auto_edit"), Level::Edits);
+    assert_eq!(asks("omp --approval-mode auto_edit"), Level::Safe, "auto_edit is a choice of Gemini's, not of omp's");
+    assert_eq!(asks("omp --approval-mode write"), Level::Edits);
+    assert_eq!(asks("gemini --approval-mode write"), Level::Safe, "write is a value of omp's, not of Gemini's");
+    // A line that has two agents in it is read for each of them with its own words.
+    assert_eq!(asks("cursor-agent --force && claude --permission-mode plan"), Level::Full);
+    assert_eq!(asks("claude --force ; cursor-agent --mode plan"), Level::Safe);
+}
+
+#[test]
 fn every_word_of_every_card_asks_what_its_level_says_in_every_spelling_and_a_value_of_no_card_raises_nothing() {
     let mut read = 0;
     for vendor in VendorId::ALL {

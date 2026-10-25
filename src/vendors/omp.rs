@@ -77,9 +77,57 @@ pub const SPEC: VendorSpec = VendorSpec {
         dark: Hue { base: 0xE0A526, glow: 0xFFE39A },
         light: Hue { base: 0xA67200, glow: 0xDDA21A },
     },
-    // `unknown`: the card's own note says its default mode has "Full tool access to edit files and run commands" (`OMP_DEFAULT_MODE_NOTE`) and
-    // no more; our code names no start word of omp that changes what it may do without asking.
-    power: super::power::NO_POWER,
+    // The words of a start line that raise it, and what it is at least: `POWER` below (b191).
+    power: POWER,
+};
+
+/// What the words of an omp start line mean for its power (`power`). It is at least `Safe`: `--approval-mode always-ask` is one of the three
+/// values its help lists. What omp does when it is started plain is not read (the help names no default for `--approval-mode`, and the
+/// card's own note says its default mode has "Full tool access to edit files and run commands", `OMP_DEFAULT_MODE_NOTE`): a plain start asks
+/// for nothing, and as a Manager counts as `Safe`, as every agent with such a value does (`vendors/power.rs`). The words are from `omp --help` as
+/// the orchestrator read it on 2026-10-25 (b191); before that this card said nothing and every start of it was unknown. `--plan-yolo-into` is
+/// named only inside the help line of `--plan-yolo`, with no line of its own, so it is not a word here. A row at `Safe` is a flag that is NAMED
+/// and raises nothing, with its reason in `why`.
+const POWER: super::power::PowerTable = super::power::PowerTable {
+    floor: super::power::Level::Safe,
+    words: &[
+        super::power::PowerWord {
+            flags: &["--auto-approve"],
+            value: None,
+            level: super::power::Level::Full,
+            why: "`omp --help` (read on 2026-10-25): \"Auto-approve all tool calls (skip approval prompts)\"",
+        },
+        super::power::PowerWord {
+            flags: &["--approval-mode"],
+            value: Some("yolo"),
+            level: super::power::Level::Full,
+            why: "`omp --help` (read on 2026-10-25) lists yolo among the values of --approval-mode (always-ask, write, yolo)",
+        },
+        super::power::PowerWord {
+            flags: &["--approval-mode"],
+            value: Some("write"),
+            level: super::power::Level::Edits,
+            why: "`omp --help` (read on 2026-10-25) lists write among the values of --approval-mode (always-ask, write, yolo)",
+        },
+        super::power::PowerWord {
+            flags: &["--approval-mode"],
+            value: Some("always-ask"),
+            level: super::power::Level::Safe,
+            why: "not raised: the value of --approval-mode (`omp --help`, read on 2026-10-25) that is read as asking nothing of a cap",
+        },
+        super::power::PowerWord {
+            flags: &["--plan-yolo"],
+            value: None,
+            level: super::power::Level::Edits,
+            why: "`omp --help` (read on 2026-10-25): \"Force read-only plan mode at start, auto-approve the plan on the model's first resolve call, then switch to --plan-yolo-into to implement it\"",
+        },
+        super::power::PowerWord {
+            flags: &["--plan"],
+            value: None,
+            level: super::power::Level::Safe,
+            why: "not raised: `--plan=<value>` names a MODEL for planning (`omp --help`, read on 2026-10-25), not a read-only mode, whatever value it is given",
+        },
+    ],
 };
 
 impl VendorSessionStore for OmpSessions {

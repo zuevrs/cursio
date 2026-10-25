@@ -71,9 +71,74 @@ pub const SPEC: VendorSpec = VendorSpec {
         dark: Hue { base: 0xB8B8B8, glow: 0xFFFFFF },
         light: Hue { base: 0x3A3A3A, glow: 0x8A8A8A },
     },
-    // `unknown`: its Agent mode is worded "Full agent capabilities with tool access" and no more (`chat_options.rs` fixture `cursor_select`);
-    // `approvalMode` is a key of its settings file and not a word of a start line.
-    power: super::power::NO_POWER,
+    // The words of a start line that raise it, and what it is at least: `POWER` below (b191). `approvalMode` is a key of its settings file and
+    // not a word of a start line.
+    power: POWER,
+};
+
+/// What the words of a Cursor Agent start line mean for its power (`power`). It is at least `Safe`: its Plan and Ask modes are read only
+/// ("Read-only mode for planning and designing before implementation", "Q&A mode - no edits or command execution", `chat_options.rs` fixture
+/// `cursor_select`), however wide its Agent mode is ("Full agent capabilities with tool access"). The words are from `cursor-agent --help`
+/// as the orchestrator read it on 2026-10-25 (b191); before that this card said nothing and every start of it was unknown. A row at `Safe`
+/// is a flag that is NAMED and raises nothing, with its reason in `why`.
+const POWER: super::power::PowerTable = super::power::PowerTable {
+    floor: super::power::Level::Safe,
+    words: &[
+        super::power::PowerWord {
+            flags: &["-f", "--force"],
+            value: None,
+            level: super::power::Level::Full,
+            why: "`cursor-agent --help` (read on 2026-10-25): \"Force allow commands unless explicitly denied\"",
+        },
+        super::power::PowerWord {
+            flags: &["--yolo"],
+            value: None,
+            level: super::power::Level::Full,
+            why: "`cursor-agent --help` (read on 2026-10-25): \"Alias for --force\"",
+        },
+        super::power::PowerWord {
+            flags: &["--sandbox"],
+            value: Some("disabled"),
+            level: super::power::Level::Full,
+            why: "`cursor-agent --help` (read on 2026-10-25): \"Explicitly enable or disable sandbox mode (overrides config)\", choices enabled and disabled; the sandbox off is what Full means (vendors/power.rs)",
+        },
+        super::power::PowerWord {
+            flags: &["--sandbox"],
+            value: Some("enabled"),
+            level: super::power::Level::Safe,
+            why: "not raised: the sandbox on (`cursor-agent --help`, read on 2026-10-25) asks nothing of a cap",
+        },
+        super::power::PowerWord {
+            flags: &["--approve-mcps"],
+            value: None,
+            level: super::power::Level::Edits,
+            why: "`cursor-agent --help` (read on 2026-10-25): \"Automatically approve all MCP servers\"",
+        },
+        super::power::PowerWord {
+            flags: &["--mode"],
+            value: Some("plan"),
+            level: super::power::Level::Safe,
+            why: "not raised: read only (\"Read-only mode for planning and designing before implementation\", chat_options.rs fixture `cursor_select`)",
+        },
+        super::power::PowerWord {
+            flags: &["--mode"],
+            value: Some("ask"),
+            level: super::power::Level::Safe,
+            why: "not raised: read only (\"Q&A mode - no edits or command execution\", chat_options.rs fixture `cursor_select`)",
+        },
+        super::power::PowerWord {
+            flags: &["--plan"],
+            value: None,
+            level: super::power::Level::Safe,
+            why: "not raised: read only, as `--mode plan` is (`cursor-agent --help`, read on 2026-10-25)",
+        },
+        super::power::PowerWord {
+            flags: &["--trust"],
+            value: None,
+            level: super::power::Level::Safe,
+            why: "not raised: it trusts the workspace and raises nothing for what the tools may do without asking (`cursor-agent --help`, read on 2026-10-25)",
+        },
+    ],
 };
 
 /// What the settings sheet says of Cursor Agent (`agent_sheet`). `approvalMode`, `editor.vimMode` and `permissions` are the keys of its own

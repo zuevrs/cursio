@@ -79,9 +79,22 @@ pub const SPEC: VendorSpec = VendorSpec {
         dark: Hue { base: 0x3FCF8E, glow: 0xC6FFE3 },
         light: Hue { base: 0x0B7448, glow: 0x2BAA70 },
     },
-    // `unknown`: its `build` mode is worded "Default agent with all tools enabled" and no more (`chat_options.rs` fixture `opencode`); our code
-    // names no start word of OpenCode that changes what it may do without asking.
-    power: super::power::NO_POWER,
+    // The words of a start line that raise it, and what it is at least: `POWER` below (b191).
+    power: POWER,
+};
+
+/// What the words of an OpenCode start line mean for its power (`power`). It is at least `Safe`: its plan agent has the edit tools off
+/// ("Plan mode with edit tools disabled", `chat_options.rs` fixture `opencode`), however wide its `build` agent is ("Default agent with all
+/// tools enabled"). The one word is from `opencode --help` and `opencode run --help` as the orchestrator read them on 2026-10-25 (b191);
+/// before that this card said nothing and every start of it was unknown.
+const POWER: super::power::PowerTable = super::power::PowerTable {
+    floor: super::power::Level::Safe,
+    words: &[super::power::PowerWord {
+        flags: &["--auto"],
+        value: None,
+        level: super::power::Level::Full,
+        why: "`opencode --help` and `opencode run --help` (read on 2026-10-25): \"auto-approve permissions that are not explicitly denied (dangerous!)\"",
+    }],
 };
 
 /// How a Stop is typed into OpenCode's own screen: TWO Escapes, 0.4 s apart, each a write of its own. The first Escape only arms it (its

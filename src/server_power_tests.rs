@@ -206,15 +206,27 @@ fn a_full_manager_may_start_a_full_helper() {
 fn unknown_on_either_side_is_not_refused() {
     let (server, ..) = &seat(Some(&["omp"]));
     // A Manager of an agent whose card says nothing is not known to have less: nothing is refused it.
-    for manager in [&["omp"][..], &["cursor-agent", "--force"], &["opencode"], &["grok"], &["dsh"]] {
+    // Mended to the NEW fact (b191): a plain omp and a plain opencode were in this list, for cards that said nothing. Their cards have words
+    // now, a plain start of them is Safe like Claude's, and the lines below say what is refused them. `cursor-agent --force` is Full by a word of
+    // its own help and stays: now because it is Full, and no more because its card said nothing.
+    for manager in [&["cursor-agent", "--force"][..], &["omp", "--auto-approve"], &["opencode", "--auto"], &["grok"], &["dsh"]] {
         set_test_words(MANAGER, manager);
         assert_eq!(server.check_power(&launch(FULL_LINE, Some(MANAGER))), Ok(()), "{manager:?}");
         assert_eq!(server.check_power(&tab(&[(EDITS_LINE, Some(MANAGER))])), Ok(()), "{manager:?}");
     }
-    // A helper of an agent whose card says nothing (or that has no card) asks for nothing that is known, whatever its Manager is.
+    for manager in [&["omp"][..], &["opencode"], &["cursor-agent"]] {
+        set_test_words(MANAGER, manager);
+        assert_eq!(server.check_power(&launch(FULL_LINE, Some(MANAGER))), Err(refusal("for full access")), "{manager:?}");
+        assert_eq!(server.check_power(&tab(&[(EDITS_LINE, Some(MANAGER))])), Err(refusal("to change files without asking")), "{manager:?}");
+    }
+    // A helper of an agent whose card says nothing (or that has no card), or that names a flag that no card of it has, asks for nothing that
+    // is known, whatever its Manager is. `cursor-agent --force` was in this list too and is not any more: it is Full (b191).
     set_test_words(MANAGER, SAFE);
-    for line in ["omp --dangerously-skip-permissions", "cursor-agent --force", "opencode --yolo", "aider --yes-always", "ls"] {
+    for line in ["omp --dangerously-skip-permissions", "opencode --yolo", "grok --yolo", "dsh --yolo", "aider --yes-always", "ls"] {
         assert_eq!(server.check_power(&launch(line, Some(MANAGER))), Ok(()), "{line}");
+    }
+    for (line, asked) in [("cursor-agent --force", "for full access"), ("omp --auto-approve", "for full access"), ("opencode --auto", "for full access"), ("omp --plan-yolo", "to change files without asking")] {
+        assert_eq!(server.check_power(&launch(line, Some(MANAGER))), Err(refusal(asked)), "{line}");
     }
 }
 
