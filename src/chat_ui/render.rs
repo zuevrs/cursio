@@ -81,7 +81,6 @@ impl Render for ChatView {
         forget_named("chat-menu-");
         forget_named("chat-reconnecting-line");
         forget_named("chat-retry-line");
-        forget_named("chat-live-");
         forget_named("chat-new-line");
         // The row over the field of the empty Thread (`newroom`): its words and its door are drawn only while the field stands in the middle.
         for name in ["chat-new-agent", "chat-new-folder", "chat-new-where", "chat-starting"] {
@@ -131,13 +130,7 @@ impl Render for ChatView {
         let gutter = self.rail.read(cx).gutter();
         // Where the foot of what sticks to the top is drawn in this frame, for the rows to be cut at where the pane is see-through (`cursor::below_stand`).
         let foot = cursor::Foot::default();
-        // mock: the line that says what the agent does now (way A or B of design18_thread_alive)
-        let live = {
-            let term = terminal.read(cx);
-            term.chat().and_then(|log| live_line::of_log(log, term.reconnecting || term.lost))
-        };
         let rows = {
-            let live_rows = live.clone();
             let (terminal, view, mono) = (terminal.clone(), view.clone(), mono.clone());
             let unread = self.unread;
             let scrolled_up = self.list.read(cx).is_scrolled_up();
@@ -176,21 +169,16 @@ impl Render for ChatView {
                         &seen,
                         &view,
                     );
-                    return glide::tail(live_line::hang(part, at + 1 == list_count, live_rows.as_ref(), theme), entry, at, &view, cx);
+                    return glide::tail(part, entry, at, &view, cx);
                 }
                 let item = terminal.read(cx).chat().and_then(|log| log.items.get(entry.ix)).cloned();
                 match item {
-                    Some(item) => {
-                        let whole = cursor::recorded(row(&item, entry.ix, theme, &mono, &view, window, cx), entry.ix, &seen, &view);
-                        glide::tail(live_line::hang(whole, at + 1 == list_count, live_rows.as_ref(), theme), entry, at, &view, cx)
-                    }
+                    Some(item) => glide::tail(cursor::recorded(row(&item, entry.ix, theme, &mono, &view, window, cx), entry.ix, &seen, &view), entry, at, &view, cx),
                     None => div().into_any_element(),
                 }
             };
             let foot = foot.clone();
-            let live_room = live.is_some();
             MessageScroller::new("chat-list", self.list.clone(), move |at, window, cx| {
-                let room = if live_room { room.max(live_line::BOX) } else { room };
                 let row = rest::under(row_at(at, window, cx), at + 1 == list_count, room);
                 if theme.pane_is_see_through() { cursor::below_stand(row, &foot) } else { row }
             })
