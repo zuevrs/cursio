@@ -1,0 +1,569 @@
+//! The effort card in a window (`chat_ui::effort_card`, `design16_effort_slider`): the names that a script knows it by, where it stands, what a
+//! press, a drag and each key do, what Return and Escape do to it, and what the agent's refusal does. No agent runs: the link is up with nothing
+//! at the other end (what the window says to the agent is kept by `said_so`), and the answers that the engine would give are told to the pane by
+//! hand, in the order the engine tells them. The geometry is read with motion off, so that the handle is where it goes and not on its way
+//! (`effort_card_frames` has the motion and the frames that are asked for).
+
+use super::*;
+use crate::chat_ui::effort_card::{CARD_W, HANDLE, x_of};
+
+/// What the stand-in agents of the pictures say for the levels: `(value, name, note)`.
+const THREE: [(&str, &str, &str); 3] = [("low", "Low", ""), ("medium", "Medium", ""), ("high", "High", "")];
+const FOUR: [(&str, &str, &str); 4] = [("low", "Low", ""), ("medium", "Medium", ""), ("high", "High", ""), ("xhigh", "Extra High", "")];
+const FIVE: [(&str, &str, &str); 5] = [("default", "Default", ""), ("low", "Low", ""), ("medium", "Medium", ""), ("high", "High", ""), ("max", "Max", "")];
+const SIX: [(&str, &str, &str); 6] =
+    [("off", "Off", ""), ("minimal", "Minimal", ""), ("low", "Low", ""), ("medium", "Medium", ""), ("high", "High", ""), ("xhigh", "Xhigh", "")];
+
+/// How much an agent thinks, as a stand-in says it: `(value, name, note)` for each level, `current` lit.
+fn levels(list: &[(&str, &str, &str)], current: &str) -> chat::Setting {
+    chat::Setting {
+        id: "effort".into(),
+        name: "Effort".into(),
+        category: "thought_level".into(),
+        current: current.into(),
+        choices: list
+            .iter()
+            .map(|(value, name, note)| chat::Choose { value: (*value).into(), name: (*name).into(), note: (*note).into(), group: String::new() })
+            .collect(),
+        note: String::new(),
+    }
+}
+
+/// Three models, so that the first menu has the model row and no field to search in, and the levels of the list.
+fn settings_with(list: &[(&str, &str, &str)], current: &str) -> Vec<chat::Setting> {
+    vec![models_of(&[("", "a", "Alpha", ""), ("", "b", "Beta", ""), ("", "c", "Gamma", "")], "a"), levels(list, current)]
+}
+
+fn set(id: &str, value: &str) -> chat::Input {
+    chat::Input::Set { id: id.into(), value: value.into() }
+}
+
+fn middle(at: (f32, f32, f32, f32)) -> (f32, f32) {
+    (at.0 + at.2 / 2.0, at.1 + at.3 / 2.0)
+}
+
+/// A press and a let-go of the left button at a point of the window, by the real input path.
+fn press_at(window: &mut Window, cx: &mut App, x: f32, y: f32) {
+    mouse_down(window, cx, x, y);
+    mouse_up(window, cx, x, y);
+}
+
+fn mouse_down(window: &mut Window, cx: &mut App, x: f32, y: f32) {
+    let position = gpui_kit::point(px(x), px(y));
+    let down = gpui_kit::MouseDownEvent { button: gpui_kit::MouseButton::Left, position, modifiers: gpui_kit::Modifiers::none(), click_count: 1, first_mouse: false };
+    window.dispatch_event(gpui_kit::PlatformInput::MouseDown(down), cx);
+}
+
+fn mouse_up(window: &mut Window, cx: &mut App, x: f32, y: f32) {
+    let position = gpui_kit::point(px(x), px(y));
+    let up = gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Left, position, modifiers: gpui_kit::Modifiers::none(), click_count: 1 };
+    window.dispatch_event(gpui_kit::PlatformInput::MouseUp(up), cx);
+}
+
+/// The pointer moved to a point with the left button held down, as a hand drags.
+fn mouse_drag_to(window: &mut Window, cx: &mut App, x: f32, y: f32) {
+    let position = gpui_kit::point(px(x), px(y));
+    let moved = gpui_kit::MouseMoveEvent { position, pressed_button: Some(gpui_kit::MouseButton::Left), modifiers: gpui_kit::Modifiers::none() };
+    window.dispatch_event(gpui_kit::PlatformInput::MouseMove(moved), cx);
+}
+
+/// Motion is off for `body` (the system asked for less) and on again after it, also when it fails. The flag is the process's, so a test takes
+/// its window first (the lock that the window tests share) and only then turns motion off.
+fn without_motion(cx: &mut TestAppContext, body: impl FnOnce(&mut TestAppContext)) {
+    cx.update(|cx| {
+        cx.set_reduce_motion(true);
+        crate::widgets::follow_the_system(cx);
+    });
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| body(cx)));
+    cx.update(|cx| {
+        cx.set_reduce_motion(false);
+        crate::widgets::follow_the_system(cx);
+    });
+    if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic);
+    }
+}
+
+/// A key, through the window's own input path. What it did is read in the next update: the menu and the kit do their part as one ends.
+fn key(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
+    cx.update_window(handle, |_, window, cx| window.press(keys, cx)).unwrap();
+}
+
+/// What the window draws now, after the frame that follows what was done.
+fn drawn(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Boxes {
+    cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap()
+}
+
+/// The first menu of the model's chip over `list` with `lit` the agent's level, and the card open beside the `Effort` row, as a press on the
+/// row opens it. The keyboard was in the field to write in, where it is when a Thread opens.
+fn card_over(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, list: &[(&str, &str, &str)], lit: &str) -> Boxes {
+    // A menu that is open is shut by Escape in updates of their own, the executor running after each (a card first, and then the menu): the
+    // keyboard is in the menu, so this comes before the keyboard is put in the field.
+    for _ in 0..3 {
+        if !drawn(cx, handle).contains_key("chat-model-menu") {
+            break;
+        }
+        key(cx, handle, "escape");
+        cx.run_until_parked();
+    }
+    cx.update_window(handle, |_, window, cx| {
+        let field = view.read(cx).focus.clone();
+        window.focus(&field, cx);
+    })
+    .unwrap();
+    let first = menu_boxes(cx, handle, terminal, view, "Claude", &settings_with(list, lit), 0);
+    assert!(first.contains_key("chat-model-row-effort"), "the first menu has the row of Effort: {:?}", names_with(&first, "chat-"));
+    cx.update_window(handle, |_, window, cx| open_part(window, cx, "effort")).unwrap()
+}
+
+/// The first menu over `list` with no list beside it, and the card opened the way a keyboard opens it: Down to the row of `Effort`, Right.
+fn card_by_keys(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, list: &[(&str, &str, &str)], lit: &str) -> Boxes {
+    let items = settings_with(list, lit);
+    cx.update_window(handle, |_, window, cx| {
+        close_menu(window, cx);
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        terminal.update(cx, |terminal, cx| {
+            let hello = Event::Hello { who: "Claude".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) };
+            terminal.hears(&[hello, Event::Settings { items: items.clone() }], cx);
+        });
+        view.update(cx, |_, cx| cx.notify());
+        window.render_frame(cx);
+        window.click(("setting", chip_of(&items, "model")), cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    key(cx, handle, "down");
+    key(cx, handle, "right");
+    drawn(cx, handle)
+}
+
+/// Where the middle of the handle is, along the window.
+fn handle_at(boxes: &Boxes) -> f32 {
+    middle(*boxes.get("chat-effort-handle").unwrap_or_else(|| panic!("no handle in {boxes:?}"))).0
+}
+
+/// Where the middle of the handle stands on the stop `index` of `count`: along the track, `PAD` in from each end of it.
+fn stop_at(boxes: &Boxes, index: usize, count: usize) -> f32 {
+    let track = boxes["chat-effort-track"];
+    track.0 + x_of(index as f32 / (count - 1) as f32, track.2)
+}
+
+#[gpui_kit::test]
+fn the_card_stands_at_the_right_of_the_menu_with_a_stop_for_each_level_and_the_names_a_script_knows_it_by(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    without_motion(cx, |cx| {
+        let boxes = card_over(cx, handle, &terminal, &view, &FIVE, "medium");
+        let (menu, card) = (boxes["chat-model-menu"], boxes["chat-effort-card"]);
+        assert!(card.0 >= menu.0 + menu.2 - 0.5 && card.0 <= menu.0 + menu.2 + 8.0, "the card is at the right of the menu, and close: {card:?} {menu:?}");
+        assert!((card.1 - menu.1).abs() <= 2.0, "its top is level with the menu's top: {card:?} {menu:?}");
+        assert!((card.2 - CARD_W).abs() <= 0.5, "it is as wide as it is made: {card:?}");
+        for name in ["chat-effort-title", "chat-effort-name", "chat-effort-faster", "chat-effort-smarter", "chat-effort-track", "chat-effort-handle"] {
+            assert!(boxes.contains_key(name) && within(boxes[name], card), "{name} is drawn inside the card: {:?} {card:?}", boxes.get(name));
+        }
+        let stops = names_with(&boxes, "chat-effort-stop-");
+        assert_eq!(stops, ["chat-effort-stop-0", "chat-effort-stop-1", "chat-effort-stop-2", "chat-effort-stop-3", "chat-effort-stop-4"], "a stop for each level, in order along the track");
+        // The names that the rows of the list had, so that what knew them goes on knowing them.
+        let rows = names_with(&boxes, "chat-setting-effort-");
+        assert_eq!(rows, ["chat-setting-effort-default", "chat-setting-effort-low", "chat-setting-effort-medium", "chat-setting-effort-high", "chat-setting-effort-max"]);
+        let side = names_with(&boxes, "chat-model-side-row-");
+        assert_eq!(side.len(), 5, "and the names of the rows of the side: {side:?}");
+        assert!(boxes.contains_key("chat-model-row-effort-lit"), "the row that the card belongs to is the lit one");
+        assert!(!boxes.keys().any(|name| name.starts_with("chat-level-")), "nothing is the old pill: {:?}", names_with(&boxes, "chat-level"));
+        // The handle is on the stop of the level in use, which is the middle one of the five.
+        assert!((handle_at(&boxes) - stop_at(&boxes, 2, 5)).abs() <= 1.5, "the handle stands on `Medium`: {:?}", boxes.get("chat-effort-handle"));
+        let handle_box = boxes["chat-effort-handle"];
+        assert!((handle_box.2 - HANDLE).abs() <= 0.5 && (handle_box.3 - HANDLE).abs() <= 0.5, "the handle is its own size: {handle_box:?}");
+        close_all(cx, handle);
+    });
+}
+
+/// Whether `inner` is inside `outer`, to half a point.
+fn within(inner: (f32, f32, f32, f32), outer: (f32, f32, f32, f32)) -> bool {
+    inner.0 >= outer.0 - 0.5 && inner.1 >= outer.1 - 0.5 && inner.0 + inner.2 <= outer.0 + outer.2 + 0.5 && inner.1 + inner.3 <= outer.1 + outer.3 + 0.5
+}
+
+/// Shuts what is open, a list and then the menu, in steps of their own.
+fn close_all(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
+}
+
+#[gpui_kit::test]
+fn the_stops_are_the_zones_that_a_press_lands_in_and_each_is_a_finger_wide_from_three_levels_to_six(cx: &mut TestAppContext) {
+    // The link is up, so that a choice is asked of the agent and nothing says a word of the notes of the window: what a press chose is what
+    // `said_so` has. Each set is opened twice, with the first level lit and with the last, so that every stop is pressed for a choice (a press on
+    // the stop that is lit asks for nothing).
+    type Zone<'a> = (&'a str, (f32, f32, f32, f32));
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    without_motion(cx, |cx| {
+        for (what, list) in [("three", THREE.to_vec()), ("four", FOUR.to_vec()), ("five", FIVE.to_vec()), ("six", SIX.to_vec())] {
+            for lit in [list[0].0, list[list.len() - 1].0] {
+                let boxes = card_over(cx, handle, &terminal, &view, &list, lit);
+                let track = *boxes.get("chat-effort-track").unwrap_or_else(|| panic!("{what}: no track in {boxes:?}"));
+                let zones: Vec<Zone> = list
+                    .iter()
+                    .enumerate()
+                    .map(|(ix, (value, _, _))| (*value, *boxes.get(&format!("chat-effort-stop-{ix}")).unwrap_or_else(|| panic!("{what}: no stop {ix} in {boxes:?}"))))
+                    .collect();
+                // Each zone is a finger wide and a finger high.
+                for (value, zone) in &zones {
+                    assert!(zone.2 >= crate::controls::HIT - 0.01 && zone.3 >= crate::controls::HIT, "{what}: the zone of {value} is {} by {}, a finger needs {}", zone.2, zone.3, crate::controls::HIT);
+                }
+                // The zones lie side by side from one end of the track to the other, with no gap and no overlap (the window names its boxes in
+                // whole points, a left edge and a width each, so two that meet may be a point apart in what is read).
+                let mut end = track.0;
+                for (value, zone) in &zones {
+                    assert!((zone.0 - end).abs() <= 1.01, "{what}: the zone of {value} begins at {} where the one before ended at {end}", zone.0);
+                    end = zone.0 + zone.2;
+                }
+                assert!((end - (track.0 + track.2)).abs() <= 1.01, "{what}: the last zone ends at {end}, the track at {}", track.0 + track.2);
+                // A press at every point of the track is the stop whose zone it is in: the boxes are the real zones, to the point. A press is an
+                // update of the window of its own, and what it chose is read in the next: the kit's track says the stop as the update ends.
+                let y = track.1 + track.3 / 2.0;
+                let lit_at = list.iter().position(|(value, _, _)| *value == lit).unwrap();
+                let mut wrong = Vec::new();
+                let mut x = track.0 + 0.5;
+                while x < track.0 + track.2 {
+                    // The boxes that the window names are whole points: where one zone ends and the next begins is known to a point, and a press
+                    // within a point of that place is not asked.
+                    if zones.iter().skip(1).any(|(_, zone)| (zone.0 - x).abs() < 1.0) {
+                        x += 1.0;
+                        continue;
+                    }
+                    let at = zones.iter().position(|(_, zone)| x >= zone.0 && x < zone.0 + zone.2).expect("every point of the track is in a zone");
+                    cx.update_window(handle, |_, window, cx| {
+                        forget_told();
+                        press_at(window, cx, x, y);
+                    })
+                    .unwrap();
+                    let told = cx
+                        .update_window(handle, |_, window, cx| {
+                            // The kit's track learns where it is as a frame is drawn, and a press of a hand has a frame between it and the next.
+                            window.render_frame(cx);
+                            said_so()
+                        })
+                        .unwrap();
+                    let expected = if at == lit_at { Vec::new() } else { vec![set("effort", list[at].0)] };
+                    if told != expected {
+                        wrong.push(format!("x {x}: {told:?}, expected {expected:?}"));
+                    }
+                    x += 1.0;
+                }
+                assert!(wrong.is_empty(), "{what}, {lit} lit: {} presses are not the stop whose zone they are in, the first: {:?}", wrong.len(), &wrong[..wrong.len().min(3)]);
+            }
+        }
+        close_all(cx, handle);
+    });
+}
+
+#[gpui_kit::test]
+fn a_press_on_a_stop_keeps_the_card_and_the_menu_open_and_the_handle_waits_on_that_stop_for_the_agent(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    without_motion(cx, |cx| {
+        let boxes = card_over(cx, handle, &terminal, &view, &FIVE, "medium");
+        let y = middle(boxes["chat-effort-track"]).1;
+        cx.update_window(handle, |_, window, cx| {
+            forget_told();
+            press_at(window, cx, middle(boxes["chat-effort-stop-3"]).0, y);
+        })
+        .unwrap();
+        let after = drawn(cx, handle);
+        assert_eq!(said_so(), [set("effort", "high")], "the level of the stop is asked of the agent, once, the way a row asks it");
+        assert!(after.contains_key("chat-model-menu") && after.contains_key("chat-effort-card"), "the card and the menu stay, so that the choice is seen: {:?}", names_with(&after, "chat-"));
+        assert!((handle_at(&after) - stop_at(&after, 3, 5)).abs() <= 1.5, "the handle is on the stop that was pressed and waits there: {:?}", after.get("chat-effort-handle"));
+        // The agent says what it is at now; the handle stays where it is.
+        let now = cx.update_window(handle, |_, window, cx| {
+            terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Settings { items: settings_with(&FIVE, "high") }], cx));
+            drawn_again(window, cx)
+        })
+        .unwrap();
+        assert!((handle_at(&now) - stop_at(&now, 3, 5)).abs() <= 1.5 && now.contains_key("chat-effort-card"), "taken: the handle stays and the card stays: {now:?}");
+        // A press on the stop that the agent has asks for nothing.
+        cx.update_window(handle, |_, window, cx| {
+            forget_told();
+            press_at(window, cx, middle(now["chat-effort-stop-3"]).0, y);
+        })
+        .unwrap();
+        drawn(cx, handle);
+        assert!(said_so().is_empty(), "a press on the level in use asks for nothing: {:?}", said_so());
+        close_all(cx, handle);
+    });
+}
+
+#[gpui_kit::test]
+fn right_takes_the_handle_one_stop_up_and_has_nowhere_to_go_from_the_last(cx: &mut TestAppContext) {
+    // The link is up, so that the handle goes where it was asked to and waits there for the agent (which says nothing here): two presses that
+    // come before the engine has answered are two stops, and not the same stop twice.
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    without_motion(cx, |cx| {
+        let boxes = card_by_keys(cx, handle, &terminal, &view, &FIVE, "medium");
+        assert!(boxes.contains_key("chat-effort-card"), "Down and Right open the card: {:?}", names_with(&boxes, "chat-"));
+        assert!((handle_at(&boxes) - stop_at(&boxes, 2, 5)).abs() <= 1.5, "the handle stands on the level that is in use: {boxes:?}");
+        cx.update_window(handle, |_, _, _| forget_told()).unwrap();
+        key(cx, handle, "right");
+        let boxes = drawn(cx, handle);
+        assert_eq!(said_so(), [set("effort", "high")], "one stop up, and the agent is asked for it");
+        assert!((handle_at(&boxes) - stop_at(&boxes, 3, 5)).abs() <= 1.5, "and the handle is there, where the agent will say it is: {boxes:?}");
+        key(cx, handle, "right");
+        let boxes = drawn(cx, handle);
+        assert_eq!(said_so(), [set("effort", "high"), set("effort", "max")], "the next press is the next stop");
+        assert!((handle_at(&boxes) - stop_at(&boxes, 4, 5)).abs() <= 1.5, "and the handle is at the last stop: {boxes:?}");
+        key(cx, handle, "right");
+        drawn(cx, handle);
+        assert_eq!(said_so().len(), 2, "there is no stop after the last: nothing more is asked: {:?}", said_so());
+        close_all(cx, handle);
+    });
+}
+
+#[gpui_kit::test]
+fn left_takes_the_handle_one_stop_down_and_has_nowhere_to_go_from_the_first(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    without_motion(cx, |cx| {
+        card_by_keys(cx, handle, &terminal, &view, &FIVE, "medium");
+        cx.update_window(handle, |_, _, _| forget_told()).unwrap();
+        key(cx, handle, "left");
+        let boxes = drawn(cx, handle);
+        assert_eq!(said_so(), [set("effort", "low")], "one stop down");
+        assert!((handle_at(&boxes) - stop_at(&boxes, 1, 5)).abs() <= 1.5, "and the handle is there: {boxes:?}");
+        key(cx, handle, "left");
+        let boxes = drawn(cx, handle);
+        assert_eq!(said_so(), [set("effort", "low"), set("effort", "default")], "the next press is the next stop, the agent's own choice at the end");
+        assert!((handle_at(&boxes) - stop_at(&boxes, 0, 5)).abs() <= 1.5, "the handle is at the first stop: {boxes:?}");
+        key(cx, handle, "left");
+        drawn(cx, handle);
+        assert_eq!(said_so().len(), 2, "there is no stop before the first: nothing more is asked: {:?}", said_so());
+        close_all(cx, handle);
+    });
+}
+
+#[gpui_kit::test]
+fn home_goes_to_the_first_stop_and_end_to_the_last_in_one_press_each(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    without_motion(cx, |cx| {
+        card_by_keys(cx, handle, &terminal, &view, &FIVE, "high");
+        cx.update_window(handle, |_, _, _| forget_told()).unwrap();
+        key(cx, handle, "home");
+        let boxes = drawn(cx, handle);
+        assert_eq!(said_so(), [set("effort", "default")], "Home is the first stop, over the ones between");
+        assert!((handle_at(&boxes) - stop_at(&boxes, 0, 5)).abs() <= 1.5, "and the handle is there: {boxes:?}");
+        key(cx, handle, "home");
+        drawn(cx, handle);
+        assert_eq!(said_so().len(), 1, "a second Home asks for nothing: the handle is there");
+        key(cx, handle, "end");
+        let boxes = drawn(cx, handle);
+        assert_eq!(said_so(), [set("effort", "default"), set("effort", "max")], "End is the last stop, over all the ones between");
+        assert!((handle_at(&boxes) - stop_at(&boxes, 4, 5)).abs() <= 1.5, "and the handle is there: {boxes:?}");
+        key(cx, handle, "end");
+        drawn(cx, handle);
+        assert_eq!(said_so().len(), 2, "a second End asks for nothing");
+        close_all(cx, handle);
+    });
+}
+
+#[gpui_kit::test]
+fn up_and_down_give_the_keys_back_to_the_rows_of_the_first_menu_and_the_card_goes_with_them(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, false, vec![]);
+    without_motion(cx, |cx| {
+        let boxes = card_by_keys(cx, handle, &terminal, &view, &FIVE, "medium");
+        assert!(boxes.contains_key("chat-effort-card"));
+        cx.update_window(handle, |_, _, _| forget_told()).unwrap();
+        key(cx, handle, "down");
+        let boxes = drawn(cx, handle);
+        assert!(!boxes.contains_key("chat-effort-card"), "Down leaves the card, and the list of the row that is lit is not the card's: {:?}", names_with(&boxes, "chat-"));
+        assert!(boxes.contains_key("chat-model-menu") && boxes.contains_key("chat-model-row-model-lit"), "the row under `Effort` is lit now: {:?}", names_with(&boxes, "chat-model-"));
+        assert!(said_so().is_empty(), "and nothing was asked of the agent by walking: {:?}", said_so());
+        close_all(cx, handle);
+    });
+}
+
+#[gpui_kit::test]
+fn return_ends_the_whole_menu_and_escape_shuts_the_card_first_and_the_menu_next(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, false, vec![]);
+    without_motion(cx, |cx| {
+        card_by_keys(cx, handle, &terminal, &view, &FIVE, "medium");
+        key(cx, handle, "enter");
+        cx.run_until_parked();
+        let boxes = drawn(cx, handle);
+        assert!(!boxes.contains_key("chat-model-menu") && !boxes.contains_key("chat-effort-card"), "Return is the end of the whole menu, as it is on a row: {:?}", names_with(&boxes, "chat-"));
+        // Escape: the card first, and the first menu next.
+        card_by_keys(cx, handle, &terminal, &view, &FIVE, "medium");
+        key(cx, handle, "escape");
+        cx.run_until_parked();
+        let boxes = drawn(cx, handle);
+        assert!(!boxes.contains_key("chat-effort-card") && boxes.contains_key("chat-model-menu"), "the first Escape shuts the card and leaves the menu: {:?}", names_with(&boxes, "chat-"));
+        key(cx, handle, "escape");
+        cx.run_until_parked();
+        let boxes = drawn(cx, handle);
+        assert!(!boxes.contains_key("chat-model-menu"), "the second shuts the menu: {:?}", names_with(&boxes, "chat-"));
+    });
+}
+
+#[gpui_kit::test]
+fn a_drag_asks_nothing_while_the_hand_holds_the_handle_and_one_choice_where_it_lets_go(cx: &mut TestAppContext) {
+    // The hand moves in updates of its own, as it does, and what was asked is read after each.
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    without_motion(cx, |cx| {
+        let boxes = card_over(cx, handle, &terminal, &view, &FIVE, "medium");
+        let track = boxes["chat-effort-track"];
+        let y = track.1 + track.3 / 2.0;
+        let ends = (stop_at(&boxes, 0, 5), stop_at(&boxes, 4, 5));
+        let on = |index: usize| stop_at(&boxes, index, 5);
+        cx.update_window(handle, |_, _, _| forget_told()).unwrap();
+        // The hand takes the handle where it stands (a press on the stop that is lit asks for nothing: that is the letting go).
+        cx.update_window(handle, |_, window, cx| mouse_down(window, cx, on(2), y)).unwrap();
+        // The first move that goes past two points is what starts a drag in the window; the ones after it are the drag.
+        cx.update_window(handle, |_, window, cx| mouse_drag_to(window, cx, on(2) + 4.0, y)).unwrap();
+        let between = (on(2) + on(3)) / 2.0 + 5.0;
+        for (x, what) in [(on(3), "over high"), (between, "between medium and high"), (on(3), "back on high"), (on(1), "over low"), (track.0 + track.2 - 3.0, "past the last stop")] {
+            cx.update_window(handle, |_, window, cx| mouse_drag_to(window, cx, x, y)).unwrap();
+            let now = drawn(cx, handle);
+            assert!(said_so().is_empty(), "the hand is {what} and nothing is asked of the agent yet: {:?}", said_so());
+            // The handle goes where the hand goes, between the stops too, and no further than the ends of its way.
+            let want = x.clamp(ends.0, ends.1);
+            assert!((handle_at(&now) - want).abs() <= 1.5, "the handle follows the hand {what}: it is at {}, the hand at {x}, and the ends are {ends:?}", handle_at(&now));
+        }
+        // The hand comes back to low and lets go a little off its middle: the stop that it lets go on is the one choice.
+        let letting_go = on(1) + 6.0;
+        cx.update_window(handle, |_, window, cx| mouse_drag_to(window, cx, letting_go, y)).unwrap();
+        cx.update_window(handle, |_, window, cx| mouse_up(window, cx, letting_go, y)).unwrap();
+        let after = drawn(cx, handle);
+        assert_eq!(said_so(), [set("effort", "low")], "one choice, and it is the stop that the hand let go on");
+        assert!((handle_at(&after) - on(1)).abs() <= 1.5, "the handle rests on that stop and waits for the agent there: {after:?}");
+        assert!(after.contains_key("chat-effort-card"), "and the card stays");
+        // A drag that goes out and comes back to the stop that is lit asks for nothing at all.
+        cx.update_window(handle, |_, window, cx| mouse_down(window, cx, on(2), y)).unwrap();
+        cx.update_window(handle, |_, window, cx| mouse_drag_to(window, cx, on(2) + 4.0, y)).unwrap();
+        cx.update_window(handle, |_, window, cx| mouse_drag_to(window, cx, on(3), y)).unwrap();
+        cx.update_window(handle, |_, window, cx| mouse_drag_to(window, cx, on(2), y)).unwrap();
+        cx.update_window(handle, |_, window, cx| mouse_up(window, cx, on(2), y)).unwrap();
+        drawn(cx, handle);
+        assert_eq!(said_so(), [set("effort", "low")], "the way out and back is no choice: only the first drag asked");
+        close_all(cx, handle);
+    });
+}
+
+#[gpui_kit::test]
+fn a_level_that_the_agent_refuses_takes_the_handle_back_and_the_agents_words_stand_under_the_track(cx: &mut TestAppContext) {
+    // The engine takes a level at once, and when the agent says no it puts the old level back and adds a red note to the end of the Thread
+    // (`changed` in `acp/engine/session.rs`: `{id} did not change to {value}: {the agent's words}`). The card says the same under its track,
+    // where the hand is; the note of the Thread is the engine's and stays. The Thread has had a message: the red note of a refusal is the first
+    // thing in a Thread that has nothing in it, and brings its field down from the middle to the foot with the menu open.
+    let said = vec![
+        Event::User { text: "hello".into(), queued: false, files: Vec::new() },
+        Event::Said { text: "Done.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+    ];
+    let (_guard, handle, terminal, view) = chat_window(cx, true, said);
+    without_motion(cx, |cx| {
+        let boxes = card_over(cx, handle, &terminal, &view, &FIVE, "medium");
+        assert!(!boxes.contains_key("chat-effort-refusal"), "at rest the card has no refusal: {boxes:?}");
+        let y = middle(boxes["chat-effort-track"]).1;
+        let stop = |index: usize| (stop_at(&boxes, index, 5), y);
+        let tell = |cx: &mut TestAppContext, events: Vec<Event>| cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&events, cx)));
+        let refusal_of = |value: &str, said: &str| Event::Note { text: format!("effort did not change to {value}: {said}"), bad: true };
+
+        // Max is pressed, and the handle goes there and waits.
+        cx.update_window(handle, |_, window, cx| {
+            forget_told();
+            let (x, y) = stop(4);
+            press_at(window, cx, x, y);
+        })
+        .unwrap();
+        let now = drawn(cx, handle);
+        assert_eq!(said_so(), [set("effort", "max")], "the press asks for the top level");
+        assert!((handle_at(&now) - stop_at(&now, 4, 5)).abs() <= 1.5, "and the handle is there: {now:?}");
+        // The engine takes it at once (it is optimistic), the handle stays and nothing is said.
+        tell(cx, vec![Event::Settings { items: settings_with(&FIVE, "max") }]);
+        let now = drawn(cx, handle);
+        assert!((handle_at(&now) - stop_at(&now, 4, 5)).abs() <= 1.5 && !now.contains_key("chat-effort-refusal"), "taken at once: the handle stays: {now:?}");
+        // The agent says no: the settings go back, and the note of the engine comes after them.
+        tell(cx, vec![Event::Settings { items: settings_with(&FIVE, "medium") }, refusal_of("max", "no such level")]);
+        let now = drawn(cx, handle);
+        assert!((handle_at(&now) - stop_at(&now, 2, 5)).abs() <= 1.5, "refused: the handle is back on the level that is in use: {now:?}");
+        assert!(now.contains_key("chat-effort-refusal"), "and the agent's words are under the track: {now:?}");
+        let (refusal, card) = (now["chat-effort-refusal"], now["chat-effort-card"]);
+        assert!(within(refusal, card), "the words stay inside the card, and wrap: {refusal:?} in {card:?}");
+        assert_eq!(cx.update(|cx| notes(&terminal, cx)), ["effort did not change to max: no such level"], "the Thread's own red note is still there: the card adds to it and takes nothing from it");
+
+        // Another press is another asking: the words of the old one are gone.
+        cx.update_window(handle, |_, window, cx| {
+            forget_told();
+            let (x, y) = stop(3);
+            press_at(window, cx, x, y);
+        })
+        .unwrap();
+        let now = drawn(cx, handle);
+        assert_eq!(said_so(), [set("effort", "high")]);
+        assert!(!now.contains_key("chat-effort-refusal"), "a new asking has no refusal yet: {now:?}");
+
+        // The agent's no can come in one batch with the settings that took the level, with no frame between: the handle never stays on it.
+        cx.update_window(handle, |_, window, cx| {
+            forget_told();
+            let (x, y) = stop(1);
+            press_at(window, cx, x, y);
+        })
+        .unwrap();
+        drawn(cx, handle);
+        assert_eq!(said_so(), [set("effort", "low")]);
+        tell(cx, vec![Event::Settings { items: settings_with(&FIVE, "low") }, Event::Settings { items: settings_with(&FIVE, "medium") }, refusal_of("low", "not on this model")]);
+        let now = drawn(cx, handle);
+        assert!((handle_at(&now) - stop_at(&now, 2, 5)).abs() <= 1.5, "one batch of the take and the refusal: the handle is on the level in use: {now:?}");
+        assert!(now.contains_key("chat-effort-refusal"), "and the words are there: {now:?}");
+        close_all(cx, handle);
+    });
+}
+
+#[gpui_kit::test]
+fn recommended_stands_under_the_agents_own_default_inside_the_card_and_an_agent_that_names_none_has_none(cx: &mut TestAppContext) {
+    // The default first, as Claude's `Default`: the words stand at that end. In the middle (omp's `Auto` is the second of six): under the stop.
+    // At the other end: the words stand at that end. Where the agent names none (Codex): no words at all.
+    let omp: Vec<(&str, &str, &str)> =
+        vec![("off", "Off", ""), ("auto", "Auto", ""), ("minimal", "Minimal", ""), ("low", "Low", ""), ("medium", "Medium", ""), ("high", "High", "")];
+    let last: Vec<(&str, &str, &str)> = vec![("low", "Low", ""), ("medium", "Medium", ""), ("high", "High", ""), ("default", "Default", "")];
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    without_motion(cx, |cx| {
+        for (what, list, lit, under) in [("first", FIVE.to_vec(), "medium", Some(0usize)), ("second of six", omp, "low", Some(1)), ("last", last, "low", Some(3)), ("none", FOUR.to_vec(), "medium", None)] {
+            let boxes = card_over(cx, handle, &terminal, &view, &list, lit);
+            let card = boxes["chat-effort-card"];
+            match under {
+                None => assert!(!boxes.contains_key("chat-effort-recommended"), "{what}: no default is named, so no words: {:?}", names_with(&boxes, "chat-effort-")),
+                Some(index) => {
+                    let words = *boxes.get("chat-effort-recommended").unwrap_or_else(|| panic!("{what}: `Recommended` is drawn: {:?}", names_with(&boxes, "chat-effort-")));
+                    assert!(within(words, card), "{what}: the words stand inside the card: {words:?} {card:?}");
+                    let track = boxes["chat-effort-track"];
+                    assert!(words.1 >= track.1 + track.3 - 0.5, "{what}: they stand under the track: {words:?} {track:?}");
+                    let stop = stop_at(&boxes, index, list.len());
+                    let inner = (card.0 + 1.0 + 12.0, card.0 + card.2 - 1.0 - 12.0);
+                    let centre = words.0 + words.2 / 2.0;
+                    if stop < track.0 + 40.0 {
+                        assert!((words.0 - inner.0).abs() <= 2.0, "{what}: the stop is near the left end, so the words stand at the left end of the track: {words:?} {inner:?}");
+                    } else if stop > track.0 + track.2 - 40.0 {
+                        assert!((inner.1 - (words.0 + words.2)).abs() <= 2.0, "{what}: the stop is near the right end, so the words stand at the right end: {words:?} {inner:?}");
+                    } else {
+                        assert!((centre - stop).abs() <= 1.5, "{what}: the words are centred under their stop: {centre} {stop}");
+                    }
+                }
+            }
+        }
+        close_all(cx, handle);
+    });
+}
+
+#[gpui_kit::test]
+fn escape_after_a_press_open_shuts_the_card_first_and_the_menu_next(cx: &mut TestAppContext) {
+    // The card is opened by a press on the row, which leaves the keyboard in the first menu: Escape goes to the menu, which shuts the card and
+    // then itself, as it does when the keys opened the card.
+    let (_guard, handle, terminal, view) = chat_window(cx, false, vec![]);
+    without_motion(cx, |cx| {
+        let boxes = card_over(cx, handle, &terminal, &view, &FIVE, "medium");
+        assert!(boxes.contains_key("chat-effort-card"));
+        key(cx, handle, "escape");
+        cx.run_until_parked();
+        let boxes = drawn(cx, handle);
+        assert!(!boxes.contains_key("chat-effort-card") && boxes.contains_key("chat-model-menu"), "the first Escape shuts the card and leaves the menu: {:?}", names_with(&boxes, "chat-"));
+        key(cx, handle, "escape");
+        cx.run_until_parked();
+        let boxes = drawn(cx, handle);
+        assert!(!boxes.contains_key("chat-model-menu"), "the second shuts the menu: {:?}", names_with(&boxes, "chat-"));
+    });
+}

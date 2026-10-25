@@ -17,6 +17,10 @@ mod stops;
 
 pub(super) use card::{CardEvent, EffortCard};
 pub(super) use paint::CARD_W;
+#[cfg(test)]
+pub(super) use paint::{HANDLE, x_of};
+#[cfg(test)]
+pub(super) use rhythm::frames_asked;
 pub(super) use stops::takes_a_card;
 
 #[cfg(test)]
