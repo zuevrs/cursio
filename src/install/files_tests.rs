@@ -132,6 +132,22 @@ fn writers_that_change_one_file_all_the_time_lose_nothing_and_no_reader_sees_it_
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The turn of `dir`, asked for again until `limit` has gone by. `hold_within` gives up when its own wait is over and another still has the
+/// turn, and at once when the folder cannot be opened (the table of open files that is full for a moment, with many tests at work): a test
+/// that expects the turn, whatever else is running, is given both ways of being late, and a call that has the turn returns at the first ask.
+fn turn_within(dir: &Path, limit: Duration) -> Option<std::fs::File> {
+    let started = std::time::Instant::now();
+    loop {
+        if let Some(turn) = hold_within(dir, limit.saturating_sub(started.elapsed())) {
+            return Some(turn);
+        }
+        if started.elapsed() >= limit {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 #[test]
 fn a_writer_that_is_kept_waiting_for_too_long_goes_on_without_the_turn() {
     let dir = folder("turn");
@@ -150,7 +166,11 @@ fn a_writer_that_is_kept_waiting_for_too_long_goes_on_without_the_turn() {
     }
     assert!(waited >= Duration::from_millis(150) && waited < Duration::from_secs(3), "the better of two waits was {waited:?}");
     drop(first);
-    assert!(hold_within(&dir, Duration::from_millis(150)).is_some(), "the turn was not given back");
+    // The turn is let go of by `drop`, but a `flock` belongs to the open file description and not to the descriptor: a child that another test's
+    // thread forked while `first` was open has a copy of that description until it runs its program, and keeps the turn that long, and
+    // macOS holds back the first run of a program that it has not seen for far more than 150 ms. So this call has patience, as the first one
+    // has: its bound is a limit that a call that is given the turn never comes near, not a time that the turn is to take.
+    assert!(turn_within(&dir, Duration::from_secs(10)).is_some(), "the turn was not given back");
     // A folder that is not there is nobody's turn, and nothing waits for it.
     let mut took = Duration::MAX;
     for _ in 0..2 {
