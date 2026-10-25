@@ -1,0 +1,404 @@
+//! What the person sees of a newer Cursio (`update_notice.rs`): the card that comes once, the mark that stays at the right end of the bar and
+//! the list that the mark opens. The windows are GPUI's test platform; the notice is given the answer of a check by hand (`learn`) with a file
+//! of the test's own, so nothing here starts a program, reads the environment or touches the data folder of the person who runs the tests.
+
+use super::door_tests::{quiet_workspace, tab_of};
+use super::popover_kit::{click, spots};
+use super::update_notice::{self, Action, Newer, Notice};
+use super::*;
+use crate::config::Config;
+use crate::design;
+use crate::update_check::{self, Record};
+use crate::wire::{AgentState, PaneStatus};
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{AnyWindowHandle, TestAppContext};
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+const REPO: &str = "cursio-dev/cursio";
+const INSTALLED: &str = "0.1.0-alpha.1";
+const NEWEST: &str = "0.1.0-alpha.2";
+const LATEST: &str = "https://github.com/cursio-dev/cursio/releases/latest";
+
+type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, PathBuf);
+
+/// A folder of this test's own, where `update.json` is.
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("cursio-update-card-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// A window `width` points wide that has been told that `NEWEST` is out (what a check that found it would have told it). The file is the
+/// window's own, in `dir`. `quiet` leaves the card out of the picture: it was drawn before, and the file says so.
+fn open(cx: &mut TestAppContext, width: f32, name: &str, quiet: bool) -> Scene {
+    open_with(cx, width, name, quiet, false)
+}
+
+/// The same, and `asking` has the pane of the tab stopped at a question from its first frame.
+fn open_with(cx: &mut TestAppContext, width: f32, name: &str, quiet: bool, asking: bool) -> Scene {
+    let guard = crate::probe::lock_window();
+    let dir = folder(name);
+    let path = dir.join("update.json");
+    let options = gpui_kit::WindowOptions {
+        window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds::new(
+            gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)),
+            gpui_kit::size(gpui_kit::px(width), gpui_kit::px(700.0)),
+        ))),
+        ..Default::default()
+    };
+    let at = path.clone();
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| {
+                let mut ws = quiet_workspace(window, cx);
+                tab_of(&mut ws, &[1], "agent", window, cx);
+                if asking {
+                    ws.panes[&1].terminal.update(cx, |term, _| term.status = Some(asks()));
+                }
+                ws.update.installed = INSTALLED.to_string();
+                ws.update.repo = Some(REPO.to_string());
+                ws.update.path = at;
+                let shown = if quiet { NEWEST.to_string() } else { String::new() };
+                ws.update.learn(Record { answered: update_check::now(), newest: NEWEST.to_string(), shown, ..Record::default() });
+                ws
+            })
+        })
+        .expect("a window")
+    });
+    let scene = (guard, handle, view, path);
+    settle(cx);
+    scene
+}
+
+/// Time passes for what eases in (a card that mounts, a tooltip), and what was deferred from the frame is done.
+fn settle(cx: &mut TestAppContext) {
+    let time = Duration::from_millis(600);
+    cx.executor().advance_clock(time);
+    crate::widgets::advance_clock(time);
+    cx.run_until_parked();
+}
+
+/// Every control that the last frame drew, by name: its left and top edge, its width and its height.
+fn boxes(cx: &mut TestAppContext, handle: AnyWindowHandle) -> BTreeMap<String, [f32; 4]> {
+    settle(cx);
+    spots(cx, handle, "")
+}
+
+fn drawn(all: &BTreeMap<String, [f32; 4]>, name: &str) -> bool {
+    all.contains_key(name)
+}
+
+fn near(a: f32, b: f32) -> bool {
+    (a - b).abs() < 0.5
+}
+
+fn row() -> Newer {
+    Newer { name: "Cursio".to_string(), installed: INSTALLED.to_string(), newest: NEWEST.to_string(), action: Action::OpenPage(LATEST.to_string()) }
+}
+
+/// A pane that has stopped to ask the person something.
+fn asks() -> PaneStatus {
+    PaneStatus {
+        state: AgentState::Waiting,
+        message: Some("May I run the tests?".to_string()),
+        serial: 1,
+        task: Some("Fix the build".to_string()),
+        activity: None,
+        agent: Some("claude".to_string()),
+        subagents: Vec::new(),
+        session: None,
+        doing: None,
+    }
+}
+
+#[test]
+fn the_words_of_the_card_the_tooltip_and_the_list_are_one_fact_written_from_the_row() {
+    let row = row();
+    assert_eq!(row.headline(), "Cursio 0.1.0-alpha.2 is out");
+    assert_eq!(row.detail(), "You have 0.1.0-alpha.1. Update opens the download page.");
+    assert_eq!(row.action.label(), "Update");
+}
+
+#[test]
+fn the_mark_is_the_dot_alone_under_480_points_and_takes_its_room_from_the_bar() {
+    assert!(update_notice::dot_alone(479.9) && !update_notice::dot_alone(480.0) && !update_notice::dot_alone(1440.0));
+    assert!(update_notice::dot_alone(360.0) && update_notice::dot_alone(0.0));
+    // Nothing drawn takes no room; the dot alone takes a button of the bar and its gap; the word takes more, never less than the dot.
+    assert_eq!(update_notice::mark_room(false, 360.0), 0.0);
+    assert_eq!(update_notice::mark_room(false, 1440.0), 0.0);
+    assert_eq!(update_notice::mark_room(true, 360.0), controls::ICON_BUTTON + controls::SM);
+    assert!(update_notice::mark_room(true, 1440.0) > update_notice::mark_room(true, 360.0));
+}
+
+#[test]
+fn a_card_comes_for_a_version_that_has_not_had_it_and_a_version_that_had_it_does_not_bring_it_again() {
+    let mut notice = Notice { installed: INSTALLED.to_string(), repo: Some(REPO.to_string()), ..Notice::default() };
+    let record = |shown: &str, newest: &str| Record { answered: 5, newest: newest.to_string(), shown: shown.to_string(), ..Record::default() };
+    notice.learn(record("", NEWEST));
+    assert_eq!(notice.card, Some(row()), "a version that has not had its card");
+    // The card that is up stays up when the next answer is the same: nothing that was asked for takes it away.
+    notice.learn(record("", NEWEST));
+    assert_eq!(notice.card, Some(row()));
+    notice.learn(record(NEWEST, NEWEST));
+    assert_eq!(notice.card, Some(row()), "drawn already, and not put away: it is still up");
+    // Put away, it is not made again for the same version, a restart included (the file says it was shown).
+    notice.card = None;
+    notice.learn(record(NEWEST, NEWEST));
+    assert_eq!(notice.card, None);
+    let mut restarted = Notice { installed: INSTALLED.to_string(), repo: Some(REPO.to_string()), ..Notice::default() };
+    restarted.learn(record(NEWEST, NEWEST));
+    assert_eq!((restarted.card, restarted.rows.len()), (None, 1), "the mark is there, the card is not");
+    // A version after it has its own card.
+    notice.learn(record(NEWEST, "0.1.0-alpha.3"));
+    assert_eq!(notice.card.map(|card| card.newest), Some("0.1.0-alpha.3".to_string()));
+}
+
+#[gpui_kit::test]
+fn the_card_is_under_the_bar_at_the_right_and_is_kept_as_shown_the_first_time_it_is_drawn(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace, path) = open(cx, 1440.0, "card", false);
+    let all = boxes(cx, handle);
+    let (card, later, update) = (all["update-card"], all["update-card-later"], all["update-card-update"]);
+    // Under the bar, one step of room from it, and at the right, one margin from the window's edge, 320 wide.
+    assert!(near(card[1], BAR_HEIGHT + design::SM), "under the bar: {card:?}");
+    assert!(near(card[0] + card[2], 1440.0 - INSET), "at the right: {card:?}");
+    assert!(near(card[2], 320.0), "the width of the sheet: {card:?}");
+    // Its two buttons stand in one row at its bottom right, the main one last, and inside it.
+    assert!(near(later[1], update[1]) && later[0] + later[2] < update[0], "Later, then Update: {later:?} {update:?}");
+    assert!(update[0] + update[2] <= card[0] + card[2] && update[1] + update[3] <= card[1] + card[3], "inside the card: {update:?} {card:?}");
+    // The mark is in the bar, before its buttons, on the bar's line.
+    let (mark, search, more) = (all["update-mark"], all["palette"], all["bar-more"]);
+    assert!(mark[0] + mark[2] <= search[0], "the mark is before the buttons: {mark:?} {search:?}");
+    assert!(mark[1] + mark[3] <= BAR_HEIGHT && near(mark[3], controls::ICON_BUTTON), "{mark:?}");
+    assert!(mark[2] > controls::ICON_BUTTON, "a dot and a word in a window this wide: {mark:?}");
+    assert!(more[0] + more[2] <= 1440.0, "{more:?}");
+    // The first frame that drew it kept the version as shown, in memory and in the file.
+    assert_eq!(cx.update(|cx| workspace.read(cx).update.record.shown.clone()), NEWEST);
+    assert_eq!(Record::load(&path).shown, NEWEST, "a restart does not bring the card again");
+    // A later frame is the same card: it is still up.
+    assert!(drawn(&boxes(cx, handle), "update-card"));
+}
+
+#[gpui_kit::test]
+fn later_puts_the_card_away_and_the_mark_stays(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace, path) = open(cx, 1440.0, "later", false);
+    assert!(drawn(&boxes(cx, handle), "update-card"));
+    click(cx, handle, "", "update-card-later");
+    let all = boxes(cx, handle);
+    assert!(!drawn(&all, "update-card") && !drawn(&all, "update-card-later") && !drawn(&all, "update-card-update"), "the card is gone");
+    assert!(drawn(&all, "update-mark"), "the mark stays");
+    assert_eq!(cx.opened_url(), None, "Later opens nothing");
+    assert_eq!(cx.update(|cx| workspace.read(cx).update.rows.len()), 1);
+    assert_eq!(Record::load(&path).shown, NEWEST);
+}
+
+#[gpui_kit::test]
+fn update_opens_the_download_page_and_puts_the_card_away_and_the_mark_stays(cx: &mut TestAppContext) {
+    let (_guard, handle, _workspace, _path) = open(cx, 1440.0, "update", false);
+    assert!(drawn(&boxes(cx, handle), "update-card"));
+    click(cx, handle, "", "update-card-update");
+    assert_eq!(cx.opened_url().as_deref(), Some(LATEST), "the page of the latest release, and nothing else");
+    let all = boxes(cx, handle);
+    assert!(!drawn(&all, "update-card"), "the card is gone");
+    assert!(drawn(&all, "update-mark"), "the mark stays until the version that runs is the newest");
+}
+
+#[gpui_kit::test]
+fn a_restart_that_has_the_file_shows_the_mark_and_no_card(cx: &mut TestAppContext) {
+    let (_guard, handle, _workspace, _path) = open(cx, 1440.0, "again", true);
+    let all = boxes(cx, handle);
+    assert!(drawn(&all, "update-mark") && !drawn(&all, "update-card"), "{:?}", all.keys().collect::<Vec<_>>());
+}
+
+#[gpui_kit::test]
+fn the_mark_opens_a_list_with_a_row_for_cursio_and_the_card_is_not_over_it(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace, _path) = open(cx, 1440.0, "list", false);
+    assert!(drawn(&boxes(cx, handle), "update-card"));
+    click(cx, handle, "", "update-mark");
+    let all = boxes(cx, handle);
+    assert!(!drawn(&all, "update-card"), "one card at a time: the list is the answer to the card");
+    let (list, row_box, press) = (all["update-list"], all["update-list-row-app"], all["update-list-update-app"]);
+    assert!(near(list[1], BAR_HEIGHT + design::SM) && near(list[0] + list[2], 1440.0 - INSET), "under the bar at the right: {list:?}");
+    assert!(near(list[2], 344.0), "{list:?}");
+    assert!(row_box[1] >= list[1] && press[0] + press[2] <= list[0] + list[2], "the row and its button are in the list: {row_box:?} {press:?} {list:?}");
+    assert!(press[0] > row_box[0] && near(press[1] + press[3] / 2.0, row_box[1] + row_box[3] / 2.0), "the button is at the right end of its row: {press:?} {row_box:?}");
+    assert!(drawn(&all, "update-mark"), "the mark is under the list, and stays");
+    // The card is over for this version: it does not come back when the list is shut.
+    assert!(cx.update(|cx| workspace.read(cx).update.card.is_none()));
+    click(cx, handle, "", "update-mark");
+    let all = boxes(cx, handle);
+    assert!(!drawn(&all, "update-list") && !drawn(&all, "update-card") && drawn(&all, "update-mark"), "{:?}", all.keys().collect::<Vec<_>>());
+}
+
+#[gpui_kit::test]
+fn the_button_of_the_row_opens_the_page_and_shuts_the_list(cx: &mut TestAppContext) {
+    let (_guard, handle, _workspace, _path) = open(cx, 1440.0, "row", true);
+    click(cx, handle, "", "update-mark");
+    assert!(drawn(&boxes(cx, handle), "update-list-update-app"));
+    click(cx, handle, "", "update-list-update-app");
+    assert_eq!(cx.opened_url().as_deref(), Some(LATEST));
+    let all = boxes(cx, handle);
+    assert!(!drawn(&all, "update-list") && drawn(&all, "update-mark"), "{:?}", all.keys().collect::<Vec<_>>());
+}
+
+#[gpui_kit::test]
+fn a_click_elsewhere_and_escape_shut_the_list_and_give_the_keyboard_back(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace, _path) = open(cx, 1440.0, "away", true);
+    click(cx, handle, "", "update-mark");
+    assert!(drawn(&boxes(cx, handle), "update-list"));
+    assert!(cx.update_window(handle, |_, window, cx| workspace.read(cx).update.focus.as_ref().is_some_and(|focus| focus.is_focused(window))).unwrap(), "the list has the keyboard");
+    cx.simulate_keystrokes(handle, "escape");
+    let all = boxes(cx, handle);
+    assert!(!drawn(&all, "update-list") && drawn(&all, "update-mark"), "Escape shuts it: {:?}", all.keys().collect::<Vec<_>>());
+    assert!(!cx.update_window(handle, |_, window, cx| workspace.read(cx).update.focus.as_ref().is_some_and(|focus| focus.is_focused(window))).unwrap(), "and the keyboard went back to the pane");
+    // A click on the pane under it shuts it too.
+    click(cx, handle, "", "update-mark");
+    assert!(drawn(&boxes(cx, handle), "update-list"));
+    click_beside(cx, handle, 300.0, 400.0);
+    assert!(!drawn(&boxes(cx, handle), "update-list"));
+}
+
+/// A click on a point of the window that is not a control.
+fn click_beside(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32, y: f32) {
+    super::popover_kit::click_at(cx, handle, x, y);
+}
+
+#[gpui_kit::test]
+fn under_480_points_the_mark_is_the_dot_alone_and_the_bar_keeps_every_button_it_kept(cx: &mut TestAppContext) {
+    // The first window has no mark (a version that has had its card and the switch of the settings is not what is tested here): the buttons
+    // the bar keeps at each width are what the second one must keep too, with the mark in front of them.
+    let widths = [700.0_f32, 640.0, 600.0, 560.0, 520.0, 480.0, 479.0, 420.0, 360.0, 330.0];
+    let mut without = Vec::new();
+    {
+        let (_guard, handle, workspace, _path) = open(cx, 700.0, "bare", true);
+        cx.update(|cx| {
+            workspace.update(cx, |ws, cx| {
+                ws.update.rows.clear();
+                cx.notify();
+            })
+        });
+        for &width in &widths {
+            resize_to(cx, handle, width);
+            let all = boxes(cx, handle);
+            assert!(!drawn(&all, "update-mark"));
+            without.push(all.keys().filter(|name| ["palette", "files", "bar-more", "bar-new-task", "bar-board", "projects-chip"].contains(&name.as_str())).cloned().collect::<Vec<_>>());
+        }
+    }
+    let (_guard, handle, _workspace, _path) = open(cx, 700.0, "marked", true);
+    for (&width, kept) in widths.iter().zip(&without) {
+        resize_to(cx, handle, width);
+        let all = boxes(cx, handle);
+        let mark = all["update-mark"];
+        if width < 480.0 {
+            assert!(near(mark[2], controls::ICON_BUTTON) && near(mark[3], controls::ICON_BUTTON), "{width}: the dot alone is a button of the bar: {mark:?}");
+        } else {
+            assert!(mark[2] > controls::ICON_BUTTON, "{width}: the dot and the word: {mark:?}");
+        }
+        // The two buttons that are never taken away are where a hand finds them, whole, and the mark is before them.
+        let (search, more) = (all["palette"], all["bar-more"]);
+        assert!(more[0] + more[2] <= width && search[0] + search[2] <= more[0], "{width}: {search:?} {more:?}");
+        assert!(mark[0] + mark[2] <= search[0], "{width}: the mark is before the search: {mark:?} {search:?}");
+        assert!(mark[0] >= 0.0, "{width}: {mark:?}");
+        // What the bar kept without the mark it keeps with it, except the project's chip, which is the first to give way to room.
+        let now: Vec<String> = all.keys().filter(|name| ["palette", "files", "bar-more", "bar-new-task", "bar-board"].contains(&name.as_str())).cloned().collect();
+        let before: Vec<String> = kept.iter().filter(|name| *name != "projects-chip").cloned().collect();
+        let lost: Vec<&String> = before.iter().filter(|name| !now.contains(name)).collect();
+        // From 360 points (a narrow pane) to 479 the dot alone costs the bar none of its buttons: that is the range that is pinned, for it is
+        // what the word, which is wider, would have cost (the files' button, which the bar takes away whole and never leaves one half out of
+        // the window). Under 360 the dot alone may cost the bar one: a bar of 330 points has no room to spare.
+        if width >= 360.0 && width < 480.0 {
+            assert!(lost.is_empty(), "{width}: the dot alone takes none of the buttons the bar kept: lost {lost:?}");
+        }
+        // A tab strip is drawn from the narrowest window to the widest: the mark never lies over what stands before it.
+        if let Some(tabs_end) = all.get("tab-strip").map(|strip| strip[0] + strip[2]) {
+            assert!(tabs_end <= mark[0] + 0.5, "{width}: the tabs end at {tabs_end}, the mark begins at {}", mark[0]);
+        }
+    }
+}
+
+/// The window made `width` points wide, and drawn again.
+fn resize_to(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32) {
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(700.0)));
+        window.bounds_changed(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    settle(cx);
+}
+
+#[gpui_kit::test]
+fn with_the_switch_off_the_card_the_mark_and_the_list_are_gone_at_once(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace, path) = open(cx, 1440.0, "off", false);
+    assert!(drawn(&boxes(cx, handle), "update-card"));
+    let turn_off = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            workspace.update(cx, |ws, cx| {
+                let config = Config { check_updates: Some(false), ..ws.config.clone() };
+                ws.apply_config(&config, cx);
+            })
+        });
+    };
+    // The card is up: off takes it, and the mark.
+    turn_off(cx);
+    let all = boxes(cx, handle);
+    assert!(!drawn(&all, "update-card") && !drawn(&all, "update-mark"), "{:?}", all.keys().collect::<Vec<_>>());
+    assert!(!path.exists() || Record::load(&path) == Record::default(), "and what was found is let go of in the file");
+    // On again: nothing comes back before the next start asks.
+    cx.update(|cx| {
+        workspace.update(cx, |ws, cx| {
+            let config = Config { check_updates: Some(true), ..ws.config.clone() };
+            ws.apply_config(&config, cx);
+        })
+    });
+    let all = boxes(cx, handle);
+    assert!(!drawn(&all, "update-card") && !drawn(&all, "update-mark"), "{:?}", all.keys().collect::<Vec<_>>());
+}
+
+#[gpui_kit::test]
+fn the_list_that_is_open_when_the_switch_goes_off_goes_with_it(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace, _path) = open(cx, 1440.0, "off-list", true);
+    click(cx, handle, "", "update-mark");
+    assert!(drawn(&boxes(cx, handle), "update-list"));
+    cx.update(|cx| {
+        workspace.update(cx, |ws, cx| {
+            let config = Config { check_updates: Some(false), ..ws.config.clone() };
+            ws.apply_config(&config, cx);
+        })
+    });
+    let all = boxes(cx, handle);
+    assert!(!drawn(&all, "update-list") && !drawn(&all, "update-mark"), "{:?}", all.keys().collect::<Vec<_>>());
+    assert!(!cx.update_window(handle, |_, window, cx| workspace.read(cx).update.focus.as_ref().is_some_and(|focus| focus.is_focused(window))).unwrap(), "the keyboard is not held by what is gone");
+}
+
+#[gpui_kit::test]
+fn a_pane_that_asks_keeps_the_card_back_until_it_is_answered_and_the_mark_stays(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace, _path) = open_with(cx, 1440.0, "asks", false, true);
+    let all = boxes(cx, handle);
+    assert!(!drawn(&all, "update-card"), "a question is not covered by a card: {:?}", all.keys().collect::<Vec<_>>());
+    assert!(drawn(&all, "update-mark"), "the mark is not a card");
+    assert_eq!(cx.update(|cx| workspace.read(cx).update.record.shown.clone()), "", "a card that was not drawn is not kept as shown");
+    // Answered: the card comes, once.
+    cx.update(|cx| {
+        let terminal = workspace.read(cx).panes[&1].terminal.clone();
+        terminal.update(cx, |term, _| term.status = None);
+        workspace.update(cx, |_, cx| cx.notify());
+    });
+    assert!(drawn(&boxes(cx, handle), "update-card"));
+    assert_eq!(cx.update(|cx| workspace.read(cx).update.record.shown.clone()), NEWEST);
+}
+
+#[gpui_kit::test]
+fn a_window_of_another_computer_has_no_mark_and_no_card(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace, _path) = open(cx, 1440.0, "remote", false);
+    cx.update(|cx| {
+        workspace.update(cx, |ws, cx| {
+            ws.machine = Some("far".to_string());
+            cx.notify();
+        })
+    });
+    let all = boxes(cx, handle);
+    assert!(!drawn(&all, "update-card") && !drawn(&all, "update-mark"), "{:?}", all.keys().collect::<Vec<_>>());
+}
