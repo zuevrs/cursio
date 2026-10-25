@@ -1218,6 +1218,27 @@ fn mine() -> Option<u32> {
     env_pane()
 }
 
+/// The pane number that the server is told for a caller that is an agent and has no pane worth naming. No pane has it, and a claim of a
+/// pane that does not exist counts as an agent's (`Server::gate_input`), on an old server too.
+pub(crate) const UNNAMED_AGENT: u32 = u32::MAX;
+
+/// What `cursio mcp` puts in the environment of every command it runs for an agent (`mcp::Spawner`), with the value `agent`: an MCP
+/// server is an agent's own tool, so the command says what it is for, in a pane and out of one (`sender_from`).
+pub(crate) const CALLER_VARIABLE: &str = "CURSIO_CALLER";
+pub(crate) const CALLER_IS_AGENT: &str = "agent";
+
+/// Who a `Say` or `Keys` says it is from: the pane the command runs in, or `UNNAMED_AGENT` when the MCP server says it runs for an agent,
+/// whatever the pane is. An agent that the server does not know for one (no hooks, a program it has no card for) would be taken for a
+/// person by its pane alone, and a person may allow what a helper asks, where an agent may not (the owner's rule of 2026-10-24).
+pub(crate) fn sender_from(pane: Option<u32>, marked: Option<&str>) -> Option<u32> {
+    if marked == Some(CALLER_IS_AGENT) { Some(UNNAMED_AGENT) } else { pane }
+}
+
+/// `sender_from` for this process: what the environment says.
+fn told_sender(pane: Option<u32>) -> Option<u32> {
+    sender_from(pane, std::env::var(CALLER_VARIABLE).ok().as_deref())
+}
+
 /// Returns the pane ID from `CURSIO_PANE` when running inside a local Cursio pane.
 pub fn current_pane() -> Option<u32> {
     mine()
@@ -1624,7 +1645,7 @@ fn say_with(
             pane,
             text: text.to_string(),
             enter,
-            from,
+            from: told_sender(from),
             when_idle,
             force,
         })
@@ -1651,7 +1672,7 @@ fn keys(rest: &[String]) -> Done {
         line.call(&Request::Keys {
             pane,
             keys,
-            from: mine(),
+            from: told_sender(mine()),
             when_idle,
             force,
         })
@@ -1744,6 +1765,16 @@ pub(crate) fn answering(screen: &str, option: Option<&str>, label: Option<&str>)
     Ok(Answering::Press { at, option: menu.options[at - 1].clone(), keys })
 }
 
+/// The option of `menu` (counted from 0) that `keys` choose, when they are exactly what `answer` presses for it. The server reads an
+/// agent's forced keys with this (`server::guard_answer`): the keys of an answer are told from keys that only look like one, and the
+/// option they choose is known to be a refusal or not. Keys that choose nothing, or that make no option of a menu, are none.
+pub(crate) fn chosen_by(menu: &menu::Menu, keys: &[String]) -> Option<usize> {
+    (0..menu.options.len()).find(|&at| {
+        let pressed = names_of(&menu::answer(menu, at));
+        !pressed.is_empty() && pressed == keys
+    })
+}
+
 /// `cursio answer PANE [OPTION [--label TEXT]]`: what the agent in a pane is asking, read off its screen, and with an option the keys
 /// that choose it. With `--label` the keys are pressed only when the option is that text, as read on the one reading of the screen
 /// that the keys are made from: a window on another computer checks and presses in one call this way, and not in two.
@@ -1781,10 +1812,12 @@ fn answer(rest: &[String]) -> Done {
         }
         Answering::Press { at, option, keys } => {
             expect_ok(
+                // Who answers is told to the server (`told_sender`): a claim of no pane at all was a person's, and an agent's
+                // answer to a helper's permission ask went through as one (the server reads it now, `server::guard_answer`).
                 line.call(&Request::Keys {
                     pane,
                     keys,
-                    from: None,
+                    from: told_sender(mine()),
                     when_idle: false,
                     force: true,
                 })
@@ -3289,6 +3322,9 @@ mod shared_folder_tests;
 #[cfg(test)]
 #[path = "control_sender_tag_tests.rs"]
 mod sender_tag_tests;
+#[cfg(test)]
+#[path = "control_answer_guard_tests.rs"]
+mod answer_guard_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

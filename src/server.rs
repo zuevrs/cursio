@@ -923,6 +923,45 @@ pub(crate) fn decide_input(
     InputDecision::Send
 }
 
+/// What an agent's input at a pane that waits for the person is told to be, as far as the screen and the status show it (`Pane::ask_seen`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct AskSeen {
+    /// The ask is a permission to give: one of its offers lets the agent do what it asked, or what it said of its wait says so
+    /// (`waiting::asks_permission`). An ask that shows neither is a question.
+    pub permission: bool,
+    /// The keys of the call are exactly what `cursio answer` presses for an option of the menu on the screen NOW, and that option
+    /// refuses (true) or does not (false). None when they are not the keys of an answer, or no menu can be read.
+    pub chosen_refuses: Option<bool>,
+}
+
+/// The words that refuse an agent what only the user may do: allow what a helper asked to do. They name the two places where the user
+/// does it, the Board and the helper's own pane; an agent that gets them says so to the user (`tell the user`) and goes no further.
+pub(crate) fn permission_refusal(target: u32) -> String {
+    format!(
+        "refused: what a helper asks to be allowed is the user's to allow: tell the user, who allows it on the Board or in pane {target}"
+    )
+}
+
+/// The guard of what a helper asks to be allowed (the owner's rule of 2026-10-24: a helper gets no more power than its Manager, and an
+/// agent may answer the helper's questions but may not allow its requests for permission). It is for an AGENT's input at a pane that
+/// waits for the person, and says what to do with it, or None where the typing guard's table (`decide_input`) is to decide as always:
+/// - a permission ask: whatever the agent sends is refused with the words above, except the keys of an answer that REFUSES (`No`,
+///   `Reject`), which are the user's wish in the agent's hands and are let go (a person typing in the pane first is still waited for);
+/// - a question: the keys of an answer, which `cursio answer` presses with the force, go through the same way; nothing else does,
+///   and it is refused as it always was (`answer it first`, which points at `cursio answer`).
+pub(crate) fn guard_answer(seen: &AskSeen, force: bool, target: u32, human_typed_recently: bool) -> Option<InputDecision> {
+    let answer_goes = match seen.chosen_refuses {
+        Some(refuses) => force && (refuses || !seen.permission),
+        None => false,
+    };
+    if answer_goes {
+        // As if the pane were idle: only what a person typing there does to anyone's input still holds, and it is not held for later (a key
+        // pressed when the helper is done is no answer to what it asked).
+        return Some(decide_input(InputCaller::Agent, TargetInputState::Idle, human_typed_recently, false, false));
+    }
+    seen.permission.then(|| InputDecision::Refuse(permission_refusal(target)))
+}
+
 impl Pane {
     fn write(&self, bytes: Vec<u8>) {
         if !bytes.is_empty() {
@@ -1029,6 +1068,33 @@ impl Pane {
             return TargetInputState::Working;
         }
         TargetInputState::Idle
+    }
+
+    /// What `held`, an agent's input at this pane that waits for the person, would be to the ask that is on it (`AskSeen`). It reads the
+    /// screen as `cursio read` does, the offers of an ask that a program of the TSP made, and what the agent said of its wait, and is
+    /// asked only of an agent's input at a pane that waits (`gate_input`), after the screen was read once for the state.
+    fn ask_seen(inner: &PaneInner, held: &HeldInput) -> AskSeen {
+        let menu = menu::find(&snapshot::text_marked(&inner.term, 0));
+        let mut offers: Vec<&str> = menu.iter().flat_map(|menu| menu.options.iter().map(String::as_str)).collect();
+        if let Some(ask) = &inner.ask {
+            offers.extend(ask.options.iter().map(|option| option.label.as_str()));
+            // A yes-or-no that names no offers still has them: the answer is yes or no.
+            if ask.kind == Some(crate::tsp_cards::AskKind::Confirm) && ask.options.is_empty() {
+                offers.extend(["Yes", "No"]);
+            }
+        }
+        let words = inner
+            .status
+            .as_ref()
+            .filter(|status| status.state == AgentState::Waiting)
+            .and_then(|status| status.message.as_deref());
+        let chosen_refuses = match (&menu, held) {
+            (Some(menu), HeldInput::Keys { keys }) => {
+                control::chosen_by(menu, keys).map(|at| crate::waiting::offer_refuses(&menu.options[at]))
+            }
+            _ => None,
+        };
+        AskSeen { permission: crate::waiting::asks_permission(&offers, words), chosen_refuses }
     }
 }
 
@@ -1775,6 +1841,25 @@ impl Server {
         process: &str,
         chat: Option<&str>,
     ) -> mpsc::Receiver<Vec<u8>> {
+        self.add_test_pane_as(id, parent, process, chat, true)
+    }
+
+    /// A pane where a person typed a plain shell and no agent was started: `Pane::is_agent` is false for it, so a command run in it
+    /// is a person's (`gate_input`).
+    #[cfg(test)]
+    pub(crate) fn add_test_shell(&self, id: u32) -> mpsc::Receiver<Vec<u8>> {
+        self.add_test_pane_as(id, None, "zsh", None, false)
+    }
+
+    #[cfg(test)]
+    fn add_test_pane_as(
+        &self,
+        id: u32,
+        parent: Option<u32>,
+        process: &str,
+        chat: Option<&str>,
+        started_as_agent: bool,
+    ) -> mpsc::Receiver<Vec<u8>> {
         let size = Size { cols: 80, rows: 24, cell_w: 8, cell_h: 16 };
         let events = Events::default();
         let term = Term::new(
@@ -1788,7 +1873,7 @@ impl Server {
             pid: 100 + id,
             parent_pane: Mutex::new(parent.filter(|&p| p != id)),
             manager: AtomicBool::new(parent.is_none()),
-            started_as_agent: true,
+            started_as_agent,
             inner: Mutex::new(PaneInner {
                 term,
                 parser: Processor::new(),
@@ -2540,13 +2625,21 @@ impl Server {
         let Some(target) = self.pane(target_id) else {
             return InputDecision::Send;
         };
-        let (state, human_typed_recently) = {
+        let (state, human_typed_recently, seen) = {
             let inner = lock(&target.inner);
             let recent = inner
                 .last_human_key_at
                 .is_some_and(|at| now.saturating_duration_since(at) < HUMAN_TYPING_COOLDOWN);
-            (target.target_input_state(&inner), recent)
+            let state = target.target_input_state(&inner);
+            // What a helper asks to be allowed is the user's to allow (`guard_answer`): an agent's input at a pane that waits is read
+            // for what the ask is, under the one lock that read the state, so the keys are judged on the ask they would press.
+            let seen = (caller == InputCaller::Agent && state == TargetInputState::WaitingForPerson)
+                .then(|| Pane::ask_seen(&inner, &held));
+            (state, recent, seen)
         };
+        if let Some(decision) = seen.and_then(|seen| guard_answer(&seen, force, target_id, human_typed_recently)) {
+            return decision;
+        }
         let decision = decide_input(caller, state, human_typed_recently, when_idle, force);
         if decision == InputDecision::HoldUntilIdle {
             let mut guard = lock(&self.held_inputs);
@@ -5266,6 +5359,12 @@ mod remote_parent_tests;
 #[cfg(test)]
 #[path = "server_quiet_tests.rs"]
 mod quiet_tests;
+
+/// What an agent may press at a helper's ask (the owner's `orch_power` A of 2026-10-24): it answers the helper's questions, may refuse its
+/// asks and may read them, but what a helper asks to be allowed is the user's to allow (`gate_input`, `guard_answer`).
+#[cfg(test)]
+#[path = "server_answer_guard_tests.rs"]
+mod answer_guard_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
