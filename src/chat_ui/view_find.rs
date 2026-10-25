@@ -172,6 +172,12 @@ impl ChatView {
         cx.notify();
     }
 
+    /// Whether this Thread draws the list that the find looks in. While a session is asked for, when it could not be had and when its
+    /// program is not installed (`hides_the_list`) neither the list nor the bar is drawn, so the head of the pane has no sign of Find then.
+    pub(crate) fn can_find(&self, cx: &App) -> bool {
+        !self.states.read(cx).hides_the_list(cx)
+    }
+
     /// Command-F for this Thread, whoever asks: the key with the keyboard in the Thread (`render`), or the window's own Find with the keyboard
     /// anywhere else in the window (the palette's row, the key with the keyboard on a panel). The sheet of omp's settings has a search of its
     /// own, the sheet of another agent has none (and the find of the Thread behind it is not for the person), and else it is the Thread's bar.

@@ -118,6 +118,8 @@ pub(super) enum HeaderMenuDo {
     /// Opens the sheet of the agent's settings over the Thread in the pane, or over the agent's screen (`vendors::settings_door`). (Its name
     /// is omp's, which had the first.)
     OmpSettings,
+    /// Opens the Find of the Thread in the pane, as Command-F does: the line for the sign of Find that the head had no room for.
+    FindInThread,
 }
 
 /// The name of the head menu's line for an agent's settings: omp's keeps the name that its scripts click, and the sheets that read the
@@ -500,6 +502,8 @@ const SENTENCE_ROOM: f32 = 168.0;
 const FORM_BUTTON: f32 = controls::ICON_BUTTON;
 /// The sign that opens the Find of a Thread: one icon button of the head's own size (the gap before it is counted with the others').
 const FIND_BUTTON: f32 = controls::ICON_BUTTON;
+/// What the sign of Find says when it is rested on, and the line of the pane's menu that takes its place where the head has no room.
+const FIND_WORDS: &str = "Find in this Thread";
 /// The word that says how many programs run in the pane (`12 running`: a pill of 20, 8 of room each side of the words).
 const RUNNING_WORD: f32 = 72.0;
 /// The badge of a manager: the crown and its word, and the crown alone.
@@ -593,7 +597,7 @@ impl Workspace {
                 branch_chars: letters(&quiet.branch),
                 sentence_chars: letters(&quiet.sentence),
                 manager: self.session.is_manager(id),
-                find: false,
+                find: self.head_has_find(id, cx),
             },
             plugin_buttons.len(),
         );
@@ -613,6 +617,10 @@ impl Workspace {
             let still_opening = self.flight_of(id, cx).is_some_and(|flight| flight.says_still_opening());
             let words = if still_opening { forms::STILL_OPENING_TIP } else { button.tip };
             rows.push((words.to_string(), key.to_string(), HeaderMenuDo::SwitchForm(button.to), true));
+        }
+        // The sign of Find of a Thread, which the head had no room for: its words, and Command-F beside them (`menus::pane_facts`).
+        if self.head_has_find(id, cx) && fit.find == ChipFit::Hidden {
+            rows.push((FIND_WORDS.to_string(), "find-in-thread".to_string(), HeaderMenuDo::FindInThread, true));
         }
         if fit.silence == ChipFit::Hidden
             && let Some(silence) = silence
@@ -679,6 +687,32 @@ impl Workspace {
         rows
     }
 
+    /// Whether the head of the pane has the sign of Find: the pane shows a Thread that draws its list. While a session loads, or could not
+    /// be had, the list is not drawn and no bar would be (`ChatView::can_find`): the key is all there is then, as it was.
+    fn head_has_find(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
+        self.panes.get(&id).is_some_and(|pane| pane.shows_chat() && pane.chat.as_ref().is_some_and(|chat| chat.read(cx).can_find(cx)))
+    }
+
+    /// The sign of the Find of the Thread in a pane, in the pane's head: the magnifier, of the head's own size, seen while the pointer is on
+    /// the pane as the head's other signs are. A press is what Command-F is (`Command::Find`, so the sheet of an agent's settings and the
+    /// Terminal behind a Thread are asked as the key asks them), with the keyboard in this pane. It has the name that the button had in the
+    /// strip over the Thread, which scripts know it by.
+    fn find_sign(&self, id: PaneId, group: SharedString, menu_open: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        probe::named(
+            controls::icon_button(("pane-find", id), assets::SEARCH, theme)
+                .shown_with(group)
+                .when(!menu_open, |btn| btn.tip(FIND_WORDS, Some("\u{2318}F")))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.focus_pane(id, window, cx);
+                    this.run_command(Command::Find, window, cx);
+                })),
+            || "chat-find-open".to_string(),
+        )
+        .into_any_element()
+    }
+
     pub(super) fn header_menu_do(&mut self, what: HeaderMenuDo, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         self.pane_menu = None;
         self.focus_current(window, cx);
@@ -705,6 +739,11 @@ impl Workspace {
             }
             HeaderMenuDo::Plugin { plugin, action } => self.run_plugin_command_in(&plugin, &action, Some(id)),
             HeaderMenuDo::OmpSettings => self.open_omp_settings_from_head(id, window, cx),
+            // What Command-F does, with the keyboard in this pane: the Thread of the pane is asked (`open_find`), never a way of its own.
+            HeaderMenuDo::FindInThread => {
+                self.focus_pane(id, window, cx);
+                self.run_command(Command::Find, window, cx);
+            }
         }
         cx.notify();
     }
@@ -935,7 +974,7 @@ impl Workspace {
                 branch_chars: letters(&words.branch),
                 sentence_chars: letters(&words.sentence),
                 manager: self.session.is_manager(id),
-                find: false,
+                find: self.head_has_find(id, cx),
             },
             plugin_buttons.len(),
         );
@@ -1374,6 +1413,9 @@ impl Workspace {
                         line.child(div().flex_1().min_w_0().truncate().text_color(theme.text_faint).child(SharedString::from(sentence)))
                     })
             })
+            // The Find of a Thread: the sign is before the switch, so that the switch stays where it is in both forms of the pane, and is seen
+            // while the pointer is on the pane (its room is kept at rest, as the other signs'). A Terminal's pane has none: its find is the key's.
+            .when(fit.find != ChipFit::Hidden, |this| this.child(self.find_sign(id, group.clone(), menu_open, cx)))
             // An agent that has both forms (Claude Code, Codex, omp, pi, Cursor Agent, OpenCode) can be switched between its thread and its
             // own screen; a thread-only agent has no terminal form to switch to. One button, 24 points, as the head's others are, that
             // shows the place it goes to (the speech bubble in a terminal, the prompt in a thread) and is there at rest: a person looks for
