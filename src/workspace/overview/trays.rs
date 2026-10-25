@@ -263,6 +263,9 @@ enum FootInk {
     Failed,
     /// Any other card: its words say it, and no colour does.
     Quiet,
+    /// The card of a helper at work that has shown nothing for 15 minutes (`Face::quiet`): its words, `Quiet 15 min`, take `warn`, the colour that
+    /// reads as TEXT for a state (`waiting` is for dots and fills), and its dot stays what its state says.
+    Hush,
 }
 
 impl FootInk {
@@ -271,8 +274,14 @@ impl FootInk {
     }
 
     /// The ink of a card of the Board: what `of` says, and the red for a card that failed and asks nothing.
-    fn of_card(asks: bool, failed: bool) -> FootInk {
-        if failed && !asks { FootInk::Failed } else { FootInk::of(asks) }
+    fn of_card(asks: bool, failed: bool, quiet: bool) -> FootInk {
+        if failed && !asks {
+            FootInk::Failed
+        } else if quiet && !asks {
+            FootInk::Hush
+        } else {
+            FootInk::of(asks)
+        }
     }
 
     /// The word of it for a script (`describe`).
@@ -281,6 +290,7 @@ impl FootInk {
             FootInk::Asks => "asks",
             FootInk::Failed => "failed",
             FootInk::Quiet => "quiet",
+            FootInk::Hush => "hush",
         }
     }
 
@@ -290,6 +300,7 @@ impl FootInk {
             FootInk::Asks => readable_ink(theme, theme.waiting),
             FootInk::Failed => readable_ink(theme, theme.danger),
             FootInk::Quiet => theme.text_dim,
+            FootInk::Hush => theme.warn,
         }
     }
 }
@@ -508,7 +519,10 @@ struct Face {
     under: Option<String>,
     /// How its own agent stands, in the one set of words of every list of agents, for a card that stands with its family (`card_word`): its
     /// tray is its family's most urgent member's, and only this tells the card's own state. None for a card that is in the tray of its own.
-    word: Option<&'static str>,
+    word: Option<String>,
+    /// The whole minutes that the helper has shown nothing while it works, from the limit of 15 (`card_quiet`): its foot and its word say
+    /// `Quiet 15 min` and take the ink of a state word.
+    quiet: bool,
     /// The last steps of the agent, each with how long ago; none is the agent said nothing that is kept.
     steps: Vec<(String, String)>,
     /// What the agent is, for the line a grown card has under its rule.
@@ -571,13 +585,23 @@ impl Workspace {
     /// The word that the card of the tab at `ix` says at the end of its title for how its own agent stands, when it stands with a family: a
     /// card under its head, and the head of a family that has cards under it, since the tray of those is the family's and not their own.
     /// Any other card is in the tray of its own state, which says it.
-    fn card_word(&self, ix: usize, kin: &Kin, laid: &Laid, stand: &Stand, agents: &[rail::Agent]) -> Option<&'static str> {
+    fn card_word(&self, ix: usize, kin: &Kin, laid: &Laid, stand: &Stand, agents: &[rail::Agent]) -> Option<String> {
         let with_family = match kin {
             Kin::Kid => true,
             Kin::Head(_) => !laid.kids[ix].is_empty(),
             Kin::Alone => false,
         };
-        with_family.then(|| steps::state_word(stand.look, self.card_rest(ix, stand, agents)))
+        with_family.then(|| match self.card_quiet(ix, stand, agents) {
+            Some(minutes) => steps::quiet_words(minutes),
+            None => steps::state_word(stand.look, self.card_rest(ix, stand, agents)).to_string(),
+        })
+    }
+
+    /// The whole minutes that the helper of the card of the tab at `ix` has shown nothing, when it works and its server says it has shown none
+    /// for 15 minutes or more (`server_quiet`): the card says it in place of the state's word, and says it nowhere else.
+    fn card_quiet(&self, ix: usize, stand: &Stand, agents: &[rail::Agent]) -> Option<u64> {
+        let pane = stand.pane.unwrap_or(self.tabs[ix].focused);
+        (stand.look.or(self.card_rest(ix, stand, agents)) == Some(rail::Look::Working)).then(|| self.session.quiet_minutes(pane)).flatten()
     }
 
     /// How the agent of the pane that a card tells of stands, queue and all, whatever the card says of the tab: what the foot and the
@@ -592,7 +616,7 @@ impl Workspace {
     /// or `-` for a card in the tray of its own state, which says none.
     pub(in crate::workspace) fn word_words(&self, ix: usize, laid: &Laid, agents: &[rail::Agent]) -> String {
         let (kin, stand) = (self.card_kin(ix, laid, agents), self.card_stand(ix, agents));
-        self.card_word(ix, &kin, laid, &stand, agents).unwrap_or("-").to_string()
+        self.card_word(ix, &kin, laid, &stand, agents).unwrap_or_else(|| "-".to_string())
     }
 
     /// What the card of the tab at `ix` says, in the column and with the kin that the layout gave it. `titles` are what the tabs are called
@@ -608,6 +632,7 @@ impl Workspace {
         let state = stand.look.or(self.card_rest(ix, &stand, agents));
         let foot = self.card_foot(ix, column, &kin, &stand, agents);
         let word = self.card_word(ix, &kin, laid, &stand, agents);
+        let quiet = self.card_quiet(ix, &stand, agents).is_some();
         let family = match &kin {
             Kin::Head(count) => *count,
             Kin::Alone | Kin::Kid => Count::default(),
@@ -642,6 +667,7 @@ impl Workspace {
             foot,
             under,
             word,
+            quiet,
             steps: said,
             agent: agent.map(|agent| agent.name.clone()),
             asks: stand.asks,
@@ -707,6 +733,9 @@ impl Workspace {
         if let Kin::Head(count) = kin {
             return count.words();
         }
+        if let Some(minutes) = self.card_quiet(ix, stand, agents) {
+            return steps::quiet_words(minutes);
+        }
         let agent = stand.pane.or(Some(self.tabs[ix].focused)).and_then(|pane| self.card_agent(pane, agents));
         // What the agent says when nothing in the tab asks, failed or works decides between `Done` and `Idle`: an agent that has said
         // nothing has finished nothing.
@@ -737,7 +766,7 @@ impl Workspace {
     pub(in crate::workspace) fn foot_ink_words(&self, ix: usize, agents: &[rail::Agent], board: bool) -> String {
         let stand = self.card_stand(ix, agents);
         let failed = board && stand.look == Some(rail::Look::Error);
-        let ink = FootInk::of_card(stand.asks, failed);
+        let ink = FootInk::of_card(stand.asks, failed, self.card_quiet(ix, &stand, agents).is_some());
         format!("{} {}", ink.word(), hex_of(over(ink.colour(&self.theme), design::fill(&self.theme, Tone::Raised))))
     }
 
@@ -810,7 +839,9 @@ impl Workspace {
         let Face { ix, id, column, .. } = face;
         let picked = overview.cursor == ix && !overview.on_a_button.get();
         let kid = face.kin == Kin::Kid;
-        let ink = FootInk::of_card(face.asks, face.failed).colour(&theme);
+        let ink = FootInk::of_card(face.asks, face.failed, face.quiet).colour(&theme);
+        // The picture beside the words keeps what the state says: only the WORDS of a quiet helper take the amber of text.
+        let picture_ink = FootInk::of_card(face.asks, face.failed, false).colour(&theme);
         // How high it is, from the one place that says it: a card that asks with something to press is open at rest, with its decision in
         // it, and any other grows from closed to open as the pointer or the keys come to it.
         let (height, decides) = {
@@ -864,7 +895,7 @@ impl Workspace {
             .text_size(px(12.0))
             // The project and the counts are quiet beside the picture and the words, which are the card's state and take its ink.
             .text_color(theme.text_faint)
-            .child(glyph(foot_picture(column, face.asks, face.failed, face.state, face.family), controls::ICON_SMALL, ink))
+            .child(glyph(foot_picture(column, face.asks, face.failed, face.state, face.family), controls::ICON_SMALL, picture_ink))
             .child(div().min_w_0().truncate().text_color(ink).child(SharedString::from(face.foot.clone())))
             .child(div().flex_1())
             .children(face.project.clone().map(|name| div().max_w(px(96.0)).flex_shrink(2.0).truncate().child(SharedString::from(name))))
@@ -1840,3 +1871,8 @@ mod flow_tests;
 #[cfg(test)]
 #[path = "trays_cut_tests.rs"]
 mod cut_tests;
+
+/// A helper that has shown nothing for 15 minutes: `Quiet 15 min` in its foot and its word, in the ink of a state word (b27).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "trays_quiet_tests.rs"]
+mod quiet_tests;

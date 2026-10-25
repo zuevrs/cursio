@@ -241,7 +241,8 @@ impl Workspace {
         let Face { ix, id, column, .. } = face;
         let picked = overview.cursor == ix;
         let kid = face.kin == Kin::Kid;
-        let ink = FootInk::of_card(face.asks, face.failed).colour(&theme);
+        let ink = FootInk::of_card(face.asks, face.failed, face.quiet).colour(&theme);
+        let picture_ink = FootInk::of_card(face.asks, face.failed, false).colour(&theme);
         let counts = card_counts(face.counts, column, face.glance.delta);
         let decision = face.asked.as_ref().and_then(|asked| list_offers(&asked.options).map(|shown| (asked, shown)));
         let right = match decision {
@@ -260,7 +261,7 @@ impl Workspace {
                         .gap(px(6.0))
                         .text_size(px(12.0))
                         .text_color(ink)
-                        .child(glyph(foot_picture(column, face.asks, face.failed, face.state, face.family), controls::ICON_SMALL, ink))
+                        .child(glyph(foot_picture(column, face.asks, face.failed, face.state, face.family), controls::ICON_SMALL, picture_ink))
                         .child(SharedString::from(face.foot.clone())),
                 )
                 .children(counts.map(|counts| div().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(counts))))
