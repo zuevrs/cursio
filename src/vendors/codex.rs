@@ -23,6 +23,7 @@ pub static SESSIONS: CodexSessions = CodexSessions;
 pub struct CodexQuirks;
 pub static ACP_QUIRKS: CodexQuirks = CodexQuirks;
 
+use super::effort_look::{EffortLook, Handle, Hue, Show};
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Codex,
     key: "codex",
@@ -70,6 +71,14 @@ pub const SPEC: VendorSpec = VendorSpec {
         source: "the cloud of ChatGPT.app's icon-codex-dark-color.png and icon-codex-light.png (the same in both): the mean colour of its pixels at 10 %, 50 % and 90 % of its height",
     },
     settings_sheet: Some(&SHEET),
+    // Codex: violet, taken from the lilac end of the cloud of its mark; waves, as a cloud has them. It names no word of its own for its top level.
+    effort_look: EffortLook {
+        word: None,
+        show: Show::Wave,
+        handle: Handle::Disc,
+        dark: Hue { base: 0x9A7BFA, glow: 0xD9D2FF },
+        light: Hue { base: 0x6A3FD8, glow: 0x9A82F4 },
+    },
 };
 
 /// What the settings sheet says of Codex (`agent_sheet`). `model` and `model_reasoning_effort` were seen on a real `~/.codex/config.toml`;

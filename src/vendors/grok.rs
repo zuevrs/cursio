@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 pub struct GrokHooks;
 pub static HOOKS: GrokHooks = GrokHooks;
 
+use super::effort_look::{EffortLook, Handle, Hue, Show};
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Grok,
     key: "grok",
@@ -56,6 +57,15 @@ pub const SPEC: VendorSpec = VendorSpec {
         source: "no xAI icon is on this Mac (Grok Bot.app is another product): not sampled, and no colour is invented",
     },
     settings_sheet: None,
+    // Grok: lime, a choice of this table (no xAI icon was sampled, see `mark`); columns that rise and fall. Grok has no effort levels today: the row
+    // waits for the day it has.
+    effort_look: EffortLook {
+        word: None,
+        show: Show::Bars,
+        handle: Handle::Disc,
+        dark: Hue { base: 0xB8E04A, glow: 0xF1FFB8 },
+        light: Hue { base: 0x5C8A12, glow: 0x8DBE2A },
+    },
 };
 
 impl VendorHooks for GrokHooks {

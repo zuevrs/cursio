@@ -27,6 +27,7 @@ pub static SESSIONS: OpenCodeSessions = OpenCodeSessions;
 pub struct OpenCodeQuirks;
 pub static QUIRKS: OpenCodeQuirks = OpenCodeQuirks;
 
+use super::effort_look::{EffortLook, Handle, Hue, Show};
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::OpenCode,
     key: "opencode",
@@ -70,6 +71,14 @@ pub const SPEC: VendorSpec = VendorSpec {
         source: "the favicon inside the opencode binary of the opencode-ai package: #131010, greys and white, no hue",
     },
     settings_sheet: Some(&SHEET),
+    // OpenCode: terminal green, a choice of this table (its mark has no hue, see `mark`); a block that sweeps the track, as a cursor does.
+    effort_look: EffortLook {
+        word: None,
+        show: Show::Scan,
+        handle: Handle::Square,
+        dark: Hue { base: 0x3FCF8E, glow: 0xC6FFE3 },
+        light: Hue { base: 0x0B7448, glow: 0x2BAA70 },
+    },
 };
 
 /// How a Stop is typed into OpenCode's own screen: TWO Escapes, 0.4 s apart, each a write of its own. The first Escape only arms it (its

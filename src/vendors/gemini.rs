@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 pub struct GeminiHooks;
 pub static HOOKS: GeminiHooks = GeminiHooks;
 
+use super::effort_look::{EffortLook, Handle, Hue, Show};
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Gemini,
     key: "gemini",
@@ -58,6 +59,15 @@ pub const SPEC: VendorSpec = VendorSpec {
         source: "no Gemini icon is on this Mac (no app or CLI of it is installed): its gradient was not sampled and none is invented",
     },
     settings_sheet: Some(&SHEET),
+    // Gemini: cyan, a choice of this table (no Gemini icon was sampled, see `mark`); stars, for the sparkle of its mark. Gemini has no effort levels today:
+    // the row waits for the day it has.
+    effort_look: EffortLook {
+        word: None,
+        show: Show::Starfall,
+        handle: Handle::Disc,
+        dark: Hue { base: 0x45C4D8, glow: 0xD2F7FF },
+        light: Hue { base: 0x07788C, glow: 0x2FA9C0 },
+    },
 };
 
 /// What the settings sheet says of Gemini CLI (`agent_sheet`). NOT SEEN on a real file (Gemini CLI is not on the Mac this was built on):

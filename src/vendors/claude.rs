@@ -25,6 +25,7 @@ pub static HOOKS: ClaudeHooks = ClaudeHooks;
 pub struct ClaudeSessions;
 pub static SESSIONS: ClaudeSessions = ClaudeSessions;
 
+use super::effort_look::{EffortLook, Handle, Hue, Show};
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Claude,
     key: "claude",
@@ -72,6 +73,15 @@ pub const SPEC: VendorSpec = VendorSpec {
         source: "Claude Code's own theme key `claude`, rgb(215,119,87), read in the installed `claude` 2.1.295; the tile of the icon in Claude.app is the near #D86F4C (median of its orange pixels)",
     },
     settings_sheet: Some(&SHEET),
+    // Claude: the orange of Claude Code's own theme key (see `mark`) on a dark ground and the deeper terracotta of its tile on a light one. The
+    // creatures fit the little pixel creature that Claude Code starts with, and `ultrathink` is Claude Code's own word for its deepest thinking.
+    effort_look: EffortLook {
+        word: Some("Ultrathink"),
+        show: Show::Critters,
+        handle: Handle::Square,
+        dark: Hue { base: 0xD77757, glow: 0xFFC9A8 },
+        light: Hue { base: 0xB84A2A, glow: 0xE5835C },
+    },
 };
 
 /// What the settings sheet says of Claude Code (`agent_sheet`). `model` and `env` were seen on a real `~/.claude/settings.json`;

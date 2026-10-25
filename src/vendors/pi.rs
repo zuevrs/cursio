@@ -20,6 +20,7 @@ pub static SESSIONS: PiSessions = PiSessions;
 pub struct PiQuirks;
 pub static QUIRKS: PiQuirks = PiQuirks;
 
+use super::effort_look::{EffortLook, Handle, Hue, Show};
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Pi,
     key: "pi",
@@ -67,6 +68,14 @@ pub const SPEC: VendorSpec = VendorSpec {
         source: "no icon of pi's is on this Mac; its press-kit badge is black and white (assets/logos/NOTICE)",
     },
     settings_sheet: Some(&SHEET),
+    // pi: rose, a choice of this table (its mark is black and white, see `mark`); strokes with a pi among them, as the name says.
+    effort_look: EffortLook {
+        word: None,
+        show: Show::Glyphs,
+        handle: Handle::Square,
+        dark: Hue { base: 0xEE7FB4, glow: 0xFFD6EA },
+        light: Hue { base: 0xB03470, glow: 0xE066A0 },
+    },
 };
 
 /// What the settings sheet says of pi (`agent_sheet`). NOT SEEN on a real file (pi is not on the Mac this was built on): `defaultThinkingLevel`
