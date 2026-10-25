@@ -12,11 +12,7 @@
 #   NOTARY_KEY_ID           the key's ID (10 characters)
 #   NOTARY_ISSUER_ID        the issuer's ID (a UUID)
 #
-# Where the draft release goes. Both of these, when the downloads live in a separate small repository (docs/RELEASE.md says how to set
-# them in the web page):
-#   RELEASES_TOKEN          secret: a fine-grained token with "Contents: read and write" on that repository only
-#   RELEASE_REPO            repository VARIABLE (not a secret): owner/name of that repository
-# With both set, the draft is made there. With neither, or with only one (a warning says so), it is made in THIS repository.
+# The draft is made in THIS repository with the run's own token; it can go to another one only if both RELEASE_REPO and RELEASES_TOKEN are set, which nobody does.
 #
 # How a run starts:
 #   * a tag v*, pushed: build, and make a DRAFT release. Nothing is public until a person presses Publish on the release's page.
