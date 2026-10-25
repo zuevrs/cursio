@@ -47,3 +47,23 @@ fn reading_what_a_helper_asks_is_still_an_answer_and_not_an_error() {
     assert_eq!(answer["result"]["isError"], false, "{answer}");
     assert!(text_of(&answer).contains("Allow once"), "{answer}");
 }
+
+#[test]
+fn the_tools_say_that_an_agent_answers_a_helpers_questions_and_that_what_it_asks_to_be_allowed_is_the_users() {
+    let tools = all_tools(&Options::default());
+    let about = |name: &str| tools.iter().find(|tool| tool.name == name).unwrap_or_else(|| panic!("{name}")).about;
+    let answer = about("agent_answer");
+    assert!(answer.contains("answer a helper's questions") && answer.contains("the user's to allow"), "{answer}");
+    assert!(answer.contains("the Board") && answer.contains("the helper's pane"), "where the user allows it: {answer}");
+    assert!(!answer.contains("unless the user said otherwise"), "no word of the user's lets an agent allow it: {answer}");
+    for name in ["pane_send", "pane_keys", "agent_prompt"] {
+        let about = about(name);
+        assert!(about.contains("the user's to allow"), "{name}: {about}");
+    }
+    assert!(!about("pane_keys").contains("To answer a menu (down, enter)"), "pane_keys no longer sends an agent to press keys at a menu");
+    // The server tells it once more, in what it says to every agent that has the pane tools, and the hint it begins with says it too.
+    let said = server(&Options::parse(&words(&["--panes"])).unwrap(), &Fake::saying("")).instructions();
+    assert!(said.contains("answer a helper's questions with agent_answer"), "{said}");
+    assert!(said.contains("is the user's to allow: tell the user"), "{said}");
+    assert!(said.starts_with(crate::hint::TEXT), "{said}");
+}
