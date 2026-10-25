@@ -552,12 +552,9 @@ pub(super) fn tool_pictures(addresses: &[&str], ix: usize, theme: Theme, after_w
 mod tests {
     use super::*;
 
-    /// A folder of the test's own, empty.
+    /// A folder of the test's own, empty; it goes when the test's thread ends, a pass or a failed assert alike.
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("cursio-pictures-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+        crate::testkit::scratch::fresh(&format!("pictures-{name}"))
     }
 
     /// A real picture of one pixel, written to `dir/name`; the address of it is returned.
@@ -634,7 +631,6 @@ mod tests {
         // Neither the file nor the bytes: nothing to draw from, and the words stand in the place.
         assert_eq!(source_of(&picture(&uri, None)), Source::Nothing);
         assert_eq!(source_of(&picture("", None)), Source::Nothing);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -646,7 +642,6 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         assert_eq!(opens(&picture(&uri, Some(bytes))), None, "the file is on another computer: nothing here to open");
         assert_eq!(opens(&picture(&uri, None)), None, "and a picture that is gone has nothing to open");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -665,7 +660,6 @@ mod tests {
         assert!(!is_drawable(&picture(gone, None)), "a file that is gone, and no bytes");
         assert!(is_drawable(&picture(gone, Some(&bytes))), "a file that is gone, whose bytes came");
         assert!(!is_drawable(&picture(gone, Some("data:text/plain;base64,AAAA"))), "bytes that are not an image's");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -727,7 +721,6 @@ mod tests {
         // A bare path is no `file:` address: it is not read either.
         let (path, _) = picture_file(&dir, "bare.png");
         assert_eq!(prose_of(&path.display().to_string()), Prose::Refused, "a bare path");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -922,7 +915,6 @@ mod tests {
         std::fs::write(dir.join("words.png"), "some words that are no picture").unwrap();
         assert_eq!(file_pixels(&dir.join("words.png")), None);
         assert_eq!(file_pixels(&dir.join("missing.png")), None);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

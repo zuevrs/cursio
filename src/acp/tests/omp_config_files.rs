@@ -6,10 +6,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
 fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("cursio-omp-config-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+    crate::testkit::scratch::fresh(&format!("omp-config-{name}"))
 }
 
 fn mode_of(path: &Path) -> u32 {
@@ -28,7 +25,6 @@ fn a_config_that_cannot_be_read_is_not_replaced_by_one_that_says_only_the_role()
     assert_eq!(std::fs::read(&path).unwrap(), own, "the role was written over the whole config");
     let _ = OmpModelConfig::apply_preset_in_dir(&dir, "fast");
     assert_eq!(std::fs::read(&path).unwrap(), own, "and so was a preset");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -47,7 +43,6 @@ fn a_config_that_is_not_there_is_made_and_the_rest_of_one_that_is_stays() {
     let mut names: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
     names.sort();
     assert_eq!(names, ["config.yml", "config.yml.cursio-backup"], "nothing is left beside it but its copy");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -61,7 +56,6 @@ fn the_config_keeps_its_mode_when_a_role_is_written() {
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
     OmpModelConfig::set_role_in_dir(&dir, "slow", "x/z").unwrap();
     assert_eq!(mode_of(&path), 0o640);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -78,5 +72,4 @@ fn a_link_to_the_config_stays_a_link_and_the_file_it_points_at_is_written() {
     let text = std::fs::read_to_string(&real).unwrap();
     assert!(text.contains("smol: x/y") && text.contains("token: s3cret"), "{text}");
     assert_eq!(mode_of(&real), 0o640);
-    let _ = std::fs::remove_dir_all(&dir);
 }

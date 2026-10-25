@@ -116,9 +116,7 @@ mod tests {
 
     #[test]
     fn the_changes_are_read_from_a_clone_the_staged_ones_first_and_no_more_than_the_window_keeps() {
-        let dir = std::env::temp_dir().join(format!("cursio-handoff-bar-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::testkit::scratch::fresh("handoff-bar");
         // Not a clone: git cannot say, and nothing is kept.
         assert_eq!(read_changes(&dir), None);
         let git = |args: &[&str]| {
@@ -145,7 +143,6 @@ mod tests {
         let long: String = (0..30_000).map(|n| format!("line {n}\n")).collect();
         std::fs::write(dir.join("a.txt"), long).unwrap();
         assert_eq!(read_changes(&dir).unwrap().chars().count(), MOST_KEPT);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
@@ -165,9 +162,7 @@ mod in_a_window {
             Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
         ];
         let (_guard, _handle, terminal, view) = chat_window(cx, true, said);
-        let dir = std::env::temp_dir().join(format!("cursio-handoff-ready-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::testkit::scratch::fresh("handoff-ready");
         let git = |args: &[&str]| {
             let ran = std::process::Command::new("git")
                 .args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"])
@@ -198,6 +193,5 @@ mod in_a_window {
         cx.run_until_parked();
         let diff = cx.update(|cx| view.read(cx).handoff_choice(cx).1.diff).expect("they were read again");
         assert!(diff.contains("+hello once more") && !diff.contains("+hello again"), "{diff}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

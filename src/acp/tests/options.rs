@@ -410,14 +410,7 @@ fn pi_acp_session_new_synthesizes_a_mode_setting_from_legacy_thinking_modes() {
 
 #[test]
 fn omp_model_presets_and_roles_synthesize_preset_setting_and_slash_commands() {
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
-    let dir = std::env::temp_dir().join(format!(
-        "cursio-acp-omp-presets-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::testkit::scratch::fresh("acp-omp-presets");
     let cfg_path = dir.join("config.yml");
     std::fs::write(
         &cfg_path,
@@ -578,20 +571,11 @@ modelPresets:
         let reloaded = super::omp_rpc::OmpModelConfig::load_from_dir(&dir);
         assert_eq!(reloaded.roles.get("plan").map(String::as_str), Some("openai/gpt-5.3-codex:xhigh"));
     });
-
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn omp_role_slash_commands_are_advertised_on_session_new_even_when_config_yml_has_no_roles_or_presets_yet() {
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
-    let dir = std::env::temp_dir().join(format!(
-        "cursio-acp-omp-empty-cfg-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::testkit::scratch::fresh("acp-omp-empty-cfg");
 
     super::omp_rpc::with_test_omp_agent_dir(&dir, || {
         let mut talk = Talk::new(Options {
@@ -660,6 +644,4 @@ fn omp_role_slash_commands_are_advertised_on_session_new_even_when_config_yml_ha
             }
         }
     });
-
-    let _ = std::fs::remove_dir_all(&dir);
 }

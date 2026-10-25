@@ -2,8 +2,7 @@ use super::*;
 
 #[test]
 fn derive_suggestions_only_offers_paths_that_are_files_on_disk() {
-    let dir = std::env::temp_dir().join(format!("cursio-suggest-filter-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::testkit::scratch::fresh("suggest-filter");
     std::fs::create_dir_all(dir.join("sub_folder")).unwrap();
     let existing_rel = "kept.rs";
     let existing_abs = dir.join("also_kept.rs");
@@ -51,14 +50,11 @@ fn derive_suggestions_only_offers_paths_that_are_files_on_disk() {
         vec![existing_abs.to_string_lossy().into_owned(), existing_rel.to_string()],
         "missing files and directories must not be offered by derive_suggestions"
     );
-
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn derive_suggestions_expands_tilde_cwd_for_relative_tool_paths() {
-    let fake_home = std::env::temp_dir().join(format!("cursio-suggest-home-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&fake_home);
+    let fake_home = crate::testkit::scratch::fresh("suggest-home");
     let project = fake_home.join("work").join("app");
     std::fs::create_dir_all(project.join("src")).unwrap();
     let rel_tool = "src/only_under_home.rs";

@@ -78,7 +78,6 @@ fn what_the_field_offers_is_neither_attached_nor_said_until_it_is_pressed_and_on
         assert!(view.read(cx).attached().is_empty(), "what went is not attached any more");
     })
     .unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[gpui_kit::test]
@@ -103,7 +102,6 @@ fn a_file_that_is_only_offered_is_not_in_the_message_when_it_is_sent_with_no_pre
         }
     })
     .unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[gpui_kit::test]
@@ -152,5 +150,4 @@ fn the_doors_of_the_field_put_cards_and_words_there_and_only_send_says_them(cx: 
         }
     })
     .unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
 }

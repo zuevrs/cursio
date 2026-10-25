@@ -1242,8 +1242,7 @@ enum E {
 
     #[test]
     fn a_folder_that_is_listed_is_read_with_its_sizes_and_one_that_is_not_is_said_to_be_empty() {
-        let dir = std::env::temp_dir().join(format!("cursio-context-folder-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::testkit::scratch::fresh("context-folder");
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::write(dir.join("src/a.rs"), "12345").unwrap();
         std::fs::write(dir.join("src/b.rs"), "").unwrap();
@@ -1259,14 +1258,11 @@ enum E {
         assert!(super::read(&dir, &Want::Symbol(symbol("gone", "fn", "src/a.rs", 2)), &files).is_err());
         assert!(super::read(&dir, &Want::Symbol(symbol("run", "fn", "src/none.rs", 2)), &files).is_err());
         assert_eq!(scan_symbols(&dir, &files).iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["run"]);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn the_changes_are_what_is_staged_and_what_is_not_with_their_counts_and_nothing_once_it_is_committed() {
-        let dir = std::env::temp_dir().join(format!("cursio-context-diff-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::testkit::scratch::fresh("context-diff");
         let git = |args: &[&str]| {
             let ran = std::process::Command::new("git")
                 .args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"])
@@ -1292,7 +1288,6 @@ enum E {
         let loose = read.text.find("## Not staged").expect("the other half");
         assert!(staged < loose && read.text.contains("+y") && read.text.contains("-two"), "{}", read.text);
         assert!(read.text.starts_with("# Changes in cursio-context-diff-"), "{}", read.text);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

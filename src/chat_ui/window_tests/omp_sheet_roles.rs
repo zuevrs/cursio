@@ -89,7 +89,6 @@ fn five_role_rows_head_the_model_tab_with_what_the_profile_names_and_not_set_for
     click(cx, handle, "omp-tab-shell");
     let other = report(cx, handle, &view);
     assert!(!other.contains("modelRoles") && !drawn(cx, handle, "omp-roles-head"), "the Shell tab has no roles:\n{other}");
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[gpui_kit::test]
@@ -135,7 +134,6 @@ fn a_role_picked_from_the_menu_is_what_role_smol_slow_and_the_preset_chip_read_a
     let roles = said_by(&dir, "/role");
     assert!(roles.contains(&format!("default={SONNET}, smol={HAIKU}")), "/role lists them: {roles}");
     assert_eq!(preset_chip(&dir, SONNET), "fast", "after: the roles are those of the preset fast");
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[gpui_kit::test]
@@ -183,14 +181,13 @@ fn where_the_thread_offers_no_models_a_role_is_typed_and_a_model_it_does_not_kno
     let said = report(cx, handle, &view);
     assert!(said.contains("omp row modelRoles.plan: Plan = \"openai/gpt-5-mini\", failed"), "an emptied role stays and says why:\n{said}");
     assert_eq!(OmpModelConfig::load_from_dir(&dir).roles.get("plan").map(String::as_str), Some("openai/gpt-5-mini"));
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[gpui_kit::test]
 fn a_role_that_could_not_be_written_goes_back_and_says_so_and_a_thread_on_another_computer_has_no_role_rows(cx: &mut TestAppContext) {
     forget_tabs();
     // A profile folder that cannot be made: a file stands where its parent should be.
-    let blocker = std::env::temp_dir().join(format!("cursio-omp-sheet-{}-blocker", std::process::id()));
+    let blocker = crate::testkit::scratch::fresh("omp-sheet-blocker").join("blocker");
     std::fs::write(&blocker, "not a folder").unwrap();
     let (_guard, handle, _terminal, view) = chat_window(cx, true, omp_offering(&[OPUS, SONNET]));
     open_sheet_over(cx, handle, &view, &blocker.join("agent"), StandInOmp::new().runner());
@@ -199,7 +196,6 @@ fn a_role_that_could_not_be_written_goes_back_and_says_so_and_a_thread_on_anothe
     let said = report(cx, handle, &view);
     assert!(said.contains("omp row modelRoles.slow: Slow = \"\", failed omp's config.yml was not updated"), "the row is back to not set, with the reason:\n{said}");
     assert!(said.contains("omp role slow: Not set\n"));
-    std::fs::remove_file(&blocker).ok();
 
     // On another computer the profile is that computer's: no row is drawn that this window could not write.
     close_sheet(cx, handle, &view);
@@ -209,5 +205,4 @@ fn a_role_that_could_not_be_written_goes_back_and_says_so_and_a_thread_on_anothe
     let remote = report(cx, handle, &view);
     assert!(remote.contains("omp settings: ready, tab model,") && !remote.contains("modelRoles"), "no role rows over ssh:\n{remote}");
     assert!(!drawn(cx, handle, "omp-roles-head"));
-    std::fs::remove_dir_all(&dir).ok();
 }

@@ -648,8 +648,8 @@ return config
 
     #[test]
     fn a_config_that_runs_things_is_only_read_and_nothing_is_run() {
-        let marker = std::env::temp_dir().join(format!("cursio-import-lua-ran-{}", std::process::id()));
-        let _ = std::fs::remove_file(&marker);
+        // The marker is in a folder of the test's own, which goes with the test when the assert below fails because a config was run.
+        let marker = crate::testkit::scratch::fresh("import-lua-ran").join("marker");
         let source = format!(
             "os.execute('touch {0}')\nio.popen('touch {0}')\nconfig.font_size = os.execute('touch {0}')\nconfig.default_prog = {{ os.getenv('SHELL') }}\nconfig.scrollback_lines = 4000\nlocal x = load('os.execute(\"touch {0}\")')()\n",
             marker.display()
