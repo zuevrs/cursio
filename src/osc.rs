@@ -320,7 +320,16 @@ impl Taps {
             }
             let byte = bytes[at];
             at += 1;
-            self.state = match (self.state, byte) {
+            // An escape in a command that is not followed by a backslash (or by another escape, or by a cancel) ends the command in the
+            // emulator, and the byte after it is read there as the byte after any escape: `ESC [` begins a sequence and `ESC ]` another
+            // command. So it is here, and not dropped with the command, or a question that comes right after one (`ESC ] 0 ; x ESC [ > q`)
+            // would never be answered.
+            let state = match (self.state, byte) {
+                (Ask::OscEscape | Ask::ApcEscape, b'\\' | ESC | CAN | SUB) => self.state,
+                (Ask::OscEscape | Ask::ApcEscape, _) => Ask::Escape,
+                (state, _) => state,
+            };
+            self.state = match (state, byte) {
                 (Ask::Osc, BEL) | (Ask::OscEscape, b'\\') => {
                     self.command_ends(at, &mut found);
                     Ask::Ground
@@ -336,7 +345,6 @@ impl Taps {
                     Ask::Osc
                 }
                 (Ask::OscEscape, ESC) => Ask::OscEscape,
-                (Ask::OscEscape, _) => Ask::Ground,
                 (Ask::Apc, BEL) | (Ask::ApcEscape, b'\\') => {
                     self.apc_ends(at, &mut found);
                     Ask::Ground
@@ -352,7 +360,6 @@ impl Taps {
                     Ask::Apc
                 }
                 (Ask::ApcEscape, ESC) => Ask::ApcEscape,
-                (Ask::ApcEscape, _) => Ask::Ground,
                 (_, ESC) => Ask::Escape,
                 (Ask::Escape, b'[') => Ask::Csi,
                 (Ask::Escape, b']') => {

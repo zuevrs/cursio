@@ -112,7 +112,7 @@ impl Log {
         let Some(line) = worth_keeping(raw) else {
             return false;
         };
-        if folder.is_empty() || !folder.starts_with('/') || folder.len() > FOLDER_LONGEST || folder.chars().any(char::is_control) {
+        if !fit_folder(folder) {
             return false;
         }
         let run = Run { at, folder: folder.to_string(), line, exit };
@@ -203,6 +203,12 @@ pub fn worth_keeping(raw: &str) -> Option<String> {
     Some(line.to_string())
 }
 
+/// Whether this is a folder to be remembered: a whole path that is not too long and has no control character in it. Asked when a run
+/// is noted and again when one is read back, as the top of this file says of every rule.
+fn fit_folder(folder: &str) -> bool {
+    folder.starts_with('/') && folder.len() <= FOLDER_LONGEST && !folder.chars().any(char::is_control)
+}
+
 /// The runs in the last bytes of the file that are still to be believed, the oldest first, at most `MAX_RUNS`.
 fn read_runs(file: &Path, now: u64) -> Vec<Run> {
     let Ok(mut open) = std::fs::File::open(file) else {
@@ -228,7 +234,7 @@ fn read_runs(file: &Path, now: u64) -> Vec<Run> {
     let mut runs: Vec<Run> = text
         .lines()
         .filter_map(|line| serde_json::from_str::<Row>(line).ok())
-        .filter(|row| row.at >= since && row.folder.starts_with('/') && row.folder.len() <= FOLDER_LONGEST)
+        .filter(|row| row.at >= since && fit_folder(&row.folder))
         .filter_map(|row| Some(Run { at: row.at, folder: row.folder, line: worth_keeping(&row.line)?, exit: row.exit }))
         .collect();
     if runs.len() > MAX_RUNS {

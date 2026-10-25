@@ -14,6 +14,9 @@ use std::path::{Path, PathBuf};
 /// the user's.
 pub const MAX_NAME: usize = 60;
 
+/// The longest title a program may set for its pane (`clean_title`).
+pub const MAX_TITLE: usize = 200;
+
 /// Moves the item at `from` to the place `to`, the others making room.
 /// Whether anything changed.
 pub fn move_item<T>(items: &mut Vec<T>, from: usize, to: usize) -> bool {
@@ -305,7 +308,17 @@ pub fn step(shown: &[bool], from: usize, delta: isize) -> usize {
 /// with nothing in it means "no name": the tab goes back to showing what is
 /// running in it.
 pub fn clean_name(typed: &str) -> Option<String> {
-    let line: Vec<&str> = typed
+    tidy(typed, MAX_NAME)
+}
+
+/// What a program set as the title of its pane, tidied as a name is, but let run to `MAX_TITLE`: a pane's head and the palette have
+/// room for far more than a tab has, and the cut is there to keep a title of a megabyte out of every frame, not to shorten a real one.
+pub fn clean_title(title: &str) -> Option<String> {
+    tidy(title, MAX_TITLE)
+}
+
+fn tidy(text: &str, longest: usize) -> Option<String> {
+    let line: Vec<&str> = text
         .split(|ch: char| ch.is_whitespace() || ch.is_control())
         .filter(|word| !word.is_empty())
         .collect();
@@ -315,10 +328,10 @@ pub fn clean_name(typed: &str) -> Option<String> {
     if name.is_empty() {
         return None;
     }
-    if name.chars().count() <= MAX_NAME {
+    if name.chars().count() <= longest {
         return Some(name.to_string());
     }
-    let head = crate::graphemes::head(name, MAX_NAME - 1);
+    let head = crate::graphemes::head(name, longest - 1);
     Some(format!("{}\u{2026}", head.trim_end()))
 }
 
