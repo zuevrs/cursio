@@ -323,7 +323,8 @@ fn queued_message_editor_and_env_diagnostics_pill_work_in_window(cx: &mut TestAp
         assert!(!all.contains("chat-env-"), "chat-env-* rows are gone in:\n{all}");
         assert!(!all.contains("chat-footer-env:"), "a local chat has no chat-footer-env in:\n{all}");
         assert!(!all.contains("chat-footer-branch:"), "chat-footer-branch is gone in:\n{all}");
-        assert!(all.contains("chat-find-open:"), "missing chat-find-open in:\n{all}");
+        // The button that opens the find is a sign in the head of the pane now (design19_find_strip): the Thread draws no strip for it.
+        assert!(!all.contains("chat-find-open:"), "the Thread has no find button of its own in:\n{all}");
         // A row of the queue offers the one next thing and a menu for the rest; what the menu holds is drawn when it is open.
         for i in [0, 1] {
             assert!(all.contains(&format!("queue-send-now-{i}:")), "missing queue-send-now-{i} in:\n{all}");
@@ -390,7 +391,9 @@ fn a_local_chat_with_nothing_to_report_has_no_strip_and_a_remote_chat_draws_its_
         let boxes = drawn_boxes(window, cx);
         assert!(!boxes.contains_key("chat-env-pill"), "chat-env-pill is gone: {:?}", boxes.keys().collect::<Vec<_>>());
         assert!(!boxes.contains_key("chat-footer-bar"), "an empty local chat with plain tools has no strip: {:?}", boxes.keys().collect::<Vec<_>>());
-        assert!(boxes.contains_key("chat-find-open"), "the find button stays in the header");
+        // Mended to the new fact (design19_find_strip): the strip that held only the find button is gone from the Thread, and the button is a
+        // sign in the head of the pane (`workspace::pane_view::find_tests`).
+        assert!(!boxes.contains_key("chat-find-open"), "the Thread has no find button of its own: {:?}", boxes.keys().collect::<Vec<_>>());
 
         // Table over config levels ("no key = on", explicit "panes", "none", and non-default "read").
         for (toml_text, expect_strip) in [

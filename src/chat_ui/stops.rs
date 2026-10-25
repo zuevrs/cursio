@@ -26,8 +26,9 @@ impl ChatView {
             return false;
         }
         // On an arrow or the close of the bar of the find, Escape shuts the bar, as it does from the bar's own field: it is what the
-        // keyboard opened, and `close_find` gives the keyboard back to the field.
-        if self.find.is_open() && here.starts_with("chat-find-") && here != "chat-find-open" {
+        // keyboard opened, and `close_find` gives the keyboard back to the field. (The button that opened the bar is in the pane's head now,
+        // and is no stop of the Thread.)
+        if self.find.is_open() && here.starts_with("chat-find-") {
             self.close_find(window, cx);
             return true;
         }

@@ -421,7 +421,6 @@ impl Render for ChatView {
         // What is going on, and the plan and queued follow-ups, sit on or docked to the top of the composer card; the pills of the changes
         // stand over it, the strip with the branch and the ring under it, and the prompt that is being answered, with the drawer of to-dos
         // under it, sticks to the top of the list.
-        let pins = self.header_bar(cx);
         let finding = self.find_bar(cx);
         let todos = self.todos_drawer(cx);
         let sticky = self.sticky_card(cx);
@@ -745,7 +744,7 @@ impl Render for ChatView {
                         .flex_col()
                         // The pinned chip has a line above the list (see `pins_chip`), so that it covers none of it.
                         .when(!hides, |this| {
-                            this.children(pins).children(finding).child(
+                            this.children(finding).child(
                                 named(div().flex_1().min_h_0().relative(), || "chat-transcript".to_string())
                                     // A selection, in what the agent said or in his words, is finished where the pointer is let go.
                                     .on_mouse_up(gpui_kit::MouseButton::Left, cx.listener(|this, event: &gpui_kit::MouseUpEvent, window, cx| this.look_at_selection(event.position, window, cx)))
