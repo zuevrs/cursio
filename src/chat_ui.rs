@@ -147,6 +147,8 @@ mod mascot;
 // The card beside the lit `Effort` row of the model's menu: a track of the agent's levels whose top stop plays a show of the agent's own look
 // (`design16_effort_slider`).
 mod effort_card;
+// A letter typed while the keyboard is on the words of a Thread goes to the field (`build35_letter_on_words`).
+mod letter_on_words;
 
 // The scale that the conversation is set on. Every room between rows, every padding and every gap is one of these five steps, so
 // that the rhythm is the same wherever it is looked at: a tight list (S1), the gap inside a row (S2), the gap between the rows of a
@@ -919,6 +921,9 @@ pub struct ChatView {
     restart_prelude: Option<String>,
     /// Whether this view was just created by an in-place restart/switch and is waiting for the new `cursio acp` session to report `ready`.
     restarting: bool,
+    /// A letter was typed from the words a moment ago and no frame has been drawn since, so the field that has the keyboard now is not yet the
+    /// platform's input handler (`letter_on_words`); cleared by the next draw.
+    letters_by_hand: bool,
     /// Message sent by the user while `restarting` before `Hello { ready: true }` arrived.
     pending_restart_say: Option<(String, Vec<String>)>,
     /// What was in the composer right before `revert_to_here` replaced it, so the new view's composer keeps `cmd-z` undo history.
@@ -1371,6 +1376,7 @@ impl ChatView {
             draft_edited: false,
             restart_prelude: None,
             restarting: false,
+            letters_by_hand: false,
             pending_restart_say: None,
             prior_draft: None,
             render_summary,

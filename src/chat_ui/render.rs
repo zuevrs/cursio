@@ -13,6 +13,8 @@ pub(super) fn doing_parts(doing: &str) -> (&str, &str) {
 impl Render for ChatView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
+        // This draw gives the platform the field's input handler, so a letter no longer has to be put in by hand (`letter_on_words`).
+        self.letters_by_hand = false;
         // Controls that only some rows have are made again by the rows that are drawn now, and are not known where they were.
         forget_named("chat-unqueue-");
         forget_named("chat-send-now-");
@@ -639,6 +641,11 @@ impl Render for ChatView {
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                     let keys = &event.keystroke;
                     let plain = !keys.modifiers.control && !keys.modifiers.platform && !keys.modifiers.alt && !keys.modifiers.shift;
+                    // A letter while the keyboard is on the words of a message goes to the field, and the keyboard goes with it.
+                    if this.letter_on_words(keys, window, cx) {
+                        cx.stop_propagation();
+                        return;
+                    }
                     // The bar over a selection is up: Escape takes it away wherever the keyboard is in the chat (a press that selected has put it in
                     // the words that were pressed), and stops there: it is not the stop of the agent.
                     if keys.key == "escape" && plain && this.close_selection_bar(window, cx) {
