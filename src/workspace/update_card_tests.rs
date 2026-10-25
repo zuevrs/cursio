@@ -314,7 +314,7 @@ fn under_480_points_the_mark_is_the_dot_alone_and_the_bar_keeps_every_button_it_
         // From 360 points (a narrow pane) to 479 the dot alone costs the bar none of its buttons: that is the range that is pinned, for it is
         // what the word, which is wider, would have cost (the files' button, which the bar takes away whole and never leaves one half out of
         // the window). Under 360 the dot alone may cost the bar one: a bar of 330 points has no room to spare.
-        if width >= 360.0 && width < 480.0 {
+        if (360.0..480.0).contains(&width) {
             assert!(lost.is_empty(), "{width}: the dot alone takes none of the buttons the bar kept: lost {lost:?}");
         }
         // A tab strip is drawn from the narrowest window to the widest: the mark never lies over what stands before it.

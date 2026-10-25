@@ -110,7 +110,7 @@ fn what_the_window_showed_is_its_own_and_an_answer_does_not_take_it_away() {
 fn the_window_learns_what_the_check_found_and_a_second_start_the_same_day_asks_nothing(cx: &mut TestAppContext) {
     let dir = folder("learns");
     curl(&dir, "v0.1.0-alpha.2");
-    let (_guard, handle, workspace) = window(cx, |window, cx| quiet_workspace(window, cx));
+    let (_guard, handle, workspace) = window(cx, quiet_workspace);
     assert!(rows(cx, &workspace).is_empty(), "nothing is known before the check has run");
     start(cx, &workspace, &dir);
     assert_eq!(rows(cx, &workspace), [cursio_row("0.1.0-alpha.2")], "the answer came to the window");
@@ -130,7 +130,7 @@ fn a_window_that_is_told_no_repository_never_starts_the_program_and_knows_nothin
     let dir = folder("no-repo");
     curl(&dir, "v9.9.9");
     Record { answered: 1, newest: "9.9.9".into(), ..Record::default() }.save(&dir.join("update.json"));
-    let (_guard, _handle, workspace) = window(cx, |window, cx| quiet_workspace(window, cx));
+    let (_guard, _handle, workspace) = window(cx, quiet_workspace);
     let (program, path) = (dir.join("curl"), dir.join("update.json"));
     cx.update(|cx| workspace.update(cx, |ws, cx| ws.update_check_with(None, program.into(), path, cx)));
     cx.run_until_parked();
@@ -162,7 +162,7 @@ fn with_the_check_off_nothing_is_asked_and_what_an_earlier_start_found_is_let_go
 fn turning_the_switch_off_takes_the_row_and_the_file_at_once_and_an_answer_on_its_way_is_dropped(cx: &mut TestAppContext) {
     let dir = folder("switch");
     curl(&dir, "v0.1.0-alpha.2");
-    let (_guard, _handle, workspace) = window(cx, |window, cx| quiet_workspace(window, cx));
+    let (_guard, _handle, workspace) = window(cx, quiet_workspace);
     start(cx, &workspace, &dir);
     assert_eq!(rows(cx, &workspace).len(), 1);
     cx.update(|cx| {
