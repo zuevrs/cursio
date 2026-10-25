@@ -79,6 +79,41 @@ pub const SPEC: VendorSpec = VendorSpec {
         dark: Hue { base: 0x9A7BFA, glow: 0xD9D2FF },
         light: Hue { base: 0x6A3FD8, glow: 0x9A82F4 },
     },
+    power: POWER,
+};
+
+/// What the words of a Codex start line mean for its power (`power`). Codex is at least `Safe`: its `read-only` mode "asks before edits or
+/// commands" (`chat_options.rs` fixture `codex`), however wide its default is. The words are those our code names: the sandbox values are
+/// the sheet's own below (`Project`, `Full access`), and `-s` is `--sandbox` (`sessions.rs`). `-a` / `--ask-for-approval` are named nowhere in
+/// our code, so they are not read.
+const POWER: super::power::PowerTable = super::power::PowerTable {
+    floor: super::power::Level::Safe,
+    words: &[
+        super::power::PowerWord {
+            flags: &["--dangerously-bypass-approvals-and-sandbox"],
+            value: None,
+            level: super::power::Level::Full,
+            why: "its own name says it, no approvals and no sandbox; sessions.rs names it among the options of the agent that are never typed as a session id",
+        },
+        super::power::PowerWord {
+            flags: &["-s", "--sandbox"],
+            value: Some("danger-full-access"),
+            level: super::power::Level::Full,
+            why: "the sheet below words this sandbox value `Full access`; sessions.rs says `-s` is `--sandbox`",
+        },
+        super::power::PowerWord {
+            flags: &["--full-auto"],
+            value: None,
+            level: super::power::Level::Edits,
+            why: "sessions.rs names it among the options a resumed session keeps; the window reads the words `full auto` as edits without asking (chat_ui/cards.rs `risk_of`)",
+        },
+        super::power::PowerWord {
+            flags: &["-s", "--sandbox"],
+            value: Some("workspace-write"),
+            level: super::power::Level::Edits,
+            why: "the sheet below words this sandbox value `Project`: what a new Thread may change; the window reads `workspace write` as edits (chat_ui/cards.rs `risk_of`)",
+        },
+    ],
 };
 
 /// What the settings sheet says of Codex (`agent_sheet`). `model` and `model_reasoning_effort` were seen on a real `~/.codex/config.toml`;

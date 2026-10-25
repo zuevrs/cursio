@@ -76,7 +76,13 @@ pub const SPEC: VendorSpec = VendorSpec {
         dark: Hue { base: 0xEE7FB4, glow: 0xFFD6EA },
         light: Hue { base: 0xB03470, glow: 0xE066A0 },
     },
+    power: POWER,
 };
+
+/// pi "has no approval step: it runs a tool call without asking" (the note of the card's own sheet below), so it is `Full` whatever it is
+/// given and whatever mode the person picks; there is no word to turn off. A helper that is a pi asks for nothing in its start line, so the
+/// cap never refuses it; a pi as a Manager can start anything.
+const POWER: super::power::PowerTable = super::power::PowerTable { floor: super::power::Level::Full, words: &[] };
 
 /// What the settings sheet says of pi (`agent_sheet`). NOT SEEN on a real file (pi is not on the Mac this was built on): `defaultThinkingLevel`
 /// is also a key of omp, its fork (`.par/ref/omp_config/`), and `theme` and `defaultModel` are from pi's documentation, from memory; that pi

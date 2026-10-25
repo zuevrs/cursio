@@ -68,6 +68,21 @@ pub const SPEC: VendorSpec = VendorSpec {
         dark: Hue { base: 0x45C4D8, glow: 0xD2F7FF },
         light: Hue { base: 0x07788C, glow: 0x2FA9C0 },
     },
+    power: POWER,
+};
+
+/// What the words of a Gemini CLI start line mean for its power (`power`). Gemini's default mode "Prompts for approval" (`chat_options.rs`
+/// fixture `gemini`), so it is at least `Safe`. `--yolo` is the one start word our code names: it is on our own list of the words that mean
+/// no questions (`chat_ui/window_tests/agent_sheet_never.rs`), and the fixture words the mode of that name "Auto-approves all tools".
+/// `--approval-mode` is named nowhere in our code, so it is not read.
+const POWER: super::power::PowerTable = super::power::PowerTable {
+    floor: super::power::Level::Safe,
+    words: &[super::power::PowerWord {
+        flags: &["--yolo"],
+        value: None,
+        level: super::power::Level::Full,
+        why: "the mode `yolo` is worded \"Auto-approves all tools\" in the fixture of chat_options.rs, and `--yolo` is on our list of words that mean no questions (agent_sheet_never.rs)",
+    }],
 };
 
 /// What the settings sheet says of Gemini CLI (`agent_sheet`). NOT SEEN on a real file (Gemini CLI is not on the Mac this was built on):

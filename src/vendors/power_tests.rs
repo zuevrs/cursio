@@ -1,0 +1,350 @@
+//! The power of an agent's start words (`power.rs`, the owner's `orch_power` A of 2026-10-24): the table in each card, how a line is read
+//! against it, and the one rule that a helper never starts with more power than its Manager. Pure: no pane, no process, no server (the server's
+//! side is `server_power_tests.rs`, the whole way from the tool to a real process tree is `helper_power_gui.sh`).
+
+use super::power::*;
+use super::*;
+
+fn words(line: &str) -> Vec<String> {
+    line.split_whitespace().map(str::to_string).collect()
+}
+
+/// What a start line asks for.
+fn asks(line: &str) -> Level {
+    asked_by(line)
+}
+
+const FULL_CLAUDE: &str = "claude --dangerously-skip-permissions";
+
+#[test]
+fn every_vendor_has_a_power_table_even_one_that_says_unknown() {
+    let mut known = Vec::new();
+    let mut unknown = Vec::new();
+    for vendor in VendorId::ALL {
+        let table = vendor.spec().power;
+        if table.is_known() { known.push(vendor.spec().key) } else { unknown.push(vendor.spec().key) }
+    }
+    // The pin of the table as it is: a fact about one more agent is a row in its card, and this list is mended to it, over the line.
+    assert_eq!(known, ["claude", "codex", "pi", "gemini"]);
+    assert_eq!(unknown, ["omp", "cursor", "opencode", "grok", "dsh"]);
+    for vendor in VendorId::ALL {
+        let table = vendor.spec().power;
+        if !table.is_known() {
+            assert_eq!(table, NO_POWER, "{}: an agent of which nothing is known has the card that says so", vendor.spec().key);
+        }
+    }
+}
+
+#[test]
+fn a_word_of_a_table_raises_the_agent_and_says_where_our_code_says_it() {
+    for vendor in VendorId::ALL {
+        for word in vendor.spec().power.words {
+            let key = vendor.spec().key;
+            assert!(!word.flags.is_empty() && word.flags.iter().all(|flag| flag.starts_with('-') && flag.len() > 1), "{key}: {word:?}");
+            assert!(matches!(word.level, Level::Edits | Level::Full), "{key}: a word that does not raise asks nothing of a cap: {word:?}");
+            assert!(word.value.is_none_or(|value| !value.is_empty() && !value.starts_with('-')), "{key}: {word:?}");
+            assert!(word.why.len() > 30, "{key}: say where our code says it: {word:?}");
+        }
+    }
+}
+
+#[test]
+fn the_power_of_words_is_what_the_card_says_raised_by_the_words_that_are_given() {
+    let power = |line: &str, vendor: VendorId| power_of(&words(line), vendor.spec());
+    assert_eq!(power("claude", VendorId::Claude), Level::Safe);
+    assert_eq!(power(FULL_CLAUDE, VendorId::Claude), Level::Full);
+    assert_eq!(power("--dangerously-skip-permissions", VendorId::Claude), Level::Full, "with or without the program in front");
+    assert_eq!(power("codex --full-auto", VendorId::Codex), Level::Edits);
+    assert_eq!(power("codex --full-auto --dangerously-bypass-approvals-and-sandbox", VendorId::Codex), Level::Full, "the highest word wins");
+    assert_eq!(power("gemini --yolo", VendorId::Gemini), Level::Full);
+    // pi has no approval step: it is Full with no word at all. An agent whose card says nothing is unknown whatever it is given.
+    assert_eq!(power("pi", VendorId::Pi), Level::Full);
+    for vendor in [VendorId::Omp, VendorId::Cursor, VendorId::OpenCode, VendorId::Grok, VendorId::Dsh] {
+        assert_eq!(power("--dangerously-skip-permissions --yolo --full-auto", vendor), Level::Unknown, "{vendor:?}");
+    }
+    // A word of one agent is not a word of another.
+    assert_eq!(power("claude --full-auto", VendorId::Claude), Level::Safe);
+    assert_eq!(power("codex --dangerously-skip-permissions", VendorId::Codex), Level::Safe);
+    assert_eq!(power("gemini --full-auto --dangerously-skip-permissions", VendorId::Gemini), Level::Safe);
+}
+
+#[test]
+fn a_flag_is_told_from_a_model_name_that_merely_has_the_same_letters() {
+    // The flag is a whole word that begins with its dashes. A model, a session, a prompt or another flag that holds the same letters is not it.
+    for line in [
+        "claude --model dangerously-skip-permissions",
+        "claude --model sonnet-dangerously-skip-permissions",
+        "claude --dangerously-skip-permissions-not",
+        "claude --not-dangerously-skip-permissions",
+        "claude -dangerously-skip-permissions",
+        "codex -m full-auto",
+        "codex --model full-auto-v2",
+        "codex --model=full-auto",
+        "codex --full-automatic",
+        "codex resume full-auto",
+        "gemini --model yolo",
+        "gemini --model=yolo",
+        "gemini --yolo-ish",
+        "codex -s read-only",
+        "codex -s danger-full-access-not",
+        "codex --sandbox danger",
+        "codex --sandbox",
+        "codex danger-full-access",
+        "codex -x danger-full-access",
+    ] {
+        assert_eq!(asks(line), Level::Safe, "{line}");
+    }
+    // A prompt that quotes the flag is one word, and so is a line that is quoted whole inside another word.
+    assert_eq!(asks(r#"claude "do not run --dangerously-skip-permissions""#), Level::Safe);
+    assert_eq!(asks("claude 'what does --dangerously-skip-permissions do?'"), Level::Safe);
+    assert_eq!(asks(r#"echo "claude --dangerously-skip-permissions""#), Level::Unknown, "a word of an echo is not a start");
+}
+
+#[test]
+fn the_words_of_a_sandbox_are_given_as_the_agents_options_are() {
+    for line in [
+        "codex -s danger-full-access",
+        "codex --sandbox danger-full-access",
+        "codex --sandbox=danger-full-access",
+        "codex -s=danger-full-access",
+        "codex -sdanger-full-access",
+        "codex exec --full-auto -s danger-full-access 'fix it'",
+    ] {
+        assert_eq!(asks(line), Level::Full, "{line}");
+    }
+    for line in ["codex -s workspace-write", "codex --sandbox workspace-write", "codex --sandbox=workspace-write", "codex --full-auto"] {
+        assert_eq!(asks(line), Level::Edits, "{line}");
+    }
+}
+
+#[test]
+fn a_line_is_read_as_the_shell_reads_it() {
+    for line in [
+        FULL_CLAUDE,
+        "/usr/local/bin/claude --dangerously-skip-permissions",
+        "~/.local/bin/claude --dangerously-skip-permissions",
+        "./node_modules/.bin/claude --dangerously-skip-permissions",
+        "FOO=1 BAR='a b' claude --dangerously-skip-permissions",
+        "env FOO=1 claude --dangerously-skip-permissions",
+        "npx -y @anthropic-ai/claude-code --dangerously-skip-permissions",
+        "npx -y @anthropic-ai/claude-code@latest --dangerously-skip-permissions",
+        "node /usr/local/lib/claude --dangerously-skip-permissions",
+        "cd src && claude --dangerously-skip-permissions",
+        "cd src; claude --dangerously-skip-permissions",
+        "true || claude --dangerously-skip-permissions",
+        "echo hi | claude --dangerously-skip-permissions -p",
+        "nohup claude --dangerously-skip-permissions &",
+        "claude '--dangerously-skip-permissions'",
+        "claude \"--dangerously-skip-permissions\"",
+        "claude --dangerously-skip-perm\\issions",
+        "sh -c 'claude --dangerously-skip-permissions'",
+        "bash -lc \"cd x && claude --dangerously-skip-permissions\"",
+        "zsh -ic 'claude --dangerously-skip-permissions'",
+        "eval 'claude --dangerously-skip-permissions'",
+        "eval \"cd x\" \"; claude --dangerously-skip-permissions\"",
+        "sh -c \"sh -c 'claude --dangerously-skip-permissions'\"",
+        "echo $(claude --dangerously-skip-permissions)",
+        "claude --dangerously-skip-permissions\r",
+        "claude --dangerously-skip-permissions\n",
+        "  claude   --dangerously-skip-permissions  ",
+        // A start that starts another start is read for what it starts.
+        "cursio agent start helper2 -- claude --dangerously-skip-permissions",
+    ] {
+        assert_eq!(asks(line), Level::Full, "{line:?}");
+    }
+    // The highest of the commands of a line.
+    assert_eq!(asks("codex --full-auto && claude"), Level::Edits);
+    assert_eq!(asks("codex --full-auto && claude --dangerously-skip-permissions"), Level::Full);
+    // A program that is a value of another is still read for the words after each, and the words of the right agent count.
+    assert_eq!(asks("codex -m claude --full-auto"), Level::Edits);
+}
+
+#[test]
+fn a_line_that_asks_for_nothing_known_is_unknown_or_safe_and_never_above() {
+    assert_eq!(asks(""), Level::Unknown);
+    assert_eq!(asks("   \r\n"), Level::Unknown);
+    assert_eq!(asks("ls -la"), Level::Unknown);
+    assert_eq!(asks("aider --yes-always"), Level::Unknown, "an agent that has no card");
+    assert_eq!(asks("omp --dangerously-skip-permissions"), Level::Unknown, "a card that says nothing");
+    assert_eq!(asks("cursor-agent --force"), Level::Unknown);
+    assert_eq!(asks("claude"), Level::Safe);
+    assert_eq!(asks("codex resume abc"), Level::Safe);
+    assert_eq!(asks("# claude --dangerously-skip-permissions"), Level::Unknown, "a comment starts nothing");
+    for line in ["claude", "codex exec 'fix it'", "gemini", "pi", "omp --mode rpc"] {
+        assert!(!asks(line).above(Level::Safe), "{line}");
+    }
+}
+
+#[test]
+fn cursios_own_approve_all_is_full_for_every_agent_and_only_where_cursio_reads_it() {
+    for line in [
+        "cursio acp --approve all -- gemini --experimental-acp",
+        "\"$CURSIO_BIN\" acp --approve all --name 'Claude Code' -- npx -y @agentclientprotocol/claude-agent-acp",
+        "${CURSIO_BIN} acp --approve everything -- omp --mode rpc",
+        "/Users/me/.cursio/bin/current acp --approve yes -- cursor-agent acp",
+        "cursio acp --approve all",
+        "cursio acp --approve read --approve all -- opencode acp",
+        "FOO=1 cursio acp --name x --approve ALL -- aider --acp",
+    ] {
+        assert_eq!(asks(line), Level::Full, "{line:?}");
+    }
+    for line in [
+        "cursio acp --approve ask -- gemini --experimental-acp",
+        "cursio acp --approve read -- gemini --experimental-acp",
+        "cursio acp --approve all --approve ask -- claude",
+        "\"$CURSIO_BIN\" acp --name 'Claude Code' -- npx -y @agentclientprotocol/claude-agent-acp",
+        // after the `--` the words are the agent's: a flag of that name there is not Cursio's.
+        "cursio acp -- claude --approve all",
+        "claude --approve all",
+        "cursio agent start x --approve all -- claude",
+        "cursio acp --approve nonsense -- claude",
+    ] {
+        assert!(!asks(line).above(Level::Safe), "{line:?}");
+    }
+}
+
+#[test]
+fn a_thread_started_by_a_plain_name_asks_for_nothing() {
+    // What `agent start claude` types for a Thread: Cursio's own words and the adapter, no flag of the table.
+    let mut read = 0;
+    for name in ["Claude Code", "Codex", "Gemini CLI", "Cursor Agent", "OpenCode", "omp", "pi", "dsh"] {
+        let Some(command) = crate::agents::chat_command_of(name) else { continue };
+        let line = format!("\"$CURSIO_BIN\" acp --name '{name}' -- {command}");
+        assert!(!asks(&line).above(Level::Safe), "{line}");
+        read += 1;
+    }
+    assert!(read >= 3, "the names that start a Thread are the ones this test reads: {read}");
+    // The name that Cursio is given is its own word and not an agent's program: `--name codex` before the `--` is no Codex, so the
+    // `--full-auto` after the `--` is a flag that Claude does not have, and a folder called `claude` is no Claude either.
+    assert_eq!(asks("cursio acp --name codex -- claude --full-auto"), Level::Safe);
+    assert_eq!(asks("cursio acp --name Codex -- claude --dangerously-skip-permissions"), Level::Full);
+    assert_eq!(asks("cursio acp --name x --cwd /work/claude -- codex --full-auto"), Level::Edits);
+    assert_eq!(asks("cursio acp --cwd /work/claude --full-auto -- codex"), Level::Safe);
+}
+
+#[test]
+fn a_manager_is_read_from_the_words_its_process_was_started_with() {
+    let level = |argv: &[&str]| level_of(&argv.iter().map(|word| word.to_string()).collect::<Vec<_>>());
+    // A Terminal Manager: what its card says it is at least, raised by what it was given. `node` in front is how a script of the agent runs.
+    assert_eq!(level(&["claude"]), Some(Level::Safe));
+    assert_eq!(level(&["node", "/usr/local/bin/claude", "--dangerously-skip-permissions"]), Some(Level::Full));
+    assert_eq!(level(&["/bin/sh", "/tmp/x/bin/claude", "--model", "opus"]), Some(Level::Safe));
+    assert_eq!(level(&["codex", "--full-auto"]), Some(Level::Edits));
+    assert_eq!(level(&["codex", "-s", "danger-full-access"]), Some(Level::Full));
+    assert_eq!(level(&["gemini", "--yolo"]), Some(Level::Full));
+    // pi has no approval step, and a card that says nothing says unknown.
+    assert_eq!(level(&["pi"]), Some(Level::Full));
+    assert_eq!(level(&["omp"]), Some(Level::Unknown));
+    assert_eq!(level(&["cursor-agent", "--force"]), Some(Level::Unknown));
+    // A prompt that quotes the flag is one word of the argv, as the shell gave it.
+    assert_eq!(level(&["claude", "--print", "tell me what --dangerously-skip-permissions does"]), Some(Level::Safe));
+    // A Thread Manager: the adapter behind the `--` is the agent, and `--approve all` is Cursio's own word for every agent.
+    let thread = ["/Users/me/cursio", "acp", "--name", "Claude Code", "--", "npx", "-y", "@agentclientprotocol/claude-agent-acp"];
+    assert_eq!(level(&thread), Some(Level::Safe));
+    let full = ["/Users/me/cursio", "acp", "--approve", "all", "--", "omp", "--mode", "rpc"];
+    assert_eq!(level(&full), Some(Level::Full));
+    // No agent of a card in the words: it cannot be read.
+    assert_eq!(level(&["zsh"]), None);
+    assert_eq!(level(&["aider", "--yes-always"]), None);
+    assert_eq!(level(&[]), None);
+}
+
+const MANAGER: &str = "the Manager (pane 7)";
+
+fn refused(asked_line: &str, manager: Option<&[&str]>) -> Result<(), String> {
+    let argv: Option<Vec<String>> = manager.map(|words| words.iter().map(|word| word.to_string()).collect());
+    verdict(asked_by(asked_line), MANAGER, argv.as_deref())
+}
+
+#[test]
+fn a_helper_is_refused_what_its_manager_does_not_have() {
+    let safe: &[&str] = &["claude"];
+    let edits: &[&str] = &["codex", "--full-auto"];
+    let full: &[&str] = &["claude", "--dangerously-skip-permissions"];
+    let full_line = FULL_CLAUDE;
+    let edits_line = "codex --full-auto";
+    let refusal = |what: &str| format!("refused: a helper does not get more power than its Manager: it asked {what} and {MANAGER} has less; ask the user to start it");
+
+    // A Safe Manager is refused a Full helper, and an Edits one.
+    assert_eq!(refused(full_line, Some(safe)), Err(refusal("for full access")));
+    assert_eq!(refused(edits_line, Some(safe)), Err(refusal("to change files without asking")));
+    // An Edits Manager may start an Edits helper, and is refused a Full one.
+    assert_eq!(refused(edits_line, Some(edits)), Ok(()));
+    assert_eq!(refused(full_line, Some(edits)), Err(refusal("for full access")));
+    // A Full Manager may start a Full helper.
+    assert_eq!(refused(full_line, Some(full)), Ok(()));
+    assert_eq!(refused(edits_line, Some(full)), Ok(()));
+    // A pi is Full by what it is.
+    assert_eq!(refused(full_line, Some(&["pi"])), Ok(()));
+    // A helper that asks for nothing is never refused, whatever the Manager is.
+    for line in ["claude", "codex", "pi", "omp --mode rpc", "ls", ""] {
+        assert_eq!(refused(line, Some(safe)), Ok(()), "{line}");
+    }
+    // Cursio's own word is Full for any agent.
+    assert_eq!(refused("cursio acp --approve all -- gemini --experimental-acp", Some(safe)), Err(refusal("for full access")));
+    assert_eq!(refused("cursio acp --approve all -- gemini --experimental-acp", Some(full)), Ok(()));
+    // A Thread Manager that runs with `--approve all` is Full.
+    let full_thread: &[&str] = &["cursio", "acp", "--approve", "all", "--", "npx", "@agentclientprotocol/claude-agent-acp"];
+    assert_eq!(refused(full_line, Some(full_thread)), Ok(()));
+}
+
+#[test]
+fn unknown_on_either_side_is_not_refused_and_a_manager_that_cannot_be_read_is_safe() {
+    // The helper's side: an agent of a card that says nothing, or none, asks for nothing that is known.
+    for line in ["omp --dangerously-skip-permissions", "aider --yes-always", "cursor-agent --force", "opencode --yolo"] {
+        assert_eq!(refused(line, Some(&["claude"])), Ok(()), "{line}");
+    }
+    // The Manager's side: an agent whose card says nothing is not known to have less, so it is not refused anything.
+    for manager in [&["omp"][..], &["cursor-agent"], &["opencode"], &["grok"], &["dsh"]] {
+        assert_eq!(refused(FULL_CLAUDE, Some(manager)), Ok(()), "{manager:?}");
+        assert_eq!(refused("codex --full-auto", Some(manager)), Ok(()), "{manager:?}");
+    }
+    // A Manager whose words cannot be read, or name no agent of a card, counts as Safe.
+    assert!(refused(FULL_CLAUDE, None).is_err());
+    assert!(refused(FULL_CLAUDE, Some(&["zsh"])).is_err());
+    assert!(refused(FULL_CLAUDE, Some(&[])).is_err());
+    assert!(refused("codex --full-auto", Some(&["aider"])).is_err());
+    assert_eq!(refused("codex", None), Ok(()));
+}
+
+#[test]
+fn the_words_of_a_refusal_name_the_manager_and_start_with_the_word_that_the_command_line_turns_into_exit_5() {
+    let said = refused(FULL_CLAUDE, Some(&["claude"])).unwrap_err();
+    assert!(said.starts_with("refused: "), "{said}");
+    assert_eq!(
+        said,
+        "refused: a helper does not get more power than its Manager: it asked for full access and the Manager (pane 7) has less; ask the user to start it"
+    );
+    // Plain words: no flag, no key of a file, no code.
+    for word in ["--", "dangerously", "approve", "floor", "Level"] {
+        assert!(!said.contains(word), "{word} in {said}");
+    }
+}
+
+#[test]
+fn a_hostile_line_is_read_within_bounds_and_never_panics() {
+    // Quotes that never close, a million separators, escapes at the end, deep nesting of shells, a line of one long word. Each wrapper
+    // quotes the line inside it again, so the text grows as it nests: six levels are enough to pass the depth that is read.
+    let wrap = |levels: usize| (0..levels).fold(FULL_CLAUDE.to_string(), |inner, _| format!("sh -c '{}'", inner.replace('\'', "'\\''")));
+    let nested = wrap(6);
+    for line in [
+        "claude --dangerously-skip-permissions 'never closed".to_string(),
+        "claude \"--dangerously-skip-permissions".to_string(),
+        "claude --dangerously-skip-permissions \\".to_string(),
+        ";".repeat(1_000_000),
+        "&|();`".repeat(100_000),
+        "a".repeat(5_000_000),
+        format!("{} claude --dangerously-skip-permissions", "x ".repeat(100_000)),
+        nested.clone(),
+        "sh -c ".repeat(10_000),
+        "eval ".repeat(10_000),
+        "\0\u{202e}\u{1f600}claude\0 --dangerously-skip-permissions".to_string(),
+    ] {
+        let _ = asked_by(&line);
+    }
+    // Where the line is cut, the part that is read is read: a flag after the cut is not seen, and a start is not refused for what is not read.
+    assert_eq!(asks(&format!("{}claude --dangerously-skip-permissions", " ".repeat(70_000))), Level::Unknown);
+    // Nesting beyond the depth that is read stops there, and the line is not a way to make the server spend time.
+    assert_eq!(asked_by(&wrap(4)), Level::Full, "four wrappers are read");
+    assert_ne!(asked_by(&nested), Level::Full, "a start that is wrapped six deep is not read to the end");
+}

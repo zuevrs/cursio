@@ -82,6 +82,21 @@ pub const SPEC: VendorSpec = VendorSpec {
         dark: Hue { base: 0xD77757, glow: 0xFFC9A8 },
         light: Hue { base: 0xB84A2A, glow: 0xE5835C },
     },
+    power: POWER,
+};
+
+/// What the words of a Claude Code start line mean for its power (`power`). In its default mode Claude asks before it changes anything
+/// (`chat_options.rs` fixture `claude_code`: "prompts for dangerous operations"; the sheet below calls the default `Ask`), so it is at least
+/// `Safe`. `--dangerously-skip-permissions` is the one start word our code names. `--permission-mode` and the like are named nowhere in our
+/// code, so they are not read: a fact about them goes here once the agent's own `--help` has been looked at on purpose.
+const POWER: super::power::PowerTable = super::power::PowerTable {
+    floor: super::power::Level::Safe,
+    words: &[super::power::PowerWord {
+        flags: &["--dangerously-skip-permissions"],
+        value: None,
+        level: super::power::Level::Full,
+        why: "our config template calls the command `Claude, no questions` (config.rs, the `[[agents]]` example) and agents.rs tests it",
+    }],
 };
 
 /// What the settings sheet says of Claude Code (`agent_sheet`). `model` and `env` were seen on a real `~/.claude/settings.json`;

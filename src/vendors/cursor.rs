@@ -71,6 +71,9 @@ pub const SPEC: VendorSpec = VendorSpec {
         dark: Hue { base: 0xB8B8B8, glow: 0xFFFFFF },
         light: Hue { base: 0x3A3A3A, glow: 0x8A8A8A },
     },
+    // `unknown`: its Agent mode is worded "Full agent capabilities with tool access" and no more (`chat_options.rs` fixture `cursor_select`);
+    // `approvalMode` is a key of its settings file and not a word of a start line.
+    power: super::power::NO_POWER,
 };
 
 /// What the settings sheet says of Cursor Agent (`agent_sheet`). `approvalMode`, `editor.vimMode` and `permissions` are the keys of its own

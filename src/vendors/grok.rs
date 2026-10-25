@@ -66,6 +66,8 @@ pub const SPEC: VendorSpec = VendorSpec {
         dark: Hue { base: 0xB8E04A, glow: 0xF1FFB8 },
         light: Hue { base: 0x5C8A12, glow: 0x8DBE2A },
     },
+    // `unknown`: our code knows that Grok has permission prompts (its hook words) and nothing of what a start word of it changes.
+    power: super::power::NO_POWER,
 };
 
 impl VendorHooks for GrokHooks {
