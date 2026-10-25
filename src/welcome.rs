@@ -11,6 +11,9 @@ use crate::install::{self, Hooked};
 use crate::plugins;
 use std::path::{Path, PathBuf};
 
+// The page of folders reads the sessions of every folder, which only a build with a window has (`sessions::earlier_everywhere`).
+#[cfg(feature = "gui")]
+pub mod folders;
 pub mod plan;
 pub mod stand;
 
