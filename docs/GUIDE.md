@@ -1,0 +1,148 @@
+# A guide to Cursio
+
+This guide goes through what Cursio does, in the order you meet it. The [README](../README.md) is the short version, [REFERENCE.md](REFERENCE.md) has the shortcuts, the settings and every command of the command line, and [INSTALL.md](INSTALL.md) is for the app you download.
+
+The words are the app's own. A **Thread** is a conversation with an agent that Cursio draws, a **Terminal** is the agent's own screen, a **Task** is a git **Worktree** with an agent in it, a **Folder** is where a project lives, a **Computer** is another machine, a **Manager** is an agent that leads others, and an **Automation** is a run that starts by itself. The pictures are drawn by the scripted app ([scripts.md](scripts.md)), which never starts a real agent.
+
+## The first time
+
+Cursio opens one setup screen: a mark for each agent it knows, with a dot that says whether it is ready, has to sign in or is not installed; one sentence; one switch, *Let Cursio watch and teach my agents*, which is on; a dim line that says Cursio asks once a day which versions are newest and that Settings, About turns that off; and *Continue*. Continue gives each agent that is ready hooks, which tell Cursio when the agent works, waits or asks you, and a short skill that tells the agent how to use Cursio. It changes only the agents' own settings folders, *What exactly?* lists each file, and Settings, Agents undoes it. The first tab is a plain shell: nothing is started in it. Cursio never installs an agent: with none found, *Show how to install* types the install line into a new tab and leaves the Return to you. The palette's *Set up agents* shows the screen again, and [INSTALL.md](INSTALL.md#4-the-first-screen) goes through it step by step.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/settings-agents-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="img/settings-agents-light.png">
+  <img alt="Settings, Agents: a row for each agent. Claude Code, Codex, Gemini CLI, Cursor Agent, OpenCode and omp say Needs one step and have a Set up button; Droid, Aider and Amp say Ready." src="img/settings-agents-light.png">
+</picture>
+
+## The window
+
+A **Tab** holds one or more **Panes**. ⌘T opens a tab, ⌘D splits the pane to the right, ⇧⌘D splits it down and ⌘W closes it. A pane is a Terminal or a Thread, and one icon in the pane's head goes from one to the other (*Show Thread*, *Show Terminal*). Tabs run along the top, or down the left as a sidebar: the `tabs` key of the config says `horizontal` or `vertical`.
+
+Two panels sit beside the panes. Sessions, at the left (⇧⌘S), lists the sessions that agents had in the project of the pane in front, and a row goes back to one. Files and Changes, at the right, are one panel with a switch between the two, and ⌘B opens it: the project's files as git would list them, and what has changed in it since the last commit. ⌘P (or ⇧⌘P) opens the palette, which is the one search: for tabs, projects, sessions, files, agents, Computers and commands.
+
+## Starting an agent
+
+The palette lists the coding agents that are installed and starts one in a new tab, or beside the current pane with ⌘Return; *New Thread* (⌥⌘N) starts a Thread. Cursio knows by name Claude Code, Codex, Gemini CLI, Cursor Agent, OpenCode, omp, pi, Grok, dsh, Aider, Amp, Droid and many more, and a program of yours is an agent too: `[[agents]]` in the config names it (see [REFERENCE.md](REFERENCE.md#settings)).
+
+An agent starts as a Thread when Settings, Agents says so (`acp_agents`), and omp and dsh do unless `own_screen_agents` names them; Alt-Enter in the palette starts the other form. Any agent that speaks the Agent Client Protocol can be talked to in a pane with `cursio acp -- AGENT...`, and it is on the rail like the others. Claude Code, Codex and pi are Threads through the adapters that the ACP registry names: they need `npx` and use the sign-in the agent already has.
+
+## Knowing who needs you
+
+For Claude Code, Codex, Gemini CLI, Cursor Agent, Grok, pi and OpenCode, `cursio hooks install` puts a few lines in the agent's own settings, keeping what was there; the setup screen does it for you. An agent that is a Thread says exactly how it stands, omp says it by itself (and with `tsp_agents`, which is off, it can describe its screen in the Tern Surface Protocol), and for any other program Cursio goes by its screen falling quiet. [agents.md](agents.md) has each agent: what is changed, what is read, and how to take it back.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/all-tabs-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="img/all-tabs-light.png">
+  <img alt="Show All Tabs in Cursio: a card with a live miniature for each tab. The card of claude says Working, the card of codex says Needs you and the card of gemini says Failed." src="img/all-tabs-light.png">
+</picture>
+
+Show All Tabs (⇧⌘\\) puts every tab on one screen as a live miniature, and has four views: Board, List, Grid and Timeline. ⌘J goes to the next pane that needs you. While you are somewhere else, Cursio speaks up through the system when something happens: the window is behind another app, or hidden, and a dot on the tab of a pane that wants a look says it in the window. While the window is not in front, the number on the Dock icon is how many agents ask for you.
+
+The rail is a slim pill of glass at the edge of the screen with a circle for every coding agent that runs in Cursio. It is there while agents run and Cursio's window is not in front. A ring says how an agent is: turning is working, breathing is that it needs you, still is done or failed. A click opens a card with what the agent was asked, what it said, its screen, the choices it offers and a field to answer it without going to the window.
+
+## A Thread
+
+A Thread draws the conversation: your messages, what the agent says, and what it does as rows: what it read, what it searched, what it edited with its lines added and taken out, which command it ran. While it works, one dim line under the last row says what it does now.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/thread-at-work-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="img/thread-at-work-light.png">
+  <img alt="A Thread with Claude Code at work: rows for what it read, searched and edited (src/acp/wire.rs, 12 added and 1 taken out), a command running, and a dim line under the last row that says what it does now." src="img/thread-at-work-light.png">
+</picture>
+
+When the agent asks, the question is a card over the field: Allow, Reject or Always allow, with an edit shown as a diff.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/thread-asks-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="img/thread-asks-light.png">
+  <img alt="A Thread that asks before it edits: a card says Edit src/main.rs? and shows the change as a diff, with Always allow, Reject and Allow." src="img/thread-asks-light.png">
+</picture>
+
+At the end of a turn the Thread lists the files the turn changed, with Review, Undo all and Keep all. Undo all takes the turn back from a checkpoint: the files of the project kept at the start and the end of each turn as a git commit that no branch has, under `refs/cursio/checkpoints`. Taking a checkpoint touches none of your files, your index or your branches. A Thread keeps checkpoints unless `checkpoints` is false, within 50,000 files and 2,048 MiB. In the field, `@` names a file; ⌘F finds in the Thread; ⌘L quotes a selection. A Thread can be given Cursio's own tools, the panes and the browser, with `chat_tools`.
+
+## Tasks and Worktrees
+
+A Task is a git Worktree with an agent started in it. New Task (the palette, or the button of that name in the bar and on the Board) makes the Worktree on a branch called `cursio/NAME` next to the project (`~/Projects/app-worktrees/NAME` for a project called app, unless `worktree_dir` says another place), copies the files a project keeps out of git (`.env` and the like), and starts the agent in it. *A new worktree* or *This folder* is the choice: This folder starts the agent in the folder itself. A project can say more in `.cursio/worktree.toml`: `copy`, files to copy as `.env` is, and `setup`, what to run in the new folder once before the agent starts. Archive Task takes a Task away when nothing would be lost, and its branch with it when it is merged. `cursio worktree` does the same from the command line.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/new-task-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="img/new-task-light.png">
+  <img alt="The New task sheet: a line that says Add retry backoff to the HTTP client, the agent Codex, the choice between A new worktree and This folder, and a Start task button." src="img/new-task-light.png">
+</picture>
+
+## Changes, the Branch view and pull requests
+
+Changes shows what has changed in three ways: Uncommitted, Branch and Staged. The Branch view says where the branch the agent works on stands against its base: its pull request, whether it is ready to merge, the commits of its graph (six at most), what the checks say when something is not green, and one button. The button is Create pull request, Resolve conflicts (which only puts the ask on the agent's line, for you to read and send) or Merge, which is the squash of the pull request and never forced. The pull request and its checks come from `gh`, the GitHub command line program, signed in as you ([INSTALL.md](INSTALL.md#6-what-leaves-your-mac) says when it is asked).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/branch-ready-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="img/branch-ready-light.png">
+  <img alt="A Thread at the end of a turn, with the three changed files and Review, Undo all and Keep all, and at the right the Changes panel on its Branch view: pull request 12, ready to merge, with a Merge button." src="img/branch-ready-light.png">
+</picture>
+
+## A Manager and the Board
+
+An agent becomes a Manager when you choose *Make this agent a Manager* in the menu of its pane: it is the lead of the panes it started, and the Board has a card that counts them. *Brief this Manager* puts the words that say where to read how (`cursio --skill`) on its line and never presses Return. A Manager starts helpers with `cursio agent start`, `cursio tab new` or `cursio spawn`, and `[orchestration]` limits how far it may go (`max_depth` 1 and `max_children` 6 unless you say more).
+
+The Board is one of the four views of Show All Tabs. A tab lies in the column Needs you (an agent asks, or failed), Running, Review (an agent finished and its folder has changes) or Done, and a Manager's card has its helpers under it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/board-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="img/board-light.png">
+  <img alt="The Board with the columns Needs you, Running and Done. In Needs you is a card for the Manager claude, which says 1 needs you, 1 failed, 1 done, and under it the cards of its helpers: reviewer (Needs you), fixer (Failed) and builder (Done). Running says Nothing is running." src="img/board-light.png">
+</picture>
+
+A helper never starts with more power than its Manager: such a start is refused whole, with exit 5. An agent may answer a helper's question or refuse its ask, but allowing what a helper asks is yours.
+
+## Other Computers and Automations
+
+A Computer that is not this one can be in the same window: its shells and agents run there, in its own session server, and keep running when the window closes or the network drops. Cursio reaches it by running `cursio --stdio` over `ssh`, and a Computer that drops comes back by itself. [remote.md](remote.md) has how to add one, "Install there", forwarded ports, and what `--machine NAME` does to the commands of the command line.
+
+An Automation is an agent or a command that starts by itself, on a time or on an event: `every 30m`, `daily 09:00`, `weekdays 18:30`, a cron line, `on file_changed` or `on agent_done`. The session server keeps them, so they go on when the window is shut. They are under Settings, Automations or `[[schedule]]` in the config, and `cursio schedule list` says when each is next.
+
+## Tools for agents
+
+`cursio mcp` is a Model Context Protocol server: Cursio's panes and its browser, and with your leave the screen, as tools for any agent that speaks MCP. `cursio mcp install` gives it to an agent, `cursio mcp tools` lists the tools, and `--read-only` leaves only the tools that look and do not touch. The browser is one of Cursio's own, with nothing of yours in it. The tools that would type into, answer or end the agent's own pane are refused. `cursio screen` looks at windows and uses the mouse and keyboard where macOS has been told to allow it.
+
+## Look and feel
+
+Change Theme in the palette lists the looks, `theme` in the config follows the system with `"auto"`, and ⇧⌘L switches between light and dark. `glass` lets the desktop show faintly through the window. `ui_scale` sets how big the interface is (85 to 140 per cent) and `density` how tall the rows of the lists are.
+
+Settings, Terminal, *Import from another terminal* (or `cursio import`) brings along, from Ghostty, WezTerm, iTerm2, Alacritty or Terminal.app, the font and its size, the colours, how much is kept above the screen, the Option key and copy on select. The colours become a look of Cursio's own, called "Imported: ...", chosen at once and kept as a file in `schemes/` beside the config. What does not come, such as key bindings, is listed with the reason. Before anything is written the config is copied to `config.toml.cursio-backup-TIME`, and *Undo import* (or `cursio import --undo`) puts it back.
+
+```sh
+cursio import
+cursio import --from ghostty --dry-run
+cursio import --from ghostty
+cursio import --undo
+```
+
+Nothing is read until you name the terminal. A WezTerm file is read as text and never run, and the files of another terminal are only read, never changed.
+
+## From anywhere
+
+These keys work whatever you are doing, and each is a setting that you can change or turn off:
+
+| What | Key | Setting |
+| --- | --- | --- |
+| Show Cursio, and hide it again | ⌃⌥C | `[hotkey]` |
+| Dictation: hold the key, say what you want, let go | ⌃⌥V | `[voice]` |
+| Point at the screen: drag a frame, and its picture goes into the pane you are in | ⌃⌥P | `[region]` |
+| The quick-entry bar: a line to type a prompt for an agent | ⌃⌥Q | `[quick_entry]` |
+| The card of the agent that wants you most | ⌃⌥I | `[rail]` |
+
+## Updates
+
+Once a day, when Cursio starts, it asks which version of Cursio is the newest and which version of each installed agent is. When a newer one is out it shows a card once and then a mark in the top bar; it downloads and installs nothing. *Update* on Cursio opens the download page. *Update* on an agent types the agent's own update line into a new Terminal tab and waits there for you to press Return. Settings, About has the switch *Look for updates* (`check_updates = false` in the config does the same), and [INSTALL.md](INSTALL.md#6-what-leaves-your-mac) says what is asked, of whom, and what else leaves your Mac.
+
+## When something is wrong
+
+`cursio doctor` says what is set up for Cursio and what is not, and what to run for the rest. `cursio hooks look` says how each agent stands. `cursio report` writes a file for you to read, with the secrets taken out, and sends nothing. The README says where to report a fault.
+
+## Where Cursio keeps things
+
+Your settings and plugins are in `~/.config/cursio` and the settings file is `config.toml` there: what you change by hand is taken up within a second. Cursio's state and logs are in `~/Library/Application Support/Cursio`. The first time, Cursio writes `config.toml` with every key in it, commented out at its default, and for most of them a comment that says what it does. [INSTALL.md](INSTALL.md#8-remove) says how to take Cursio off.
+
+## More
+
+[agents.md](agents.md) says how each agent is connected. [remote.md](remote.md) is about other computers. [scripts.md](scripts.md) drives the app from a script. [RELEASE.md](RELEASE.md) says how a release is made. [REFERENCE.md](REFERENCE.md) has the shortcuts, the settings, the commands and how the code is put together.
