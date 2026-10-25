@@ -1545,6 +1545,9 @@ pub struct Config {
     /// and the window says so with a note that has a Go button. A flat key because `agents` is the list `[[agents]]` of the person's
     /// own agents, which a table `[agents]` cannot also be.
     pub agents_may_focus: bool,
+    /// Whether Cursio asks GitHub, once a day when it starts, which version of itself is the newest (`update_check.rs`), which it does
+    /// unless this says `false` (`check_updates()` is the answer; the file's own word is kept so that a default is not written out).
+    pub check_updates: Option<bool>,
 }
 
 /// What a window does with a tab that an agent opened or asked for: goes to it, or tells the person and leaves the choice to him.
@@ -1623,6 +1626,7 @@ impl Default for Config {
             prompts: PromptsConfig::default(),
             legacy_rig_tables: 0,
             agents_may_focus: false,
+            check_updates: None,
         }
     }
 }
@@ -1657,6 +1661,11 @@ impl Config {
     /// Whether the Dock icon carries the number of asks that wait for the user.
     pub fn dock_badge(&self) -> bool {
         self.dock_badge.unwrap_or(true)
+    }
+
+    /// Whether Cursio asks GitHub, once a day at its start, which version is the newest, and shows a mark when a newer one is out.
+    pub fn check_updates(&self) -> bool {
+        self.check_updates.unwrap_or(true)
     }
 
     /// Whether a Thread has a row for what the agent thought. The thoughts are kept in the session either way.
@@ -2249,6 +2258,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # sign-in), counted once each wherever it is shown, while the window is not in front. false takes
 # the number away. With over_fullscreen, the menu bar icon carries the number instead of the Dock.
 # dock_badge = true
+
+# Once a day, when Cursio starts, it asks github.com which version of Cursio is the newest: one request
+# for the page of the latest release, made by curl, with no version number of yours in it. When a newer
+# one is out the top bar shows a mark. Nothing is downloaded or installed. false asks nothing and shows
+# nothing; Settings, About has the same switch.
+# check_updates = true
 
 # The editor that "Open in Editor" uses (the palette, the menu of Files, the head of a file that
 # is read in Cursio): cursor, zed or vscode. A project on another computer is opened over ssh.
@@ -4624,3 +4639,6 @@ mod link_tests;
 
 #[cfg(test)]
 mod data_dir_tests;
+
+#[cfg(test)]
+mod check_updates_tests;

@@ -250,6 +250,10 @@ impl Workspace {
                 }
             }
         }
+        if new.check_updates() != old.check_updates() {
+            // Off: the mark and what was found go at once. On: the next start asks.
+            self.update_switched(new.check_updates(), cx);
+        }
         if new.new_page() != old.new_page() {
             // The next message that is sent from the end of an open Thread gets a page, or does not, as the switch says.
             let on = new.new_page();
