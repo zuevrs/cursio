@@ -271,6 +271,7 @@ mod macos;
 mod statusbar;
 mod timeline;
 mod loadmeter;
+mod update_version;
 
 use wire::Request;
 
