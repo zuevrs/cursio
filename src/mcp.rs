@@ -2269,7 +2269,9 @@ pub trait Runner: Send + Sync {
     }
 }
 
-/// Runs the commands as processes of `cursio` itself.
+/// Runs the commands as processes of `cursio` itself. Every one of them is run for an agent (an MCP server is an agent's tool), and says
+/// so in its environment (`control::CALLER_VARIABLE`): the session server then takes what it types and presses for an agent's, whatever
+/// pane the command runs in, and what a helper asks to be allowed is not allowed by it (`server::guard_answer`).
 pub struct Spawner {
     exe: PathBuf,
 }
@@ -2335,7 +2337,10 @@ impl Runner for Spawner {
     fn run(&self, call: &Call, cancel: &Cancel) -> Outcome {
         use std::os::unix::process::CommandExt as _;
         let mut command = Command::new(&self.exe);
-        command.args(&call.argv).process_group(0);
+        command
+            .args(&call.argv)
+            .env(crate::control::CALLER_VARIABLE, crate::control::CALLER_IS_AGENT)
+            .process_group(0);
         let spawn_deadline = Instant::now() + call.limit.min(Duration::from_secs(2));
         let mut child = loop {
             command
@@ -3197,6 +3202,7 @@ mod tests {
     mod orch_answers;
     mod orch_stop;
     mod prompt_limit;
+    mod answer_guard;
 
     fn words(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()
