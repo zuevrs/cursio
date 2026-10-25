@@ -81,13 +81,16 @@ pub struct Governor {
     last_at: u64,
     /// What was shown by the last frame: it never goes back.
     shown: usize,
+    /// Where `shown` ends in the text, in both counts: the next cut is looked for from there, so that a frame walks the words that came
+    /// since and not the whole answer. A hint only: it is left when it does not fit the text (`cut::place_of`).
+    at: cut::Place,
     ending: Option<Ending>,
 }
 
 impl Governor {
     /// An answer of which `shown` characters are in view already (and all that came, so nothing waits), at `now`.
     pub fn begin(now: u64, shown: usize) -> Governor {
-        Governor { arrived: shown, settled: shown, ramps: Vec::new(), last_at: now, shown, ending: None }
+        Governor { arrived: shown, settled: shown, ramps: Vec::new(), last_at: now, shown, at: cut::Place::START, ending: None }
     }
 
     /// The text now has `total` characters, at `now`: what is more than there was is a piece, and comes into view over its time.
@@ -149,27 +152,30 @@ impl Governor {
             raw = raw.max(end.shown as f64 + self.arrived.saturating_sub(end.shown) as f64 * way);
         }
         let mut next = None;
-        let chars = if raw + 1e-6 >= self.arrived as f64 {
+        let place = if raw + 1e-6 >= self.arrived as f64 {
             // All that came is due. The end of the text is the middle of a word when the stream stopped in one: it waits for its rest a
             // moment, unless the turn is over.
+            let all = cut::place_of(text, self.at, self.arrived);
             let holds_until = self.last_at + HOLD_MS;
             if self.ending.is_none() && cut::ends_in_a_word(text) && t < holds_until {
                 next = Some(holds_until.div_ceil(STEP_MS) * STEP_MS);
                 // Never nothing: the first word of an answer is shown as it is, though its end is not known.
-                match cut::snap(text, self.arrived) {
-                    0 if self.shown == 0 => self.arrived,
+                match cut::snap_place(text, all) {
+                    held if held.chars == 0 && self.shown == 0 => all,
                     held => held,
                 }
             } else {
-                self.arrived
+                all
             }
         } else {
             next = Some(t + STEP_MS);
-            cut::snap(text, raw.floor() as usize)
+            cut::snap_place(text, cut::place_of(text, self.at, raw.floor() as usize))
         };
-        let chars = cut::whole_clusters(text, chars).max(self.shown);
-        self.shown = chars;
-        Frame { chars, bytes: cut::byte_of(text, chars), next }
+        let whole = cut::whole_place(text, place);
+        let place = if whole.chars >= self.shown { whole } else { cut::place_of(text, self.at, self.shown) };
+        self.shown = place.chars;
+        self.at = place;
+        Frame { chars: place.chars, bytes: place.bytes, next }
     }
 }
 
