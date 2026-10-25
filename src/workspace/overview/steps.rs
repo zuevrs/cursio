@@ -102,6 +102,26 @@ pub(in crate::workspace) fn quiet_words(minutes: u64) -> String {
     if minutes == 0 { "Quiet".to_string() } else { format!("Quiet {minutes} min") } // words-allow: the owner's own words, `Quiet 15 min`: whole minutes of silence the server measured, not an `elapsed` span // words-allow: the owner's own words, `Quiet 15 min`: whole minutes of silence the server measured, not an `elapsed` span
 }
 
+/// What a card or a row says in place of the state's word for a helper whose Worktree changed a file that another helper's did too (the server
+/// says who, `server_overlap`): `Same file as tester`. It says only what is known; the first path is in the card's detail (`same_file_detail`).
+/// A name of a helper is cut at a whole grapheme.
+pub(in crate::workspace) fn same_file_words(name: &str) -> String {
+    const MOST: usize = 24;
+    let one: String = name.trim().chars().map(|letter| if letter.is_control() { ' ' } else { letter }).collect();
+    let head = crate::graphemes::head(&one, MOST);
+    let cut = if head.len() < one.len() { "\u{2026}" } else { "" };
+    format!("Same file as {head}{cut}")
+}
+
+/// The line of a grown card that says which file: `Both changed src/x.rs`, the path from its end when it is long.
+pub(in crate::workspace) fn same_file_detail(path: &str) -> String {
+    const MOST: usize = 60;
+    let one: String = path.chars().map(|letter| if letter.is_control() { '?' } else { letter }).collect();
+    let tail = crate::graphemes::tail(&one, MOST);
+    let cut = if tail.len() < one.len() { "\u{2026}" } else { "" };
+    format!("Both changed {cut}{tail}")
+}
+
 /// The word that a card of a family says at the end of its title for how its own agent stands, because its tray is its family's and not
 /// its own: the five words that every list of agents uses (`activity::state_word`: `Needs you`, `Working`, `Failed`, `Done`, `Idle`). `look`
 /// is what the panes of the tab make of it (what asks, failed or works: `Stand::look`) and `rest` how the agent of its front pane stands

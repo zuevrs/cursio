@@ -552,6 +552,9 @@ pub(crate) struct ChildReport {
     pub at: Instant,
     /// The folder the child works in, already as the report says it (`report_folder`), when it is not its Manager's.
     pub folder: Option<String>,
+    /// The sentence of a report that is not about a change of state, said whole (two Worktrees that changed one file, `server_overlap`): it is
+    /// the clause as it stands, with no pane number in front.
+    pub said: Option<String>,
 }
 
 fn append_dropped_notice(base: String, dropped: usize) -> String {
@@ -565,6 +568,9 @@ fn append_dropped_notice(base: String, dropped: usize) -> String {
 }
 
 fn format_child_clause(r: &ChildReport) -> String {
+    if let Some(said) = &r.said {
+        return said.clone();
+    }
     let who = if r.child_name.trim().is_empty() { "agent" } else { r.child_name.trim() };
     let pane = r.child_pane;
     let dur = format_report_duration(r.duration);
@@ -658,6 +664,7 @@ pub(crate) fn format_wake_fallback(wake: &wire::SubagentWake) -> String {
             detail: detail.to_string(),
             at: Instant::now(),
             folder: None,
+            said: None,
         },
         0,
     )
@@ -1013,6 +1020,7 @@ impl Pane {
             pid: Some(self.pid).filter(|&pid| pid > 0),
             parent: self.parent(),
             quiet: inner.quiet.shown,
+        same_file: inner.quiet.same_file.clone(),
         }
     }
 
@@ -1195,6 +1203,8 @@ pub struct Server {
     idem: Mutex<HashMap<(Option<u32>, String), IdemEntry>>,
     /// Per-parent inbox and rate limiter for `[cursio]` reports delivered to terminal parents.
     parent_reports: Mutex<HashMap<u32, ParentReportBox>>,
+    /// The checks for two helpers' Worktrees that changed one file, and what the Manager was told of each pair (see `server_overlap`).
+    overlap: Mutex<overlap::Watch>,
     /// Per-pane inbox of inputs queued with `--when idle` (up to 16 per pane).
     held_inputs: Mutex<HashMap<u32, std::collections::VecDeque<HeldInput>>>,
     /// Live `cursio wait` registrations: `client_id -> LiveWait`.
@@ -1422,6 +1432,7 @@ impl Server {
             }),
             idem: Mutex::new(HashMap::new()),
             parent_reports: Mutex::new(HashMap::new()),
+            overlap: Mutex::new(overlap::Watch::default()),
             held_inputs: Mutex::new(HashMap::new()),
             live_waits: Mutex::new(HashMap::new()),
             unwaited_wakes: Mutex::new(std::collections::HashSet::new()),
@@ -2792,6 +2803,7 @@ impl Server {
             detail: detail.to_string(),
             at: now,
             folder: report_folder(child_inner.cwd.as_deref(), parent_folder.as_deref()),
+            said: None,
         };
         let report_text = matches!(state, AgentState::Waiting | AgentState::Done | AgentState::Error)
             .then(|| format_single_child_report(&child_report, 0));
@@ -5026,7 +5038,7 @@ fn watch_panes(watching: std::sync::Weak<Server>) {
         let quiet_after = quiet::quiet_after();
         looked.retain(|id, _| panes.iter().any(|pane| pane.id == *id));
         ports_looks.retain(|id, _| panes.iter().any(|pane| pane.id == *id));
-        for pane in panes {
+        for pane in &panes {
             let (over, watched) = {
                 let inner = lock(&pane.inner);
                 (inner.exited.is_some(), !inner.subscribers.is_empty())
@@ -5095,6 +5107,8 @@ fn watch_panes(watching: std::sync::Weak<Server>) {
             }
             server.flush_parent_inbox(pane.id, now);
         }
+        // Two helpers of one Manager in Worktrees of one repository: whether they changed the same file (one look, git only when it is due).
+        server.watch_overlap(&panes);
     }
 }
 
@@ -5323,6 +5337,10 @@ mod light;
 #[path = "server_quiet.rs"]
 mod quiet;
 
+/// Two helpers of one Manager whose Worktrees changed the same file: when it is asked, and who is told (b28).
+#[path = "server_overlap.rs"]
+mod overlap;
+
 /// The lightening of a pane: what comes back is what went, line for line, and nothing is let go of that a window might be looking at.
 #[cfg(test)]
 #[path = "server_light_tests.rs"]
@@ -5365,6 +5383,11 @@ mod quiet_tests;
 #[cfg(test)]
 #[path = "server_answer_guard_tests.rs"]
 mod answer_guard_tests;
+
+/// Two helpers whose Worktrees changed one file (b28): who is asked and when, what the cards and the Manager are told, and how often.
+#[cfg(test)]
+#[path = "server_overlap_tests.rs"]
+mod overlap_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
@@ -7788,6 +7811,7 @@ sleep 6
                 detail: "All tests pass.".into(),
                 at: now,
                 folder: None,
+                said: None,
             },
             0,
         );
@@ -7805,6 +7829,7 @@ sleep 6
                 detail: "Allow git push?".into(),
                 at: now,
                 folder: None,
+                said: None,
             },
             0,
         );
@@ -7822,6 +7847,7 @@ sleep 6
                 detail: "process exited with code 1".into(),
                 at: now,
                 folder: None,
+                said: None,
             },
             0,
         );
@@ -7866,6 +7892,7 @@ sleep 6
                 detail: "first done".into(),
                 at: now,
                 folder: None,
+                said: None,
             },
             ChildReport {
                 child_pane: 8,
@@ -7875,6 +7902,7 @@ sleep 6
                 detail: "second failed".into(),
                 at: now + Duration::from_millis(1500),
                 folder: None,
+                said: None,
             },
             ChildReport {
                 child_pane: 9,
@@ -7884,6 +7912,7 @@ sleep 6
                 detail: "third later".into(),
                 at: now + Duration::from_millis(2500),
                 folder: None,
+                said: None,
             },
         ];
         let merged = merge_child_reports(&batch, 2);
@@ -7907,6 +7936,7 @@ sleep 6
             detail: "Settings page written".into(),
             at: Instant::now(),
             folder,
+            said: None,
         };
         let said = |folder: Option<String>| format_single_child_report(&child(AgentState::Done, folder), 0);
         let plain = "[cursio] pane 7 (builder) finished in 12s. Its last answer: \"Settings page written\" (read all of it: cursio read 7)";
@@ -7981,6 +8011,7 @@ sleep 6
             detail: detail.into(),
             at,
             folder: None,
+            said: None,
         };
 
         // 1. 15 s minimum interval and 5 s human typing cooldown.

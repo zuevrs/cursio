@@ -52,6 +52,7 @@ fn report(detail: &str) -> ChildReport {
         detail: detail.into(),
         at: Instant::now(),
         folder: None,
+        said: None,
     }
 }
 

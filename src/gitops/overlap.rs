@@ -41,11 +41,18 @@ pub struct Clash {
     pub many: bool,
 }
 
+/// A Worktree: where it is, and which of the folders that were given are in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tree {
+    pub root: PathBuf,
+    pub inside: Vec<usize>,
+}
+
 /// What was found in the folders that were given.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Overlap {
-    /// Each Worktree that has a partner in its repository, as the indexes of the folders that were given and are in it.
-    pub worktrees: Vec<Vec<usize>>,
+    /// Each Worktree that has a partner in its repository.
+    pub worktrees: Vec<Tree>,
     /// The pairs that clash, in the order of their Worktrees.
     pub clashes: Vec<Clash>,
 }
@@ -229,7 +236,7 @@ pub(super) fn find_with(program: &Path, folders: &[PathBuf], patience: Duration)
     let calls = Calls { program, until: Instant::now() + patience };
     for trees in groups {
         let first = found.worktrees.len();
-        found.worktrees.extend(trees.iter().map(|(_, inside)| inside.clone()));
+        found.worktrees.extend(trees.iter().map(|(root, inside)| Tree { root: root.clone(), inside: inside.clone() }));
         let Ok(Some(trunk)) = trunk_of(&calls, &trees[0].0) else {
             if calls.late() {
                 return None;

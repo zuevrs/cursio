@@ -582,6 +582,9 @@ struct Shared {
     /// The whole minutes that a helper at work has shown nothing, from the limit of 15, as the server says (`Reply::Info::quiet`): the cards
     /// of the Board and the rows of the List say it in place of the state's word. A pane that is not quiet is not in it.
     quiet_panes: Mutex<HashMap<u32, u64>>,
+    /// The helpers whose Worktree changed a file that another helper's did too, with who and which (`Reply::Info::same_file`): the cards say
+    /// `Same file as NAME` for them. A pane that clashes with none is not in it.
+    same_file_panes: Mutex<HashMap<u32, crate::wire::SameFile>>,
     /// The panes whose agent a person marked as a manager, as the server says (`PaneInfo::manager`, `Reply::Manager`): the mark is the
     /// person's word and the server keeps it, so that every window shows it.
     managers: Mutex<HashSet<u32>>,
@@ -786,6 +789,7 @@ impl Session {
             manager: AtomicBool::new(open.manager),
             parent_panes: Mutex::new(parent_panes),
             quiet_panes: Mutex::new(HashMap::new()),
+            same_file_panes: Mutex::new(HashMap::new()),
             managers: Mutex::new(managers),
             feeds: Mutex::new(HashMap::new()),
             shell_pids: Mutex::new(HashMap::new()),
@@ -996,7 +1000,8 @@ impl Session {
                 chat_tokens: AtomicBool::new(true),
                 manager: AtomicBool::new(true),
                 parent_panes: Mutex::new(parent_panes),
-            quiet_panes: Mutex::new(HashMap::new()),
+                quiet_panes: Mutex::new(HashMap::new()),
+                same_file_panes: Mutex::new(HashMap::new()),
                 managers: Mutex::new(managers),
                 feeds: Mutex::new(HashMap::new()),
                 shell_pids: Mutex::new(HashMap::new()),
@@ -1018,6 +1023,20 @@ impl Session {
     /// The whole minutes that the helper in `pane` has shown nothing while it works, when the server says it has shown none for 15 or more.
     pub fn quiet_minutes(&self, pane: u32) -> Option<u64> {
         lock(&self.shared.quiet_panes).get(&pane).copied()
+    }
+
+    /// Who the helper in `pane` shares a file with and the first path, when the server says its Worktree and another's changed one file.
+    pub fn same_file(&self, pane: u32) -> Option<crate::wire::SameFile> {
+        lock(&self.shared.same_file_panes).get(&pane).cloned()
+    }
+
+    /// Says that `pane` shares a file, as the server's `Info` does.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub fn set_same_file_for_test(&self, pane: u32, same: Option<crate::wire::SameFile>) {
+        match same {
+            Some(same) => lock(&self.shared.same_file_panes).insert(pane, same),
+            None => lock(&self.shared.same_file_panes).remove(&pane),
+        };
     }
 
     /// Says that `pane` has shown nothing for `minutes`, as the server's `Info` does.
@@ -1673,7 +1692,11 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                     sink.restore(cols, rows, &data);
                 }
             }
-            Outgoing::Reply(Reply::Info { pane, process, cwd, status, ports, chat, pid, parent, quiet }) => {
+            Outgoing::Reply(Reply::Info { pane, process, cwd, status, ports, chat, pid, parent, quiet, same_file }) => {
+                match same_file {
+                    Some(same) => lock(&shared.same_file_panes).insert(pane, same),
+                    None => lock(&shared.same_file_panes).remove(&pane),
+                };
                 match quiet {
                     Some(minutes) => lock(&shared.quiet_panes).insert(pane, minutes),
                     None => lock(&shared.quiet_panes).remove(&pane),
@@ -2635,6 +2658,7 @@ mod tests {
             pid: None,
             parent: None,
             quiet: None,
+            same_file: None,
         }
     }
 
@@ -2727,6 +2751,7 @@ mod tests {
             pid: None,
             parent: None,
             quiet: None,
+            same_file: None,
         });
         until_told(&mut third_rx);
         third.feed(&printed(&format!("1;{HELLO}")));
@@ -2987,6 +3012,7 @@ sleep 30
             pid,
             parent,
             quiet: None,
+            same_file: None,
         };
         let (_first, mut first_rx) = looked_at(&session, 21);
         let (_second, mut second_rx) = looked_at(&session, 22);
