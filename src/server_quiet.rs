@@ -49,7 +49,7 @@ pub(super) struct Quiet {
 
 /// Whether a pane is quiet, and for how many whole minutes: it works, its program has not ended, and it has printed nothing for `after`.
 pub(super) fn minutes_quiet(working: bool, exited: bool, silence: Duration, after: Duration) -> Option<u64> {
-    (working && !exited && silence >= after).then(|| silence.as_secs() / 60)
+    (working && !exited && silence >= after).then_some(silence.as_secs() / 60)
 }
 
 /// How long, as the words of a report say it: whole minutes from a minute, seconds before (only a script that shortened the limit sees those).
