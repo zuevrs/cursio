@@ -83,6 +83,8 @@ pub(super) fn head_line(width: f32, row: Div) -> Div {
 /// the air between.
 const CARD_PAD: f32 = anatomy::PAD;
 const TITLE_H: f32 = 22.0;
+/// What a card's title keeps at the least beside the word that says how it stands (`Same file as NAME`): the word is cut first, never the name.
+const TITLE_LEAST: f32 = 48.0;
 const SUMMARY_H: f32 = 36.0;
 const FOOT_H: f32 = 18.0;
 const REST_H: f32 = CARD_PAD + TITLE_H + design::XS + SUMMARY_H + design::SM + FOOT_H + CARD_PAD;
@@ -902,7 +904,7 @@ impl Workspace {
             .child(
                 div()
                     .flex_1()
-                    .min_w_0()
+                    .min_w(px(TITLE_LEAST))
                     .truncate()
                     .text_size(px(if kid { 12.0 } else { 14.0 }))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
@@ -912,7 +914,7 @@ impl Workspace {
             .when(face.manager, |row| row.child(glyph(assets::CROWN, controls::ICON_SMALL, theme.text_faint)))
             // A card that stands with its family says how it stands itself at the end of its title, in the words of every list of agents: its
             // tray is the family's most urgent member's and not its own, and a kid has no foot to say it in.
-            .children(face.word.map(|word| div().flex_none().text_size(px(11.0)).text_color(ink).child(word)))
+            .children(face.word.map(|word| div().min_w_0().truncate().text_size(px(11.0)).text_color(ink).child(word)))
             .when(face.asks, |row| row.child(widgets::dot(ink, 6.0)));
         let summary = div()
             .h(px(if kid { KID_SUMMARY_H } else { SUMMARY_H }))

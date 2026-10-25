@@ -23,6 +23,9 @@ const LIST_EMPTY_H: f32 = 24.0;
 const LIST_NAME_MOST: f32 = 200.0;
 const LIST_UNDER_MOST: f32 = 150.0;
 const LIST_PROJECT_MOST: f32 = 120.0;
+/// How much of a row its foot may take at the most (a share of the card) and what it keeps at the least, in points.
+const FOOT_SHARE: f32 = 0.4;
+const FOOT_LEAST: f32 = 96.0;
 /// How many offers of an ask a row has buttons for, and how many letters of an offer its button says at the least.
 const LIST_OFFERS: usize = 3;
 const OFFER_LEAST: usize = 6;
@@ -259,10 +262,12 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .gap(px(6.0))
+                        // A long foot (`Same file as NAME`) is cut before it takes the title's room: who the row is comes first.
+                        .max_w(px((card_w * FOOT_SHARE).max(FOOT_LEAST)))
                         .text_size(px(12.0))
                         .text_color(ink)
                         .child(glyph(foot_picture(column, face.asks, face.failed, face.state, face.family), controls::ICON_SMALL, picture_ink))
-                        .child(SharedString::from(face.foot.clone())),
+                        .child(div().min_w_0().truncate().child(SharedString::from(face.foot.clone()))),
                 )
                 .children(counts.map(|counts| div().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(counts))))
                 .into_any_element(),
