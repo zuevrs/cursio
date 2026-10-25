@@ -543,22 +543,105 @@ mod tests {
         .unwrap();
     }
 
+    /// Time goes by on the window's motion clock, which the test pinned, and a frame is drawn. The room of the rest, the glide of a row and the
+    /// live line all read that clock, so what a frame shows is what the time says and never how long the frames took to draw.
+    fn passes(view: &Entity<ChatView>, ms: u64, window: &mut Window, cx: &mut App) {
+        widgets::advance_clock(Duration::from_millis(ms));
+        view.update(cx, |_, cx| cx.notify());
+        window.render_frame(cx);
+    }
+
+    /// `ms` of that clock, a frame at every 25 ms of it; the list follows its end in each of them and offers no way back to the latest.
+    fn frames(view: &Entity<ChatView>, ms: u64, window: &mut Window, cx: &mut App) {
+        for _ in 0..ms / 25 {
+            passes(view, 25, window, cx);
+            assert!(!view.read(cx).list.read(cx).is_scrolled_up(), "a list that follows its end is not scrolled up, room and all");
+            assert!(!crate::probe::all().contains("chat-latest"), "a list that follows its end offers no way back to the latest");
+        }
+    }
+
+    /// Whether the last frame drew the live line.
+    fn line_is_drawn() -> bool {
+        crate::probe::all().contains("chat-live-line")
+    }
+
+    /// The time that a move of the room is given: `Tempo::LEAVE` is 200 ms, and a little more is let go by.
+    const MOVE_MS: u64 = 250;
+
+    /// How far the bottom of the item `end` is above the card of the field, in the last frame: the list ends at the card less the `S5` that it keeps.
+    fn above_the_card(view: &Entity<ChatView>, end: usize, cx: &App) -> f32 {
+        let list = drawn("chat-transcript");
+        (list.1 + list.3 - S5) - bottom_of(view, end, cx)
+    }
+
+    /// Mended to the new fact of `design18_thread_alive` (the live line), by the clock of the window and not by the time that its frames took. It
+    /// said "the end is at the card while a turn is at work", which held only until the line came 300 ms into the turn; the line counts those 300 ms
+    /// on `widgets::now()`, which that test did not pin (it stepped only the clock of the room), so it passed or failed by whether its frames took
+    /// 300 ms of the wall clock. A pane under 700 points has no room to rest in: the end is at the card until the line has come, `ROOM` above it
+    /// while the line stands, and at the card again when the turn ends.
     #[gpui_kit::test]
-    fn a_pane_that_is_not_tall_keeps_the_end_at_the_card_while_a_turn_is_at_work(cx: &mut TestAppContext) {
+    fn a_pane_that_is_not_tall_has_the_end_at_the_card_until_the_live_line_comes_and_a_line_of_room_above_it_after(cx: &mut TestAppContext) {
+        let _clock = widgets::step_clock_in_test();
         let (_guard, handle, terminal, view) = chat_window(cx, true, turns(16));
         cx.update_window(handle, |_, window, cx| {
             window.resize(gpui_kit::size(px(860.0), px(600.0)));
             window.bounds_changed(cx);
-            let start = Instant::now();
-            run(&view, start, (0, 100, 25), true, window, cx);
+            frames(&view, 100, window, cx);
+            let last = terminal.read(cx).chat().unwrap().items.len() - 1;
+            assert!(above_the_card(&view, last, cx).abs() < 1.5, "a conversation at rest ends at the card");
+            // The turn begins: the line counts its wait from the first frame of it, and the row that came has its glide.
+            begins(&terminal, &view, cx);
+            passes(&view, 0, window, cx);
+            frames(&view, 275, window, cx);
+            passes(&view, 24, window, cx);
+            assert!(!line_is_drawn(), "no line 299 ms into the turn");
+            let gap = above_the_card(&view, last + 1, cx);
+            assert!(gap.abs() < 1.5, "the end is at the card in a pane of 600 points until the line has come: {gap} points above it");
+            // It comes at 300 ms, and the end goes up by the room that it takes, in the time of a move.
+            passes(&view, 1, window, cx);
+            assert!(line_is_drawn(), "the line comes 300 ms into the turn");
+            frames(&view, MOVE_MS, window, cx);
+            assert!(line_is_drawn(), "and stands");
+            let gap = above_the_card(&view, last + 1, cx);
+            assert!((gap - live_line::ROOM).abs() < 1.5, "the end is {} points above the card in a pane of 600 points while the line stands: {gap}", live_line::ROOM);
+            // The turn ends: the line goes in that frame, and the end comes down to the card, in a move.
+            terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Done { how: How::Fine, words: "done".into(), secs: 3 }], cx));
+            view.update(cx, |view, cx| view.sync(cx));
+            passes(&view, 0, window, cx);
+            assert!(!line_is_drawn(), "the line goes in the frame in which the turn ends");
+            frames(&view, MOVE_MS, window, cx);
+            let footer = terminal.read(cx).chat().unwrap().items.len() - 1;
+            let gap = above_the_card(&view, footer, cx);
+            assert!(gap.abs() < 1.5, "when the turn is over the end is at the card again: {gap} points above it");
+        })
+        .unwrap();
+    }
+
+    /// The same turn in a pane that is just tall enough (`TALL`): the rest keeps a room that is larger than the line's, the line hangs in it, and the
+    /// end is where the rest put it before the line came and where it is after (a taller pane does not move).
+    #[gpui_kit::test]
+    fn a_pane_that_is_tall_enough_does_not_move_the_end_when_the_live_line_comes(cx: &mut TestAppContext) {
+        let _clock = widgets::step_clock_in_test();
+        let (_guard, handle, terminal, view) = chat_window(cx, true, turns(16));
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(860.0), px(TALL)));
+            window.bounds_changed(cx);
+            frames(&view, 100, window, cx);
             let last = terminal.read(cx).chat().unwrap().items.len() - 1;
             begins(&terminal, &view, cx);
-            frame(&view, start, 100, window, cx);
-            glided();
-            run(&view, start, (125, 1000, 25), true, window, cx);
-            let list = drawn("chat-transcript");
-            assert!((bottom_of(&view, last + 1, cx) - (list.1 + list.3 - S5)).abs() < 1.5, "the end is at the card in a pane of 600 points: {list:?}");
-            STEPPED.with(|stepped| stepped.set(None));
+            passes(&view, 0, window, cx);
+            frames(&view, 275, window, cx);
+            passes(&view, 24, window, cx);
+            assert!(!line_is_drawn(), "no line 299 ms into the turn");
+            let (pane, before) = (drawn("chat"), bottom_of(&view, last + 1, cx));
+            let rests_at = pane.1 + REST_AT * pane.3;
+            assert!((before - rests_at).abs() < 2.0, "the end rests at {rests_at} in a pane of {TALL} points before the line has come: {before} in {pane:?}");
+            passes(&view, 1, window, cx);
+            assert!(line_is_drawn(), "the line comes 300 ms into the turn");
+            frames(&view, MOVE_MS, window, cx);
+            assert!(line_is_drawn(), "and stands");
+            let after = bottom_of(&view, last + 1, cx);
+            assert!((after - before).abs() < 0.5, "the end did not move for the line in a pane of {TALL} points: {before} and {after}");
         })
         .unwrap();
     }
