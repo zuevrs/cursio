@@ -3977,6 +3977,11 @@ impl Server {
     }
 
     fn handle(self: &Arc<Self>, client: &Arc<Client>, request: Request) -> bool {
+        // A helper that asks for more power than the agent that starts it has is refused whole, before anything is made (`power_cap`).
+        if let Err(message) = self.check_power(&request) {
+            client.reply(&Reply::Error { pane: None, message });
+            return true;
+        }
         match request {
             Request::Hello { .. } => {}
             Request::Outside { agent, key, state, message, task, activity, session, cwd, host, pid } => {
@@ -5388,6 +5393,16 @@ mod answer_guard_tests;
 #[cfg(test)]
 #[path = "server_overlap_tests.rs"]
 mod overlap_tests;
+
+/// A helper never starts with more power than its Manager (the owner's `orch_power` A of 2026-10-24): the one look at the top of `handle` at
+/// what a `Launch` or an `OpenTab` of an agent asks for (`vendors::power` says what a line asks for and what a Manager is).
+#[path = "server_power.rs"]
+mod power_cap;
+
+/// What that look refuses and what it lets through, at the door itself and before any pane is made.
+#[cfg(test)]
+#[path = "server_power_tests.rs"]
+mod power_cap_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
