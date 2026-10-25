@@ -73,16 +73,44 @@ pub const SPEC: VendorSpec = VendorSpec {
 
 /// What the words of a Gemini CLI start line mean for its power (`power`). Gemini's default mode "Prompts for approval" (`chat_options.rs`
 /// fixture `gemini`), so it is at least `Safe`. `--yolo` is the one start word our code names: it is on our own list of the words that mean
-/// no questions (`chat_ui/window_tests/agent_sheet_never.rs`), and the fixture words the mode of that name "Auto-approves all tools".
-/// `--approval-mode` is named nowhere in our code, so it is not read.
+/// no questions (`chat_ui/window_tests/agent_sheet_never.rs`), and the fixture words the mode of that name "Auto-approves all tools". Since
+/// b191 the card also holds `-y` (the deprecated spelling of `--yolo`) and `--approval-mode` (the choices default, auto_edit, yolo and plan), from
+/// the public page `docs/cli/cli-reference.md` of `google-gemini/gemini-cli` on `main`, which the orchestrator read on 2026-10-25 (Gemini CLI is not
+/// installed on this Mac). A row at `Safe` is a flag that is NAMED and raises nothing, with its reason in `why`.
 const POWER: super::power::PowerTable = super::power::PowerTable {
     floor: super::power::Level::Safe,
-    words: &[super::power::PowerWord {
-        flags: &["--yolo"],
-        value: None,
-        level: super::power::Level::Full,
-        why: "the mode `yolo` is worded \"Auto-approves all tools\" in the fixture of chat_options.rs, and `--yolo` is on our list of words that mean no questions (agent_sheet_never.rs)",
-    }],
+    words: &[
+        super::power::PowerWord {
+            flags: &["--yolo", "-y"],
+            value: None,
+            level: super::power::Level::Full,
+            why: "the mode `yolo` is worded \"Auto-approves all tools\" in the fixture of chat_options.rs, and `--yolo` is on our list of words that mean no questions (agent_sheet_never.rs); the public cli-reference.md of gemini-cli (read on 2026-10-25) calls `-y` the deprecated spelling of it",
+        },
+        super::power::PowerWord {
+            flags: &["--approval-mode"],
+            value: Some("yolo"),
+            level: super::power::Level::Full,
+            why: "the public cli-reference.md of gemini-cli (read on 2026-10-25) lists it among the choices of --approval-mode, and the fixture of chat_options.rs words the mode \"Auto-approves all tools\"",
+        },
+        super::power::PowerWord {
+            flags: &["--approval-mode"],
+            value: Some("auto_edit"),
+            level: super::power::Level::Edits,
+            why: "the public cli-reference.md of gemini-cli (read on 2026-10-25) lists it among the choices of --approval-mode, and the fixture of chat_options.rs words its mode `autoEdit` \"Auto-approves edit tools\"",
+        },
+        super::power::PowerWord {
+            flags: &["--approval-mode"],
+            value: Some("plan"),
+            level: super::power::Level::Safe,
+            why: "not raised: the fixture of chat_options.rs words the mode \"Read-only mode\"",
+        },
+        super::power::PowerWord {
+            flags: &["--approval-mode"],
+            value: Some("default"),
+            level: super::power::Level::Safe,
+            why: "not raised: the fixture of chat_options.rs words the mode \"Prompts for approval\", which is what the floor says already",
+        },
+    ],
 };
 
 /// What the settings sheet says of Gemini CLI (`agent_sheet`). NOT SEEN on a real file (Gemini CLI is not on the Mac this was built on):
