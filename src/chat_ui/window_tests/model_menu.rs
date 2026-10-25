@@ -114,13 +114,16 @@ fn a_press_on_the_chip_opens_the_first_menu_of_rows_and_a_press_on_a_row_opens_i
 
         click_on(window, cx, "chat-model-row-effort");
         let side = drawn_again(window, cx);
-        let (list, row, level) = (side["chat-model-side"], side["chat-model-row-effort"], side["chat-model-side-row-0"]);
-        assert!(list.0 >= menu.0 + menu.2 - 0.5 && list.0 <= menu.0 + menu.2 + 8.0, "the list is at the right of the menu, and close: {list:?} {menu:?}");
-        assert!((level.1 - row.1).abs() <= 2.0, "the first line of the list is level with its row: {level:?} {row:?}");
+        // MENDED (design16_effort_slider): the row of Effort opens the effort card, not a list of rows. The card stands at the right of the menu and
+        // close, as a list does, but it has a head over its track, so its first stop is not level with the row: it is the card's TOP that is level
+        // with the menu's top, and the stops are inside it. The stops keep the names that the rows of the list had.
+        let (list, card, level) = (side["chat-model-side"], side["chat-effort-card"], side["chat-model-side-row-0"]);
+        assert!(list.0 >= menu.0 + menu.2 - 0.5 && list.0 <= menu.0 + menu.2 + 8.0, "the card is at the right of the menu, and close: {list:?} {menu:?}");
+        assert!((card.1 - menu.1).abs() <= 2.0 && within(level, card), "the card's top is level with the menu's and its first stop is inside it: {level:?} {card:?} {menu:?}");
         assert!(side.contains_key("chat-model-row-effort-lit") && !side.contains_key("chat-model-row-model-lit"), "the lit row is the open one");
-        assert!(side.contains_key("chat-model-menu"), "the first menu stays while its list is open");
+        assert!(side.contains_key("chat-model-menu"), "the first menu stays while its card is open");
         let levels = names_with(&side, "chat-setting-effort-");
-        assert_eq!(levels.len(), 5, "the five levels of Claude Code are rows, and nothing is a slider: {levels:?}");
+        assert_eq!(levels.len(), 5, "the five levels of Claude Code are the stops of the card, in the order of the track: {levels:?}");
         assert!(names_with(&side, "chat-setting-model-").is_empty(), "the list of models is not open: {:?}", names_with(&side, "chat-"));
         assert!(!side.keys().any(|name| name.starts_with("chat-level-")), "no track of levels: {:?}", names_with(&side, "chat-level"));
 
@@ -503,7 +506,11 @@ fn a_choice_sends_what_it_always_sent_the_chip_says_it_and_the_menu_is_shut(cx: 
     forget_told();
     click(cx, handle, "chat-setting-effort-low");
     assert_eq!(said_so(), [chat::Input::Set { id: "effort".into(), value: "low".into() }]);
-    assert!(!seen(cx, handle).contains_key("chat-model-menu"));
+    // MENDED (design16_effort_slider): a press on a stop of the effort card chooses and the card STAYS OPEN, so that the choice (and the show of the
+    // top stop) is seen. Return is the end of the whole menu and Escape shuts the card, as `window_tests/effort_card.rs` pins; the lists of the other
+    // rows are shut by a choice as they were.
+    let kept = seen(cx, handle);
+    assert!(kept.contains_key("chat-model-menu") && kept.contains_key("chat-effort-card"), "the card and the menu stay: {:?}", names_with(&kept, "chat-"));
     let mut low = now.clone();
     low.iter_mut().find(|setting| setting.id == "effort").expect("an effort").current = "low".into();
     let boxes = step(cx, handle, |window, cx| {
@@ -563,7 +570,13 @@ fn in_a_narrow_pane_the_menu_and_its_list_stay_inside_the_window_and_the_list_go
             assert!(open.contains_key("chat-model-side-row-0"), "{width}: its rows are drawn");
             // At the right of the menu where there is room for the list at its least width, at its left where there is room only there, and
             // where there is none on either side the list is pushed in from the window's edge and may cover the menu.
-            let least = if part == "model" { 260.0 } else { 180.0 };
+            // MENDED (design16_effort_slider): the card of Effort is as wide as it is made, 288, where the list was 180 at the least: the room
+            // that the card needs beside the menu is its own width (`least_width` in `model_menu.rs`).
+            let least = match part {
+                "model" => 260.0,
+                "effort" => crate::chat_ui::effort_card::CARD_W,
+                _ => 180.0,
+            };
             let (right, left) = (list.0 >= menu.0 + menu.2 - 0.5, list.0 + list.2 <= menu.0 + 0.5);
             let (room_right, room_left) = (menu.0 + menu.2 + 2.0 + least + 4.0 <= width, menu.0 - 2.0 - least >= 4.0);
             if room_right {
