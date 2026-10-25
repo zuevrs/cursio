@@ -73,11 +73,15 @@ fn the_first_menu_of_the_model_has_the_mode_the_context_the_plan_and_a_plugin_un
         assert_eq!(assert_the_bar(&rest, "with everything told"), AT_REST, "a Thread with its context told, its plan told and a plugin has the same four things");
         click_on(window, cx, "chat-setting-model");
         let open = drawn_again(window, cx);
+        // MENDED for `build43_effort_in_menu`: how much it thinks is no row any more, it is the block of the levels under the last row (checked below);
+        // the rows are the model, and under the second hairline the mode, the context, the plan and the plugin, in the order of the old bar.
         assert_eq!(
             rows_of_the_menu(&open),
-            ["chat-model-row-effort", "chat-model-row-model", "chat-model-row-mode", "chat-model-row-usage", "chat-model-row-left", "chat-model-row-plugin-demo-review"],
-            "how much it thinks and the model, and under the second hairline the mode, the context, the plan and the plugin, in the order of the old bar"
+            ["chat-model-row-model", "chat-model-row-mode", "chat-model-row-usage", "chat-model-row-left", "chat-model-row-plugin-demo-review"],
+            "the model, and under the second hairline the mode, the context, the plan and the plugin, in the order of the old bar; how much it thinks is the block below them"
         );
+        let (last, block) = (open["chat-model-row-plugin-demo-review"], open.get("chat-effort-card").copied().unwrap_or_else(|| panic!("the levels are the block of the menu: {:?}", names_with(&open, "chat-"))));
+        assert!(block.1 >= last.1 + last.3, "the block of the levels is under the last row: {last:?} {block:?}");
         // The hairline: there is room between the model's row and the mode's that the rows below do not have between themselves.
         let gap = |upper: &str, lower: &str| open[lower].1 - (open[upper].1 + open[upper].3);
         let (rule, between) = (gap("chat-model-row-model", "chat-model-row-mode"), gap("chat-model-row-mode", "chat-model-row-usage"));

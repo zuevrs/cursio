@@ -441,11 +441,23 @@ fn the_search_is_there_with_thirty_models_and_not_with_three_and_the_rest_of_the
     // The same rows: as high, and in the same place from the left (the list stands beside the same row of the first menu); the first menu
     // is the same too, and neither list has the levels: those are the list of the row above.
     let (a, b) = (few["chat-setting-model-llm-router-deepseek"], many["chat-setting-model-anthropic-claude-opus-4-5"]);
-    assert!((a.3 - b.3).abs() <= 0.5 && (a.0 - b.0).abs() <= 0.5, "a row of three and a row of thirty look the same: {a:?} {b:?}");
-    assert_eq!(few["chat-model-menu"].2, many["chat-model-menu"].2, "the first menu is as wide whatever the models are: {:?} {:?}", few["chat-model-menu"], many["chat-model-menu"]);
+    // MENDED for `build43_effort_in_menu`: the agent of the thirty models has five levels, which are the block of its first menu, and a panel as wide as
+    // the block needs (296); omp's three have two levels, which stay a row and a list, and the panel of 264. So the list stands the same distance from
+    // the RIGHT edge of its own menu (it stood at the same x from the window's left when the two panels were as wide), and the panels differ by the
+    // block's width and nothing else: what the models are changes none of it.
+    let (menu_a, menu_b) = (few["chat-model-menu"], many["chat-model-menu"]);
+    assert!((a.3 - b.3).abs() <= 0.5 && ((a.0 - (menu_a.0 + menu_a.2)) - (b.0 - (menu_b.0 + menu_b.2))).abs() <= 0.5, "a row of three and a row of thirty look the same: {a:?} {b:?}");
+    assert!(((menu_b.2 - menu_a.2) - (crate::chat_ui::effort_card::CARD_W + 8.0 - 264.0)).abs() <= 0.5, "the first menu is as wide as its levels need, whatever the models are: {menu_a:?} {menu_b:?}");
     for boxes in [&few, &many] {
-        assert!(names_with(boxes, "chat-level-").is_empty() && names_with(boxes, "chat-setting-effort-").is_empty() && !boxes.contains_key("chat-model-thinking"), "the levels are the list of Effort: {boxes:?}");
+        let card = boxes.get("chat-effort-card").copied();
+        assert!(names_with(boxes, "chat-level-").is_empty() && !boxes.contains_key("chat-model-thinking"), "the levels are no track of the old kind: {boxes:?}");
+        // Where the agent has a block, its stops are inside it and no row of the list; where it has none, there are no stops at all.
+        assert!(
+            names_with(boxes, "chat-setting-effort-").iter().all(|stop| card.is_some_and(|card| super::effort_menu_block::within(boxes[stop], card))),
+            "the levels are the stops of the block, not the rows of a list: {boxes:?}"
+        );
     }
+    assert!(!few.contains_key("chat-effort-card") && many.contains_key("chat-effort-card"), "five levels are a block and two are a list: {:?} {:?}", names_with(&few, "chat-"), names_with(&many, "chat-"));
     assert!((field.3 - 28.0).abs() <= 0.5 && field.0 >= b.0 - 1.0, "the field is a line like the rest, in the column of the rows: {field:?} {b:?}");
     // The keyboard is in the field when the menu has opened: what is typed is what is searched for.
     cx.update_window(handle, |_, window, cx| window.input("gemini", cx)).unwrap();
@@ -468,7 +480,12 @@ fn the_search_is_there_with_thirty_models_and_not_with_three_and_the_rest_of_the
     cx.update_window(handle, |_, window, cx| window.input(" zzz", cx)).unwrap();
     let nothing = cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap();
     assert!(names_with(&nothing, "chat-setting-model-").is_empty() && nothing.contains_key("chat-model-nothing"), "a query that nothing has: {nothing:?}");
-    assert!(names_with(&nothing, "chat-setting-").iter().all(|name| name.matches('-').count() < 3), "and nothing to choose: {nothing:?}");
+    // MENDED for `build43_effort_in_menu`: the agent of the thirty models has five levels, whose stops (`chat-setting-effort-*`) stand in the first menu
+    // beside the list while words are typed; they are no row of the list, so the rows that are looked for are the others.
+    assert!(
+        names_with(&nothing, "chat-setting-").iter().all(|name| name.matches('-').count() < 3 || name.starts_with("chat-setting-effort-")),
+        "and nothing to choose: {nothing:?}"
+    );
     // The words taken back, the whole list is back: thirty models, with the first menu beside it.
     cx.update_window(handle, |_, window, cx| {
         for _ in 0.."gemini zzz".len() {
@@ -478,7 +495,8 @@ fn the_search_is_there_with_thirty_models_and_not_with_three_and_the_rest_of_the
     .unwrap();
     let back = cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap();
     assert_eq!(names_with(&back, "chat-setting-model-").len(), 30, "every model is back: {back:?}");
-    assert!(back.contains_key("chat-model-row-effort") && back.contains_key("chat-model-row-model"), "and the first menu is still there: {back:?}");
+    // MENDED for `build43_effort_in_menu`: the first menu is the row of the model and the block of the levels under it (the row Effort is gone).
+    assert!(back.contains_key("chat-effort-card") && back.contains_key("chat-model-row-model"), "and the first menu is still there: {back:?}");
     cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
 }
 
@@ -831,8 +849,11 @@ fn codex_2_2_2_has_its_model_in_the_bar_what_is_as_it_is_by_default_in_the_menu_
         click_on(window, cx, "chat-setting-model");
         let first = drawn_again(window, cx);
         let rows = names_with(&first, "chat-model-row-");
-        assert_eq!(rows, ["chat-model-row-effort", "chat-model-row-model", "chat-model-row-mode", "chat-model-row-collaboration-mode"], "from the top");
-        assert!(names_with(&first, "chat-").iter().all(|name| !name.contains("fast")), "Fast mode is no row of the first menu: {:?}", names_with(&first, "chat-"));
+        // MENDED for `build43_effort_in_menu`: Effort is no row, its levels are the block under the rows (it stands in the first menu); and the search
+        // for Fast mode looks for its own name (`fast-mode`): the block has a label `Faster`, named `chat-effort-faster`, which a bare `fast` found.
+        assert_eq!(rows, ["chat-model-row-model", "chat-model-row-mode", "chat-model-row-collaboration-mode"], "from the top, and the levels are the block under them");
+        assert!(first.contains_key("chat-effort-card") && !first.contains_key("chat-model-row-effort"), "Codex's levels are the block of the menu: {:?}", names_with(&first, "chat-"));
+        assert!(names_with(&first, "chat-").iter().all(|name| !name.contains("fast-mode")), "Fast mode is no row of the first menu: {:?}", names_with(&first, "chat-"));
         click_on(window, cx, "chat-model-row-collaboration-mode");
         let open = drawn_again(window, cx);
         for row in ["chat-setting-collaboration_mode-default", "chat-setting-collaboration_mode-plan", "chat-menu-collaboration_mode-note"] {

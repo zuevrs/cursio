@@ -94,12 +94,14 @@ fn codex_has_fast_mode_in_the_menu_of_the_model_under_how_much_it_thinks_and_not
         names_with(&dots, "chat-")
     );
 
-    // The first menu of the model has Effort (Codex's four levels) and Model; the list of models has ONE row for Fast mode at its top, a
-    // switch with no On and no Off, and what it is for in the adapter's own words, said once, and under it the models.
+    // The first menu of the model has Model and, under it, the block of Codex's four levels (MENDED for `build43_effort_in_menu`: it had a row Effort
+    // over Model); the list of models has ONE row for Fast mode at its top, a switch with no On and no Off, and what it is for in the adapter's own
+    // words, said once, and under it the models.
     let open = menu_boxes(cx, handle, &terminal, &view, who, &items, chip_of(&items, "model"));
     let name = |at: &str| *open.get(at).unwrap_or_else(|| panic!("{at} is in the menu of the model: {:?}", names_with(&open, "chat-")));
-    let (effort, model_row) = (name("chat-model-row-effort"), name("chat-model-row-model"));
-    assert!(effort.1 < model_row.1, "Effort is the row over Model: {effort:?} {model_row:?}");
+    let (effort, model_row) = (name("chat-effort-card"), name("chat-model-row-model"));
+    assert!(!open.contains_key("chat-model-row-effort"), "the levels are no row: {:?}", names_with(&open, "chat-"));
+    assert!(model_row.1 + model_row.3 <= effort.1, "the block of the levels is under the row Model: {effort:?} {model_row:?}");
     let (fast, title, note) = (name("chat-setting-fast-mode-switch"), name("chat-menu-fast-mode-switch-title"), name("chat-menu-fast-mode-switch-note"));
     assert!(fast.1 <= title.1 && title.1 + title.3 <= note.1 && note.1 + note.3 <= fast.1 + fast.3 + 0.5, "its name, then what it is for, inside its row: {title:?} {note:?} {fast:?}");
     assert!(
@@ -111,7 +113,13 @@ fn codex_has_fast_mode_in_the_menu_of_the_model_under_how_much_it_thinks_and_not
     let models = names_with(&open, "chat-setting-model-");
     assert_eq!(models.len(), 2, "the two models are the rows after it: {:?}", names_with(&open, "chat-"));
     assert!(fast.1 + fast.3 <= open[&models[0]].1, "and Fast mode is over them, at the top of the list: {fast:?} {:?}", open[&models[0]]);
-    assert!(names_with(&open, "chat-level-").is_empty() && names_with(&open, "chat-setting-effort-").is_empty(), "the levels are the list of Effort, not of this one: {:?}", names_with(&open, "chat-"));
+    // MENDED for `build43_effort_in_menu`: Codex's levels are named by its own setting (`reasoning_effort`) and are the stops of the block, not rows of this list.
+    let stops = names_with(&open, "chat-setting-reasoning_effort-");
+    assert!(
+        names_with(&open, "chat-level-").is_empty() && !stops.is_empty() && stops.iter().all(|stop| super::effort_menu_block::within(open[stop], effort)),
+        "the levels are the stops of the block, not rows of the list of models: {:?}",
+        names_with(&open, "chat-")
+    );
     assert!(!open.contains_key("chat-setting-collaboration_mode-default"), "the Collaboration mode is not a row of the model's menu: {:?}", names_with(&open, "chat-"));
 
     // A press on the row asks the agent for the other value of the option, and shuts the menu.

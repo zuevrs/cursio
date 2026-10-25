@@ -1310,8 +1310,9 @@ fn a_chip_of_the_model_that_is_wider_than_the_row_gives_up_how_much_it_thinks_fi
 #[gpui_kit::test]
 fn the_chip_of_the_model_opens_the_first_menu_and_its_list_of_models_has_the_models_and_no_agents(cx: &mut TestAppContext) {
     use crate::chat_options::fixtures;
-    // The menu of every other chip is the menu of its setting; the model's is a short menu of rows (Effort and Model for Claude Code), and
-    // what each says is chosen in the list that opens beside it.
+    // The menu of every other chip is the menu of its setting; the model's is a short menu of rows (Model for Claude Code, with the block of its
+    // levels under the row: MENDED for `build43_effort_in_menu`, it had a row Effort too), and what the row says is chosen in the list that opens
+    // beside it.
     let items = fixtures::learned(&fixtures::claude_code());
     let at = items.iter().position(|setting| setting.id == "model").expect("Claude Code has a model");
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![Event::Settings { items: items.clone() }]);
@@ -1321,21 +1322,27 @@ fn the_chip_of_the_model_opens_the_first_menu_and_its_list_of_models_has_the_mod
         window.render_frame(cx);
         window.click(("setting", at), cx);
         let first = drawn_again(window, cx);
-        assert!(first.contains_key("chat-model-menu") && first.contains_key("chat-model-row-effort") && first.contains_key("chat-model-row-model"), "{first:?}");
-        assert!(names_with(&first, "chat-setting-model-").is_empty() && names_with(&first, "chat-setting-effort-").is_empty(), "no list is open before a row is pressed: {first:?}");
+        assert!(first.contains_key("chat-model-menu") && first.contains_key("chat-effort-card") && first.contains_key("chat-model-row-model") && !first.contains_key("chat-model-row-effort"), "{first:?}");
+        assert!(names_with(&first, "chat-setting-model-").is_empty() && !first.contains_key("chat-model-side"), "no list is open before a row is pressed: {first:?}");
+        // The five levels are the stops of the block, in the agent's order from the left, the first menu has them as it opens.
+        let stops = names_with(&first, "chat-setting-effort-");
+        assert_eq!(stops, ["default", "low", "medium", "high", "max"].map(|level| format!("chat-setting-effort-{level}")), "{first:?}");
         // Every model, the one in use checked, and nothing after them (going on with another agent is the door of the head's name).
         let boxes = open_part(window, cx, "model");
         let top = |name: &str| boxes.get(name).unwrap_or_else(|| panic!("no {name} in the open menu: {boxes:?}")).1;
         let (first_model, last_model) = (top("chat-setting-model-default"), top("chat-setting-model-haiku"));
         assert!(first_model < last_model, "the models are in the agent's order: {first_model} {last_model}");
-        assert!(!boxes.keys().any(|name| name.starts_with("chat-setting-effort-") || name.starts_with("chat-level-")), "the levels are the list of Effort: {boxes:?}");
+        // MENDED for `build43_effort_in_menu`: the levels are the stops of the block that stands in the menu while this list is open as well, not rows of the list.
+        let block = boxes["chat-effort-card"];
+        assert!(
+            !boxes.keys().any(|name| name.starts_with("chat-level-")) && names_with(&boxes, "chat-setting-effort-").iter().all(|stop| super::effort_menu_block::within(boxes[stop], block)),
+            "the levels are the stops of the block, no rows of the list of models: {boxes:?}"
+        );
         assert!(!boxes.keys().any(|name| name.starts_with("chat-setting-agent-")), "the model's menu has no rows to switch agent: {boxes:?}");
         assert!(!boxes.contains_key("chat-model-levels-note"), "an agent that has levels to choose says nothing of them: {boxes:?}");
-        // The five levels are rows of the list of Effort, in the agent's order from the top, the one in use checked.
-        let effort = open_part(window, cx, "effort");
-        let rows = names_with(&effort, "chat-setting-effort-");
-        assert_eq!(rows, ["default", "low", "medium", "high", "max"].map(|level| format!("chat-setting-effort-{level}")), "{effort:?}");
-        assert!(names_with(&effort, "chat-setting-model-").is_empty(), "and the list of models went when this one came: {effort:?}");
+        // The five levels stay the stops of the block, in the agent's order from the left, while the list of models is open.
+        let rows = names_with(&boxes, "chat-setting-effort-");
+        assert_eq!(rows, ["default", "low", "medium", "high", "max"].map(|level| format!("chat-setting-effort-{level}")), "{boxes:?}");
     })
     .unwrap();
 }
