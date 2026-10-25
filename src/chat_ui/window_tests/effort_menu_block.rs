@@ -23,7 +23,7 @@ const PANEL_AIR: f32 = 8.0;
 const PLAIN_PANEL: f32 = 264.0;
 
 /// Whether `inner` is inside `outer`, to half a point.
-fn within(inner: (f32, f32, f32, f32), outer: (f32, f32, f32, f32)) -> bool {
+pub(super) fn within(inner: (f32, f32, f32, f32), outer: (f32, f32, f32, f32)) -> bool {
     inner.0 >= outer.0 - 0.5 && inner.1 >= outer.1 - 0.5 && inner.0 + inner.2 <= outer.0 + outer.2 + 0.5 && inner.1 + inner.3 <= outer.1 + outer.3 + 0.5
 }
 
@@ -32,14 +32,19 @@ fn first_menu(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entit
     menu_over(cx, handle, terminal, view, &settings_with(list, lit))
 }
 
-/// The first menu of the model's chip over the settings `items`: a press on the chip and nothing else, so that no list is open.
+/// The first menu of the model's chip over the settings `items` of Claude: a press on the chip and nothing else, so that no list is open.
 pub(super) fn menu_over(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, items: &[chat::Setting]) -> Boxes {
+    menu_as(cx, handle, terminal, view, "Claude", items)
+}
+
+/// The same for the agent that calls itself `who` (its look is its own).
+pub(super) fn menu_as(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, who: &str, items: &[chat::Setting]) -> Boxes {
     cx.update_window(handle, |_, window, cx| {
         close_menu(window, cx);
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
         window.bounds_changed(cx);
         terminal.update(cx, |terminal, cx| {
-            let hello = Event::Hello { who: "Claude".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) };
+            let hello = Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) };
             terminal.hears(&[hello, Event::Settings { items: items.to_vec() }], cx);
         });
         view.update(cx, |_, cx| cx.notify());
