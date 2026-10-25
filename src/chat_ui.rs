@@ -149,8 +149,6 @@ mod mascot;
 mod effort_card;
 // A letter typed while the keyboard is on the words of a Thread goes to the field (`build35_letter_on_words`).
 mod letter_on_words;
-// mock: design18_thread_alive
-mod live_line;
 
 // The scale that the conversation is set on. Every room between rows, every padding and every gap is one of these five steps, so
 // that the rhythm is the same wherever it is looked at: a tight list (S1), the gap inside a row (S2), the gap between the rows of a
