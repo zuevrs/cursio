@@ -613,13 +613,7 @@ impl Render for ChatView {
                 // Command-F, Command-G and Shift-Command-G are the window's find of a terminal; with the keyboard in the chat they are the
                 // chat's own (asked before the window is: the one that stops it takes it).
                 .capture_action(cx.listener(|this, _: &OpenFind, window, cx| {
-                    // With the sheet of omp's settings open it is the sheet's search that Command-F goes to.
-                    if let Some(open) = &this.omp_sheet {
-                        open.sheet.update(cx, |sheet, cx| sheet.look(window, cx));
-                    } else if this.agent_sheet.is_none() {
-                        // The sheet of another agent has no search, and the find of the Thread behind it is not for the person.
-                        this.open_find(window, cx);
-                    }
+                    this.find_by_key(window, cx);
                     cx.stop_propagation();
                 }))
                 .capture_action(cx.listener(|this, _: &FindNext, _, cx| {

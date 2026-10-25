@@ -1335,6 +1335,7 @@ impl Render for Workspace {
             self.focus_current(window, cx);
         }
         self.card_keep_keyboard(window, cx);
+        self.panels_keep_keyboard(window, cx);
         self.ship_keep(window, cx);
         // The chrome is laid out in design points: what the window says is divided by the scale, and `px` multiplies it back.
         crate::scale::apply(window);

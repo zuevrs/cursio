@@ -68,6 +68,20 @@ pub(super) enum Side {
     Right,
 }
 
+/// Which panel a stop of the Tab key made by `card_stop_handle` stands in, by its name: the rows and the head of the sessions and the usage
+/// foot are the left panel's, every other is the right panel's. None for the stops that are no panel's: the tabs, the sidebar's tabs and the
+/// heads of the panes, and the file or the change that is looked at over the panes (`preview-`, `peek-`).
+pub(super) fn panel_of_stop(name: &str) -> Option<Side> {
+    const CHROME: [&str; 5] = ["tab-", "side-tab-", "pane-head-", "preview-", "peek-"];
+    if CHROME.iter().any(|prefix| name.starts_with(prefix)) {
+        None
+    } else if name.starts_with("session") || name == "card-usage" {
+        Some(Side::Left)
+    } else {
+        Some(Side::Right)
+    }
+}
+
 /// How wide the switch of the Changes is (Uncommitted, Branch and Staged, each with the room round its word), and what the list that
 /// holds it (`card-changes-list`) keeps at each side. The switch does not shrink: a panel narrower than it and its room draws the last
 /// word outside the window. Measured in a scripted run (`changes-scope`), as `HEAD_SWITCH` is.
@@ -197,6 +211,30 @@ impl Workspace {
         match side {
             Side::Left => sessions > 0.0 || (self.files.sessions.open && left > 0.0),
             Side::Right => files > 0.0,
+        }
+    }
+
+    /// The keyboard does not stay in a panel that is not drawn. A stop of the Tab key inside the panel (the Files tree, the list of changes,
+    /// the rows of the sessions) is a handle that lives only while its element is drawn, and a key pressed while the keyboard is on a handle
+    /// that is not in the frame is heard by nothing at all, shortcuts included. `Cmd-B` on the tree, the button, the palette, and a window
+    /// made too narrow for the panel (`fit_docks`) all take the panel out of the frame under the keyboard: the pane in front has it back.
+    /// The stops of the chrome that is no panel's (the tabs, the heads of the panes, the file or the change that is looked at) are not asked.
+    /// Called with every frame.
+    pub(super) fn panels_keep_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (left, right) = (self.dock_drawn(Side::Left, window), self.dock_drawn(Side::Right, window));
+        if left && right {
+            return;
+        }
+        let lost = self.files.card.stops.borrow().iter().any(|(name, stop)| {
+            let drawn = match panel_of_stop(name) {
+                Some(Side::Left) => left,
+                Some(Side::Right) => right,
+                None => true,
+            };
+            !drawn && stop.contains_focused(window, cx)
+        });
+        if lost {
+            self.focus_current(window, cx);
         }
     }
 
