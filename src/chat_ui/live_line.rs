@@ -253,7 +253,9 @@ fn line_el(shown: &Shown, theme: Theme) -> AnyElement {
         .child(verb)
         .when(!line.rest.is_empty(), |this| this.child(rest_el(&line.verb, &line.rest)))
         .when_some(line.time.clone(), |this, time| this.child(div().flex_none().child(SharedString::from(format!("\u{b7} {time}")))));
-    named(in_column(inner), || "chat-live-line".to_string()).when(shown.alpha < 1.0, |this| this.opacity(shown.alpha)).into_any_element()
+    let line = named(in_column(inner), || "chat-live-line".to_string()).when(shown.alpha < 1.0, |this| this.opacity(shown.alpha));
+    // The opacity is also told to the probe, as the other fades of the Thread tell theirs, so that a script's `track` reads the fade from the boxes.
+    crate::probe::with_opacity(shown.alpha, (0.0, 0.0), line)
 }
 
 /// The row with the line hung under its own bottom edge, in the room that the list keeps there, when it is the last row of the list

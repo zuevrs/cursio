@@ -9,7 +9,8 @@ use crate::chat::{Event, How};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-type Boxes = BTreeMap<String, (f32, f32, f32, f32)>;
+type Placed = (f32, f32, f32, f32);
+type Boxes = BTreeMap<String, Placed>;
 
 fn message(text: &str) -> Event {
     Event::User { text: text.into(), queued: false, files: Vec::new() }
@@ -87,6 +88,23 @@ fn the_line_is_not_there_at_send_and_comes_three_hundred_milliseconds_after_it_u
     assert!((0.0..=12.0).contains(&air), "the line is just under the last row, {air} points: {line:?} under {last:?}");
     assert!(line.3 <= 28.0, "one line, not a box of lines: {line:?}");
     assert!(boxes.contains_key("chat-edge"), "the pill stays as it was");
+}
+
+#[gpui_kit::test]
+fn the_line_fades_in_over_a_hundred_and_fifty_milliseconds_and_the_probe_is_told_each_step_of_it(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, at_send());
+    drawn(cx, handle, &view, 860.0, 900.0);
+    pass(300);
+    drawn(cx, handle, &view, 860.0, 900.0);
+    let opacity = || crate::probe::drawn_of("chat-live-line").expect("the line is drawn").4;
+    assert!(opacity() < 0.05, "the frame in which it comes has it not yet seen: {}", opacity());
+    pass(75);
+    drawn(cx, handle, &view, 860.0, 900.0);
+    assert!((0.3..=0.7).contains(&opacity()), "half way through it is half seen: {}", opacity());
+    pass(75);
+    drawn(cx, handle, &view, 860.0, 900.0);
+    assert!(opacity() > 0.99, "after 150 ms it is whole: {}", opacity());
 }
 
 #[gpui_kit::test]
@@ -250,7 +268,7 @@ fn with_line(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Cha
     drawn(cx, handle, view, width, height)
 }
 
-fn said_boxes(boxes: &Boxes) -> Vec<(&str, (f32, f32, f32, f32))> {
+fn said_boxes(boxes: &Boxes) -> Vec<(&str, Placed)> {
     boxes.iter().filter(|(name, _)| name.starts_with("chat-said-")).map(|(name, found)| (name.as_str(), *found)).collect()
 }
 
