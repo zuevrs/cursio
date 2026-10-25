@@ -38,6 +38,11 @@ fn open(cx: &mut TestAppContext, width: f32, name: &str, quiet: bool) -> Scene {
 
 /// The same, and `asking` has the pane of the tab stopped at a question from its first frame.
 fn open_with(cx: &mut TestAppContext, width: f32, name: &str, quiet: bool, asking: bool) -> Scene {
+    open_full(cx, width, name, quiet, asking, false)
+}
+
+/// The same, and `covered` has a sheet of the shell over the window from its first frame.
+fn open_full(cx: &mut TestAppContext, width: f32, name: &str, quiet: bool, asking: bool, covered: bool) -> Scene {
     let guard = crate::probe::lock_window();
     let dir = folder(name);
     let path = dir.join("update.json");
@@ -60,6 +65,7 @@ fn open_with(cx: &mut TestAppContext, width: f32, name: &str, quiet: bool, askin
                 }
                 ws.update.installed = INSTALLED.to_string();
                 ws.update.repo = Some(REPO.to_string());
+                ws.update.covered = covered;
                 ws.update.path = at;
                 let shown = if quiet { NEWEST.to_string() } else { String::new() };
                 ws.update.learn(Record { answered: update_check::now(), newest: NEWEST.to_string(), shown, ..Record::default() });
@@ -401,4 +407,45 @@ fn a_window_of_another_computer_has_no_mark_and_no_card(cx: &mut TestAppContext)
     });
     let all = boxes(cx, handle);
     assert!(!drawn(&all, "update-card") && !drawn(&all, "update-mark"), "{:?}", all.keys().collect::<Vec<_>>());
+}
+
+/// The shell says that a sheet came (`true`) or went.
+fn cover(cx: &mut TestAppContext, workspace: &Entity<Workspace>, covered: bool) {
+    cx.update(|cx| workspace.update(cx, |ws, cx| ws.set_update_covered(covered, cx)));
+}
+
+#[gpui_kit::test]
+fn a_sheet_over_the_window_keeps_the_card_back_until_it_is_gone_and_the_mark_stays(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace, path) = open_full(cx, 1440.0, "covered", false, false, true);
+    let all = boxes(cx, handle);
+    assert!(!drawn(&all, "update-card"), "the card is not drawn beside a sheet: {:?}", all.keys().collect::<Vec<_>>());
+    assert!(drawn(&all, "update-mark"), "the mark is the bar's, under the sheet's veil, as the rest of the bar");
+    assert_eq!(cx.update(|cx| workspace.read(cx).update.record.shown.clone()), "", "a card that was not drawn is not kept as shown");
+    assert!(!path.exists() || Record::load(&path).shown.is_empty(), "nor in the file");
+    // The sheet is gone: the card comes, once.
+    cover(cx, &workspace, false);
+    assert!(drawn(&boxes(cx, handle), "update-card"));
+    assert_eq!(cx.update(|cx| workspace.read(cx).update.record.shown.clone()), NEWEST);
+    // A sheet that comes while the card is up takes it away for the time it is there, and it is the same card after: not put away, not new.
+    cover(cx, &workspace, true);
+    assert!(!drawn(&boxes(cx, handle), "update-card"));
+    cover(cx, &workspace, false);
+    assert!(drawn(&boxes(cx, handle), "update-card"));
+}
+
+#[gpui_kit::test]
+fn a_sheet_that_comes_while_the_list_is_open_puts_the_list_away_and_the_mark_opens_it_again(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace, _path) = open(cx, 1440.0, "covered-list", true);
+    click(cx, handle, "", "update-mark");
+    assert!(drawn(&boxes(cx, handle), "update-list"));
+    cover(cx, &workspace, true);
+    let all = boxes(cx, handle);
+    assert!(!drawn(&all, "update-list") && drawn(&all, "update-mark"), "{:?}", all.keys().collect::<Vec<_>>());
+    // It does not come back by itself when the sheet goes (the keyboard it held went to the sheet): the mark opens it. The version had
+    // its card, so none comes either.
+    cover(cx, &workspace, false);
+    let all = boxes(cx, handle);
+    assert!(!drawn(&all, "update-list") && !drawn(&all, "update-card"), "{:?}", all.keys().collect::<Vec<_>>());
+    click(cx, handle, "", "update-mark");
+    assert!(drawn(&boxes(cx, handle), "update-list"));
 }
