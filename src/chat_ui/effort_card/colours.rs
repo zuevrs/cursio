@@ -79,9 +79,10 @@ pub fn colours(theme: &Theme, look: &EffortLook, place: f32) -> Colours {
     let handle_ring = theme::readable(theme::mix(theme.text, well, 0.4), well, SEEN + SEEN_SLACK);
     let glyph = theme::readable(theme::mix(base, theme.text, 0.1), handle, SEEN + SEEN_SLACK + 0.5);
 
-    let show_ground = theme::mix(well, base, if dark { 0.14 } else { 0.10 });
-    let cell_off = theme::mix(show_ground, base, if dark { 0.34 } else { 0.30 });
-    let cell_on = theme::mix(base, glow, if dark { 0.88 } else { 0.55 });
+    // The ground of the show is the menu's own colour with a hint of the look, so that a lit cell is a light on it and not one brown among browns.
+    let show_ground = theme::mix(card, base, if dark { 0.08 } else { 0.10 });
+    let cell_off = theme::mix(show_ground, base, if dark { 0.22 } else { 0.24 });
+    let cell_on = theme::mix(base, glow, if dark { 0.92 } else { 0.55 });
 
     let name = theme::readable(theme::mix(base, glow, 0.35 + 0.55 * lift), card, WORDS);
     let dot_on_fill = firmed(handle, 0.70, fill_to);
