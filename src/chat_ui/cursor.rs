@@ -670,7 +670,7 @@ impl ChatView {
 
     /// What was done with the selection is done: nothing is selected and the bar is gone. The keyboard, which the press that selected put on the
     /// words, goes back to the field to write in: words take no letters, and a letter typed after Escape would be lost there.
-    fn let_go_of_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn let_go_of_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         gpui_kit::base::TextSelection::clear(window, cx);
         self.picked = None;
         self.his_pick = None;
