@@ -16,6 +16,8 @@ mod include;
 mod words_tests;
 #[cfg(test)]
 mod timeout_tests;
+#[cfg(test)]
+mod power_tests;
 /// The name of a task from what it was asked to do: only the window asks for it.
 #[cfg(feature = "gui")]
 mod name;
@@ -1691,8 +1693,10 @@ fn new_task_in(config: &Config, rest: &[String]) -> Result<i32, String> {
         .transpose()?;
     let parent_pane = crate::control::current_pane()
         .or_else(|| args.option(&["--pane"]).and_then(|p| p.trim().parse::<u32>().ok()));
-    if agent.is_some() {
+    if let Some(agent) = &agent {
         crate::control::check_local_parent_caps(config, parent_pane)?;
+        // The server refuses a helper of more power than its Manager when it is launched (`Server::check_power`), after the folder is made.
+        crate::control::check_helper_power(parent_pane, &[agent.command.as_str()])?;
     }
     let project = look(&repo_of(&args)?)?;
     let cow = if args.flag(&["--no-cow"]) {

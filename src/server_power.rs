@@ -37,7 +37,7 @@ pub(super) fn reads() -> usize {
 }
 
 impl Pane {
-    /// The words the agent in this pane was started with, read from its process tree (`power::agent_words_under`).
+    /// The words the agent in this pane was started with, read from its process tree (`power::agent_words_below`).
     fn agent_words(&self) -> Option<Vec<String>> {
         #[cfg(test)]
         {
@@ -45,7 +45,7 @@ impl Pane {
             TEST_WORDS.with(|table| table.borrow().get(&self.id).cloned())
         }
         #[cfg(not(test))]
-        power::agent_words_under(self.pid)
+        power::agent_words_below(self.pid, None)
     }
 }
 
