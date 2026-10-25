@@ -32,11 +32,17 @@ use gpui_kit::base::{Slider as Behaviour, SliderIndicator, SliderTrack};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::{Focusable, FontWeight, Hsla, Subscription};
 use std::time::{Duration, Instant};
+use unicode_segmentation::UnicodeSegmentation;
 
 /// How near an end of the track the stop that is `Recommended` may be and its words stand under it: half of them is 34 points, and the rest is air.
 const RECOMMENDED_NEAR: f32 = 40.0;
 /// How far below its place a letter of a name starts, in points: it rises as it comes in (the pattern of `motion::arrive`).
 const LETTER_RISE: f32 = 5.0;
+/// The most `char`s of a level's name that the head says, with the ellipsis of a cut one among them. The head is 264 points wide inside the block;
+/// the title, the gap and the arrow that puts the level back take some 80 of them, and the name is 15 points on a medium weight, some 8.5 a letter, so
+/// 20 letters are about 170 points and leave air. The agents' own names are short (`Extra High`, `Provider default`: 16): the cut is for a name that
+/// an agent gives in words, and it is made WHOLE (`shown_name`), because a name is drawn by the letter and a half letter is a picture of nothing.
+pub const NAME_MOST: usize = 20;
 
 /// What the card tells the menu it stands in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -345,12 +351,22 @@ impl EffortCard {
     }
 }
 
-/// A letter of the name, `came` of the way in (0 not there, 1 as written): it grows out of a blur, which is the letter twice more, a little to
-/// each side and faint, drawing together as it comes, and it rises from a little below its place as it does (the offset of the drawing, so that
-/// nothing moves under it).
-fn letter(ch: char, ink: Hsla, came: f32) -> AnyElement {
-    let ch = if ch == ' ' { '\u{a0}' } else { ch };
-    let one = |ink: Hsla| div().flex_none().text_color(ink).child(SharedString::from(ch.to_string()));
+/// What the head says of a level named `name`: the name whole where it has `NAME_MOST` chars at most, else its first whole grapheme clusters
+/// (`graphemes::head`: never half a family of emoji, a flag or a letter with its accents) and an ellipsis in the last of the places, so that the
+/// shown name is never longer than `NAME_MOST` chars either.
+pub fn shown_name(name: &str) -> String {
+    if name.chars().count() <= NAME_MOST {
+        return name.to_string();
+    }
+    format!("{}\u{2026}", crate::graphemes::head(name, NAME_MOST - 1).trim_end())
+}
+
+/// A letter of the name (a whole grapheme cluster: a letter with its accents, an emoji with its skin tone), `came` of the way in (0 not there,
+/// 1 as written): it grows out of a blur, which is the letter twice more, a little to each side and faint, drawing together as it comes, and it
+/// rises from a little below its place as it does (the offset of the drawing, so that nothing moves under it).
+fn letter(cluster: &str, ink: Hsla, came: f32) -> AnyElement {
+    let cluster = if cluster == " " { "\u{a0}" } else { cluster };
+    let one = |ink: Hsla| div().flex_none().text_color(ink).child(SharedString::from(cluster.to_string()));
     if came >= 1.0 {
         return one(ink).into_any_element();
     }
@@ -370,7 +386,7 @@ fn letter(ch: char, ink: Hsla, came: f32) -> AnyElement {
 fn name_of(label: &str, ink: Hsla, since: Option<Duration>) -> Div {
     let row = div().flex().items_center().whitespace_nowrap();
     match since {
-        Some(elapsed) => row.children(label.chars().enumerate().map(|(index, ch)| letter(ch, ink, rhythm::letter_in(index, elapsed)))),
+        Some(elapsed) => row.children(label.graphemes(true).enumerate().map(|(index, cluster)| letter(cluster, ink, rhythm::letter_in(index, elapsed)))),
         None => row.text_color(ink).child(SharedString::from(label.to_string())),
     }
 }
@@ -399,15 +415,17 @@ impl Render for EffortCard {
         let place = self.placed(target, held, motion, now);
         let top = place >= paint::TOP_FROM;
         let stop = &stops.stops[shown];
-        let label = match (shown == stops.top(), look.word) {
+        let said = match (shown == stops.top(), look.word) {
             (true, Some(word)) => word.to_string(),
             _ => stop.label.clone(),
         };
+        // What is drawn is the cut name, and what is said to a screen reader (and to a script) is the whole one.
+        let label = shown_name(&said);
         if self.name_stop != Some(shown) {
             self.name_since = (motion && self.name_stop.is_some()).then_some(now);
             self.name_stop = Some(shown);
         }
-        let name_for = self.name_since.map(|since| now.saturating_duration_since(since)).filter(|&elapsed| elapsed < rhythm::name_takes(label.chars().count()));
+        let name_for = self.name_since.map(|since| now.saturating_duration_since(since)).filter(|&elapsed| elapsed < rhythm::name_takes(label.graphemes(true).count()));
         if name_for.is_none() {
             self.name_since = None;
         }
@@ -551,7 +569,7 @@ impl Render for EffortCard {
                 _ => {}
             }
         });
-        let said = format!("Effort, {label}");
+        let said = format!("Effort, {said}");
         named(
             div()
                 .id("chat-effort-body")

@@ -25,7 +25,9 @@ pub(super) use paint::CARD_W;
 #[cfg(test)]
 pub(super) use arrival::{LONGEST as ARRIVAL_LONGEST, SWEEP_IN, SWEEP_OUT};
 #[cfg(test)]
-pub(super) use paint::{CARD_PAD, HANDLE, drawn, x_of};
+pub(super) use engine::columns_for;
+#[cfg(test)]
+pub(super) use paint::{CARD_PAD, HANDLE, PITCH, drawn, x_of};
 #[cfg(test)]
 pub(super) use rhythm::frames_asked;
 pub(super) use stops::takes_a_card;
