@@ -142,3 +142,110 @@ fn a_pane_that_is_not_there_is_refused_a_full_start_whatever_the_local_server_is
     // The refusal is the one that ends the command with the code of a refusal.
     assert!(said.starts_with("refused:"));
 }
+
+// ---- what an agent is told, and what the command ends with (b193) -------------------------------------------------------------------
+//
+// A refused helper is told in three places that an agent reads: the entries of `cursio --help` (this file's `USAGE` and `NOTES`, the skill
+// that `cursio skill` prints) and the descriptions of the MCP tools (`mcp/tests/power_words.rs`). `worktree new` has its entry in
+// `worktree.rs` (`worktree/power_tests.rs`). Each is pinned by the words that say the facts, so a reworded entry that loses one fails here.
+
+/// One command's entry of the help, from its first line to the line before the next command's, as a single line of single spaces.
+fn entry(usage: &str, command: &str) -> String {
+    let start = usage.find(&format!("\n       {command}")).unwrap_or_else(|| panic!("the help has no entry for {command}"));
+    let rest = &usage[start + 8..];
+    let end = rest.find("\n       cursio ").unwrap_or(rest.len());
+    rest[..end].split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn the_help_of_each_command_that_starts_an_agent_says_what_a_helper_with_too_much_power_gets() {
+    for command in ["cursio spawn", "cursio tab new", "cursio agent start"] {
+        let said = entry(USAGE, command);
+        for fact in [
+            "more power than its Manager has",
+            "refused whole",
+            "exit 5",
+            "a line that begins `refused:` and says what it asked for",
+            "the Manager's person can start the wider helper by hand",
+        ] {
+            assert!(said.contains(fact), "{command} does not say {fact:?}: {said}");
+        }
+        assert!(said.contains("no pane made") || said.contains("no tab or pane made"), "{command} does not say that nothing is made: {said}");
+        assert_eq!(said.matches("more power than its Manager has").count(), 1, "{command} says it once: {said}");
+    }
+    // What the entries said before stays: `agent start` is refused with 5, and `tab new` still names the key of the person's.
+    assert!(entry(USAGE, "cursio agent start").contains("exit 5 when refused"));
+    let tab = entry(USAGE, "cursio tab new");
+    assert!(tab.contains("agents_may_focus") && tab.contains("--focus"), "{tab}");
+    // The commands that start nothing do not say it.
+    for command in ["cursio whoami", "cursio read", "cursio send", "cursio close", "cursio agent prompt", "cursio agent list"] {
+        assert!(!entry(USAGE, command).contains("more power"), "{command} starts no helper");
+    }
+    assert!(USAGE.is_ascii() && NOTES.is_ascii());
+}
+
+#[test]
+fn the_notes_and_the_skill_say_that_five_is_a_refusal_for_power_too_and_what_to_do_with_it() {
+    let notes = NOTES.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        notes.contains("5 refused (by the orchestration caps, by an idempotence mismatch, or because a helper asked for more power than its Manager has)"),
+        "{notes}"
+    );
+    let skill = SKILL_MARKDOWN.split_whitespace().collect::<Vec<_>>().join(" ");
+    for fact in [
+        // The rule an agent follows: report it, and do not start it again with other flags.
+        "A helper that asks for more power than its Manager (you) has is refused the same way: whole, nothing made, a `refused:` line that says what it asked for.",
+        "Do not start it again with other flags: tell the user, who can start the wider helper by hand.",
+        // The exit code list of `wait`.
+        "or a helper that asks for more power than its Manager has, refused by the server",
+        // `worktree new`: where the old refusal exited 2.
+        "A refused start (the orchestration caps, or a helper that asks for more power than its Manager has) exits `5` and makes no worktree (the caps' refusal exited `2` here before); a wrong command exits `2`.",
+    ] {
+        assert!(skill.contains(fact), "the skill does not say {fact:?}");
+    }
+}
+
+#[test]
+fn a_helper_the_server_refuses_ends_the_command_with_5_and_a_wrong_command_with_2() {
+    use std::os::unix::net::UnixStream;
+    // The `launch` that `agent start`, `spawn` and `tab new` send their request by, to a server of this process whose Manager is an agent that
+    // no process can be read for (it counts as Safe), and the request that `agent start` builds from a Full line.
+    let server = crate::server::Server::new_test_server();
+    let _manager = server.add_test_pane(3020, None, "claude", None);
+    let (client, theirs) = UnixStream::pair().unwrap();
+    let serving = server.clone();
+    std::thread::spawn(move || serving.serve(theirs));
+    let mut line = Line::over(client).unwrap();
+    // `--name` is the Manager's own name, so that a start that the cap let through would stop at the name and open nothing: no program may
+    // start here, and a real agent least of all.
+    let named = ["--name".to_string(), "pane-3020".to_string()];
+    let args = Args::read(&named, &["--wait", "--terminal"], &["--name", "--cwd", "--prompt", "--timeout", "--idem", "--model"]).unwrap();
+    let before = panes_of(&mut line).unwrap().len();
+    let refused = launch(&mut line, agent_start_launch(&args, FULL_LINE, Some(3020), None)).unwrap_err();
+    assert!(refused.starts_with("refused: a helper does not get more power than its Manager: it asked for full access and "), "{refused}");
+    assert!(refused.ends_with(" has less; ask the user to start it"), "{refused}");
+    assert_eq!(exit_of(Err(refused)), EXIT_REFUSED);
+    assert_eq!(EXIT_REFUSED, 5);
+    assert_eq!(panes_of(&mut line).unwrap().len(), before, "a refused start makes no pane");
+    // The caps' refusal and an idempotence refusal are told the same way, and any other fault is not.
+    assert_eq!(exit_of(Err("refused: subagent orchestration is disabled; set `orchestration.enabled = true` in config.toml or Settings".into())), 5);
+    assert_eq!(exit_of(Err("a --layout is not one".into())), 2);
+    assert_eq!(exit_of(Err("the helper was refused: by nobody".into())), 2);
+    assert_eq!(exit_of(Ok(0)), 0);
+    assert_eq!(exit_of(Ok(124)), 124);
+
+    // The real commands, with words that are wrong before any server is asked: 2.
+    let say = |words: &[&str]| words.iter().map(|word| word.to_string()).collect::<Vec<_>>();
+    for (command, words) in [
+        ("agent", vec![]),
+        ("agent", vec!["bogus"]),
+        ("agent", vec!["start"]),
+        ("spawn", vec!["extra"]),
+        ("spawn", vec!["--nonsense"]),
+        ("tab", vec![]),
+        ("tab", vec!["bogus"]),
+        ("tab", vec!["new", "--layout", "diagonal", "--", "sh"]),
+    ] {
+        assert_eq!(run(command, &say(&words)), Some(2), "cursio {command} {words:?}");
+    }
+}

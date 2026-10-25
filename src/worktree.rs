@@ -1521,7 +1521,14 @@ pub const USAGE: &str = "\
                               the repository's: its command is shown first, and
                               is not run without this; --no-setup is what it does
                               anyway); with --agent, the agent started in it as a
-                              Thread helper (or --terminal for its own screen)
+                              Thread helper (or --terminal for its own screen); a
+                              helper that asks for more power than its Manager has
+                              is refused whole before the worktree is made: exit 5,
+                              a line that begins `refused:` and says what it asked
+                              for; the Manager's person can start the wider helper
+                              by hand. Every refusal exits 5, the orchestration
+                              caps' too (an older Cursio exited 2 for that), and a
+                              wrong command exits 2
        cursio worktree list [--repo DIR] [--json]
                               the worktrees of the project, and which ones Cursio made
                               (with --json, how each stands and the panes that are in it)
@@ -1631,12 +1638,18 @@ fn find_agent_in(
 
 /// What `cursio worktree` is run with, as the command line says it.
 pub fn command(rest: &[String]) -> i32 {
+    command_in(rest, &new_task)
+}
+
+/// `command` with the verb that makes a task given: the command line gives `new_task`, which reads the person's configuration, and a test
+/// gives one that has a configuration of its own, so that the exit codes are those of the very command that `main` runs (b193).
+fn command_in(rest: &[String], new: &dyn Fn(&[String]) -> Result<i32, String>) -> i32 {
     let (verb, rest) = match rest.split_first() {
         Some((verb, rest)) => (verb.as_str(), rest),
         None => ("list", rest),
     };
     let done = match verb {
-        "new" | "add" | "create" => new_task(rest),
+        "new" | "add" | "create" => new(rest),
         "list" | "ls" => list_tasks(rest),
         "archive" | "rm" | "remove" => archive_task(rest),
         "--help" | "-h" | "help" => {
