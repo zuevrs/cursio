@@ -115,6 +115,8 @@ mod own_face_cluster_tests;
 mod restore_old_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod update_notice_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod update_card_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1376,6 +1378,7 @@ impl Render for Workspace {
         probe::forget_named("sidebar");
         probe::forget_named("tab-menu-");
         probe::forget_named("schedules-pop-");
+        update_notice::forget_names();
         if self.task.is_none() {
             probe::forget_named("task-");
         }
@@ -1571,6 +1574,10 @@ impl Render for Workspace {
         // The Branch view from the chip over the field, where the panel at the right has no room for it.
         if let Some(popover) = self.render_branch_popover((f32::from(viewport.width), f32::from(viewport.height)), cx) {
             root = root.child(popover);
+        }
+        // The card that a newer Cursio is out, or the list that its mark opened: under the sheets of the shell, over the panes.
+        if let Some(notice) = self.render_update_overlay((f32::from(viewport.width), f32::from(viewport.height)), window, cx) {
+            root = root.child(notice);
         }
         if let Some(menu) = self.session_menu_layer(cx) {
             root = root.child(menu);
