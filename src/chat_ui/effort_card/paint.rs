@@ -44,9 +44,9 @@ pub struct Track {
     pub default: Option<usize>,
     /// Where the middle of the handle is, 0 at the first stop and 1 at the last.
     pub place: f32,
-    /// The show of the top stop where it is drawn: which, the seed that makes it this pane's, and the tick of its clock (a still picture of it
-    /// is the frame of a tick that is fixed).
-    pub show: Option<(Show, u64, u32)>,
+    /// The show of the top stop where it is drawn: which, the seed that makes it this pane's, and the time of its clock in seconds (a still
+    /// picture of it is the frame of a time that is fixed, `engine::STILL_T`).
+    pub show: Option<(Show, u64, f32)>,
     pub shape: Handle,
     /// The asset path of the agent's mark, which stands on the handle at the top stop.
     pub logo: Option<&'static str>,
@@ -79,7 +79,7 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
     let (width, height) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
     let middle = height / 2.0;
     let handle_x = x_of(track.place, width);
-    let cells = track.show.map(|(show, seed, tick)| engine::frame(show, seed, tick, engine::columns_for(width, PITCH)));
+    let cells = track.show.map(|(show, seed, t)| engine::frame_at(show, seed, t, engine::columns_for(width, PITCH)));
 
     // The well, and over it either the fill (up to the handle) or, at the top stop, the dark ground that the cells are lit on.
     window.paint_quad(fill(bounds, c.well).corner_radii(radius));

@@ -20,7 +20,7 @@
 
 use super::colours::{self, Colours};
 use super::paint::{self, CARD_PAD, CARD_W, GAP, PAD, TRACK_H, Track};
-use super::rhythm::{self, Asks};
+use super::rhythm::{self, Pace};
 use super::stops::Stops;
 use crate::chat_ui::*;
 use crate::vendors::{DEFAULT_EFFORT_LOOK, EffortLook};
@@ -130,7 +130,7 @@ pub struct EffortCard {
     name_since: Option<Instant>,
     /// When the handle came to the top stop, which is time 0 of the show.
     top_since: Option<Instant>,
-    asks: Asks,
+    pace: Pace,
     _events: Subscription,
     _watch: Subscription,
 }
@@ -169,7 +169,7 @@ impl EffortCard {
             name_stop: None,
             name_since: None,
             top_since: None,
-            asks: Asks::default(),
+            pace: Pace::default(),
             _events,
             _watch,
         }
@@ -345,7 +345,7 @@ impl Render for EffortCard {
             self.name_since = None;
         }
 
-        // ---- the clock of the show, and the one task that asks for the next frame
+        // ---- the clock of the show, and the one chain of callbacks that asks for the next frame
         // `notify::window_active` is the window's own answer, or what a script said with `active yes|no` (an offscreen window never gets the keyboard).
         let running = motion && top && crate::notify::window_active(window);
         if top {
@@ -355,7 +355,7 @@ impl Render for EffortCard {
         }
         let since = self.top_since.map_or(Duration::ZERO, |began| now.saturating_duration_since(began));
         let beat = rhythm::beat(running, since, motion && (self.glide.is_some() || name_for.is_some()));
-        self.asks.set(now, beat.wait, cx);
+        self.pace.ask(beat.frames, window, cx);
 
         // ---- the colours
         // The name is coloured by the stop it names and the fill by where the handle is, which is between two stops while it glides or is held.
@@ -409,7 +409,7 @@ impl Render for EffortCard {
             stops: count,
             default: stops.default,
             place,
-            show: top.then_some((look.show, seed_of(&who), beat.tick)),
+            show: top.then_some((look.show, seed_of(&who), beat.t)),
             shape: look.handle,
             logo: logo_of(&who),
             held,
