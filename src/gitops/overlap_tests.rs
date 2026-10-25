@@ -1,0 +1,231 @@
+//! Whether two Worktrees of one repository clash (b28): a clash for one file and none for two, none for the same change made twice, the
+//! changes that are not committed and the files that git does not know yet, a set that is cut, and what is said when git cannot answer. Real
+//! repositories in temporary folders, never a network and never a real agent.
+
+use super::overlap::{MOST_PATHS, find_with};
+use super::tests::Place;
+use super::*;
+use std::fs;
+use std::path::PathBuf;
+
+const IN_TIME: Duration = Duration::from_secs(60);
+
+/// A repository with `main` holding `a.txt`, `b.txt` and `src/x.rs`, and two Worktrees `one` and `two` cut from it, all in the test's place.
+fn two(place: &Place) -> (PathBuf, PathBuf, PathBuf) {
+    let repo = place.repo("r");
+    place.write(&repo, "a.txt", "alpha\n");
+    place.write(&repo, "b.txt", "beta\n");
+    place.write(&repo, "src/x.rs", "fn x() {}\n");
+    place.save(&repo, "base");
+    let (one, two) = (place.dir.join("one"), place.dir.join("two"));
+    place.git(&repo, &["worktree", "add", "-q", "-b", "one", one.to_str().unwrap()]);
+    place.git(&repo, &["worktree", "add", "-q", "-b", "two", two.to_str().unwrap()]);
+    (repo, one, two)
+}
+
+fn found(folders: &[&Path]) -> super::overlap::Overlap {
+    let folders: Vec<PathBuf> = folders.iter().map(|folder| folder.to_path_buf()).collect();
+    find_with(&disk::git().unwrap(), &folders, IN_TIME).expect("git answered")
+}
+
+fn clashes(overlap: &super::overlap::Overlap) -> Vec<Vec<&str>> {
+    overlap.clashes.iter().map(|clash| clash.paths.iter().map(String::as_str).collect()).collect()
+}
+
+fn commit(place: &Place, tree: &Path, message: &str) {
+    place.git(tree, &["add", "-A"]);
+    place.git(tree, &["commit", "-q", "-m", message]);
+}
+
+#[test]
+fn two_worktrees_that_changed_different_files_do_not_clash() {
+    let Some(place) = Place::new("overlap-different") else { return };
+    let (_repo, one, two) = two(&place);
+    place.write(&one, "a.txt", "alpha, one's way\n");
+    place.write(&two, "b.txt", "beta, two's way\n");
+    commit(&place, &one, "one");
+
+    let overlap = found(&[&one, &two]);
+
+    assert_eq!(overlap.worktrees, [vec![0], vec![1]], "both are Worktrees of one repository");
+    assert!(overlap.clashes.is_empty(), "{overlap:?}");
+}
+
+#[test]
+fn one_file_that_both_changed_differently_is_a_clash_committed_or_not() {
+    let Some(place) = Place::new("overlap-one-file") else { return };
+    let (_repo, one, two) = two(&place);
+    // One committed it, the other has not yet: the second is a change of a tracked file that is not committed.
+    place.write(&one, "src/x.rs", "fn x() { one() }\n");
+    commit(&place, &one, "one");
+    place.write(&two, "src/x.rs", "fn x() { two() }\n");
+    place.write(&two, "b.txt", "beta, two's way\n");
+
+    let overlap = found(&[&one, &two]);
+
+    assert_eq!(clashes(&overlap), [["src/x.rs"]]);
+    assert_eq!((overlap.clashes[0].a, overlap.clashes[0].b, overlap.clashes[0].many), (0, 1, false));
+}
+
+#[test]
+fn files_that_git_does_not_know_yet_count_and_a_change_that_is_the_same_in_both_does_not() {
+    let Some(place) = Place::new("overlap-untracked") else { return };
+    let (_repo, one, two) = two(&place);
+    // A new file in both with different words: a clash. The same new file in both, and the same edit in both: they will merge.
+    place.write(&one, "notes.md", "one wrote this\n");
+    place.write(&two, "notes.md", "two wrote this\n");
+    place.write(&one, "same.md", "the same\n");
+    place.write(&two, "same.md", "the same\n");
+    place.write(&one, "a.txt", "alpha, edited\n");
+    place.write(&two, "a.txt", "alpha, edited\n");
+    commit(&place, &one, "one");
+
+    let overlap = found(&[&one, &two]);
+
+    assert_eq!(clashes(&overlap), [["notes.md"]], "only the file that differs");
+}
+
+#[test]
+fn a_delete_in_one_and_an_edit_in_the_other_clash_and_a_delete_in_both_does_not() {
+    let Some(place) = Place::new("overlap-delete") else { return };
+    let (_repo, one, two) = two(&place);
+    fs::remove_file(one.join("a.txt")).unwrap();
+    place.write(&two, "a.txt", "alpha, edited\n");
+    fs::remove_file(one.join("b.txt")).unwrap();
+    fs::remove_file(two.join("b.txt")).unwrap();
+
+    let overlap = found(&[&one, &two]);
+
+    assert_eq!(clashes(&overlap), [["a.txt"]]);
+}
+
+#[test]
+fn a_rename_counts_as_its_old_path_and_its_new_one() {
+    let Some(place) = Place::new("overlap-rename") else { return };
+    let (_repo, one, two) = two(&place);
+    place.git(&one, &["mv", "b.txt", "c.txt"]);
+    place.write(&two, "b.txt", "beta, edited\n");
+
+    let overlap = found(&[&one, &two]);
+
+    assert_eq!(clashes(&overlap), [["b.txt"]], "one took it away and the other changed it");
+}
+
+#[test]
+fn a_worktree_that_is_put_back_has_no_clash_any_more() {
+    let Some(place) = Place::new("overlap-reset") else { return };
+    let (_repo, one, two) = two(&place);
+    place.write(&one, "a.txt", "alpha, one\n");
+    place.write(&two, "a.txt", "alpha, two\n");
+    assert_eq!(found(&[&one, &two]).clashes.len(), 1);
+
+    place.git(&two, &["checkout", "-q", "--", "a.txt"]);
+
+    assert!(found(&[&one, &two]).clashes.is_empty());
+}
+
+#[test]
+fn a_path_with_odd_letters_is_told_as_a_line_shows_it() {
+    let Some(place) = Place::new("overlap-odd") else { return };
+    let (_repo, one, two) = two(&place);
+    let name = "docs/\u{1F468}\u{200d}\u{1F469}\u{200d}\u{1F467}\u{200d}\u{1F466} line\nbreak.md";
+    place.write(&one, name, "one\n");
+    place.write(&two, name, "two\n");
+
+    let overlap = found(&[&one, &two]);
+
+    assert_eq!(clashes(&overlap), [["docs/\u{1F468}\u{200d}\u{1F469}\u{200d}\u{1F467}\u{200d}\u{1F466} line?break.md"]]);
+}
+
+#[test]
+fn a_set_cut_at_the_most_says_many_and_a_whole_one_does_not() {
+    let Some(place) = Place::new("overlap-many") else { return };
+    let (_repo, one, two) = two(&place);
+    for at in 0..=MOST_PATHS {
+        place.write(&one, &format!("gen/f{at:05}.txt"), "one\n");
+        place.write(&two, &format!("gen/f{at:05}.txt"), "two\n");
+    }
+
+    let overlap = found(&[&one, &two]);
+
+    assert_eq!(overlap.clashes.len(), 1);
+    assert!(overlap.clashes[0].many, "3,001 paths are one more than a set is read for");
+    assert_eq!(overlap.clashes[0].paths.len(), MOST_PATHS);
+    // Exactly the most is a whole set.
+    fs::remove_file(one.join(format!("gen/f{MOST_PATHS:05}.txt"))).unwrap();
+    fs::remove_file(two.join(format!("gen/f{MOST_PATHS:05}.txt"))).unwrap();
+    let whole = found(&[&one, &two]);
+    assert!(!whole.clashes[0].many && whole.clashes[0].paths.len() == MOST_PATHS, "{}", whole.clashes[0].paths.len());
+}
+
+#[test]
+fn two_helpers_in_one_worktree_are_one_and_the_persons_own_checkout_is_not_a_worktree() {
+    let Some(place) = Place::new("overlap-same") else { return };
+    let (repo, one, two) = two(&place);
+    fs::create_dir_all(one.join("src")).unwrap();
+    let outside = place.dir.join("not-a-repo");
+    fs::create_dir_all(&outside).unwrap();
+
+    let overlap = found(&[&one, &one.join("src"), &repo, &outside, &two]);
+
+    assert_eq!(overlap.worktrees, [vec![0, 1], vec![4]], "the checkout and a folder with no repository are in none");
+}
+
+/// A `git` that says what it was asked and ends as told: for the cases where git is old, late or not there.
+fn stand_in(place: &Place, body: &str) -> PathBuf {
+    crate::testkit::stage::executable(&place.dir.join("bin-git"), format!("#!/bin/sh\n{body}\n"))
+}
+
+#[test]
+fn fewer_than_two_worktrees_run_no_git_at_all() {
+    let Some(place) = Place::new("overlap-no-git") else { return };
+    let (repo, one, _two) = two(&place);
+    let marker = place.dir.join("git-was-run");
+    let git = stand_in(&place, &format!("echo run >> {}\nexit 0", marker.display()));
+    let (outside, solo) = (place.dir.join("outside"), vec![one.clone(), repo.clone()]);
+    fs::create_dir_all(&outside).unwrap();
+
+    let said = find_with(&git, &solo, IN_TIME).expect("nothing to ask is no failure");
+
+    assert!(said.worktrees.is_empty() && said.clashes.is_empty(), "{said:?}");
+    assert!(!marker.exists(), "one Worktree and the person's checkout: git was not run");
+}
+
+#[test]
+fn a_git_that_is_old_or_absent_says_nothing_and_never_a_wrong_thing() {
+    let Some(place) = Place::new("overlap-old-git") else { return };
+    let (_repo, one, two) = two(&place);
+    place.write(&one, "a.txt", "one\n");
+    place.write(&two, "a.txt", "two\n");
+    let folders = vec![one.clone(), two.clone()];
+
+    // An old git does not know `--no-optional-locks`: it ends with a usage error, and every call says what was given to it.
+    let log = place.dir.join("calls");
+    let old = stand_in(&place, &format!("echo \"$GIT_OPTIONAL_LOCKS $GIT_NO_LAZY_FETCH $*\" >> {}\necho 'unknown option: --no-optional-locks' >&2\nexit 129", log.display()));
+    let said = find_with(&old, &folders, IN_TIME).expect("an old git is not a late one");
+    assert!(said.clashes.is_empty(), "{said:?}");
+    let calls = fs::read_to_string(&log).unwrap();
+    assert!(calls.lines().all(|call| call.starts_with("0 1 --no-optional-locks ")), "no lock is asked for, and no fetch is made: {calls}");
+
+    // No git at all.
+    let said = find_with(Path::new("/nonexistent/git"), &folders, IN_TIME).expect("absent is not late");
+    assert!(said.clashes.is_empty());
+
+    // A git that answers late says nothing and is not told as an answer.
+    let slow = stand_in(&place, "sleep 5");
+    assert!(find_with(&slow, &folders, Duration::from_millis(300)).is_none());
+}
+
+#[test]
+fn a_repository_with_no_trunk_of_the_usual_names_says_nothing() {
+    let Some(place) = Place::new("overlap-no-trunk") else { return };
+    let (repo, one, two) = two(&place);
+    place.write(&one, "a.txt", "one\n");
+    place.write(&two, "a.txt", "two\n");
+    place.git(&repo, &["checkout", "-q", "-b", "develop"]);
+    place.git(&repo, &["branch", "-q", "-D", "main"]);
+
+    let overlap = found(&[&one, &two]);
+
+    assert!(overlap.clashes.is_empty(), "{overlap:?}");
+}

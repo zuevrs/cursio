@@ -48,6 +48,10 @@ mod report;
 pub mod watcher;
 #[cfg(test)]
 mod hostile_tests;
+/// Whether two helpers' Worktrees changed the same file (b28).
+pub mod overlap;
+#[cfg(test)]
+mod overlap_tests;
 pub use cli::command;
 pub use graph::{Graph, Lane, graph};
 pub use probe::{Probe, probe};
