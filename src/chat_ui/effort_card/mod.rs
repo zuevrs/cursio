@@ -11,7 +11,6 @@
 mod card;
 mod colours;
 mod engine;
-pub(super) mod mock;
 mod paint;
 mod rhythm;
 mod stops;

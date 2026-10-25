@@ -189,7 +189,7 @@ fn least_width(part: Part, control: &chat_options::ModelControl) -> f32 {
         Part::Model if control.searchable => MODEL_MENU_MAX,
         Part::Model => MODEL_MENU_MIN,
         // The levels of an agent that has an order for them stand on a card (`effort_card`), which is as wide as it is.
-        Part::Effort if effort_card::takes_a_card(control) && effort_card::mock::variant() != effort_card::mock::Variant::Today => effort_card::CARD_W,
+        Part::Effort if effort_card::takes_a_card(control) => effort_card::CARD_W,
         Part::Context | Part::Effort => CHOICE_MENU_MIN,
     }
 }
@@ -336,7 +336,7 @@ impl ModelMenu {
         self.lit = Some(at);
         // The row of the levels has a card where they have an order, and a list of rows where they have none.
         let build: Option<SideList> = match (self.part_at(at), self.extra_at(at)) {
-            (Some(Part::Effort), _) if effort_card::takes_a_card(&self.control) && effort_card::mock::variant() != effort_card::mock::Variant::Today => None,
+            (Some(Part::Effort), _) if effort_card::takes_a_card(&self.control) => None,
             (Some(part), _) => Some(Rc::new(list_menu(part, &self.control, self.live.clone(), &self.view))),
             (None, Some(Extra { how: How::List(menu, _), .. })) => Some(menu.clone()),
             _ => {
