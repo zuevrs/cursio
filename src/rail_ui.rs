@@ -223,10 +223,16 @@ impl Pill {
         }
     }
 
-    /// Whether any ring has something to show by moving.
+    /// Whether any ring has something to show by moving: the tile of an agent at work, and only a tile that is drawn. An agent that waits
+    /// for an answer is a dot that stays (`mark::Status::Needs`), one that is muted has no mark, and the agents that the `+N` chip counts or
+    /// that another pane began have no tile of their own, so a beat for any of them redraws a pill that looks as it did.
     fn moving(&self, cx: &App) -> bool {
-        crate::widgets::moves()
-            && self.state.read(cx).agents.iter().any(|agent| matches!(agent.look, Look::Working | Look::Waiting))
+        if !crate::widgets::moves() {
+            return false;
+        }
+        let heads = rail::heads(&self.state.read(cx).agents);
+        let (shown, _) = rail::seats(heads.len());
+        heads.iter().take(shown).any(|agent| matches!(status_of(agent), Some(crate::mark::Status::Working)))
     }
 
     /// Starts the rings if there are some that move and they are still, and
@@ -3148,6 +3154,8 @@ mod tests {
     mod calm;
     #[cfg(feature = "offscreen")]
     mod gone_words;
+    #[cfg(feature = "offscreen")]
+    mod idle_rings;
 
     fn agent(pane: u32, look: Look) -> Agent {
         rail::reset_slot(&(None, pane));
