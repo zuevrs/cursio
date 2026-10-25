@@ -25,6 +25,7 @@ pub const OMP_DEFAULT_MODE_NOTE: &str = "Full tool access to edit files and run 
 /// Explanatory note shown in the effort menu when `omp acp` reports only 2 thinking levels (`Off` and `Auto`).
 pub const OMP_NON_REASONING_NOTE: &str = "This model has no thinking levels";
 
+use super::effort_look::{EffortLook, Handle, Hue, Show};
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Omp,
     key: "omp",
@@ -68,6 +69,14 @@ pub const SPEC: VendorSpec = VendorSpec {
         source: "no icon of omp's is on this Mac: the site's icon is a gradient on a dark tile (assets/logos/NOTICE) and none could be sampled",
     },
     settings_sheet: None,
+    // omp: gold, a choice of this table (omp's mark is black and white here, see `mark`); an orbit, as its pi goes round.
+    effort_look: EffortLook {
+        word: None,
+        show: Show::Orbit,
+        handle: Handle::Disc,
+        dark: Hue { base: 0xE0A526, glow: 0xFFE39A },
+        light: Hue { base: 0xA67200, glow: 0xDDA21A },
+    },
 };
 
 impl VendorSessionStore for OmpSessions {

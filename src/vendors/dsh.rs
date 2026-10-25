@@ -18,6 +18,7 @@ pub static HOOKS: DshHooks = DshHooks;
 pub struct DshQuirks;
 pub static QUIRKS: DshQuirks = DshQuirks;
 
+use super::effort_look::{EffortLook, Handle, Hue, Show};
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Dsh,
     key: "dsh",
@@ -61,6 +62,14 @@ pub const SPEC: VendorSpec = VendorSpec {
         source: "DeepSeek's blue #4D6BFE, read from DSH Desktop.app/Contents/Resources/app/build/tray-icon.svg, @deepseek-ai/dsh-skill-badge/assets/dsh-badge.md and @deepseek-ai/dsh-client-ui-attachment/lib/client.js (--dsw-alias-brand-primary); the app icon itself (icon.icns and @deepseek-ai/dsh-web-frontend's favicon.svg) is a black whale (#090909) on a #F7F7F8 tile",
     },
     settings_sheet: Some(&SHEET),
+    // dsh: DeepSeek's blue of its mark (see `mark`), darker on a light ground; a comet.
+    effort_look: EffortLook {
+        word: None,
+        show: Show::Comet,
+        handle: Handle::Disc,
+        dark: Hue { base: 0x4D6BFE, glow: 0xA8B9FF },
+        light: Hue { base: 0x2144D0, glow: 0x5B7CF8 },
+    },
 };
 
 /// The profile that is dsh's screen. dsh runs nothing bare (`dsh` alone ends with `error: --profile <name> is required`) and its own

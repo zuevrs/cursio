@@ -6,6 +6,7 @@ pub mod claude;
 pub mod codex;
 pub mod cursor;
 pub mod dsh;
+pub mod effort_look;
 pub mod gemini;
 pub mod grok;
 pub mod omp;
@@ -13,10 +14,13 @@ pub mod opencode;
 pub mod pi;
 pub mod settings_sheet;
 #[cfg(test)]
+mod effort_look_tests;
+#[cfg(test)]
 mod terminal_stop_tests;
 #[cfg(test)]
 mod extension_files_tests;
 
+pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
 pub use settings_sheet::SettingsSheet;
 use std::path::{Path, PathBuf};
 
@@ -200,6 +204,10 @@ pub struct VendorSpec {
     /// What the in-window settings sheet of this agent reads from the agent's own files and says (`agent_sheet`), names of keys and files
     /// only (`None` for omp, whose sheet is its own, `chat_ui::omp_settings`, and for Grok).
     pub settings_sheet: Option<&'static SettingsSheet>,
+    /// How the effort card of the model's menu looks for this agent: the word of its top stop where it has one, the kind of show, the
+    /// palettes for Dark and Light and the shape of the handle (`effort_look`, drawn by `chat_ui::effort_card`). `DEFAULT_EFFORT_LOOK` for
+    /// a card that has no look of its own.
+    pub effort_look: EffortLook,
 }
 
 /// What the ACP engine must do for a vendor-specific incoming JSON-RPC request or notification.

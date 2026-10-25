@@ -19,6 +19,7 @@ pub static SESSIONS: CursorSessions = CursorSessions;
 pub struct CursorQuirks;
 pub static QUIRKS: CursorQuirks = CursorQuirks;
 
+use super::effort_look::{EffortLook, Handle, Hue, Show};
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Cursor,
     key: "cursor",
@@ -62,6 +63,14 @@ pub const SPEC: VendorSpec = VendorSpec {
         source: "Cursor.app's Cursor.icns: a #14110A tile with a cube of white and greys and no hue, so the mark is drawn in the text's colour",
     },
     settings_sheet: Some(&SHEET),
+    // Cursor: graphite and white, as its mark has no hue (see `mark`); rings of light, as a cube has no front.
+    effort_look: EffortLook {
+        word: None,
+        show: Show::Pulse,
+        handle: Handle::Square,
+        dark: Hue { base: 0xB8B8B8, glow: 0xFFFFFF },
+        light: Hue { base: 0x3A3A3A, glow: 0x8A8A8A },
+    },
 };
 
 /// What the settings sheet says of Cursor Agent (`agent_sheet`). `approvalMode`, `editor.vimMode` and `permissions` are the keys of its own
