@@ -5,6 +5,10 @@
 //! The words on the card read 4.5 : 1 or better on the menu's own colour, whatever the look: the name is the look's colour moved only as far
 //! as it takes (`theme::readable`), the ends and the caption are the theme's `text_dim`. The marks of the track (a stop's dot, the stroke
 //! round the handle) read 3 : 1 on what they lie on, as the web counts non-text contrast; a cell of the show is a picture and is not held to it.
+//!
+//! A cell of the show goes through four colours as its light rises (`Colours::cell`): off (nearly one with the ground), the look's middle colour,
+//! its lit colour and, at the full, a heat: white-hot on a dark ground, the deepest of the look on a light one. A cell that is hot also gives light
+//! to what is round it (`heat`, `Colours::bloom`), and the handle does, so that the show reads as lights and not as squares of paint.
 
 use crate::theme::{self, Appearance, Theme};
 use crate::vendors::effort_look::EffortLook;
@@ -36,10 +40,16 @@ pub struct Colours {
     /// The dot of a stop on the fill and on the well.
     pub dot_on_fill: Hsla,
     pub dot_on_well: Hsla,
-    /// The ground of the track at the top stop, where the cells are, and what a cell is at no light and at the full.
+    /// The ground of the track at the top stop, where the cells are, and the four colours of a cell as its light rises: off, middle, lit and hot
+    /// (`cell_at` says at which light a cell is each of them, `cell` walks through them).
     pub show_ground: Hsla,
     pub cell_off: Hsla,
+    pub cell_mid: Hsla,
     pub cell_on: Hsla,
+    pub cell_hot: Hsla,
+    pub cell_at: [f32; 4],
+    /// The colour of the light that a hot cell and the head of the show give to what is round them.
+    pub bloom: Hsla,
     /// The handle's body, the line round it, and the agent's mark on it at the top stop.
     pub handle: Hsla,
     pub handle_ring: Hsla,
@@ -49,6 +59,20 @@ pub struct Colours {
     /// The name of the lit level in the head, read on the menu.
     pub name: Hsla,
 }
+
+/// How hot a cell lit to `light` is, 0 below the light where a cell begins to glow and 1 at the full, evenly between: the share of the most
+/// light that it gives to what is round it.
+pub fn heat(light: f32) -> f32 {
+    let u = ((light - GLOWS_FROM) / (1.0 - GLOWS_FROM)).clamp(0.0, 1.0);
+    u * u * (3.0 - 2.0 * u)
+}
+
+/// The light from which a cell gives light to what is round it.
+pub const GLOWS_FROM: f32 = 0.62;
+
+/// The light at which a cell is each of its four colours on a dark ground and on a light one.
+const CELL_AT_DARK: [f32; 4] = [0.0, 0.55, 0.9, 1.0];
+const CELL_AT_LIGHT: [f32; 4] = [0.0, 0.5, 0.85, 1.0];
 
 /// How far up the track `place` (0 to 1) takes the fill towards the glow: by the square, so that the middle of the track is still the base.
 fn ease(place: f32) -> f32 {
@@ -84,9 +108,16 @@ pub fn colours(theme: &Theme, look: &EffortLook, place: f32) -> Colours {
     let glyph = theme::readable(theme::mix(base, theme.text, 0.1), handle, SEEN + SEEN_SLACK + 0.5);
 
     // The ground of the show is the menu's own colour with a hint of the look, so that a lit cell is a light on it and not one brown among browns.
-    let show_ground = theme::mix(card, base, if dark { 0.08 } else { 0.10 });
-    let cell_off = theme::mix(show_ground, base, if dark { 0.22 } else { 0.24 });
-    let cell_on = theme::mix(base, glow, if dark { 0.92 } else { 0.55 });
+    // On a dark scheme the tinted menu is then taken down a good way, so that the cells are lights in the dark and not tints on a grey (the tint
+    // goes first: a look as pale as Cursor's or Codex's, tinted after the darkening, would bring the ground back to the menu's own lightness),
+    // and a cell at no light is nearly one with it.
+    let (black, white) = (gpui_kit::hsla(0.0, 0.0, 0.0, 1.0), gpui_kit::hsla(0.0, 0.0, 1.0, 1.0));
+    let show_ground = if dark { theme::mix(theme::mix(card, base, 0.08), black, 0.45) } else { theme::mix(card, base, 0.10) };
+    let cell_off = theme::mix(show_ground, base, if dark { 0.10 } else { 0.12 });
+    // A dark ground goes from the look's colour to its glow and on to white; a light one has no brighter than its paper, so it goes from the glow
+    // (the paler of the two) to the look's colour and on to the deepest of it.
+    let (cell_mid, cell_on, cell_hot) = if dark { (base, glow, theme::mix(glow, white, 0.8)) } else { (glow, base, theme::mix(base, black, 0.32)) };
+    let cell_at = if dark { CELL_AT_DARK } else { CELL_AT_LIGHT };
 
     let name = theme::readable(theme::mix(base, glow, 0.35 + 0.55 * lift), card, WORDS);
     // A stop's dot on the fill is the handle's white where white reads 3 : 1 on the palest the fill gets (the last stop below the top, where
@@ -97,7 +128,42 @@ pub fn colours(theme: &Theme, look: &EffortLook, place: f32) -> Colours {
     let dot_on_fill = firmed(ink, 0.70, fill_to);
     let dot_on_well = firmed(theme.text, 0.35, well);
 
-    Colours { well, fill_from, fill_to, dot_on_fill, dot_on_well, show_ground, cell_off, cell_on, handle, handle_ring, glyph, glow, name }
+    Colours {
+        well,
+        fill_from,
+        fill_to,
+        dot_on_fill,
+        dot_on_well,
+        show_ground,
+        cell_off,
+        cell_mid,
+        cell_on,
+        cell_hot,
+        cell_at,
+        bloom: glow,
+        handle,
+        handle_ring,
+        glyph,
+        glow,
+        name,
+    }
+}
+
+impl Colours {
+    /// The colour of a cell lit to `light` (0 off, 1 hot): an even mix between the two of its four colours that the light stands between, the
+    /// first stretch a little slow, so that a cell that is barely lit stays near the ground.
+    pub fn cell(&self, light: f32) -> Hsla {
+        let light = light.clamp(0.0, 1.0);
+        let stops = [self.cell_off, self.cell_mid, self.cell_on, self.cell_hot];
+        for step in 1..4 {
+            if light <= self.cell_at[step] {
+                let (from, to) = (self.cell_at[step - 1], self.cell_at[step]);
+                let along = (light - from) / (to - from);
+                return theme::mix(stops[step - 1], stops[step], if step == 1 { along.powf(1.3) } else { along });
+            }
+        }
+        self.cell_hot
+    }
 }
 
 #[cfg(test)]

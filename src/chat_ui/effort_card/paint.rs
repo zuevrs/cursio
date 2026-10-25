@@ -6,13 +6,13 @@
 //! The geometry is in points and is the card's. Every x is worked out from the width the canvas is PAINTED in, so that the stops, the handle and
 //! the cells are where the kit's slider maps a press to (it maps over the same box less `PAD` at both ends), whatever width the card was given.
 
-use super::colours::Colours;
+use super::colours::{self, Colours};
 use super::engine::{self, ROWS};
 use crate::design;
 use crate::vendors::effort_look::{Handle, Show};
 use gpui_kit::{
-    App, Bounds, BorderStyle, BoxShadow, Corners, Hsla, IntoElement, Pixels, Point, SharedString, Styled, TransformationMatrix, Window, canvas, fill, hsla,
-    linear_color_stop, linear_gradient, point, px, quad, size,
+    App, Bounds, BorderStyle, BoxShadow, ContentMask, Corners, Hsla, IntoElement, Pixels, Point, SharedString, Styled, TransformationMatrix, Window, canvas,
+    fill, hsla, linear_color_stop, linear_gradient, point, px, quad, size,
 };
 
 /// How wide the card is, and the room it keeps round what is in it.
@@ -97,11 +97,28 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
         let left = (width - cells.cols as f32 * PITCH) / 2.0 + (PITCH - CELL) / 2.0;
         for col in 0..cells.cols {
             for row in 0..ROWS {
-                let ink = crate::theme::mix(c.cell_off, c.cell_on, cells.at(col, row));
                 let cell = boxed(origin, left + col as f32 * PITCH, top + row as f32 * PITCH, CELL, CELL);
-                window.paint_quad(fill(cell, ink).corner_radii(px(1.5)));
+                window.paint_quad(fill(cell, c.cell(cells.at(col, row))).corner_radii(px(1.5)));
             }
         }
+        // The light that the hot cells give to what is round them, over the cells and inside the track: the window's own blurred shadow of a
+        // box, so that it falls off as light does, two layers of it (a tight one and a wide one) for each cell that glows.
+        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+            for col in 0..cells.cols {
+                for row in 0..ROWS {
+                    let heat = colours::heat(cells.at(col, row));
+                    if heat <= 0.02 {
+                        continue;
+                    }
+                    let cell = boxed(origin, left + col as f32 * PITCH, top + row as f32 * PITCH, CELL, CELL);
+                    let lights = [
+                        BoxShadow { color: faded(c.bloom, 0.46 * heat), offset: point(px(0.0), px(0.0)), blur_radius: px(5.0), spread_radius: px(0.5), inset: false },
+                        BoxShadow { color: faded(c.bloom, 0.18 * heat), offset: point(px(0.0), px(0.0)), blur_radius: px(13.0), spread_radius: px(1.5), inset: false },
+                    ];
+                    window.paint_drop_shadows(cell, Corners::all(px(1.5)), &lights);
+                }
+            }
+        });
     } else {
         // The stops: a dot for each, a tick for the agent's own default. The one under the handle is not drawn.
         for index in 0..track.stops {
@@ -115,8 +132,9 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
         }
     }
 
-    // The handle: the light round it at the top stop, its two shadows, its body with the line round it, and the agent's mark on it. The light and
-    // the shadows are the window's own blurred shadows of a box, so that they fall off as light does and are not rings.
+    // The handle: the light round it at the top stop (three layers of it, a tight one, a middle one and a wide one, that gain strength with the
+    // head's glow), its two shadows, its body with the line round it, and the agent's mark on it. The light and the shadows are the window's own
+    // blurred shadows of a box, so that they fall off as light does and are not rings.
     let glow_strength = cells.as_ref().map_or(0.0, |cells| 0.6 + 0.4 * cells.head);
     let round = |across: f32| match track.shape {
         Handle::Disc => px(across / 2.0),
@@ -125,14 +143,20 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
     let body = boxed(origin, handle_x - HANDLE / 2.0, middle - HANDLE / 2.0, HANDLE, HANDLE);
     let cast = |color: Hsla, down: f32, blur: f32, spread: f32| BoxShadow { color, offset: point(px(0.0), px(down)), blur_radius: px(blur), spread_radius: px(spread), inset: false };
     if cells.is_some() {
-        let lights = [cast(faded(c.glow, 0.55 * glow_strength), 0.0, 10.0, 1.0), cast(faded(c.glow, 0.32 * glow_strength), 0.0, 26.0, 4.0)];
+        let lights = [
+            cast(faded(c.bloom, 0.66 * glow_strength), 0.0, 6.0, 0.0),
+            cast(faded(c.bloom, 0.44 * glow_strength), 0.0, 16.0, 2.0),
+            cast(faded(c.bloom, 0.24 * glow_strength), 0.0, 34.0, 6.0),
+        ];
         window.paint_drop_shadows(body, Corners::all(round(HANDLE)), &lights);
     }
     window.paint_drop_shadows(body, Corners::all(round(HANDLE)), &[cast(hsla(0.0, 0.0, 0.0, 0.34), 1.0, 2.0, 0.0), cast(hsla(0.0, 0.0, 0.0, 0.26), 2.0, 7.0, 0.0)]);
     if track.held {
-        let across = HANDLE + 8.0;
+        // A hand is on the handle: a ring of the look's light stands round it, with a soft light inside the ring, so that it is seen to be held.
+        let across = HANDLE + 10.0;
         let halo = boxed(origin, handle_x - across / 2.0, middle - across / 2.0, across, across);
-        window.paint_quad(quad(halo, round(across), Hsla { a: 0.0, ..c.glow }, 1.5_f32, faded(c.glow, 0.7), BorderStyle::Solid));
+        window.paint_drop_shadows(body, Corners::all(round(HANDLE)), &[cast(faded(c.glow, 0.55), 0.0, 12.0, 3.0)]);
+        window.paint_quad(quad(halo, round(across), Hsla { a: 0.0, ..c.glow }, 2.0_f32, faded(c.glow, 0.85), BorderStyle::Solid));
     }
     let line = if cells.is_some() { Hsla { a: 0.0, ..c.handle_ring } } else { c.handle_ring };
     window.paint_quad(quad(body, round(HANDLE), c.handle, 1.0_f32, line, BorderStyle::Solid));
