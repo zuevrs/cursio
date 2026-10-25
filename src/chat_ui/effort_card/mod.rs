@@ -8,11 +8,16 @@
 //! (the one canvas of the track), `rhythm` (when a frame is asked for) and `card` (the view that holds them and the keys, the hand and the
 //! choice). The card replaces the list only where the agent's levels have an order (`takes_a_card`); every other list keeps its rows.
 
+mod card;
 mod colours;
 mod engine;
 mod paint;
 mod rhythm;
 mod stops;
+
+pub(super) use card::{CardEvent, EffortCard};
+pub(super) use paint::CARD_W;
+pub(super) use stops::takes_a_card;
 
 #[cfg(test)]
 mod tests;
