@@ -51,6 +51,9 @@ pub(super) struct HeaderChips {
     pub sentence_chars: usize,
     /// The person marked the agent as a manager: the head has its small badge, after the name.
     pub manager: bool,
+    /// The pane shows a Thread that draws its list, so the head has the sign that opens its Find (the strip over the Thread that held only
+    /// that button is gone). A Terminal's pane has none: its find is Command-F and the palette's, as it always was.
+    pub find: bool,
 }
 
 /// What the buttons of a pane's head do when the head is narrow: all of them are in it, or only the `...` and the close button. The close
@@ -88,6 +91,8 @@ pub(super) struct HeaderFit {
     /// The buttons that plugins put in the head: `Full` (drawn, before the head's own) or `Hidden` (the pane's menu has a line for
     /// each instead). Hidden also when there are none.
     pub plugins: ChipFit,
+    /// The sign that opens the Find of a Thread: `Full` or `Hidden` (the pane's menu has its line then, and Command-F is the key).
+    pub find: ChipFit,
 }
 
 /// What a line of the pane's menu does: the chips of the pane's header that had no room and went behind the menu, and what the
@@ -300,9 +305,12 @@ enum Piece {
     State,
     /// The switch itself, behind the pane's menu: the last of all. The tile and the name are never given up.
     Form,
-    /// The buttons that plugins put in the head, all together: the first of all to give way (their lines are in the pane's menu), so
-    /// that a plugin never takes room from anything the head had before it.
+    /// The buttons that plugins put in the head, all together: the first of all to give way after the sign of Find (their lines are in the
+    /// pane's menu), so that a plugin never takes room from anything the head had before it.
     Plugins,
+    /// The sign that opens the Find of a Thread: the first of all, so that it takes room from nothing the head had without it and a head
+    /// that lost it is the head that never had it. Its line is in the pane's menu, and the key is Command-F.
+    Find,
 }
 
 /// In the order they give way as the head narrows: the buttons of plugins, what the agent said, the branch, what the head offers (a
@@ -319,8 +327,11 @@ enum Piece {
 /// not where it is (the top bar and the Sessions panel say where); the words of a pane that needs a person and the switch outlast the
 /// crown. The switch is one icon of 24 points, so it is the last thing the head folds into the `...`, below any width at which a person
 /// reads the rest. A plugin's buttons are first, so that what comes after them goes in the order it always did, and as if they were
-/// not there.
-const GIVEN_UP: [Piece; 12] = [
+/// not there. The sign of Find is before them (design19_find_strip): it came last into the head, from a strip over the Thread that took a
+/// row of its own, and it is one icon of 24 points that the pane's menu and Command-F say as well, so what the head had before it is
+/// never given up for it.
+const GIVEN_UP: [Piece; 13] = [
+    Piece::Find,
     Piece::Plugins,
     Piece::Sentence,
     Piece::Branch,
@@ -369,6 +380,7 @@ impl Piece {
             Piece::Buttons => std::mem::replace(&mut fit.buttons, Buttons::Folded) != Buttons::Folded,
             Piece::Form => drop_whole(&mut fit.form),
             Piece::Plugins => drop_whole(&mut fit.plugins),
+            Piece::Find => drop_whole(&mut fit.find),
         }
     }
 }
@@ -398,13 +410,14 @@ pub(super) fn header_fit_with(width: f32, chips: HeaderChips, plugin_buttons: us
         manager: present(chips.manager),
         heading_max: 340.0,
         plugins: present(plugin_buttons > 0),
+        find: present(chips.find),
     };
     let heading_w = (chips.heading_chars as f32 * 7.4 + 5.0).clamp(30.0, 96.0);
     // What stands round the pieces: the padding, the tile, and the gap that is before every piece but the first. The line that
     // holds the folder, the branch and the sentence is always a piece (it is what is left over), like the name and the buttons.
     let others = |fit: &HeaderFit| -> f32 {
         let chips_here =
-            [fit.state, fit.running, fit.silence, fit.suggestion, fit.zoomed, fit.form, fit.manager].iter().filter(|chip| **chip != ChipFit::Hidden).count();
+            [fit.state, fit.running, fit.silence, fit.suggestion, fit.zoomed, fit.form, fit.manager, fit.find].iter().filter(|chip| **chip != ChipFit::Hidden).count();
         PAD + TILE + (3 + chips_here) as f32 * GAP
     };
     // 24 points for each button and 2 between them: the `...` and the close button, or all five (four when the pane is alone in its tab).
@@ -451,7 +464,8 @@ pub(super) fn header_fit_with(width: f32, chips: HeaderChips, plugin_buttons: us
             ChipFit::Icon => MANAGER_ICON,
             ChipFit::Hidden => 0.0,
         };
-        state_w + running_w + silence_w + suggestion_w + zoomed_w + form_w + manager_w
+        let find_w = if fit.find == ChipFit::Hidden { 0.0 } else { FIND_BUTTON };
+        state_w + running_w + silence_w + suggestion_w + zoomed_w + form_w + manager_w + find_w
     };
     // Each plugin button is an icon button of the head's own size, with the gap that the buttons have between them.
     let plugins_w = |fit: &HeaderFit| if fit.plugins == ChipFit::Hidden { 0.0 } else { plugin_buttons as f32 * PLUGIN_BUTTON };
@@ -484,6 +498,8 @@ const BRANCH_LETTERS: usize = 16;
 const SENTENCE_ROOM: f32 = 168.0;
 /// The switch between the thread and the screen: one icon button of the head's own size (the gap before it is counted with the others').
 const FORM_BUTTON: f32 = controls::ICON_BUTTON;
+/// The sign that opens the Find of a Thread: one icon button of the head's own size (the gap before it is counted with the others').
+const FIND_BUTTON: f32 = controls::ICON_BUTTON;
 /// The word that says how many programs run in the pane (`12 running`: a pill of 20, 8 of room each side of the words).
 const RUNNING_WORD: f32 = 72.0;
 /// The badge of a manager: the crown and its word, and the crown alone.
@@ -577,6 +593,7 @@ impl Workspace {
                 branch_chars: letters(&quiet.branch),
                 sentence_chars: letters(&quiet.sentence),
                 manager: self.session.is_manager(id),
+                find: false,
             },
             plugin_buttons.len(),
         );
@@ -918,6 +935,7 @@ impl Workspace {
                 branch_chars: letters(&words.branch),
                 sentence_chars: letters(&words.sentence),
                 manager: self.session.is_manager(id),
+                find: false,
             },
             plugin_buttons.len(),
         );
@@ -1720,6 +1738,7 @@ mod tests {
             branch_chars: 4,
             sentence_chars: 40,
             manager: false,
+            find: false,
         };
         // The widest at which a piece is no longer whole, or None when it stays whole to the narrowest head.
         let mut gone: std::collections::BTreeMap<&str, f32> = std::collections::BTreeMap::new();
@@ -2081,6 +2100,7 @@ mod tests {
                 branch_chars: 4,
                 sentence_chars: 40,
                 manager: true,
+                find: false,
             },
         ];
         for head in heads {
@@ -2130,6 +2150,7 @@ mod tests {
             branch_chars: 4,
             sentence_chars: 40,
             manager: true,
+            find: false,
         }
     }
 
@@ -2225,6 +2246,120 @@ mod tests {
         );
         assert_eq!(button.pane_probe(), "pane-plugin-demo-refresh");
         assert!(plugins::plugin_menu_rows(&[]).is_empty());
+    }
+
+    /// The head of a Thread as the study draws it for Claude Code: a name of 11 letters, the folder and the branch, a sentence to say,
+    /// the switch to the Terminal; the pane is alone in its tab. It has the sign of Find, as every pane that shows a Thread does.
+    fn a_thread_head() -> HeaderChips {
+        HeaderChips { heading_chars: 11, form: true, folder_chars: 16, branch_chars: 4, sentence_chars: 40, find: true, ..Default::default() }
+    }
+
+    /// The heads of the tests of the sign of Find: all of them show a Thread, and so have the sign to give up.
+    fn heads_with_the_sign() -> [(&'static str, HeaderChips); 5] {
+        [
+            ("every chip a head has", HeaderChips { find: true, ..a_crowded_head() }),
+            ("omp in a repository", HeaderChips { find: true, ..an_agent_head() }),
+            ("a thread that waits for a person", HeaderChips { heading_chars: 11, form: true, state_chars: Some(9), zoomable: true, find: true, ..Default::default() }),
+            ("claude code in a repository", a_thread_head()),
+            ("a name and nothing else", HeaderChips { heading_chars: 3, find: true, ..Default::default() }),
+        ]
+    }
+
+    #[test]
+    fn the_sign_of_find_is_the_first_thing_the_head_gives_up_and_the_head_that_lost_it_is_the_head_that_never_had_it() {
+        for (name, head) in heads_with_the_sign() {
+            let bare = HeaderChips { find: false, ..head };
+            for count in [0usize, 3] {
+                let mut folded_at = None;
+                for width in (100..1700).rev() {
+                    let (with, without) = (header_fit_with(width as f32, head, count), header_fit_with(width as f32, bare, count));
+                    assert_eq!(without.find, ChipFit::Hidden, "{name}: a pane that shows no Thread has no sign");
+                    if with.find == ChipFit::Hidden {
+                        // The head that lost it is the head that never had it: every piece, and the room the name has.
+                        assert_eq!(with, without, "{name}, {count} plugin buttons, folded at {width}");
+                        folded_at.get_or_insert(width);
+                        continue;
+                    }
+                    assert!(folded_at.is_none(), "{name}: the sign came back at {width}");
+                    // While it is drawn nothing else has given way (the head without it is whole too, plugins included), and the name has the
+                    // less room for it.
+                    assert_eq!(HeaderFit { find: ChipFit::Hidden, heading_max: without.heading_max, ..with }, without, "{name}, {count} plugin buttons, at {width}");
+                    assert_eq!((with.buttons, with.plugins == ChipFit::Hidden), (Buttons::Full, count == 0), "{name} at {width}");
+                    assert!(with.heading_max <= without.heading_max && with.heading_max >= 36.0, "{name}: the room of the name at {width}");
+                }
+                assert!(folded_at.is_some(), "{name}: the sign has to fold in a narrow head");
+            }
+        }
+    }
+
+    /// Pins where the sign gives way: the widest pane that has none, for each head, without the buttons of plugins and with three. A head that
+    /// has the agent's sentence needs the most (the sentence is what the head had before the sign, and keeps its room); one with a name and
+    /// nothing else needs the least. Each of these numbers moves with a number of the table above (`FIND_BUTTON`, `GAP`, the room of a sentence).
+    #[test]
+    fn the_sign_of_find_gives_way_in_a_pane_that_is_too_narrow_for_it_and_for_what_the_head_had_before() {
+        let widest_without = |head: HeaderChips, count: usize| (100..1700).rev().find(|width| header_fit_with(*width as f32, head, count).find == ChipFit::Hidden).unwrap();
+        let wanted = [
+            // (head, the widest pane with no sign, the same with three buttons of plugins)
+            ("every chip a head has", 1404, 1482),
+            ("omp in a repository", 563, 641),
+            ("a thread that waits for a person", 424, 502),
+            ("claude code in a repository", 619, 697),
+            ("a name and nothing else", 229, 307),
+        ];
+        for ((name, head), (words, plain, plugged)) in heads_with_the_sign().into_iter().zip(wanted) {
+            assert_eq!(name, words);
+            assert_eq!(widest_without(head, 0), plain, "{name}");
+            assert_eq!(widest_without(head, 3), plugged, "{name}, with three buttons of plugins");
+            // Each button of a plugin takes 26 points, and in front of the sign: it is the plugins that the head keeps for it.
+            assert_eq!(plugged - plain, 3 * PLUGIN_BUTTON as usize, "{name}");
+            // One point wider and it is there, whole; at the width it is not, the head is as if no Thread were in the pane.
+            assert_eq!(header_fit(plain as f32 + 1.0, head).find, ChipFit::Full, "{name}");
+            assert_eq!(header_fit(plain as f32, head), header_fit(plain as f32, HeaderChips { find: false, ..head }), "{name}");
+        }
+        // The agent's sentence is what puts the sign out of a pane of 600: the same head without a sentence has it from 452.
+        let quiet = HeaderChips { sentence_chars: 0, ..a_thread_head() };
+        assert_eq!((widest_without(quiet, 0), widest_without(a_thread_head(), 0)), (451, 619));
+    }
+
+    #[test]
+    fn the_sign_of_find_folds_before_a_plugins_button_and_before_any_piece_the_head_has_and_leaves_their_order_as_it_was() {
+        let head = a_thread_head();
+        let gives_way = |find: bool, count: usize| {
+            let head = HeaderChips { find, ..head };
+            let mut order: Vec<&'static str> = Vec::new();
+            let mut prev = header_fit_with(1700.0, head, count);
+            for width in (100..1700).rev() {
+                let cur = header_fit_with(width as f32, head, count);
+                let mut note = |name: &'static str, was: bool, now: bool| {
+                    if was && !now {
+                        order.push(name);
+                    }
+                };
+                note("find", prev.find != ChipFit::Hidden, cur.find != ChipFit::Hidden);
+                note("plugins", prev.plugins != ChipFit::Hidden, cur.plugins != ChipFit::Hidden);
+                note("sentence", prev.sentence != ChipFit::Hidden, cur.sentence != ChipFit::Hidden);
+                note("branch", prev.branch != ChipFit::Hidden, cur.branch != ChipFit::Hidden);
+                note("buttons", prev.buttons == Buttons::Full, cur.buttons == Buttons::Full);
+                note("folder", prev.folder != ChipFit::Hidden, cur.folder != ChipFit::Hidden);
+                note("form", prev.form != ChipFit::Hidden, cur.form != ChipFit::Hidden);
+                prev = cur;
+            }
+            order
+        };
+        for count in [0usize, 3] {
+            let (with, without) = (gives_way(true, count), gives_way(false, count));
+            assert_eq!(with.first(), Some(&"find"), "{count} plugin buttons: {with:?}");
+            assert_eq!(with[1..], without[..], "{count} plugin buttons: the others fold in the order they did: {with:?} against {without:?}");
+        }
+    }
+
+    #[test]
+    fn a_pane_that_shows_no_thread_has_no_sign_of_find_at_any_width() {
+        for head in [an_agent_head(), a_crowded_head(), HeaderChips::default()] {
+            for width in 100..1700 {
+                assert_eq!(header_fit_with(width as f32, head, 2).find, ChipFit::Hidden, "{head:?} at {width}");
+            }
+        }
     }
 }
 
