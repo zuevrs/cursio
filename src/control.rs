@@ -1791,12 +1791,18 @@ fn answer(rest: &[String]) -> Done {
     }
     let mut line = connect(false)?;
     let pane = target(&mut line, args.words.first())?;
+    answer_on(&mut line, pane, args.words.get(1).map(String::as_str), label, told_sender(mine()))
+}
+
+/// What `answer` does at `pane` over `line`, as the caller `from` (the number that the server is told: `told_sender`). Apart from `answer`
+/// so that a test can run it against a server and see what an agent and a person each get.
+pub(crate) fn answer_on(line: &mut Line, pane: u32, option: Option<&str>, label: Option<&str>, from: Option<u32>) -> Done {
     let screen = match line.call(&Request::Read { pane, lines: 0, marked: true }).map_err(io)? {
         Reply::Text { text, .. } => text,
         Reply::Error { message, .. } => return Err(message),
         _ => return Err("the server answered something else".into()),
     };
-    match answering(&screen, args.words.get(1).map(String::as_str), label)? {
+    match answering(&screen, option, label)? {
         Answering::Nothing => {
             eprintln!("cursio: nothing is being asked in pane {pane} (what it shows is in `cursio read {pane}`)");
             Ok(1)
@@ -1806,7 +1812,10 @@ fn answer(rest: &[String]) -> Done {
             Ok(0)
         }
         Answering::Another => {
-            eprintln!("cursio: it asks something else now: option {} of pane {pane} is not the one that was picked", args.words[1]);
+            eprintln!(
+                "cursio: it asks something else now: option {} of pane {pane} is not the one that was picked",
+                option.unwrap_or_default()
+            );
             Ok(1)
         }
         Answering::Unclear(at) => {
@@ -1814,16 +1823,9 @@ fn answer(rest: &[String]) -> Done {
         }
         Answering::Press { at, option, keys } => {
             expect_ok(
-                // Who answers is told to the server (`told_sender`): a claim of no pane at all was a person's, and an agent's
-                // answer to a helper's permission ask went through as one (the server reads it now, `server::guard_answer`).
-                line.call(&Request::Keys {
-                    pane,
-                    keys,
-                    from: told_sender(mine()),
-                    when_idle: false,
-                    force: true,
-                })
-                .map_err(io)?,
+                // Who answers is told to the server: a claim of no pane at all was a person's, and an agent's answer to a helper's
+                // permission ask went through as one (the server reads it now, `server::guard_answer`).
+                line.call(&Request::Keys { pane, keys, from, when_idle: false, force: true }).map_err(io)?,
             )?;
             println!("chose {at}. {option}");
             Ok(0)
