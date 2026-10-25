@@ -172,6 +172,27 @@ impl ChatView {
         cx.notify();
     }
 
+    /// Command-F for this Thread, whoever asks: the key with the keyboard in the Thread (`render`), or the window's own Find with the keyboard
+    /// anywhere else in the window (the palette's row, the key with the keyboard on a panel). The sheet of omp's settings has a search of its
+    /// own, the sheet of another agent has none (and the find of the Thread behind it is not for the person), and else it is the Thread's bar.
+    pub(crate) fn find_by_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(open) = &self.omp_sheet {
+            open.sheet.update(cx, |sheet, cx| sheet.look(window, cx));
+        } else if self.agent_sheet.is_none() {
+            self.open_find(window, cx);
+        }
+    }
+
+    /// Command-G and Shift-Command-G of the window: the next match, or the one before it, where the bar is open, and else the bar opens, as
+    /// the find of a terminal does. A terminal's bar that opened behind a Thread is not drawn, and the keyboard that went into it was lost.
+    pub(crate) fn find_step_by_key(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.find.is_open() {
+            self.find_step(forward, cx);
+        } else {
+            self.find_by_key(window, cx);
+        }
+    }
+
     /// Shuts the bar: the rows that it lit are as they were, and the keyboard goes back to the field to write in.
     pub(super) fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.find.is_open() {

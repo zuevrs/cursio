@@ -419,8 +419,14 @@ impl Workspace {
         self.run_command(Command::FindFile, window, cx);
     }
 
-    /// Opens the bar for finding text in the focused pane.
+    /// Opens the bar for finding text in the focused pane. A pane that shows a Thread is searched by the Thread's own bar: the terminal
+    /// behind it is not drawn, and a bar that opened there would take the keyboard to a place that is not on the screen (the palette's Find,
+    /// and the key with the keyboard outside the Thread, came here).
     fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(chat) = self.focused_pane().filter(|pane| pane.shows_chat()).and_then(|pane| pane.chat.clone()) {
+            chat.update(cx, |chat, cx| chat.find_by_key(window, cx));
+            return;
+        }
         let Some(view) = self.focused_pane().map(|pane| pane.view.clone()) else {
             return;
         };
@@ -431,6 +437,10 @@ impl Workspace {
     /// The next match in the focused pane, toward older text or newer; with
     /// no find bar open, it opens.
     fn find_step(&mut self, older: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(chat) = self.focused_pane().filter(|pane| pane.shows_chat()).and_then(|pane| pane.chat.clone()) {
+            chat.update(cx, |chat, cx| chat.find_step_by_key(older, window, cx));
+            return;
+        }
         let Some(view) = self.focused_pane().map(|pane| pane.view.clone()) else {
             return;
         };

@@ -176,6 +176,7 @@ mod media_row;
 mod paste_chip;
 mod retry_line;
 mod selection_bar_keys;
+mod selection_bar_esc_field;
 mod selection_bar_look;
 mod form_calm_rest;
 mod form_calm_strips;
