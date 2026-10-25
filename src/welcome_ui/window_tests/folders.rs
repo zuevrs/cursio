@@ -1,0 +1,292 @@
+//! The page of folders that follows Continue on a first run, in GPUI's test context: what Continue does with it and without it, what
+//! Start, Skip, Esc and the cross end with, and the keys. The history that a card finds is given to the test (`stand_in_folders`): what is
+//! looked at is never this Mac's, and a test that gives none finds none.
+
+use super::*;
+use crate::sessions::Product;
+use crate::welcome::folders::Folder;
+use folders_page::stand_in_folders;
+
+fn folder(name: &str, agent: Product, ago: &str) -> Folder {
+    Folder { path: PathBuf::from(format!("/work/{name}")), name: name.to_string(), shown: format!("/work/{name}"), agent, ago: ago.to_string() }
+}
+
+fn three() -> Vec<Folder> {
+    vec![folder("alpha", Product::Claude, "1h ago"), folder("beta", Product::Codex, "yesterday"), folder("gamma-api", Product::Pi, "5d ago")]
+}
+
+/// What the test gave as the history is taken back when its card is gone, for the thread may run another test.
+struct History;
+
+impl Drop for History {
+    fn drop(&mut self) {
+        stand_in_folders(Vec::new());
+    }
+}
+
+/// A first run's card over the history `found`, and the home of its agents.
+struct Scene {
+    home: PathBuf,
+    handle: AnyWindowHandle,
+    view: Entity<WelcomeView>,
+    _guard: WindowGuard,
+    _history: History,
+}
+
+/// The card of a first run: it was told to look in the history, and Claude Code is ready, so that Continue has something to set up.
+fn first_run(cx: &mut TestAppContext, found: Vec<Folder>, name: &str, size: (f32, f32)) -> Scene {
+    stand_in_folders(found);
+    let history = History;
+    let (home, places) = home_of(name);
+    let (guard, handle, view) = welcome_window(cx, vec![ready(Agent::Claude), signed_out(Agent::Codex)], Some(places), size);
+    cx.update(|cx| view.update(cx, |view, cx| view.look_for_folders(cx)));
+    Scene { home, handle, view, _guard: guard, _history: history }
+}
+
+/// What the window has been asked for so far.
+fn asked(heard: &Rc<RefCell<Vec<Heard>>>) -> Vec<Heard> {
+    std::mem::take(&mut *heard.borrow_mut())
+}
+
+/// What Continue says when the card has no page after it, for the same agents: the line and the note.
+fn told_without_the_page(cx: &mut TestAppContext, name: &str) -> (Option<String>, bool) {
+    let (home, _places, heard) = told_after_continue(cx, vec![ready(Agent::Claude), signed_out(Agent::Codex)], name);
+    finish(&home);
+    match heard.as_slice() {
+        [Heard::Continued { told, note }] => (told.clone(), *note),
+        other => panic!("Continue without a page ends the card once: {other:?}"),
+    }
+}
+
+/// One press of a key, as a person's is dispatched, and the frames after it.
+fn key(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_keystroke(gpui_kit::Keystroke::parse(keys).expect("a keystroke"), cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+}
+
+/// The page has been in front of the person for a while: what takes no press just after it came takes one now.
+fn the_page_has_been_read(cx: &mut TestAppContext, view: &Entity<WelcomeView>) {
+    let_the_failure_be_read(cx, view);
+}
+
+/// The place of the folder that is ticked, from what the card says of itself.
+fn ticked(said: &str) -> Option<usize> {
+    said.lines().find_map(|line| line.trim().strip_prefix("folder ")?.split_once(':').filter(|(_, rest)| rest.ends_with("[ticked]")).and_then(|(n, _)| n.parse::<usize>().ok()))
+}
+
+#[gpui_kit::test]
+fn with_no_history_there_is_no_page_and_continue_ends_the_card_as_it_did(cx: &mut TestAppContext) {
+    let scene = first_run(cx, Vec::new(), "folders-none", WIDE);
+    let (heard, _listening) = listen(cx, &scene.view);
+    click(cx, scene.handle, &scene.view, "welcome-next");
+    let heard = asked(&heard);
+    assert!(matches!(heard.as_slice(), [Heard::Continued { .. }]), "{heard:?}");
+    let names = drawn(cx, scene.handle);
+    assert!(!names.iter().any(|name| name.starts_with("welcome-folder")), "{names:?}");
+    finish(&scene.home);
+}
+
+#[gpui_kit::test]
+fn a_card_that_was_not_told_to_look_has_no_page_though_there_is_a_history(cx: &mut TestAppContext) {
+    // The card that the palette opens, and the one that comes back from a sign-in, never look: only the first run's card is told to.
+    stand_in_folders(three());
+    let _history = History;
+    let (home, places) = home_of("folders-not-asked");
+    let (_guard, handle, view) = welcome_window(cx, vec![ready(Agent::Claude)], Some(places), WIDE);
+    let (heard, _listening) = listen(cx, &view);
+    click(cx, handle, &view, "welcome-next");
+    let heard = asked(&heard);
+    assert!(matches!(heard.as_slice(), [Heard::Continued { .. }]), "{heard:?}");
+    finish(&home);
+}
+
+#[gpui_kit::test]
+fn before_the_read_has_ended_the_card_is_as_it_was_and_continue_ends_it(cx: &mut TestAppContext) {
+    // The card has been told to look, and the read has not ended: it ends at Continue as it always did.
+    let (home, places) = home_of("folders-not-yet");
+    let (_guard, handle, view) = welcome_window(cx, vec![ready(Agent::Claude)], Some(places), WIDE);
+    cx.update(|cx| view.update(cx, |view, _| view.folders.mark_asked_for_test()));
+    let (heard, _listening) = listen(cx, &view);
+    click(cx, handle, &view, "welcome-next");
+    let heard = asked(&heard);
+    assert!(matches!(heard.as_slice(), [Heard::Continued { .. }]), "{heard:?}");
+    finish(&home);
+}
+
+#[gpui_kit::test]
+fn continue_with_a_history_shows_the_page_and_ends_nothing_yet(cx: &mut TestAppContext) {
+    let scene = first_run(cx, three(), "folders-page", WIDE);
+    // Until Continue the card is today's: no folder is drawn.
+    let names = drawn(cx, scene.handle);
+    assert!(names.iter().any(|name| name == "welcome-next") && !names.iter().any(|name| name.starts_with("welcome-folder")), "{names:?}");
+    let before = describe(cx, &scene.view);
+    assert!(before.contains("  footer: [Continue]\n") && !before.contains("page: folders"), "{before}");
+    let (heard, _listening) = listen(cx, &scene.view);
+    click(cx, scene.handle, &scene.view, "welcome-next");
+    assert!(asked(&heard).is_empty(), "the card is still there");
+    let names = drawn(cx, scene.handle);
+    for want in [
+        "welcome-folder-0",
+        "welcome-folder-1",
+        "welcome-folder-2",
+        "welcome-folders-other",
+        "welcome-folders-start",
+        "welcome-folders-skip",
+        "welcome-close",
+    ] {
+        assert!(names.iter().any(|name| name == want), "{want} is not drawn: {names:?}");
+    }
+    for gone in ["welcome-next", "welcome-switch", "welcome-exactly", "welcome-update-line", "welcome-folder-3"] {
+        assert!(!names.iter().any(|name| name == gone), "{gone} is drawn on the page of folders: {names:?}");
+    }
+    let said = describe(cx, &scene.view);
+    for line in [
+        "  page: folders\n",
+        "  footer: [Skip] [Start]\n",
+        "  line: Pick a folder to start in\n",
+        "  said: Folders your agents have worked in, newest first.\n",
+        "  folder 1: alpha, /work/alpha, Claude Code, 1h ago [ticked]\n",
+        "  folder 2: beta, /work/beta, Codex, yesterday\n",
+        "  other: [Choose another folder\u{2026}]\n",
+    ] {
+        assert!(said.contains(line), "{line:?} is not in\n{said}");
+    }
+    assert!(!said.contains("Looking for your agents") && !said.contains("update line"), "{said}");
+    finish(&scene.home);
+}
+
+#[gpui_kit::test]
+fn start_opens_the_ticked_folder_and_says_what_continue_did_as_continue_says_it(cx: &mut TestAppContext) {
+    let (told, note) = told_without_the_page(cx, "folders-same-told");
+    let scene = first_run(cx, three(), "folders-start", WIDE);
+    let (heard, _listening) = listen(cx, &scene.view);
+    click(cx, scene.handle, &scene.view, "welcome-next");
+    // The second folder is ticked by a click, and Start opens it.
+    click(cx, scene.handle, &scene.view, "welcome-folder-1");
+    assert_eq!(ticked(&describe(cx, &scene.view)), Some(2));
+    the_page_has_been_read(cx, &scene.view);
+    click(cx, scene.handle, &scene.view, "welcome-folders-start");
+    assert_eq!(asked(&heard), [Heard::Started { folder: PathBuf::from("/work/beta"), told, note }]);
+    finish(&scene.home);
+}
+
+#[gpui_kit::test]
+fn a_click_on_start_that_is_part_of_the_click_on_continue_starts_nothing(cx: &mut TestAppContext) {
+    let scene = first_run(cx, three(), "folders-double", WIDE);
+    let (heard, _listening) = listen(cx, &scene.view);
+    click(cx, scene.handle, &scene.view, "welcome-next");
+    // The second click of a double click on Continue lands on whatever is under it now, and the page takes no press for a moment.
+    press_where_it_is(cx, scene.handle, "welcome-folders-start", 2);
+    press_where_it_is(cx, scene.handle, "welcome-folders-start", 1);
+    assert!(asked(&heard).is_empty(), "a press as the page comes is not a Start");
+    finish(&scene.home);
+}
+
+#[gpui_kit::test]
+fn skip_escape_and_the_cross_end_the_card_as_continue_does_and_open_no_folder(cx: &mut TestAppContext) {
+    let (told, note) = told_without_the_page(cx, "folders-skip-told");
+    for (way, name) in [("skip", "folders-skip"), ("escape", "folders-escape"), ("cross", "folders-cross")] {
+        let scene = first_run(cx, three(), name, WIDE);
+        let (heard, _listening) = listen(cx, &scene.view);
+        click(cx, scene.handle, &scene.view, "welcome-next");
+        assert!(asked(&heard).is_empty());
+        match way {
+            "skip" => click(cx, scene.handle, &scene.view, "welcome-folders-skip"),
+            "escape" => key(cx, scene.handle, "escape"),
+            _ => click(cx, scene.handle, &scene.view, "welcome-close"),
+        }
+        assert_eq!(asked(&heard), [Heard::Continued { told: told.clone(), note }], "{way}");
+        finish(&scene.home);
+    }
+}
+
+#[gpui_kit::test]
+fn up_and_down_move_the_tick_and_stop_at_the_ends_and_return_starts_in_the_ticked_folder(cx: &mut TestAppContext) {
+    let scene = first_run(cx, three(), "folders-keys", WIDE);
+    let (heard, _listening) = listen(cx, &scene.view);
+    click(cx, scene.handle, &scene.view, "welcome-next");
+    drawn(cx, scene.handle);
+    assert_eq!(ticked(&describe(cx, &scene.view)), Some(1), "the newest is ticked first");
+    // Return in the moment the page comes (a key that repeats) starts nothing.
+    key(cx, scene.handle, "enter");
+    assert!(asked(&heard).is_empty(), "a Return as the page comes is not a Start");
+    for (press, want) in [("down", 2), ("down", 3), ("down", 3), ("up", 2), ("up", 1), ("up", 1)] {
+        key(cx, scene.handle, press);
+        assert_eq!(ticked(&describe(cx, &scene.view)), Some(want), "after {press}");
+    }
+    key(cx, scene.handle, "down");
+    the_page_has_been_read(cx, &scene.view);
+    key(cx, scene.handle, "enter");
+    let heard = asked(&heard);
+    assert!(matches!(heard.as_slice(), [Heard::Started { folder, .. }] if folder == Path::new("/work/beta")), "{heard:?}");
+    finish(&scene.home);
+}
+
+#[gpui_kit::test]
+fn tab_walks_the_folders_the_last_row_and_the_two_buttons_and_the_tick_goes_where_the_keyboard_does(cx: &mut TestAppContext) {
+    let scene = first_run(cx, three(), "folders-tab", WIDE);
+    click(cx, scene.handle, &scene.view, "welcome-next");
+    drawn(cx, scene.handle);
+    let at = |cx: &mut TestAppContext| cx.update_window(scene.handle, |_, window, cx| scene.view.read(cx).folders.keyboard_at(window)).expect("the window is open");
+    // The keyboard is on the ticked folder when the page comes.
+    assert_eq!(at(cx), Some(0));
+    // Tab goes to the next folder, and the tick with it (Return would start where the keyboard is).
+    key(cx, scene.handle, "tab");
+    assert_eq!(at(cx), Some(1));
+    assert_eq!(ticked(&describe(cx, &scene.view)), Some(2));
+    key(cx, scene.handle, "tab");
+    key(cx, scene.handle, "tab");
+    assert_eq!(at(cx), Some(3), "the last row is a stop, and is not ticked");
+    assert_eq!(ticked(&describe(cx, &scene.view)), Some(3));
+    // Then Skip and Start, which are buttons, and round to the first folder.
+    key(cx, scene.handle, "tab");
+    assert_eq!(at(cx), None);
+    key(cx, scene.handle, "tab");
+    assert_eq!(at(cx), None);
+    key(cx, scene.handle, "tab");
+    assert_eq!(at(cx), Some(0), "round from the last stop to the first");
+    key(cx, scene.handle, "shift-tab");
+    assert_eq!(at(cx), None, "and back to the last button");
+    finish(&scene.home);
+}
+
+#[gpui_kit::test]
+fn choose_another_folder_asks_the_system_for_one_folder_and_starts_in_the_one_it_gives(cx: &mut TestAppContext) {
+    let (told, note) = told_without_the_page(cx, "folders-other-told");
+    let scene = first_run(cx, three(), "folders-other", WIDE);
+    let (heard, _listening) = listen(cx, &scene.view);
+    click(cx, scene.handle, &scene.view, "welcome-next");
+    assert!(!cx.did_prompt_for_paths());
+    click(cx, scene.handle, &scene.view, "welcome-folders-other");
+    assert!(cx.did_prompt_for_paths(), "the dialog was asked for");
+    // A dialog that is cancelled changes nothing: the page is still there.
+    cx.simulate_path_prompt_response(|options| {
+        assert!(options.directories && !options.files && !options.multiple, "one folder: {options:?}");
+        None
+    });
+    cx.run_until_parked();
+    assert!(asked(&heard).is_empty());
+    assert!(is_drawn(cx, scene.handle, "welcome-folders-start"));
+    // One that is chosen is started in as the ticked one is, and the card says what Continue did.
+    click(cx, scene.handle, &scene.view, "welcome-folders-other");
+    cx.simulate_path_prompt_response(|_| Some(vec![PathBuf::from("/elsewhere/notes")]));
+    cx.run_until_parked();
+    assert_eq!(asked(&heard), [Heard::Started { folder: PathBuf::from("/elsewhere/notes"), told, note }]);
+    finish(&scene.home);
+}
+
+#[gpui_kit::test]
+fn in_a_low_window_the_foot_of_the_page_is_in_sight_and_the_folders_scroll(cx: &mut TestAppContext) {
+    let scene = first_run(cx, three(), "folders-low", LOW);
+    click(cx, scene.handle, &scene.view, "welcome-next");
+    let spots = spots(cx, scene.handle);
+    for name in ["welcome-folders-skip", "welcome-folders-start"] {
+        let [_, y, _, h] = spots[name];
+        assert!(y >= 0.0 && y + h <= LOW.1, "{name} is at {y} and {h} high in a window {} high", LOW.1);
+    }
+    finish(&scene.home);
+}

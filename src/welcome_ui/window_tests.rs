@@ -111,12 +111,14 @@ mod keys;
 mod coming_back;
 mod install_lines;
 mod update_line;
+mod folders;
 
 /// What the window was asked for, in the order it was asked.
 #[derive(Debug, PartialEq)]
 enum Heard {
     Done,
     Continued { told: Option<String>, note: bool },
+    Started { folder: PathBuf, told: Option<String>, note: bool },
     SignIn(Agent),
     TypeInNewTab(String),
 }
@@ -129,6 +131,7 @@ fn listen(cx: &mut TestAppContext, view: &Entity<WelcomeView>) -> (Rc<RefCell<Ve
             told.borrow_mut().push(match event {
                 WelcomeEvent::Done => Heard::Done,
                 WelcomeEvent::Continued { told, note } => Heard::Continued { told: told.clone(), note: *note },
+                WelcomeEvent::Started { folder, told, note } => Heard::Started { folder: folder.clone(), told: told.clone(), note: *note },
                 WelcomeEvent::SignIn(agent) => Heard::SignIn(*agent),
                 WelcomeEvent::TypeInNewTab(line) => Heard::TypeInNewTab(line.clone()),
             });

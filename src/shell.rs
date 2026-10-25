@@ -930,6 +930,10 @@ impl Shell {
     pub fn show_welcome_once(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !welcome::seen() {
             self.open_welcome(window, cx);
+            // Only this card, the first run's, looks in the agents' history for the folders of the page that follows Continue.
+            if let Some(card) = self.welcome.clone() {
+                card.update(cx, |card, cx| card.look_for_folders(cx));
+            }
         }
     }
 
@@ -956,19 +960,8 @@ impl Shell {
     ) {
         match event {
             WelcomeEvent::Done => self.close_welcome(window, cx),
-            WelcomeEvent::Continued { told, note } => {
-                // The note at the start of a session is a setting: it is turned on when an agent that takes it was set up. A write that
-                // cannot be made is said in the welcome, which stays.
-                if *note && !self.config.tell_agents && !self.picks(&[Pick::TellAgents(true)], window, cx) {
-                    return;
-                }
-                self.close_welcome(window, cx);
-                if let Some(told) = told {
-                    // Said in the window, at the foot of the first tab, and not as a banner of the system: on a first run that would be
-                    // one more thing asking for attention, and the first of them may be the system's own question about banners.
-                    self.local().update(cx, |workspace, cx| workspace.tell_to_read(told.clone(), cx));
-                }
-            }
+            WelcomeEvent::Continued { told, note } => self.welcome_ended(told, *note, None, window, cx),
+            WelcomeEvent::Started { folder, told, note } => self.welcome_ended(told, *note, Some(folder.clone()), window, cx),
             WelcomeEvent::SignIn(agent) => {
                 // What the person set on the card is kept: it comes back by itself when the sign-in's program ends.
                 let left = card.read(cx).leaving();
@@ -988,6 +981,32 @@ impl Shell {
                 let line = line.clone();
                 self.local().update(cx, |workspace, cx| workspace.open_tab_with(line, false, window, cx));
             }
+        }
+    }
+
+    /// The welcome is over (Continue, or Start on the page of folders, which names `start_in`). The note at the start of a session is a
+    /// setting: it is turned on when an agent that takes it was set up. A write that cannot be made is said in the welcome, which stays
+    /// (and opens nothing yet). The folder is opened as a tab after the card has gone, and the quiet line is said last, so that it is
+    /// at the foot of the tab that the person is in.
+    fn welcome_ended(
+        &mut self,
+        told: &Option<String>,
+        note: bool,
+        start_in: Option<std::path::PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if note && !self.config.tell_agents && !self.picks(&[Pick::TellAgents(true)], window, cx) {
+            return;
+        }
+        self.close_welcome(window, cx);
+        if let Some(folder) = start_in {
+            self.local().update(cx, |workspace, cx| workspace.start_in_folder(folder, window, cx));
+        }
+        if let Some(told) = told {
+            // Said in the window, at the foot of the first tab, and not as a banner of the system: on a first run that would be
+            // one more thing asking for attention, and the first of them may be the system's own question about banners.
+            self.local().update(cx, |workspace, cx| workspace.tell_to_read(told.clone(), cx));
         }
     }
 

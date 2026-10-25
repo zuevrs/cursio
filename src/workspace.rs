@@ -121,6 +121,8 @@ mod update_card_tests;
 mod update_agents_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod update_rows_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod start_in_folder_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
