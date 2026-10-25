@@ -11,6 +11,7 @@
 //! context is, how much of the plan is left, the door to the agent's settings and the buttons of plugins. A row of them either opens a list
 //! beside it as the rows above do (`How::List`) or does what it says and shuts the menu (`How::Press`).
 
+use super::effort_card::{self, CardEvent, EffortCard};
 use super::*;
 use gpui_kit::base::POPUP_PRIORITY;
 use gpui_kit::base::actions::{Cancel, Confirm, SelectDown, SelectLeft, SelectRight, SelectUp};
@@ -187,6 +188,8 @@ fn least_width(part: Part, control: &chat_options::ModelControl) -> f32 {
     match part {
         Part::Model if control.searchable => MODEL_MENU_MAX,
         Part::Model => MODEL_MENU_MIN,
+        // The levels of an agent that has an order for them stand on a card (`effort_card`), which is as wide as it is.
+        Part::Effort if effort_card::takes_a_card(control) => effort_card::CARD_W,
         Part::Context | Part::Effort => CHOICE_MENU_MIN,
     }
 }
@@ -215,11 +218,27 @@ pub(super) fn list_menu(
     }
 }
 
-/// The list that is open beside a row.
+/// What stands beside a row: the library's list, or the card of the levels of an agent that has an order for them (`effort_card`).
+enum Body {
+    List(Entity<PopupMenu>),
+    Card(Entity<EffortCard>),
+}
+
+impl Body {
+    /// What is drawn beside the row.
+    fn element(&self) -> AnyElement {
+        match self {
+            Body::List(menu) => menu.clone().into_any_element(),
+            Body::Card(card) => card.clone().into_any_element(),
+        }
+    }
+}
+
+/// The list (or the card) that is open beside a row.
 struct Side {
     /// Which row of the first menu it belongs to.
     at: usize,
-    menu: Entity<PopupMenu>,
+    body: Body,
     _dismissed: Subscription,
 }
 
@@ -301,9 +320,11 @@ impl ModelMenu {
     fn open_side(&mut self, at: usize, keys: bool, window: &mut Window, cx: &mut Context<Self>) {
         self._rest = None;
         self.lit = Some(at);
-        let build: SideList = match (self.part_at(at), self.extra_at(at)) {
-            (Some(part), _) => Rc::new(list_menu(part, &self.control, self.live.clone(), &self.view)),
-            (None, Some(Extra { how: How::List(menu, _), .. })) => menu.clone(),
+        // The row of the levels has a card where they have an order, and a list of rows where they have none.
+        let build: Option<SideList> = match (self.part_at(at), self.extra_at(at)) {
+            (Some(Part::Effort), _) if effort_card::takes_a_card(&self.control) => None,
+            (Some(part), _) => Some(Rc::new(list_menu(part, &self.control, self.live.clone(), &self.view))),
+            (None, Some(Extra { how: How::List(menu, _), .. })) => Some(menu.clone()),
             _ => {
                 self.close_side(window, cx);
                 cx.notify();
@@ -311,9 +332,28 @@ impl ModelMenu {
             }
         };
         if self.side.as_ref().is_none_or(|side| side.at != at) {
-            let menu = PopupMenu::build(window, cx, move |menu, window, cx| build(menu, window, cx));
-            let dismissed = cx.subscribe_in(&menu, window, |this: &mut Self, _, _: &DismissEvent, window, cx| this.side_dismissed(window, cx));
-            self.side = Some(Side { at, menu, _dismissed: dismissed });
+            let side = match build {
+                Some(build) => {
+                    let menu = PopupMenu::build(window, cx, move |menu, window, cx| build(menu, window, cx));
+                    let dismissed = cx.subscribe_in(&menu, window, |this: &mut Self, _, _: &DismissEvent, window, cx| this.side_dismissed(window, cx));
+                    Side { at, body: Body::List(menu), _dismissed: dismissed }
+                }
+                None => {
+                    let (view, live, stops) = (self.view.clone(), self.live.clone(), self.control.levels.len());
+                    let card = cx.new(|cx| EffortCard::new(view, live, stops, cx));
+                    let dismissed = cx.subscribe_in(&card, window, |this: &mut Self, _, event: &CardEvent, window, cx| match event {
+                        // Return: the choice is made and the whole menu is done, as it is on a row of a list.
+                        CardEvent::Done => cx.emit(DismissEvent),
+                        // Up or Down: the keyboard goes back to the rows, and the lit row is the next one in that direction.
+                        CardEvent::Walk(step) => {
+                            this.close_side(window, cx);
+                            this.walk(*step, window, cx);
+                        }
+                    });
+                    Side { at, body: Body::Card(card), _dismissed: dismissed }
+                }
+            };
+            self.side = Some(side);
             self.side_bounds = Bounds::default();
         }
         if keys {
@@ -335,10 +375,17 @@ impl ModelMenu {
     /// Takes the keyboard into the list that is open: a list that has a field to search in has it there, for what is typed, and any other
     /// list has its first row lit.
     fn take_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(menu) = self.side.as_ref().map(|side| side.menu.clone()) else { return };
-        match self.search_focus(cx) {
-            Some(focus) => focus.focus(window, cx),
-            None => {
+        let Some(card) = self.side.as_ref().map(|side| match &side.body {
+            Body::List(menu) => Err(menu.clone()),
+            Body::Card(card) => Ok(card.clone()),
+        }) else {
+            return;
+        };
+        match (card, self.search_focus(cx)) {
+            // The card has the keys itself: the arrows take its handle along the track.
+            (Ok(card), _) => card.focus_handle(cx).focus(window, cx),
+            (Err(_), Some(focus)) => focus.focus(window, cx),
+            (Err(menu), None) => {
                 menu.focus_handle(cx).focus(window, cx);
                 self.light_first = true;
             }
@@ -562,7 +609,7 @@ impl Render for ModelMenu {
                 items.push(design::divider(&theme, Tone::Floating).my(gpui_kit::px(2.0)).into_any_element());
             }
             let Shown { key, also, label, value, chevron, .. } = row;
-            let open = self.side.as_ref().filter(|side| side.at == ix).map(|side| side.menu.clone());
+            let open = self.side.as_ref().filter(|side| side.at == ix).map(|side| side.body.element());
             let lit = self.lit == Some(ix);
             let value = div().min_w_0().truncate().text_color(theme.text_dim).child(value);
             let tail = div()

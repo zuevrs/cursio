@@ -1,0 +1,508 @@
+//! The card that stands beside the lit `Effort` row of the model's menu: the title and the lit level's name, `Faster` and `Smarter` over the
+//! ends of a track with a stop for each level the agent has, the handle, `Recommended` under the agent's own default, and at the top stop the
+//! show of the agent's look (`vendors::effort_look`, drawn by `paint`).
+//!
+//! The kit's slider is only the behaviour here, as it was for the pill that this card replaces (`git log -- src/chat_ui/level_slider.rs`): its
+//! track is what is pressed, its indicator the length the handle runs over, and what it says is the stop under the hand. Everything that is
+//! seen is the canvas of `paint`, from colours that `colours` makes of the theme and the look. The card reads the LIVE settings of the agent
+//! each frame, so what is drawn is what the engine believes: a choice is optimistic at once, and a level that the agent refuses goes back with
+//! the agent's own words under the track.
+//!
+//! A choice goes the way a row's press does, `ChatView::set`: a press on the track or a stop, a drag that is let go, and the arrow keys each ask
+//! the agent once for the stop they end on. A drag asks nothing until it lets go; the handle follows the hand between the stops and goes to the
+//! nearest one. The card stays open after the pointer has chosen, so that the choice is seen (and the show of the top stop with it); Return is
+//! the end of the whole menu, as it is on a row, and Escape shuts the card and leaves the first menu.
+//!
+//! Names for scripts: the card `chat-effort-card`, the track `chat-effort-track`, each stop's zone `chat-effort-stop-N` and also the names that
+//! the rows of the list had (`chat-setting-{id}-{value}`, `chat-model-side-row-N`), the handle `chat-effort-handle`, the lit level's name
+//! `chat-effort-name`, `chat-effort-recommended`, the ends `chat-effort-faster` and `chat-effort-smarter`, the agent's words about the lit level
+//! `chat-effort-note` and its refusal `chat-effort-refusal`.
+
+use super::colours::{self, Colours};
+use super::paint::{self, CARD_PAD, CARD_W, GAP, PAD, TRACK_H, Track};
+use super::rhythm::{self, Asks};
+use super::stops::Stops;
+use crate::chat_ui::*;
+use crate::vendors::{DEFAULT_EFFORT_LOOK, EffortLook};
+use gpui_kit::base::actions::{Confirm, SelectDown, SelectLeft, SelectRight, SelectUp};
+use gpui_kit::base::{Slider as Behaviour, SliderIndicator, SliderTrack};
+use gpui_kit::component::slider::{SliderEvent, SliderState};
+use gpui_kit::component::ThemeStyled as _;
+use gpui_kit::{Focusable, FontWeight, Hsla, Subscription};
+use std::time::{Duration, Instant};
+
+/// What the card tells the menu it stands in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CardEvent {
+    /// Return: the whole menu is done.
+    Done,
+    /// Up or Down: the keyboard goes back to the rows of the first menu, which are walked by this many (`-1`, `1`).
+    Walk(isize),
+}
+
+/// The look of the agent named `who`, from its card, or the default look where no card is its own.
+pub fn look_of(who: &str) -> EffortLook {
+    crate::vendors::acp_vendor(&[], who, false).map_or(DEFAULT_EFFORT_LOOK, |spec| spec.effort_look)
+}
+
+/// The asset of the agent's mark, which stands on the handle at the top stop; none where no card is the agent's own.
+fn logo_of(who: &str) -> Option<&'static str> {
+    crate::vendors::acp_vendor(&[], who, false).map(|spec| spec.logo).filter(|logo| !logo.is_empty())
+}
+
+/// A number that is the same for the same agent and differs between agents, so that a show is the agent's own and never one that changes at
+/// each opening of the card (FNV-1a over the agent's name).
+pub fn seed_of(who: &str) -> u64 {
+    who.trim().to_ascii_lowercase().bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3))
+}
+
+/// The model control as the live settings of the agent say it NOW: the menu was made when it opened, and this is later.
+fn live_control(view: &WeakEntity<ChatView>, cx: &App) -> Option<(String, chat_options::ModelControl)> {
+    let chat = view.upgrade()?;
+    let terminal = chat.read(cx).terminal.clone();
+    let log = terminal.read(cx).chat()?;
+    let control = chat_options::footer(&log.who, &log.settings).model?;
+    Some((log.who.clone(), control))
+}
+
+/// Where the zone of a stop ends and the next one begins, as a fraction of the way between the first stop and the last: halfway between the
+/// two. A press is the stop whose zone it is in (the kit rounds the place of the pointer to the nearest stop), so these are the real pressed
+/// zones, and the boxes that a script names are cut at the same places.
+pub fn cuts(stops: usize) -> Vec<f32> {
+    (0..stops.saturating_sub(1)).map(|ix| (ix as f32 + 0.5) / (stops - 1) as f32).collect()
+}
+
+/// What the agent said when it refused the level `value` of the setting `id` that was asked for when the Thread had `after` items: the words
+/// of the red note that the engine puts at the end of the Thread (`changed` in `acp/engine/session.rs`: `{id} did not change to {value}: {the
+/// agent's words}`, and `acp::tests::options` pins those words), with a capital. Only a note that came after the asking counts, so a refusal of
+/// an earlier asking is no longer there once another level is asked for.
+fn refusal_words(items: &[Item], id: &str, value: &str, after: usize) -> Option<String> {
+    let lead = format!("{id} did not change to {value}: ");
+    let said = items.get(after..)?.iter().rev().find_map(|item| match item {
+        Item::Note { text, bad: true } => text.strip_prefix(&lead),
+        _ => None,
+    })?;
+    let mut chars = said.chars();
+    chars.next().map(|first| first.to_uppercase().chain(chars).collect())
+}
+
+/// A choice that this card made, kept until the agent has said what it makes of it.
+struct Sent {
+    index: usize,
+    id: String,
+    value: String,
+    /// How many items the Thread had when it was asked: what the agent says of it comes after.
+    after: usize,
+    /// Whether the settings have said the level was taken.
+    confirmed: bool,
+    at: Instant,
+}
+
+/// The handle's move from one place to another.
+#[derive(Clone, Copy)]
+struct Glide {
+    from: f32,
+    to: f32,
+    since: Instant,
+}
+
+/// The card, a small view of its own so that it keeps the hand, the keys and the clock it is given between frames.
+pub struct EffortCard {
+    view: WeakEntity<ChatView>,
+    live: LiveTheme,
+    slider: Entity<SliderState>,
+    focus: FocusHandle,
+    /// Whether a key has been pressed in it: the ring of the focus is drawn only then, as for every control of the window.
+    keys: bool,
+    /// The stop under the hand while it holds the handle: nothing is sent until it lets go.
+    hand: Option<usize>,
+    /// The last level this card asked the agent for.
+    sent: Option<Sent>,
+    /// Where the handle was drawn last, 0 to 1, and the glide it is on.
+    at: f32,
+    glide: Option<Glide>,
+    /// The stop whose name is drawn, and when it came, while its letters are still coming in.
+    name_stop: Option<usize>,
+    name_since: Option<Instant>,
+    /// When the handle came to the top stop, which is time 0 of the show.
+    top_since: Option<Instant>,
+    asks: Asks,
+    _events: Subscription,
+    _watch: Subscription,
+}
+
+impl EventEmitter<CardEvent> for EffortCard {}
+
+impl Focusable for EffortCard {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl EffortCard {
+    pub fn new(view: WeakEntity<ChatView>, live: LiveTheme, stops: usize, cx: &mut Context<Self>) -> Self {
+        let slider = cx.new(|_| SliderState::new().min(0.0).max(stops.saturating_sub(1).max(1) as f32).step(1.0));
+        let _events = cx.subscribe(&slider, |this, _, event: &SliderEvent, cx| match event {
+            // The handle follows the hand and says the stop under it; nothing is asked of the agent yet.
+            SliderEvent::Change(value) => {
+                this.hand = Some(value.end().round() as usize);
+                cx.notify();
+            }
+            // The hand lets go (a click is a press and a letting go, so a click is one choice too): the stop it let go on is the choice.
+            SliderEvent::Release(value) => this.choose(value.end().round() as usize, cx),
+        });
+        let _watch = cx.observe(&slider, |_, _, cx| cx.notify());
+        EffortCard {
+            view,
+            live,
+            slider,
+            focus: cx.focus_handle(),
+            keys: false,
+            hand: None,
+            sent: None,
+            at: 0.0,
+            glide: None,
+            name_stop: None,
+            name_since: None,
+            top_since: None,
+            asks: Asks::default(),
+            _events,
+            _watch,
+        }
+    }
+
+    /// Asks the agent for the stop at `index`, when it is not the one it has, the way a press on a row does (`ChatView::set`). The handle goes
+    /// there at once and stays until the settings say it is there (or the agent refuses, or three seconds have passed).
+    fn choose(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.hand = None;
+        // What was asked before, and what the agent said of it, is no longer what the card is about.
+        self.sent = None;
+        let Some((_, control)) = live_control(&self.view, cx) else { return };
+        let Some(stops) = Stops::of(&control) else { return };
+        let Some(stop) = stops.stops.get(index) else { return };
+        cx.notify();
+        if index == stops.current {
+            return;
+        }
+        let (id, value) = (stops.id.clone(), stop.value.clone());
+        let Some(chat) = self.view.upgrade() else { return };
+        let after = chat.read(cx).terminal.read(cx).chat().map_or(0, |log| log.items.len());
+        chat.update(cx, |chat, cx| chat.set(id.clone(), value.clone(), cx));
+        self.sent = Some(Sent { index, id, value, after, confirmed: false, at: rhythm::clock(cx) });
+    }
+
+    /// The stop the handle is at: under the hand while it holds the handle, at the level that was just asked for until the settings say it is
+    /// the level, and at the agent's level.
+    fn shown(&mut self, at: usize, refused: bool, now: Instant) -> usize {
+        if let Some(hand) = self.hand {
+            return hand;
+        }
+        let Some(sent) = self.sent.as_mut() else { return at };
+        if sent.index == at {
+            sent.confirmed = true;
+        }
+        // The agent has said no (and its note may come in the same frame as the settings that took the level back): the handle is where the
+        // level is. A level that nothing has taken or refused in three seconds is no longer waited for either.
+        if refused || sent.confirmed || now.saturating_duration_since(sent.at) > Duration::from_secs(3) { at } else { sent.index }
+    }
+
+    /// What the agent said when it refused the level that this card asked for last, with a capital.
+    fn refusal(&self, cx: &App) -> Option<String> {
+        let sent = self.sent.as_ref()?;
+        let chat = self.view.upgrade()?;
+        let terminal = chat.read(cx).terminal.clone();
+        let log = terminal.read(cx).chat()?;
+        refusal_words(&log.items, &sent.id, &sent.value, sent.after)
+    }
+
+    /// The stop the handle is at for the settings of this card's control now.
+    fn stop_now(&mut self, stops: &Stops, cx: &App) -> usize {
+        let refused = self.refusal(cx).is_some();
+        self.shown(stops.current, refused, rhythm::clock(cx)).min(stops.top())
+    }
+
+    /// One stop towards more (`1`) or less (`-1`): an arrow key. At an end the key has nowhere to take the handle and nothing is sent.
+    fn step(&mut self, by: isize, cx: &mut Context<Self>) {
+        let Some((_, control)) = live_control(&self.view, cx) else { return };
+        let Some(stops) = Stops::of(&control) else { return };
+        let now = self.stop_now(&stops, cx);
+        self.keys = true;
+        let to = stops.step(now, by);
+        if to != now {
+            self.choose(to, cx);
+        }
+    }
+
+    /// Home and End.
+    fn jump(&mut self, to_top: bool, cx: &mut Context<Self>) {
+        let Some((_, control)) = live_control(&self.view, cx) else { return };
+        let Some(stops) = Stops::of(&control) else { return };
+        let now = self.stop_now(&stops, cx);
+        self.keys = true;
+        let to = if to_top { stops.top() } else { 0 };
+        if to != now {
+            self.choose(to, cx);
+        }
+    }
+
+    /// Where the handle is drawn this frame, 0 to 1: under the hand while it holds the handle, else gliding to its stop where motion is wanted
+    /// and on it at once where it is not.
+    fn placed(&mut self, target: f32, held: bool, motion: bool, now: Instant) -> f32 {
+        if held || !motion {
+            self.glide = None;
+            self.at = target;
+            return target;
+        }
+        if self.glide.is_none_or(|glide| (glide.to - target).abs() > 1e-4) {
+            if (self.at - target).abs() < 1e-4 {
+                self.glide = None;
+                return self.at;
+            }
+            self.glide = Some(Glide { from: self.at, to: target, since: now });
+        }
+        let Some(glide) = self.glide else { return self.at };
+        let elapsed = now.saturating_duration_since(glide.since);
+        if elapsed >= rhythm::GLIDE {
+            self.glide = None;
+            self.at = glide.to;
+        } else {
+            self.at = rhythm::glided(glide.from, glide.to, elapsed);
+        }
+        self.at
+    }
+}
+
+/// A letter of the name, `came` of the way in (0 not there, 1 as written): it grows out of a blur, which is the letter twice more, a little to
+/// each side and faint, drawing together as it comes.
+fn letter(ch: char, ink: Hsla, came: f32) -> AnyElement {
+    let ch = if ch == ' ' { '\u{a0}' } else { ch };
+    let one = |ink: Hsla| div().flex_none().text_color(ink).child(SharedString::from(ch.to_string()));
+    if came >= 1.0 {
+        return one(ink).into_any_element();
+    }
+    let blur = (1.0 - came) * 3.5;
+    let ghost = |dx: f32| div().absolute().top_0().left(px(dx)).child(one(Hsla { a: ink.a * (1.0 - came) * 0.45, ..ink }));
+    div()
+        .relative()
+        .flex_none()
+        .child(ghost(-blur))
+        .child(ghost(blur))
+        .child(div().opacity(came * came).child(one(ink)))
+        .into_any_element()
+}
+
+/// The name of the lit level in the colour of its place, its letters coming in where `since` says they still are.
+fn name_of(label: &str, ink: Hsla, since: Option<Duration>) -> Div {
+    let row = div().flex().items_center().whitespace_nowrap();
+    match since {
+        Some(elapsed) => row.children(label.chars().enumerate().map(|(index, ch)| letter(ch, ink, rhythm::letter_in(index, elapsed)))),
+        None => row.text_color(ink).child(SharedString::from(label.to_string())),
+    }
+}
+
+impl Render for EffortCard {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.live.get();
+        let Some((who, control)) = live_control(&self.view, cx) else { return div().into_any_element() };
+        let Some(stops) = Stops::of(&control) else { return div().into_any_element() };
+        let (count, last) = (stops.len(), stops.top() as f32);
+        self.slider.update(cx, |state, cx| {
+            if state.max_value() != last {
+                *state = SliderState::new().min(0.0).max(last).step(1.0).default_value(0.0);
+                cx.notify();
+            }
+        });
+        let look = look_of(&who);
+        let now = rhythm::clock(cx);
+        let motion = widgets::moves();
+
+        // ---- where the handle is and which stop is named
+        let refusal = self.refusal(cx);
+        let shown = self.shown(stops.current, refusal.is_some(), now).min(stops.top());
+        let held = self.hand.is_some();
+        let target = if held { self.slider.read(cx).percentage().end.clamp(0.0, 1.0) } else { stops.place(shown) };
+        let place = self.placed(target, held, motion, now);
+        let top = place >= 0.999;
+        let stop = &stops.stops[shown];
+        let label = match (shown == stops.top(), look.word) {
+            (true, Some(word)) => word.to_string(),
+            _ => stop.label.clone(),
+        };
+        if self.name_stop != Some(shown) {
+            self.name_since = (motion && self.name_stop.is_some()).then_some(now);
+            self.name_stop = Some(shown);
+        }
+        let name_for = self.name_since.map(|since| now.saturating_duration_since(since)).filter(|&elapsed| elapsed < rhythm::name_takes(label.chars().count()));
+        if name_for.is_none() {
+            self.name_since = None;
+        }
+
+        // ---- the clock of the show, and the one task that asks for the next frame
+        let running = motion && top && window.is_window_active();
+        if top {
+            self.top_since.get_or_insert(now);
+        } else {
+            self.top_since = None;
+        }
+        let since = self.top_since.map_or(Duration::ZERO, |began| now.saturating_duration_since(began));
+        let beat = rhythm::beat(running, since, motion && (self.glide.is_some() || name_for.is_some()));
+        self.asks.set(now, beat.wait, cx);
+
+        // ---- the colours
+        // The name is coloured by the stop it names and the fill by where the handle is, which is between two stops while it glides or is held.
+        let palette = {
+            let (named_by, filled_by) = (colours::colours(&theme, &look, stops.place(shown)), colours::colours(&theme, &look, place));
+            Colours { fill_from: filled_by.fill_from, fill_to: filled_by.fill_to, ..named_by }
+        };
+
+        // ---- the head: the title and the name of the lit level
+        let head = div()
+            .flex()
+            .items_baseline()
+            .gap(px(S2))
+            .h(px(22.0))
+            .child(named(div().text_size(px(MENU_WORDS)).text_color(theme.text_dim).child("Effort"), || "chat-effort-title".to_string()))
+            .child(named(
+                name_of(&label, palette.name, name_for).text_size(px(15.0)).font_weight(FontWeight::MEDIUM).min_w_0().overflow_hidden(),
+                || "chat-effort-name".to_string(),
+            ));
+
+        // ---- the ends of the track: which way is more is never a guess
+        let end = |words: &'static str, probe: &'static str| named(div().text_size(px(META)).text_color(theme.text_dim).child(words), move || probe.to_string());
+        let ends = div()
+            .flex()
+            .justify_between()
+            .h(px(16.0))
+            .child(end("Faster", "chat-effort-faster"))
+            .child(end("Smarter", "chat-effort-smarter"));
+
+        // ---- the track
+        let cuts = cuts(count);
+        let mut zones = Vec::new();
+        for (ix, stop) in stops.stops.iter().enumerate() {
+            let slug = crate::probe::slug(&stop.value, || "value".to_string());
+            let zone = div().absolute().top_0().h_full();
+            let zone = if ix == 0 { zone.left(px(-PAD)) } else { zone.left(relative(cuts[ix - 1])) };
+            let zone = if ix == count - 1 { zone.right(px(-PAD)) } else { zone.right(relative(1.0 - cuts[ix])) };
+            let (id, side) = (stops.id.clone(), format!("chat-model-side-row-{ix}"));
+            let zone = named(zone, move || format!("chat-effort-stop-{ix}"));
+            let zone = named(zone, move || format!("chat-setting-{id}-{slug}"));
+            zones.push(named(zone, move || side));
+        }
+        // The handle's own box, which a script presses or drags: the canvas draws it, and this says where it is.
+        let handle = named(
+            div().absolute().top(px((TRACK_H - paint::HANDLE) / 2.0)).left(relative(place)).ml(px(-paint::HANDLE / 2.0)).size(px(paint::HANDLE)),
+            || "chat-effort-handle".to_string(),
+        );
+        let way = SliderIndicator::new(&self.slider).absolute().left(px(PAD)).right(px(PAD)).top_0().h_full().child(handle).children(zones);
+        let drawn = Track {
+            colours: palette,
+            stops: count,
+            default: stops.default,
+            place,
+            show: top.then_some((look.show, seed_of(&who), beat.tick)),
+            shape: look.handle,
+            logo: logo_of(&who),
+            held,
+        };
+        let body = Behaviour::new(&self.slider).w_full().h(px(TRACK_H)).child(named(
+            SliderTrack::new(&self.slider).relative().w_full().h(px(TRACK_H)).cursor_pointer().child(paint::track(drawn)).child(way),
+            || "chat-effort-track".to_string(),
+        ));
+        let ring = self.keys && self.focus.is_focused(window);
+        let track = div().w_full().rounded(px(design::R_CONTROL)).when(ring, |track| track.shadow(design::focus_ring(&theme))).child(body);
+
+        // ---- under the track: `Recommended` under the agent's own default, and what the agent says of the lit level (or why it refused)
+        let recommended = stops.default.map(|index| {
+            let x = paint::x_of(stops.place(index), CARD_W - 2.0 * CARD_PAD);
+            div().relative().w_full().h(px(16.0)).child(
+                div().absolute().top_0().left(px(x)).w_0().flex().justify_center().child(named(
+                    div().whitespace_nowrap().text_size(px(META)).text_color(theme.text_dim).child("Recommended"),
+                    || "chat-effort-recommended".to_string(),
+                )),
+            )
+        });
+        // Two lines are kept for the agent's words where it words its levels, so that the card is as tall on a level with a short note as on
+        // one with a long one (a note of its own height would move the track under the hand).
+        let room = if stops.stops.iter().any(|stop| stop.tip.is_some()) { 2.0 * MENU_SMALL_LINE } else { 0.0 };
+        let note = match refusal {
+            Some(said) => Some(named(
+                div().w_full().min_h(px(room.max(16.0))).text_size(px(META)).line_height(px(MENU_SMALL_LINE)).text_color(theme.danger).child(SharedString::from(said)),
+                || "chat-effort-refusal".to_string(),
+            )),
+            None if room > 0.0 => Some(named(
+                div()
+                    .w_full()
+                    .min_h(px(room))
+                    .text_size(px(META))
+                    .line_height(px(MENU_SMALL_LINE))
+                    .text_color(theme.text_dim)
+                    .children(stop.tip.clone().map(SharedString::from)),
+                || "chat-effort-note".to_string(),
+            )),
+            None => None,
+        };
+
+        // ---- the keys: one stop at a time, the ends. Up and Down give the keyboard back to the rows of the first menu, Return is the end of the
+        // menu and Escape (which the menu takes before the card sees it) shuts the card.
+        let keys = cx.listener(|this, event: &KeyDownEvent, _, cx| {
+            let key = event.keystroke.key.as_str();
+            match key {
+                // Tab does nothing here: the window root's Tab is taken away in this context (`app::bind_keys`), and what is above the card
+                // does not get it either (a permission that waits would take the keyboard behind the open menu).
+                "tab" => cx.stop_propagation(),
+                "home" | "end" => {
+                    cx.stop_propagation();
+                    this.jump(key == "end", cx);
+                }
+                _ => {}
+            }
+        });
+        let said = format!("Effort, {label}");
+        named(
+            div()
+                .id("chat-effort-body")
+                .key_context("EffortCard")
+                .track_focus(&self.focus)
+                .on_key_down(keys)
+                .on_action(cx.listener(|this, _: &SelectLeft, _, cx| {
+                    cx.stop_propagation();
+                    this.step(-1, cx);
+                }))
+                .on_action(cx.listener(|this, _: &SelectRight, _, cx| {
+                    cx.stop_propagation();
+                    this.step(1, cx);
+                }))
+                .on_action(cx.listener(|this, _: &SelectUp, _, cx| {
+                    cx.stop_propagation();
+                    this.keys = false;
+                    cx.emit(CardEvent::Walk(-1));
+                }))
+                .on_action(cx.listener(|this, _: &SelectDown, _, cx| {
+                    cx.stop_propagation();
+                    this.keys = false;
+                    cx.emit(CardEvent::Walk(1));
+                }))
+                .on_action(cx.listener(|_, _: &Confirm, _, cx| {
+                    cx.stop_propagation();
+                    cx.emit(CardEvent::Done);
+                }))
+                .role(gpui_kit::Role::Group)
+                .aria_label(SharedString::from(said))
+                .popover_style(cx)
+                .w(px(CARD_W))
+                .p(px(CARD_PAD))
+                .flex()
+                .flex_col()
+                .child(head)
+                .child(ends)
+                .child(div().h(px(GAP + 2.0)))
+                .child(track)
+                .child(div().h(px(GAP)))
+                .children(recommended)
+                .children(note),
+            || "chat-effort-card".to_string(),
+        )
+        .into_any_element()
+    }
+}
