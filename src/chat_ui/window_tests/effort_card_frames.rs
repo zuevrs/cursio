@@ -184,3 +184,34 @@ fn a_card_that_is_shut_asks_for_nothing_after_it_and_its_timer_goes_with_it(cx: 
     key(cx, handle, "escape");
     cx.run_until_parked();
 }
+
+/// What a script says of the window (`active yes` and `active no`, `notify::pretend_active`) stands for the window being in front or not, as it does
+/// for the notices: an offscreen window never gets the keyboard, so a script that wants to see the show has no other way to ask for it.
+struct Pretend;
+
+impl Drop for Pretend {
+    fn drop(&mut self) {
+        crate::notify::pretend_active(None);
+    }
+}
+
+#[gpui_kit::test]
+fn a_script_that_says_the_window_is_in_front_gets_the_show_and_one_that_says_it_is_behind_gets_none(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    let _pretend = Pretend;
+    // Nothing has brought the window to the front, and the script says that it is there.
+    crate::notify::pretend_active(Some(true));
+    card_open(cx, handle, &terminal, &view, "max");
+    pass(cx, handle, Duration::from_millis(500));
+    let shown = frames_in(cx, handle, Duration::from_secs(1));
+    assert!((10..=14).contains(&shown), "the script says the window is in front: the show moves at twelve a second: {shown}");
+    // The window is brought to the front for real and the script says that it is not: its word is the one that counts.
+    bring_to_front(cx, handle);
+    crate::notify::pretend_active(Some(false));
+    pass(cx, handle, Duration::from_millis(300));
+    assert_eq!(frames_in(cx, handle, Duration::from_secs(2)), 0, "the script says the window is behind: no frame is asked for");
+    key(cx, handle, "escape");
+    cx.run_until_parked();
+    key(cx, handle, "escape");
+    cx.run_until_parked();
+}
