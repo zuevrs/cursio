@@ -8,15 +8,17 @@
 //!
 //! A window of another computer (`machine`) has nothing of it: the app is on this Mac, and so is its notice.
 //!
-//! What the person is told is a LIST of `Newer` rows, one for each thing that has a newer version out. Today the only row is Cursio's
-//! own, and its button opens the page of the latest release; a row for an agent is a new `Newer` with a new `Action`, and nothing else
-//! of the list changes.
+//! What the person is told is a LIST of `Newer` rows, one for each thing that has a newer version out: Cursio's own first (its button
+//! opens the page of the latest release), then each agent that is installed and has a newer one, in the order of the Agents page (its button
+//! TYPES the agent's own update line into a new Terminal tab and waits there, Return is the person's; an agent whose card has no verified
+//! line is told and has no button). A row is a `Newer` with its `Action`, and the three places below draw the same rows.
 //!
 //! It is told in three places, one thing each, and never more than one of the card and the list at a time:
-//! - the CARD, under the bar at the right, which comes ONCE for a version (the version it was drawn for is kept in `update.json`, so a
-//!   restart does not bring it again). `Later` and `Update` put it away; neither takes the mark away.
-//! - the MARK, a dot and the word `Update` at the right end of the bar, before its buttons; the dot alone where the bar has no room for
-//!   the word (`dot_alone`). It stays while a newer version is out and the check is on.
+//! - the CARD, under the bar at the right, which comes ONCE for a version of each thing (what it was drawn for is kept in `update.json`,
+//!   so a restart does not bring it again): one row says its own words (`Claude Code 2.1.9 is out`), several say how many and name them
+//!   (`2 updates are out`) with `Review`, which opens the list. `Later` and `Update` put it away; neither takes the mark away.
+//! - the MARK, a dot and the word `Update` (`2 updates` for several) at the right end of the bar, before its buttons; the dot alone where
+//!   the bar has no room for the word (`dot_alone`). It stays while a newer version is out and the check is on.
 //! - the LIST, a popover that the mark opens: a row for each newer thing, with its button, and one line of when it was looked.
 //!
 //! All three are drawn in the window's own layer, under the sheets that `Shell` draws (Settings, the first screen, the import), and the
@@ -37,6 +39,10 @@ const LIST_WIDTH: f32 = 344.0;
 /// is the dot (6), the room between (`XS`), the word `Update` at 12.5 points (41) and the room of its own on both sides (`SM`).
 const MARK_DOT_ROOM: f32 = controls::ICON_BUTTON + controls::SM;
 const MARK_WORD_ROOM: f32 = 6.0 + controls::XS + 41.0 + 2.0 * controls::SM + controls::SM;
+/// The same for the word of several things, `2 updates`: nine characters at 12.5 points, 15 wider than `Update`.
+const MARK_COUNT_ROOM: f32 = MARK_WORD_ROOM + 15.0;
+/// How big the mark of an agent is in a row of the list: the size of the Agents page's own.
+const LIST_TILE: f32 = 28.0;
 
 /// The names of what the notice draws are known to a script only while they are drawn: each frame of the window says so first (a name
 /// that is not drawn now stays where it was in the scripts' list until it is told to go). `update-check` and `about-update` are the
@@ -53,13 +59,20 @@ pub(super) fn dot_alone(window_width: f32) -> bool {
     window_width < crate::sidebar::WINDOW_LEAST
 }
 
-/// What the mark takes of the bar at this window width, when it is drawn (0 when it is not): the bar keeps what is left (`bar_keeps`).
-pub(super) fn mark_room(drawn: bool, window_width: f32) -> f32 {
-    match (drawn, dot_alone(window_width)) {
-        (false, _) => 0.0,
-        (true, true) => MARK_DOT_ROOM,
-        (true, false) => MARK_WORD_ROOM,
+/// What the mark takes of the bar at this window width for `count` newer things (0 when it is not drawn): the bar keeps what is left
+/// (`bar_keeps`). One thing says `Update`, several say how many, which is a little wider.
+pub(super) fn mark_room(count: usize, window_width: f32) -> f32 {
+    match (count, dot_alone(window_width)) {
+        (0, _) => 0.0,
+        (_, true) => MARK_DOT_ROOM,
+        (1, false) => MARK_WORD_ROOM,
+        (_, false) => MARK_COUNT_ROOM,
     }
+}
+
+/// The word on the mark: `Update` for one thing, `3 updates` for several.
+pub(super) fn mark_word(count: usize) -> String {
+    if count == 1 { "Update".to_string() } else { format!("{count} updates") }
 }
 
 /// What the button of a row does.
@@ -67,27 +80,44 @@ pub(super) fn mark_room(drawn: bool, window_width: f32) -> f32 {
 pub(super) enum Action {
     /// Opens a page in the browser: the downloads of the latest release.
     OpenPage(String),
+    /// Types the agent's own update line (`vendors::update_line`) into a new Terminal tab, and stops there: Return is the person's, and
+    /// Cursio never runs an installer that nobody looked at. `key` is the card's.
+    TypeLine { key: &'static str, line: &'static str },
+    /// No button: the agent's card has no line that was verified, so a newer version of it is told and nothing more. `key` is the card's.
+    Told { key: &'static str },
 }
 
 impl Action {
-    /// The words on the button.
-    pub(super) fn label(&self) -> &'static str {
+    /// The words on the button; none where the row has no button.
+    pub(super) fn label(&self) -> Option<&'static str> {
         match self {
-            Action::OpenPage(_) => "Update",
+            Action::OpenPage(_) | Action::TypeLine { .. } => Some("Update"),
+            Action::Told { .. } => None,
         }
     }
 
-    /// What the button does, in the words of the card's second line.
-    fn does(&self) -> &'static str {
+    /// What the button does, in the words of the card's second line; none where there is no button.
+    fn does(&self) -> Option<String> {
         match self {
-            Action::OpenPage(_) => "opens the download page",
+            Action::OpenPage(_) => Some("opens the download page".to_string()),
+            Action::TypeLine { line, .. } => Some(format!("types `{line}` in a new tab and waits for Return")),
+            Action::Told { .. } => None,
         }
     }
 
-    /// What a script knows the row by (`update-list-row-KEY`): the row of the app is `app`.
+    /// What a script knows the row by (`update-list-row-KEY`): the row of the app is `app`, an agent's is its card's key.
     fn key(&self) -> &'static str {
         match self {
             Action::OpenPage(_) => "app",
+            Action::TypeLine { key, .. } | Action::Told { key } => key,
+        }
+    }
+
+    /// The card's key of the agent this row is about; none for the app's row.
+    fn agent(&self) -> Option<&'static str> {
+        match self {
+            Action::OpenPage(_) => None,
+            Action::TypeLine { key, .. } | Action::Told { key } => Some(key),
         }
     }
 }
@@ -111,9 +141,12 @@ impl Newer {
         format!("{} {} is out", self.name, self.newest)
     }
 
-    /// The line under it: what runs, and what the button does.
+    /// The line under it: what runs, and what the button does (a row with no button says only what runs).
     pub(super) fn detail(&self) -> String {
-        format!("You have {}. {} {}.", self.installed, self.action.label(), self.action.does())
+        match (self.action.label(), self.action.does()) {
+            (Some(label), Some(does)) => format!("You have {}. {label} {does}.", self.installed),
+            _ => format!("You have {}.", self.installed),
+        }
     }
 
     /// The row's second line in the list: the version that runs, an arrow, and the newest.
@@ -122,13 +155,63 @@ impl Newer {
     }
 }
 
+/// What the card says first, and the tooltip of the mark: one thing says its own words, several say how many are out.
+pub(super) fn headline(rows: &[Newer]) -> String {
+    match rows {
+        [one] => one.headline(),
+        _ => format!("{} updates are out", rows.len()),
+    }
+}
+
+/// The line under it: one thing says what runs and what its button does, several say which are out (`Cursio 0.1.0-alpha.2, Claude Code 2.1.9`).
+pub(super) fn detail(rows: &[Newer]) -> String {
+    match rows {
+        [one] => one.detail(),
+        _ => rows.iter().map(|row| format!("{} {}", row.name, row.newest)).collect::<Vec<_>>().join(", "),
+    }
+}
+
+/// `detail` as the card draws it: where several are named, the words of each one (`Claude Code 2.1.9`) are held together by no-break spaces, so
+/// that a line of a narrow card breaks after a comma and never between a name and its version.
+pub(super) fn detail_drawn(rows: &[Newer]) -> String {
+    match rows {
+        [_] => detail(rows),
+        _ => rows.iter().map(|row| format!("{} {}", row.name, row.newest).replace(' ', "\u{a0}")).collect::<Vec<_>>().join(", "),
+    }
+}
+
+/// A row for each agent that has a newer version out, in the order of the Agents page (`agents::newer`). An agent whose card has a line gets a
+/// button that types it, any other is told.
+fn agent_rows(record: &Record) -> Vec<Newer> {
+    update_check::agents::newer(record)
+        .into_iter()
+        .map(|found| {
+            let spec = found.vendor.spec();
+            let action = match spec.update_line {
+                Some(line) => Action::TypeLine { key: spec.key, line },
+                None => Action::Told { key: spec.key },
+            };
+            Newer { name: spec.display_name.to_string(), installed: found.installed, newest: found.newest, action }
+        })
+        .collect()
+}
+
+/// Whether the card has been shown for this row's newest version: the app's is `shown`, an agent's is its `KEY VERSION` in `agents_shown`.
+fn shown_before(record: &Record, row: &Newer) -> bool {
+    match row.action.agent() {
+        None => row.newest == record.shown,
+        Some(key) => record.agents_shown.iter().any(|seen| seen.split_once(' ') == Some((key, row.newest.as_str()))),
+    }
+}
+
 /// What the window knows of the notice.
 pub(super) struct Notice {
     /// The rows of the list, none when nothing is newer (or the check is off): the mark is there while there is one.
     pub(super) rows: Vec<Newer>,
-    /// The card that is up: a row whose version has not had its card yet. It goes when `Later` or `Update` is pressed, or the list is
-    /// opened, and does not come again for that version (`Record::shown`).
-    pub(super) card: Option<Newer>,
+    /// The rows the card that is up speaks of: the ones whose version has not had its card yet, and the ones of a card that is still up
+    /// (none: no card). It goes when `Later`, `Update` or `Review` is pressed, or the list is opened, and does not come again for that
+    /// version (`Record::shown`, `Record::agents_shown`).
+    pub(super) card: Vec<Newer>,
     /// Whether the list that the mark opens is open.
     pub(super) list: bool,
     /// What the list has the keyboard with, made when it is first opened.
@@ -145,6 +228,10 @@ pub(super) struct Notice {
     pub(super) installed: String,
     /// The task that reads, waits and asks.
     pub(super) task: Option<Task<()>>,
+    /// Whether a day's pass is still on its way: the card waits for the agents' part of it, so that it is ONE card for what the whole pass
+    /// found (Cursio's answer comes first and the agents' come seconds after) and never a card that grows, or a second one after a `Later`.
+    /// The mark and the list do not wait.
+    pub(super) waiting: bool,
     /// Whether a sheet of the shell (Settings, the Welcome, the import) is over the window: the card and the list wait under it, as a
     /// card beside a sheet would show half hidden and dimmed, and are there again when it is gone.
     pub(super) covered: bool,
@@ -154,7 +241,7 @@ impl Default for Notice {
     fn default() -> Self {
         Notice {
             rows: Vec::new(),
-            card: None,
+            card: Vec::new(),
             list: false,
             focus: None,
             looked: None,
@@ -163,50 +250,73 @@ impl Default for Notice {
             path: Record::path(),
             installed: env!("CARGO_PKG_VERSION").to_string(),
             task: None,
+            waiting: false,
             covered: false,
         }
     }
 }
 
 impl Notice {
-    /// Takes what a record says: the rows (one when its version is newer than the one that runs), and when the answer was given.
-    /// What this window showed is its own: a record that comes from an ask keeps it.
+    /// Takes what a record says: the rows (Cursio's when its version is newer than the one that runs, then each agent's), and when the
+    /// last look was made. What this window showed is its own: a record that comes from an ask keeps it.
     pub(super) fn learn(&mut self, mut record: Record) {
         if !self.record.shown.is_empty() {
             record.shown = std::mem::take(&mut self.record.shown);
         }
-        self.looked = (record.answered != 0).then_some(record.answered);
-        self.rows = match (record.newer_than(&self.installed), &self.repo) {
-            (Some(newest), Some(repo)) => vec![Newer {
-                name: "Cursio".to_string(),
-                installed: self.installed.clone(),
-                newest: newest.to_string(),
-                action: Action::OpenPage(update_check::latest_url(repo)),
-            }],
-            _ => Vec::new(),
+        if !self.record.agents_shown.is_empty() {
+            record.agents_shown = std::mem::take(&mut self.record.agents_shown);
+        }
+        // The last look of either part: a window whose repository is not open has only the agents'.
+        self.looked = [record.answered, record.agents_answered].into_iter().filter(|at| *at != 0).max();
+        self.rows = match &self.repo {
+            Some(repo) => {
+                let mut rows = Vec::new();
+                if let Some(newest) = record.newer_than(&self.installed) {
+                    rows.push(Newer {
+                        name: "Cursio".to_string(),
+                        installed: self.installed.clone(),
+                        newest: newest.to_string(),
+                        action: Action::OpenPage(update_check::latest_url(repo)),
+                    });
+                }
+                rows.extend(agent_rows(&record));
+                rows
+            }
+            None => Vec::new(),
         };
-        // The card is for a version that has not had it: the one that was drawn for is kept in the record, and one that was put away
-        // stays away when the next answer is the same.
-        let kept = self.card.take();
-        self.card = self.rows.first().filter(|row| row.newest != record.shown).cloned().or(kept.filter(|row| self.rows.contains(row)));
+        // The card is for the rows that have not had it, and for the ones of a card that is up and not put away: a version that was put
+        // away stays away when the next answer is the same.
+        let kept = std::mem::take(&mut self.card);
+        let waiting = self.waiting;
+        self.card = self.rows.iter().filter(|row| kept.contains(row) || (!waiting && !shown_before(&record, row))).cloned().collect();
         self.record = record;
     }
 
-    /// The version `newest` has had its card (or was answered by the list): kept in the file, so that a restart does not bring it again.
-    /// A window that asks nothing (no repository) has no file to keep it in.
-    fn mark_shown(&mut self, newest: &str) {
-        if self.record.shown != newest {
-            self.record.shown = newest.to_string();
-            if self.repo.is_some() {
-                self.record.save(&self.path);
+    /// The rows have had their card (or were answered by the list): kept in the file, so that a restart does not bring it again. A window
+    /// that asks nothing (no repository) has no file to keep it in.
+    pub(super) fn mark_shown(&mut self, rows: &[Newer]) {
+        let fresh: Vec<&Newer> = rows.iter().filter(|row| !shown_before(&self.record, row)).collect();
+        let changed = !fresh.is_empty();
+        for row in fresh {
+            match row.action.agent() {
+                None => self.record.shown = row.newest.clone(),
+                Some(key) => {
+                    // One entry for each agent: the newest version it was drawn for.
+                    self.record.agents_shown.retain(|seen| seen.split_once(' ').map(|(has, _)| has) != Some(key));
+                    self.record.agents_shown.push(format!("{key} {}", row.newest));
+                }
             }
+        }
+        if changed && self.repo.is_some() {
+            self.record.save(&self.path);
         }
     }
 
     /// The check is turned off: nothing found is kept, in memory or in the file, and nothing is drawn.
     fn forget(&mut self) {
+        self.waiting = false;
         self.rows.clear();
-        self.card = None;
+        self.card.clear();
         self.list = false;
         self.looked = None;
         self.record = Record::default();
@@ -266,81 +376,104 @@ impl Workspace {
                 let path = path.clone();
                 cx.background_executor().spawn(async move { Record::load(&path) }).await
             };
-            if this.update(cx, |this, cx| this.update_learn(kept, false, cx)).is_err() {
+            // A pass that is due ends in ONE card: the card waits for it (`Notice::waiting`) and is made when the pass has ended, by what it
+            // found, by giving up or by the switch.
+            let started = this.update(cx, |this, cx| {
+                let now = update_check::now();
+                this.update.waiting = this.config.check_updates() && (update_check::due(&kept, now) || update_check::agents::due(&kept, now));
+                this.update_learn(kept, false, cx)
+            });
+            if started.is_err() {
                 return;
             }
-            let mut waited = 0;
-            let (app_due, agents_due) = loop {
-                // The look: is the switch still on, is an ask still due (the app's, the agents', each with a day of its own), is an agent at
-                // work in this window?
-                let Ok((on, app, agents, working)) = this.update(cx, |this, cx| {
-                    let (now, record) = (update_check::now(), &this.update.record);
-                    (this.config.check_updates(), update_check::due(record, now), update_check::agents::due(record, now), this.any_agent_working(cx))
-                }) else {
-                    return;
+            'pass: {
+                let mut waited = 0;
+                let (app_due, agents_due) = loop {
+                    // The look: is the switch still on, is an ask still due (the app's, the agents', each with a day of its own), is an agent at
+                    // work in this window?
+                    let Ok((on, app, agents, working)) = this.update(cx, |this, cx| {
+                        let (now, record) = (update_check::now(), &this.update.record);
+                        (this.config.check_updates(), update_check::due(record, now), update_check::agents::due(record, now), this.any_agent_working(cx))
+                    }) else {
+                        return;
+                    };
+                    if !on || !(app || agents) {
+                        break 'pass;
+                    }
+                    match update_check::step(working, waited) {
+                        Step::Ask => break (app, agents),
+                        Step::Wait => {
+                            waited += 1;
+                            cx.background_executor().timer(update_check::WAIT).await;
+                        }
+                        Step::GiveUp => break 'pass,
+                    }
                 };
-                if !on || !(app || agents) {
-                    return;
+                if app_due {
+                    let Ok(record) = this.update(cx, |this, _| this.update.record.clone()) else { return };
+                    let (curl, repo) = (program.clone(), repo.clone());
+                    let asked = cx.background_executor().spawn(async move { update_check::check(&curl, &repo, record, update_check::now()) }).await;
+                    let _ = this.update(cx, |this, cx| this.update_learn(asked, true, cx));
                 }
-                match update_check::step(working, waited) {
-                    Step::Ask => break (app, agents),
-                    Step::Wait => {
-                        waited += 1;
-                        cx.background_executor().timer(update_check::WAIT).await;
-                    }
-                    Step::GiveUp => return,
-                }
-            };
-            if app_due {
-                let Ok(record) = this.update(cx, |this, _| this.update.record.clone()) else { return };
-                let (curl, repo) = (program.clone(), repo.clone());
-                let asked = cx.background_executor().spawn(async move { update_check::check(&curl, &repo, record, update_check::now()) }).await;
-                let _ = this.update(cx, |this, cx| this.update_learn(asked, true, cx));
-            }
-            if agents_due {
-                // The agents, one at a time: the places of the agents that are installed, each asked after the agent's own `--version`. An
-                // agent may have started to work while the one before was looked at, so each look waits as the first did, out of the same
-                // ten minutes; a pass that has to give up leaves no trace, and the next start makes it again.
-                let candidates = cx.background_executor().spawn(async move { update_check::agents::candidates(&agent_dirs) }).await;
-                let mut looks = Vec::new();
-                for candidate in candidates {
-                    if !looks.is_empty() {
-                        cx.background_executor().timer(update_check::agents::PAUSE).await;
-                    }
-                    loop {
-                        let Ok((on, working)) = this.update(cx, |this, cx| (this.config.check_updates(), this.any_agent_working(cx))) else {
-                            return;
-                        };
-                        if !on {
-                            return;
+                if agents_due {
+                    // The agents, one at a time: the places of the agents that are installed, each asked after the agent's own `--version`. An
+                    // agent may have started to work while the one before was looked at, so each look waits as the first did, out of the same
+                    // ten minutes; a pass that has to give up leaves no trace, and the next start makes it again.
+                    let candidates = cx.background_executor().spawn(async move { update_check::agents::candidates(&agent_dirs) }).await;
+                    let mut looks = Vec::new();
+                    for candidate in candidates {
+                        if !looks.is_empty() {
+                            cx.background_executor().timer(update_check::agents::PAUSE).await;
                         }
-                        match update_check::step(working, waited) {
-                            Step::Ask => break,
-                            Step::Wait => {
-                                waited += 1;
-                                cx.background_executor().timer(update_check::WAIT).await;
+                        loop {
+                            let Ok((on, working)) = this.update(cx, |this, cx| (this.config.check_updates(), this.any_agent_working(cx))) else {
+                                return;
+                            };
+                            if !on {
+                                break 'pass;
                             }
-                            Step::GiveUp => return,
+                            match update_check::step(working, waited) {
+                                Step::Ask => break,
+                                Step::Wait => {
+                                    waited += 1;
+                                    cx.background_executor().timer(update_check::WAIT).await;
+                                }
+                                Step::GiveUp => break 'pass,
+                            }
                         }
+                        let curl = program.clone();
+                        looks.push(
+                            cx.background_executor()
+                                .spawn(async move {
+                                    let found = update_check::agents::look(&curl, &candidate);
+                                    (candidate.vendor, found)
+                                })
+                                .await,
+                        );
                     }
-                    let curl = program.clone();
-                    looks.push(
-                        cx.background_executor()
-                            .spawn(async move {
-                                let found = update_check::agents::look(&curl, &candidate);
-                                (candidate.vendor, found)
-                            })
-                            .await,
-                    );
+                    // What was found is put into the record as the window has it now: what the person did while the looks went on (`Later`)
+                    // is theirs and stays.
+                    let _ = this.update(cx, |this, cx| {
+                        let record = update_check::agents::learn(this.update.record.clone(), &looks, update_check::now());
+                        this.update_learn(record, true, cx);
+                    });
                 }
-                // What was found is put into the record as the window has it now: what the person did while the looks went on (`Later`)
-                // is theirs and stays.
-                let _ = this.update(cx, |this, cx| {
-                    let record = update_check::agents::learn(this.update.record.clone(), &looks, update_check::now());
-                    this.update_learn(record, true, cx);
-                });
             }
+            let _ = this.update(cx, |this, cx| this.update_release(cx));
         }));
+    }
+
+    /// The pass that the card waited for is over: the card is made from what is known now (one card for the rows that have not had it).
+    fn update_release(&mut self, cx: &mut Context<Self>) {
+        if !self.update.waiting {
+            return;
+        }
+        self.update.waiting = false;
+        if self.config.check_updates() {
+            let record = self.update.record.clone();
+            self.update.learn(record);
+        }
+        cx.notify();
     }
 
     /// The window learns a record: what was kept (`asked` false) or what an ask came to (`asked` true: the file is written when it changed).
@@ -371,15 +504,19 @@ impl Workspace {
         if self.machine.is_some() || !self.config.check_updates() { &[] } else { &self.update.rows }
     }
 
-    /// Whether the bar has the mark.
-    pub(super) fn update_mark_drawn(&self) -> bool {
-        !self.update_rows().is_empty()
+    /// How many newer things the mark stands for: the bar has the mark while there is one.
+    pub(super) fn update_mark_count(&self) -> usize {
+        self.update_rows().len()
     }
 
-    /// The mark: a dot and the word `Update`, or the dot alone in a narrow window. It is a button of the bar's own size and kind, lit when
-    /// pointed at and while its list is open; its tooltip says what the card said.
+    /// The mark: a dot and the word `Update` (`2 updates` for several), or the dot alone in a narrow window. It is a button of the bar's own
+    /// size and kind, lit when pointed at and while its list is open; its tooltip says what the card said.
     pub(super) fn render_update_mark(&self, window_width: f32, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
-        let row = self.update_rows().first()?;
+        let rows = self.update_rows();
+        if rows.is_empty() {
+            return None;
+        }
+        let (word, tip) = (mark_word(rows.len()), widgets::tip_with(headline(rows), detail(rows), self.theme));
         let theme = self.theme;
         let open = self.update.list;
         let alone = dot_alone(window_width);
@@ -407,10 +544,10 @@ impl Workspace {
                             .text_size(px(12.5))
                             .font_weight(gpui_kit::FontWeight::MEDIUM)
                             .text_color(if open { theme.text } else { theme.text_dim })
-                            .child("Update"),
+                            .child(SharedString::from(word)),
                     )
                 })
-                .tip_beside(widgets::tip_with(row.headline(), row.detail(), theme))
+                .tip_beside(tip)
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     this.toggle_update_list(window, cx);
@@ -444,11 +581,10 @@ impl Workspace {
         }
     }
 
-    /// The card is over for the version it spoke of: put away, and kept as shown. The mark stays.
+    /// The card is over for the versions it spoke of: put away, and kept as shown. The mark stays.
     fn update_card_done(&mut self) {
-        if let Some(card) = self.update.card.take() {
-            self.update.mark_shown(&card.newest);
-        }
+        let card = std::mem::take(&mut self.update.card);
+        self.update.mark_shown(&card);
     }
 
     /// `Later`: the card goes, the mark stays.
@@ -458,11 +594,15 @@ impl Workspace {
     }
 
     /// The button of a row: what its action does, and the card and the list are put away (the mark stays until the version that runs is
-    /// the newest).
+    /// the newest). An agent's button TYPES its update line into a new tab and does not press Return, so nothing runs until the person
+    /// does; and the row stays as it was, because nothing says that the update worked until the next look reads a new version.
     pub(super) fn update_press(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(row) = self.update_rows().get(at).cloned() else { return };
         match &row.action {
             Action::OpenPage(url) => crate::links::open(url, cx),
+            Action::TypeLine { line, .. } => self.open_tab_with((*line).to_string(), false, window, cx),
+            // A row with no button has nothing to press.
+            Action::Told { .. } => return,
         }
         self.update_card_done();
         self.close_update_list(window, cx);
@@ -481,7 +621,7 @@ impl Workspace {
             "list open"
         } else if self.update_card_now(cx).is_some() {
             "card up"
-        } else if self.update.card.is_some() {
+        } else if !self.update.card.is_empty() {
             "card waits"
         } else {
             "mark only"
@@ -508,9 +648,9 @@ impl Workspace {
 
     /// The card that is up, if it may be drawn now: not over the overview or a sheet of the shell, and not while a pane asks the person
     /// something (it waits, and is drawn when the question is answered).
-    fn update_card_now(&self, cx: &gpui_kit::App) -> Option<Newer> {
-        let card = self.update.card.clone().filter(|card| self.update_rows().contains(card))?;
-        if self.overview.is_some() || self.update.list || self.update.covered {
+    fn update_card_now(&self, cx: &gpui_kit::App) -> Option<Vec<Newer>> {
+        let card: Vec<Newer> = self.update.card.iter().filter(|row| self.update_rows().contains(row)).cloned().collect();
+        if card.is_empty() || self.overview.is_some() || self.update.list || self.update.covered {
             return None;
         }
         let agents = self.agents(cx);
@@ -550,20 +690,26 @@ impl Workspace {
                     list = list.child(design::divider(&theme, Tone::Floating));
                 }
                 let key = row.action.key();
-                let press = probe::named(
-                    widgets::button(("update-list-update", at), row.action.label(), widgets::Kind::Secondary, theme).on_click(cx.listener(
-                        move |this, _: &ClickEvent, window, cx| {
-                            cx.stop_propagation();
-                            this.update_press(at, window, cx);
-                        },
-                    )),
-                    move || format!("update-list-update-{key}"),
-                );
+                // The button of a row that has one: an agent whose card has no verified line is told and has none.
+                let press = row.action.label().map(|label| {
+                    probe::named(
+                        widgets::button(("update-list-update", at), label, widgets::Kind::Secondary, theme).on_click(cx.listener(
+                            move |this, _: &ClickEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.update_press(at, window, cx);
+                            },
+                        )),
+                        move || format!("update-list-update-{key}"),
+                    )
+                });
+                // An agent's row has its mark, as the Agents page draws it (the tile of its logo, with no dot: nothing is said of how it stands).
+                let tile = row.action.agent().map(|_| crate::welcome_ui::agent_tile(theme, &row.name, LIST_TILE, None));
                 list = list.child(probe::named(
                     div()
                         .flex()
                         .items_center()
                         .gap(px(design::MD))
+                        .children(tile)
                         .child(
                             div()
                                 .flex_1()
@@ -580,7 +726,7 @@ impl Workspace {
                                 )
                                 .child(anatomy::sub(theme.text_dim).truncate().child(SharedString::from(row.versions()))),
                         )
-                        .child(press),
+                        .children(press),
                     move || format!("update-list-row-{key}"),
                 ));
             }
@@ -614,12 +760,11 @@ impl Workspace {
             );
         }
         let card = self.update_card_now(cx)?;
-        // The card is drawn for the first time now: the version is kept as shown once the frame is done.
-        if self.update.record.shown != card.newest {
+        // The card is drawn for the first time now: what it speaks of is kept as shown once the frame is done.
+        if card.iter().any(|row| !shown_before(&self.update.record, row)) {
             cx.defer_in(window, |this, _, _| {
-                if let Some(card) = this.update.card.clone() {
-                    this.update.mark_shown(&card.newest);
-                }
+                let card = this.update.card.clone();
+                this.update.mark_shown(&card);
             });
         }
         let later = probe::named(
@@ -629,16 +774,32 @@ impl Workspace {
             })),
             || "update-card-later".to_string(),
         );
-        let at = self.update_rows().iter().position(|row| *row == card).unwrap_or(0);
-        let update = probe::named(
-            widgets::button("update-card-update", card.action.label(), widgets::Kind::Secondary, theme).on_click(cx.listener(
-                move |this, _: &ClickEvent, window, cx| {
-                    cx.stop_propagation();
-                    this.update_press(at, window, cx);
-                },
+        // One thing has its own button (an agent whose card has no line has none), several have `Review`, which opens the list.
+        let rows = self.update_rows();
+        let second = match card.as_slice() {
+            [one] => one.action.label().map(|label| {
+                let at = rows.iter().position(|row| row == one).unwrap_or(0);
+                probe::named(
+                    widgets::button("update-card-update", label, widgets::Kind::Secondary, theme).on_click(cx.listener(
+                        move |this, _: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.update_press(at, window, cx);
+                        },
+                    )),
+                    || "update-card-update".to_string(),
+                )
+            }),
+            _ => Some(probe::named(
+                widgets::button("update-card-review", "Review", widgets::Kind::Secondary, theme).on_click(cx.listener(
+                    |this, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.toggle_update_list(window, cx);
+                    },
+                )),
+                || "update-card-review".to_string(),
             )),
-            || "update-card-update".to_string(),
-        );
+        };
+        let buttons: Vec<gpui_kit::AnyElement> = std::iter::once(later.into_any_element()).chain(second.map(|button| button.into_any_element())).collect();
         Some(controls::mount(
             probe::named(
                 anatomy::frame(&theme, Tone::Floating)
@@ -650,8 +811,8 @@ impl Workspace {
                     .gap(px(anatomy::GAP))
                     // A press on the card is not a press on the pane under it.
                     .occlude()
-                    .child(anatomy::head(&theme, card.headline(), [anatomy::sub(theme.text_dim).child(SharedString::from(card.detail()))]))
-                    .child(anatomy::foot([later.into_any_element(), update.into_any_element()])),
+                    .child(anatomy::head(&theme, headline(&card), [anatomy::sub(theme.text_dim).child(SharedString::from(detail_drawn(&card)))]))
+                    .child(anatomy::foot(buttons)),
                 || "update-card".to_string(),
             ),
             "update-card",

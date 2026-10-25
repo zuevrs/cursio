@@ -190,6 +190,9 @@ pub struct Record {
     pub agents_failed: Vec<u64>,
     /// What the last look found of each installed agent that has a feed, in the order of the Agents page: what runs and the newest it was told.
     pub agents: Vec<agents::AgentLook>,
+    /// `KEY VERSION` of each agent whose card was shown, the newest version it was drawn for (one entry for each agent): the card comes once
+    /// for each version of an agent, as `shown` says it for the app.
+    pub agents_shown: Vec<String>,
 }
 
 impl Record {
@@ -209,6 +212,7 @@ impl Record {
         let extra = record.agents_failed.len().saturating_sub(MOST_FAILED_A_DAY * 2);
         record.agents_failed.drain(..extra);
         record.agents.truncate(crate::vendors::VendorId::ALL.len());
+        record.agents_shown.truncate(crate::vendors::VendorId::ALL.len());
         record
     }
 

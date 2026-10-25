@@ -187,6 +187,28 @@ pub fn learn(mut record: Record, looks: &[(VendorId, Look)], now: u64) -> Record
     record
 }
 
+/// An agent that has a newer version out: its card, the version that runs and the newest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Newer {
+    pub vendor: VendorId,
+    pub installed: String,
+    pub newest: String,
+}
+
+/// The agents of a record that have a newer version out, in the order of the Agents page: the ones whose card still names a place for its
+/// newest version (a record that an older build kept may name an agent that has none) and whose two versions say that one is newer. Every
+/// other agent has no entry and no error. The notice's rows and the Agents page's lines are both made from this.
+pub fn newer(record: &Record) -> Vec<Newer> {
+    in_page_order()
+        .filter_map(|vendor| {
+            let spec = vendor.spec();
+            let look = record.agents.iter().find(|look| look.key == spec.key)?;
+            (spec.update_feed.is_told() && update_version::is_newer(&look.installed, &look.newest))
+                .then(|| Newer { vendor, installed: look.installed.clone(), newest: look.newest.clone() })
+        })
+        .collect()
+}
+
 /// The whole look on a record in hand, with no window: when it is `due`, each candidate in `dirs` is looked at in turn with `pause`
 /// between two of them, and the record is given back as it is after. The window does the same by hand (it must wait for an agent at
 /// work between two looks); a picture run and the tests use this one.

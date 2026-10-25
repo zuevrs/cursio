@@ -275,4 +275,53 @@ fn a_switch_turned_off_while_the_window_waits_between_two_looks_drops_the_rest_o
     a_minute(cx);
     assert_eq!(asked(&dir).len(), 2, "the second agent is not looked at once the switch is off");
     assert_eq!(kept(&dir), Record::default(), "and nothing of the pass is kept");
+    assert!(!cx.update(|cx| workspace.read(cx).update.waiting), "the card does not wait for a pass that was dropped");
+}
+
+/// What the notice of this window says: the names of its rows, the names of its card, and whether the card waits for the pass.
+fn notice_of(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> (Vec<String>, Vec<String>, bool) {
+    cx.update(|cx| {
+        let notice = &workspace.read(cx).update;
+        (notice.rows.iter().map(|row| row.name.clone()).collect(), notice.card.iter().map(|row| row.name.clone()).collect(), notice.waiting)
+    })
+}
+
+#[gpui_kit::test]
+fn the_card_waits_for_the_agents_part_of_the_pass_and_is_one_card_for_all_of_it(cx: &mut TestAppContext) {
+    let dir = folder("one-card");
+    curl(&dir);
+    agent(&dir, "claude", "2.1.2 (Claude Code)");
+    agent(&dir, "gemini", "0.60.0");
+    let (_guard, workspace) = agent_window(cx, false);
+    start(cx, &workspace, &dir, vec![dir.join("bin")]);
+    // The app's answer is in, the first agent is looked at, and the window pauses before the second.
+    assert_eq!(asked(&dir), [APP_PAGE, CLAUDE_PAGE]);
+    let (rows, card, waiting) = notice_of(cx, &workspace);
+    assert_eq!((rows.len(), card.len(), waiting), (1, 0, true), "the mark has what is known and the card waits for the rest of the pass: {rows:?}");
+    // The pass ends: ONE card for what the whole pass found, Cursio first and then the agents in the order of the Agents page.
+    a_pause(cx);
+    assert_eq!(asked(&dir), [APP_PAGE, CLAUDE_PAGE, GEMINI_PAGE]);
+    let (rows, card, waiting) = notice_of(cx, &workspace);
+    assert_eq!(rows, ["Cursio", "Claude Code", "Gemini CLI"]);
+    assert_eq!((card, waiting), (rows, false), "all three are on the card, which no longer waits");
+    // A start the same day has what was shown kept and no card.
+    let record = cx.update(|cx| workspace.read(cx).update.record.clone());
+    assert!(record.agents_answered != 0 && record.answered != 0);
+}
+
+#[gpui_kit::test]
+fn a_pass_that_gives_up_lets_the_card_come_for_what_it_found_and_leaves_the_rest_to_the_next_start(cx: &mut TestAppContext) {
+    let dir = folder("giveup-card");
+    curl(&dir);
+    agent(&dir, "claude", "2.1.2");
+    agent(&dir, "gemini", "0.60.0");
+    let (_guard, workspace) = agent_window(cx, false);
+    start(cx, &workspace, &dir, vec![dir.join("bin")]);
+    assert_eq!(notice_of(cx, &workspace), (vec!["Cursio".to_string()], Vec::new(), true), "while the pass goes on the card waits");
+    set_work(cx, &workspace, true);
+    for _ in 0..update_check::MOST_WAITS + 2 {
+        a_minute(cx);
+    }
+    let (rows, card, waiting) = notice_of(cx, &workspace);
+    assert_eq!((rows, card, waiting), (vec!["Cursio".to_string()], vec!["Cursio".to_string()], false), "the pass gave up: the card is made for what it had");
 }
