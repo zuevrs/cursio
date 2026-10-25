@@ -52,6 +52,8 @@ pub struct Track {
     pub logo: Option<&'static str>,
     /// Whether a hand is on the handle: a thin ring of light stands round it.
     pub held: bool,
+    /// MOCK: the handle is at the top stop (the calm card draws its light and mark there without any cells).
+    pub top: bool,
 }
 
 /// The canvas that paints `track`, as big as the box it is put in.
@@ -117,14 +119,15 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
 
     // The handle: the light round it at the top stop, its two shadows, its body with the line round it, and the agent's mark on it. The light and
     // the shadows are the window's own blurred shadows of a box, so that they fall off as light does and are not rings.
-    let glow_strength = cells.as_ref().map_or(0.0, |cells| 0.6 + 0.4 * cells.head);
+    let top = track.top || cells.is_some();
+    let glow_strength = cells.as_ref().map_or(if top { 0.8 } else { 0.0 }, |cells| 0.6 + 0.4 * cells.head);
     let round = |across: f32| match track.shape {
         Handle::Disc => px(across / 2.0),
         Handle::Square => px(design::R_SMALL + (across - HANDLE) / 2.0),
     };
     let body = boxed(origin, handle_x - HANDLE / 2.0, middle - HANDLE / 2.0, HANDLE, HANDLE);
     let cast = |color: Hsla, down: f32, blur: f32, spread: f32| BoxShadow { color, offset: point(px(0.0), px(down)), blur_radius: px(blur), spread_radius: px(spread), inset: false };
-    if cells.is_some() {
+    if top {
         let lights = [cast(faded(c.glow, 0.55 * glow_strength), 0.0, 10.0, 1.0), cast(faded(c.glow, 0.32 * glow_strength), 0.0, 26.0, 4.0)];
         window.paint_drop_shadows(body, Corners::all(round(HANDLE)), &lights);
     }
@@ -134,9 +137,9 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
         let halo = boxed(origin, handle_x - across / 2.0, middle - across / 2.0, across, across);
         window.paint_quad(quad(halo, round(across), Hsla { a: 0.0, ..c.glow }, 1.5_f32, faded(c.glow, 0.7), BorderStyle::Solid));
     }
-    let line = if cells.is_some() { Hsla { a: 0.0, ..c.handle_ring } } else { c.handle_ring };
+    let line = if top { Hsla { a: 0.0, ..c.handle_ring } } else { c.handle_ring };
     window.paint_quad(quad(body, round(HANDLE), c.handle, 1.0_f32, line, BorderStyle::Solid));
-    if let (Some(_), Some(path)) = (&cells, track.logo) {
+    if let (true, Some(path)) = (top, track.logo) {
         let mark = HANDLE * 0.58;
         let place = boxed(origin, handle_x - mark / 2.0, middle - mark / 2.0, mark, mark);
         // A mark that cannot be drawn (an asset that is not there) leaves the plain handle, which says nothing wrong.

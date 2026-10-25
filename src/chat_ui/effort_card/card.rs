@@ -19,6 +19,7 @@
 //! `chat-effort-note` and its refusal `chat-effort-refusal`.
 
 use super::colours::{self, Colours};
+use super::mock::{self, Variant};
 use super::paint::{self, CARD_PAD, CARD_W, GAP, PAD, TRACK_H, Track};
 use super::rhythm::{self, Asks};
 use super::stops::Stops;
@@ -341,7 +342,8 @@ impl Render for EffortCard {
         }
 
         // ---- the clock of the show, and the one task that asks for the next frame
-        let running = motion && top && window.is_window_active();
+        let calm = mock::variant() == Variant::B;
+        let running = motion && top && !calm && window.is_window_active();
         if top {
             self.top_since.get_or_insert(now);
         } else {
@@ -403,7 +405,8 @@ impl Render for EffortCard {
             stops: count,
             default: stops.default,
             place,
-            show: top.then_some((look.show, seed_of(&who), beat.tick)),
+            show: (top && !calm).then_some((look.show, seed_of(&who), beat.tick)),
+            top,
             shape: look.handle,
             logo: logo_of(&who),
             held,
