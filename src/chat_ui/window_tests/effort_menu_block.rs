@@ -39,8 +39,10 @@ pub(super) fn menu_over(cx: &mut TestAppContext, handle: AnyWindowHandle, termin
 
 /// The same for the agent that calls itself `who` (its look is its own).
 pub(super) fn menu_as(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, who: &str, items: &[chat::Setting]) -> Boxes {
+    // The menu that is open is closed in an update of its own: it is gone after that update, and a chip that is pressed while the old menu is still
+    // there is a press outside it, which closes the one that was to open.
+    cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
     cx.update_window(handle, |_, window, cx| {
-        close_menu(window, cx);
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
         window.bounds_changed(cx);
         terminal.update(cx, |terminal, cx| {

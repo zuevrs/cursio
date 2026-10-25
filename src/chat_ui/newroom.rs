@@ -56,7 +56,7 @@ pub(super) fn list_height(rows: usize, heads: usize) -> f32 {
 
 /// The most that a menu of the footer is tall: the `max_h` that the menus of the model, the mode and the other settings are all given
 /// (`cards::model_menu`, `mode_menu`, `other_menu`). The menu is not measured, so a menu is taken to be as tall as it can be.
-const MENU_HIGH: f32 = 360.0;
+pub(super) const MENU_HIGH: f32 = 360.0;
 
 /// How far under the top of the field's card the chips of its foot stand: the model and the mode (a window test holds it to the drawn card).
 /// It was 40 on the field's line of 19 points and 42 on 22; the line is 24 now (`field::LINE`, the prose's) and the chips stand two points

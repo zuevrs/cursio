@@ -606,6 +606,30 @@ fn in_a_narrow_pane_the_menu_and_its_list_stay_inside_the_window_and_the_list_go
     shut(cx, handle);
 }
 
+// `build43_effort_in_menu`: the block makes the first menu taller than its rows did, and the new room keeps room for a menu of `MENU_HIGH` at the most
+// (`newroom`: the field comes down to the foot while a menu is open, and a menu that is taller would cover the head of the pane). Every agent's first
+// menu, with its levels in the block and every row below the second hairline that its stand-in has, stays within it.
+#[gpui_kit::test]
+fn no_first_menu_is_taller_than_the_room_the_new_room_keeps_for_a_menu(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    let mut every = the_seven();
+    every.push(("an agent with all three rows", "Claude", with_all_three()));
+    let mut tallest: f32 = 0.0;
+    for (case, who, items) in every {
+        shut(cx, handle);
+        let menu = step(cx, handle, |window, cx| {
+            pane(window, cx, 860.0);
+            tell(window, cx, &terminal, &view, who, &items);
+            press_chip(window, cx, &items).get("chat-model-menu").copied()
+        });
+        let Some(menu) = menu else { continue };
+        assert!(menu.3 <= crate::chat_ui::newroom::MENU_HIGH, "{case}: the first menu is {} points tall, the new room keeps {}", menu.3, crate::chat_ui::newroom::MENU_HIGH);
+        tallest = tallest.max(menu.3);
+    }
+    assert!(tallest > 150.0, "some menu has its block, which is more than the rows: {tallest}");
+    shut(cx, handle);
+}
+
 #[gpui_kit::test]
 fn an_agent_with_one_row_opens_its_list_at_once_with_the_keys_of_every_menu(cx: &mut TestAppContext) {
     let items = vec![models_of(&[("g", "m1", "Model One", "Quick"), ("g", "m2", "Model Two", "Careful")], "m1")];
