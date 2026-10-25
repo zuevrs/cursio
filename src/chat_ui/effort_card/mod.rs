@@ -27,6 +27,8 @@ pub(super) use arrival::{LONGEST as ARRIVAL_LONGEST, SWEEP_IN, SWEEP_OUT};
 #[cfg(test)]
 pub(super) use engine::columns_for;
 #[cfg(test)]
+pub(super) use stops::Stops;
+#[cfg(test)]
 pub(super) use paint::{CARD_PAD, HANDLE, PITCH, drawn, x_of};
 #[cfg(test)]
 pub(super) use rhythm::frames_asked;
