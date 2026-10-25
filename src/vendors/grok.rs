@@ -70,6 +70,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     power: super::power::NO_POWER,
     // No feed: nobody has looked at where Grok tells its newest version.
     update_feed: super::update_feed::Feed::None,
+    // None: no line was verified.
+    update_line: None,
 };
 
 impl VendorHooks for GrokHooks {

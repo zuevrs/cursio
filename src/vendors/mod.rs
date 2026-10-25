@@ -224,6 +224,10 @@ pub struct VendorSpec {
     /// Where the newest version of the agent is told, and how the check reads it (`update_feed`, `update_check.rs`): nothing, a page, the latest
     /// release of a GitHub repository or a package of npm. `Feed::None` gives the agent no row in the list of newer versions.
     pub update_feed: update_feed::Feed,
+    /// The line that updates the agent, as the agent's own `--help` words it (looked at on 2026-10-25, help text only, nothing was run):
+    /// the notices' `Update` TYPES it into a new terminal tab and never runs it, Return is the person's. `None` where no line is verified:
+    /// a newer version of that agent is told and has no button.
+    pub update_line: Option<&'static str>,
 }
 
 /// What the ACP engine must do for a vendor-specific incoming JSON-RPC request or notification.

@@ -5,24 +5,45 @@
 use super::update_feed::Feed;
 use super::*;
 
-/// The whole table, in the order of the cards. A fact about one more agent is a line in its card and a row here, over the line.
+/// The whole table, in the order of the cards: where each agent's newest version is told, and the line that updates it. A fact about one
+/// more agent is a line in its card and a row here, over the line.
 #[test]
-fn every_card_says_where_its_newest_version_is_told() {
-    let table: Vec<(&str, Feed)> = VendorId::ALL.iter().map(|vendor| (vendor.spec().key, vendor.spec().update_feed)).collect();
+fn every_card_says_where_its_newest_version_is_told_and_what_line_updates_it() {
+    let table: Vec<(&str, Feed, Option<&str>)> =
+        VendorId::ALL.iter().map(|vendor| (vendor.spec().key, vendor.spec().update_feed, vendor.spec().update_line)).collect();
     assert_eq!(
         table,
         [
-            ("claude", Feed::Text("https://downloads.claude.ai/claude-code-releases/latest")),
-            ("codex", Feed::GithubTag("openai/codex")),
-            ("omp", Feed::Npm("@oh-my-pi/pi-coding-agent")),
-            ("pi", Feed::Npm("@earendil-works/pi-coding-agent")),
-            ("cursor", Feed::None),
-            ("opencode", Feed::Npm("opencode-ai")),
-            ("gemini", Feed::Npm("@google/gemini-cli")),
-            ("grok", Feed::None),
-            ("dsh", Feed::None),
+            ("claude", Feed::Text("https://downloads.claude.ai/claude-code-releases/latest"), Some("claude update")),
+            ("codex", Feed::GithubTag("openai/codex"), Some("codex update")),
+            ("omp", Feed::Npm("@oh-my-pi/pi-coding-agent"), Some("omp update")),
+            ("pi", Feed::Npm("@earendil-works/pi-coding-agent"), Some("pi update --self")),
+            // A line and no feed: no row to put its button in.
+            ("cursor", Feed::None, Some("cursor-agent update")),
+            ("opencode", Feed::Npm("opencode-ai"), Some("opencode upgrade")),
+            // A feed and no verified line: its row is told and has no button.
+            ("gemini", Feed::Npm("@google/gemini-cli"), None),
+            ("grok", Feed::None, None),
+            ("dsh", Feed::None, None),
         ]
     );
+}
+
+/// The line is TYPED into a new tab and never run: it is one line of plain words that starts with the agent's own program, and has nothing
+/// in it that a shell would take for more than words (no Return, no `;`, no pipe, no quote, no substitution, no redirect).
+#[test]
+fn an_update_line_is_one_line_of_plain_words_that_starts_with_the_agents_own_program() {
+    for vendor in VendorId::ALL {
+        let spec = vendor.spec();
+        let Some(line) = spec.update_line else { continue };
+        assert_eq!(line.split(' ').next(), Some(spec.tui_binary), "{}: the line runs the agent's own program: {line}", spec.key);
+        assert!(line.len() <= 40 && !line.starts_with(' ') && !line.ends_with(' ') && !line.contains("  "), "{}: {line:?}", spec.key);
+        assert!(
+            line.chars().all(|sign| sign.is_ascii_alphanumeric() || matches!(sign, ' ' | '-' | '_' | '.')),
+            "{}: only words and dashes, nothing that a shell would act on: {line:?}",
+            spec.key
+        );
+    }
 }
 
 #[test]
