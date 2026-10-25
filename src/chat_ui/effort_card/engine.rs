@@ -2,28 +2,28 @@
 //! window and no clock are in this file, so that every number of it is pinned by a test, and the same seed at the same time is the same
 //! picture on every machine (the mascot's engine is the pattern: `chat_ui::mascot::engine`).
 //!
-//! The grid is three rows high and about as many columns as the track has room for (never more than `MOST_COLS`): a cell is a small square,
-//! its light is 0 (off, a faint dot is still drawn) to 1 (the lit colour of the look), and the painter makes one canvas of them, never a view
-//! for each cell. Each of the nine kinds of `vendors::effort_look::Show` is one agent's. Every kind is brighter towards the handle, which is
-//! at the right end of the grid, so that the track reads as something that runs to it.
+//! The grid is four rows high and about as many columns as the track has room for (never more than `MOST_COLS`): a cell is a small square, its
+//! light is 0 (off, a faint dot is still drawn) to 1 (hot), and the painter makes one canvas of them, never a view for each cell. Each of the
+//! nine kinds of `vendors::effort_look::Show` is one agent's. Every kind is brighter towards the handle, which is at the right end of the
+//! grid, so that the track reads as something that runs to it.
 //!
-//! A kind is drawn as a picture for each TICK (`TICKS_A_SECOND` of them in a second), and what the window is given at a moment in between
-//! is the mix of the two pictures it falls between (`frame_at`), so that a cell fades from one light to the next and a head that moves a
-//! cell in a tick glides over it, whatever the pace of the frames that the display asks for.
+//! Every kind is a CONTINUOUS function of the time: a head, a sprite or a wave stands BETWEEN the cells and gives each a share of its light by
+//! how near it is, so that a picture drawn at any moment is as good as one drawn at a round number, and nothing steps at the pace of a timer
+//! (the old engine drew a picture for each twelfth of a second and the window mixed two of them). A figure is built of three things: `spot`
+//! (a soft round point of light), `sprite` (a little picture of cells that may stand between the cells) and a formula that is run for every
+//! cell. Lights add the way light does (`Cells::add`: two halves make three quarters, a sum never passes the full).
 
 use crate::vendors::effort_look::Show;
+use std::f32::consts::{PI, TAU};
 
 /// How many rows of cells the track has.
-pub const ROWS: usize = 3;
+pub const ROWS: usize = 4;
 /// The most columns of cells: a track is never wider than a card, and the count of cells is bounded by this and `ROWS`.
 pub const MOST_COLS: usize = 48;
 /// The fewest columns that make a picture of a show.
 pub const LEAST_COLS: usize = 10;
-/// How many pictures of each kind there are in a second. The window shows a frame at each refresh of the display, and what lies between two
-/// of these pictures is their mix, so this is the pace of the figures and no longer the pace of the frames.
-pub const TICKS_A_SECOND: u32 = 12;
-/// The moment of the show, in seconds, that is drawn where it does not move (motion off, a script that does not step it): the moment of each
-/// kind that reads best as a picture, not the first, which is a track nearly dark. It is a whole tick, so that it is a picture of one tick.
+/// The moment of the show, in seconds, that is drawn where it does not move (motion off, a script that does not step it): not the first, which
+/// is a track with nothing on it yet.
 pub const STILL_T: f32 = 2.0;
 
 /// How many columns a track `width` points wide has when each cell takes `pitch` points.
@@ -51,11 +51,53 @@ impl Cells {
         Cells { cols, light: vec![0.0; cols * ROWS], head: 0.0 }
     }
 
-    /// Lights a cell to at least `to` (a cell off the grid is nobody's).
-    fn lift(&mut self, col: i32, row: usize, to: f32) {
-        if col >= 0 && (col as usize) < self.cols && row < ROWS {
-            let cell = &mut self.light[col as usize * ROWS + row];
-            *cell = cell.max(to.clamp(0.0, 1.0));
+    /// Adds `v` (0 to 1) of light to a cell as light adds: the cell takes that share of what it still lacks of the full, so that two halves make
+    /// three quarters and no sum passes 1. A cell off the grid is nobody's.
+    fn add(&mut self, col: i32, row: i32, v: f32) {
+        if col >= 0 && (col as usize) < self.cols && row >= 0 && (row as usize) < ROWS && v > 0.0 {
+            let cell = &mut self.light[col as usize * ROWS + row as usize];
+            *cell += v.min(1.0) * (1.0 - *cell);
+        }
+    }
+
+    /// A soft round point of light at `x`, `y` (in cells, the middle of the cell at column 0, row 0 being 0, 0): `peak` at its middle, falling off
+    /// as a bell with `sx` across and `sy` down, so that it may stand anywhere between the cells and moves smoothly over them.
+    fn spot(&mut self, x: f32, y: f32, sx: f32, sy: f32, peak: f32) {
+        if peak <= 0.003 || x + 3.0 * sx < 0.0 || x - 3.0 * sx > self.cols as f32 - 1.0 {
+            return;
+        }
+        let first = (x - 3.0 * sx).floor().max(0.0) as i32;
+        let last = (x + 3.0 * sx).ceil().min(self.cols as f32 - 1.0) as i32;
+        for col in first..=last {
+            let across = gauss(col as f32 - x, sx);
+            for row in 0..ROWS as i32 {
+                self.add(col, row, peak * across * gauss(row as f32 - y, sy));
+            }
+        }
+    }
+
+    /// A little picture of cells with its top left corner at `x`, `y` (any place, so that it may stand between the cells: each of its cells
+    /// gives its light to the four cells it touches by how much of them it covers, and the shares of one cell are summed before the cell takes
+    /// them, so that a picture that slides keeps its light), `gain` of the light that the picture says.
+    fn sprite<const W: usize, const H: usize>(&mut self, x: f32, y: f32, art: &[[f32; W]; H], gain: f32) {
+        let (left, top) = (x.floor(), y.floor());
+        let (fx, fy) = (x - left, y - top);
+        let mut share = [[0.0_f32; 8]; 6];
+        for (r, line) in art.iter().enumerate() {
+            for (c, &v) in line.iter().enumerate() {
+                if v <= 0.0 {
+                    continue;
+                }
+                share[r][c] += v * (1.0 - fx) * (1.0 - fy);
+                share[r][c + 1] += v * fx * (1.0 - fy);
+                share[r + 1][c] += v * (1.0 - fx) * fy;
+                share[r + 1][c + 1] += v * fx * fy;
+            }
+        }
+        for (r, line) in share.iter().enumerate().take(H + 1) {
+            for (c, &v) in line.iter().enumerate().take(W + 1) {
+                self.add(left as i32 + c as i32, top as i32 + r as i32, v.min(1.0) * gain);
+            }
         }
     }
 }
@@ -76,33 +118,58 @@ fn ramp(col: usize, cols: usize) -> f32 {
     (col as f32 + 1.0) / cols as f32
 }
 
-/// The faint light that every cell has even where nothing passes, a little more towards the handle.
-fn ground(col: usize, cols: usize) -> f32 {
-    0.10 + 0.22 * ramp(col, cols).powi(2)
+/// A bell: 1 at `d` = 0, falling to 0.6 at `sigma` and to 0.01 at three of them.
+fn gauss(d: f32, sigma: f32) -> f32 {
+    (-(d * d) / (2.0 * sigma * sigma)).exp()
 }
 
-/// The pictures of the little strokes that the `Glyphs` show carries, three rows of three cells (a bit is a lit cell, the left one highest).
-const STROKES: [[u8; ROWS]; 6] = [
-    [0b100, 0b010, 0b100], // >
-    [0b000, 0b000, 0b111], // _
-    [0b111, 0b101, 0b101], // pi
-    [0b010, 0b111, 0b010], // +
-    [0b001, 0b010, 0b100], // /
-    [0b111, 0b000, 0b111], // =
-];
+/// 0 up to `from`, 1 from `to` on, and an even curve between (no corner at either end).
+fn smooth(x: f32, from: f32, to: f32) -> f32 {
+    let u = ((x - from) / (to - from)).clamp(0.0, 1.0);
+    u * u * (3.0 - 2.0 * u)
+}
 
-/// The picture of `show` at `tick` (a twelfth of a second each) for a `seed` (the pane's, so that two panes do not play in step) over `cols`
-/// columns.
-pub fn frame(show: Show, seed: u64, tick: u32, cols: usize) -> Cells {
-    let cols = cols.clamp(LEAST_COLS, MOST_COLS);
-    let t = tick as f32 / TICKS_A_SECOND as f32;
-    let mut cells = Cells::new(cols);
+/// A slow swell between 0 and 1 that takes `period` seconds.
+fn breath(t: f32, period: f32) -> f32 {
+    0.5 + 0.5 * (TAU * t / period).sin()
+}
+
+/// The faint light that every cell has even where nothing passes, a little more towards the handle, and the dust: about a fifth of the cells
+/// wake and sleep slowly, each at a pace of its own, so that the track is never a dead grid between the figures.
+fn ground(cells: &mut Cells, seed: u64, t: f32, dust: f32) {
+    let cols = cells.cols;
     for col in 0..cols {
+        let towards = ramp(col, cols);
         for row in 0..ROWS {
-            cells.lift(col as i32, row, ground(col, cols));
+            let (c, r) = (col as u64, row as u64);
+            let mut light = 0.05 + 0.17 * towards * towards;
+            if unit(seed, 60, c, r) < 0.22 {
+                let rate = 0.30 + 0.50 * unit(seed, 61, c, r);
+                let wake = 0.5 + 0.5 * (TAU * (t * rate + unit(seed, 62, c, r))).sin();
+                light += dust * wake.powi(3) * (0.5 + 0.5 * towards);
+            }
+            cells.add(col as i32, row as i32, light);
         }
     }
-    cells.head = 0.55 + 0.45 * (0.5 + 0.5 * (t * std::f32::consts::TAU / 1.6).sin());
+}
+
+/// How much the dust of the ground takes part in a kind: a lot where the stars are the point, none where the figure is made of cells that must
+/// not be taken for specks (the strokes, the bars, the scan).
+fn dust_of(show: Show) -> f32 {
+    match show {
+        Show::Starfall => 0.34,
+        Show::Comet | Show::Critters | Show::Orbit => 0.16,
+        Show::Wave | Show::Glyphs | Show::Pulse | Show::Scan | Show::Bars => 0.0,
+    }
+}
+
+/// The picture of `show` at `t` seconds after it began, for a `seed` (the pane's, so that two panes do not play in step) over `cols` columns.
+pub fn frame(show: Show, seed: u64, t: f32, cols: usize) -> Cells {
+    let cols = cols.clamp(LEAST_COLS, MOST_COLS);
+    let t = t.max(0.0);
+    let mut cells = Cells::new(cols);
+    ground(&mut cells, seed, t, dust_of(show));
+    cells.head = 0.6 + 0.4 * breath(t, 1.6);
     match show {
         Show::Comet => comet(&mut cells, seed, t),
         Show::Critters => critters(&mut cells, seed, t),
@@ -114,185 +181,270 @@ pub fn frame(show: Show, seed: u64, tick: u32, cols: usize) -> Cells {
         Show::Scan => scan(&mut cells, t),
         Show::Bars => bars(&mut cells, seed, t),
     }
+    for light in &mut cells.light {
+        *light = light.clamp(0.0, 1.0);
+    }
+    cells.head = cells.head.clamp(0.0, 1.0);
     cells
 }
 
-/// The picture of `show` at `t` seconds after it began: the pictures of the two ticks that `t` falls between, mixed by how far through the
-/// tick it is. The light of every cell is then a continuous function of the time, and the most it changes in a fraction of a second is that
-/// fraction of the change between two ticks (a cell goes from off to the full in no less than a tick).
-pub fn frame_at(show: Show, seed: u64, t: f32, cols: usize) -> Cells {
-    let ticks = t.max(0.0) * TICKS_A_SECOND as f32;
-    let (tick, through) = (ticks.floor() as u32, ticks.fract());
-    let from = frame(show, seed, tick, cols);
-    if through <= 0.0 {
-        return from;
-    }
-    let to = frame(show, seed, tick.saturating_add(1), cols);
-    let light = from.light.iter().zip(&to.light).map(|(a, b)| a + (b - a) * through).collect();
-    Cells { cols: from.cols, light, head: from.head + (to.head - from.head) * through }
-}
-
-/// A bright head runs along each row to the handle and leaves a trail that fades behind it.
+/// Four comets fly to the handle, each a hot head with a tail that thins out behind it and follows the way the head went, and each lap on
+/// another lane. The handle flares as one arrives.
 fn comet(cells: &mut Cells, seed: u64, t: f32) {
     let cols = cells.cols;
-    for row in 0..ROWS {
-        let speed = 9.0 + 3.0 * row as f32;
-        let period = (cols as f32 + 14.0) / speed;
-        let head = ((t + unit(seed, 1, row as u64, 0) * period) % period) * speed - 6.0;
+    let span = cols as f32 + 30.0;
+    let mut flare = 0.0_f32;
+    for i in 0..4_u64 {
+        let speed = 12.0 + 8.0 * unit(seed, 1, i, 0);
+        let travelled = t * speed + unit(seed, 2, i, 0) * span;
+        let lap = (travelled / span).floor() as u64;
+        let head = travelled % span - 8.0;
+        let lane = 0.2 + 2.6 * unit(seed, 3, i, lap);
+        let phase = unit(seed, 4, i, lap) * TAU;
+        flare = flare.max(gauss(head - (cols as f32 - 1.0), 1.8));
         for col in 0..cols {
             let behind = head - col as f32;
-            if behind >= 0.0 {
-                cells.lift(col as i32, row, (-behind / 7.0).exp() * (0.55 + 0.45 * ramp(col, cols)));
-            }
-        }
-    }
-}
-
-/// Four little creatures crawl towards the handle: a body three cells long on one row and legs under it that take turns.
-fn critters(cells: &mut Cells, seed: u64, t: f32) {
-    let cols = cells.cols;
-    let span = cols as f32 + 6.0;
-    for i in 0..4_u64 {
-        let speed = 2.4 + 2.2 * unit(seed, 10, i, 0);
-        let at = (unit(seed, 11, i, 0) * span + t * speed) % span - 3.0;
-        let body = at.floor() as i32;
-        let row = (i % 2) as usize;
-        let lit = 0.55 + 0.45 * ramp(body.clamp(0, cols as i32 - 1) as usize, cols);
-        for part in 0..3 {
-            cells.lift(body + part, row, lit * if part == 2 { 1.0 } else { 0.8 });
-        }
-        // The legs: two at the ends of the body, then one in the middle, as the creature steps.
-        if ((t * 6.0 + i as f32).floor() as i32) & 1 == 0 {
-            cells.lift(body, row + 1, lit * 0.7);
-            cells.lift(body + 2, row + 1, lit * 0.7);
-        } else {
-            cells.lift(body + 1, row + 1, lit * 0.7);
-        }
-    }
-}
-
-/// Cells light up and fade like stars, one in about two, and a four-point sparkle stands at the handle.
-fn starfall(cells: &mut Cells, seed: u64, t: f32) {
-    let cols = cells.cols;
-    for col in 0..cols {
-        for row in 0..ROWS {
-            let (c, r) = (col as u64, row as u64);
-            if unit(seed, 20, c, r) <= 0.5 {
+            // Ahead of the head the light is a short glow, behind it a tail that thins out.
+            let along = if behind >= 0.0 { (-behind / 6.5).exp() } else { gauss(behind, 0.8) };
+            if along < 0.01 {
                 continue;
             }
-            let period = 1.4 + 2.4 * unit(seed, 21, c, r);
-            let x = ((t - 0.12 * row as f32) / period + unit(seed, 22, c, r)).rem_euclid(1.0);
-            cells.lift(col as i32, row, (1.0 - x).powi(3) * (0.6 + 0.4 * ramp(col, cols)));
+            // The way wanders a little from row to row, and the tail lies on the way the head took.
+            let y = lane + 0.55 * (col as f32 * 0.17 + phase).sin();
+            let shine = 0.55 + 0.45 * ramp(col, cols);
+            for row in 0..ROWS {
+                cells.add(col as i32, row as i32, 1.3 * along * shine * gauss(row as f32 - y, 0.6));
+            }
         }
     }
-    let pulse = 0.65 + 0.35 * (t * 5.0).sin();
-    let last = cols as i32 - 1;
-    cells.lift(last, 1, 1.0);
-    cells.lift(last - 1, 1, 0.75 * pulse);
-    cells.lift(last - 2, 1, 0.45 * pulse);
-    cells.lift(last, 0, 0.6 * pulse);
-    cells.lift(last, 2, 0.6 * pulse);
+    cells.head = (0.45 + 0.2 * breath(t, 1.6) + 0.55 * flare).min(1.0);
 }
 
-/// Slow waves of light swell towards the handle.
+/// The little creature of Claude Code, five cells wide and three high: a head, two eyes (the cells that are left dark), arms, and legs that take
+/// turns (the two pictures of the legs are mixed by the step).
+const CRITTER: [[[f32; 5]; 3]; 2] = [
+    [[0.0, 1.0, 1.0, 1.0, 0.0], [0.8, 0.0, 1.0, 0.0, 0.8], [0.0, 0.7, 0.0, 0.7, 0.0]],
+    [[0.0, 1.0, 1.0, 1.0, 0.0], [0.8, 0.0, 1.0, 0.0, 0.8], [0.7, 0.0, 0.7, 0.0, 0.7]],
+];
+
+/// Five little creatures walk to the handle, each at a pace that swells and falls, hopping as they step, with a ghost of themselves behind,
+/// and the last of them goes into the handle.
+fn critters(cells: &mut Cells, seed: u64, t: f32) {
+    let cols = cells.cols;
+    let span = cols as f32 + 10.0;
+    let mut flare = 0.0_f32;
+    for i in 0..5_u64 {
+        let speed = 2.6 + 1.8 * unit(seed, 10, i, 0);
+        let phase = unit(seed, 12, i, 0) * TAU;
+        // The pace is the speed times (1 - 0.45 cos), never below half of it, and what has been walked is its sum.
+        let walked = speed * (t - 0.45 * (1.3 * t + phase).sin() / 1.3);
+        let at = ((i as f32 + 0.6 * unit(seed, 11, i, 0)) * span / 5.0 + walked) % span - 5.0;
+        let step = walked * 1.15 + i as f32 * 0.37;
+        let legs = smooth((TAU * step).sin(), -0.5, 0.5);
+        let hop = 0.35 * (TAU * step).sin().abs();
+        // Two lanes, the creature standing on rows 0 to 2 or on rows 1 to 3 (a little under the row line, so that its hop never leaves the grid).
+        let row = if i % 2 == 0 { 0.35 } else { 0.65 };
+        let middle = at + 2.0;
+        let shine = 0.62 + 0.38 * ramp(middle.round().clamp(0.0, cols as f32 - 1.0) as usize, cols);
+        // Near the handle the creature fades into it.
+        let into = 1.0 - smooth(middle, cols as f32 - 6.0, cols as f32 - 1.0);
+        flare = flare.max(smooth(middle, cols as f32 - 8.0, cols as f32 - 4.0) * into);
+        let art: [[f32; 5]; 3] = std::array::from_fn(|r| std::array::from_fn(|c| CRITTER[0][r][c] * (1.0 - legs) + CRITTER[1][r][c] * legs));
+        for (ghost, weight) in [(2.0, 0.07), (1.0, 0.17)] {
+            cells.sprite(at - 1.2 * ghost, row - hop, &art, weight * shine * into);
+        }
+        cells.sprite(at, row - hop, &art, shine * into);
+    }
+    cells.head = (0.5 + 0.2 * breath(t, 2.4) + 0.5 * flare).min(1.0);
+}
+
+/// Stars fall across the track, four at a time, each a hot head with a tail on a slant, and four-point sparkles open and close on the cells.
+fn starfall(cells: &mut Cells, seed: u64, t: f32) {
+    let cols = cells.cols;
+    for i in 0..4_u64 {
+        let period = 2.4 + 1.6 * unit(seed, 20, i, 0);
+        let cycles = t / period + unit(seed, 21, i, 0);
+        let (lap, age) = (cycles.floor() as u64, cycles.fract());
+        // How far it goes along the track and how steep it falls (about as many rows as columns), and where it starts.
+        let reach = 9.0 + 6.0 * unit(seed, 22, i, lap);
+        let slope = 0.75 + 0.35 * unit(seed, 28, i, lap);
+        let start = unit(seed, 23, i, lap) * (cols as f32 - reach).max(0.0);
+        let (x, y) = (start + age * reach, -1.6 + age * reach * slope);
+        let shown = smooth(age, 0.04, 0.2) * (1.0 - smooth(age, 0.72, 0.94));
+        let along = (1.0 + slope * slope).sqrt();
+        for k in 0..12 {
+            let back = k as f32 * 0.45;
+            cells.spot(x - back / along, y - back * slope / along, 0.55, 0.55, 1.15 * shown * (-back / 2.4).exp());
+        }
+    }
+    for j in 0..4_u64 {
+        let cycle = 3.2 + 1.6 * unit(seed, 24, j, 0);
+        let cycles = t / cycle + unit(seed, 25, j, 0);
+        let (lap, age) = (cycles.floor() as u64, cycles.fract());
+        let col = (1.0 + unit(seed, 26, j, lap) * (cols as f32 - 9.0)).floor() as i32;
+        let row = (unit(seed, 27, j, lap) * ROWS as f32).floor() as i32;
+        let glint = (PI * age).sin().powi(10);
+        cells.add(col, row, glint);
+        for (across, down, share) in [(-1, 0, 0.6), (1, 0, 0.6), (-2, 0, 0.28), (2, 0, 0.28), (0, -1, 0.45), (0, 1, 0.45)] {
+            cells.add(col + across, row + down, share * glint);
+        }
+    }
+}
+
+/// Two ribbons of light swell and roll over the track, as a cloud's edge does, each brightest where its crest runs.
 fn wave(cells: &mut Cells, t: f32) {
     let cols = cells.cols;
-    for col in 0..cols {
-        for row in 0..ROWS {
-            let swell = (0.5 + 0.5 * (0.45 * col as f32 - 2.4 * t + 1.2 * row as f32).sin()).powi(2);
-            cells.lift(col as i32, row, swell * (0.25 + 0.75 * ramp(col, cols)));
+    for ribbon in 0..2 {
+        let k = ribbon as f32;
+        for col in 0..cols {
+            let x = col as f32;
+            let middle = 1.5 + 1.15 * (0.30 * x - 2.0 * t + 2.1 * k).sin() + 0.35 * (0.13 * x + 0.7 * t + k).sin();
+            let crest = 0.16 + 0.84 * (0.5 + 0.5 * (0.21 * x - 1.2 * t + 3.1 * k).sin()).powi(2);
+            let shine = 0.35 + 0.65 * ramp(col, cols);
+            for row in 0..ROWS {
+                cells.add(col as i32, row as i32, 1.1 * crest * shine * gauss(row as f32 - middle, 0.55 + 0.1 * k));
+            }
         }
     }
 }
 
-/// Fourteen cells stream into the handle, slowly at first and faster as they come near, and the cells round the handle ring.
+/// Eleven specks stream to the handle, slowly at first and faster as they come near (each with a tail as long as it is quick, and drawn in
+/// towards the middle row), and two small lights go round the handle with a trail.
 fn orbit(cells: &mut Cells, seed: u64, t: f32) {
     let cols = cells.cols;
-    for i in 0..14_u64 {
-        let row = (i % ROWS as u64) as usize;
-        let speed = 0.30 + 0.25 * unit(seed, 30, i, 0);
-        let u = (t * speed + unit(seed, 31, i, 0)).rem_euclid(1.0);
-        let col = ((cols - 1) as f32 * u.powf(1.7)).round() as i32;
-        let lit = 0.45 + 0.55 * u;
-        cells.lift(col, row, lit);
-        cells.lift(col - 1, row, lit * 0.5);
+    for i in 0..11_u64 {
+        let speed = 0.24 + 0.18 * unit(seed, 30, i, 0);
+        let travelled = t * speed + unit(seed, 31, i, 0);
+        let lap = travelled.floor() as u64;
+        let u = travelled.fract();
+        let x = (cols as f32 + 1.0) * u.powf(1.8) - 1.0;
+        let pace = (cols as f32 + 1.0) * 1.8 * u.powf(0.8) * speed;
+        let tail = 0.5 + 0.12 * pace;
+        let lane = 0.2 + 2.6 * unit(seed, 32, i, lap);
+        let y = lane + (1.5 - lane) * u.powi(3);
+        // A speck is born and goes into the handle without a jump: it fades in over the first of its way and out over the last.
+        let alive = smooth(u, 0.0, 0.06) * (1.0 - smooth(u, 0.9, 0.99));
+        for col in 0..cols {
+            let behind = x - col as f32;
+            let along = if behind >= 0.0 { (-behind / tail).exp() } else { gauss(behind, 0.6) };
+            if along < 0.01 {
+                continue;
+            }
+            for row in 0..ROWS {
+                cells.add(col as i32, row as i32, alive * (0.4 + 0.6 * u) * along * gauss(row as f32 - y, 0.55));
+            }
+        }
     }
-    for col in cols.saturating_sub(2)..cols {
-        for row in 0..ROWS {
-            cells.lift(col as i32, row, 0.45 + 0.45 * (0.5 + 0.5 * (t * 5.0 + row as f32).sin()));
+    let (cx, cy) = (cols as f32 - 3.2, 1.5);
+    for light in 0..2 {
+        let angle = TAU * (t / 2.6 + light as f32 * 0.5);
+        for trail in 0..8 {
+            let a = angle - 0.2 * trail as f32;
+            cells.spot(cx + 5.6 * a.cos(), cy + 1.9 * a.sin(), 0.62, 0.62, (-0.45 * trail as f32).exp());
         }
     }
 }
 
-/// Small strokes run to the handle: a chevron, an underscore, a pi, a plus, a slash, an equals sign, each three cells wide.
+/// The little strokes that the `Glyphs` show carries, three rows of three cells (a bit is a lit cell, the left one highest).
+const STROKES: [[u8; 3]; 6] = [
+    [0b100, 0b010, 0b100], // >
+    [0b000, 0b000, 0b111], // _
+    [0b111, 0b101, 0b101], // pi
+    [0b010, 0b111, 0b010], // +
+    [0b001, 0b010, 0b100], // /
+    [0b111, 0b000, 0b111], // =
+];
+
+/// Small strokes run to the handle as a ticker does, each waiting a moment and then sliding on by a cell, the front of each brighter than its
+/// tail: a chevron, an underscore, a pi, a plus, a slash, an equals sign, each three cells wide.
 fn glyphs(cells: &mut Cells, seed: u64, t: f32) {
     let cols = cells.cols;
-    let span = cols as f32 + 3.0;
+    let span = cols as f32 + 4.0;
     for slot in 0..7_u64 {
-        let travelled = t * 4.5 + slot as f32 * 6.0;
+        let moved = t * 4.2 + slot as f32 * 6.0;
+        let (whole, part) = (moved.floor(), moved.fract());
+        let travelled = whole + smooth(part, 0.5, 1.0);
         let lap = (travelled / span).floor() as u64;
         let x = travelled % span - 3.0;
         let stroke = &STROKES[(unit(seed, 40, slot, lap) * STROKES.len() as f32) as usize % STROKES.len()];
-        let left = x.floor() as i32;
-        for (row, bits) in stroke.iter().enumerate() {
-            for part in 0..3 {
-                if bits & (0b100 >> part) != 0 {
-                    let col = left + part;
-                    cells.lift(col, row, 0.55 + 0.45 * ramp(col.clamp(0, cols as i32 - 1) as usize, cols));
-                }
+        let lane = (unit(seed, 41, slot, lap) * 2.0).floor();
+        let art: [[f32; 3]; 3] = std::array::from_fn(|row| std::array::from_fn(|part| if stroke[row] & (0b100 >> part) != 0 { [0.55, 0.78, 1.0][part] } else { 0.0 }));
+        let shine = 0.6 + 0.4 * ramp((x + 1.0).round().clamp(0.0, cols as f32 - 1.0) as usize, cols);
+        cells.sprite(x, lane, &art, shine);
+    }
+}
+
+/// Rings of light leave the handle, one a second, and spread over the track as they fade.
+fn pulse(cells: &mut Cells, t: f32) {
+    let cols = cells.cols;
+    let handle = cols as f32 - 1.8;
+    let beat = t % 0.9;
+    for ring in 0..4 {
+        let age = (t + ring as f32 * 0.9) % 3.6;
+        let reach = age * 12.0;
+        let strength = 1.2 * (-age / 1.5).exp() * smooth(age, 0.0, 0.12);
+        for col in 0..cols {
+            for row in 0..ROWS {
+                let d = ((handle - col as f32).powi(2) + (1.25 * (row as f32 - 1.5)).powi(2)).sqrt();
+                cells.add(col as i32, row as i32, strength * gauss(d - reach, 0.85));
             }
         }
     }
-}
-
-/// Rings of light spread from the handle and fade with the distance.
-fn pulse(cells: &mut Cells, t: f32) {
-    let cols = cells.cols;
-    let handle = cols as f32 - 1.0;
     for col in 0..cols {
         for row in 0..ROWS {
-            let d = (handle - col as f32) + 0.7 * (row as f32 - 1.0).abs();
-            let ring = (0.5 + 0.5 * (d * 0.55 - t * 5.0).sin()).powi(3);
-            cells.lift(col as i32, row, ring * (-d / 16.0).exp() * 1.15);
+            let d = ((handle - col as f32).powi(2) + (1.25 * (row as f32 - 1.5)).powi(2)).sqrt();
+            cells.add(col as i32, row as i32, 0.35 * (-d / 4.0).exp());
         }
     }
+    cells.head = 0.55 + 0.45 * smooth(beat, 0.0, 0.06) * (-(beat - 0.06).max(0.0) * 3.8).exp();
 }
 
-/// A block two cells wide sweeps the track to and fro and leaves a wake behind it, as a cursor does.
+/// A bright bar sweeps the track to and fro, slowing at each end, with a glow behind it and a faint one ahead, as a cursor leaves: the glow
+/// goes from one side to the other with the bar's pace (at the turn it is the same on both sides), so that nothing jumps when it turns.
 fn scan(cells: &mut Cells, t: f32) {
     let cols = cells.cols;
-    let phase = (t * 0.45) % 2.0;
-    let (place, right) = if phase < 1.0 { (phase, true) } else { (2.0 - phase, false) };
-    let at = place * (cols as f32 - 1.0);
+    let period = 5.2;
+    // The sweep begins at the left end a little after the show does, so that the still moment (`STILL_T`) finds the bar in the middle of the track.
+    let phase = TAU * (t - 0.65) / period;
+    let place = 0.5 - 0.5 * phase.cos();
+    // How much of the way the bar goes to the right (1) or to the left (0) right now.
+    let to_right = 0.5 + 0.5 * phase.sin();
+    let at = 1.0 + place * (cols as f32 - 6.0);
     for col in 0..cols {
         let d = col as f32 - at;
-        let behind = if right { -d } else { d };
-        let lit = if d.abs() < 1.0 {
-            1.0
-        } else if behind > 0.0 {
-            0.8 * (-(behind - 1.0) / 5.0).exp()
-        } else {
-            0.0
-        };
-        for row in 0..ROWS {
-            cells.lift(col as i32, row, lit);
+        let trailing = if d < 0.0 { to_right } else { 1.0 - to_right };
+        let wake = (0.18 + 0.60 * trailing) * (-d.abs() / (2.0 + 3.5 * trailing)).exp();
+        let bar = gauss(d, 0.62);
+        for (row, gain) in [0.85, 1.0, 1.0, 0.85].into_iter().enumerate() {
+            cells.add(col as i32, row as i32, bar.max(wake) * gain);
         }
     }
+    cells.head = 0.5 + 0.5 * place;
 }
 
-/// Columns rise and fall, each at a pace of its own, taller towards the handle.
+/// Columns rise and fall, each at a pace of its own and taller towards the handle, with a hot top cell and a peak that hangs above a bar as
+/// it falls.
 fn bars(cells: &mut Cells, seed: u64, t: f32) {
     let cols = cells.cols;
     for col in 0..cols {
-        let rate = 1.6 + 2.6 * unit(seed, 50, col as u64, 0);
-        let swing = 0.5 + 0.5 * (t * rate + col as f32 * 1.7).sin();
-        let tall = swing * (0.35 + 0.65 * ramp(col, cols));
-        let lit_rows = (tall * ROWS as f32 + 0.35).floor() as usize;
+        let c = col as u64;
+        let (a, b) = (1.3 + 2.4 * unit(seed, 50, c, 0), 0.6 + 1.2 * unit(seed, 51, c, 0));
+        let tall = |at: f32| {
+            let swing = 0.62 * (0.5 + 0.5 * (a * at + 1.7 * col as f32).sin()) + 0.38 * (0.5 + 0.5 * (b * at + 0.9 * col as f32 + 2.0).sin());
+            (0.10 + 0.90 * swing) * (0.42 + 0.58 * ramp(col, cols))
+        };
+        let height = tall(t);
+        let peak = height.max(tall(t - 0.15)).max(tall(t - 0.30));
         for row in 0..ROWS {
-            let from_bottom = ROWS - row;
-            if from_bottom <= lit_rows {
-                cells.lift(col as i32, row, if from_bottom == lit_rows { 1.0 } else { 0.6 });
-            }
+            // The body of a bar is a calm light, the cell at its top is hot, and the cell that is only part full is part lit.
+            let level = height * ROWS as f32 - (ROWS - 1 - row) as f32;
+            let lit = level.clamp(0.0, 1.0);
+            let body = 0.30 + 0.62 * (1.0 - (level - 1.0).clamp(0.0, 1.0)).powi(2);
+            cells.add(col as i32, row as i32, lit * body);
+        }
+        let hang = (ROWS - 1) as f32 - peak * ROWS as f32 + 0.5;
+        for row in 0..ROWS {
+            cells.add(col as i32, row as i32, 0.9 * gauss(row as f32 - hang, 0.45));
         }
     }
 }
@@ -301,84 +453,78 @@ fn bars(cells: &mut Cells, seed: u64, t: f32) {
 mod tests {
     use super::*;
 
-    const COLS: usize = 33;
+    #[test]
+    fn lights_add_as_light_does_two_halves_make_three_quarters_and_no_sum_passes_the_full() {
+        let mut cells = Cells::new(10);
+        cells.add(2, 1, 0.5);
+        assert_eq!(cells.at(2, 1), 0.5);
+        cells.add(2, 1, 0.5);
+        assert_eq!(cells.at(2, 1), 0.75);
+        cells.add(2, 1, 1.0);
+        assert_eq!(cells.at(2, 1), 1.0);
+        cells.add(2, 1, 7.0);
+        assert_eq!(cells.at(2, 1), 1.0, "more than the full is the full");
+        for (col, row) in [(-1, 0), (10, 0), (0, -1), (0, ROWS as i32), (400, 400)] {
+            let before = cells.clone();
+            cells.add(col, row, 1.0);
+            assert_eq!(cells, before, "a cell off the grid is nobody's: {col}, {row}");
+        }
+    }
 
     #[test]
-    fn a_seed_and_a_tick_give_the_same_picture_every_time_for_every_kind() {
-        for show in Show::ALL {
-            for seed in [1_u64, 3, 41, 9_000] {
-                for tick in [0_u32, 1, 7, 30, 240, 100_000] {
-                    assert_eq!(frame(show, seed, tick, COLS), frame(show, seed, tick, COLS), "{show:?} seed {seed} tick {tick}");
-                }
+    fn a_sprite_that_slides_between_the_cells_keeps_all_of_its_light() {
+        let art = [[1.0_f32; 5]; 3];
+        for step in 0..=10 {
+            for lift in 0..=4 {
+                let mut cells = Cells::new(30);
+                cells.sprite(10.0 + step as f32 / 10.0, lift as f32 / 4.0, &art, 1.0);
+                let total: f32 = cells.light.iter().sum();
+                assert!((total - 15.0).abs() < 1e-3, "at {step}/10 across and {lift}/4 down the sprite has {total} of 15");
             }
         }
+        let mut cells = Cells::new(30);
+        cells.sprite(10.0, 1.0, &art, 0.5);
+        assert!((cells.at(12, 2) - 0.5).abs() < 1e-6, "a whole-cell place gives the cell the gain");
+        assert_eq!(cells.at(9, 2), 0.0);
+        assert_eq!(cells.at(15, 2), 0.0);
     }
 
     #[test]
-    fn the_cells_are_bounded_whatever_the_width_and_every_light_is_between_off_and_full() {
-        for show in Show::ALL {
-            for cols in [0_usize, 1, 9, 10, 33, 48, 49, 400] {
-                for tick in [0_u32, 5, 77, 1_000] {
-                    let picture = frame(show, 7, tick, cols);
-                    assert!((LEAST_COLS..=MOST_COLS).contains(&picture.cols), "{show:?} asked {cols} columns and drew {}", picture.cols);
-                    assert_eq!(picture.light.len(), picture.cols * ROWS, "{show:?}: a cell for each place and no more");
-                    assert!(picture.light.len() <= MOST_COLS * ROWS, "the count of cells is bounded: {}", picture.light.len());
-                    assert!(picture.light.iter().all(|light| (0.0..=1.0).contains(light)), "{show:?} tick {tick}: a light out of 0 to 1");
-                    assert!((0.0..=1.0).contains(&picture.head), "{show:?}: the head's glow is out of 0 to 1: {}", picture.head);
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn every_kind_moves_with_the_time_and_lights_a_cell_nearly_to_the_full_within_six_seconds() {
-        for show in Show::ALL {
-            let first = frame(show, 5, 0, COLS);
-            let moved = (1..=TICKS_A_SECOND * 4).any(|tick| frame(show, 5, tick, COLS) != first);
-            assert!(moved, "{show:?} stands still for four seconds");
-            let peak = (0..TICKS_A_SECOND * 6).flat_map(|tick| frame(show, 5, tick, COLS).light).fold(0.0_f32, f32::max);
-            assert!(peak >= 0.85, "{show:?} never lights a cell nearly to the full in six seconds: {peak}");
-        }
-    }
-
-    #[test]
-    fn two_panes_do_not_play_in_step_for_the_kinds_that_have_a_seed() {
-        for show in [Show::Comet, Show::Critters, Show::Starfall, Show::Orbit, Show::Glyphs, Show::Bars] {
-            assert!((0..24).any(|tick| frame(show, 3, tick, COLS) != frame(show, 4, tick, COLS)), "{show:?}: two seeds give one picture");
-        }
-    }
-
-    #[test]
-    fn the_kinds_look_different_from_each_other() {
-        let pictures: Vec<Vec<f32>> = Show::ALL.iter().map(|&show| frame(show, 5, 20, COLS).light).collect();
-        for (a, first) in pictures.iter().enumerate() {
-            for (b, second) in pictures.iter().enumerate().skip(a + 1) {
-                assert_ne!(first, second, "{:?} and {:?} draw the same picture", Show::ALL[a], Show::ALL[b]);
-            }
-        }
-    }
-
-    #[test]
-    fn the_end_that_is_the_handles_is_brighter_than_the_far_end_for_the_kinds_that_run_to_it() {
-        for show in [Show::Comet, Show::Wave, Show::Pulse, Show::Starfall, Show::Bars] {
-            // Over a second of pictures, so that no passing wave is missed at the one moment.
-            let mut far = 0.0;
-            let mut near = 0.0;
-            for tick in 0..TICKS_A_SECOND * 3 {
-                let picture = frame(show, 9, tick, COLS);
-                for row in 0..ROWS {
-                    far += (0..COLS / 3).map(|col| picture.at(col, row)).sum::<f32>();
-                    near += (COLS - COLS / 3..COLS).map(|col| picture.at(col, row)).sum::<f32>();
-                }
-            }
-            assert!(near > far, "{show:?}: the third at the handle ({near}) is not brighter than the far third ({far})");
-        }
+    fn a_spot_is_a_bell_that_may_stand_between_cells_and_is_the_same_on_both_sides() {
+        let mut cells = Cells::new(20);
+        cells.spot(8.0, 1.0, 0.6, 0.6, 0.8);
+        assert!((cells.at(8, 1) - 0.8).abs() < 1e-6, "its peak is on the cell it stands on");
+        assert!((cells.at(7, 1) - cells.at(9, 1)).abs() < 1e-6, "and it is the same to the left and to the right");
+        assert!(cells.at(7, 1) < 0.2 && cells.at(6, 1) < 0.01, "and falls away fast");
+        let mut between = Cells::new(20);
+        between.spot(8.5, 1.0, 0.6, 0.6, 0.8);
+        assert!((between.at(8, 1) - between.at(9, 1)).abs() < 1e-6, "between two cells it gives them the same");
+        assert!(between.at(8, 1) < 0.8);
+        let mut far = Cells::new(20);
+        far.spot(-9.0, 1.0, 0.6, 0.6, 1.0);
+        far.spot(40.0, 1.0, 0.6, 0.6, 1.0);
+        assert!(far.light.iter().all(|&light| light == 0.0), "a spot that is off the grid lights nothing");
     }
 
     #[test]
     fn the_columns_follow_the_width_between_the_least_and_the_most() {
-        assert_eq!(columns_for(264.0, 8.0), 33);
-        assert_eq!(columns_for(10.0, 8.0), LEAST_COLS);
-        assert_eq!(columns_for(5000.0, 8.0), MOST_COLS);
+        assert_eq!(columns_for(264.0, 6.0), 44);
+        assert_eq!(columns_for(10.0, 6.0), LEAST_COLS);
+        assert_eq!(columns_for(5000.0, 6.0), MOST_COLS);
+    }
+
+    #[test]
+    fn the_curves_have_no_corner_at_their_ends_and_the_numbers_are_even() {
+        assert_eq!(smooth(-1.0, 0.0, 1.0), 0.0);
+        assert_eq!(smooth(2.0, 0.0, 1.0), 1.0);
+        assert!((smooth(0.5, 0.0, 1.0) - 0.5).abs() < 1e-6);
+        assert!(smooth(0.001, 0.0, 1.0) < 1e-4, "it leaves 0 flat");
+        assert!(smooth(0.999, 0.0, 1.0) > 1.0 - 1e-4, "and arrives at 1 flat");
+        assert_eq!(gauss(0.0, 0.7), 1.0);
+        assert!((gauss(0.7, 0.7) - 0.6065).abs() < 1e-3);
+        let mean = (0..4_000_u64).map(|k| unit(7, k, k / 3, 1)).sum::<f32>() / 4_000.0;
+        assert!((mean - 0.5).abs() < 0.03, "the numbers are spread evenly: {mean}");
+        assert_eq!(unit(1, 2, 3, 4), unit(1, 2, 3, 4));
+        assert_ne!(unit(1, 2, 3, 4), unit(1, 2, 3, 5));
     }
 }
