@@ -1,0 +1,215 @@
+# Reference
+
+The tables of Cursio: its command line, its settings, its shortcuts, and how its code is put together. The [README](../README.md) says what Cursio is.
+
+## Command line
+
+`cursio` with no word opens the window. The verbs are below; each one has `--help`. `cursio completions install` puts the completions of the whole command line where your shell looks.
+
+| Verb | What it does |
+| --- | --- |
+| `cursio status` | say how the agent in this pane is |
+| `cursio hooks` | how to have Claude Code, Codex, Gemini CLI, Cursor Agent, Grok, pi or OpenCode say it by themselves |
+| `cursio statusline` | what the status line of Claude Code runs: reads what Claude Code says on standard input, keeps the limits, prints a short line |
+| `cursio acp` | talk with an agent that speaks the Agent Client Protocol |
+| `cursio doctor` | what is set up for Cursio and what is not, and what to run for the rest |
+| `cursio browser` | a browser of its own for agents |
+| `cursio mcp` | Cursio's panes and browser as tools for any agent that speaks the Model Context Protocol |
+| `cursio screen` | look at windows and use the mouse and keyboard, as a person would, where macOS has been told to allow it |
+| `cursio git` | what a person does with git before the work leaves this computer, and the pull request of the branch through gh |
+| `cursio project` | the folders and files of the project that a pane is in, and the text of one |
+| `cursio checkpoint` | the files of a project as they were at the start and the end of each turn of an agent, what a turn changed, and a turn's edits taken back |
+| `cursio schedule` | automations: runs that start by themselves, on a time or an event, kept by the session server |
+| `cursio library` | one library of prompts, skills and MCP servers for every agent |
+| `cursio sessions` | the sessions that agents had before, a project's or all of Codex's, newest first |
+| `cursio account` | named account profiles and quota status for Claude Code, Codex, Cursor Agent, OpenCode and omp |
+| `cursio rail` | what the rail's windows are as the system has them |
+| `cursio completions` | the completions of this whole command line for your shell, printed, or put where the shell looks |
+| `cursio report` | a file to read, and to send yourself if you want |
+| `cursio import` | bring along what you set up in another terminal |
+| `cursio worktree` | a task is a git worktree and an agent in it: make one, list them, and take one away when nothing would be lost |
+| `cursio ps` | the panes, and how the agents in them are |
+| `cursio whoami` | which pane this is, its parent and children, and what is left of the caps |
+| `cursio spawn` | start a pane (prints its number) |
+| `cursio read` | what a pane shows (with `-n`, its last lines) |
+| `cursio send` | type text into a pane and press Return |
+| `cursio keys` | press keys: enter esc tab up down left right backspace space ctrl-c alt-x f1 |
+| `cursio answer` | what the agent in a pane is asking |
+| `cursio wait` | wait until the agent is done, waiting for you or has failed |
+| `cursio name` | name a pane, or take its name away |
+| `cursio close` | end a pane |
+| `cursio tab` | open one tab with a pane for each command (`new`), list tab groups (`ls`), or end one (`close`) |
+| `cursio agent` | start an agent in a new pane and give it work (`start`), or give work to the agent in a pane (`prompt`) |
+| `cursio plugin` | plugins kept by the session server: list, enable, disable, reload, logs and doctor |
+| `cursio omp-config` | read, set and reset the settings of omp |
+
+And the flags that are not verbs: `cursio --safe`, `--list`, `--kill-server`, `--daemon`, `--stdio`, `--far`, `--version`, `--build` and `--voice`. `cursio --help` has everything, with each verb's options.
+
+## Settings
+
+The window's settings are on `⌘,` and write `~/.config/cursio/config.toml`, keeping your comments; what you change by hand there is taken up within a second. A new config file lists every key, commented out, at its default, most with a comment that says what it does. The keys that stand alone, before the first table of the file:
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `theme` | `"auto"` | "auto" follows the system; "light" and "dark" fix it; or the id of a named look (Change Theme, in the palette, lists them); a look that came from another terminal is `imported-` and its name |
+| `glass` | `false` | Whether the desktop shows faintly through the window, blurred (macOS) |
+| `tabs` | `"horizontal"` | `horizontal` is a strip of tabs along the top, `vertical` the sidebar |
+| `agent_icons` | `"plain"` | How an agent's mark is drawn: `plain`, `brand` or `colour` |
+| `tab_facts` | branch and last message | What a tab says of itself under its name: any of `branch`, `ports`, `pr` and `last` |
+| `ui_scale` | `100` | How big the interface is, in per cent: 85 to 140, in steps of 5 |
+| `density` | `"comfortable"` | "comfortable" or "compact": how tall the rows of the lists are (the sessions, the files, the changes, the tabs of the sidebar, the palette and the settings) |
+| `builtin_agents` | `true` | The command palette (⇧⌘P) starts the usual coding agents in a new tab, or beside the current pane with ⌘Return; false lists only your own |
+| `agent_programs` | not set | Programs that are agents though Cursio does not know them by name: the rail follows them |
+| `acp_agents`, `own_screen_agents` | not set | The agents that are started over ACP, as a Thread, and the ones that are kept in their own screen (omp is a Thread unless `own_screen_agents` has it) |
+| `default_chat_agent` | not set | The agent that New Thread starts; left out, it is the first that is ready |
+| `chat_tools` | follows `[tools] set` | Whether the agent of a Thread is given Cursio's tools: `none`, `read`, `panes` or `all` |
+| `show_thoughts`, `new_page` | `true` | Whether a Thread shows what the agent thought, folded in a line; and whether a message you send rises to the top of the list, like a new page |
+| `diff_view`, `diff_kit` | `"unified"`, `false` | How a change shows its two versions (`unified` or `split`), and whether the kit's viewer, a prototype, draws it |
+| `browser_panel` | `"auto"` | Whether the browser panel comes up by itself when an agent opens a page, or only when you ask (`manual`) |
+| `clipboard_osc52` | `"write"` | Whether a program in a pane may put text on the clipboard (`write`, only while you are in its pane, or `off`); it can never read it |
+| `checkpoints` | Threads keep them | Whether the files of a project are kept at the start and the end of each turn; an agent in a terminal pane only when this is true |
+| `checkpoints_max_files`, `checkpoints_max_mib` | `50000`, `2048` | A project with more files or megabytes than these is given no checkpoints |
+| `tsp_agents`, `tsp_native` | not set, `true` | Agents started as a terminal that speaks the Tern Surface Protocol (omp), and whether what they describe is drawn by the window |
+| `project_roots` | not set | Folders whose folders that have a git repository in them are your projects before you have worked in them |
+| `worktree_dir` | next to the project | Where a task is made: `<this>/<project>/<task>`; left out, in `<project>-worktrees/<task>` next to the project |
+| `worktree_cow` | `true` on macOS | Whether a new task clones `.env` and the heavy caches (`target`, `node_modules`, `.venv`, `.next`) from the main worktree with APFS copy-on-write, falling back where the disk cannot |
+| `next_waiting` | `""` | A key that works from anywhere and goes to the agent that has waited for you longest; empty is no key |
+| `menubar_click` | `"bar"` | What a plain click on the menu bar icon opens: `bar` (the quick-entry bar) or `menu` |
+| `rail_everywhere` | `true` | Whether the rail is on every Space, and beside an app that has the whole screen |
+| `dock_badge` | `true` | Whether the number on the Dock icon says how many agents ask for you, while the window is not in front |
+| `agents_may_focus` | `false` | Whether an agent may bring a tab to the front of the window (`cursio tab go`, `cursio tab new --focus`) |
+| `resume_agents` | `true` | Whether agents that were running in the panes are resumed in their sessions when Cursio opens with a new session server |
+| `tell_agents` | `false` | Whether Cursio's start-of-session hook tells an agent in a Cursio pane where it is and what it can do |
+| `check_updates` | `true` | Once a day, when Cursio starts, asks which version of Cursio and of each installed agent is the newest; nothing is downloaded or installed; false asks nothing (Settings, About has the same switch; [INSTALL.md](INSTALL.md#6-what-leaves-your-mac) says what is asked) |
+| `editor` | the first installed | The editor that Open in Editor uses: `cursor`, `zed` or `vscode` |
+
+The rest are in tables of their own; a table is a section of the file (`[font]`), and a table in double brackets can be there more than once (`[[machine]]`):
+
+| Section | Keys | What it is for |
+| --- | --- | --- |
+| `[font]` | `family`, `size`, `fallback`, `ligatures`, `line_height`, `weight` | The font of the panes |
+| `[terminal]` | `scrollback`, `option_as_meta`, `visual_bell`, `copy_on_select`, `terminal_min_contrast`, `paste_confirm`, `history_at_once`, `history_file`, `suggest`, `tab_menu`, `shell_integration`, `command_blocks`, `transient_prompts`, `notify_commands`, `scrollback_saved` | What a pane does: its history, the Option key, the bell, copy on select, zsh's history, suggestions, the Tab menu, shell integration, command blocks |
+| `[window]` | `width`, `height` | The size the window opens at |
+| `[hotkey]` | `enabled`, `key`, `style`, `height`, `hide_on_blur`, `over_fullscreen` | A key that shows Cursio from anywhere, and hides it again |
+| `[menubar]` | `icon` | An icon in the menu bar |
+| `[notifications]` | `enabled`, `bell`, `programs`, `finished_after`, `agent_idle` | Cursio speaks up through the system when something happens while you are somewhere else |
+| `[voice]` | `enabled`, `key`, `mode`, `language`, `send`, `on_device` | Dictation. Hold the key, say what you want, let go |
+| `[rail]` | `show`, `side`, `undo`, `key`, `outside` | The rail: a slim pill of glass at the edge of the screen with a circle for every coding agent that runs in Cursio, wherever it is |
+| `[region]` | `enabled`, `key`, `talk` | Pointing at the screen |
+| `[quick_entry]` | `key` | The quick-entry bar: a line that opens over whatever you are doing, to type a prompt for an agent |
+| `[usage]` | `currency`, `claude`, `codex` | What the agents used, in the panel of the sessions |
+| `[tools]` | `set` | What Cursio's tools may do for an agent that is given them: `panes`, `look` or `screen` (Settings, Agents, or `cursio mcp install AGENT`) |
+| `[orchestration]` | `enabled`, `max_depth`, `max_children` | How far an agent in a pane may go when it starts other panes or agents |
+| `[prompts]` | `git_commit`, `git_commit_push`, `git_pull_request`, `git_review`, `git_fix_comments`, `git_conflicts` | The words of the asks of the Changes view, which are put on the agent's line for you to read and send |
+| `[plugins]`, `[plugin.ID]` | `enabled`, `catalogs`; `env`, `settings`, `watch` | Extensions in `~/.config/cursio/plugins/ID/plugin.toml`; each stays off until you enable and approve it |
+| `[[agents]]` | `name`, `command` | Your own agents, or a known one started differently |
+| `[[acp_agent]]` | `name`, `command`, `args`, `env`, `cwd` | Agents of your own that speak the Agent Client Protocol |
+| `[[machine]]` | `name`, `host`, `command`, `ssh_args`, `watch` | Other computers, over ssh |
+| `[[forward]]` | `machine`, `local`, `remote`, `label` | A port of that computer made a port of this one (over its own ssh, which is ended with the computer's tab), so that http://localhost:3000 here is what listens on 3000 there |
+| `[[schedule]]` | `name`, `when`, `tz`, `agent`, `command`, `project`, `prompt`, `on_overlap`, `max_minutes`, `enabled`, `machine` | Automations: an agent or a command that starts by itself, on a time or on an event |
+
+## Shortcuts
+
+**Windows and tabs**
+
+| Action | Keys |
+| --- | --- |
+| New tab | ⌘T |
+| Close pane | ⌘W |
+| Close tab | ⇧⌘W |
+| Reopen closed tab | ⇧⌘T |
+| Pin tab | ⌥⌘P |
+| Next tab | ⇧⌘] or ⌃Tab |
+| Previous tab | ⇧⌘[ or ⌃⇧Tab |
+| Show All Tabs | ⇧⌘\\ |
+| Minimize | ⌘M |
+| Quit | ⌘Q |
+| Quit and end the sessions | ⌥⌘Q |
+
+**Panes**
+
+| Action | Keys |
+| --- | --- |
+| Split right | ⌘D |
+| Split down | ⇧⌘D |
+| Next pane | ⌘] |
+| Previous pane | ⌘[ |
+| Pane left, right, up, down | ⌥⌘ and an arrow |
+| Equalize panes | ⌃⌘= |
+
+**Find and go**
+
+| Action | Keys |
+| --- | --- |
+| Command palette, the one search | ⌘P or ⇧⌘P |
+| Projects | ⌘O |
+| Tabs | ⇧⌘O |
+| Sessions | ⇧⌘S |
+| Files panel | ⌘B |
+| Find a file | ⇧⌘B |
+| Find in the pane | ⌘F |
+| Next and previous match | ⌘G, ⇧⌘G |
+| History | ⌘R |
+| Ask Agent | ⇧⌘A |
+| Next tab where an agent waits | ⌘J |
+| Next and previous computer | ⌃⌘] and ⌃⌘[ |
+| Settings | ⌘, |
+
+**In a pane**
+
+| Action | Keys |
+| --- | --- |
+| Copy, paste, select all | ⌘C, ⌘V, ⌘A |
+| Clear the screen | ⌘K |
+| Previous and next prompt | ⌘↑ and ⌘↓ |
+| Select the last output | ⇧⌘↑ |
+| Copy the last output | ⇧⌘C |
+| Select the output of a block | ⇧⌘↓ |
+
+**Size and look**
+
+| Action | Keys |
+| --- | --- |
+| Text bigger, smaller, back to its size | ⌘=, ⌘-, ⌘0 |
+| Interface bigger, smaller, back to 100% | ⌥⌘=, ⌥⌘-, ⌥⌘0 |
+| Light and dark | ⇧⌘L |
+
+The keys that work from anywhere (show the window, answer agents, dictation, point at the screen, the quick-entry bar) are in `[hotkey]`, `[rail]`, `[voice]`, `[region]` and `[quick_entry]` of the config.
+
+## Working on the code
+
+Cursio is one crate, `cursio`, that is also its own command line (`fn main` is in `src/main.rs`; it needs Rust 1.95 or newer). The window is drawn with GPUI, through the `gpui-kit` crate, and the terminal inside it is `alacritty_terminal`. It builds three ways, and each caches on its own, so give each its own `--target-dir` when you alternate:
+
+| Build | What it is | Command |
+| --- | --- | --- |
+| the app | the window, for macOS | `cargo build --locked --release` |
+| headless | no window: only the session server that a window on another computer talks to, which runs on remote Linux machines | `cargo build --locked --release --no-default-features` |
+| offscreen | the app, and it can draw a frame straight to a PNG; scripts run on this one ([scripts.md](scripts.md)); not for release builds | `cargo build --locked --release --features offscreen` |
+
+Always `--locked --release`: the release profile builds incrementally and keeps the dependencies fully optimised. `./sign-dev.sh` makes the certificate that signs the builds you run while you work on Cursio, so that macOS keeps what you allowed it (the screen, the microphone, speech) from one build to the next.
+
+The loop, tight to wide (`import` stands for the name of what you touched):
+
+```sh
+cargo check --locked --release --features offscreen
+cargo test --locked --release --features offscreen import
+cargo check --locked --release --no-default-features
+cargo clippy --locked --release --all-targets --features offscreen -- -D warnings
+```
+
+A change that crosses a `cfg(feature = "gui")` boundary is checked in the headless shape too. Never run `cargo fmt`: the code is not rustfmt-formatted (lines run to about 120). Doc comments are plain English and say why; no emoji, no commented-out code. Tests sit beside the code. Logic gets a unit test; interface behaviour gets a script ([scripts.md](scripts.md)).
+
+Where things are:
+
+- `src/workspace.rs` and `src/workspace/`: the window's model and its main parts: the rail, bars, panes, palette, the two panels beside the panes (`card`), tabs, settings, the sidebar, the overview (the Board), the looks.
+- `src/shell.rs`: the window's root: it holds what each computer Cursio shows has, and puts the one in front into the window.
+- `src/chat_ui.rs`, `src/chat_ui/`, `src/chat_states.rs`: the Thread view; `src/acp.rs` and `src/acp/`: the Agent Client Protocol client.
+- `src/vendors/`: one table of facts for every coding agent Cursio knows, a file for each; a new fact about one agent goes into its file.
+- `src/settings_ui.rs`, `src/welcome_ui.rs`, `src/import_ui.rs`, `src/controls.rs`: the settings window, the welcome, the import dialog and the controls they share.
+- `src/server.rs`, `src/session.rs`, `src/remote.rs`, `src/stdio.rs`: the session server that keeps the programs, the client of it, and the way to other computers.
+- `src/hooks.rs`, `src/tsp.rs`, `src/mcp.rs`: how agents say how they are, and the tools they are given.
+- `src/update_check.rs`: the daily look for newer versions.
+- `src/config.rs`, `src/config_edit.rs`, `src/import.rs`, `src/theme.rs`, `src/theme/`: the config and its writer, the import of other terminals' settings, the looks.
+- `src/gitops.rs`, `src/worktree.rs`, `src/checkpoint.rs`, `src/scheduler.rs`: backends with a command line of their own.
+- `src/harness.rs`: the scripts that drive the offscreen app ([scripts.md](scripts.md)).
+- `bundle.sh` makes `Cursio.app`; [RELEASE.md](RELEASE.md) says how a release is made.
