@@ -266,6 +266,10 @@ pub struct Taps {
 const KEPT: usize = 65536;
 /// How many finished commands are kept for whoever asks.
 const FINISHED_KEPT: usize = 16;
+/// How many Tern Surface events are kept for whoever asks. A window takes them after each read and the server never does, so a program
+/// that printed them for ever would fill the server's memory; a read of the server's is 128 KiB, which holds fewer than this, so the
+/// window that takes them each time loses none.
+const TSP_KEPT: usize = 16_384;
 
 impl Taps {
     /// What was said in `bytes`, with the offset just after each.
@@ -579,11 +583,12 @@ pub fn advance<L: EventListener>(
                 }
             }
             Tap::Cwd(path) => taps.cwd = Some(path),
-            Tap::Tsp(event) => {
+            Tap::Tsp(event) if taps.tsp_events.len() < TSP_KEPT => {
                 let history = alacritty_terminal::grid::Dimensions::history_size(term.grid()) as i32;
                 let line = history + term.grid().cursor.point.line.0;
                 taps.tsp_events.push((line, event));
             }
+            Tap::Tsp(_) => {}
             Tap::Completions { line, candidates } => {
                 crate::complete::record_in_band(
                     taps.cwd.as_deref().map(std::path::Path::new),
