@@ -20,6 +20,8 @@ mod terminal_stop_tests;
 #[cfg(test)]
 mod extension_files_tests;
 
+// The default look is asked for by the window's effort card (and by the tests), never by the headless server.
+#[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
 pub use settings_sheet::SettingsSheet;
 use std::path::{Path, PathBuf};

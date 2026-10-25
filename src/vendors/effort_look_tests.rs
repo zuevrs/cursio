@@ -66,13 +66,10 @@ fn a_light_palette_is_its_own_and_is_deeper_than_the_dark_one_it_is_not_the_dark
 #[test]
 fn only_an_agent_that_has_a_word_of_its_own_for_its_top_level_names_it_and_the_word_is_short() {
     for (vendor, look) in looks() {
-        match look.word {
-            Some(word) => {
-                assert_eq!(vendor, VendorId::Claude, "Claude Code's `ultrathink` is the one word of an agent's own that the cards know");
-                assert_eq!(word, "Ultrathink");
-                assert!(word.chars().count() <= 12, "a word that names a stop fits the head of the card");
-            }
-            None => {}
+        if let Some(word) = look.word {
+            assert_eq!(vendor, VendorId::Claude, "Claude Code's `ultrathink` is the one word of an agent's own that the cards know");
+            assert_eq!(word, "Ultrathink");
+            assert!(word.chars().count() <= 12, "a word that names a stop fits the head of the card");
         }
     }
 }
