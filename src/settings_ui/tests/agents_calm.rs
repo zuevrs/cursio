@@ -103,7 +103,7 @@ fn the_search_finds_the_list_by_each_state_word_and_each_action() {
             assert!(words.contains(word), "{word:?} of {:?} finds the list: {words}", stand.word());
         }
     }
-    for action in ["set up", "sign in", "install", "check"] {
+    for action in ["set up", "sign in", "install", "check", "update", "newer version"] {
         assert!(words.contains(action), "{action:?} finds the list: {words}");
     }
 }

@@ -926,8 +926,9 @@ impl SettingsView {
         if page == Page::Appearance {
             self.login_item = login_item::current_status();
         }
-        if page == Page::About {
-            // The check may have found a newer version since the window opened.
+        if matches!(page, Page::About | Page::Agents) {
+            // The check may have found a newer version since the window opened (of Cursio, which About tells, and of the agents, which
+            // the Agents page tells under their rows).
             self.about = about_page::About::read(&self.config);
         }
         if page == Page::Projects {

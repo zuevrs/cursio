@@ -163,12 +163,16 @@ impl SettingsView {
         let stand = stand_of(state, line);
         let open = self.catalogue.open.as_deref() == Some(id.as_str());
         let default = self.catalogue_is_default(entry);
+        // A newer version of the agent is out (the check found it): one quiet line after the name and how it stands, which goes to a second
+        // line where there is no room for it beside them, and never takes the room of the name.
+        let newer = self.agent_newer(entry, stand).cloned();
         let name = div()
             .flex()
             .items_baseline()
             .gap(px(controls::SM))
             .min_w_0()
-            .child(
+            .when(newer.is_some(), |line| line.flex_wrap().gap_y(px(2.0)))
+            .child(named(
                 div()
                     .min_w_0()
                     .overflow_hidden()
@@ -178,13 +182,23 @@ impl SettingsView {
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(if stand == Stand::NotInstalled { theme.text_dim } else { theme.text })
                     .child(SharedString::from(entry.name.clone())),
-            )
+                {
+                    let id = id.clone();
+                    move || format!("catalogue-name-{id}")
+                },
+            ))
             .child(named(div().flex_none().text_size(px(12.0)).text_color(tone_of(stand, working.is_some(), &theme)).child(word_of(stand, working)), {
                 let id = id.clone();
                 move || format!("catalogue-state-{id}")
             }))
             .when(default, |line| line.child(div().flex_none().text_size(px(11.5)).text_color(theme.text_dim).child("default")))
-            .when(entry.own, |line| line.child(div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child("yours")));
+            .when(entry.own, |line| line.child(div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child("yours")))
+            .when_some(newer.as_ref(), |line, newer| {
+                line.child(named(div().min_w_0().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(newer.drawn())), {
+                    let id = id.clone();
+                    move || format!("catalogue-newer-{id}")
+                }))
+            });
         let own = id.clone();
         let press = named(
             self.press_area()
@@ -198,10 +212,17 @@ impl SettingsView {
             },
         );
         let step = self.row_step(entry, line, stand, working.is_some()).map(|step| self.step_button(&id, step, cx));
+        // A row has ONE button at rest: the step that is left. The update is offered when none is (a row that stands Ready), and not for an
+        // agent whose card has no line that was verified: that one is told and has no button.
+        let update = newer
+            .as_ref()
+            .filter(|_| step.is_none() && working.is_none())
+            .and_then(|newer| newer.line)
+            .map(|line| self.update_button(&id, line, cx));
         let head = self
             .list_row_to_press()
             .child(press)
-            .child(div().flex_none().flex().items_center().gap(px(controls::SM)).children(step).child(self.chevron(&id, open, cx)));
+            .child(div().flex_none().flex().items_center().gap(px(controls::SM)).children(update).children(step).child(self.chevron(&id, open, cx)));
         div()
             .flex_none()
             .flex()
@@ -249,6 +270,16 @@ impl SettingsView {
             Step::Install => self.catalogue_button("catalogue-install", id, step.label(), Kind::Secondary, cx, |this, id, _, cx| this.catalogue_toggle_install(id, cx)),
             Step::Check => self.check_button(id, Kind::Secondary, cx),
         }
+    }
+
+    /// The Update of a row whose agent is newer: it TYPES the agent's own update line into a new tab, which the window opens (Settings is
+    /// put away to let it be seen), and does not press Return.
+    fn update_button(&self, id: &str, line: &'static str, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let name = format!("catalogue-update-{id}");
+        let button = widgets::button(SharedString::from(name.clone()), "Update", Kind::Secondary, theme)
+            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::TypeInNewTab(line.to_string()))));
+        named(button, move || name).into_any_element()
     }
 
     /// Check, with what it does in its tooltip: the page has no paragraph about it.
@@ -450,6 +481,11 @@ impl SettingsView {
             let step = self.row_step(entry, &line, stand, working.is_some()).map_or("no button", Step::label);
             let open = if self.catalogue.open.as_deref() == Some(entry.id.as_str()) { ", open" } else { "" };
             out.push_str(&format!("  stand {}: {} [{step}]{open}\n", entry.id, word_of(stand, working)));
+            // A newer version, when one is out: what the line says and the button it has (none: no step is left and the card has a line).
+            if let Some(newer) = self.agent_newer(entry, stand) {
+                let button = if step == "no button" && working.is_none() && newer.line.is_some() { "Update" } else { "no button" };
+                out.push_str(&format!("  newer {}: {} [{button}]\n", entry.id, newer.sentence()));
+            }
         }
         out
     }

@@ -1,13 +1,39 @@
 //! The About page of the settings: which version of Cursio runs, whether a newer one is out (and the button that opens its download page),
 //! and the switch of the daily look for one (`check_updates`). It is the last page of the list. What it says of a newer version is what the
 //! window's check found and kept in `update.json` (`update_check.rs`); the page reads that file when the window opens and when the page is
-//! opened, and never while it is drawn.
+//! opened, and never while it is drawn. The Agents page is told what that file says of the agents the same way (`About::agents`).
 
 use super::*;
+use crate::catalogue::Entry;
 use crate::update_check::{self, Record};
+use crate::welcome::stand::Stand;
 
 /// What the switch's row says under its title: what is asked, of whom and when. The Welcome says the same in a line of its own.
 pub(super) const LOOK_DETAIL: &str = "Once a day when Cursio starts, it asks GitHub, npm and your agents' download pages which versions are newest";
+
+/// An agent that has a newer version out, as the Agents page tells it under the agent's row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct AgentNewer {
+    pub(super) vendor: crate::vendors::VendorId,
+    /// The version that runs, and the newest.
+    pub(super) installed: String,
+    pub(super) newest: String,
+    /// The line that updates it, which the page's `Update` types into a new tab (none: told, with no button).
+    pub(super) line: Option<&'static str>,
+}
+
+impl AgentNewer {
+    /// The quiet line after the name: `2.1.9 is out, you have 2.1.2`.
+    pub(super) fn sentence(&self) -> String {
+        format!("{} is out, you have {}", self.newest, self.installed)
+    }
+
+    /// The same words as they are drawn: `you have 2.1.2` is held together by non-breaking spaces, so that a row too narrow for the
+    /// whole line breaks it after `out,` and never leaves the version alone on a line of its own.
+    pub(super) fn drawn(&self) -> String {
+        format!("{} is out, you\u{a0}have\u{a0}{}", self.newest, self.installed)
+    }
+}
 
 /// What the page knows of the versions.
 pub(super) struct About {
@@ -15,6 +41,8 @@ pub(super) struct About {
     pub(super) installed: String,
     /// The newest version that the check found, when it is newer than the one that runs, and the address of the page that has it.
     pub(super) newer: Option<(String, String)>,
+    /// The agents that the check found a newer version of, in the order of the Agents page (the page's own lines).
+    pub(super) agents: Vec<AgentNewer>,
 }
 
 impl About {
@@ -23,11 +51,14 @@ impl About {
     pub(super) fn read(config: &Config) -> About {
         let installed = env!("CARGO_PKG_VERSION").to_string();
         let repo = if config.check_updates() { update_check::release_repo() } else { None };
-        let newer = repo.and_then(|repo| {
-            let record = Record::load(&Record::path());
-            record.newer_than(&installed).map(|newest| (newest.to_string(), update_check::latest_url(&repo)))
-        });
-        About { installed, newer }
+        let Some(repo) = repo else { return About { installed, newer: None, agents: Vec::new() } };
+        let record = Record::load(&Record::path());
+        let newer = record.newer_than(&installed).map(|newest| (newest.to_string(), update_check::latest_url(&repo)));
+        let agents = update_check::agents::newer(&record)
+            .into_iter()
+            .map(|found| AgentNewer { vendor: found.vendor, installed: found.installed, newest: found.newest, line: found.vendor.spec().update_line })
+            .collect();
+        About { installed, newer, agents }
     }
 }
 
@@ -35,6 +66,17 @@ impl SettingsView {
     /// The newer version and its page, while the switch is on (a switch that was just turned off takes the row at once).
     fn about_newer(&self) -> Option<&(String, String)> {
         self.about.newer.as_ref().filter(|_| self.config.check_updates())
+    }
+
+    /// What the Agents page says under the row of this agent, while the switch is on: the agent is the row's by its name (as the page knows
+    /// which of the first screen's agents a row is), never one of the person's own and never one that is not here (a record that the last
+    /// look made may still name an agent that was taken off since).
+    pub(super) fn agent_newer(&self, entry: &Entry, stand: Stand) -> Option<&AgentNewer> {
+        if entry.own || stand == Stand::NotInstalled || !self.config.check_updates() {
+            return None;
+        }
+        let vendor = crate::vendors::VendorId::from(super::agents_page::follows(entry)?);
+        self.about.agents.iter().find(|one| one.vendor == vendor)
     }
 
     /// The rows of the page, in one card: the version that runs, a newer one when it was found, and the switch.
