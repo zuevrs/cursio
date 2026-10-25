@@ -9,3 +9,4 @@ pub mod mutate;
 mod fuzz;
 mod fuzz_git;
 pub mod stage;
+pub mod scratch;

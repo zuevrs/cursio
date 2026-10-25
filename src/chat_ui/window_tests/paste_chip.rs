@@ -389,6 +389,8 @@ fn a_paste_over_fifty_megabytes_is_refused_with_a_line_and_no_file_is_made(cx: &
 #[gpui_kit::test]
 fn a_paste_of_twenty_megabytes_is_a_chip_that_never_goes_through_the_field_and_costs_no_long_frame(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    // The file of the paste is kept by the window, where it keeps what it made for a message and for good; a test takes away its own, a pass or not.
+    let mut made = crate::testkit::scratch::Made::default();
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
         window.bounds_changed(cx);
@@ -401,6 +403,7 @@ fn a_paste_of_twenty_megabytes_is_a_chip_that_never_goes_through_the_field_and_c
         let started = crate::testkit::mutate::thread_cpu_time();
         window.press("cmd-v", cx);
         let paste_took = crate::testkit::mutate::thread_cpu_time().saturating_sub(started);
+        view.read(cx).files.iter().for_each(|file| made.add(&file.path));
         assert_eq!(view.read(cx).files.len(), 1, "a chip");
         assert_eq!(view.read(cx).composer.read(cx).value().len(), 0, "and not one byte of it went through the field");
         let frame_started = crate::testkit::mutate::thread_cpu_time();
