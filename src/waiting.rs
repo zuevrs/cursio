@@ -136,6 +136,44 @@ pub fn choices<S: AsRef<str>>(labels: &[S]) -> Vec<Choice> {
         .collect()
 }
 
+/// The first word of an offer in lower case, without the marks that the agents hang on it: `Yes, proceed (y)` is `yes`, `(Y)es` is `y`,
+/// `Don’t ask again` is `don't`. `Risk::of` reads a word only when a space follows it, so Claude Code's and Codex's comma forms
+/// (`Yes, proceed`, `No, and tell Claude what to do`) read Neutral there; the guard of `cursio answer` must not be fooled by them.
+fn first_word(label: &str) -> String {
+    label
+        .trim()
+        .trim_start_matches(|ch: char| !ch.is_alphanumeric())
+        .chars()
+        .take_while(|ch| ch.is_alphanumeric() || matches!(ch, '\'' | '\u{2019}'))
+        .map(|ch| if ch == '\u{2019}' { '\'' } else { ch })
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// Whether an offer refuses what the agent asked: the words of `Risk::Deny`, and as the comma forms and the bare letters say them.
+/// What a person is to choose among is not read here; this is what an AGENT may press at a helper's ask (it may refuse for the user).
+pub fn offer_refuses(label: &str) -> bool {
+    const REFUSING: [&str; 11] = ["reject", "deny", "no", "n", "not", "don't", "cancel", "skip", "decline", "stop", "abort"];
+    Risk::of(label) == Risk::Deny || REFUSING.contains(&first_word(label).as_str())
+}
+
+/// Whether an offer lets the agent do what it asked: not a refusal, and either `Risk` says so or the first word does (the comma
+/// forms), and whatever says always or do-not-ask-again. An offer that says nothing of the kind (`Keep planning`) is neither.
+pub fn offer_allows(label: &str) -> bool {
+    const ALLOWING: [&str; 13] =
+        ["allow", "yes", "y", "accept", "approve", "proceed", "ok", "okay", "continue", "trust", "run", "grant", "always"];
+    !offer_refuses(label)
+        && (matches!(Risk::of(label), Risk::Allow | Risk::Always) || ALLOWING.contains(&first_word(label).as_str()))
+}
+
+/// Whether an ask is a permission to give, as far as what can be seen of it says: one of its offers lets the agent do it, or the words
+/// the agent said of its waiting are a permission's or a plan's (approving a plan lets it write). What neither shows is a question,
+/// which an agent may answer for the user.
+pub fn asks_permission<S: AsRef<str>>(offers: &[S], words: Option<&str>) -> bool {
+    offers.iter().any(|offer| offer_allows(offer.as_ref()))
+        || words.is_some_and(|words| matches!(Kind::of_words(words), Kind::Permission | Kind::Plan))
+}
+
 /// Who says that an agent waits, richest first: where two say it of the same pane, the first has the words and the road for the
 /// answer. Declared in this order for `Ord`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -1250,5 +1288,80 @@ mod tests {
         // Once the agent says no more of it, the queue knows nothing of the pane.
         queue.sync(vec![far(2, "Permission: Run cargo")], now + secs(30));
         assert_eq!(queue.standings().keys().cloned().collect::<Vec<_>>(), [far_key(2)]);
+    }
+
+    // build29_helper_answer_guard: what the guard of `cursio answer` reads of an offer. It reads the first word, comma forms included
+    // (Claude Code's `Yes, proceed (y)`, `No, and tell Claude what to do differently (esc)`), where `Risk::of` wants a word and a space.
+    #[test]
+    fn an_offer_that_lets_the_agent_do_it_is_read_by_its_first_word_comma_forms_too() {
+        for label in [
+            "Allow once",
+            "Allow always",
+            "Yes",
+            "Yes, proceed (y)",
+            "Yes, and don't ask again for this session (shift+tab)",
+            "(Y)es",
+            "y",
+            "Approve",
+            "Accept the plan",
+            "Proceed",
+            "OK",
+            "Continue",
+            "Trust this folder",
+            "Run it",
+            "Always allow",
+            "Always allow for this project",
+        ] {
+            assert!(offer_allows(label), "{label}");
+            assert!(!offer_refuses(label), "{label}");
+        }
+    }
+
+    #[test]
+    fn an_offer_that_refuses_is_read_by_its_first_word_comma_forms_too() {
+        for label in [
+            "Reject",
+            "Deny",
+            "No",
+            "No, and tell Claude what to do differently (esc)",
+            "No, and don't ask again",
+            "(N)o",
+            "n",
+            "Not now",
+            "Don\u{2019}t allow",
+            "Cancel",
+            "Skip",
+            "Decline",
+            "Stop",
+            "Abort",
+        ] {
+            assert!(offer_refuses(label), "{label}");
+            assert!(!offer_allows(label), "{label}");
+        }
+    }
+
+    #[test]
+    fn an_offer_that_says_neither_is_neither_and_odd_labels_are_read_without_a_panic() {
+        for label in ["Keep planning", "Agent", "Notebook", "Option A", "Postgres", "Tell me more", "", "   ", "!!!", "\u{1f600} yes"] {
+            assert!(!offer_allows(label) || label.contains("yes"), "{label:?}");
+            assert!(!offer_refuses(label), "{label:?}");
+        }
+        assert!(!offer_allows("Notebook") && !offer_refuses("Notebook"), "`no` is a word and not the letters it begins with");
+        // A label that is very long is cut at its first word and is as quick as a short one.
+        let long = format!("Yes, {}", "proceed ".repeat(50_000));
+        assert!(offer_allows(&long));
+    }
+
+    #[test]
+    fn a_wait_is_a_permission_when_an_offer_lets_the_agent_or_its_words_say_so() {
+        assert!(asks_permission(&["Allow once", "Reject"], None));
+        assert!(asks_permission(&["Yes, proceed (y)", "No, and tell Claude what to do differently (esc)"], Some("Question: Which?")));
+        assert!(asks_permission::<&str>(&[], Some("Claude needs your permission to use Bash")));
+        assert!(asks_permission::<&str>(&[], Some("Codex wants to run `ls`")));
+        assert!(asks_permission::<&str>(&[], Some("Plan: Refactor tabs")));
+        assert!(!asks_permission(&["Postgres", "SQLite"], Some("Question: Which database?")));
+        assert!(!asks_permission(&["Postgres", "SQLite"], None));
+        assert!(!asks_permission::<&str>(&[], None));
+        assert!(!asks_permission::<&str>(&[], Some("Waiting for you")));
     }
 }
