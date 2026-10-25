@@ -15,7 +15,7 @@ The full text of every licence, with the name and version of each crate, is in `
 - inside the app, in `Cursio.app/Contents/Resources/`;
 - next to the dmg, on the page of each release.
 
-`release/gen_notices.py` writes it from the build itself, so it does not drift from what is in the app. Run `python3 release/gen_notices.py` in the repository to write your own copy. A few crates ship their package without a licence file. For those, the end of the file lists the licence that the crate names for itself.
+`release/gen_notices.py` writes it from the build itself, so it does not drift from what is in the app. Run `python3 release/gen_notices.py` in the repository to write your own copy. A few crates ship their package without a licence file. For those, the file gives the standard text of the licence the crate names, with the authors its `Cargo.toml` names as the copyright line.
 
 One licence works in its own way. `option-ext` is under MPL-2.0, which asks that the source of its own files stays available. It is in the app as published, with no change, and its source is at <https://crates.io/crates/option-ext>. (`cbindgen` is under MPL-2.0 too. It only runs while Cursio is being built and is not in the app.)
 
