@@ -19,10 +19,7 @@ type Shape<'a> = (&'a str, Vec<(&'a str, &'a Path)>, Option<&'a Path>, PathBuf);
 const OWN: &str = "# mine\ntheme: dark\nmodelRoles:\n  default: a/b\nmodelPresets:\n  fast:\n    default: a/b\n    smol: c/d\n";
 
 fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("cursio-omp-backup-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+    crate::testkit::scratch::fresh(&format!("omp-backup-{name}"))
 }
 
 fn read(path: &Path) -> String {
@@ -51,7 +48,6 @@ fn the_first_change_keeps_the_config_as_it_was_and_a_later_change_leaves_the_cop
     OmpModelConfig::apply_preset_in_dir(&dir, "fast").unwrap().expect("the preset is in the file");
     assert_eq!(read(&dir.join(COPY)), OWN, "and neither does a preset");
     assert_eq!(names_in(&dir), ["config.yml", COPY], "nothing else is left beside the two");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -65,8 +61,6 @@ fn a_config_that_is_not_there_needs_no_copy_and_a_change_that_writes_nothing_mak
     assert!(OmpModelConfig::apply_preset_in_dir(&other, "no-such-preset").unwrap().is_none());
     assert!(!other.join(COPY).exists(), "a preset that is not there changes nothing, so nothing is kept");
     assert_eq!(read(&other.join("config.yml")), OWN);
-    let _ = std::fs::remove_dir_all(&dir);
-    let _ = std::fs::remove_dir_all(&other);
 }
 
 #[test]
@@ -78,7 +72,6 @@ fn the_copy_is_as_private_as_the_config_that_a_token_is_in() {
     OmpModelConfig::set_role_in_dir(&dir, "smol", "x/y").unwrap();
     assert_eq!(read(&dir.join(COPY)), "token: s3cret\nmodelRoles:\n  default: a/b\n");
     assert_eq!(mode_of(&dir.join(COPY)), 0o600, "a copy of a config with a token in it was made readable by others");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -93,7 +86,6 @@ fn the_commands_of_a_thread_keep_the_copy_as_the_sheet_and_the_calls_do() {
     let said = with_test_omp_agent_dir(&dir, || try_omp_role_slash("/modelpreset fast").expect("a preset command of omp's"));
     assert!(!said.bad, "{}", said.note);
     assert_eq!(read(&dir.join(COPY)), OWN, "/slow and /modelpreset leave the copy of the first change alone");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -131,7 +123,6 @@ fn the_copy_is_beside_the_config_of_the_profile_that_omp_runs_under() {
             }
         });
     }
-    let _ = std::fs::remove_dir_all(&tmp);
 }
 
 #[test]
@@ -146,5 +137,4 @@ fn a_link_to_the_config_keeps_the_copy_beside_the_file_it_points_at() {
     assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the link was replaced by a file");
     assert_eq!(read(&real.with_file_name("omp.yml.cursio-backup")), OWN, "the copy is of the file that the link points at, as for any agent's file");
     assert!(!dir.join(COPY).exists(), "and not a second one beside the link");
-    let _ = std::fs::remove_dir_all(&dir);
 }

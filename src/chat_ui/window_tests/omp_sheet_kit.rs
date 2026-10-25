@@ -97,8 +97,7 @@ pub(super) fn open_sheet_over(
 
 /// A folder of this run's own that holds the `config.yml` of an omp profile.
 pub(super) fn a_profile(name: &str, config: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("cursio-omp-sheet-{}-{name}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::testkit::scratch::fresh(&format!("omp-sheet-{name}"));
     std::fs::write(dir.join("config.yml"), config).unwrap();
     dir
 }

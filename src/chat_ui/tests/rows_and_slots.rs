@@ -244,7 +244,9 @@ use crate::testkit::mutate::thread_cpu_time;
 
     #[test]
     fn a_pasted_picture_is_kept_as_a_file_that_goes_along_like_a_dropped_one() {
-        let dir = std::env::temp_dir().join(format!("cursio-pasted-test-{}", std::process::id()));
+        // The folder is made by the code under test, as it makes the real one; the guard takes it away, also when an assert fails.
+        let scratch = crate::testkit::scratch::Scratch::new("pasted-test");
+        let dir = scratch.path().to_path_buf();
         let picture = Picture { bytes: vec![0x89, b'P', b'N', b'G', 9], extension: "png" };
         let path = keep_picture(&picture, &dir).unwrap();
         assert!(path.starts_with(&dir) && path.extension().is_some_and(|extension| extension == "png"), "{path:?}");
@@ -261,7 +263,6 @@ use crate::testkit::mutate::thread_cpu_time;
         use std::os::unix::fs::PermissionsExt as _;
         assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o077, 0);
         assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o077, 0);
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -299,8 +300,7 @@ use crate::testkit::mutate::thread_cpu_time;
         use std::os::unix::fs::PermissionsExt as _;
         // Among the temporary files, where everyone can write, another user can make the folder before the window does: a folder that
         // is not the user's alone is refused, and nothing is written in it.
-        let dir = std::env::temp_dir().join(format!("cursio-pasted-open-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::testkit::scratch::fresh("pasted-open");
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).unwrap();
         let picture = Picture { bytes: vec![0x89, b'P', b'N', b'G', 7], extension: "png" };
         let kept = keep_picture(&picture, &dir);
@@ -310,15 +310,13 @@ use crate::testkit::mutate::thread_cpu_time;
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
         let written = keep_picture(&picture, &dir).unwrap();
         // A symlink in place of the picture is removed and replaced with a real file rather than followed.
-        let target = std::env::temp_dir().join(format!("cursio-pasted-target-{}", std::process::id()));
+        let target = crate::testkit::scratch::fresh("pasted-target").join("target");
         std::fs::write(&target, b"do not clobber").unwrap();
         std::fs::remove_file(&written).unwrap();
         std::os::unix::fs::symlink(&target, &written).unwrap();
         assert_eq!(keep_picture(&picture, &dir).unwrap(), written);
         assert_eq!(std::fs::read(&target).unwrap(), b"do not clobber");
         assert!(std::fs::symlink_metadata(&written).unwrap().is_file());
-        std::fs::remove_file(&target).ok();
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

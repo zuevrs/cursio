@@ -3,9 +3,7 @@ use crate::chat::{Detail, How};
 
 #[gpui_kit::test]
 fn undo_all_drops_new_files_of_the_turn_from_suggestion_chips_and_pressing_a_vanished_file_does_not_attach_empty(cx: &mut TestAppContext) {
-    let dir = std::env::temp_dir().join(format!("cursio-suggest-undo-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::testkit::scratch::fresh("suggest-undo");
     assert!(std::process::Command::new("git").args(["init", "-q"]).current_dir(&dir).status().unwrap().success());
 
     let scope = "chat-suggest-undo";
@@ -117,14 +115,11 @@ fn undo_all_drops_new_files_of_the_turn_from_suggestion_chips_and_pressing_a_van
         assert!(!after_press.contains_key("chat-file-0"), "no attached file pill was created");
     })
     .unwrap();
-
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[gpui_kit::test]
 fn home_folder_thread_draws_and_attaches_relative_suggested_file_chip(cx: &mut TestAppContext) {
-    let fake_home = std::env::temp_dir().join(format!("cursio-suggest-tilde-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&fake_home);
+    let fake_home = crate::testkit::scratch::fresh("suggest-tilde");
     let project = fake_home.join("work").join("app");
     std::fs::create_dir_all(project.join("src")).unwrap();
     let rel_path = "src/home_widget.rs";

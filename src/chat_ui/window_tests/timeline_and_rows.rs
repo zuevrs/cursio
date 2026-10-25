@@ -96,8 +96,7 @@ fn a_click_round_the_one_line_of_text_gives_the_field_the_focus(cx: &mut TestApp
 
 #[gpui_kit::test]
 fn inline_hunk_accept_reject_and_turn_changes_summary_bar_work_in_window(cx: &mut TestAppContext) {
-    let dir = std::env::temp_dir().join(format!("cursio-hunk-win-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::testkit::scratch::fresh("hunk-win");
     std::fs::create_dir_all(dir.join("src")).unwrap();
     let file_path = dir.join("src/parser.rs");
     std::fs::write(
@@ -190,7 +189,6 @@ fn inline_hunk_accept_reject_and_turn_changes_summary_bar_work_in_window(cx: &mu
         );
     })
     .unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[gpui_kit::test]
@@ -221,9 +219,7 @@ fn his_message_has_the_arrow_and_no_pencil_no_send_again_and_no_fork_where_the_a
 
 #[gpui_kit::test]
 fn revert_to_here_rolls_back_transcript_and_checkpoints_with_dirty_conflict_pill(cx: &mut TestAppContext) {
-    let dir = std::env::temp_dir().join(format!("cursio-revert-win-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::testkit::scratch::fresh("revert-win");
     let file_path = dir.join("app.rs");
     std::fs::write(&file_path, "fn main() {\n    v2();\n}\n").unwrap();
 
@@ -299,7 +295,6 @@ fn revert_to_here_rolls_back_transcript_and_checkpoints_with_dirty_conflict_pill
         assert_eq!(terminal.read(cx).chat().unwrap().items.len(), 3, "transcript rolled back to end of turn 1");
     })
     .unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[gpui_kit::test]
@@ -450,8 +445,7 @@ fn dashed_context_suggestion_pills_attach_file_and_insert_error_and_working_spin
     let choose = |value: &str, name: &str| chat::Choose { value: value.into(), name: name.into(), note: String::new(), group: String::new() };
     // Mended with `fix5_undo_data` (T3-2): a suggestion pill attaches only a file that is there, looked for from the folder the Thread works
     // in, so the two files are made in a throwaway folder and the Thread says it works in it.
-    let dir = std::env::temp_dir().join(format!("cursio-suggest-pills-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::testkit::scratch::fresh("suggest-pills");
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::write(dir.join("src/chat_ui.rs"), "// one file\n").unwrap();
     std::fs::write(dir.join("src/chat.rs"), "// another file\n").unwrap();
@@ -589,7 +583,6 @@ fn dashed_context_suggestion_pills_attach_file_and_insert_error_and_working_spin
         assert!(!crate::probe::all().contains("chat-suggest-error:"), "error suggestion pill should be dismissed after click");
     })
     .unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[gpui_kit::test]
@@ -865,8 +858,7 @@ fn header_bar_caches_branch_and_mcp_servers_across_renders(cx: &mut TestAppConte
 
 #[gpui_kit::test]
 fn accept_suggested_file_resolves_relative_path_against_session_cwd(cx: &mut TestAppContext) {
-    let dir = std::env::temp_dir().join(format!("cursio-suggest-cwd-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::testkit::scratch::fresh("suggest-cwd");
     std::fs::create_dir_all(dir.join("src")).unwrap();
     let target = dir.join("src/widget.rs");
     std::fs::write(&target, "pub fn widget() {}\n").unwrap();
@@ -895,7 +887,6 @@ fn accept_suggested_file_resolves_relative_path_against_session_cwd(cx: &mut Tes
             assert_eq!(view.read(cx).files[0].size, 19);
         })
         .unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[gpui_kit::test]
@@ -1280,12 +1271,7 @@ fn undo_all_on_an_ended_turn_restores_the_project_from_its_checkpoint_with_no_co
     let Some(git) = crate::disk::git() else {
         return;
     };
-    let dir = std::env::temp_dir().join(format!(
-        "cursio-undo-all-no-config-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::testkit::scratch::fresh("undo-all-no-config");
     std::fs::create_dir_all(dir.join("src")).unwrap();
     let cfg_path = dir.join("empty-cursio.toml");
     std::fs::write(&cfg_path, "").unwrap();
@@ -1388,5 +1374,4 @@ fn undo_all_on_an_ended_turn_restores_the_project_from_its_checkpoint_with_no_co
     assert_eq!(std::fs::read_to_string(&staged).unwrap(), "pub const STAGE: u32 = 2;\n", "the user's staged file is untouched");
     assert_eq!(before, git_state(), "Undo All did not touch HEAD, the branch, the staged index, or the git stash");
     assert_eq!(run(&["--no-optional-locks", "status", "--porcelain", "--ignored"]), "M  src/staged.rs");
-    let _ = std::fs::remove_dir_all(&dir);
 }

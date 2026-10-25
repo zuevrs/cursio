@@ -2,8 +2,7 @@ use super::*;
 
 #[test]
 fn servers_for_session_includes_project_and_library_mcp_servers_after_cursio_mcp_and_skips_unstartable_without_secrets() {
-    let dir = std::env::temp_dir().join(format!("cursio-acp-lib-servers-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::testkit::scratch::fresh("acp-lib-servers");
     let project = dir.join("project");
     let lib_dir = dir.join("library");
     let bin_dir = dir.join("bin");
@@ -100,8 +99,6 @@ fn servers_for_session_includes_project_and_library_mcp_servers_after_cursio_mcp
         assert!(!note.contains("LINEAR_API_KEY"), "secret key name leaked: {note}");
         assert!(!note.contains("lin_secret_value_123"), "secret value leaked: {note}");
     }
-
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -213,9 +210,7 @@ fn pi_extension_registers_cursio_tools_for_active_level_and_keeps_self_pane_refu
         return;
     };
 
-    let dir = std::env::temp_dir().join(format!("cursio-pi-ext-test-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::testkit::scratch::fresh("pi-ext-test");
 
     let ext_path = dir.join("cursio.ts");
     std::fs::write(&ext_path, crate::plugins::Which::Pi.source()).unwrap();
@@ -350,6 +345,4 @@ console.log(JSON.stringify({{ names, events, selfCall, otherCall }}));
         ("CURSIO_CONFIG", cfg_none.to_str().unwrap()),
     ]);
     assert_eq!(term_none["names"], json!([]));
-
-    let _ = std::fs::remove_dir_all(&dir);
 }

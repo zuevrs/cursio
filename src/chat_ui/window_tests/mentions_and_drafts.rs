@@ -3,8 +3,7 @@ use crate::wire::pane_info_for_test;
 
 /// A project folder of this run's own, with a source file that has one function in it.
 pub(super) fn a_project(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("cursio-chat-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::testkit::scratch::fresh(&format!("chat-{name}"));
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::write(dir.join("src/lib.rs"), "/// Offers.\npub fn offer_me() {\n}\n").unwrap();
     std::fs::write(dir.join("README.md"), "hello").unwrap();
@@ -77,7 +76,6 @@ fn an_at_offers_more_than_files_and_what_is_chosen_goes_along_with_the_message_a
     // A message goes along with what its mentions named.
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.send(window, cx))).unwrap();
     cx.update(|cx| assert!(view.read(cx).files.is_empty() && view.read(cx).draft(cx).is_empty()));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[gpui_kit::test]
@@ -116,7 +114,6 @@ fn what_a_mention_could_not_read_is_said_in_the_chat_and_a_message_waits_for_wha
         });
     })
     .unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[gpui_kit::test]
@@ -172,7 +169,6 @@ fn a_slash_offers_the_skills_of_every_agent_with_whose_they_are_and_a_foreign_on
         assert!(view.read(cx).attached().is_empty(), "this agent knows its own skill by its name");
     })
     .unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A click on the control that a script knows by this name, through the window's real input path.
@@ -530,7 +526,6 @@ fn summary_and_git_diff_reads_the_changes_of_the_folder_away_from_the_keys_and_a
         view.update(cx, |view, cx| view.set_handoff_mode(HandoffMode::PlanOnly, cx));
         assert_eq!(view.read(cx).handoff_choice(cx).1.diff, None);
     });
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[gpui_kit::test]
@@ -546,7 +541,6 @@ fn a_chat_on_another_computer_does_not_read_a_folder_of_this_one_for_its_changes
         let (mode, extras) = view.read(cx).handoff_choice(cx);
         assert_eq!((mode, extras.diff), (HandoffMode::SummaryAndDiff, None), "the brief says that they could not be read, and says nothing of another folder");
     });
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[gpui_kit::test]
@@ -624,8 +618,7 @@ fn a_picture_for_an_agent_that_takes_none_is_offered_as_its_path_and_a_large_fil
         Event::Takes { image: false },
     ];
     let (_guard, handle, terminal, view) = chat_window(cx, true, said);
-    let dir = std::env::temp_dir().join(format!("cursio-attach-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::testkit::scratch::fresh("attach");
     let (shot, huge, note) = (dir.join("shot.png"), dir.join("huge.bin"), dir.join("note.txt"));
     std::fs::write(&shot, [0x89, b'P', b'N', b'G']).unwrap();
     std::fs::write(&note, "hello").unwrap();
@@ -663,7 +656,6 @@ fn a_picture_for_an_agent_that_takes_none_is_offered_as_its_path_and_a_large_fil
         });
     })
     .unwrap();
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[gpui_kit::test]

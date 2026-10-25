@@ -2,9 +2,7 @@ use super::*;
 use crate::chat::{Detail, How};
 
 fn temp_repo(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("cursio-undo-turns-{}-{label}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::testkit::scratch::fresh(&format!("undo-turns-{label}"));
     let ok = std::process::Command::new("git").args(["init", "-q"]).current_dir(&dir).status().unwrap().success();
     assert!(ok, "git init");
     dir
@@ -122,8 +120,6 @@ fn undo_of_a_turn_whose_file_changed_afterwards_asks_what_to_do(cx: &mut TestApp
         );
     })
     .unwrap();
-
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[gpui_kit::test]
@@ -188,7 +184,5 @@ fn an_undone_turn_is_not_undone_twice(cx: &mut TestAppContext) {
         });
     })
     .unwrap();
-
-    let _ = std::fs::remove_dir_all(&dir);
 }
 

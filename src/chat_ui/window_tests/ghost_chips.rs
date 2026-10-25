@@ -105,7 +105,6 @@ fn suggested_files_are_ghost_chips_on_a_row_over_the_frame_and_an_attached_file_
         assert!(left.iter().all(|chip| chip.1 + chip.3 <= frame.1 + 0.5), "the chips that are left still stand over the frame: {left:?} {frame:?}");
     })
     .unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[gpui_kit::test]
@@ -146,7 +145,6 @@ fn the_chips_are_stops_of_the_tab_key_and_enter_and_space_take_one_with_the_ring
         assert!(said_so().is_empty(), "a key on a chip says nothing to the agent: {:?}", said_so());
     })
     .unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[gpui_kit::test]
@@ -168,7 +166,6 @@ fn the_chip_of_the_failed_command_is_a_stop_too_and_enter_on_it_puts_its_words_i
         assert_eq!(at(window, &view, cx), "chat-suggest-file-0", "the file's chip is the one that is left to stop at");
     })
     .unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[gpui_kit::test]
@@ -221,7 +218,6 @@ fn the_row_is_not_drawn_while_the_list_of_an_at_is_open_but_keeps_its_place_and_
         }
     })
     .unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[gpui_kit::test]
@@ -240,7 +236,6 @@ fn two_files_of_one_name_show_their_folder_and_one_alone_shows_its_name_only(cx:
         assert!(chips[0].2 > lone.2 + 10.0, "with another file of its name it shows its folder ({} wide) and alone it does not ({} wide)", chips[0].2, lone.2);
     })
     .unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[gpui_kit::test]
@@ -264,7 +259,6 @@ fn at_320_points_three_chips_wrap_to_two_rows_and_none_is_cut_or_leaves_the_colu
         }
     })
     .unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[gpui_kit::test]
@@ -282,7 +276,6 @@ fn a_chip_that_is_wider_than_the_pane_shrinks_to_it_and_keeps_its_cross_in_view(
         assert!(narrow["chat-suggest-error-command"].2 < wide["chat-suggest-error-command"].2, "it is the command that gives way, cut with an ellipsis");
     })
     .unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[gpui_kit::test]
@@ -300,7 +293,6 @@ fn the_working_line_on_the_edge_of_the_card_stands_clear_of_the_row_of_chips(cx:
         }
     })
     .unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 // ---- the words ----
@@ -380,5 +372,4 @@ fn a_rest_on_a_chip_brings_up_its_tip_and_a_rest_on_its_cross_brings_up_its_own(
     .unwrap();
     assert!(rest_on(cx, handle, "chat-suggest-file-0").is_some(), "a rest on the chip brings up a tip");
     assert!(rest_on(cx, handle, "chat-suggest-file-0-dismiss").is_some(), "a rest on the cross brings up its own");
-    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -10,11 +10,9 @@ use std::time::Duration;
 
 const ALL_AGENTS: [&str; 6] = ["claude", "codex", "gemini", "cursor", "grok", "dsh"];
 
+/// A new empty folder for a test to change files in, `cursio-files-NAME-PID-N`: it goes when the test's thread ends, a pass or a failed assert alike.
 fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("cursio-files-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+    crate::testkit::scratch::fresh(&format!("files-{name}"))
 }
 
 fn read(path: &Path) -> String {
@@ -72,7 +70,6 @@ fn a_second_writer_waits_for_the_first_and_neither_change_is_lost() {
     let first = first.join().unwrap();
     assert!(first.is_ok() && second.is_ok(), "{first:?} {second:?}");
     assert_eq!(keys_of(&read(&path)), ["model", "first", "second"], "the one that was slower erased the other's key");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -94,7 +91,6 @@ fn a_file_that_something_else_wrote_meanwhile_is_not_written_over() {
     // Said again, it is what it was: the file is changed once it is read as it is now.
     rewrite(&path, |text| with_key(text, "cursio")).unwrap();
     assert_eq!(keys_of(&read(&path)), ["model", "theme", "cursio"]);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -129,7 +125,6 @@ fn writers_that_change_one_file_all_the_time_lose_nothing_and_no_reader_sees_it_
     stop.store(true, Ordering::Relaxed);
     reader.join().unwrap();
     assert_eq!(keys_of(&read(&path)).len(), 24, "{:?}", keys_of(&read(&path)));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The turn of `dir`, asked for again until `limit` has gone by. `hold_within` gives up when its own wait is over and another still has the
@@ -182,7 +177,6 @@ fn a_writer_that_is_kept_waiting_for_too_long_goes_on_without_the_turn() {
         }
     }
     assert!(took < Duration::from_secs(1), "the better of two calls took {took:?}");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -210,7 +204,6 @@ fn two_windows_that_change_the_config_at_once_both_keep_what_they_changed() {
         assert!(enabled.contains(&id), "{id} is not in {enabled:?}");
     }
     assert!(read(&path).contains("# mine"), "and the person's comment is where it was");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 // ---- a link ----------------------------------------------------------------------------------------------------------
@@ -225,7 +218,6 @@ fn a_link_that_points_nowhere_is_not_replaced_by_a_file() {
     assert!(error.contains("settings.json") && error.contains("link"), "{error}");
     assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the link is still a link");
     assert!(!target.exists() && !dir.join("dotfiles").exists(), "and nothing was made where it points");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 // ---- a file cut half way ---------------------------------------------------------------------------------------------------
@@ -269,7 +261,6 @@ fn a_file_that_was_cut_half_way_is_never_written_over_by_the_hooks_of_any_agent(
             std::fs::write(&path, whole).unwrap();
         }
         assert!(tried > 0, "{agent}: no cut was tried");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
@@ -307,7 +298,6 @@ fn settings_of_another_shape_are_left_alone_by_the_hooks_of_every_agent() {
                 }
             }
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
@@ -331,7 +321,6 @@ fn what_is_in_an_agents_settings_that_cursio_does_not_know_is_kept_in_value_and_
         for key in ["zeta", "alpha", "theme"] {
             assert_eq!(after[key], before[key], "{agent}: {key} after it is taken out");
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
@@ -357,7 +346,6 @@ fn the_comments_and_the_rest_of_codexs_config_stay_when_it_is_told_to_trust_the_
     assert_eq!(table["model"].as_str(), Some("o3"));
     assert_eq!(table["profiles"]["fast"]["effort"].as_str(), Some("low"));
     assert!(read(&config).contains("# my note") && read(&config).contains("# the cheap one"));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 // ---- Cursio's own config ----------------------------------------------------------------------------------------------------
@@ -386,7 +374,6 @@ fn a_config_that_was_cut_half_way_is_not_written_over_and_one_that_was_not_keeps
     crate::config_edit::set_plugin_enabled_in(&path, "c", true).unwrap();
     let after = read(&path);
     assert!(after.contains("# Cursio settings.") && after.contains("# mine") && after.contains("\"c\""), "{after}");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -407,5 +394,4 @@ fn a_config_that_is_a_byte_order_mark_or_a_line_ending_away_from_plain_is_kept_w
             }
         }
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -3,8 +3,7 @@ use super::*;
 
 #[test]
 fn files_go_along_with_what_is_said_a_picture_in_itself_and_another_file_as_a_link() {
-    let dir = std::env::temp_dir().join(format!("cursio-acp-files-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::testkit::scratch::fresh("acp-files");
     let (picture, note, gone) = (dir.join("shot one.png"), dir.join("note.md"), dir.join("gone.txt"));
     std::fs::write(&picture, [0x89, b'P', b'N', b'G']).unwrap();
     std::fs::write(&note, "# hello").unwrap();
@@ -51,7 +50,6 @@ fn files_go_along_with_what_is_said_a_picture_in_itself_and_another_file_as_a_li
     let before = talk.sent.len();
     talk.says(chat::Input::Say { text: "  ".into(), files: Vec::new() });
     assert_eq!(talk.sent.len(), before);
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 /// A file in a folder of the test's own, which is deleted when it goes out of scope.
@@ -295,9 +293,7 @@ fn a_picture_that_cannot_be_kept_is_said_as_it_was() {
 
 #[test]
 fn extract_pictures_accepts_local_and_file_uri_strips_tokens_caps_at_four_and_downscales_large_png() {
-    let base = std::env::temp_dir().join(format!("cursio-ask-pic-ok-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&base);
-    std::fs::create_dir_all(&base).unwrap();
+    let base = crate::testkit::scratch::fresh("ask-pic-ok");
 
     let small_png = crate::term_images::encode_uncompressed_png(1, 1, 2, &[10, 20, 30]).unwrap();
     for i in 1..=5 {
@@ -334,14 +330,11 @@ fn extract_pictures_accepts_local_and_file_uri_strips_tokens_caps_at_four_and_do
     let big_data = big_pics[0].data_uri.as_ref().expect("downscaled data_uri");
     assert!(big_data.starts_with("data:image/png;base64,"));
     assert!(big_data.len() <= 128 * 1024, "downscaled data_uri len = {}", big_data.len());
-
-    let _ = std::fs::remove_dir_all(&base);
 }
 
 #[test]
 fn extract_pictures_refuses_https_svg_oversize_parent_escape_and_symlink_outside_cwd() {
-    let root = std::env::temp_dir().join(format!("cursio-ask-pic-refuse-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let root = crate::testkit::scratch::fresh("ask-pic-refuse");
     let cwd = root.join("project");
     let outside = root.join("outside");
     std::fs::create_dir_all(&cwd).unwrap();
@@ -379,8 +372,6 @@ fn extract_pictures_refuses_https_svg_oversize_parent_escape_and_symlink_outside
         assert!(pics.is_empty(), "must refuse {token}, got {pics:?}");
         assert_eq!(cleaned, input, "refused token must stay in text: {token}");
     }
-
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]

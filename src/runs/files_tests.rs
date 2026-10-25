@@ -18,10 +18,7 @@ fn run(id: u64, schedule: &str) -> Run {
 }
 
 fn file(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("cursio-runs-files-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir.join("history.jsonl")
+    crate::testkit::scratch::fresh(&format!("runs-files-{name}")).join("history.jsonl")
 }
 
 #[test]
@@ -35,7 +32,6 @@ fn a_run_written_after_a_line_that_was_cut_is_not_lost_with_it() {
     record(&path, &run(3, "evening")).unwrap();
     let ids: Vec<u64> = load(&path).iter().map(|run| run.id).collect();
     assert_eq!(ids, [1, 3], "the run written after the cut line was read as part of it");
-    let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
 #[test]
@@ -46,5 +42,4 @@ fn a_file_that_ends_in_a_line_end_is_not_given_a_blank_line() {
     let text = std::fs::read_to_string(&path).unwrap();
     assert_eq!(text.lines().count(), 2, "{text:?}");
     assert!(!text.contains("\n\n"), "{text:?}");
-    let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }

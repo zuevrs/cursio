@@ -2,9 +2,7 @@ use super::*;
 use crate::chat::{Detail, How};
 
 fn temp_repo(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("cursio-edits-card-undo-{}-{label}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::testkit::scratch::fresh(&format!("edits-card-undo-{label}"));
     let ok = std::process::Command::new("git").args(["init", "-q"]).current_dir(&dir).status().unwrap().success();
     assert!(ok, "git init");
     dir
@@ -113,6 +111,4 @@ fn keeping_or_finishing_undo_on_an_edits_card_clears_its_conflict_line_and_undo_
         assert_eq!(std::fs::read_to_string(&b).unwrap(), "b-before\n");
     })
     .unwrap();
-
-    let _ = std::fs::remove_dir_all(&dir);
 }

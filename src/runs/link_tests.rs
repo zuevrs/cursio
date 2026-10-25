@@ -20,19 +20,18 @@ fn run(id: u64) -> Run {
 
 #[test]
 fn a_link_at_the_history_stays_a_link_when_it_is_written_whole_again() {
-    let dir = kit::folder("runs-links");
+    let dir = crate::testkit::scratch::fresh("atomic-runs-links");
     let path = dir.join("history.jsonl");
     let mut times = 0;
     kit::links_stay_links(&path, b"a line of an older history\n", || {
         times += 1;
         let _ = write_whole(&path, &[run(times), run(times + 10)]);
     });
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn a_history_that_grew_past_what_it_needs_is_written_again_where_the_link_points_and_still_appended_to() {
-    let dir = kit::folder("runs-links-grown");
+    let dir = crate::testkit::scratch::fresh("atomic-runs-links-grown");
     let path = dir.join("history.jsonl");
     let theirs = dir.join("dotfiles").join("history.jsonl");
     std::fs::create_dir_all(theirs.parent().unwrap()).unwrap();
@@ -58,5 +57,4 @@ fn a_history_that_grew_past_what_it_needs_is_written_again_where_the_link_points
     assert!(std::fs::read_link(&path).is_ok_and(|to| to == theirs));
     assert_eq!(std::fs::read_to_string(&theirs).unwrap().lines().count(), 2, "a change is appended where the link points");
     assert_eq!(load(&path).len(), 1);
-    let _ = std::fs::remove_dir_all(&dir);
 }

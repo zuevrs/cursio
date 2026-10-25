@@ -134,7 +134,6 @@ fn an_element_with_its_picture_is_two_chips_and_its_words_call_the_picture_by_th
         }
     })
     .unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[gpui_kit::test]
@@ -155,7 +154,6 @@ fn an_agent_that_takes_no_pictures_is_given_the_element_and_the_place_of_its_pic
     })
     .unwrap();
     cx.update(|cx| assert!(notes(&terminal, cx).is_empty(), "nothing was refused: {:?}", notes(&terminal, cx)));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[gpui_kit::test]
@@ -181,7 +179,6 @@ fn a_message_that_holds_all_the_files_it_takes_says_so_and_a_picture_does_not_ta
         assert!(words.contains(&format!("Element screenshot (96 x 32 px): {}", dir.join("shot-1700000000002.png").display())), "{words}");
     })
     .unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[gpui_kit::test]
@@ -204,7 +201,6 @@ fn the_same_element_again_takes_no_place_when_the_message_has_one_left(cx: &mut 
     })
     .unwrap();
     cx.update(|cx| assert!(notes(&terminal, cx).is_empty(), "nothing was refused: {:?}", notes(&terminal, cx)));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[gpui_kit::test]
@@ -230,7 +226,6 @@ fn where_the_box_that_edits_an_earlier_message_is_open_the_element_goes_into_it_
         assert!(view.read(cx).files.is_empty());
     })
     .unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[gpui_kit::test]
