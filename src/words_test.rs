@@ -724,7 +724,8 @@ fn scan(file: &str, source: &str) -> Vec<Hit> {
 /// Maximum number of `// words-allow: <reason>` markers across all window files (`UI`).
 /// Because each exception sits on or immediately above the line that carries the literal, splitting a file or editing another file never collides.
 /// 18 since b22 (it was 16, and full): one marker each for the two places that fix14_states_one_look kept on purpose and that the `Cannot` opener now sees.
-const WORDS_ALLOW_CAP: usize = 18;
+/// 19 since b27: the owner's own words `Quiet 15 min` for a helper that has shown nothing for that long (whole minutes the server measured, not an `elapsed` span).
+const WORDS_ALLOW_CAP: usize = 19;
 const WORDS_ALLOW_TAG: &str = "// words-allow:";
 
 /// Extracts the reason after `// words-allow:` on `line`, if present.
