@@ -1639,8 +1639,15 @@ pub fn command(rest: &[String]) -> i32 {
     };
     done.unwrap_or_else(|message| {
         eprintln!("cursio: {message}");
-        2
+        code_of_error(&message)
     })
+}
+
+/// What `cursio worktree` exits with for an error: the code of a refusal (5, `control::EXIT_REFUSED`) for one that says `refused:`, as every
+/// other command that starts a helper does, so that an agent refused a helper by the caps or by the power of its Manager can tell it from a
+/// fault (2), and the words that follow say what to do.
+fn code_of_error(message: &str) -> i32 {
+    if message.starts_with("refused:") { crate::control::EXIT_REFUSED } else { 2 }
 }
 
 fn repo_of(args: &crate::control::Args) -> Result<PathBuf, String> {

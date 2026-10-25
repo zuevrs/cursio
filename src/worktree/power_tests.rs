@@ -40,3 +40,16 @@ fn a_helper_that_asks_for_more_than_its_manager_has_is_refused_before_anything_i
     assert_eq!(fs::read_dir(&nowhere).unwrap().count(), before);
     let _ = fs::remove_dir_all(&nowhere);
 }
+
+#[test]
+fn a_refusal_exits_with_the_code_of_a_refusal_and_any_other_fault_with_2() {
+    let power = "refused: a helper does not get more power than its Manager: it asked for full access and lead has less; ask the user to start it";
+    assert_eq!(code_of_error(power), crate::control::EXIT_REFUSED);
+    assert_eq!(crate::control::EXIT_REFUSED, 5);
+    // The orchestration caps' own refusal is told the same way now (it exited 2 here while `agent start` and `spawn` exited 5).
+    assert_eq!(code_of_error("refused: lead already has 6 helpers"), 5);
+    assert_eq!(code_of_error("--timeout wants a number, not 1e30"), 2);
+    assert_eq!(code_of_error("no agent is called nobody (claude, codex, ...)"), 2);
+    // A word that merely holds the letters is no refusal.
+    assert_eq!(code_of_error("the helper was refused: by nobody"), 2);
+}
