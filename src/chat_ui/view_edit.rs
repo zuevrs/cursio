@@ -5,8 +5,15 @@ impl ChatView {
 
     /// The message at `ix` goes to the clipboard as the words it shows, and its button says so for a moment.
     pub(super) fn copy_message(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let item = self.terminal.read(cx).chat().and_then(|log| log.items.get(ix));
-        let Some(text) = item.and_then(chat_msgs::copy_text) else { return };
+        let Some(item) = self.terminal.read(cx).chat().and_then(|log| log.items.get(ix)) else { return };
+        // What has not come into view is not copied: the answer that is being written comes into view by steps (see `reveal`).
+        let shown = match (item, self.said_blocks.cut()) {
+            (Item::Said(text), Some((paced, bytes))) if paced == ix && bytes < text.len() && text.is_char_boundary(bytes) => {
+                Some(Item::Said(text[..bytes].to_string()))
+            }
+            _ => None,
+        };
+        let Some(text) = chat_msgs::copy_text(shown.as_ref().unwrap_or(item)) else { return };
         cx.write_to_clipboard(ClipboardItem::new_string(text));
         self.copied = Some((ix, widgets::now()));
         cx.notify();
