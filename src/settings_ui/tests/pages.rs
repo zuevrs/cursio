@@ -107,7 +107,8 @@ fn the_pages_are_listed_in_groups_that_stay_together_and_each_page_is_in_the_lis
             groups.push(page.group());
         }
     }
-    assert_eq!(groups, ["Personal", "Work", "Agents", "Integrations", "Automation"]);
+    // Mended to the new fact (build33_update_notices, u4): the About page stands last and alone, in a group of its own.
+    assert_eq!(groups, ["Personal", "Work", "Agents", "Integrations", "Automation", "About"]);
     // The settings open on Appearance, and a search lists the pages in this order.
     assert_eq!(Page::ALL[0], Page::Appearance);
     // The arrows walk the list as it is shown, and come round again at its ends.

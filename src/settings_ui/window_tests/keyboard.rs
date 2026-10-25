@@ -73,12 +73,13 @@ fn the_arrows_open_the_pages_while_the_list_has_the_keyboard_and_leave_a_row_of_
     press(cx, handle, "down");
     assert_eq!(page(cx), "notifications");
     assert_eq!(keyboard_is(cx, &view), ("pages".to_string(), true), "the keyboard stays on the list");
+    // Mended to the new fact (build33_update_notices, u4): the last page is About now, Plugins was.
     press(cx, handle, "end");
-    assert_eq!(page(cx), "plugins");
+    assert_eq!(page(cx), "about");
     press(cx, handle, "down");
     assert_eq!(page(cx), "appearance", "round at the end, as the arrows always went");
     press(cx, handle, "up");
-    assert_eq!(page(cx), "plugins");
+    assert_eq!(page(cx), "about");
     press(cx, handle, "home");
     assert_eq!(page(cx), "appearance");
     // On a row of choices the arrows choose inside the row, and the page stays.

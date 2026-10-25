@@ -51,6 +51,7 @@ mod browser_card;
 pub(crate) mod agents_page;
 mod catalogue_page;
 mod rail_page;
+mod about_page;
 pub(crate) mod teach_page;
 pub(crate) mod presets;
 mod terminal_page;
@@ -240,11 +241,14 @@ pub enum Page {
     Plugins,
     /// The rail that shows the agents at an edge of the window: it had a section of the Agents page, and has a page of its own.
     Rail,
+    /// Which version runs, whether a newer one is out, and the switch of the daily look for one (`about_page.rs`). It is the last page, so
+    /// that the place that a person kept (`last_page_idx`) of every other page is where it was.
+    About,
 }
 
 impl Page {
     /// All of them, in the order the list shows them: the pages of a group are side by side (see `group`).
-    const ALL: [Page; 13] = [
+    const ALL: [Page; 14] = [
         Page::Appearance,
         Page::Notifications,
         Page::Shortcuts,
@@ -258,6 +262,7 @@ impl Page {
         Page::Computers,
         Page::Schedules,
         Page::Plugins,
+        Page::About,
     ];
 
     /// The group a page is listed in: the pages of a group are side by side, and the list leaves room between one group and the
@@ -269,6 +274,7 @@ impl Page {
             Page::Agents | Page::Rail | Page::Library => "Agents",
             Page::Tools | Page::Computers => "Integrations",
             Page::Schedules | Page::Plugins => "Automation",
+            Page::About => "About",
         }
     }
 
@@ -287,6 +293,7 @@ impl Page {
             Page::Schedules => "Automations",
             Page::Plugins => "Plugins",
             Page::Rail => "Rail",
+            Page::About => "About",
         }
     }
 
@@ -706,6 +713,8 @@ pub struct SettingsView {
     setup: agents_page::SetUp,
     /// The stops of the Tab key that Cursio draws itself, and where the keyboard is (`keys.rs`).
     stops: keys::Stops,
+    /// The About page: the version that runs and the newer one that the check found, read when the window opens and when the page is.
+    about: about_page::About,
 }
 
 impl SettingsView {
@@ -816,6 +825,7 @@ impl SettingsView {
             setup: Default::default(),
             plugins: Default::default(),
             stops: Default::default(),
+            about: about_page::About::read(config),
         };
         window.focus(&view.focus, cx);
         let mut view = view;
@@ -915,6 +925,10 @@ impl SettingsView {
         set_last_page_idx(Page::ALL.iter().position(|known| *known == page).unwrap_or(0));
         if page == Page::Appearance {
             self.login_item = login_item::current_status();
+        }
+        if page == Page::About {
+            // The check may have found a newer version since the window opened.
+            self.about = about_page::About::read(&self.config);
         }
         if page == Page::Projects {
             self.root_note = None;
@@ -2824,6 +2838,7 @@ impl SettingsView {
             Page::Schedules => self.schedule_items(window, cx),
             Page::Plugins => self.plugins_items(window, cx),
             Page::Rail => self.rail_items(cx),
+            Page::About => self.about_items(cx),
         }
     }
 
@@ -3580,6 +3595,7 @@ impl SettingsView {
                 ));
                 entries
             }
+            Page::About => self.about_searchable(),
         }
     }
 
