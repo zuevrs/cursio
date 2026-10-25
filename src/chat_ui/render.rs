@@ -81,6 +81,8 @@ impl Render for ChatView {
         forget_named("chat-menu-");
         forget_named("chat-reconnecting-line");
         forget_named("chat-retry-line");
+        // The one line after the last row of a Thread at work: its box, its verb and what it says are drawn again in each frame (`live_line`).
+        forget_named("chat-live-");
         forget_named("chat-new-line");
         // The row over the field of the empty Thread (`newroom`): its words and its door are drawn only while the field stands in the middle.
         for name in ["chat-new-agent", "chat-new-folder", "chat-new-where", "chat-starting"] {
@@ -123,6 +125,18 @@ impl Render for ChatView {
         // While a turn is at work the end of the list rests above the card, with room under it, and the room goes when the turn ends (see `rest`).
         let up = self.list.read(cx).is_scrolled_up();
         let room = self.room_now(working, up, window);
+        // The line after the last row that says what the agent does now, and the room that it keeps under the row where the rest keeps none (see
+        // `live_line`). A frame is asked for while it comes, changes its words or moves the room, unless the clock is stepped by hand.
+        let laid = {
+            let term = terminal.read(cx);
+            let facts = term.chat().and_then(|log| live_line::facts(log, term.reconnecting || term.lost));
+            self.live.lay(facts.as_ref(), live_line::clock(), widgets::moves())
+        };
+        if laid.frames && !widgets::step_mode() {
+            window.request_animation_frame();
+        }
+        let room = room.max(laid.room);
+        let live = laid.line;
         let marks = self.rest.marks.clone();
         let has_todos = self.todos_at(cx) == strip::TodosAt::Drawer;
         // In a pane that is narrower than the column and twice the strip's reach, the words stop short of the strip at the left, which stands in
@@ -147,6 +161,7 @@ impl Render for ChatView {
                 .hover(mix(theme.accent, gpui_kit::white(), 0.14))
                 // accent: press — the jump-to-latest button pressed fill
                 .active(mix(theme.accent, gpui_kit::black(), 0.14));
+            let live_rows = live.clone();
             let row_at = move |at: usize, window: &mut Window, cx: &mut App| -> AnyElement {
                 if built > 0 && at == 0 {
                     return earlier_row(earlier, theme, &view);
@@ -169,11 +184,14 @@ impl Render for ChatView {
                         &seen,
                         &view,
                     );
-                    return glide::tail(part, entry, at, &view, cx);
+                    return live_line::hang(glide::tail(part, entry, at, &view, cx), at + 1 == list_count, live_rows.as_ref(), theme);
                 }
                 let item = terminal.read(cx).chat().and_then(|log| log.items.get(entry.ix)).cloned();
                 match item {
-                    Some(item) => glide::tail(cursor::recorded(row(&item, entry.ix, theme, &mono, &view, window, cx), entry.ix, &seen, &view), entry, at, &view, cx),
+                    Some(item) => {
+                        let row = glide::tail(cursor::recorded(row(&item, entry.ix, theme, &mono, &view, window, cx), entry.ix, &seen, &view), entry, at, &view, cx);
+                        live_line::hang(row, at + 1 == list_count, live_rows.as_ref(), theme)
+                    }
                     None => div().into_any_element(),
                 }
             };
