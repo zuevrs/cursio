@@ -80,7 +80,7 @@ Dictation is recognized on your Mac when the language is installed for it (Syste
 
 There is no updater: Cursio never downloads or installs a new version. When a newer one is out it shows a mark in the top bar (section 6 says how it knows, and how to turn that off), and **Update** in the mark's list opens the download page. Then quit Cursio, download the new dmg, drag Cursio onto Applications and choose Replace. Your settings and your sessions stay where they are.
 
-The same list tells you when a coding agent that is installed has a newer version out. **Update** on an agent's row types that agent's own update line (for example `claude update`) into a new Terminal tab and stops there: nothing runs until you press Return, and Cursio never runs an updater itself. An agent that has no update line that Cursio knows is told and has no button.
+The same list tells you when a coding agent that is installed has a newer version out. **Update** on an agent's row types that agent's own update line (for example `claude update`) into a new Terminal tab and stops there: nothing runs until you press Return, and Cursio never runs an updater itself. An agent that has no update line that Cursio knows is told and has no button. Settings, Agents says the same under the row of an agent that has a newer version (`2.1.9 is out, you have 2.1.2`), with the same **Update**.
 
 While versions are not signed, each one is a new app to macOS. Open it with Open Anyway again (step 3), and macOS asks again for the things in section 5.
 

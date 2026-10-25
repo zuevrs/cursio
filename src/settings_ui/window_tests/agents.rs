@@ -58,6 +58,8 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("checkpoints-max-*", "a value that is shown (it is set in the config file), not a control"),
     ("shortcut-panel-*", "a shortcut key badge that is shown, not a control"),
     ("catalogue-state-*", "the state word inside the row of an agent (catalogue-row-*), which takes the press"),
+    ("catalogue-name-*", "the name inside the row of an agent (catalogue-row-*), which takes the press; named for the tests of the row at 360 points"),
+    ("catalogue-newer-*", "the quiet line `2.1.9 is out, you have 2.1.2` inside the row of an agent (catalogue-row-*), which takes the press; its button is catalogue-update-*"),
     // the calm Agents page (build6_settings_agents): words that are named for the page's tests and the scripts, and are not pressed.
     ("catalogue-why-*", "the reason a check failed, in the panel of the row: words, not a control"),
     ("agents-not-installed", "the sentence under the list about the agents that are not installed; its button is catalogue-all"),

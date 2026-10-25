@@ -58,7 +58,8 @@ fn stands(said: &str) -> Vec<&str> {
 fn controls_of(boxes: &Drawn) -> Vec<&str> {
     const WORDS: [&str; 2] = ["agents-not-installed", "agents-other-computers"];
     const WINDOW: [&str; 5] = ["search", "settings-search", "settings-close", "open-config", "settings-body"];
-    const PREFIXES: [&str; 6] = ["page-", "settings-card-", "settings-header-", "settings-row-", "catalogue-state-", "catalogue-why-"];
+    const PREFIXES: [&str; 8] =
+        ["page-", "settings-card-", "settings-header-", "settings-row-", "catalogue-state-", "catalogue-name-", "catalogue-newer-", "catalogue-why-"];
     boxes
         .0
         .keys()
