@@ -86,7 +86,8 @@ fn linked_worktree(folder: &Path) -> Option<(PathBuf, PathBuf)> {
 /// The Worktrees of the folders that were given, grouped by repository, a repository with two or more of them only: its Worktrees, each with
 /// the indexes of the folders in it.
 fn grouped(folders: &[PathBuf]) -> Vec<Vec<(PathBuf, Vec<usize>)>> {
-    let mut repos: Vec<(PathBuf, Vec<(PathBuf, Vec<usize>)>)> = Vec::new();
+    type Trees = Vec<(PathBuf, Vec<usize>)>;
+    let mut repos: Vec<(PathBuf, Trees)> = Vec::new();
     for (at, folder) in folders.iter().enumerate() {
         let Some((root, common)) = linked_worktree(folder) else { continue };
         let repo = match repos.iter().position(|(known, _)| *known == common) {
