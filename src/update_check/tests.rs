@@ -8,11 +8,9 @@ use crate::testkit::stage;
 const REPO: &str = "cursio-dev/cursio";
 const NOW: u64 = 1_800_000_000;
 
-/// A folder of this test's own.
+/// A folder of this test's own: new and empty, and gone when the test ends, whether it passed or failed.
 fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("cursio-update-check-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::testkit::scratch::fresh(&format!("update-check-{name}"));
     assert!(!dir.to_string_lossy().contains('\''), "the script below quotes the folder in single quotes");
     dir
 }

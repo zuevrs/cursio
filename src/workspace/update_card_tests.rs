@@ -22,12 +22,9 @@ const LATEST: &str = "https://github.com/cursio-dev/cursio/releases/latest";
 
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, PathBuf);
 
-/// A folder of this test's own, where `update.json` is.
+/// A folder of this test's own, where `update.json` is: new and empty, and gone when the test ends, whether it passed or failed.
 fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("cursio-update-card-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+    crate::testkit::scratch::fresh(&format!("update-card-{name}"))
 }
 
 /// A window `width` points wide that has been told that `NEWEST` is out (what a check that found it would have told it). The file is the
