@@ -1547,8 +1547,9 @@ pub struct Config {
     /// and the window says so with a note that has a Go button. A flat key because `agents` is the list `[[agents]]` of the person's
     /// own agents, which a table `[agents]` cannot also be.
     pub agents_may_focus: bool,
-    /// Whether Cursio asks GitHub, once a day when it starts, which version of itself is the newest (`update_check.rs`), which it does
-    /// unless this says `false` (`check_updates()` is the answer; the file's own word is kept so that a default is not written out).
+    /// Whether Cursio asks GitHub, once a day when it starts, which version of itself is the newest, and the place of each agent that is
+    /// installed which version of that agent is (`update_check.rs`, `update_check/agents.rs`), which it does unless this says `false`
+    /// (`check_updates()` is the answer; the file's own word is kept so that a default is not written out).
     pub check_updates: Option<bool>,
 }
 
@@ -1665,7 +1666,8 @@ impl Config {
         self.dock_badge.unwrap_or(true)
     }
 
-    /// Whether Cursio asks GitHub, once a day at its start, which version is the newest, and shows a mark when a newer one is out.
+    /// Whether Cursio asks GitHub and the places of the installed agents, once a day at its start, which versions are the newest, and
+    /// shows a mark when a newer one is out.
     pub fn check_updates(&self) -> bool {
         self.check_updates.unwrap_or(true)
     }
@@ -2262,9 +2264,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # dock_badge = true
 
 # Once a day, when Cursio starts, it asks github.com which version of Cursio is the newest: one request
-# for the page of the latest release, made by curl, with no version number of yours in it. When a newer
-# one is out the top bar shows a mark. Nothing is downloaded or installed. false asks nothing and shows
-# nothing; Settings, About has the same switch.
+# for the page of the latest release, made by curl, with no version number of yours in it. For each
+# agent you have installed it also asks the one place where that agent publishes its newest version
+# (npm, GitHub or the agent's own download page: one request each, made by curl) and runs the agent's
+# own --version, one agent at a time, to learn which one you have. When a newer one is out the top bar
+# shows a mark. Nothing is downloaded or installed. false asks nothing and shows nothing; Settings,
+# About has the same switch.
 # check_updates = true
 
 # The editor that "Open in Editor" uses (the palette, the menu of Files, the head of a file that

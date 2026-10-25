@@ -1,5 +1,6 @@
-//! The key `check_updates`: whether Cursio asks GitHub, once a day at its start, which version of itself is the newest. On unless the file says
-//! `false`, written by the switch of Settings, About (`Pick::CheckUpdates`) and by nothing else, and a default is never written out.
+//! The key `check_updates`: whether Cursio asks GitHub and the places of the installed agents, once a day at its start, which versions are
+//! the newest. On unless the file says `false`, written by the switch of Settings, About (`Pick::CheckUpdates`) and by nothing else, and a
+//! default is never written out.
 
 use super::*;
 use crate::config_edit::{Pick, apply};

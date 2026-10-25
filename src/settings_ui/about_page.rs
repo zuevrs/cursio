@@ -7,7 +7,7 @@ use super::*;
 use crate::update_check::{self, Record};
 
 /// What the switch's row says under its title: what is asked, of whom and when. The Welcome says the same in a line of its own.
-pub(super) const LOOK_DETAIL: &str = "Once a day when Cursio starts, it asks GitHub which version is newest";
+pub(super) const LOOK_DETAIL: &str = "Once a day when Cursio starts, it asks GitHub, npm and your agents' download pages which versions are newest";
 
 /// What the page knows of the versions.
 pub(super) struct About {
@@ -58,7 +58,7 @@ impl SettingsView {
         items.push(self.row(
             "Look for updates",
             LOOK_DETAIL,
-            "update updates check look github release version newest newer once a day start automatic network ask off on switch",
+            "update updates check look github npm agents agent release version versions newest newer once a day start automatic network ask off on switch",
             look,
         ));
         items
@@ -78,7 +78,7 @@ impl SettingsView {
         entries.push((
             "Look for updates",
             LOOK_DETAIL.to_string(),
-            "update updates check look github release version newest newer once a day start automatic network ask off on switch",
+            "update updates check look github npm agents agent release version versions newest newer once a day start automatic network ask off on switch",
             None,
         ));
         entries

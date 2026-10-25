@@ -106,6 +106,12 @@ const WIDTH: f32 = 560.0;
 /// Continue, where it takes nothing from the body that the first view has to hold (build33_update_notices, u5).
 const SHORT: f32 = 540.0;
 
+/// The leading of the update line where it stands in the foot beside Continue. The sentence names where each kind of agent is asked (about
+/// 125 characters), so in the narrowest foot it may take three lines, and three lines of 14.5 are 43.5 points, inside the 44 that a short
+/// window's foot has anyway: the foot and the body over it keep their height (the pins of `fix14_welcome_small`) whatever the font sets in
+/// two lines or three. Two lines of it (29 points) stay level with Continue, as they did.
+const FOOT_LEADING: f32 = 14.5;
+
 /// How big the mark of an agent is.
 const MARK: f32 = 36.0;
 
@@ -741,13 +747,20 @@ impl WelcomeView {
             .children(all.exceptions().into_iter().map(|line| self.said(SharedString::from(line))))
             // The look for a newer Cursio, said last and in the same tone: it is about the app and not about an agent. A short window has it
             // in the foot instead (`update_line`, `render`), for the body there is full to the point.
-            .when(!self.short, |column| column.child(self.update_line()))
+            .when(!self.short, |column| column.child(self.update_line(false)))
     }
 
-    /// The one dim line that says Cursio asks GitHub once a day which version is newest and where that is turned off (`plan::UPDATE_LINE`):
-    /// the last line of the box of the switch, or beside Continue where the window is short or no agent is ready to have a box.
-    fn update_line(&self) -> impl IntoElement {
-        named(self.said(plan::UPDATE_LINE), || "welcome-update-line".to_string())
+    /// The one dim line that says Cursio asks GitHub, npm and the agents' download pages once a day which versions are newest and where that is
+    /// turned off (`plan::UPDATE_LINE`): the last line of the box of the switch, or beside Continue (`in_foot`) where the window is short or
+    /// no agent is ready to have a box. Beside Continue it is set on `FOOT_LEADING`, so that three lines of it, which a narrow foot may need,
+    /// stay inside the foot's own height and move neither the foot nor the body over it.
+    fn update_line(&self, in_foot: bool) -> impl IntoElement {
+        let words = if in_foot {
+            div().text_size(px(12.5)).line_height(px(FOOT_LEADING)).text_color(self.theme.text_dim).child(plan::UPDATE_LINE)
+        } else {
+            self.said(plan::UPDATE_LINE)
+        };
+        named(words, || "welcome-update-line".to_string())
     }
 
     /// What is put in each agent that is ready, in a small table, read from the agents' cards: whether Cursio is told when it waits, and
@@ -1033,7 +1046,7 @@ impl Render for WelcomeView {
                             .items_center()
                             .justify_end()
                             .gap(px(10.0))
-                            .when(!line_in_box, |foot| foot.child(div().flex_1().min_w_0().py(px(4.0)).child(self.update_line())))
+                            .when(!line_in_box, |foot| foot.child(div().flex_1().min_w_0().child(self.update_line(true))))
                             .child(named(
                                 widgets::button("welcome-next", "Continue", Kind::Primary, theme)
                                     .on_click(cx.listener(|this, event: &ClickEvent, _, cx| this.press_continue(event.click_count(), cx))),

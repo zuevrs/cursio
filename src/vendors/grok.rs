@@ -68,6 +68,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     },
     // `unknown`: our code knows that Grok has permission prompts (its hook words) and nothing of what a start word of it changes.
     power: super::power::NO_POWER,
+    // No feed: nobody has looked at where Grok tells its newest version.
+    update_feed: super::update_feed::Feed::None,
 };
 
 impl VendorHooks for GrokHooks {

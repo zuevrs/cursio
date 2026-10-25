@@ -223,11 +223,20 @@ impl Workspace {
         if self.machine.is_some() {
             return;
         }
-        self.update_check_with(update_check::release_repo(), OsString::from("curl"), Record::path(), cx);
+        self.update_check_with(update_check::release_repo(), OsString::from("curl"), Record::path(), crate::agents::search_dirs(), cx);
     }
 
-    /// `start_update_check` with the repository, the program and the file given: a test's stand-in for `curl` and its own folder.
-    pub(super) fn update_check_with(&mut self, repo: Option<String>, program: OsString, path: PathBuf, cx: &mut Context<Self>) {
+    /// `start_update_check` with the repository, the program, the file and the places that agents are searched in given: a test's stand-in
+    /// for `curl`, its own folder and a folder of its own stand-ins for agents (a test that gives none looks at no agent, so that a real
+    /// one on this Mac is never run by a test).
+    pub(super) fn update_check_with(
+        &mut self,
+        repo: Option<String>,
+        program: OsString,
+        path: PathBuf,
+        agent_dirs: Vec<PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(repo) = repo else { return };
         self.update.repo = Some(repo.clone());
         self.update.path = path.clone();
@@ -248,6 +257,7 @@ impl Workspace {
             let kept = Record::load(&path);
             self.update_learn(kept.clone(), false, cx);
             let asked = update_check::check(&program, &repo, kept, update_check::now());
+            let asked = update_check::agents::check(&program, &agent_dirs, asked, update_check::now(), std::time::Duration::ZERO);
             self.update_learn(asked, true, cx);
             return;
         }
@@ -260,31 +270,76 @@ impl Workspace {
                 return;
             }
             let mut waited = 0;
-            loop {
-                // The look: is the switch still on, is an answer still due, is an agent at work in this window?
-                let Ok((on, due, working)) = this.update(cx, |this, cx| {
-                    (this.config.check_updates(), update_check::due(&this.update.record, update_check::now()), this.any_agent_working(cx))
+            let (app_due, agents_due) = loop {
+                // The look: is the switch still on, is an ask still due (the app's, the agents', each with a day of its own), is an agent at
+                // work in this window?
+                let Ok((on, app, agents, working)) = this.update(cx, |this, cx| {
+                    let (now, record) = (update_check::now(), &this.update.record);
+                    (this.config.check_updates(), update_check::due(record, now), update_check::agents::due(record, now), this.any_agent_working(cx))
                 }) else {
                     return;
                 };
-                if !on || !due {
+                if !on || !(app || agents) {
                     return;
                 }
                 match update_check::step(working, waited) {
-                    Step::Ask => break,
+                    Step::Ask => break (app, agents),
                     Step::Wait => {
                         waited += 1;
                         cx.background_executor().timer(update_check::WAIT).await;
                     }
                     Step::GiveUp => return,
                 }
+            };
+            if app_due {
+                let Ok(record) = this.update(cx, |this, _| this.update.record.clone()) else { return };
+                let (curl, repo) = (program.clone(), repo.clone());
+                let asked = cx.background_executor().spawn(async move { update_check::check(&curl, &repo, record, update_check::now()) }).await;
+                let _ = this.update(cx, |this, cx| this.update_learn(asked, true, cx));
             }
-            let Ok(record) = this.update(cx, |this, _| this.update.record.clone()) else { return };
-            let asked = cx
-                .background_executor()
-                .spawn(async move { update_check::check(&program, &repo, record, update_check::now()) })
-                .await;
-            let _ = this.update(cx, |this, cx| this.update_learn(asked, true, cx));
+            if agents_due {
+                // The agents, one at a time: the places of the agents that are installed, each asked after the agent's own `--version`. An
+                // agent may have started to work while the one before was looked at, so each look waits as the first did, out of the same
+                // ten minutes; a pass that has to give up leaves no trace, and the next start makes it again.
+                let candidates = cx.background_executor().spawn(async move { update_check::agents::candidates(&agent_dirs) }).await;
+                let mut looks = Vec::new();
+                for candidate in candidates {
+                    if !looks.is_empty() {
+                        cx.background_executor().timer(update_check::agents::PAUSE).await;
+                    }
+                    loop {
+                        let Ok((on, working)) = this.update(cx, |this, cx| (this.config.check_updates(), this.any_agent_working(cx))) else {
+                            return;
+                        };
+                        if !on {
+                            return;
+                        }
+                        match update_check::step(working, waited) {
+                            Step::Ask => break,
+                            Step::Wait => {
+                                waited += 1;
+                                cx.background_executor().timer(update_check::WAIT).await;
+                            }
+                            Step::GiveUp => return,
+                        }
+                    }
+                    let curl = program.clone();
+                    looks.push(
+                        cx.background_executor()
+                            .spawn(async move {
+                                let found = update_check::agents::look(&curl, &candidate);
+                                (candidate.vendor, found)
+                            })
+                            .await,
+                    );
+                }
+                // What was found is put into the record as the window has it now: what the person did while the looks went on (`Later`)
+                // is theirs and stays.
+                let _ = this.update(cx, |this, cx| {
+                    let record = update_check::agents::learn(this.update.record.clone(), &looks, update_check::now());
+                    this.update_learn(record, true, cx);
+                });
+            }
         }));
     }
 

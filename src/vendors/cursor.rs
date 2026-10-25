@@ -74,6 +74,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The words of a start line that raise it, and what it is at least: `POWER` below (b191). `approvalMode` is a key of its settings file and
     // not a word of a start line.
     power: POWER,
+    // No feed: the newest Cursor Agent is only a date and a hash inside its install script (`2026.10.22-27dcf5f`), not a version that can be
+    // compared. It gets no row and no guess.
+    update_feed: super::update_feed::Feed::None,
 };
 
 /// What the words of a Cursor Agent start line mean for its power (`power`). It is at least `Safe`: its Plan and Ask modes are read only

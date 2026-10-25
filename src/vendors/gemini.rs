@@ -69,6 +69,8 @@ pub const SPEC: VendorSpec = VendorSpec {
         light: Hue { base: 0x07788C, glow: 0x2FA9C0 },
     },
     power: POWER,
+    // The npm package that `install_line` names.
+    update_feed: super::update_feed::Feed::Npm("@google/gemini-cli"),
 };
 
 /// What the words of a Gemini CLI start line mean for its power (`power`). Gemini's default mode "Prompts for approval" (`chat_options.rs`

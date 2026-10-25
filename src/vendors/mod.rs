@@ -14,6 +14,7 @@ pub mod opencode;
 pub mod pi;
 pub mod power;
 pub mod settings_sheet;
+pub mod update_feed;
 #[cfg(test)]
 mod effort_look_tests;
 #[cfg(test)]
@@ -24,6 +25,8 @@ mod extension_files_tests;
 mod power_tests;
 #[cfg(test)]
 mod power_words_tests;
+#[cfg(test)]
+mod update_feed_tests;
 
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
@@ -218,6 +221,9 @@ pub struct VendorSpec {
     /// What the words of a start line mean for how much the agent may do without the person's yes, and what it is at least (`power`). The cap
     /// on a helper's power reads it: a helper never starts with more than its Manager. `power::NO_POWER` says `unknown`, which is never refused.
     pub power: power::PowerTable,
+    /// Where the newest version of the agent is told, and how the check reads it (`update_feed`, `update_check.rs`): nothing, a page, the latest
+    /// release of a GitHub repository or a package of npm. `Feed::None` gives the agent no row in the list of newer versions.
+    pub update_feed: update_feed::Feed,
 }
 
 /// What the ACP engine must do for a vendor-specific incoming JSON-RPC request or notification.

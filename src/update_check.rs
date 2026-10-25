@@ -16,8 +16,17 @@
 //! it through when it is set, and the release workflow sets it to its own repository). With neither, which is every build a developer makes,
 //! every trial window and every test, the program is never started: `release_repo` is nothing and nobody asks.
 //!
+//! The same pass also looks at the AGENTS (`agents.rs`, build34): for each agent that is installed on this Mac and whose card has a feed
+//! (`vendors::update_feed`: a page, a GitHub release or an npm package) it asks that one place for the agent's newest version, one
+//! request each, and runs the agent's own `--version` to learn which one is installed, one program at a time. What it found is kept in
+//! the same file, with a day of its own (`agents_answered`): while the repository is not open the app's own ask fails at every start, and
+//! that must not bring the agents' places back every time. The agents' part has the same gate (no repository told, no ask), the same
+//! switch and the same waiting for an agent at work.
+//!
 //! Nothing here has a window; the window's side is `workspace/update_notice.rs`. What is decided is pure (`read_head`, `due`, `step`,
 //! `repo_from`) and has literal tests; what is run is `ask` and `run`, tested on a stand-in `curl` that is a script of the test's own.
+
+pub mod agents;
 
 use crate::{atomic_file, update_version};
 use serde::{Deserialize, Serialize};
@@ -174,6 +183,13 @@ pub struct Record {
     pub failed: Vec<u64>,
     /// The version whose card was shown: the card comes once for each version.
     pub shown: String,
+    /// When the last look at the agents' places was made and found its answer (seconds since 1970); 0 when none has. It is a day of its own:
+    /// see the header.
+    pub agents_answered: u64,
+    /// When the looks at the agents that failed were made (seconds), the ones of the last day.
+    pub agents_failed: Vec<u64>,
+    /// What the last look found of each installed agent that has a feed, in the order of the Agents page: what runs and the newest it was told.
+    pub agents: Vec<agents::AgentLook>,
 }
 
 impl Record {
@@ -190,6 +206,9 @@ impl Record {
         // A file that someone filled does not grow what is held in memory.
         let extra = record.failed.len().saturating_sub(MOST_FAILED_A_DAY * 2);
         record.failed.drain(..extra);
+        let extra = record.agents_failed.len().saturating_sub(MOST_FAILED_A_DAY * 2);
+        record.agents_failed.drain(..extra);
+        record.agents.truncate(crate::vendors::VendorId::ALL.len());
         record
     }
 
@@ -209,8 +228,13 @@ impl Record {
 /// Whether an ask may be made at `now` (seconds since 1970): not when an answer came in the last 24 hours, and, when asks have failed,
 /// not the third in a day. A time in the future (the clock was put back) counts for nothing, so that a wrong clock cannot stop the asks.
 pub fn due(record: &Record, now: u64) -> bool {
+    asks_due(record.answered, &record.failed, now)
+}
+
+/// `due` for one kind of ask: when its last answer came and when its failed ones were made. The app's ask and the agents' are two of them.
+fn asks_due(answered: u64, failed: &[u64], now: u64) -> bool {
     let lately = |at: u64| now.checked_sub(at).is_some_and(|age| age < DAY);
-    !(record.answered != 0 && lately(record.answered)) && record.failed.iter().filter(|at| lately(**at)).count() < MOST_FAILED_A_DAY
+    !(answered != 0 && lately(answered)) && failed.iter().filter(|at| lately(**at)).count() < MOST_FAILED_A_DAY
 }
 
 /// What a window does when it looks at whether to ask.
@@ -277,3 +301,5 @@ pub fn run(program: &OsStr, repo: &str, path: &Path, now: u64) -> Record {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod agents_tests;

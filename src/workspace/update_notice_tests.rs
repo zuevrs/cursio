@@ -65,7 +65,7 @@ fn start(cx: &mut TestAppContext, workspace: &Entity<Workspace>, dir: &Path) {
     cx.update(|cx| {
         workspace.update(cx, |ws, cx| {
             ws.update.installed = INSTALLED.to_string();
-            ws.update_check_with(Some(REPO.to_string()), program.into(), path, cx);
+            ws.update_check_with(Some(REPO.to_string()), program.into(), path, Vec::new(), cx);
         })
     });
     cx.run_until_parked();
@@ -117,7 +117,9 @@ fn the_window_learns_what_the_check_found_and_a_second_start_the_same_day_asks_n
     assert_eq!(runs(&dir), 1);
     let kept = Record::load(&dir.join("update.json"));
     assert_eq!((kept.newest.as_str(), kept.answered != 0), ("0.1.0-alpha.2", true), "and it is kept for the next start");
-    assert_eq!(cx.update(|cx| workspace.read(cx).update.looked), Some(kept.answered));
+    // The list says when the look was made, and the look is the app's answer and the agents' (which ends a moment after, a second later now and
+    // then): the later of the two.
+    assert_eq!(cx.update(|cx| workspace.read(cx).update.looked), Some(kept.answered.max(kept.agents_answered)));
     // The next start, the same day: the row comes back from the file and the program is not started.
     let second = cx.update_window(handle, |_, window, cx| cx.new(|cx| quiet_workspace(window, cx))).expect("the window is open");
     start(cx, &second, &dir);
@@ -132,7 +134,7 @@ fn a_window_that_is_told_no_repository_never_starts_the_program_and_knows_nothin
     Record { answered: 1, newest: "9.9.9".into(), ..Record::default() }.save(&dir.join("update.json"));
     let (_guard, _handle, workspace) = window(cx, quiet_workspace);
     let (program, path) = (dir.join("curl"), dir.join("update.json"));
-    cx.update(|cx| workspace.update(cx, |ws, cx| ws.update_check_with(None, program.into(), path, cx)));
+    cx.update(|cx| workspace.update(cx, |ws, cx| ws.update_check_with(None, program.into(), path, Vec::new(), cx)));
     cx.run_until_parked();
     assert_eq!(runs(&dir), 0);
     assert!(rows(cx, &workspace).is_empty(), "no repository, no row, whatever the file says");

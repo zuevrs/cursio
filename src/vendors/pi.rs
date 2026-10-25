@@ -77,6 +77,8 @@ pub const SPEC: VendorSpec = VendorSpec {
         light: Hue { base: 0xB03470, glow: 0xE066A0 },
     },
     power: POWER,
+    // The package that replaced `@mariozechner/pi-coding-agent` (the same one that `install_line` names).
+    update_feed: super::update_feed::Feed::Npm("@earendil-works/pi-coding-agent"),
 };
 
 /// pi "has no approval step: it runs a tool call without asking" (the note of the card's own sheet below), so it is `Full` whatever it is

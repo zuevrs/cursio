@@ -100,7 +100,7 @@ fn a_search_for_update_finds_the_page_and_the_words_of_the_switch_are_those_of_t
     let titles: Vec<&str> = rows.iter().map(|(title, ..)| *title).collect();
     assert_eq!(titles, ["Version", "Look for updates"], "no row of a newer version while none is known");
     let look = rows.iter().find(|(title, ..)| *title == "Look for updates").unwrap();
-    assert_eq!(look.1, "Once a day when Cursio starts, it asks GitHub which version is newest");
+    assert_eq!(look.1, "Once a day when Cursio starts, it asks GitHub, npm and your agents' download pages which versions are newest");
     told_of_a_newer(cx, &view);
     let rows = cx.update(|cx| view.read(cx).searchable_of(Page::About));
     assert_eq!(rows.iter().map(|(title, ..)| *title).collect::<Vec<_>>(), ["Version", "A newer version is out", "Look for updates"]);

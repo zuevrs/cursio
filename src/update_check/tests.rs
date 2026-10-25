@@ -287,7 +287,7 @@ fn what_is_kept_is_read_back_and_a_file_that_cannot_be_read_is_set_aside_not_los
     let dir = folder("record");
     let path = dir.join("update.json");
     assert_eq!(Record::load(&path), Record::default(), "no file: nothing known, so it asks at once");
-    let record = Record { answered: NOW, newest: "0.1.0-alpha.2".into(), failed: vec![NOW - 5], shown: "0.1.0-alpha.2".into() };
+    let record = Record { answered: NOW, newest: "0.1.0-alpha.2".into(), failed: vec![NOW - 5], shown: "0.1.0-alpha.2".into(), ..Record::default() };
     record.save(&path);
     assert_eq!(Record::load(&path), record);
     // What a newer build keeps besides is ignored, and what is missing is empty.
