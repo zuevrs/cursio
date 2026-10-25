@@ -96,6 +96,12 @@ pub(in crate::workspace) fn foot_words(column: super::Column, look: Option<rail:
     })
 }
 
+/// What a card or a row says in place of the state's word for a helper at work that has shown nothing for `minutes` whole minutes (the server
+/// says it from 15, `server_quiet`): `Quiet 15 min`. It says only what is known. A script that shortened the limit sees `Quiet` for none.
+pub(in crate::workspace) fn quiet_words(minutes: u64) -> String {
+    if minutes == 0 { "Quiet".to_string() } else { format!("Quiet {minutes} min") }
+}
+
 /// The word that a card of a family says at the end of its title for how its own agent stands, because its tray is its family's and not
 /// its own: the five words that every list of agents uses (`activity::state_word`: `Needs you`, `Working`, `Failed`, `Done`, `Idle`). `look`
 /// is what the panes of the tab make of it (what asks, failed or works: `Stand::look`) and `rest` how the agent of its front pane stands
