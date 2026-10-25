@@ -99,9 +99,12 @@ const WIDTH: f32 = 560.0;
 /// window, and lines of a set height), so that in 560 x 360 the marks, the line, one or two lines that ask to sign in, the switch with its
 /// sentence, "What exactly?" and Continue are all in the first view, and a body that goes on does so only for what is added to it (a third
 /// line to sign in, the extra lines of the mix). The cards of Claude Code and Codex are the only ones that can say that an agent has to sign
-/// in, so two is the most today. 500 is where the roomy card, 90 % of the window, holds the marks, the line, two sign-in lines, the switch
-/// and "What exactly?" with nothing scrolled (at 440, where it was, the roomy card held one of them with 10 points short, and two from 489).
-const SHORT: f32 = 500.0;
+/// in, so two is the most today. The roomy card, 90 % of the window, holds the marks, the line, two sign-in lines, the switch with the
+/// sentence under it and "What exactly?" with nothing scrolled from 500 (at 440, where it was, it held one of them with 10 points short, and
+/// two from 489); the update line (`plan::UPDATE_LINE`, two lines of the sentence's size) is under that sentence in the roomy card and costs
+/// it about 40 points more, which it holds from about 505, so SHORT is 540: a window lower than that has the line in the foot, beside
+/// Continue, where it takes nothing from the body that the first view has to hold (build33_update_notices, u5).
+const SHORT: f32 = 540.0;
 
 /// How big the mark of an agent is.
 const MARK: f32 = 36.0;
@@ -479,6 +482,8 @@ impl WelcomeView {
                 }
             }
         }
+        // The look for a newer Cursio is said whatever else the screen says (it is under the sentence of the switch, or in the foot).
+        out.push_str(&format!("  update line: {}\n", plan::UPDATE_LINE));
         out
     }
 
@@ -734,6 +739,15 @@ impl WelcomeView {
             ))
             .child(self.said(plan::ONE_SENTENCE))
             .children(all.exceptions().into_iter().map(|line| self.said(SharedString::from(line))))
+            // The look for a newer Cursio, said last and in the same tone: it is about the app and not about an agent. A short window has it
+            // in the foot instead (`update_line`, `render`), for the body there is full to the point.
+            .when(!self.short, |column| column.child(self.update_line()))
+    }
+
+    /// The one dim line that says Cursio asks GitHub once a day which version is newest and where that is turned off (`plan::UPDATE_LINE`):
+    /// the last line of the box of the switch, or beside Continue where the window is short or no agent is ready to have a box.
+    fn update_line(&self) -> impl IntoElement {
+        named(self.said(plan::UPDATE_LINE), || "welcome-update-line".to_string())
     }
 
     /// What is put in each agent that is ready, in a small table, read from the agents' cards: whether Cursio is told when it waits, and
@@ -887,6 +901,8 @@ impl Render for WelcomeView {
         let readiness = plan::readiness(&self.rows);
         let settled = !self.asking;
         let none = settled && readiness.none_found();
+        // The update line is in the box of the switch when there is one and the window is not short; otherwise it is in the foot.
+        let line_in_box = !short && settled && !readiness.ready.is_empty();
 
         // The body, piece by piece: the child that "What exactly?" is, is remembered, for where the body goes when the table opens.
         let mut parts: Vec<AnyElement> = vec![div().flex_none().pt(px(if short { 0.0 } else { 4.0 })).child(self.marks()).into_any_element()];
@@ -1010,13 +1026,14 @@ impl Render for WelcomeView {
                     .child(widgets::scrolling(body, &self.scroll).child(fades))
                     .child(
                         div()
-                            .h(px(if short { 44.0 } else { 56.0 }))
+                            .min_h(px(if short { 44.0 } else { 56.0 }))
                             .flex_none()
                             .px(px(controls::XL))
                             .flex()
                             .items_center()
                             .justify_end()
                             .gap(px(10.0))
+                            .when(!line_in_box, |foot| foot.child(div().flex_1().min_w_0().py(px(4.0)).child(self.update_line())))
                             .child(named(
                                 widgets::button("welcome-next", "Continue", Kind::Primary, theme)
                                     .on_click(cx.listener(|this, event: &ClickEvent, _, cx| this.press_continue(event.click_count(), cx))),
