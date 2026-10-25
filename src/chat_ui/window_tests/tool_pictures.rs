@@ -11,8 +11,7 @@ fn picture_of(boxes: &Boxes, ix: usize, at: usize) -> Option<(f32, f32, f32, f32
 
 /// A real PNG of this size, in a folder of this run's own.
 fn picture_file(name: &str, width: u32, height: u32) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("cursio-tool-pictures-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::testkit::scratch::dir("tool-pictures");
     let pixels: Vec<u8> = (0..width * height).flat_map(|at| [(at % width * 255 / width) as u8, (at / width * 255 / height) as u8, 90, 255]).collect();
     let path = dir.join(name);
     std::fs::write(&path, crate::term_images::encode_uncompressed_png(width, height, 6, &pixels).unwrap()).unwrap();
@@ -105,8 +104,7 @@ fn a_picture_a_tool_sent_is_a_thumbnail_in_its_row_which_is_open_at_rest_and_the
 
 #[gpui_kit::test]
 fn a_picture_that_is_gone_or_is_no_picture_is_one_quiet_line_in_its_place_and_its_address_is_not_said(cx: &mut TestAppContext) {
-    let dir = std::env::temp_dir().join(format!("cursio-tool-pictures-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::testkit::scratch::dir("tool-pictures");
     let words = dir.join("words.png");
     std::fs::write(&words, "some words that are no picture").unwrap();
     let said = turn(vec![

@@ -11,8 +11,7 @@ use gpui_kit::{AnyWindowHandle, TestAppContext, WindowOptions};
 
 /// A file that goes along with a message, in a folder of this run's own.
 fn a_file(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("cursio-chat-window-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::testkit::scratch::dir("chat-window");
     let path = dir.join(name);
     std::fs::write(&path, name).unwrap();
     path
