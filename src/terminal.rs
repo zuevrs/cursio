@@ -514,7 +514,9 @@ impl Terminal {
                     self.activity.output(Instant::now());
                 }
                 Incoming::Pty(PtyEvent::Title(title)) => {
-                    self.title = Some(title);
+                    // A program sets the title, and it reaches the tab strip, the pane's head, the palette and the window's title: cleaned
+                    // as a name a person types for a tab is (one line, nothing unseen, not a megabyte), and no title at all when nothing is left.
+                    self.title = crate::tabs::clean_title(&title);
                     cx.emit(TerminalEvent::Title);
                 }
                 Incoming::Pty(PtyEvent::ResetTitle) => {
@@ -1963,6 +1965,10 @@ impl Drop for Terminal {
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_size_tests.rs"]
 mod size_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "term_hostile_title_tests.rs"]
+mod term_hostile_title_tests;
 
 #[cfg(test)]
 mod tests {

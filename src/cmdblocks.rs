@@ -62,8 +62,12 @@ impl Rows for Grid<Cell> {
 /// command is typed on, and not the rows they were on when it said so: a line that is longer than the window is wide is
 /// more than one row, and the same line is more rows in a narrower window than it was and fewer in a wider one. So this
 /// goes up that many lines from the one the command is on, and a line is a row with the rows above it that run into it.
-fn prompt_start(rows: &impl Rows, mark: &Mark) -> Line {
-    let top = rows.top();
+///
+/// It stops at `floor` (the first row the prompt may begin on: the one after where the mark before it was typed) and not only at the top
+/// of the history: a program can print a mark on every row (a link of the kind marks are) that says it began 65,535 lines up, or that
+/// stands on a line that never ends, and a walk of all the rows above for each of them is no work for a key press or for a frame.
+fn prompt_start(rows: &impl Rows, mark: &Mark, floor: Line) -> Line {
+    let top = rows.top().max(floor);
     let mut start = mark.line;
     for line in 0..=mark.up {
         if line > 0 {
@@ -85,12 +89,8 @@ fn starts(rows: &impl Rows, found: &[Mark]) -> Vec<Line> {
     let mut starts: Vec<Line> = Vec::with_capacity(found.len());
     let mut before: Option<Line> = None;
     for mark in found {
-        let mut start = prompt_start(rows, mark);
-        if let Some(before) = before
-            && start <= before
-        {
-            start = Line(before.0 + 1);
-        }
+        let floor = before.map_or(rows.top(), |before| Line(before.0 + 1));
+        let start = prompt_start(rows, mark, floor);
         starts.push(Line(start.0.min(mark.line.0)));
         before = Some(mark.line);
     }

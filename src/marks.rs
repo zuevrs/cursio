@@ -29,6 +29,11 @@ const URI: &str = "cursio-mark:prompt";
 /// A folder longer than this is not kept: it is in every mark, and every mark is in the picture of the screen.
 const CWD_LONGEST: usize = 400;
 
+/// A mark's id is longer than this only when a program wrote it: with every number at its largest and a folder of `CWD_LONGEST` bytes
+/// that is all percent-encoding it is about 1,300 bytes. A link of the mark's kind with a longer id is not read as a mark, for it is
+/// read again on each row of every frame, and a program can make it as long as a screen's worth of bytes.
+const ID_LONGEST: usize = 2048;
+
 /// A prompt that the shell said it drew, and what it said of the command typed at it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mark {
@@ -185,7 +190,12 @@ fn last_mark(grid: &Grid<Cell>) -> Option<Mark> {
 
 fn link(grid: &Grid<Cell>, line: Line) -> Option<Mark> {
     let link = grid[line][Column(0)].hyperlink()?;
-    (link.uri() == URI).then(|| Mark::parse(line, link.id()))
+    is_mark(&link).then(|| Mark::parse(line, link.id()))
+}
+
+/// Whether a link on the first cell of a row is a mark and not something a program drew in its likeness.
+fn is_mark(link: &Hyperlink) -> bool {
+    link.uri() == URI && link.id().len() <= ID_LONGEST
 }
 
 /// The shell said the command typed at the last prompt is run, at `now`. Said again, or said with no prompt that it could
@@ -228,7 +238,7 @@ pub fn scan(grid: &Grid<Cell>, from: Line, to: Line) -> Vec<Mark> {
 /// is asked in every frame, and `scan` would read all of them for one answer of yes or no.
 pub fn any(grid: &Grid<Cell>, from: Line, to: Line) -> bool {
     (from.0.max(grid.topmost_line().0)..=to.0.min(grid.bottommost_line().0))
-        .any(|line| grid[Line(line)][Column(0)].hyperlink().is_some_and(|link| link.uri() == URI))
+        .any(|line| grid[Line(line)][Column(0)].hyperlink().is_some_and(|link| is_mark(&link)))
 }
 
 /// The prompts there are in the history and on the screen, the oldest first. A scan of the rows, which a key press can
