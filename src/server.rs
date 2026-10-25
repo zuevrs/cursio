@@ -218,11 +218,19 @@ struct PaneInner {
     stop_watch: crate::stop_watch::StopWatch,
     /// What the server let go of while nobody looked at the pane, and when the pane was last wanted (see `server_light`).
     light: light::Light,
+    /// Whether the helper has been told of to its parent for the quiet spell it is in, and what the windows were last told of it (see `server_quiet`).
+    quiet: quiet::Quiet,
     #[cfg(test)]
     stop_clock: Option<Arc<Mutex<Instant>>>,
 }
 
 impl PaneInner {
+    /// How long the program in the pane has printed nothing: the one measure of silence that `explain` (`cursio wait --state stalled`) and the
+    /// watch for a quiet helper (`server_quiet`) both take, so that the two never disagree about what silence is.
+    fn silence(&self) -> Duration {
+        self.printed.elapsed()
+    }
+
     fn stop_now(&self, wall: Instant) -> Instant {
         #[cfg(test)]
         if let Some(clock) = &self.stop_clock {
@@ -572,7 +580,12 @@ fn format_child_clause(r: &ChildReport) -> String {
         AgentState::Error => format!(
             "pane {pane} ({who}) failed in {dur}: \"{detail}\" (read all of it: cursio read {pane})"
         ),
-        AgentState::Working => format!("pane {pane} ({who}) is working: \"{detail}\""),
+        // Only a helper that has gone quiet is reported while it works (`server_quiet`): it says what is known, which is how long, and
+        // what the helper last said it was doing. Never that it hung: a long build is quiet and fine.
+        AgentState::Working => {
+            let said = if detail.is_empty() { String::new() } else { format!("; it last said it was doing: \"{detail}\"") };
+            format!("pane {pane} ({who}) has shown nothing for {}{said} (read it: cursio read {pane})", quiet::silence_words(r.duration.as_secs()))
+        }
     }
 }
 
@@ -589,7 +602,12 @@ pub(crate) fn format_merged_child_reports(reports: &[ChildReport], dropped: usiz
     }
     let count = reports.len();
     let clauses: Vec<String> = reports.iter().map(format_child_clause).collect();
-    let base = format!("[cursio] {count} agents finished: {}", clauses.join("; "));
+    // A quiet helper has not finished: its clause stands as it is when one is told with others.
+    let base = if reports.iter().any(|r| r.state == AgentState::Working) {
+        format!("[cursio] {}", clauses.join("; "))
+    } else {
+        format!("[cursio] {count} agents finished: {}", clauses.join("; "))
+    };
     append_dropped_notice(base, dropped)
 }
 
@@ -955,6 +973,7 @@ impl Pane {
             chat: (!inner.chat_over).then(|| self.chat.clone()).flatten(),
             pid: Some(self.pid).filter(|&pid| pid > 0),
             parent: self.parent(),
+            quiet: inner.quiet.shown,
         }
     }
 
@@ -1801,6 +1820,7 @@ impl Server {
                 turn_started_at: Instant::now(),
                 stop_watch: crate::stop_watch::StopWatch::new(),
                 light: light::Light::new(),
+                quiet: quiet::Quiet::default(),
                 stop_clock: None,
             }),
             master: File::open("/dev/null").unwrap(),
@@ -2108,6 +2128,7 @@ impl Server {
                 turn_started_at: Instant::now(),
                 stop_watch: crate::stop_watch::StopWatch::new(),
                 light: light::Light::new(),
+                quiet: quiet::Quiet::default(),
                 #[cfg(test)]
                 stop_clock: None,
             }),
@@ -3181,7 +3202,7 @@ impl Server {
                         None
                     }
                 });
-            let silence_secs = inner.printed.elapsed().as_secs_f64();
+            let silence_secs = inner.silence().as_secs_f64();
             drop(inner);
             let child_pids = if pane.pid != 0 {
                 procinfo::child_tree(pane.pid as i32)
@@ -4909,6 +4930,7 @@ fn watch_panes(watching: std::sync::Weak<Server>) {
             return;
         };
         let panes: Vec<Arc<Pane>> = lock(&server.panes).values().cloned().collect();
+        let quiet_after = quiet::quiet_after();
         looked.retain(|id, _| panes.iter().any(|pane| pane.id == *id));
         ports_looks.retain(|id, _| panes.iter().any(|pane| pane.id == *id));
         for pane in panes {
@@ -4919,6 +4941,8 @@ fn watch_panes(watching: std::sync::Weak<Server>) {
             if over {
                 continue;
             }
+            // A helper that has gone quiet is told of to its parent: a pane with no parent costs one lock of its parent's name and no more.
+            server.watch_quiet(&pane, quiet_after);
             let fd = pane.master.as_raw_fd();
             let Some((process, cwd)) = procinfo::foreground(fd, looked.entry(pane.id).or_default()) else {
                 continue;
@@ -5202,6 +5226,10 @@ mod idle_tests;
 #[path = "server_light.rs"]
 mod light;
 
+/// A helper that has shown nothing for 15 minutes: its parent is told once for the quiet spell, and the windows say how long on its card.
+#[path = "server_quiet.rs"]
+mod quiet;
+
 /// The lightening of a pane: what comes back is what went, line for line, and nothing is let go of that a window might be looking at.
 #[cfg(test)]
 #[path = "server_light_tests.rs"]
@@ -5232,6 +5260,12 @@ mod scroll_setting_tests;
 #[cfg(test)]
 #[path = "server_remote_parent_tests.rs"]
 mod remote_parent_tests;
+
+/// The watch for a helper that has shown nothing for 15 minutes (b27): quiet after the limit and not before, told once for a spell, never for a pane
+/// without a parent or one that asks, and what each kind of parent receives.
+#[cfg(test)]
+#[path = "server_quiet_tests.rs"]
+mod quiet_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
@@ -6964,6 +6998,7 @@ sleep 6
                 turn_started_at: Instant::now(),
                 stop_watch: crate::stop_watch::StopWatch::new(),
                 light: light::Light::new(),
+                quiet: quiet::Quiet::default(),
                 stop_clock: None,
             }),
             master: File::open("/dev/null").unwrap(),

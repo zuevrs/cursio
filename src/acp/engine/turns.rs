@@ -501,6 +501,15 @@ impl Engine {
         match wake.state {
             AgentState::Working => {
                 self.ended_children.remove(&wake.child_pane);
+                // A helper that has shown nothing for a quarter of an hour (`server_quiet`): the one Working wake that carries a report. Its
+                // Thread keeps the sentence as a note and the model is told, as for a helper that asks or finishes.
+                if let (Some(report), Some(note), false) = (wake.report.clone(), wake.message.as_deref(), wake.waited) {
+                    let note = cut(note.trim(), 300);
+                    self.window(out, chat::Event::Note { text: note.clone(), bad: false });
+                    let shown = self.look.yellow(&format!("  {note}"));
+                    self.note(out, &shown);
+                    self.deliver_wake_report(report, out);
+                }
                 return;
             }
             AgentState::Waiting => {
