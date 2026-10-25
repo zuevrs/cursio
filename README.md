@@ -28,7 +28,7 @@ The coding agents are not in the app. Install the ones you use, such as Claude C
 
 **5. A command line, for people and for agents.** `cursio` is also its own command line. `cursio ps`, `cursio send`, `cursio read`, `cursio wait` and `cursio answer` drive the panes; `cursio git`, `cursio worktree` and `cursio checkpoint` have a command line of their own; `cursio mcp` gives any agent that speaks the Model Context Protocol the panes and a browser as tools. Automations start an agent or a command by themselves, on a time or on an event.
 
-[docs/REFERENCE.md](docs/REFERENCE.md) has the shortcuts, the settings and every command.
+[docs/GUIDE.md](docs/GUIDE.md) goes through all of it, and [docs/REFERENCE.md](docs/REFERENCE.md) has the shortcuts, the settings and every command.
 
 ## What it is not
 

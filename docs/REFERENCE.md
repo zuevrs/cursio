@@ -1,6 +1,6 @@
 # Reference
 
-The tables of Cursio: its command line, its settings, its shortcuts, and how its code is put together. The [README](../README.md) says what Cursio is.
+The tables of Cursio: its command line, its settings, its shortcuts, and how its code is put together. The [README](../README.md) says what Cursio is, and the [guide](GUIDE.md) goes through what it does.
 
 ## Command line
 
@@ -174,7 +174,7 @@ The rest are in tables of their own; a table is a section of the file (`[font]`)
 | Interface bigger, smaller, back to 100% | ⌥⌘=, ⌥⌘-, ⌥⌘0 |
 | Light and dark | ⇧⌘L |
 
-The keys that work from anywhere (show the window, answer agents, dictation, point at the screen, the quick-entry bar) are in `[hotkey]`, `[rail]`, `[voice]`, `[region]` and `[quick_entry]` of the config.
+The keys that work from anywhere (show the window, answer agents, dictation, point at the screen, the quick-entry bar) are in `[hotkey]`, `[rail]`, `[voice]`, `[region]` and `[quick_entry]` of the config, and the [guide](GUIDE.md#from-anywhere) lists them.
 
 ## Working on the code
 
