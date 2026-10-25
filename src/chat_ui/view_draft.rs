@@ -471,10 +471,13 @@ impl ChatView {
                 let _ = self.terminal.read(cx).send_chat(&chat::Input::Say { text, files });
             }
         }
-        if log.told == self.told {
+        // A step of the pace of the answer that is being written changes what is in view with no change in the log (see `reveal`).
+        if log.told == self.told && !std::mem::take(&mut self.reveal.dirty) {
             return;
         }
         let told = log.told;
+        let away = self.list.read(cx).is_scrolled_up();
+        self.reveal.advance(log, &self.said_blocks, away, reveal::allowed(), reveal::clock(cx));
         // Whom it is with, and where the head of the agent is wanted: from where the agent became another, and from the first turn of a
         // conversation that nobody here began.
         if !log.who.is_empty() && log.who != self.who {

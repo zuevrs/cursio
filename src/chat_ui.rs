@@ -757,7 +757,9 @@ pub struct ChatView {
     /// The rows of the list from `from` on: which item and block each is of, and what tells it from what it was.
     rows: Vec<RowEntry>,
     /// Cached blocks of `Item::Said(text)` by item index, so cutting into blocks and allocating `SharedString`s runs only for changed blocks.
-    said_blocks: RefCell<HashMap<usize, CachedSaid>>,
+    said_blocks: SaidCache,
+    /// How much of the answer that is being written is in view, and the task that asks for the next step (`reveal`).
+    reveal: reveal::Reveal,
     sigs: Vec<u64>,
     /// How many of the last rows were messages that wait their turn, when it was last looked at: only those can be taken back.
     waiting: usize,
@@ -1208,7 +1210,7 @@ impl ChatView {
         let slots = terminal.read(cx).chat().map(|log| slots_when(thought_rows, history, &log.items, &heads, &tree, 0, &[], None)).unwrap_or_default();
         let sigs = terminal.read(cx).chat().map(|log| signatures_from_with_tree(log, &slots, from, &tree)).unwrap_or_default();
         let render_summary = terminal.read(cx).chat().map(|log| RenderSummary::compute(log, &tree)).unwrap_or_default();
-        let said_blocks = RefCell::new(HashMap::new());
+        let said_blocks = SaidCache::default();
         let rows = terminal
             .read(cx)
             .chat()
@@ -1305,6 +1307,7 @@ impl ChatView {
             list,
             rows,
             said_blocks,
+            reveal: reveal::Reveal::default(),
             sigs,
             waiting,
             slots,

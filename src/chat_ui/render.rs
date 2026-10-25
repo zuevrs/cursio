@@ -120,6 +120,8 @@ impl Render for ChatView {
         let plain_fresh = self.states.read(cx).plain_fresh(cx);
         let wants_middle = self.wants_middle(cx);
 
+        // The answer that is being written comes into view by whole words, at a pace that follows the stream (see `reveal`).
+        self.reveal_frame(cx);
         // The end of the list glides in its box while the reader follows it and motion is wanted (see `glide`).
         self.find_end(cx);
         // While a turn is at work the end of the list rests above the card, with room under it, and the room goes when the turn ends (see `rest`).

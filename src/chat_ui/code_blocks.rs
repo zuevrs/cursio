@@ -241,6 +241,62 @@ pub(super) struct CachedSaid {
     pub(super) block_sigs: Arc<[u64]>,
 }
 
+/// What the blocks of the answers are cached in, and how much of the answer that is being written is in view (`reveal`): the cut is read where
+/// the blocks are made, so that the rows, their parts, their signatures and the words that are drawn all go by the same part of the text.
+pub(super) trait SaidStore {
+    fn map(&self) -> &RefCell<HashMap<usize, CachedSaid>>;
+
+    /// The item that is paced and how many bytes of its text are in view; none when no answer is.
+    fn cut(&self) -> Option<(usize, usize)> {
+        None
+    }
+
+    /// The part of `text`, the answer of item `ix`, that is in view.
+    fn shown<'a>(&self, ix: usize, text: &'a str) -> &'a str {
+        match self.cut() {
+            Some((paced, bytes)) if paced == ix && bytes < text.len() && text.is_char_boundary(bytes) => &text[..bytes],
+            _ => text,
+        }
+    }
+}
+
+impl SaidStore for RefCell<HashMap<usize, CachedSaid>> {
+    fn map(&self) -> &RefCell<HashMap<usize, CachedSaid>> {
+        self
+    }
+}
+
+/// The cache of the blocks of the answers of a Thread, with the cut of the one that is paced.
+#[derive(Default)]
+pub(super) struct SaidCache {
+    map: RefCell<HashMap<usize, CachedSaid>>,
+    cut: std::cell::Cell<Option<(usize, usize)>>,
+}
+
+impl SaidCache {
+    pub(super) fn set_cut(&self, cut: Option<(usize, usize)>) {
+        self.cut.set(cut);
+    }
+}
+
+impl SaidStore for SaidCache {
+    fn map(&self) -> &RefCell<HashMap<usize, CachedSaid>> {
+        &self.map
+    }
+
+    fn cut(&self) -> Option<(usize, usize)> {
+        self.cut.get()
+    }
+}
+
+impl std::ops::Deref for SaidCache {
+    type Target = RefCell<HashMap<usize, CachedSaid>>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.map
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct RowEntry {
     pub(super) ix: usize,
@@ -365,11 +421,10 @@ fn finish_cached_said(
     entry
 }
 
-pub(super) fn ensure_split_said(
-    cache: &RefCell<HashMap<usize, CachedSaid>>,
-    ix: usize,
-    text: &str,
-) -> Option<CachedSaid> {
+pub(super) fn ensure_split_said(cache: &impl SaidStore, ix: usize, text: &str) -> Option<CachedSaid> {
+    // The answer that is being written is cut into blocks as far as it is in view, and no further (`reveal`).
+    let text = cache.shown(ix, text);
+    let cache = cache.map();
     if !might_split_said(text) {
         return None;
     }
@@ -388,7 +443,9 @@ pub(super) fn ensure_split_said(
     Some(finish_cached_said(cache, ix, text, len, hash, true, cut))
 }
 
-pub(super) fn ensure_said(cache: &RefCell<HashMap<usize, CachedSaid>>, ix: usize, text: &str) -> CachedSaid {
+pub(super) fn ensure_said(cache: &impl SaidStore, ix: usize, text: &str) -> CachedSaid {
+    let text = cache.shown(ix, text);
+    let cache = cache.map();
     let len = text.len();
     let hash = hash_of(&text);
     if let Some(found) = cache.borrow().get(&ix).filter(|c| c.len == len && c.hash == hash) {
@@ -408,7 +465,7 @@ pub(super) fn build_rows_range(
     from: usize,
     range: std::ops::Range<usize>,
     last_footer: Option<usize>,
-    said_blocks: &RefCell<HashMap<usize, CachedSaid>>,
+    said_blocks: &impl SaidStore,
 ) -> Vec<RowEntry> {
     let mut out = Vec::with_capacity(range.len());
     let start = range.start.max(from).min(log.items.len());
@@ -447,11 +504,16 @@ pub(super) fn build_rows_range(
             }
             continue;
         }
+        // What is in view of the answer that is being written is part of what the row is: it is measured again when more of it is shown.
+        let sig = match said_blocks.cut() {
+            Some((paced, bytes)) if paced == ix => hash_of(&(item_sig, bytes)),
+            _ => item_sig,
+        };
         out.push(RowEntry {
             ix,
             part: 0,
             parts_len: 1,
-            sig: item_sig,
+            sig,
         });
     }
     out
