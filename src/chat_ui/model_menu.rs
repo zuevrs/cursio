@@ -16,8 +16,11 @@
 //! as Synara's). The block is the body of what was a card beside the row (`effort_card`), and the panel is as wide as it needs. An agent whose
 //! levels are not such an order keeps the row and its list.
 
+mod inside;
+
 use super::effort_card::{self, CardEvent, EffortCard};
 use super::*;
+use inside::Inside;
 use gpui_kit::base::POPUP_PRIORITY;
 use gpui_kit::base::actions::{Cancel, Confirm, SelectDown, SelectLeft, SelectRight, SelectUp};
 use gpui_kit::component::popover::Popover;
@@ -739,7 +742,10 @@ impl Render for ModelMenu {
         }
         // The panel is as wide as the block needs (it is as wide as the card was, and the air of the panel at each side of it) where there is one.
         let panel = if self.block.is_some() { px(effort_card::CARD_W) + gpui_kit::px(8.0) } else { px(PANEL) };
-        named(
+        // The menu stands inside the PANE, which is less than the window where a rail, a panel or another pane is beside it (`inside`). A pane that no
+        // frame has drawn yet is no limit: the library keeps the menu inside the window.
+        let pane = self.view.upgrade().and_then(|view| view.read(cx).rest.marks.pane_span());
+        let menu = named(
             div()
                 .id("chat-model-menu")
                 .flex()
@@ -769,7 +775,8 @@ impl Render for ModelMenu {
                         .child(bounds_mark(menu.clone(), false)),
                 ),
             || "chat-model-menu".to_string(),
-        )
+        );
+        Inside::new(pane, EDGE, menu).into_any_element()
     }
 }
 
