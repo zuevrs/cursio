@@ -957,7 +957,7 @@ pub fn pane_tools() -> Vec<Tool> {
         Tool::new(
             "pane_spawn",
             "Start a pane",
-            "Start a new pane for a shell or a program that is not an agent, in `cwd` if named, running `run` if given; to start a coding agent (claude, codex, opencode, pi, omp, cursor), use `agent_start` instead.",
+            "Start a new pane for a shell or a program that is not an agent, in `cwd` if named, running `run` if given; to start a coding agent (claude, codex, opencode, pi, omp, cursor), use `agent_start` instead. A `run` that starts a helper with more power than its Manager has is refused whole: exit 5, words that begin `refused:`, no pane made; the Manager's person can start it by hand.",
             Group::Panes,
             Effect::Acts,
             vec![
@@ -1020,7 +1020,7 @@ pub fn pane_tools() -> Vec<Tool> {
         Tool::new(
             "agent_start",
             "Start an agent",
-            "Starts a coding agent in a new pane (`claude`, `codex`, `omp`, `pi`, `opencode`, `cursor`): a plain agent name opens a Thread, and a command with flags or shell syntax runs in its own terminal. Call `agent_list` first to see which agents are installed and signed in, and ask the person before choosing a stronger model than the one you run on, or a paid one when a free one will do. Unlike `pane_spawn`, the child shows in this pane's subagent bar, wakes this pane when it finishes or needs input, takes `prompt` (and `wait: true`) in one call, and its answer is read with `pane_read`.",
+            "Starts a coding agent in a new pane (`claude`, `codex`, `omp`, `pi`, `opencode`, `cursor`): a plain agent name opens a Thread, and a command with flags or shell syntax runs in its own terminal. Call `agent_list` first to see which agents are installed and signed in; ask the person before a stronger or a paid model. Unlike `pane_spawn`, the child shows in this pane's subagent bar, wakes this pane when it finishes or needs input, takes `prompt` (and `wait: true`) in one call, and its answer is read with `pane_read`. A helper that asks for more power than its Manager has is refused whole: exit 5, words that begin `refused:`, no pane made; the Manager's person can start it by hand.",
             Group::Panes,
             Effect::Does,
             vec![
@@ -1121,10 +1121,12 @@ pub fn pane_tools() -> Vec<Tool> {
             "tab_open",
             "Open a tab of panes",
             "Open one new tab behind the current tab with a pane for each command in `commands` (or one shell when left \
-             out), arranged by `layout` (`top`, `row`, `col`, or `grid`). Says the tab number and its pane numbers. The person is \
+             out), arranged by `layout`. Says the tab number and its pane numbers. The person is \
              told with a note that has a Go button. With `focus` you ask for the tab to come to the front, which the window does only \
              when the person turned on `agents_may_focus` (off by default); otherwise the tab stays behind and the answer says `the \
-             person was asked`, which is an answer and not a failure.",
+             person was asked`, which is an answer and not a failure. A command that starts a helper with more power than its Manager \
+             has is refused whole, with its tab: exit 5, words that begin `refused:`, nothing opens; the Manager's person can start it \
+             by hand.",
             Group::Panes,
             Effect::Acts,
             vec![
@@ -1641,12 +1643,14 @@ pub fn project_tools() -> Vec<Tool> {
         Tool::new(
             "worktree_new",
             "Make a task",
-            "Make a task: a git worktree of its own, next to the project, on a new branch cursio/NAME that begins at `base` \
-             (where the project is when left out), with the project's .env files copied. Helpers that write files at the same \
-             time each get a Worktree of their own (a Task each on the Board, with its own diff); helpers that only read do \
-             not need one. With `agent` (claude, codex, omp, pi, opencode, cursor-agent, gemini), that agent is started in it \
+            "Make a task: a git worktree of its own, next to the project, on a new branch cursio/NAME that begins at `base`, \
+             with the project's .env files copied. Helpers that write files at the same \
+             time each get a Worktree of their own; helpers that only read do \
+             not need one. With `agent`, that agent is started in it \
              as a Thread helper of this pane (and takes `prompt` and `wait: true` in one call). Says the folder, the branch \
-             and the pane. The project's setup command (.cursio/worktree.toml) is run only with setup=true.",
+             and the pane. The project's setup command (.cursio/worktree.toml) is run only with setup=true. A helper that asks \
+             for more power than its Manager has is refused whole, before anything is made: exit 5, words that begin \
+             `refused:`; the Manager's person can start it by hand.",
             Group::Project,
             Effect::Does,
             vec![
@@ -3209,6 +3213,7 @@ mod tests {
     mod orch_stop;
     mod prompt_limit;
     mod answer_guard;
+    mod power_words;
 
     fn words(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()
