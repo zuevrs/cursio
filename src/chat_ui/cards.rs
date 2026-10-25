@@ -399,10 +399,15 @@ pub(super) enum Risk {
 /// How freely the agent acts in the mode with this value and this name. The agents word it as they like (`bypassPermissions`,
 /// `acceptEdits`, `plan`, `read-only`, `workspace-write`, `full-access`), so it is the words that tell; a mode that is not known by
 /// them is taken to be careful, which is what a chip that says nothing alarming should mean when nothing is known.
+///
+/// `dontAsk` (Claude's "Don't Ask": "deny if not pre-approved") is NOT among the words of `Free` since b190: that mode never asks because
+/// it refuses what it was not told it may do, so it is the most careful one there is, and a shield with the colour of a warning on it
+/// told a person the opposite of what the mode does. What leaves an agent free is worded by the agents as `bypass`, `full access`,
+/// `yolo`, `never ask` or `no approval`, and those stay.
 pub(super) fn risk_of(value: &str, name: &str) -> Risk {
     let words = format!("{value} {name}").to_lowercase().replace(['-', '_'], " ");
     let has = |any: &[&str]| any.iter().any(|word| words.contains(word));
-    if has(&["bypass", "full access", "danger", "yolo", "dont ask", "dontask", "don't ask", "auto approve", "accept all", "allow all", "never ask", "no approval"]) {
+    if has(&["bypass", "full access", "danger", "yolo", "auto approve", "accept all", "allow all", "never ask", "no approval"]) {
         Risk::Free
     } else if has(&["accept edits", "acceptedits", "auto edit", "autoedit", "workspace write", "auto accept"])
         || words.split(|ch: char| !ch.is_ascii_alphanumeric()).any(|word| word == "auto")

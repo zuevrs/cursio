@@ -167,8 +167,11 @@ use super::*;
             ("workspace-write", "Workspace Write", ModeTone::Edit),
             ("build", "Build", ModeTone::Edit),
             ("bypassPermissions", "Bypass Permissions", ModeTone::Free),
-            ("dontAsk", "Don't Ask", ModeTone::Free),
-            ("dontAsk", "Skip prompts", ModeTone::Free),
+            // Mended to the NEW fact (b190): these two said `Free`, but Claude's `dontAsk` denies what is not pre-approved, so it is not
+            // the mode that does what it likes. Its words give it the kind they are of: "ask" is a word of `Ask`, and "Skip prompts" is
+            // a name that none of the kinds names (`Quiet`). Both are the one neutral look, without the warning colour or the shield.
+            ("dontAsk", "Don't Ask", ModeTone::Ask),
+            ("dontAsk", "Skip prompts", ModeTone::Quiet),
             ("full-access", "Full Access", ModeTone::Free),
             ("default", "Default (read-only)", ModeTone::Ask),
             ("mode", "Ask/Chat", ModeTone::Ask),
