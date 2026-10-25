@@ -5047,7 +5047,7 @@ fn watch_panes(watching: std::sync::Weak<Server>) {
                 continue;
             }
             // A helper that has gone quiet is told of to its parent: a pane with no parent costs one lock of its parent's name and no more.
-            server.watch_quiet(&pane, quiet_after);
+            server.watch_quiet(pane, quiet_after);
             let fd = pane.master.as_raw_fd();
             let Some((process, cwd)) = procinfo::foreground(fd, looked.entry(pane.id).or_default()) else {
                 continue;
