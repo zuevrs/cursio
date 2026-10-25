@@ -888,6 +888,10 @@ pub enum Reply {
         /// before the server has any wake to send for it. A server from before says none.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         parent: Option<u32>,
+        /// The whole minutes that the pane, a helper at work, has shown nothing, from the limit of 15 (`server_quiet`): what a card says in place
+        /// of the state's word. None for a pane that is not quiet, and from a server from before, which never said it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        quiet: Option<u64>,
     },
     /// The Ask dialog that the program in a pane has open over the Tern Surface Protocol, or that it has none now.
     Ask { pane: u32, ask: Option<crate::tsp::Ask> },
@@ -1381,6 +1385,7 @@ mod tests {
             chat: None,
             pid: Some(4242),
             parent: Some(2),
+            quiet: Some(17),
         };
         let bytes = control(&reply);
         let Outgoing::Reply(read) = read_raw(&mut &bytes[..]).unwrap().into_outgoing().unwrap() else {
@@ -1392,7 +1397,7 @@ mod tests {
         assert!(!String::from_utf8_lossy(&bytes).contains("chat"));
         assert!(String::from_utf8_lossy(&bytes).contains(r#""pid":4242"#) && String::from_utf8_lossy(&bytes).contains(r#""parent":2"#));
         // A pane that nobody began has no parent to say, and one that was told of no pid says none.
-        let bare = control(&Reply::Info { pane: 3, process: "zsh".into(), cwd: None, status: None, ports: Vec::new(), chat: None, pid: None, parent: None });
+        let bare = control(&Reply::Info { pane: 3, process: "zsh".into(), cwd: None, status: None, ports: Vec::new(), chat: None, pid: None, parent: None, quiet: None });
         assert!(!String::from_utf8_lossy(&bare).contains("pid") && !String::from_utf8_lossy(&bare).contains("parent"));
 
         // What a server of the build before this one sends: no key, and no word that it gives them, no pid and no parent.
@@ -1400,7 +1405,7 @@ mod tests {
         let read: Reply = serde_json::from_slice(old).unwrap();
         assert_eq!(
             read,
-            Reply::Info { pane: 3, process: "zsh".into(), cwd: None, status: None, ports: Vec::new(), chat: None, pid: None, parent: None }
+            Reply::Info { pane: 3, process: "zsh".into(), cwd: None, status: None, ports: Vec::new(), chat: None, pid: None, parent: None, quiet: None }
         );
         let old = br#"{"Welcome":{"version":2,"server_id":7,"pid":1,"panes":[]}}"#;
         let Reply::Welcome { chat_tokens, plugins, manager, .. } = serde_json::from_slice(old).unwrap() else { panic!("not a welcome") };
@@ -1439,6 +1444,7 @@ mod tests {
             chat: key.clone(),
             pid: None,
             parent: None,
+            quiet: None,
         });
         assert!(String::from_utf8_lossy(&said).contains(r#""chat":"00112233445566778899aabbccddeeff""#));
         let Outgoing::Reply(Reply::Info { chat, .. }) = read_raw(&mut &said[..]).unwrap().into_outgoing().unwrap() else { panic!("not an info") };

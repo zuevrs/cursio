@@ -579,6 +579,9 @@ struct Shared {
     manager: AtomicBool,
     /// Maps a child pane to its `parent_pane` when spawned as a subagent.
     parent_panes: Mutex<HashMap<u32, u32>>,
+    /// The whole minutes that a helper at work has shown nothing, from the limit of 15, as the server says (`Reply::Info::quiet`): the cards
+    /// of the Board and the rows of the List say it in place of the state's word. A pane that is not quiet is not in it.
+    quiet_panes: Mutex<HashMap<u32, u64>>,
     /// The panes whose agent a person marked as a manager, as the server says (`PaneInfo::manager`, `Reply::Manager`): the mark is the
     /// person's word and the server keeps it, so that every window shows it.
     managers: Mutex<HashSet<u32>>,
@@ -782,6 +785,7 @@ impl Session {
             chat_tokens: AtomicBool::new(open.chat_tokens),
             manager: AtomicBool::new(open.manager),
             parent_panes: Mutex::new(parent_panes),
+            quiet_panes: Mutex::new(HashMap::new()),
             managers: Mutex::new(managers),
             feeds: Mutex::new(HashMap::new()),
             shell_pids: Mutex::new(HashMap::new()),
@@ -992,6 +996,7 @@ impl Session {
                 chat_tokens: AtomicBool::new(true),
                 manager: AtomicBool::new(true),
                 parent_panes: Mutex::new(parent_panes),
+            quiet_panes: Mutex::new(HashMap::new()),
                 managers: Mutex::new(managers),
                 feeds: Mutex::new(HashMap::new()),
                 shell_pids: Mutex::new(HashMap::new()),
@@ -1008,6 +1013,20 @@ impl Session {
     /// Returns the `parent_pane` of `child`, if any.
     pub fn parent_pane(&self, child: u32) -> Option<u32> {
         lock(&self.shared.parent_panes).get(&child).copied()
+    }
+
+    /// The whole minutes that the helper in `pane` has shown nothing while it works, when the server says it has shown none for 15 or more.
+    pub fn quiet_minutes(&self, pane: u32) -> Option<u64> {
+        lock(&self.shared.quiet_panes).get(&pane).copied()
+    }
+
+    /// Says that `pane` has shown nothing for `minutes`, as the server's `Info` does.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub fn set_quiet_for_test(&self, pane: u32, minutes: Option<u64>) {
+        match minutes {
+            Some(minutes) => lock(&self.shared.quiet_panes).insert(pane, minutes),
+            None => lock(&self.shared.quiet_panes).remove(&pane),
+        };
     }
 
     /// Direct children of `parent` (`parent_pane(child) == Some(parent)`), in pane-id order.
@@ -1654,7 +1673,11 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                     sink.restore(cols, rows, &data);
                 }
             }
-            Outgoing::Reply(Reply::Info { pane, process, cwd, status, ports, chat, pid, parent }) => {
+            Outgoing::Reply(Reply::Info { pane, process, cwd, status, ports, chat, pid, parent, quiet }) => {
+                match quiet {
+                    Some(minutes) => lock(&shared.quiet_panes).insert(pane, minutes),
+                    None => lock(&shared.quiet_panes).remove(&pane),
+                };
                 // What the window cannot know of a pane that it made, and `Welcome` told only of the panes that were there then.
                 if let Some(pid) = pid.filter(|&pid| pid > 0) {
                     lock(&shared.shell_pids).insert(pane, pid);
@@ -2611,6 +2634,7 @@ mod tests {
             chat: key.and_then(chat::Token::parse),
             pid: None,
             parent: None,
+            quiet: None,
         }
     }
 
@@ -2702,6 +2726,7 @@ mod tests {
             chat: serde_json::from_str("\"1\"").ok(),
             pid: None,
             parent: None,
+            quiet: None,
         });
         until_told(&mut third_rx);
         third.feed(&printed(&format!("1;{HELLO}")));
@@ -2961,6 +2986,7 @@ sleep 30
             chat: None,
             pid,
             parent,
+            quiet: None,
         };
         let (_first, mut first_rx) = looked_at(&session, 21);
         let (_second, mut second_rx) = looked_at(&session, 22);
