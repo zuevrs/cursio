@@ -929,6 +929,16 @@ pub(super) fn shared_block_view(
     }
 }
 
+/// A block of code, or the card of a diagram, that comes into an answer that is being written takes the rise that a row takes when it comes
+/// (`motion::arrive`), once: its key is its own place in the answer, so a block that goes on growing line by line does not begin again. The
+/// words of an answer are paced by `reveal`; a block cannot be shown by the word, and it is what comes whole.
+pub(super) fn rise_once(block: AnyElement, kind: &SharedBlock, ix: usize, at: usize, writing: bool) -> AnyElement {
+    if !(writing && matches!(kind, SharedBlock::Code { .. }) && widgets::moves()) {
+        return block;
+    }
+    motion::arrive(div().w_full().child(block), Some(fade_key(ix, 0x0b10_c000 + at as u64)))
+}
+
 /// What the agent says: Markdown, set in the parts that `blocks` cuts it into. What it said in a turn is copied from the end of the turn
 /// (see `footer_row`); a block of code has a way to copy itself, and a block of a diagram, a picture or a table is a card with the
 /// drawing of it (see `visual`). `writing` is the agent still saying it: a block that is not closed yet is shown as its source.
@@ -959,7 +969,8 @@ pub(super) fn said_row(text: &str, ix: usize, writing: bool, theme: Theme, mono:
             on_menu.update(cx, |this, cx| this.open_msg_menu(ix, event.position, window, cx)).ok();
         })
         .children((0..parts.len()).map(|at| {
-            shared_block_view(&parts[at], ix, at, open_at == Some(at), theme, mono, view, cx)
+            let block = shared_block_view(&parts[at], ix, at, open_at == Some(at), theme, mono, view, cx);
+            rise_once(block, &parts[at], ix, at, writing)
         }));
     let body = match view.read_with(cx, |this, cx| this.stop_handle(&format!("msg-row-{ix}"), cx)).ok() {
         Some(stop) => crate::controls::key_stop(body, &stop, format!("msg-row-{ix}"), &theme),
@@ -982,7 +993,7 @@ pub(super) fn said_part_row(
     _window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let Some((slot, block, open_block, arrival, hit, who)) = view
+    let Some((slot, block, open_block, writing, arrival, hit, who)) = view
         .read_with(cx, |this, cx| {
             let log = this.terminal.read(cx).chat()?;
             let Item::Said(text) = log.items.get(ix)? else { return None };
@@ -997,7 +1008,7 @@ pub(super) fn said_part_row(
                 .hit(ix)
                 .filter(|_| first_matching_part(&cached.blocks, this.find.query()) == part);
             let who = (part == 0 && slot.head).then(|| log.who.clone());
-            Some((slot, block, open_block, arrival, hit, who))
+            Some((slot, block, open_block, writing, arrival, hit, who))
         })
         .ok()
         .flatten()
@@ -1015,7 +1026,7 @@ pub(super) fn said_part_row(
             cx.stop_propagation();
             on_menu.update(cx, |this, cx| this.open_msg_menu(ix, event.position, window, cx)).ok();
         })
-        .child(shared_block_view(&block, ix, part, open_block, theme, mono, view, cx));
+        .child(rise_once(shared_block_view(&block, ix, part, open_block, theme, mono, view, cx), &block, ix, part, writing));
     let body = if part == 0 {
         let one = match view.read_with(cx, |this, cx| this.stop_handle(&format!("msg-row-{ix}"), cx)).ok() {
             Some(stop) => crate::controls::key_stop(one, &stop, format!("msg-row-{ix}"), &theme),
