@@ -4,9 +4,10 @@
 #   release/check_dmg.sh Cursio-0.1.0-alpha.1-arm64.dmg [target/Cursio.app]
 #
 # It checks that the image is whole (`hdiutil verify`), mounts it read-only at a folder of its own (nothing under /Volumes), lists
-# what is in it, checks the link to /Applications and the executable bit, checks the app's signature (`codesign --verify --deep
-# --strict`), compares the app with the one that was built when that is given (`diff -r`: no output is the same), lets the image go
-# and then looks that it is no longer attached. Exit 0 when every one holds, 1 at the first that does not. Needs only what macOS has.
+# what is in it, checks the link to /Applications and the executable bit, checks that the app asks for macOS 15.0 as the oldest
+# system (release/check_minimum.sh), checks the app's signature (`codesign --verify --deep --strict`), compares the app with the
+# one that was built when that is given (`diff -r`: no output is the same), lets the image go and then looks that it is no longer
+# attached. Exit 0 when every one holds, 1 at the first that does not. Needs only what macOS has.
 set -eu
 
 die() { echo "check_dmg.sh: FAIL $*" >&2; exit 1; }
@@ -59,6 +60,9 @@ ok "one app, and the link to /Applications"
 exe_name=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
 [ -x "$app/Contents/MacOS/$exe_name" ] || die "$exe_name inside the app is not executable"
 ok "the program inside is executable ($(lipo -archs "$app/Contents/MacOS/$exe_name"), version $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist"))"
+
+sh "$(dirname "$0")/check_minimum.sh" "$app/Contents/Info.plist" || die "the app says another oldest macOS than 15.0"
+ok "the oldest macOS the app asks for is 15.0"
 
 codesign --verify --deep --strict "$app" || die "codesign says the signature of the app in the image does not hold"
 ok "codesign --verify --deep --strict: the signature holds"
