@@ -18,8 +18,7 @@ fn element(picture: Option<ElementShot>) -> PickedElement {
 
 /// A picture of an element in a folder of this run's own, as the browser keeps one.
 fn shot(name: &str) -> ElementShot {
-    let dir = std::env::temp_dir().join(format!("cursio-element-chip-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::testkit::scratch::dir("element-chip");
     let path = dir.join(name);
     std::fs::write(&path, b"the pixels of the element").unwrap();
     ElementShot { path, size: (96, 32) }

@@ -846,6 +846,14 @@ pub enum Setup {
 fn log_of(new: &Path, name: &str) -> PathBuf {
     match git_dir_of(new) {
         Some(admin) => admin.join(SETUP_LOG),
+        // A test build keeps these with the other folders of the test process, which go when it ends.
+        #[cfg(test)]
+        None => {
+            let folder = crate::testkit::scratch::process_dir("setup-logs");
+            let _ = fs::create_dir_all(&folder);
+            private_log_in(&folder, name)
+        }
+        #[cfg(not(test))]
         None => private_log_in(&std::env::temp_dir(), name),
     }
 }

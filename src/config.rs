@@ -31,11 +31,13 @@ pub fn data_dir() -> PathBuf {
     {
         // The folder of a test process is named by its process id and nothing removes it, so a process that is given the id of an earlier
         // one (ids come round) would read what that one saved: the marks of the Sessions panel, for one. The first use in a process empties
-        // it, so that what lies in it is this process's own, and no later use does, or what one test saved would be gone before the next.
+        // it, so that what lies in it is this process's own, and no later use does, or what one test saved would be gone before the next. It is
+        // taken away when the process ends.
         static HOME: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
         HOME.get_or_init(|| {
             let home = std::env::temp_dir().join(format!("cursio-test-home-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&home);
+            crate::testkit::scratch::remove_at_exit(&home);
             home
         })
         .clone()

@@ -1,5 +1,5 @@
-//! The folder that `data_dir()` names in a test process: `$TMPDIR/cursio-test-home-<process id>`. Nothing removes it when the process ends and
-//! process ids come round, so a process that was given the id of an earlier one found what that one had saved: the marks of the Sessions panel
+//! The folder that `data_dir()` names in a test process: `$TMPDIR/cursio-test-home-<process id>`. It is taken away when the process ends (`scratch::remove_at_exit`; a process that
+//! is killed leaves it) and process ids come round, so a process that was given the id of an earlier one found what that one had saved: the marks of the Sessions panel
 //! made two window tests say that a press had "archived the next session" (b128: with the marks planted, 20 of 20 runs were red). The first use
 //! in a process empties the folder, and no later use does, or what one test saved would be gone before the next read it.
 //!

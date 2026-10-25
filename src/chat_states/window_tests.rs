@@ -19,7 +19,7 @@ use crate::probe::{WindowGuard, lock_window};
 
 /// A folder of this run's own where a repository is on `branch`: its HEAD file is all that is read of it.
 fn repository(branch: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("cursio-room-{}-{}", std::process::id(), branch.replace('/', "-")));
+    let dir = crate::testkit::scratch::dir("room").join(branch.replace('/', "-"));
     std::fs::create_dir_all(dir.join(".git")).unwrap();
     std::fs::write(dir.join(".git/HEAD"), format!("ref: refs/heads/{branch}\n")).unwrap();
     dir

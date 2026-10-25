@@ -385,9 +385,8 @@ fn extract_pictures_refuses_https_svg_oversize_parent_escape_and_symlink_outside
 
 #[test]
 fn ask_question_elicit_and_request_permission_carry_pictures_in_ask_event() {
-    let cwd = std::env::temp_dir().join(format!("cursio-ask-pic-engine-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&cwd);
-    std::fs::create_dir_all(&cwd).unwrap();
+    let scratch = crate::testkit::scratch::Scratch::new("ask-pic-engine");
+    let cwd = scratch.create().to_path_buf();
     let png = crate::term_images::encode_uncompressed_png(1, 1, 2, &[9, 9, 9]).unwrap();
     let pic_path = cwd.join("shot.png");
     std::fs::write(&pic_path, &png).unwrap();
@@ -504,6 +503,4 @@ fn ask_question_elicit_and_request_permission_carry_pictures_in_ask_event() {
         perm_details.contains(&Detail::Output("[image]".into())),
         "rejected permission image block must remain [image] in details: {perm_details:?}"
     );
-
-    let _ = std::fs::remove_dir_all(&cwd);
 }

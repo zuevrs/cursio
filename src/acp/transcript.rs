@@ -221,17 +221,26 @@ const MOST_ASK_IMAGE: u64 = 10 << 20;
 /// How long an inline `data:image/...;base64,...` string on `AskPicture` may be (128 KiB).
 const MOST_DATA_URI: usize = 128 * 1024;
 
+/// Where the pictures that a tool or an agent gave are kept: among the temporary files. A test build keeps them with the other folders of
+/// the test process, which go when it ends.
+fn images_dir() -> std::path::PathBuf {
+    #[cfg(test)]
+    return crate::testkit::scratch::process_dir("cursio-images");
+    #[cfg(not(test))]
+    std::env::temp_dir().join("cursio-images")
+}
+
 /// The file that the picture of an `image` block is kept in. A picture is kept only if it says that it is a kind that is shown as it is
 /// (a drawing can ask for more files, and so is not), is base64, is not empty and weighs no more than `MOST_IMAGE`.
 fn kept_picture(content: &Value) -> Option<std::path::PathBuf> {
     let (extension, _, bytes) = decoded_picture_block(content)?;
-    keep_picture(&bytes, extension, &std::env::temp_dir().join("cursio-images")).ok()
+    keep_picture(&bytes, extension, &images_dir()).ok()
 }
 
 /// An `AskPicture` from a base64 `image` content block, saved in `$TMPDIR/cursio-images` with a bounded `data_uri`.
 fn kept_ask_picture(content: &Value) -> Option<crate::chat::AskPicture> {
     let (extension, mime, bytes) = decoded_picture_block(content)?;
-    let path = keep_picture(&bytes, extension, &std::env::temp_dir().join("cursio-images")).ok()?;
+    let path = keep_picture(&bytes, extension, &images_dir()).ok()?;
     Some(crate::chat::AskPicture {
         alt: "image".to_string(),
         uri: super::wire::file_uri(&path),
@@ -368,7 +377,7 @@ fn resolve_ask_picture(alt: &str, target: &str, cwd: &std::path::Path) -> Option
     };
     let canonical = std::fs::canonicalize(&joined).ok()?;
     let in_cwd = std::fs::canonicalize(cwd).is_ok_and(|base| canonical.starts_with(base));
-    let images_dir = std::env::temp_dir().join("cursio-images");
+    let images_dir = images_dir();
     let in_images = std::fs::canonicalize(&images_dir).is_ok_and(|base| canonical.starts_with(base));
     if !in_cwd && !in_images {
         return None;

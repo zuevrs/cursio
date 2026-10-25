@@ -48,7 +48,7 @@ fn room_window(cx: &mut TestAppContext, cwd: &str, said: Vec<Event>) -> (WindowG
 /// A folder named `name` under a folder of this run's own, and a branch in it where `branch` says one (`handoff::branch_of` reads the head
 /// of the repository, so a head is all it takes).
 fn a_folder(parent: &str, name: &str, branch: Option<&str>) -> String {
-    let dir = std::env::temp_dir().join(format!("cursio-room-window-{}", std::process::id())).join(parent).join(name);
+    let dir = crate::testkit::scratch::dir("room-window").join(parent).join(name);
     std::fs::create_dir_all(&dir).unwrap();
     if let Some(branch) = branch {
         std::fs::create_dir_all(dir.join(".git")).unwrap();
