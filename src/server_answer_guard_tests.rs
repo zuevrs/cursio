@@ -355,3 +355,54 @@ fn over_the_wire_an_agents_allow_never_reaches_the_helper_and_its_refusal_does()
     assert_eq!(over_the_wire(&server, &person), Reply::Ok);
     assert!(heard.recv_timeout(WITHIN).is_ok(), "the person's Allow reached the helper");
 }
+
+/// `cursio answer HELPER OPTION` as the caller `from` runs it against this server (`control::answer_on`): over a connection that the server
+/// serves as it serves a command line, it reads the helper's screen, makes the keys, and sends them with the caller's number.
+fn cursio_answer(server: &Arc<Server>, from: Option<u32>, option: Option<&str>) -> Result<i32, String> {
+    let (client, serving) = UnixStream::pair().unwrap();
+    let on = server.clone();
+    std::thread::spawn(move || on.serve(serving));
+    let mut line = Line::over(client).unwrap();
+    control::answer_on(&mut line, HELPER, option, None, from)
+}
+
+#[test]
+fn cursio_answer_by_an_agent_is_refused_at_a_permission_and_goes_through_at_a_refusal_and_at_a_question() {
+    let server = seat(CLAUDE_ASK);
+    for option in ["1", "2"] {
+        let said = cursio_answer(&server, Some(AGENT), Some(option)).expect_err("an agent's allow is refused");
+        assert!(said.starts_with("refused: ") && said.contains(REFUSAL) && said.contains("the Board"), "option {option}: {said}");
+    }
+    assert_eq!(cursio_answer(&server, Some(AGENT), Some("3")), Ok(0), "No, and tell Claude what to do differently");
+    assert_eq!(cursio_answer(&server, Some(AGENT), None), Ok(0), "reading what is asked is not a press");
+    show(&server, QUESTION);
+    for option in ["1", "2", "3"] {
+        assert_eq!(cursio_answer(&server, Some(AGENT), Some(option)), Ok(0), "question, option {option}");
+    }
+    show(&server, QUIET);
+    assert_eq!(cursio_answer(&server, Some(AGENT), Some("1")), Ok(1), "nothing is asked: exit 1, and nothing is pressed");
+}
+
+#[test]
+fn cursio_answer_by_a_person_allows_as_before_whoever_it_is_run_in() {
+    let server = seat(CLAUDE_ASK);
+    for from in [None, Some(SHELL)] {
+        for option in ["1", "2", "3"] {
+            assert_eq!(cursio_answer(&server, from, Some(option)), Ok(0), "from {from:?}, option {option}");
+        }
+    }
+    show(&server, YES_NO);
+    assert_eq!(cursio_answer(&server, None, Some("yes")), Ok(0), "a person says yes to a yes-or-no question");
+    let said = cursio_answer(&server, Some(AGENT), Some("yes")).expect_err("an agent's yes reads as an Allow");
+    assert!(said.contains(REFUSAL), "{said}");
+    assert_eq!(cursio_answer(&server, Some(AGENT), Some("no")), Ok(0), "and its no is a refusal");
+}
+
+#[test]
+fn a_refusal_of_cursio_answer_begins_with_the_word_that_makes_it_exit_five() {
+    // `control::run` takes a message that begins `refused:` for exit 5 (`EXIT_REFUSED`), which the MCP server turns into a tool error.
+    let server = seat(CLAUDE_ASK);
+    let said = cursio_answer(&server, Some(AGENT), Some("1")).expect_err("refused");
+    assert!(said.starts_with("refused:"), "{said}");
+    assert_eq!(control::EXIT_REFUSED, 5);
+}
