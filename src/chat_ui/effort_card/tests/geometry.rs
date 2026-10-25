@@ -60,7 +60,7 @@ fn a_place_is_a_point_along_the_way_between_the_first_stop_and_the_last_on_any_w
 
 #[test]
 fn a_cell_is_smaller_than_the_room_it_has_and_three_rows_of_them_fit_the_track() {
-    assert!(CELL < PITCH);
+    const { assert!(CELL < PITCH) };
     let rows_h = 3.0 * PITCH;
     assert!(rows_h <= TRACK_H - 2.0 * GAP + (PITCH - CELL), "the three rows of cells stand inside the track with air above and below: {rows_h}");
 }
