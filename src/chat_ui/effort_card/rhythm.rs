@@ -16,6 +16,19 @@ use crate::widgets;
 use gpui_kit::{App, Context, Task};
 use std::time::{Duration, Instant};
 
+#[cfg(test)]
+thread_local! {
+    /// How many frames `Asks` has asked for on this thread (a window test is one thread): each timer that goes off is one. A timer that is made
+    /// and called off before it goes off asked for nothing, and the clock of a test that is stepped makes some of those on its way.
+    static FRAMES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// How many frames the cards of this thread have asked for in all: a test reads it before and after a span of time.
+#[cfg(test)]
+pub fn frames_asked() -> u32 {
+    FRAMES.with(std::cell::Cell::get)
+}
+
 /// What time it is for the card: the executor's clock, and in a run that steps motion by hand the motion clock.
 pub fn clock(cx: &App) -> Instant {
     if widgets::step_mode() { widgets::now() } else { cx.background_executor().now() }
@@ -111,15 +124,11 @@ impl Asks {
         }
         let task = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(wait).await;
+            #[cfg(test)]
+            FRAMES.with(|asked| asked.set(asked.get() + 1));
             let _ = this.update(cx, |_, cx| cx.notify());
         });
         self.asleep = Some((due, task));
-    }
-
-    /// Whether a task is asleep: the proof that a card that must not move has made no timer.
-    #[cfg(test)]
-    pub fn is_asleep(&self) -> bool {
-        self.asleep.is_some()
     }
 }
 
