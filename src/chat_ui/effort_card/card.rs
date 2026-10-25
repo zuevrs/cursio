@@ -43,6 +43,8 @@ const LETTER_RISE: f32 = 5.0;
 /// 20 letters are about 170 points and leave air. The agents' own names are short (`Extra High`, `Provider default`: 16): the cut is for a name that
 /// an agent gives in words, and it is made WHOLE (`shown_name`), because a name is drawn by the letter and a half letter is a picture of nothing.
 pub const NAME_MOST: usize = 20;
+/// How big the arrow that puts the level back on the agent's default is, a square of the small ladder's corner (`design::R_SMALL`).
+const RESET: f32 = 22.0;
 
 /// What the card tells the menu it stands in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -460,17 +462,43 @@ impl Render for EffortCard {
             Colours { fill_from: filled_by.fill_from, fill_to: filled_by.fill_to, ..named_by }
         };
 
-        // ---- the head: the title and the name of the lit level
-        let head = div()
+        // ---- the head: the title and the name of the lit level at the left, and at the right the arrow that puts the level back on the agent's own
+        // default: only where the agent has one (Claude's Default, Provider default, Auto) and the level is not that.
+        let words = div()
             .flex()
             .items_baseline()
             .gap(px(S2))
-            .h(px(22.0))
-            .child(named(div().text_size(px(MENU_WORDS)).text_color(theme.text_dim).child("Effort"), || "chat-effort-title".to_string()))
+            .min_w_0()
+            .child(named(div().flex_none().text_size(px(MENU_WORDS)).text_color(theme.text_dim).child("Effort"), || "chat-effort-title".to_string()))
             .child(named(
                 name_of(&label, palette.name, name_for).text_size(px(15.0)).font_weight(FontWeight::MEDIUM).min_w_0().overflow_hidden(),
                 || "chat-effort-name".to_string(),
             ));
+        let reset = stops.default.filter(|&default| default != shown).map(|default| {
+            named(
+                div()
+                    .id("chat-effort-reset")
+                    .flex_none()
+                    .size(px(RESET))
+                    .rounded(px(design::R_SMALL))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .hover(move |this| this.bg(design::hover(&theme, Tone::Floating)))
+                    .tooltip(widgets::tip("Back to the recommended level", None, None, theme))
+                    .role(gpui_kit::Role::Button)
+                    .aria_label("Back to the recommended level")
+                    // A press on a stop and a press on the arrow are one choice: the level is asked of the agent once, and the handle goes there.
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.choose(default, cx);
+                    }))
+                    .child(glyph(assets::UNDO, crate::controls::ICON_SMALL, theme.text_dim)),
+                || "chat-effort-reset".to_string(),
+            )
+        });
+        let head = div().flex().items_center().gap(px(S2)).h(px(RESET)).child(words).child(div().flex_1()).children(reset);
 
         // ---- the ends of the track: which way is more is never a guess
         let end = |words: &'static str, probe: &'static str| named(div().text_size(px(META)).text_color(theme.text_dim).child(words), move || probe.to_string());

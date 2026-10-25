@@ -199,3 +199,4 @@ mod find_strip;
 mod effort_menu_block;
 mod effort_menu_keys;
 mod effort_menu_looks;
+mod effort_menu_reset;
