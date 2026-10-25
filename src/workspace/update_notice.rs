@@ -414,6 +414,27 @@ impl Workspace {
         cx.notify();
     }
 
+    /// What a script is told of the notice (`describe`): no line while nothing is newer (every window of a test and of a picture), else one
+    /// line with each row and what is drawn of it: `card up`, `list open`, `card waits` (a card that a question, the overview or a sheet
+    /// keeps back) or `mark only`.
+    pub(super) fn describe_update(&self, cx: &gpui_kit::App) -> Option<String> {
+        let rows = self.update_rows();
+        if rows.is_empty() {
+            return None;
+        }
+        let shown = if self.update.list {
+            "list open"
+        } else if self.update_card_now(cx).is_some() {
+            "card up"
+        } else if self.update.card.is_some() {
+            "card waits"
+        } else {
+            "mark only"
+        };
+        let named: Vec<String> = rows.iter().map(|row| format!("{} {} -> {}", row.name, row.installed, row.newest)).collect();
+        Some(format!("update: {} ({shown})\n", named.join("; ")))
+    }
+
     /// Whether a sheet of the shell is over this window (the shell says so as it draws).
     pub fn update_covered(&self) -> bool {
         self.update.covered

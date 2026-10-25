@@ -469,6 +469,10 @@ impl Workspace {
             ),
             None => "bar: projects chip: Projects\n".to_string(),
         });
+        // The notice that a newer Cursio is out, when there is one: a script waits for this line and not for a guess of how long a start takes.
+        if let Some(line) = self.describe_update(cx) {
+            out.push_str(&line);
+        }
         // What the panels beside the panes are on, and what is wrong when they cannot be.
         if self.card_shown() {
             match &self.files.tree {
