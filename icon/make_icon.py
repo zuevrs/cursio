@@ -482,9 +482,11 @@ def check_package(need):
         return
     with tempfile.TemporaryDirectory() as scratch:
         # actool names the asset by the package's folder name, and exits 0 when it cannot read a package: look for the file.
+        # The oldest system is the app's own, macOS 15.0: bundle.sh compiles this same package for it and Info.plist asks for it
+        # (release/check_minimum_test.sh pins those two), so this check must compile what the release compiles.
         run = subprocess.run([actool, folder, "--compile", scratch, "--output-format", "human-readable-text", "--notices",
                               "--warnings", "--errors", "--output-partial-info-plist", os.path.join(scratch, "icon.plist"),
-                              "--app-icon", "AppIcon", "--target-device", "mac", "--minimum-deployment-target", "13.0",
+                              "--app-icon", "AppIcon", "--target-device", "mac", "--minimum-deployment-target", "15.0",
                               "--platform", "macosx"], capture_output=True, text=True, timeout=300)
         car = os.path.join(scratch, "Assets.car")
         said = (run.stdout + run.stderr).strip()
