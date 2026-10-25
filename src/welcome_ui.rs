@@ -44,6 +44,10 @@ use std::time::{Duration, Instant};
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
 
+// The second page of the first run: the folders that the agents have worked in.
+mod folders_page;
+use folders_page::Folders;
+
 /// When a failure was put in front of the person, and what the Continue that answers it does with a click. A double click on Continue
 /// that fails the first time would otherwise try again, and go on, in the same gesture, before a word of why can have been read. The
 /// answer therefore takes no click for a moment after it is shown, and none that is a repeat of a click within one gesture (a double
@@ -81,6 +85,10 @@ pub enum WelcomeEvent {
     /// A line that installs an agent is to be typed into a new shell tab, and not run: its Return is the person's. The card goes away for
     /// it, as it covers the window, and does not come back (nothing is waited for: Cursio does not run it).
     TypeInNewTab(String),
+    /// Continue was pressed and the folder that the page after it ticked, or one that it was asked for, is where the person starts: it is opened
+    /// as a tab as Open Folder does (`Workspace::start_in_folder`), and the first tab goes if nothing was done in it. `told` and `note` are what
+    /// `Continued` says.
+    Started { folder: std::path::PathBuf, told: Option<String>, note: bool },
 }
 
 impl EventEmitter<WelcomeEvent> for WelcomeView {}
@@ -288,6 +296,8 @@ pub struct WelcomeView {
     edges_seen: Rc<Cell<Option<(bool, bool)>>>,
     /// Whether the window of the last frame was short (see `SHORT`).
     short: bool,
+    /// The second page, of folders: what the history of the agents named, and which page is shown (`folders_page`).
+    folders: Folders,
 }
 
 // A test of the window that opens the card gives it the agents it is to show: what is looked at is not this Mac, and no program is asked.
@@ -335,6 +345,7 @@ impl WelcomeView {
             exactly_at: 0,
             edges_seen: Rc::new(Cell::new(None)),
             short: false,
+            folders: Folders::new(),
         };
         window.focus(&view.focus, cx);
         view
@@ -416,6 +427,9 @@ impl WelcomeView {
     /// What the welcome says, for tests and scripts: each agent and how it stands, the line under the marks, the switch, and what
     /// "What exactly?" shows when it is open.
     pub fn describe(&self) -> String {
+        if self.folders.on_page() {
+            return self.describe_folders();
+        }
         let mut out = String::from("welcome: open\n");
         out.push_str("  footer: [Continue]\n");
         // What the fades at the edges of the body say, as the last frame drew them.
@@ -569,12 +583,17 @@ impl WelcomeView {
             cx.notify();
             return;
         }
-        self.finish(note_failed, cx);
+        self.after_continue(note_failed, cx);
     }
 
     /// Esc and the cross: the welcome goes, and sets nothing more up. What Continue had already set up before a failure kept it open is
     /// still said, once.
     fn close(&mut self, cx: &mut Context<Self>) {
+        // On the page of folders Esc and the cross are Skip.
+        if self.folders.on_page() {
+            self.skip(cx);
+            return;
+        }
         if self.done.is_empty() && self.failed.is_empty() {
             cx.emit(WelcomeEvent::Done);
         } else {
@@ -585,13 +604,23 @@ impl WelcomeView {
     /// The welcome is over: what was set up and what could not be is said once, and the window turns to the first tab. `note_failed` says
     /// that the note at the start of a session could not be turned on and is not asked for again.
     fn finish(&mut self, note_failed: bool, cx: &mut Context<Self>) {
-        let failed: Vec<Agent> = self.failed.iter().map(|(agent, _)| *agent).collect();
-        let told = plan::told(&self.done, &failed);
-        let note = !note_failed && plan::plan(&self.rows, true).only(&self.done).note();
+        let (told, note) = self.result(note_failed);
         cx.emit(WelcomeEvent::Continued { told, note });
     }
 
+    /// What Continue did, for the window to say: the one quiet line, and whether the note at the start of a session is to be turned on.
+    fn result(&self, note_failed: bool) -> (Option<String>, bool) {
+        let failed: Vec<Agent> = self.failed.iter().map(|(agent, _)| *agent).collect();
+        let told = plan::told(&self.done, &failed);
+        let note = !note_failed && plan::plan(&self.rows, true).only(&self.done).note();
+        (told, note)
+    }
+
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.folders.on_page() && self.folders_key(event, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         match event.keystroke.key.as_str() {
             "escape" => {
                 self.close(cx);
@@ -916,6 +945,7 @@ impl Render for WelcomeView {
         let none = settled && readiness.none_found();
         // The update line is in the box of the switch when there is one and the window is not short; otherwise it is in the foot.
         let line_in_box = !short && settled && !readiness.ready.is_empty();
+        let on_folders = self.folders.on_page();
 
         // The body, piece by piece: the child that "What exactly?" is, is remembered, for where the body goes when the table opens.
         let mut parts: Vec<AnyElement> = vec![div().flex_none().pt(px(if short { 0.0 } else { 4.0 })).child(self.marks()).into_any_element()];
@@ -962,7 +992,7 @@ impl Render for WelcomeView {
             self.exactly_at = parts.len();
             parts.push(self.exactly_block(cx).into_any_element());
         }
-        let body = self.body().children(parts);
+        let body = self.body().children(if on_folders { self.folders_parts(window, cx) } else { parts });
 
         // More above or below what the body shows is said by a fade at that edge, painted when the body is.
         let fades = edge_fades(self.scroll.clone(), design::fill(&theme, Tone::Floating), self.edges_seen.clone());
@@ -1037,7 +1067,9 @@ impl Render for WelcomeView {
                             )),
                     )
                     .child(widgets::scrolling(body, &self.scroll).child(fades))
-                    .child(
+                    .child(if on_folders {
+                        self.folders_foot(short, cx)
+                    } else {
                         div()
                             .min_h(px(if short { 44.0 } else { 56.0 }))
                             .flex_none()
@@ -1051,8 +1083,8 @@ impl Render for WelcomeView {
                                 widgets::button("welcome-next", "Continue", Kind::Primary, theme)
                                     .on_click(cx.listener(|this, event: &ClickEvent, _, cx| this.press_continue(event.click_count(), cx))),
                                 || "welcome-next".to_string(),
-                            )),
-                    ),
+                            ))
+                    }),
             )
     }
 }

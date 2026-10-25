@@ -348,6 +348,43 @@ impl Workspace {
         self.open_tab(Some(path), None, window, cx);
     }
 
+    /// The first run's page of folders ended with Start: the folder is opened as a tab as a chosen folder is (`open_folder_chosen`), and
+    /// the first tab goes with it if it is still the plain Terminal in the home folder that opening Cursio made and nothing was done in it
+    /// (`is_untouched_first_tab`). A tab that was used stays, and so does the Terminal when the folder could not be opened (that is said in
+    /// one line, as Open Folder says it): a person is never left with no tab.
+    pub fn start_in_folder(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let first = self.is_untouched_first_tab(cx).then(|| self.tabs[0].id);
+        let before = self.tabs.len();
+        self.open_folder_chosen(path, window, cx);
+        if let Some(id) = first
+            && self.tabs.len() > before
+            && let Some(ix) = self.tabs.iter().position(|tab| tab.id == id)
+        {
+            self.close_tab_at(ix, window, cx);
+        }
+    }
+
+    /// Whether the window has one tab and it is the Terminal that opening Cursio makes: one pane, a shell (or nothing yet) in the home
+    /// folder, no command run in it (the shell says so when it can, `marks`), and neither a Thread nor an agent's own screen.
+    fn is_untouched_first_tab(&self, cx: &gpui_kit::App) -> bool {
+        let [tab] = self.tabs.as_slice() else { return false };
+        let leaves = tab.root.leaves();
+        let [leaf] = leaves.as_slice() else { return false };
+        let Some(pane) = self.panes.get(leaf) else { return false };
+        let terminal = pane.terminal.read(cx);
+        if self.machine.is_some() || terminal.chat().is_some() || terminal.is_tsp_active() || terminal.exited.is_some() || terminal.lost {
+            return false;
+        }
+        if terminal.process.as_deref().is_some_and(|name| !crate::procinfo::is_shell(name)) {
+            return false;
+        }
+        let home = crate::procinfo::home();
+        if home.is_none() || terminal.cwd.as_deref().is_some_and(|cwd| Some(cwd) != home.as_deref()) {
+            return false;
+        }
+        !crate::marks::marks(&terminal.term.lock()).iter().any(crate::marks::Mark::is_executed)
+    }
+
     /// A folder that a tab is started in on purpose (Open Folder..., a task) is a project from now on, kept with the ones that were
     /// worked in, and so it stays one after a restart. A repository is one already, and the home folder and the root of the disk never
     /// are. What a computer has is its own: nothing is remembered of it here.
