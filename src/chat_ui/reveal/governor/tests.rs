@@ -198,11 +198,13 @@ fn a_pause_is_a_pause_and_asks_for_no_frame() {
 fn a_piece_comes_into_view_in_the_time_of_its_size_and_a_step() {
     for size in [10usize, 23, 24, 50, 93, 140, 210, 301, 517, 4000] {
         let text = prose(6000, 13);
-        let samples = play(&vec![(100, size)], &text, None, 1_000);
+        // After a first piece, which is in view as it comes (`FIRST_CHARS`).
+        let samples = play(&vec![(10, 30), (90, size)], &text, None, 1_000);
+        let total = 30 + size;
         let spread = (size as u64 * 1000 / SPEED).clamp(SPREAD_MIN_MS, SPREAD_MAX_MS);
-        let full = samples.iter().find(|s| s.shown == size.min(s.arrived) && s.t > 100).expect("it comes into view");
+        let full = samples.iter().find(|s| s.shown == total.min(s.arrived) && s.t > 100).expect("it comes into view");
         // The piece may end in a half word that waits for its rest, which is longer than a step.
-        let ends_in_word = cut::ends_in_a_word(&text[..cut::byte_of(&text, size)]);
+        let ends_in_word = cut::ends_in_a_word(&text[..cut::byte_of(&text, total)]);
         let allowed = spread + STEP_MS + 16 + if ends_in_word { HOLD_MS + STEP_MS } else { 0 };
         assert!(full.t - 100 <= allowed, "{size} chars: in view after {} ms, allowed {allowed}", full.t - 100);
     }
@@ -334,6 +336,28 @@ fn a_cut_of_a_hostile_text_is_never_torn_while_it_is_paced() {
         assert!(heard.is_char_boundary(frame.bytes), "at {t} ms: not a char boundary");
         assert!(cut::is_whole(heard, frame.bytes) || frame.bytes == heard.len(), "at {t} ms: the cut at byte {} tears a cluster", frame.bytes);
     }
+}
+
+#[test]
+fn the_first_words_of_an_answer_are_in_view_as_they_come_and_never_nothing() {
+    // A piece of some words: its first characters are in view in the frame it came in.
+    let text = "one two three four five six seven eight nine ten ";
+    let mut gov = Governor::begin(0, 0);
+    gov.arrive(0, cut::chars_of(text));
+    let frame = gov.show(0, text);
+    assert!(frame.chars > 0 && frame.chars <= FIRST_CHARS, "{}", frame.chars);
+    // A first piece that is the beginning of one word is shown as it is: a row is never drawn with nothing in it.
+    let mut gov = Governor::begin(0, 0);
+    gov.arrive(0, 3);
+    assert_eq!(gov.show(0, "Thi").chars, 3);
+    // A first piece that is a wall: the first words at once, the rest as a wall comes.
+    let text = prose(6000, 37);
+    let mut gov = Governor::begin(0, 0);
+    gov.arrive(0, 4000);
+    let heard = &text[..cut::byte_of(&text, 4000)];
+    let first = gov.show(0, heard).chars;
+    assert!(first > 0 && first <= FIRST_CHARS, "{first}");
+    assert!(gov.show(34, heard).chars < 1500, "a wall is a wipe, and its first step is not the half of it");
 }
 
 #[test]
