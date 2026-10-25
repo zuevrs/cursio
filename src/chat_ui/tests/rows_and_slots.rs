@@ -525,6 +525,67 @@ use crate::testkit::mutate::thread_cpu_time;
         assert_eq!(risk_of("author", "Author"), Risk::Careful);
     }
 
+    /// b190: Claude's own mode `dontAsk` is worded by the agent itself as "Don't prompt for permissions, deny if not pre-approved" (the fixture
+    /// `claude_code` of `chat_options.rs`): it never asks and DENIES what no rule allowed, so it is the careful end of the ladder (the one that
+    /// `vendors/power.rs` reads as Safe) and not the mode that does what it likes. Its own name had put it among the Free words (`dont ask`),
+    /// with the warning colour and the shield on the chip of the mode that can do the least. A mode that does run everything is still Free by
+    /// the words that say that (`bypass`, `full access`, `yolo`), and no mode that an agent words as denying is ever Free.
+    #[test]
+    fn claudes_dont_ask_mode_denies_what_is_not_pre_approved_so_it_is_the_careful_end_and_the_modes_that_run_everything_stay_free() {
+        use crate::chat_options::fixtures;
+        let modes_of = |said: &serde_json::Value| {
+            fixtures::learned(said).into_iter().find(|setting| setting.category == "mode" || setting.id == "mode").map(|setting| setting.choices).unwrap_or_default()
+        };
+        let claude = modes_of(&fixtures::claude_code());
+        let dont_ask = claude.iter().find(|choice| choice.value == "dontAsk").expect("Claude Code has a mode `dontAsk`");
+        assert_eq!((dont_ask.name.as_str(), dont_ask.note.as_str()), ("Don't Ask", "Don't prompt for permissions, deny if not pre-approved"));
+        assert_eq!(risk_of(&dont_ask.value, &dont_ask.name), Risk::Careful, "it denies what is not pre-approved");
+        assert_eq!(risk_of(&dont_ask.value, ""), Risk::Careful, "by its value alone as well");
+        assert_eq!(mode_lead(&dont_ask.value, &dont_ask.name), ModeLead::Nothing, "no shield on the chip of the mode that can do the least");
+        assert_ne!(mode_tone_of(&dont_ask.value, &dont_ask.name), ModeTone::Free, "and no colour of a warning");
+        assert_eq!(mode_dot(&dont_ask.value, &dont_ask.name, Theme::new(Appearance::Dark)).a, 0.0, "nor a warning dot before it in the menu");
+        // Its neighbours in the same menu are as they were.
+        let risk_in_menu = |value: &str| {
+            let choice = claude.iter().find(|choice| choice.value == value).unwrap_or_else(|| panic!("Claude Code has a mode `{value}`"));
+            risk_of(&choice.value, &choice.name)
+        };
+        assert_eq!(
+            ["default", "acceptEdits", "plan", "dontAsk", "bypassPermissions"].map(risk_in_menu),
+            [Risk::Careful, Risk::Edits, Risk::Careful, Risk::Careful, Risk::Free]
+        );
+        // The modes that do run everything are Free by the words that say that, whichever agent has them.
+        for (who, said, value) in [
+            ("Claude Code", fixtures::claude_code(), "bypassPermissions"),
+            ("Codex", fixtures::codex(), "full-access"),
+            ("Codex", fixtures::codex_new(), "agent-full-access"),
+            ("Gemini", fixtures::gemini(), "yolo"),
+        ] {
+            let modes = modes_of(&said);
+            let choice = modes.iter().find(|choice| choice.value == value).unwrap_or_else(|| panic!("{who} has a mode `{value}`"));
+            assert_eq!(risk_of(&choice.value, &choice.name), Risk::Free, "{who} / {value}: {}", choice.note);
+        }
+        // And no mode that an agent words as one that denies is ever the one that does what it likes.
+        let mut denying = 0;
+        for (who, said) in [
+            ("omp", fixtures::omp_reasoning()),
+            ("Claude Code", fixtures::claude_code()),
+            ("Codex", fixtures::codex()),
+            ("Codex", fixtures::codex_new()),
+            ("Cursor", fixtures::cursor_select()),
+            ("OpenCode", fixtures::opencode()),
+            ("dsh", fixtures::dsh()),
+            ("Gemini", fixtures::gemini()),
+        ] {
+            for choice in modes_of(&said) {
+                if choice.note.to_lowercase().contains("deny") {
+                    denying += 1;
+                    assert_ne!(risk_of(&choice.value, &choice.name), Risk::Free, "{who} / {}: {}", choice.value, choice.note);
+                }
+            }
+        }
+        assert_eq!(denying, 1, "the one mode of the fixtures that is worded as denying is Claude's `dontAsk`: a new one is a row to look at");
+    }
+
     pub(super) fn model_setting(current: &str, name: &str) -> chat::Setting {
         let choice = |value: &str, name: &str| chat::Choose { value: value.to_string(), name: name.to_string(), note: String::new(), group: String::new() };
         chat::Setting {
