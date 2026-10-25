@@ -196,3 +196,4 @@ mod family_offers;
 mod letter_on_words;
 mod live_line;
 mod find_strip;
+mod effort_menu_block;

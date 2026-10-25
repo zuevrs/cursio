@@ -10,6 +10,11 @@
 //! Below a second hairline are the rows that the bar does not have at rest (`calm`, `Extra`): the mode, the other options, how full the
 //! context is, how much of the plan is left, the door to the agent's settings and the buttons of plugins. A row of them either opens a list
 //! beside it as the rows above do (`How::List`) or does what it says and shuts the menu (`How::Press`).
+//!
+//! An agent whose levels go from less to more (`effort_card::takes_a_card`) has no row of `Effort`: its levels stand UNDER the rows, after one
+//! more hairline, as a block of the same panel (`block`, the owner's "Перенести внутрь меню", the second way of `design17_first_run_and_menu`,
+//! as Synara's). The block is the body of what was a card beside the row (`effort_card`), and the panel is as wide as it needs. An agent whose
+//! levels are not such an order keeps the row and its list.
 
 use super::effort_card::{self, CardEvent, EffortCard};
 use super::*;
@@ -188,7 +193,8 @@ fn least_width(part: Part, control: &chat_options::ModelControl) -> f32 {
     match part {
         Part::Model if control.searchable => MODEL_MENU_MAX,
         Part::Model => MODEL_MENU_MIN,
-        // The levels of an agent that has an order for them stand on a card (`effort_card`), which is as wide as it is.
+        // Levels that have an order stand as a block under the rows of the first menu (`effort_card`), which is as wide as it is: where they are the
+        // whole menu of a chip (the agent has no other row), their list is as wide.
         Part::Effort if effort_card::takes_a_card(control) => effort_card::CARD_W,
         Part::Context | Part::Effort => CHOICE_MENU_MIN,
     }
@@ -218,27 +224,11 @@ pub(super) fn list_menu(
     }
 }
 
-/// What stands beside a row: the library's list, or the card of the levels of an agent that has an order for them (`effort_card`).
-enum Body {
-    List(Entity<PopupMenu>),
-    Card(Entity<EffortCard>),
-}
-
-impl Body {
-    /// What is drawn beside the row.
-    fn element(&self) -> AnyElement {
-        match self {
-            Body::List(menu) => menu.clone().into_any_element(),
-            Body::Card(card) => card.clone().into_any_element(),
-        }
-    }
-}
-
-/// The list (or the card) that is open beside a row.
+/// The list that is open beside a row.
 struct Side {
     /// Which row of the first menu it belongs to.
     at: usize,
-    body: Body,
+    menu: Entity<PopupMenu>,
     _dismissed: Subscription,
 }
 
@@ -247,8 +237,13 @@ struct Side {
 pub(super) struct ModelMenu {
     focus: FocusHandle,
     control: Arc<chat_options::ModelControl>,
+    /// The rows of the parts. An agent that has a block for its levels has no row of `Effort` among them.
     rows: Vec<Row>,
     extras: Rc<Vec<Extra>>,
+    /// The levels of an agent that has an order for them (`effort_card::takes_a_card`), which stand under all the rows as one block of the panel:
+    /// the body of the card that stood beside the row of `Effort`. It is made with the menu and lasts as long as the menu is open.
+    block: Option<Entity<EffortCard>>,
+    _block_events: Option<Subscription>,
     live: LiveTheme,
     view: WeakEntity<ChatView>,
     /// The row that the pointer or the arrows are on. The list that is open is always the lit row's.
@@ -273,13 +268,40 @@ impl Focusable for ModelMenu {
 }
 
 impl ModelMenu {
-    pub(super) fn new(control: Arc<chat_options::ModelControl>, extras: Rc<Vec<Extra>>, live: LiveTheme, view: WeakEntity<ChatView>, cx: &mut Context<Self>) -> Self {
-        let rows = rows(&control);
+    pub(super) fn new(
+        control: Arc<chat_options::ModelControl>,
+        extras: Rc<Vec<Extra>>,
+        live: LiveTheme,
+        view: WeakEntity<ChatView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut rows = rows(&control);
+        // Levels that go from less to more stand under the rows as a slider and are no row: the plan (`rows`) says Effort, and the menu leaves it out.
+        let (block, _block_events) = if effort_card::takes_a_card(&control) {
+            rows.retain(|row| row.part != Part::Effort);
+            let (card_view, card_live, stops) = (view.clone(), live.clone(), control.levels.len());
+            let card = cx.new(|cx| EffortCard::new(card_view, card_live, stops, cx));
+            let events = cx.subscribe_in(&card, window, |this: &mut Self, _, event: &CardEvent, window, cx| match event {
+                // Return: the choice is made and the whole menu is done, as it is on a row of a list.
+                CardEvent::Done => cx.emit(DismissEvent),
+                // Up or Down: the keyboard goes back to the rows, and the lit row is the next one in that direction.
+                CardEvent::Walk(step) => {
+                    this.focus.focus(window, cx);
+                    this.walk(*step, window, cx);
+                }
+            });
+            (Some(card), Some(events))
+        } else {
+            (None, None)
+        };
         ModelMenu {
             focus: cx.focus_handle(),
             control,
             rows,
             extras,
+            block,
+            _block_events,
             live,
             view,
             lit: None,
@@ -291,15 +313,18 @@ impl ModelMenu {
         }
     }
 
-    /// Says what is on now in each row again, from the agent's settings as they are at this draw. A pointer that chooses on the card of the levels
-    /// leaves the menu open (so that the choice and the show of the top stop are seen), and the row of `Effort` beside it must say what was chosen.
-    /// Only the values change: the rows are the same ones while the menu is open.
+    /// Says what is on now in each row again, from the agent's settings as they are at this draw: a choice that is made on the block of the
+    /// levels leaves the menu open (so that the choice and the show of the top stop are seen), and a choice in a list of the agent's own can
+    /// change what a row says as well. Only the values change: the rows are the same ones while the menu is open.
     fn read_values(&mut self, cx: &App) {
         let Some(chat) = self.view.upgrade() else { return };
         let terminal = chat.read(cx).terminal.clone();
         let Some(log) = terminal.read(cx).chat() else { return };
         let Some(live) = chat_options::footer(&log.who, &log.settings).model else { return };
-        let fresh = rows(&live);
+        let mut fresh = rows(&live);
+        if self.block.is_some() {
+            fresh.retain(|row| row.part != Part::Effort);
+        }
         if fresh.len() == self.rows.len() && fresh.iter().zip(&self.rows).all(|(now, was)| now.part == was.part) {
             self.rows = fresh;
         }
@@ -334,11 +359,9 @@ impl ModelMenu {
     fn open_side(&mut self, at: usize, keys: bool, window: &mut Window, cx: &mut Context<Self>) {
         self._rest = None;
         self.lit = Some(at);
-        // The row of the levels has a card where they have an order, and a list of rows where they have none.
-        let build: Option<SideList> = match (self.part_at(at), self.extra_at(at)) {
-            (Some(Part::Effort), _) if effort_card::takes_a_card(&self.control) => None,
-            (Some(part), _) => Some(Rc::new(list_menu(part, &self.control, self.live.clone(), &self.view))),
-            (None, Some(Extra { how: How::List(menu, _), .. })) => Some(menu.clone()),
+        let build: SideList = match (self.part_at(at), self.extra_at(at)) {
+            (Some(part), _) => Rc::new(list_menu(part, &self.control, self.live.clone(), &self.view)),
+            (None, Some(Extra { how: How::List(menu, _), .. })) => menu.clone(),
             _ => {
                 self.close_side(window, cx);
                 cx.notify();
@@ -346,28 +369,9 @@ impl ModelMenu {
             }
         };
         if self.side.as_ref().is_none_or(|side| side.at != at) {
-            let side = match build {
-                Some(build) => {
-                    let menu = PopupMenu::build(window, cx, move |menu, window, cx| build(menu, window, cx));
-                    let dismissed = cx.subscribe_in(&menu, window, |this: &mut Self, _, _: &DismissEvent, window, cx| this.side_dismissed(window, cx));
-                    Side { at, body: Body::List(menu), _dismissed: dismissed }
-                }
-                None => {
-                    let (view, live, stops) = (self.view.clone(), self.live.clone(), self.control.levels.len());
-                    let card = cx.new(|cx| EffortCard::new(view, live, stops, cx));
-                    let dismissed = cx.subscribe_in(&card, window, |this: &mut Self, _, event: &CardEvent, window, cx| match event {
-                        // Return: the choice is made and the whole menu is done, as it is on a row of a list.
-                        CardEvent::Done => cx.emit(DismissEvent),
-                        // Up or Down: the keyboard goes back to the rows, and the lit row is the next one in that direction.
-                        CardEvent::Walk(step) => {
-                            this.close_side(window, cx);
-                            this.walk(*step, window, cx);
-                        }
-                    });
-                    Side { at, body: Body::Card(card), _dismissed: dismissed }
-                }
-            };
-            self.side = Some(side);
+            let menu = PopupMenu::build(window, cx, move |menu, window, cx| build(menu, window, cx));
+            let dismissed = cx.subscribe_in(&menu, window, |this: &mut Self, _, _: &DismissEvent, window, cx| this.side_dismissed(window, cx));
+            self.side = Some(Side { at, menu, _dismissed: dismissed });
             self.side_bounds = Bounds::default();
         }
         if keys {
@@ -389,17 +393,10 @@ impl ModelMenu {
     /// Takes the keyboard into the list that is open: a list that has a field to search in has it there, for what is typed, and any other
     /// list has its first row lit.
     fn take_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(card) = self.side.as_ref().map(|side| match &side.body {
-            Body::List(menu) => Err(menu.clone()),
-            Body::Card(card) => Ok(card.clone()),
-        }) else {
-            return;
-        };
-        match (card, self.search_focus(cx)) {
-            // The card has the keys itself: the arrows take its handle along the track.
-            (Ok(card), _) => card.focus_handle(cx).focus(window, cx),
-            (Err(_), Some(focus)) => focus.focus(window, cx),
-            (Err(menu), None) => {
+        let Some(menu) = self.side.as_ref().map(|side| side.menu.clone()) else { return };
+        match self.search_focus(cx) {
+            Some(focus) => focus.focus(window, cx),
+            None => {
                 menu.focus_handle(cx).focus(window, cx);
                 self.light_first = true;
             }
@@ -553,18 +550,6 @@ impl ModelMenu {
             (Anchor::TopLeft, self.bounds.size.width + px(GAP_SIDE - 4.0))
         }
     }
-
-    /// Where the card of the levels stands, as how far its left edge is from the left edge of its row: beside the first menu where the PANE
-    /// has room for it, else over the menu's rows, but never out of the pane (`effort_card::left_edge`). A list is kept inside the window; the
-    /// card is kept inside the pane, which in a window that holds a rail or other panes is less (r86: it stood over the pane's edge at 480).
-    fn card_place(&self, window: &Window, cx: &App) -> Pixels {
-        let menu = (f32::from(self.bounds.origin.x), f32::from(self.bounds.origin.x + self.bounds.size.width));
-        // A pane that no frame has drawn yet is the window (the first frame of a chat in a window of its own).
-        let pane = self.view.upgrade().and_then(|view| view.read(cx).rest.marks.pane_span()).unwrap_or((0.0, f32::from(window.bounds().size.width)));
-        let at = effort_card::left_edge(menu, pane, crate::scale::lens(effort_card::CARD_W), crate::scale::lens(GAP_SIDE), crate::scale::lens(effort_card::FIELD_INSET));
-        // The row stands 4 points inside the menu.
-        crate::scale::raw(at - (menu.0 + 4.0))
-    }
 }
 
 /// A mark with nothing to see, at the corner of what it is in and as big as it, that says where that is.
@@ -594,7 +579,6 @@ impl Render for ModelMenu {
         let radius = cx.theme().radius.min(gpui_kit::px(8.0));
         let wash = design::wash(&theme);
         let (anchor, left) = match &self.side {
-            Some(Side { body: Body::Card(_), .. }) => (Anchor::TopLeft, self.card_place(window, cx)),
             Some(side) => self.side_place(self.list_width(side.at), window),
             None => (Anchor::TopLeft, px(0.0)),
         };
@@ -637,7 +621,7 @@ impl Render for ModelMenu {
                 items.push(design::divider(&theme, Tone::Floating).my(gpui_kit::px(2.0)).into_any_element());
             }
             let Shown { key, also, label, value, chevron, .. } = row;
-            let open = self.side.as_ref().filter(|side| side.at == ix).map(|side| side.body.element());
+            let open = self.side.as_ref().filter(|side| side.at == ix).map(|side| side.menu.clone().into_any_element());
             let lit = self.lit == Some(ix);
             let value = div().min_w_0().truncate().text_color(theme.text_dim).child(value);
             let tail = div()
@@ -700,6 +684,16 @@ impl Render for ModelMenu {
             };
             items.push(if lit { named(line, move || format!("{key}-lit")) } else { line }.into_any_element());
         }
+        // The levels of an agent that has an order for them stand under all the rows, after one hairline more, in the panel (a script knows the
+        // hairline as `chat-effort-rule`: it is where the block begins).
+        if let Some(block) = &self.block {
+            if !items.is_empty() {
+                items.push(named(design::divider(&theme, Tone::Floating).my(gpui_kit::px(2.0)), || "chat-effort-rule".to_string()).into_any_element());
+            }
+            items.push(block.clone().into_any_element());
+        }
+        // The panel is as wide as the block needs (it is as wide as the card was, and the air of the panel at each side of it) where there is one.
+        let panel = if self.block.is_some() { px(effort_card::CARD_W) + gpui_kit::px(8.0) } else { px(PANEL) };
         named(
             div()
                 .id("chat-model-menu")
@@ -725,7 +719,7 @@ impl Render for ModelMenu {
                         .flex_col()
                         .p(gpui_kit::px(4.0))
                         .gap_y(gpui_kit::px(2.0))
-                        .w(px(PANEL))
+                        .w(panel)
                         .children(items)
                         .child(bounds_mark(menu.clone(), false)),
                 ),
@@ -791,7 +785,7 @@ impl RenderOnce for ModelMenuButton {
                 if let Some(menu) = state.read(cx).menu.clone() {
                     return menu;
                 }
-                let menu = cx.new(|cx| ModelMenu::new(control.clone(), extras.clone(), live.clone(), view.clone(), cx));
+                let menu = cx.new(|cx| ModelMenu::new(control.clone(), extras.clone(), live.clone(), view.clone(), window, cx));
                 state.update(cx, |state, _| state.menu = Some(menu.clone()));
                 menu.focus_handle(cx).focus(window, cx);
                 // Weak handles: the listener lives as long as the menu, which the state owns, and a strong one would close a cycle.
