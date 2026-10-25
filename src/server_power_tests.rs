@@ -348,3 +348,220 @@ fn the_start_of_a_plugin_or_a_schedule_does_not_pass_the_cap() {
     let said = started.unwrap_err();
     assert!(!said.contains("more power"), "{said}");
 }
+
+// ---- One question, one answer (b192): is an agent in this pane? ----
+//
+// The server (`Pane::is_agent`) and the command line (`control::power_verdict_among` for the power cap, `control::is_agent_info` for depth) ask
+// ONE function, `is_agent_pane`, each with the facts it has. A pane is made here in a real server with every combination of the facts that
+// decide, and each asker is asked about it as it asks in life: the server by its door (`check_power`) and by its count of depth, the command
+// line about the list that the server gives it (`infos`) by its two functions. The places where the answers differ are the facts that only one
+// asker has, and each is a test named `agent_pane_*`. The table of all of them is `agent_pane_the_three_rules_are_what_they_were_...`, which
+// spells each rule out as it was before they were one: making them one moved no answer.
+
+/// What was said in a pane: nothing, an agent (a hook), or a helper's report, which gives a person's shell a status of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Said {
+    Nothing,
+    Agent,
+    HelperNote,
+}
+
+/// A pane by the facts that decide: its foreground program, how it was started, what was said in it, and, for the command line's power cap,
+/// whether an agent is found running under its shell (the reading of the process tree).
+#[derive(Clone, Copy, Debug)]
+struct Case {
+    process: &'static str,
+    started: bool,
+    thread: bool,
+    said: Said,
+    found: bool,
+}
+
+const NOTHING: Case = Case { process: "zsh", started: false, thread: false, said: Said::Nothing, found: false };
+
+/// A pane of `server` that is `case`, made as the server makes one: what was said in it goes through the real paths (a helper's report through
+/// `apply_helper`, which gives a shell with no status the status of a helper's note).
+fn made(server: &Server, id: u32, case: Case, kept: &mut Vec<mpsc::Receiver<Vec<u8>>>) {
+    kept.push(server.add_test_pane_as(id, None, case.process, case.thread.then_some("claude"), case.started));
+    let pane = server.pane(id).expect("the pane was just made");
+    assert_eq!(pane.chat.is_some(), case.thread, "a Thread's pane holds the key of one: {case:?}");
+    let mut inner = lock(&pane.inner);
+    match case.said {
+        Said::Nothing => {}
+        Said::Agent => {
+            inner.status = Some(crate::wire::PaneStatus {
+                state: AgentState::Working,
+                message: None,
+                serial: 1,
+                task: None,
+                activity: None,
+                agent: Some("claude".into()),
+                subagents: Vec::new(),
+                session: None,
+                doing: None,
+            });
+            inner.last_status_source = Some("hook");
+        }
+        Said::HelperNote => {
+            let note = SubagentNote { id: "helper-1".into(), name: None, task: None, activity: None, done: false };
+            server.apply_helper(&pane, &mut inner, &note);
+            assert_eq!(inner.last_status_source, Some("subagent"), "a helper's report gives a pane with no status the status of a note");
+        }
+    }
+}
+
+/// What the three askers say of pane `id` (made as `case`): the server, the command line's power cap, the command line's depth.
+fn askers(server: &Server, id: u32, case: Case) -> (bool, bool, bool) {
+    let config = config::Config::load().0;
+    // The server: a Full start of a helper whose Manager is this pane (and cannot be read, which is Safe) is refused when the pane is an
+    // agent's and let through when it is a person's. Its count of depth and its typing guard ask the same method, so they say the same.
+    let at_the_door = server.check_power(&launch(FULL_LINE, Some(id))).is_err();
+    let counted = server.relations(&config).into_iter().find(|relation| relation.id == id).map(|relation| relation.is_agent);
+    assert_eq!(counted, Some(at_the_door), "the server's count of depth and its door are one answer: {case:?}");
+    // The command line: the list that the server gives it, and its two readings of a pane in it.
+    let panes = server.infos();
+    let words = case.found.then(|| vec!["claude".to_string()]);
+    let power = crate::control::power_verdict_among(&panes, &config, id, crate::vendors::power::Level::Full, |_| words.clone()).is_err();
+    let depth = crate::control::is_agent_info(panes.iter().find(|pane| pane.id == id).expect("the pane is listed"), &config);
+    (at_the_door, power, depth)
+}
+
+/// The three askers' answers for one pane that is `case`, in a server of its own.
+fn asked_of(case: Case) -> (bool, bool, bool) {
+    let server = Server::new_test_server();
+    let mut kept = Vec::new();
+    made(&server, 3100, case, &mut kept);
+    askers(&server, 3100, case)
+}
+
+#[test]
+fn agent_pane_the_askers_agree_on_a_plain_shell_a_known_agent_and_an_agent_that_spoke() {
+    // (server, power cap of the command line, depth of the command line)
+    assert_eq!(asked_of(NOTHING), (false, false, false), "a person's plain shell is no agent to anyone");
+    assert_eq!(asked_of(Case { process: "claude", ..NOTHING }), (true, true, true), "a known agent's program is");
+    assert_eq!(asked_of(Case { said: Said::Agent, ..NOTHING }), (true, true, true), "so is a shell that an agent has said something in");
+    assert_eq!(asked_of(Case { process: "claude", said: Said::Agent, ..NOTHING }), (true, true, true));
+    assert_eq!(asked_of(Case { process: "tmux", ..NOTHING }), (false, false, false), "tmux is an ordinary program in a pane");
+}
+
+#[test]
+fn agent_pane_a_helpers_note_makes_a_persons_shell_no_agent_to_the_server_and_one_to_the_command_line() {
+    // A person's plain shell that started a helper is given a status when the helper reports (`apply_helper`, source "subagent"), and keeps it
+    // when the helper is done. The server knows where that status came from and does not take the shell for an agent (it is pinned by
+    // `orchestration_caps_enforce_depth_and_plain_shell_root_is_depth_zero`); `PaneInfo` does not carry the source, so the command line sees a
+    // status and does. The consequence is the real difference of this file: the server's door lets a person's own start from that shell through,
+    // and the command line's look before `worktree new --agent` and `--machine` would cap it as a Safe Manager. It is not mended here: the one
+    // way is a field of `PaneInfo` (`wire.rs`) that says the status is a helper's note, read as `AgentFacts::helper_note`. When that comes,
+    // this test is the one to change, from `(false, true, true)` to `(false, false, false)`.
+    let shell_with_a_helper = Case { said: Said::HelperNote, ..NOTHING };
+    assert_eq!(asked_of(shell_with_a_helper), (false, true, true));
+    // An agent that spoke in the same shell is an agent to all, whatever else was said there.
+    assert_eq!(asked_of(Case { process: "claude", said: Said::HelperNote, ..NOTHING }), (true, true, true));
+    assert_eq!(asked_of(Case { started: true, said: Said::HelperNote, ..NOTHING }).0, true);
+}
+
+#[test]
+fn agent_pane_a_command_or_a_thread_makes_an_agent_to_the_server_alone() {
+    // A pane that was started with a command (`agent start`) or that runs a Thread is an agent to the server, which started it and holds its
+    // key. The command line has neither: `PaneInfo` does not say how a pane was started, and the key goes to the windows alone. It sees such a
+    // pane as an agent only when something else shows it: its program (a Thread's is `cursio`, which the depth reading counts as any program),
+    // or an agent found under it (a real Thread has one: `cursio acp -- npx ...` is read as a card's agent, which is how its words are had).
+    assert_eq!(asked_of(Case { started: true, ..NOTHING }), (true, false, false));
+    assert_eq!(asked_of(Case { thread: true, ..NOTHING }), (true, false, false));
+    assert_eq!(asked_of(Case { process: "cursio", thread: true, ..NOTHING }), (true, false, true));
+    assert_eq!(asked_of(Case { started: true, found: true, ..NOTHING }), (true, true, false));
+    assert_eq!(asked_of(Case { process: "cursio", thread: true, found: true, ..NOTHING }), (true, true, true));
+}
+
+#[test]
+fn agent_pane_the_command_line_finds_an_agent_under_a_shell_that_the_server_does_not_look_for() {
+    // The command line has no `started_as_agent` to ask, so for the power cap it reads the process tree under the pane's shell and takes an
+    // agent that it finds for the pane's. The server asks `started` and reads the tree only to read a Manager's level, after the pane is known
+    // to be an agent's (`what_a_start_asks_for_is_looked_up_before_a_process_is_read`): a plain shell that a person runs an agent in as a
+    // background job, which no fact of the server's names, is a person's to the server and an agent's to the command line. Depth does not
+    // read the tree.
+    assert_eq!(asked_of(Case { found: true, ..NOTHING }), (false, true, false));
+    // One that is not found is not looked for: the server does not read the tree of a plain shell.
+    let (server, ..) = &seat(Some(SAFE));
+    let before = super::power_cap::reads();
+    assert_eq!(server.check_power(&launch(FULL_LINE, Some(SHELL))), Ok(()));
+    assert_eq!(super::power_cap::reads(), before, "a plain shell's tree is not read by the server");
+}
+
+#[test]
+fn agent_pane_only_the_command_lines_depth_counts_any_program_as_an_agent() {
+    // The command line's count of depth takes every program in the foreground that is not a shell (or tmux) for an agent's, as it did before
+    // the server knew more. The server does not, and the power cap of the command line must not: while a person's own `cursio` command runs,
+    // that is what a plain shell's foreground is, and a person's start is never capped.
+    for process in ["node", "cursio", "vim"] {
+        assert_eq!(asked_of(Case { process, ..NOTHING }), (false, false, true), "{process}");
+    }
+    for process in ["zsh", "bash", "tmux"] {
+        assert_eq!(asked_of(Case { process, ..NOTHING }), (false, false, false), "{process}");
+    }
+}
+
+#[test]
+fn agent_pane_the_one_rule_is_each_fact_alone_and_a_helpers_note_is_none() {
+    let config = config::Config::default();
+    let none = AgentFacts::default();
+    let rule = |facts: AgentFacts, process: &str| is_agent_pane(facts, process, &config);
+    // Nothing known of a plain shell, another program or tmux is no agent.
+    for process in ["zsh", "node", "tmux", "cursio"] {
+        assert!(!rule(none, process), "{process}");
+    }
+    // Each fact alone makes an agent, and so does a known agent's program (by its name, whatever the path).
+    for facts in [AgentFacts { said: true, ..none }, AgentFacts { started: true, ..none }, AgentFacts { thread: true, ..none }, AgentFacts { found: true, ..none }] {
+        assert!(rule(facts, "zsh"), "{facts:?}");
+    }
+    assert!(rule(none, "claude") && rule(none, "/usr/local/bin/claude"));
+    // A status that is only a helper's note says nothing of an agent in the pane, and takes nothing away from what another fact says.
+    let note = AgentFacts { said: true, helper_note: true, ..none };
+    assert!(!rule(note, "zsh"));
+    assert!(rule(AgentFacts { started: true, ..note }, "zsh") && rule(AgentFacts { thread: true, ..note }, "zsh") && rule(note, "claude"));
+    // Any program counts only for the asker that says so, and never a shell or tmux.
+    let wide = AgentFacts { any_program: true, ..none };
+    for process in ["node", "cursio", "vim"] {
+        assert!(rule(wide, process) && !rule(none, process), "{process}");
+    }
+    for process in ["zsh", "bash", "tmux"] {
+        assert!(!rule(wide, process), "{process}");
+    }
+}
+
+#[test]
+fn agent_pane_the_three_rules_are_what_they_were_before_they_were_one() {
+    // Every combination of the facts, as a real pane in one server: 5 programs, 3 things said, 8 ways of started / Thread / found.
+    let server = Server::new_test_server();
+    let mut kept = Vec::new();
+    let mut id = 3200;
+    let mut differing = 0;
+    for process in ["zsh", "claude", "node", "tmux", "cursio"] {
+        for said in [Said::Nothing, Said::Agent, Said::HelperNote] {
+            for bits in 0..8_u8 {
+                let case = Case { process, said, started: bits & 1 != 0, thread: bits & 2 != 0, found: bits & 4 != 0 };
+                id += 1;
+                made(&server, id, case, &mut kept);
+                // The three rules as they were before they were one, spelled out here on purpose and not through `is_agent_pane`.
+                let known = process == "claude";
+                let any_program = !matches!(process, "zsh" | "tmux");
+                let said_any = said != Said::Nothing;
+                let before_server = (said_any && said != Said::HelperNote) || case.started || case.thread || known;
+                let before_power = said_any || known || case.found;
+                let before_depth = said_any || known || any_program;
+                let now = askers(&server, id, case);
+                assert_eq!(now, (before_server, before_power, before_depth), "{case:?}");
+                // The answers differ only through a fact that one asker has and the other has not.
+                let server_only = said == Said::HelperNote || case.started || case.thread;
+                if !(server_only || case.found) {
+                    assert_eq!(now.0, now.1, "the server and the power cap of the command line differ with no fact to differ by: {case:?}");
+                }
+                if !(server_only || (any_program && !known)) {
+                    assert_eq!(now.0, now.2, "the server and the depth of the command line differ with no fact to differ by: {case:?}");
+                }
+                differing += usize::from(now.0 != now.1 || now.0 != now.2);
+            }
+        }
+    }
+    assert!(differing > 0, "the table has the places where they differ in it");
+}

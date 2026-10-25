@@ -6,7 +6,8 @@
 //! The panes are made up (`pane_info_for_test`) and what each Manager was started with is given by a function, so no process is read and no
 //! server is asked. What the command line cannot ask is whether a pane was started as an agent (`started_as_agent` is the server's): a pane
 //! is an agent here when an agent said something in it, its foreground program is a known agent, or its words are found. The `cursio` that
-//! runs the command is none of those: it is a person's own command in a plain shell.
+//! runs the command is none of those: it is a person's own command in a plain shell. It is the server's own question, `server::is_agent_pane`,
+//! asked with fewer facts (b192); where the two answer differently for one pane, `agent_pane_*` in `server_power_tests.rs` says so.
 
 use super::*;
 use crate::wire::pane_info_for_test;

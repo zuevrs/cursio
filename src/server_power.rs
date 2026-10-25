@@ -53,8 +53,10 @@ impl Server {
     /// Refuses a start whose lines ask for more power than the agent that makes it has. Only what is sent by an AGENT is looked at: a start with
     /// no parent is a person's (`cursio agent start` in a shell where nobody set `CURSIO_PANE`), and so is one that names a plain shell's pane
     /// (a person typed it there), as `gate_input` takes them. A pane that is not there is an agent's (it is what `gate_input` takes it for).
-    /// A start that asks for nothing known is never looked at further: the reading of the process tree is spent only on a start that asks
-    /// for more than a plain one.
+    /// Whether a pane is an agent's is `Pane::is_agent`, which is `is_agent_pane` with all the server knows; the command line asks the same
+    /// function with the facts it has, for the starts that the server cannot judge (`agent_pane_*` in `server_power_tests.rs` says where they
+    /// answer differently for one pane). A start that asks for nothing known is never looked at further: the reading of the process tree is
+    /// spent only on a start that asks for more than a plain one.
     pub(super) fn check_power(&self, request: &Request) -> Result<(), String> {
         let (parent, lines): (Option<u32>, Vec<&str>) = match request {
             Request::Launch(launch) => (launch.parent_pane, launch.input.as_deref().into_iter().collect()),

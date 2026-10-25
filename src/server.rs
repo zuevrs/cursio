@@ -304,6 +304,48 @@ pub(crate) fn is_agent_process(process: &str, config: &config::Config) -> bool {
         .any(|agent| agent.binaries().iter().any(|known| known.eq_ignore_ascii_case(binary)))
 }
 
+/// What an asker has to go on when it asks whether an AGENT is in a pane, and not a person's plain shell (b192). ONE rule answers it for every
+/// asker, `is_agent_pane`, and each asker fills in the facts it HAS: the server (`Pane::is_agent`, for the caps of `[orchestration]`, for who
+/// types into a pane in `gate_input`, for the plugins' roster and for the power cap's `Server::check_power`) and the command line
+/// (`control::power_verdict_among`, which judges the starts that the server cannot, and `control::is_agent_info`, which counts depth). A fact
+/// that an asker cannot have is `false` in its hands, so the two can differ about one pane only through a fact below that one has and the
+/// other has not, and `server_power_tests.rs` has a test named for each such place (`agent_pane_*`), with the whole table in one of them:
+/// - `helper_note`, `started` and `thread` are the SERVER's. The command line is never told where a status came from, how a pane was started,
+///   or the key of a Thread (`PaneInfo` carries none of them, and the key goes to the windows alone). The one place that needs a Thread
+///   without the power cap's risk, the note about two helpers in one Folder (`control::shared_folder_note`, which only says a word), takes a
+///   Thread's program, `cursio`, for it; a person's own `cursio` command in a plain shell has that program too, so the power cap cannot.
+/// - `found` is the command line's, for the power cap: it has no `started` to ask, so it reads the process tree under the pane's shell for an
+///   agent. The server asks `started` and reads the tree only to read a Manager's level, after it has said yes.
+/// - `any_program` is the command line's, for depth: it counts every program that is not a shell (or tmux) as an agent, as it did before the
+///   server knew more. The power cap does not ask it, or a person's own `cursio` command would be a Manager.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct AgentFacts {
+    /// An agent has said something in the pane: it has a status.
+    pub said: bool,
+    /// ... and that status is only a helper's note (`last_status_source` is `"subagent"`): what a person's plain shell is given when a helper
+    /// that it started reports, which says nothing of an agent in the shell.
+    pub helper_note: bool,
+    /// The pane was started with a command (`agent start`, a `Launch` with a line).
+    pub started: bool,
+    /// The pane runs a Thread: it holds the key of one.
+    pub thread: bool,
+    /// An agent of a card was found running under the pane's shell.
+    pub found: bool,
+    /// Any program that is not a shell (and not tmux) in the foreground counts, and not only an agent's own binary.
+    pub any_program: bool,
+}
+
+/// Whether an agent is in a pane whose foreground program is `process`, as far as the asker's `facts` go. The cheap facts come first and the
+/// reading of the cards last, so a pane that is known to be an agent costs no more than it did.
+pub(crate) fn is_agent_pane(facts: AgentFacts, process: &str, config: &config::Config) -> bool {
+    (facts.said && !facts.helper_note)
+        || facts.started
+        || facts.thread
+        || facts.found
+        || is_agent_process(process, config)
+        || (facts.any_program && !procinfo::is_shell(process) && process != "tmux")
+}
+
 /// A pane's place in the family, for counting subagent depth and live children without a pty.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Relation {
@@ -1024,12 +1066,19 @@ impl Pane {
         }
     }
 
-    /// Whether this pane is an agent (and not a plain shell) for counting subagent depth.
+    /// Whether this pane is an agent (and not a plain shell): for counting subagent depth, for who types into a pane, for the plugins' roster and
+    /// for the power cap. It is `is_agent_pane` with all that the server knows of the pane, which the command line cannot ask: where its status
+    /// came from (a helper's note is not an agent said in a shell), whether it was started with a command and whether it runs a Thread
+    /// (`AgentFacts`; the command line's two readings are `control::power_verdict_among` and `control::is_agent_info`).
     fn is_agent(&self, inner: &PaneInner, config: &config::Config) -> bool {
-        (inner.status.is_some() && inner.last_status_source != Some("subagent"))
-            || self.started_as_agent
-            || self.chat.is_some()
-            || is_agent_process(&inner.process, config)
+        let facts = AgentFacts {
+            said: inner.status.is_some(),
+            helper_note: inner.last_status_source == Some("subagent"),
+            started: self.started_as_agent,
+            thread: self.chat.is_some(),
+            ..AgentFacts::default()
+        };
+        is_agent_pane(facts, &inner.process, config)
     }
 
     /// Whether this pane's own agent is idle (`AgentState::Done` and not waiting on an Ask or screen menu).
