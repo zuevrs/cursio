@@ -1,0 +1,216 @@
+//! The agents' half of the pass (`update_check.rs` tells the whole of it): for each agent that is installed on this Mac and whose card has
+//! a feed (`vendors::update_feed`), which version runs and which one its own place says is the newest.
+//!
+//! One agent at a time, in the order of the Agents page: first the program's own `--version` (what is installed), and only when that says a
+//! version, ONE request for its feed (a page, the head of a GitHub release, or an npm package's `latest`). A program that does not say a
+//! version is not asked about, an agent that is not installed is not looked at, and an agent with no feed has no row. Every request is
+//! made by `curl`, https only, with nothing followed, no version of Cursio, no login and no cookie in it, and what comes back is bounded
+//! before a byte of it is read. Nothing here is a window: the window's side (when to look, who waits for whom) is
+//! `workspace/update_notice.rs`, and every rule here has a literal test, the programs being stand-ins that a test stages itself.
+
+use super::{ask, asks_due, Answer, Record, DAY, USER_AGENT};
+use crate::vendors::{update_feed::Feed, VendorId};
+use crate::{catalogue, update_version};
+use serde::{Deserialize, Serialize};
+use std::ffi::OsStr;
+use std::io::Read as _;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+/// How long an agent's program is given to say its version. A program that has never run before is looked at by the system first, and
+/// that takes seconds; one that does not answer in time says nothing, which is not an error.
+const VERSION_WITHIN: Duration = Duration::from_secs(5);
+
+/// The pause between two agents: the programs are started one at a time, two seconds apart, and not in a burst.
+pub const PAUSE: Duration = Duration::from_secs(2);
+
+/// The most bytes read of a page whose body is a version (a few characters, in truth) and of a package's `latest` of npm (its manifest, which
+/// lists the package's dependencies and can run to a hundred kilobytes). More is not what was asked for.
+const MOST_TEXT_BYTES: u64 = 4 * 1024;
+const MOST_MANIFEST_BYTES: u64 = 1024 * 1024;
+
+/// The most words of the line that `--version` printed that are looked at for a version. A real line has two or three.
+const MOST_WORDS: usize = 16;
+
+/// The words of the program's command line before the address of a page that has a body: `--fail` so that an error page is not a body,
+/// ten seconds at the most, https only, no `-L` (a page that is moved says nothing), `--` so that the address is never an option.
+const BODY_WORDS: [&str; 9] = ["--silent", "--fail", "--max-time", "10", "--proto", "=https", "--user-agent", USER_AGENT, "--"];
+
+/// What one look found of one agent, as it is kept in `update.json`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentLook {
+    /// The card's key (`claude`), as `vendors::by_key` has it.
+    pub key: String,
+    /// The version that runs, read out of the program's own `--version`.
+    pub installed: String,
+    /// The newest version its feed named: the one of the look before when the feed said nothing this time.
+    pub newest: String,
+}
+
+/// One agent that the pass looks at: it has a feed, and its program is in one of the places that agents are searched in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Candidate {
+    pub vendor: VendorId,
+    /// Where the program is.
+    pub program: PathBuf,
+}
+
+/// What the look at one candidate came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Look {
+    /// The program did not say a version that can be read (no answer in time, an error, no number in the line): its feed was not asked.
+    Unread,
+    /// The version that runs is read, and its feed named nothing that can be read (no answer, an error, a page that is not a version).
+    Silent { installed: String },
+    /// Both are read.
+    Told { installed: String, newest: String },
+}
+
+/// The version in the line that a program prints for `--version`: the first word of it that reads as one (`2.1.2 (Claude Code)`,
+/// `codex-cli 0.162.0`, `omp 1.4.2`, `v1.2.3`), without the `v`. A word needs a digit first and a dot in it, so that `build 9` is no version.
+pub fn installed_in(line: &str) -> Option<String> {
+    let separators = |sign: char| sign.is_whitespace() || matches!(sign, '(' | ')' | '[' | ']' | ',' | ';' | ':' | '"' | '\'' | '/' | '=');
+    line.split(separators).filter(|word| !word.is_empty()).take(MOST_WORDS).find_map(|word| {
+        let word = word.strip_prefix(['v', 'V']).unwrap_or(word);
+        if !word.starts_with(|sign: char| sign.is_ascii_digit()) || !word.contains('.') {
+            return None;
+        }
+        update_version::from_tag(word)
+    })
+}
+
+/// The version that a page names in its body, when the body is that and nothing else: `2.1.9`, with or without its newline.
+pub fn read_text(body: &[u8]) -> Option<String> {
+    update_version::from_tag(std::str::from_utf8(body).ok()?.trim())
+}
+
+/// The version that the manifest of an npm package names (its `version`), when the body is one.
+pub fn read_npm(body: &[u8]) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Manifest {
+        version: String,
+    }
+    let manifest: Manifest = serde_json::from_slice(body).ok()?;
+    update_version::from_tag(&manifest.version)
+}
+
+/// Asks `program` (`curl`) for the page at `url` and gives its body, when the program ended well and wrote no more than `most` bytes.
+fn fetch(program: &OsStr, url: &str, most: u64) -> Option<Vec<u8>> {
+    let mut child = Command::new(program).args(BODY_WORDS).arg(url).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut body = Vec::new();
+    if let Some(out) = child.stdout.take() {
+        let _ = out.take(most + 1).read_to_end(&mut body);
+    }
+    if body.len() as u64 > most {
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
+    }
+    child.wait().ok().filter(|status| status.success())?;
+    Some(body)
+}
+
+/// The newest version that `feed` names, when it names one that can be read. One request at the most; none for an agent with no feed.
+pub fn ask_feed(program: &OsStr, feed: Feed) -> Option<String> {
+    match feed {
+        Feed::None => None,
+        Feed::GithubTag(repo) => match ask(program, repo) {
+            Answer::Newest(version) => Some(version),
+            Answer::NoRelease | Answer::Nothing => None,
+        },
+        Feed::Text(url) => read_text(&fetch(program, url, MOST_TEXT_BYTES)?),
+        Feed::Npm(_) => read_npm(&fetch(program, &feed.body_url()?, MOST_MANIFEST_BYTES)?),
+    }
+}
+
+/// The nine agents in the order of the Agents page of Settings, which is the order of the first screen and does not change when a step is
+/// taken: what the notice lists and what the page lists stand the same way round (the cards' own order is not it: omp, Pi and OpenCode
+/// come before Gemini CLI there).
+fn in_page_order() -> impl Iterator<Item = VendorId> {
+    crate::welcome::Agent::ALL.into_iter().map(VendorId::from)
+}
+
+/// The agents that the pass looks at, in the order of the Agents page: each one that has a feed and whose program is in `dirs`.
+pub fn candidates(dirs: &[PathBuf]) -> Vec<Candidate> {
+    in_page_order()
+        .filter(|vendor| vendor.spec().update_feed.is_told())
+        .filter_map(|vendor| crate::agents::find(vendor.spec().tui_binary, dirs).map(|program| Candidate { vendor, program }))
+        .collect()
+}
+
+/// The look at one candidate: its version first, and its feed only when that is read.
+pub fn look(curl: &OsStr, candidate: &Candidate) -> Look {
+    let said = catalogue::version_of_binary_within(&candidate.program, &["--version"], VERSION_WITHIN);
+    let Some(installed) = said.as_deref().and_then(installed_in) else { return Look::Unread };
+    match ask_feed(curl, candidate.vendor.spec().update_feed) {
+        Some(newest) => Look::Told { installed, newest },
+        None => Look::Silent { installed },
+    }
+}
+
+/// Whether the agents' places may be asked at `now`: the same rule as the app's own ask (not in a day after an answer, not the third
+/// failed look in a day, a clock that was put back counting for nothing), with the agents' own answer and failures.
+pub fn due(record: &Record, now: u64) -> bool {
+    asks_due(record.agents_answered, &record.agents_failed, now)
+}
+
+/// The record after a pass that came to `looks` (in the order they were made), at `now`: the agents that have a row to show are exactly
+/// the ones that were read this time; an agent whose feed said nothing keeps the newest of the look before, and an agent that was not
+/// read or not found is gone. The pass has its answer when nothing needed asking or when one feed told; when feeds were asked and none
+/// told (no network, a place that is not there) it is a failed look, and the next start looks again, twice in a day at the most.
+pub fn learn(mut record: Record, looks: &[(VendorId, Look)], now: u64) -> Record {
+    let before = std::mem::take(&mut record.agents);
+    let earlier = |key: &str| before.iter().find(|look| look.key == key).map(|look| look.newest.clone()).filter(|newest| !newest.is_empty());
+    for (vendor, found) in looks {
+        let key = vendor.spec().key;
+        match found {
+            Look::Unread => {}
+            Look::Told { installed, newest } => record.agents.push(AgentLook { key: key.into(), installed: installed.clone(), newest: newest.clone() }),
+            Look::Silent { installed } => {
+                if let Some(newest) = earlier(key) {
+                    record.agents.push(AgentLook { key: key.into(), installed: installed.clone(), newest });
+                }
+            }
+        }
+    }
+    let asked = looks.iter().filter(|(_, look)| !matches!(look, Look::Unread)).count();
+    let told = looks.iter().any(|(_, look)| matches!(look, Look::Told { .. }));
+    if asked == 0 || told {
+        record.agents_answered = now;
+        record.agents_failed.clear();
+    } else {
+        record.agents_failed.retain(|at| now.checked_sub(*at).is_some_and(|age| age < DAY));
+        record.agents_failed.push(now);
+    }
+    record
+}
+
+/// The whole look on a record in hand, with no window: when it is `due`, each candidate in `dirs` is looked at in turn with `pause`
+/// between two of them, and the record is given back as it is after. The window does the same by hand (it must wait for an agent at
+/// work between two looks); a picture run and the tests use this one.
+pub fn check(curl: &OsStr, dirs: &[PathBuf], record: Record, now: u64, pause: Duration) -> Record {
+    if !due(&record, now) {
+        return record;
+    }
+    let mut looks = Vec::new();
+    for candidate in candidates(dirs) {
+        if !looks.is_empty() && !pause.is_zero() {
+            std::thread::sleep(pause);
+        }
+        looks.push((candidate.vendor, look(curl, &candidate)));
+    }
+    learn(record, &looks, now)
+}
+
+/// `check` on what `path` holds, keeping what came there: the whole of a look as the tests run it.
+#[cfg(test)]
+pub fn run(curl: &OsStr, dirs: &[PathBuf], path: &std::path::Path, now: u64) -> Record {
+    let before = Record::load(path);
+    let after = check(curl, dirs, before.clone(), now, Duration::ZERO);
+    if after != before {
+        after.save(path);
+    }
+    after
+}

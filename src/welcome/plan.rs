@@ -17,10 +17,14 @@ use crate::firstrun::{self, Phase, Row};
 pub const ONE_SENTENCE: &str = "Cursio watches your agents to tell you when one needs you, and teaches them to use it. \
     It changes only their own settings folders, and you can undo it in Settings.";
 
-/// The one dim line under the sentence: Cursio looks once a day, at start, for a newer Cursio (`update_check.rs`), and this is where that is
-/// said and where it is turned off. The Welcome has no switch for it: the look is on from the start, and `Settings, About` has its switch.
-/// It says what the request is (which version is newest, asked of GitHub) and how often, and nothing of the person.
-pub const UPDATE_LINE: &str = "Once a day Cursio asks GitHub which version is newest. Settings, About turns that off.";
+/// The one dim line under the sentence: Cursio looks once a day, at start, for a newer Cursio and for newer agents (`update_check.rs`), and
+/// this is where that is said and where it is turned off. The Welcome has no switch for it: the look is on from the start, and `Settings,
+/// About` has its switch. It says what the request is (which versions are newest), of whom it is asked (GitHub, npm and the download page
+/// of each agent: where an agent publishes its newest is in its card) and how often, and nothing of the person. It is about 120 characters,
+/// so that in the roomy card it is two lines with a second line of several words, and beside Continue in a short window it is still two
+/// (`update_line.rs` measures both).
+pub const UPDATE_LINE: &str =
+    "Once a day Cursio asks GitHub, npm and your agents' download pages which versions are newest. Settings, About turns that off.";
 
 /// The words of the one switch.
 pub const SWITCH_WORDS: &str = "Let Cursio watch and teach my agents";

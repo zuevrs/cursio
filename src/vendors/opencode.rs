@@ -81,6 +81,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     },
     // The words of a start line that raise it, and what it is at least: `POWER` below (b191).
     power: POWER,
+    // The npm package that `install_line` names; the GitHub tag of its repository is not asked for (its shape was not kept).
+    update_feed: super::update_feed::Feed::Npm("opencode-ai"),
 };
 
 /// What the words of an OpenCode start line mean for its power (`power`). It is at least `Safe`: its plan agent has the edit tools off

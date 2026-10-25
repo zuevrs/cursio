@@ -293,7 +293,8 @@ pub enum Pick {
     ShowThoughts(bool),
     /// Whether a message sent from the end of a Thread rises to the top of the list like a new page (`new_page`: on unless the file says not).
     NewPage(bool),
-    /// Whether Cursio asks GitHub, once a day when it starts, which version of itself is the newest (`check_updates`: on unless the file says not).
+    /// Whether Cursio asks GitHub and the places of the installed agents, once a day when it starts, which versions are the newest
+    /// (`check_updates`: on unless the file says not).
     CheckUpdates(bool),
 }
 

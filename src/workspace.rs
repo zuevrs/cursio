@@ -117,6 +117,8 @@ mod restore_old_tests;
 mod update_notice_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod update_card_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod update_agents_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

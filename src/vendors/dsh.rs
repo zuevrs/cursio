@@ -73,6 +73,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // `unknown`: it stops for an approval (its `waiting` event) and its `agent` mode is worded "Default coding agent" and no more
     // (`chat_options.rs` fixture `dsh`); our code names no start word of dsh that changes what it may do without asking.
     power: super::power::NO_POWER,
+    // No feed: nobody has looked at where dsh tells its newest version.
+    update_feed: super::update_feed::Feed::None,
 };
 
 /// The profile that is dsh's screen. dsh runs nothing bare (`dsh` alone ends with `error: --profile <name> is required`) and its own
