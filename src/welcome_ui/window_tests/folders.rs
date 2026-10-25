@@ -290,3 +290,51 @@ fn in_a_low_window_the_foot_of_the_page_is_in_sight_and_the_folders_scroll(cx: &
     }
     finish(&scene.home);
 }
+
+/// Six folders of which the first is named and placed as a hostile person might: very long, with a family of emoji, a flag and a letter
+/// with its accent in it, and a path that goes on and on.
+fn hostile() -> Vec<Folder> {
+    let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}";
+    let name = format!("{}{family}e\u{301}\u{1F1EB}\u{1F1F7}", "very-long-".repeat(40));
+    let shown = format!("~/work/{}{name}", "deeper/".repeat(60));
+    let mut rows = vec![Folder { path: PathBuf::from(&shown), name, shown, agent: Product::Claude, ago: "1h ago".to_string() }];
+    rows.extend(["beta", "gamma-api", "delta", "epsilon", "zeta"].map(|name| folder(name, Product::Codex, "yesterday")));
+    rows
+}
+
+#[gpui_kit::test]
+fn a_long_name_and_a_long_path_leave_the_page_whole_at_both_sizes(cx: &mut TestAppContext) {
+    for size in [WIDE, LOW] {
+        let rows = hostile();
+        let whole_name = rows[0].name.clone();
+        let scene = first_run(cx, rows, "folders-hostile", size);
+        click(cx, scene.handle, &scene.view, "welcome-next");
+        let spots = spots(cx, scene.handle);
+        let [x, _, w, _] = spots["welcome-close"];
+        let side = x + w;
+        let mut heights = Vec::new();
+        let mut last_bottom = f32::MIN;
+        for ix in 0..6 {
+            let name = format!("welcome-folder-{ix}");
+            let [row_x, row_y, row_w, row_h] = spots[&name];
+            assert!(row_x + row_w <= side + 1.0, "{name} at {size:?} reaches {} and the card ends at {side}", row_x + row_w);
+            assert!(row_y >= last_bottom - 0.5, "{name} at {size:?} begins at {row_y}, over the row before it, which ends at {last_bottom}");
+            last_bottom = row_y + row_h;
+            heights.push(row_h);
+            // What a row says is cut by the row, so a long name does not push the age out of it or over it.
+            let [text_x, _, text_w, _] = spots[&format!("welcome-folder-text-{ix}")];
+            let [ago_x, _, ago_w, _] = spots[&format!("welcome-folder-ago-{ix}")];
+            assert!(text_x + text_w <= ago_x + 0.5, "{name} at {size:?}: its words end at {} and its age begins at {ago_x}", text_x + text_w);
+            assert!(ago_x >= row_x && ago_x + ago_w <= row_x + row_w + 0.5, "{name} at {size:?}: its age is at {ago_x} and {ago_w} wide, outside the row");
+        }
+        assert!(heights.iter().all(|height| (height - heights[0]).abs() < 0.5), "a long name does not make its row taller: {heights:?}");
+        for name in ["welcome-folders-other", "welcome-folders-skip", "welcome-folders-start"] {
+            let [other_x, _, other_w, _] = spots[name];
+            assert!(other_x + other_w <= side + 1.0, "{name} at {size:?} goes past the card");
+        }
+        // The page cuts what it draws, never what it says: a screen reader and a script have the whole name.
+        let said = describe(cx, &scene.view);
+        assert!(said.contains(&whole_name), "the whole name is said at {size:?}");
+        finish(&scene.home);
+    }
+}
