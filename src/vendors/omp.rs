@@ -77,6 +77,9 @@ pub const SPEC: VendorSpec = VendorSpec {
         dark: Hue { base: 0xE0A526, glow: 0xFFE39A },
         light: Hue { base: 0xA67200, glow: 0xDDA21A },
     },
+    // `unknown`: the card's own note says its default mode has "Full tool access to edit files and run commands" (`OMP_DEFAULT_MODE_NOTE`) and
+    // no more; our code names no start word of omp that changes what it may do without asking.
+    power: super::power::NO_POWER,
 };
 
 impl VendorSessionStore for OmpSessions {

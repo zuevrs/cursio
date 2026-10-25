@@ -1,0 +1,383 @@
+//! What an agent may do without the person's yes, as the START WORDS of its line say it, and the one rule that follows: a helper never starts
+//! with more power than its Manager (the owner's `orch_power` A of 2026-10-24: "a helper gets no more power than its Manager"). The rule only
+//! REFUSES, with words; it never changes what a helper is given and never lowers it.
+//!
+//! The facts are in the cards (`VendorSpec::power`): for each agent, the words of a start line that raise it (`--dangerously-skip-permissions`)
+//! and what it is at least. A card that has no fact says `Unknown` (`NO_POWER`), as `NO_QUIRKS` says nothing of an agent's wording; a level
+//! that is unknown, on either side, is never refused. This file reads a line against the cards and decides; the server asks it at the one
+//! place every door of a CLI start ends (`server_power.rs`), and the command line asks it first where the server cannot (`--machine`) or must
+//! not be late (`worktree new` makes a folder before it starts the agent).
+//!
+//! What a line ASKS FOR is what its words say and nothing else: a plain start asks for nothing, whatever the agent does by itself when it is
+//! started plain (Codex edits in its workspace, pi has no approval step). A cap that refused those would refuse every plain start of them.
+
+use super::{VendorId, VendorSpec, by_binary};
+use crate::acp::Approve;
+
+/// How much an agent may do without asking the person. `Unknown` is not a step of the ladder: it is what is said where our code knows
+/// nothing, and it is never refused, on either side.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Level {
+    Unknown,
+    /// Plan, read only, or every action asks: a permission ask goes to the person, and an agent cannot allow it (`Server::gate_input`).
+    Safe,
+    /// Files change without asking; commands still ask.
+    Edits,
+    /// Nothing asks, or the sandbox is off.
+    Full,
+}
+
+impl Level {
+    /// The place on the ladder, none for `Unknown`.
+    fn rank(self) -> Option<u8> {
+        match self {
+            Level::Unknown => None,
+            Level::Safe => Some(0),
+            Level::Edits => Some(1),
+            Level::Full => Some(2),
+        }
+    }
+
+    /// Whether this level is known to be higher than `other`. Where either is unknown it is not: nothing is refused for what is not known.
+    pub fn above(self, other: Level) -> bool {
+        matches!((self.rank(), other.rank()), (Some(this), Some(that)) if this > that)
+    }
+
+    /// The higher of two levels; an unknown one gives way to a known one.
+    fn join(self, other: Level) -> Level {
+        match (self.rank(), other.rank()) {
+            (None, _) => other,
+            (_, None) => self,
+            (Some(this), Some(that)) if this >= that => self,
+            _ => other,
+        }
+    }
+
+    /// What a helper is said to have asked for, as the end of "it asked ...": `for full access`.
+    pub fn asked_words(self) -> &'static str {
+        match self {
+            Level::Full => "for full access",
+            Level::Edits => "to change files without asking",
+            Level::Safe | Level::Unknown => "for nothing more",
+        }
+    }
+}
+
+/// One word of a start line that raises an agent, with where our code says what it means. `flags` are the spellings of one option (`-s` and
+/// `--sandbox`); `value` is the word the option has to be given for this to hold (`danger-full-access`), or none for a flag that stands alone.
+/// Only whole words count: `--model full-auto` is a model and not the flag, and a prompt that quotes the flag is one long word.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PowerWord {
+    pub flags: &'static [&'static str],
+    pub value: Option<&'static str>,
+    /// What the word raises the agent to: `Edits` or `Full` (a word that lowers asks nothing of a cap).
+    pub level: Level,
+    /// Where our code says it, in plain words: the owner reads the table of levels from this.
+    pub why: &'static str,
+}
+
+impl PowerWord {
+    /// Whether the words after an agent's program give this option. A value is the next word (`-s danger-full-access`), or follows an `=`
+    /// (`--sandbox=danger-full-access`), or, for a short option, is attached (`-sdanger-full-access`).
+    fn is_given(&self, rest: &[String]) -> bool {
+        rest.iter().enumerate().any(|(at, given)| {
+            self.flags.iter().any(|flag| match self.value {
+                None => given == flag,
+                Some(value) => {
+                    (given == flag && rest.get(at + 1).is_some_and(|next| next == value))
+                        || given.strip_prefix(flag).and_then(|tail| tail.strip_prefix('=')) == Some(value)
+                        || (!flag.starts_with("--") && given.strip_prefix(flag) == Some(value))
+                }
+            })
+        })
+    }
+}
+
+/// What a card knows of the power of its agent's start words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PowerTable {
+    /// What the agent is at least, whatever words it is given and whatever mode the person picks later: `Safe` where it asks, `Full` for pi,
+    /// which has no approval step at all. `Unknown` where our code says nothing.
+    pub floor: Level,
+    pub words: &'static [PowerWord],
+}
+
+impl PowerTable {
+    /// Whether the card says anything of this agent's power.
+    pub fn is_known(&self) -> bool {
+        self.floor != Level::Unknown || !self.words.is_empty()
+    }
+}
+
+/// The card of an agent of which our code says nothing, so that every start of it is `Unknown` and is never refused.
+pub const NO_POWER: PowerTable = PowerTable { floor: Level::Unknown, words: &[] };
+
+/// What the words after an agent's program ask for: the highest word of its card that is given, `Safe` when none is, `Unknown` for a card
+/// that says nothing.
+fn asked_of(rest: &[String], table: &PowerTable) -> Level {
+    if !table.is_known() {
+        return Level::Unknown;
+    }
+    table.words.iter().filter(|word| word.is_given(rest)).map(|word| word.level).fold(Level::Safe, Level::join)
+}
+
+/// The level of an agent started with `words` (its own words, with or without its program in front): what its card says it is at least,
+/// raised by any of the card's words that is given. `Unknown` for a card that says nothing.
+pub fn power_of(words: &[String], card: &VendorSpec) -> Level {
+    card.power.floor.join(asked_of(words, &card.power))
+}
+
+// ---- reading a line -----------------------------------------------------------------------------------------------------------------------
+
+/// How many levels of `sh -c '...'` are read, and how many commands and words of one line: a line is written by an agent, and the cap must not
+/// be a way to make the server spend time.
+const DEPTH: usize = 4;
+const COMMANDS: usize = 64;
+const WORDS: usize = 512;
+const LINE: usize = 64 * 1024;
+/// How many agents of the cards, and how many scripts, one command is read for: a real line names one or two.
+const PROGRAMS: usize = 8;
+
+/// An agent of a card found in a command: what the words after it ask for, and the level it is at (its card's floor, raised by them).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Found {
+    asked: Level,
+    level: Level,
+}
+
+/// What one command says: the agents of the cards it names (a `cursio acp` line names the adapter that runs behind its `--`), and whether
+/// Cursio's own `--approve all` is in it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Spelling {
+    found: Vec<Found>,
+    approve_all: bool,
+}
+
+/// A word is an assignment of the shell (`FOO=1 claude`) when it has a name before its `=`.
+fn is_assignment(word: &str) -> bool {
+    word.split_once('=').is_some_and(|(name, _)| !name.is_empty() && name.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_'))
+        && !word.starts_with(|ch: char| ch.is_ascii_digit())
+}
+
+/// Whether a word is Cursio, by its name, by a path to it, or as a pane's shell spells it (`"$CURSIO_BIN"`).
+fn is_cursio(word: &str) -> bool {
+    matches!(word, "$CURSIO_BIN" | "${CURSIO_BIN}") || crate::remote_update::is_cursio_path(word)
+}
+
+/// The agent a word names: its program (`claude`, `/usr/local/bin/claude`) or the package an `npx` runs (`@anthropic-ai/claude-code@latest`).
+fn vendor_of(word: &str) -> Option<VendorId> {
+    let word = match word.rfind('@') {
+        Some(at) if at > 0 && !word[at..].contains('/') => &word[..at],
+        _ => word,
+    };
+    by_binary(word)
+}
+
+/// Whether the words after `cursio acp` (up to the `--` that begins the agent) say `--approve all`. The last `--approve` decides, as it does
+/// in `cursio acp` (`acp/options.rs`); a word after the `--` is the agent's own.
+fn approves_all(after_acp: &[String]) -> bool {
+    let mut approve = None;
+    let mut words = after_acp.iter();
+    while let Some(word) = words.next() {
+        match word.as_str() {
+            "--" => break,
+            "--approve" => approve = words.next().and_then(|value| Approve::parse(value)),
+            _ => {}
+        }
+    }
+    approve == Some(Approve::All)
+}
+
+/// What the words of one command say about power.
+fn spell(words: &[String]) -> Spelling {
+    let mut spelling = Spelling::default();
+    let words = &words[words.iter().take_while(|word| is_assignment(word)).count()..];
+    // What stands between `cursio acp` and its `--` is Cursio's own (`--name Codex`, `--cwd /work/claude`), and is no agent's program.
+    let mut own = false;
+    for (at, word) in words.iter().enumerate().take(WORDS) {
+        if own {
+            own = word != "--";
+            continue;
+        }
+        if is_cursio(word) && words.get(at + 1).map(String::as_str) == Some("acp") {
+            spelling.approve_all |= approves_all(&words[at + 2..]);
+            own = true;
+            continue;
+        }
+        if spelling.found.len() < PROGRAMS
+            && let Some(vendor) = vendor_of(word)
+        {
+            let rest = &words[at + 1..];
+            let rest = &rest[..rest.len().min(WORDS)];
+            let card = vendor.spec();
+            spelling.found.push(Found { asked: asked_of(rest, &card.power), level: power_of(rest, card) });
+        }
+    }
+    spelling
+}
+
+/// A line as the commands it holds, each as its words with the quotes taken off: the shell's own way to cut a line (`;`, `&&`, `||`, `|`, `&`,
+/// a new line, and the brackets that hold `$( )`), so that `cd src && claude --flag` is two commands and a quoted prompt is one word.
+fn split_line(line: &str) -> Vec<Vec<String>> {
+    let mut commands: Vec<Vec<String>> = Vec::new();
+    let mut words: Vec<String> = Vec::new();
+    let mut word = String::new();
+    let mut open = false;
+    let mut chars = line.chars().take(LINE).peekable();
+    let end_word = |words: &mut Vec<String>, word: &mut String, open: &mut bool| {
+        if *open {
+            words.push(std::mem::take(word));
+            *open = false;
+        }
+    };
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\'' => {
+                open = true;
+                for inner in chars.by_ref() {
+                    if inner == '\'' {
+                        break;
+                    }
+                    word.push(inner);
+                }
+            }
+            '"' => {
+                open = true;
+                while let Some(inner) = chars.next() {
+                    match inner {
+                        '"' => break,
+                        '\\' => match chars.peek().copied() {
+                            Some(next @ ('"' | '\\' | '$' | '`')) => {
+                                word.push(next);
+                                chars.next();
+                            }
+                            _ => word.push('\\'),
+                        },
+                        _ => word.push(inner),
+                    }
+                }
+            }
+            '\\' => {
+                open = true;
+                match chars.next() {
+                    Some('\n') | None => {}
+                    Some(next) => word.push(next),
+                }
+            }
+            '#' if !open => {
+                for inner in chars.by_ref() {
+                    if inner == '\n' {
+                        break;
+                    }
+                }
+                end_word(&mut words, &mut word, &mut open);
+                if !words.is_empty() {
+                    commands.push(std::mem::take(&mut words));
+                }
+            }
+            '\n' | ';' | '&' | '|' | '(' | ')' | '`' => {
+                end_word(&mut words, &mut word, &mut open);
+                if !words.is_empty() {
+                    commands.push(std::mem::take(&mut words));
+                }
+            }
+            ch if ch.is_whitespace() => end_word(&mut words, &mut word, &mut open),
+            ch => {
+                open = true;
+                word.push(ch);
+            }
+        }
+    }
+    end_word(&mut words, &mut word, &mut open);
+    if !words.is_empty() {
+        commands.push(words);
+    }
+    commands
+}
+
+/// Whether a word is the option that makes a shell run the next word as its script (`-c`, `-lc`, `-ic`).
+fn is_script_flag(word: &str) -> bool {
+    word.len() > 1 && word.starts_with('-') && !word.starts_with("--") && word[1..].chars().all(|ch| ch.is_ascii_alphabetic()) && word.contains('c')
+}
+
+/// Every command a line holds, also the ones inside `sh -c '...'` and `eval '...'`, which are lines of their own.
+fn commands_of(line: &str, depth: usize, into: &mut Vec<Vec<String>>) {
+    for words in split_line(line) {
+        if into.len() >= COMMANDS {
+            return;
+        }
+        let mut scripts: Vec<String> = Vec::new();
+        for (at, word) in words.iter().enumerate().take(WORDS) {
+            if scripts.len() >= PROGRAMS {
+                break;
+            }
+            let program = word.rsplit('/').next().unwrap_or(word);
+            if crate::procinfo::is_shell(program)
+                && let Some(script) = words[at + 1..].windows(2).take(WORDS).find(|pair| is_script_flag(&pair[0])).map(|pair| pair[1].clone())
+            {
+                scripts.push(script);
+            }
+            if program == "eval" && at + 1 < words.len() {
+                scripts.push(words[at + 1..].iter().take(WORDS).cloned().collect::<Vec<_>>().join(" "));
+            }
+        }
+        into.push(words);
+        if depth < DEPTH {
+            for script in scripts {
+                commands_of(&script, depth + 1, into);
+            }
+        }
+    }
+}
+
+/// What the words of a start line ask for, as the highest level among the agents it names and Cursio's `--approve all`. A line that names
+/// no agent of a card, or only agents whose cards say nothing, asks for nothing that is known: `Unknown`. A plain start of a known agent is `Safe`.
+pub fn asked_by(line: &str) -> Level {
+    let mut commands = Vec::new();
+    commands_of(line, 0, &mut commands);
+    let mut asked = Level::Unknown;
+    for words in &commands {
+        let spelled = spell(words);
+        if spelled.approve_all {
+            asked = asked.join(Level::Full);
+        }
+        for found in spelled.found {
+            asked = asked.join(found.asked);
+        }
+    }
+    asked
+}
+
+/// What the lines of a start ask for, together: the highest of them.
+pub fn asked_by_all<'a>(lines: impl IntoIterator<Item = &'a str>) -> Level {
+    lines.into_iter().fold(Level::Unknown, |asked, line| asked.join(asked_by(line)))
+}
+
+/// The level of the agent that a process was started as, from the words of its command (what `procinfo::process_args` reads), for a Manager:
+/// what its card says it is at least, raised by the words it was given, or `Full` where `cursio acp` was told `--approve all`. `None` where
+/// the words name no agent of a card, which is a Manager whose level cannot be read.
+pub fn level_of(argv: &[String]) -> Option<Level> {
+    let spelled = spell(argv);
+    if spelled.approve_all {
+        return Some(Level::Full);
+    }
+    spelled.found.first().map(|found| found.level)
+}
+
+/// The refusal of a start that asks for `asked`, when the Manager, called `name`, has less; none when the start may go on. A Manager whose
+/// words could not be read, or name no agent of a card, counts as `Safe`; one whose card says nothing is `Unknown` and is not refused anything;
+/// a start that asks for nothing known is never refused. The words are the owner's, and start with `refused:` so that the command line
+/// ends with the code of a refusal (exit 5).
+pub fn verdict(asked: Level, name: &str, manager_argv: Option<&[String]>) -> Result<(), String> {
+    if !asked.above(Level::Safe) {
+        return Ok(());
+    }
+    let manager = manager_argv.and_then(level_of).unwrap_or(Level::Safe);
+    if asked.above(manager) {
+        return Err(format!(
+            "refused: a helper does not get more power than its Manager: it asked {} and {name} has less; ask the user to start it",
+            asked.asked_words()
+        ));
+    }
+    Ok(())
+}

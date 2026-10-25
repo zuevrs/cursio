@@ -79,6 +79,9 @@ pub const SPEC: VendorSpec = VendorSpec {
         dark: Hue { base: 0x3FCF8E, glow: 0xC6FFE3 },
         light: Hue { base: 0x0B7448, glow: 0x2BAA70 },
     },
+    // `unknown`: its `build` mode is worded "Default agent with all tools enabled" and no more (`chat_options.rs` fixture `opencode`); our code
+    // names no start word of OpenCode that changes what it may do without asking.
+    power: super::power::NO_POWER,
 };
 
 /// How a Stop is typed into OpenCode's own screen: TWO Escapes, 0.4 s apart, each a write of its own. The first Escape only arms it (its

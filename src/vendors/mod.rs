@@ -12,6 +12,7 @@ pub mod grok;
 pub mod omp;
 pub mod opencode;
 pub mod pi;
+pub mod power;
 pub mod settings_sheet;
 #[cfg(test)]
 mod effort_look_tests;
@@ -19,6 +20,8 @@ mod effort_look_tests;
 mod terminal_stop_tests;
 #[cfg(test)]
 mod extension_files_tests;
+#[cfg(test)]
+mod power_tests;
 
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
@@ -210,6 +213,9 @@ pub struct VendorSpec {
     /// palettes for Dark and Light and the shape of the handle (`effort_look`, drawn by `chat_ui::effort_card`). `DEFAULT_EFFORT_LOOK` for
     /// a card that has no look of its own.
     pub effort_look: EffortLook,
+    /// What the words of a start line mean for how much the agent may do without the person's yes, and what it is at least (`power`). The cap
+    /// on a helper's power reads it: a helper never starts with more than its Manager. `power::NO_POWER` says `unknown`, which is never refused.
+    pub power: power::PowerTable,
 }
 
 /// What the ACP engine must do for a vendor-specific incoming JSON-RPC request or notification.

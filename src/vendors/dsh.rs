@@ -70,6 +70,9 @@ pub const SPEC: VendorSpec = VendorSpec {
         dark: Hue { base: 0x4D6BFE, glow: 0xA8B9FF },
         light: Hue { base: 0x2144D0, glow: 0x5B7CF8 },
     },
+    // `unknown`: it stops for an approval (its `waiting` event) and its `agent` mode is worded "Default coding agent" and no more
+    // (`chat_options.rs` fixture `dsh`); our code names no start word of dsh that changes what it may do without asking.
+    power: super::power::NO_POWER,
 };
 
 /// The profile that is dsh's screen. dsh runs nothing bare (`dsh` alone ends with `error: --profile <name> is required`) and its own
