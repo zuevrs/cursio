@@ -311,7 +311,8 @@ enum Piece {
     /// pane's menu), so that a plugin never takes room from anything the head had before it.
     Plugins,
     /// The sign that opens the Find of a Thread: the first of all, so that it takes room from nothing the head had without it and a head
-    /// that lost it is the head that never had it. Its line is in the pane's menu, and the key is Command-F.
+    /// that lost it is the head that never had it. It also asks for the room of a name's caret (`NAME_CARET`) before it stays. Its line is in
+    /// the pane's menu, and the key is Command-F.
     Find,
 }
 
@@ -472,7 +473,10 @@ pub(super) fn header_fit_with(width: f32, chips: HeaderChips, plugin_buttons: us
     // Each plugin button is an icon button of the head's own size, with the gap that the buttons have between them.
     let plugins_w = |fit: &HeaderFit| if fit.plugins == ChipFit::Hidden { 0.0 } else { plugin_buttons as f32 * PLUGIN_BUTTON };
     let used = |fit: &HeaderFit| others(fit) + heading_w + buttons_w(fit) + plugins_w(fit) + chips_width(fit) + line_w(fit);
-    while used(&fit) > width {
+    // The sign comes only where the name keeps the caret of a door after its words (`NAME_CARET`), which the width of the words above does
+    // not count: it is the first piece to give way, so it must never cut a name that the head showed whole without it.
+    let sign_needs = |fit: &HeaderFit| if fit.find == ChipFit::Hidden { 0.0 } else { NAME_CARET };
+    while used(&fit) + sign_needs(&fit) > width {
         if !GIVEN_UP.iter().any(|piece| piece.give_up(&mut fit)) {
             break;
         }
@@ -504,6 +508,10 @@ const FORM_BUTTON: f32 = controls::ICON_BUTTON;
 const FIND_BUTTON: f32 = controls::ICON_BUTTON;
 /// What the sign of Find says when it is rested on, and the line of the pane's menu that takes its place where the head has no room.
 const FIND_WORDS: &str = "Find in this Thread";
+/// What the caret of a name that is a door takes after its words: 2 points of gap and the glyph. The name's own room is counted for its
+/// words alone, so the sign of Find asks for this much more before it stays: two Claude Code Threads side by side in a window of 860 points
+/// showed their names whole, and a sign that took the last 16 points of a name's room cut the last letter (`menus_dead_ends_tests`).
+const NAME_CARET: f32 = 16.0;
 /// The word that says how many programs run in the pane (`12 running`: a pill of 20, 8 of room each side of the words).
 const RUNNING_WORD: f32 = 72.0;
 /// The badge of a manager: the crown and its word, and the crown alone.
@@ -1132,7 +1140,7 @@ impl Workspace {
                 if !door {
                     probe::forget_exact(&format!("pane-head-door-{id}"));
                 }
-                let text_max = if door { (fit.heading_max - 16.0).max(20.0) } else { (fit.heading_max - 7.0).max(20.0) };
+                let text_max = if door { (fit.heading_max - NAME_CARET).max(20.0) } else { (fit.heading_max - 7.0).max(20.0) };
                 probe::named(
                     probe::named(
                         div()
@@ -2328,6 +2336,9 @@ mod tests {
                     assert_eq!(HeaderFit { find: ChipFit::Hidden, heading_max: without.heading_max, ..with }, without, "{name}, {count} plugin buttons, at {width}");
                     assert_eq!((with.buttons, with.plugins == ChipFit::Hidden), (Buttons::Full, count == 0), "{name} at {width}");
                     assert!(with.heading_max <= without.heading_max && with.heading_max >= 36.0, "{name}: the room of the name at {width}");
+                    // And the name keeps its words and the caret of a door after them: the sign never cuts what the head showed whole.
+                    let words = (head.heading_chars as f32 * 7.4 + 5.0).clamp(30.0, 96.0);
+                    assert!(with.heading_max >= words + NAME_CARET, "{name}: the name has {} points at {width}, its words {words} and a caret {NAME_CARET}", with.heading_max);
                 }
                 assert!(folded_at.is_some(), "{name}: the sign has to fold in a narrow head");
             }
@@ -2342,11 +2353,11 @@ mod tests {
         let widest_without = |head: HeaderChips, count: usize| (100..1700).rev().find(|width| header_fit_with(*width as f32, head, count).find == ChipFit::Hidden).unwrap();
         let wanted = [
             // (head, the widest pane with no sign, the same with three buttons of plugins)
-            ("every chip a head has", 1404, 1482),
-            ("omp in a repository", 563, 641),
-            ("a thread that waits for a person", 424, 502),
-            ("claude code in a repository", 619, 697),
-            ("a name and nothing else", 229, 307),
+            ("every chip a head has", 1420, 1498),
+            ("omp in a repository", 579, 657),
+            ("a thread that waits for a person", 440, 518),
+            ("claude code in a repository", 635, 713),
+            ("a name and nothing else", 245, 323),
         ];
         for ((name, head), (words, plain, plugged)) in heads_with_the_sign().into_iter().zip(wanted) {
             assert_eq!(name, words);
@@ -2358,9 +2369,9 @@ mod tests {
             assert_eq!(header_fit(plain as f32 + 1.0, head).find, ChipFit::Full, "{name}");
             assert_eq!(header_fit(plain as f32, head), header_fit(plain as f32, HeaderChips { find: false, ..head }), "{name}");
         }
-        // The agent's sentence is what puts the sign out of a pane of 600: the same head without a sentence has it from 452.
+        // The agent's sentence is what puts the sign out of a pane of 600: the same head without a sentence has it from 468.
         let quiet = HeaderChips { sentence_chars: 0, ..a_thread_head() };
-        assert_eq!((widest_without(quiet, 0), widest_without(a_thread_head(), 0)), (451, 619));
+        assert_eq!((widest_without(quiet, 0), widest_without(a_thread_head(), 0)), (467, 635));
     }
 
     #[test]
