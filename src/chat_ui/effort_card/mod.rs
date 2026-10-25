@@ -4,7 +4,7 @@
 //! (`vendors::effort_look`: the word of the top stop, a palette for Dark and for Light, the kind of show, the shape of the handle).
 //!
 //! The slices: `stops` (which agents' levels get a card, in the agent's own order, and which stop is its own default), `engine` (the show as
-//! arithmetic: a seed and a tick in, the lights of the cells out), `colours` (every colour of the card from the theme and the look), `paint`
+//! arithmetic: a seed and a time in, the lights of the cells out), `colours` (every colour of the card from the theme and the look), `paint`
 //! (the one canvas of the track), `rhythm` (when a frame is asked for), `arrival` (what the track does as the handle comes to the top stop and
 //! leaves it: the sweep that brings the grid in and takes it out, the burst, the ring and the sparks), `place` (where it stands sideways: inside the
 //! pane at any width) and

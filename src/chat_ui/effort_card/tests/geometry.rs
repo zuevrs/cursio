@@ -2,6 +2,7 @@
 //! be the same ones, or a press lands on a stop that the picture does not show.
 
 use crate::chat_ui::effort_card::card::cuts;
+use crate::chat_ui::effort_card::engine::ROWS;
 use crate::chat_ui::effort_card::paint::{CARD_PAD, CARD_W, CELL, GAP, HANDLE, PAD, PITCH, TRACK_H, x_of};
 use crate::controls;
 
@@ -59,8 +60,8 @@ fn a_place_is_a_point_along_the_way_between_the_first_stop_and_the_last_on_any_w
 }
 
 #[test]
-fn a_cell_is_smaller_than_the_room_it_has_and_three_rows_of_them_fit_the_track() {
+fn a_cell_is_smaller_than_the_room_it_has_and_the_rows_of_them_fit_the_track() {
     const { assert!(CELL < PITCH) };
-    let rows_h = 3.0 * PITCH;
-    assert!(rows_h <= TRACK_H - 2.0 * GAP + (PITCH - CELL), "the three rows of cells stand inside the track with air above and below: {rows_h}");
+    let rows_h = ROWS as f32 * PITCH;
+    assert!(rows_h <= TRACK_H - 2.0 * GAP + (PITCH - CELL), "the rows of cells stand inside the track with air above and below: {rows_h}");
 }

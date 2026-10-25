@@ -1,7 +1,7 @@
 //! The track of the card in ONE canvas: the well, the fill, the stops, the cells of the show, the light round the handle, the handle and the
 //! agent's mark on it. It is a painter and nothing else: where the handle is, which moment of which show is drawn and the colours are handed
 //! in, and the canvas takes no room in the layout, so it cannot push a row or hold one back. A cell is a quad of this canvas and never a view
-//! of its own (the show has up to 144 of them: 48 columns of 3).
+//! of its own (the show has up to 192 of them: 48 columns of 4).
 //!
 //! The geometry is in points and is the card's. Every x is worked out from the width the canvas is PAINTED in, so that the stops, the handle and
 //! the cells are where the kit's slider maps a press to (it maps over the same box less `PAD` at both ends), whatever width the card was given.
@@ -19,7 +19,7 @@ use gpui_kit::{
 /// How wide the card is, and the room it keeps round what is in it.
 pub const CARD_W: f32 = 288.0;
 pub const CARD_PAD: f32 = 12.0;
-/// How high the track is, which is as high as the three rows of cells and the air round them make it.
+/// How high the track is, which is as high as the four rows of cells and the air round them make it.
 pub const TRACK_H: f32 = 32.0;
 /// The handle's size, and the air between it and the end of the track when it is at an end.
 pub const HANDLE: f32 = 24.0;
@@ -28,8 +28,10 @@ pub const GAP: f32 = 4.0;
 /// far from the end as from the top of the track.
 pub const PAD: f32 = HANDLE / 2.0 + GAP;
 /// How much room each cell of the show takes, and how big the cell is in it.
-pub const PITCH: f32 = 8.0;
-pub const CELL: f32 = 6.0;
+pub const PITCH: f32 = 6.0;
+pub const CELL: f32 = 4.0;
+/// How round the corner of a cell is, in points.
+const CELL_RADIUS: f32 = 1.2;
 /// The handle is at the top stop from this place on (0 the first stop, 1 the last): the light round it, the agent's mark on it and the grid are the
 /// top stop's.
 pub const TOP_FROM: f32 = 0.999;
@@ -111,7 +113,7 @@ fn grid(cells: &engine::Cells, c: &Colours, bounds: Bounds<Pixels>, window: &mut
     for col in 0..cells.cols {
         for row in 0..ROWS {
             let cell = boxed(origin, left + col as f32 * PITCH, top + row as f32 * PITCH, CELL, CELL);
-            window.paint_quad(fill(cell, c.cell(cells.at(col, row))).corner_radii(px(1.5)));
+            window.paint_quad(fill(cell, c.cell(cells.at(col, row))).corner_radii(px(CELL_RADIUS)));
         }
     }
     window.with_content_mask(Some(ContentMask { bounds }), |window| {
@@ -122,8 +124,8 @@ fn grid(cells: &engine::Cells, c: &Colours, bounds: Bounds<Pixels>, window: &mut
                     continue;
                 }
                 let cell = boxed(origin, left + col as f32 * PITCH, top + row as f32 * PITCH, CELL, CELL);
-                let lights = [cast(faded(c.bloom, 0.46 * heat), 0.0, 5.0, 0.5), cast(faded(c.bloom, 0.18 * heat), 0.0, 13.0, 1.5)];
-                window.paint_drop_shadows(cell, Corners::all(px(1.5)), &lights);
+                let lights = [cast(faded(c.bloom, 0.46 * heat), 0.0, 4.0, 0.5), cast(faded(c.bloom, 0.18 * heat), 0.0, 11.0, 1.5)];
+                window.paint_drop_shadows(cell, Corners::all(px(CELL_RADIUS)), &lights);
             }
         }
     });
@@ -159,7 +161,7 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
     // the handle has gone): the light round the handle and the agent's mark on it are the top stop's, and the grid is as much of the track as it covers.
     let at_top = track.place >= TOP_FROM;
     let cover = track.show.map_or(0.0, |show| show.cover.clamp(0.0, 1.0));
-    let cells = track.show.map(|show| engine::frame_at(show.kind, show.seed, show.t, engine::columns_for(width, PITCH)));
+    let cells = track.show.map(|show| engine::frame(show.kind, show.seed, show.t, engine::columns_for(width, PITCH)));
     let front = width * (1.0 - cover);
 
     // The well, and over it the fill (up to the handle) where the grid does not cover it.
