@@ -404,8 +404,29 @@ fn a_hundred_thousand_of_one_sequence_cost_what_they_are_worth_and_keep_little()
         assert_sane(&pane, what);
         // What is kept for whoever asks is a few, whatever the number said.
         assert!(pane.taps.finished.len() <= 16 && pane.taps.completions.len() <= 16, "{what}");
+        assert!(pane.taps.tsp_events.len() < 20_000, "{what}: {} surface events are kept", pane.taps.tsp_events.len());
         assert_prints_again(&mut pane, what);
     }
+}
+
+#[test]
+fn the_surface_events_of_a_read_are_all_kept_and_those_of_a_flood_are_not_kept_for_ever() {
+    // The window takes the events after each read (`Session::feed`); the server never does, so a pane that printed them without end
+    // would hold every one for as long as it lives. A read of the server's is 128 KiB, so the events of one read are kept whole.
+    let event = b"\x1b]7770;{\"type\":\"task_start\",\"id\":\"t\",\"title\":\"x\"}\x07";
+    let mut pane = Pane::new(80, 24, 100, Osc52::CopyPaste);
+    pane.feed(event);
+    assert_eq!(pane.taps.tsp_events.len(), 1, "the event is not one that the scanner knows");
+    pane.taps.tsp_events.clear();
+    let per_read = 128 * 1024 / event.len();
+    pane.feed(&event.repeat(per_read));
+    assert_eq!(pane.taps.tsp_events.len(), per_read, "the events of one read were not all kept");
+    pane.taps.tsp_events.clear();
+    let flood = event.repeat(100_000);
+    mutate::within("100,000 surface events that nobody takes", 3, || pane.feed(&flood));
+    assert!(pane.taps.tsp_events.len() < 100_000 / 4, "{} of 100,000 surface events are held", pane.taps.tsp_events.len());
+    assert_sane(&pane, "after a flood of surface events");
+    assert_prints_again(&mut pane, "after a flood of surface events");
 }
 
 #[test]
