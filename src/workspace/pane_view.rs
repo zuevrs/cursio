@@ -2408,3 +2408,7 @@ mod tests {
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "pane_view_tips_tests.rs"]
 mod tips_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "pane_view_find_tests.rs"]
+mod find_tests;
