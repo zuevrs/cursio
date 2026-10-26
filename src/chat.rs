@@ -1476,6 +1476,9 @@ impl ChatLog {
                             ask.answer = Some(Answer { label: None, ok: false });
                         }
                     }
+                    // A turn that was cut ends what it had at work; one that ended well leaves what the agent says it still runs to its own word.
+                    let (from, apart) = (self.after_footer(), self.jobs_apart());
+                    self.settle_tools(from, &apart);
                 }
                 self.add(Item::Footer { how, words, secs });
             }
@@ -1489,6 +1492,8 @@ impl ChatLog {
                 self.over = true;
                 self.working = None;
                 self.login = false;
+                // Nothing more is told of what was at work, not even of a command that the agent kept after a good end of its turn.
+                self.settle_tools(0, &[]);
             }
             Event::Login { on } => self.login = on,
             Event::Resumed { loaded, told } => {
@@ -1773,6 +1778,32 @@ impl ChatLog {
         self.scans.after_footer
     }
 
+    /// The rows of the subagents that the agent says run as jobs of their own, apart from the call that began them, and are still at work (what
+    /// omp's roster says is `detached`): the one thing the log has to go by for work that goes on after its turn was cut. The ids are the rows'.
+    fn jobs_apart(&self) -> Vec<String> {
+        use crate::acp::plan::AgentStatus;
+        self.subagents
+            .iter()
+            .filter(|sub| sub.detached && matches!(sub.status, AgentStatus::Pending | AgentStatus::Running))
+            .filter_map(|sub| Some(format!("{}:{}", sub.parent_call.as_deref()?, sub.id)))
+            .collect()
+    }
+
+    /// A tool of the items from `from` on that was told as begun and never as ended is not at work once nothing more can be said of it: its turn was
+    /// stopped or failed, or the program that would say that it ended is gone. It is stopped, as `chat_tools::Tree::state` already shows a call of a
+    /// turn that has a footer; a word of the agent that comes later (`ToolEnded`) is still taken. The ones named in `keep` are left at work. The
+    /// lists and the scans hold no state of a tool, so nothing is touched (the same as `ToolEnded` does).
+    fn settle_tools(&mut self, from: usize, keep: &[String]) {
+        for item in self.items.iter_mut().skip(from) {
+            if let Item::Tool(tool) = item
+                && tool.state == ToolState::Running
+                && !keep.contains(&tool.id)
+            {
+                tool.state = ToolState::Stopped;
+            }
+        }
+    }
+
     fn ask_mut(&mut self, id: u64) -> Option<&mut Ask> {
         self.items.iter_mut().rev().find_map(|item| match item {
             Item::Ask(ask) if ask.id == id => Some(ask),
@@ -1967,6 +1998,9 @@ mod replay_tests;
 
 #[cfg(test)]
 mod retry_tests;
+
+#[cfg(test)]
+mod settle_tests;
 
 #[cfg(test)]
 mod tests {
