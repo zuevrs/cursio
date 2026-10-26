@@ -298,7 +298,7 @@ jobs:
             echo "- notarized: ${NOTARIZED:-false}"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: cursio-${{ steps.ver.outputs.version }}-arm64
           path: dist/*
