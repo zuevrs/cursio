@@ -402,7 +402,7 @@ impl Feed {
 /// other agents, and that it starts an agent only when it is asked to. One line, so that any program takes it as one piece, and it does
 /// not end with Enter: the person reads it first.
 pub fn brief_words() -> String {
-    "You lead the agents you start from this pane. Read how with `cursio --skill`. Give helpers that write files at the same time a Worktree each (`worktree_new` / `cursio worktree new`: a Task each on the Board, with its own diff); helpers that only read do not need one. Start an agent only when I ask you to.".to_string()
+    "You lead the agents you start from this pane. Read how with `cursio --skill`. Give helpers that write files at the same time a Worktree each (`worktree_new` / `cursio worktree new`: a Task each on the Board, with its own diff); helpers that only read do not need one. To wait for a pull request's checks, call `checks` with `wait`. Start an agent only when I ask you to.".to_string()
 }
 
 #[cfg(test)]
@@ -416,7 +416,9 @@ mod tests {
         let words = brief_words();
         assert_eq!(
             words,
-            "You lead the agents you start from this pane. Read how with `cursio --skill`. Give helpers that write files at the same time a Worktree each (`worktree_new` / `cursio worktree new`: a Task each on the Board, with its own diff); helpers that only read do not need one. Start an agent only when I ask you to."
+            // Mended to the new fact (build63 p2): one sentence is new, `To wait for a pull request's checks, call `checks` with `wait`.`;
+            // the rest is as it was, and the brief is still under the 400 characters that are asserted below.
+            "You lead the agents you start from this pane. Read how with `cursio --skill`. Give helpers that write files at the same time a Worktree each (`worktree_new` / `cursio worktree new`: a Task each on the Board, with its own diff); helpers that only read do not need one. To wait for a pull request's checks, call `checks` with `wait`. Start an agent only when I ask you to."
         );
         // One piece for any program, which asks for the person's Enter, and says that nothing starts by itself.
         assert!(!words.contains('\n') && !words.ends_with('\n'), "{words}");

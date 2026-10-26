@@ -744,6 +744,11 @@ const PANE: &str = "The number pane_list shows, or the name of the pane.";
 const COMING_UP: u64 = crate::control::COMING_UP.as_secs() + OVER_THE_HOLD;
 const OVER_THE_HOLD: u64 = 5;
 const WAITS: u64 = 30;
+/// How long `checks` with `wait` waits when it was not said, the most it takes, and what its limit is over the wait (the ask of `gh` that
+/// is out where the time ends): the command's own numbers, so that the tool and `cursio git checks --wait` do not say two.
+const CHECKS_WAIT: u64 = crate::gitops::wait::USUAL.as_secs();
+const CHECKS_MOST: f64 = crate::gitops::wait::MOST;
+const CHECKS_ASK: u64 = crate::gitops::wait::OVER.as_secs();
 
 /// A browser command may have to start the browser first.
 const BROWSER: u64 = 90;
@@ -1927,11 +1932,28 @@ pub fn publish_tools() -> Vec<Tool> {
             "checks",
             "Pull request checks",
             "What the checks of the branch's pull request say: each one passed, failed or pending, and how they stand \
-             together. Changes nothing.",
+             together. With `wait` it returns as soon as the checks end, or the pull request is closed or merged or has \
+             none, or `timeout` is out (ask for less than your host lets a call last), and its first line says which, \
+             so that it need not be asked again and again. Changes nothing.",
             Group::Publish,
             Effect::Reads,
-            vec![project(), machine()],
-            |params| Ok(in_project(Argv::of(&["git", "checks"]), params).done(60)),
+            vec![
+                project(),
+                yes("wait", "Wait until no check is pending, asking again every few seconds, and not only look."),
+                number("timeout", "Seconds to wait at most, with wait (120 when left out)."),
+                machine(),
+            ],
+            |params| {
+                let wait = params.yes("wait");
+                let waits = seconds(params, CHECKS_WAIT, CHECKS_MOST);
+                let call = in_project(Argv::of(&["git", "checks"]), params)
+                    .flag("--wait", wait)
+                    .option("--timeout", wait.then(|| waits.to_string()));
+                // A look is one ask of `gh`. A wait asks again for as long as it was told, and the ask that is out when the time ends
+                // may take `gh` its 30 s (`gitops`): the tool is stopped after both, and never while the command is still in its time.
+                // A wait that ended with news (a check failed, nothing to wait for, the time out) is an answer, as `agent_prompt`'s is.
+                Ok(if wait { call.done(waits + CHECKS_ASK).answering(&[0, 3, 4, 124]) } else { call.done(60) })
+            },
         )
         .strictly()
         .on_the_web(),
@@ -3214,6 +3236,7 @@ mod tests {
     mod prompt_limit;
     mod answer_guard;
     mod power_words;
+    mod checks_wait;
 
     fn words(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()

@@ -12,8 +12,9 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// How long `gh` has to say what a pull request is, and to make one.
-const VIEW: Duration = Duration::from_secs(30);
+/// How long `gh` has to say what a pull request is, and to make one. What it has to say what a pull request is also bounds
+/// how far a wait for its checks can run over the time it was given (`wait::OVER`).
+pub(super) const VIEW: Duration = Duration::from_secs(30);
 const CREATE: Duration = Duration::from_secs(60);
 
 /// What is asked of `gh pr view`.

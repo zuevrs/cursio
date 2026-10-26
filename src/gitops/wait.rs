@@ -19,8 +19,11 @@ use std::time::{Duration, Instant};
 pub const USUAL: Duration = Duration::from_secs(120);
 /// The least and the most that `--timeout` is taken for, in seconds: a wait of less than a second is a plain ask, and a
 /// wait of more than half an hour is a call that nobody is still holding.
-const LEAST: f64 = 1.0;
-const MOST: f64 = 1800.0;
+pub const LEAST: f64 = 1.0;
+pub const MOST: f64 = 1800.0;
+/// How much longer than the time given a wait may last: the ask that is out where the time ends is given what `gh` is given to
+/// say what a pull request is. The tool of an agent that waits is stopped after the time and this, and never before.
+pub const OVER: Duration = super::gh::VIEW;
 
 /// The time a wait is given, from what `--timeout` said: the usual one when nothing was said, else that many seconds, no
 /// fewer than one and no more than 1800. What is not a number of seconds is refused, in the words of `cursio wait`.
