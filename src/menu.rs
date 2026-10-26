@@ -139,10 +139,86 @@ fn hints_choosing(text: &str) -> bool {
 /// and why between the two.
 const ABOVE: usize = 14;
 
+/// The most lines of a question that a pane wrapped that are put together again, and the most characters they make: a paragraph that is longer
+/// is not a question that wrapped, and only the end of it, where the question mark is, is taken.
+const WRAPPED_LINES: usize = 6;
+const WRAPPED_CHARS: usize = 400;
+
+/// What begins an item of a list or a line of what an agent did, besides the marks of `CURSORS`: it is not the rest of the line above it.
+const BULLETS: [char; 23] = [
+    '•', '◦', '▪', '▫', '‣', '∙', '·', '–', '—', '⏺', '○', '◆', '◇', '■', '□', '✓', '✔', '✗', '✘', '✦', '⎿', '└', '├',
+];
+
+/// How far a line is indented, not counting the walls of the box that may be around it.
+fn indent(line: &str) -> usize {
+    let body = line.trim_start().strip_prefix(|ch| BORDERS.contains(&ch)).unwrap_or(line);
+    body.chars().take_while(|ch| ch.is_whitespace()).count()
+}
+
+/// Whether a line (as `inside` gives it) begins an item of its own: a bullet, a number and a dot, a prompt or the cursor of a list. A dash or a
+/// star with a space after it is a bullet; `--release` and `*.rs` are words.
+fn starts_an_item(line: &str) -> bool {
+    let mut chars = line.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    let spaced = chars.next().is_none_or(char::is_whitespace);
+    (spaced && matches!(first, '-' | '*' | '+')) || CURSORS.contains(&first) || BULLETS.contains(&first) || option(line).is_some()
+}
+
+/// Whether a line (as `inside` gives it) ends a sentence, a question or a label: what is under it begins something else.
+fn ends_a_sentence(line: &str) -> bool {
+    line.trim_end_matches([')', ']', '"', '\'', '`', '\u{201d}', '\u{2019}']).ends_with(['.', '?', '!', ':', '\u{2026}'])
+}
+
+/// Whether the line `at` goes on from the line above it, which a pane wrapped because it was too long: they stand right one under the other (no blank
+/// line or rule between) at the same indent; the line above is no item of a list and does not end a sentence; and this line is no item either and
+/// does not begin a sentence of its own, as the rest of a sentence does not (a title right above a question, or the line of what an agent did,
+/// would otherwise be taken for its beginning).
+fn goes_on(lines: &[&str], at: usize) -> bool {
+    let Some(up) = at.checked_sub(1) else {
+        return false;
+    };
+    let (above, this) = (inside(lines[up]), inside(lines[at]));
+    !above.is_empty()
+        && !is_rule(above)
+        && indent(lines[up]) == indent(lines[at])
+        && !starts_an_item(above)
+        && !ends_a_sentence(above)
+        && !starts_an_item(this)
+        && !this.chars().next().is_some_and(char::is_uppercase)
+}
+
+/// The question that ends at the line `at`, put together again if a pane wrapped it over several lines: the lines it goes on from (`goes_on`),
+/// joined with single spaces. As many of the nearest as keep it within `WRAPPED_LINES` lines and `WRAPPED_CHARS` characters are joined; a line is
+/// never cut, so a line that is long by itself comes out as it is, as it did when nothing was joined.
+fn whole_question(lines: &[&str], at: usize) -> String {
+    let mut top = at;
+    let mut chars = inside(lines[at]).chars().count();
+    while at - top + 1 < WRAPPED_LINES && goes_on(lines, top) {
+        let above = inside(lines[top - 1]).chars().count() + 1;
+        if chars + above > WRAPPED_CHARS {
+            break;
+        }
+        chars += above;
+        top -= 1;
+    }
+    lines[top..=at].iter().map(|line| inside(line)).collect::<Vec<_>>().join(" ")
+}
+
+/// Whether the words of a paragraph are a note about the question and not the question: a word and a colon begin them (`Reason: ...`).
+fn is_note(paragraph: &str) -> bool {
+    paragraph.split_once(": ").is_some_and(|(label, _)| !label.is_empty() && label.chars().all(char::is_alphabetic))
+}
+
 /// The question a list answers: the nearest line above it that asks one and
-/// begins a paragraph (a question can also be the end of a line that was
-/// wrapped), or else the nearest that asks one, or else the top of the lines
-/// that stand together right above it, which is a title if there is one.
+/// begins a paragraph, or else (a question that a pane wrapped has its mark
+/// on the end of its last line, which does not begin a paragraph) the nearest
+/// paragraph that asks, put together again by `whole_question`, where a note
+/// about the question (`Reason: Do you approve ...?`, which Codex puts between
+/// the question and the list) is taken only when nothing else asks, or else
+/// the top of the lines that stand together right above the list, which is a
+/// title if there is one.
 fn question_above(lines: &[&str], before: usize) -> Option<String> {
     let near: Vec<(usize, &str)> = (before.saturating_sub(ABOVE)..before)
         .rev()
@@ -150,19 +226,20 @@ fn question_above(lines: &[&str], before: usize) -> Option<String> {
         .filter(|(_, line)| !line.is_empty() && !is_rule(line))
         .collect();
     let begins = |at: usize| at == 0 || inside(lines[at - 1]).is_empty() || is_rule(inside(lines[at - 1]));
-    near.iter()
+    let asked = near
+        .iter()
         .find(|(at, line)| asks(line) && begins(*at))
-        .or_else(|| near.iter().find(|(_, line)| asks(line)))
-        .copied()
-        .or_else(|| {
-            let (mut top, mut line) = *near.first()?;
-            while top > 0 && !inside(lines[top - 1]).is_empty() && !is_rule(inside(lines[top - 1])) {
-                top -= 1;
-                line = inside(lines[top]);
-            }
-            Some((top, line))
-        })
-        .map(|(_, line)| (*line).to_string())
+        .or_else(|| near.iter().find(|(at, line)| asks(line) && !is_note(&whole_question(lines, *at))))
+        .or_else(|| near.iter().find(|(_, line)| asks(line)));
+    if let Some((at, _)) = asked {
+        return Some(whole_question(lines, *at));
+    }
+    let (mut top, mut line) = *near.first()?;
+    while top > 0 && !inside(lines[top - 1]).is_empty() && !is_rule(inside(lines[top - 1])) {
+        top -= 1;
+        line = inside(lines[top]);
+    }
+    Some(line.to_string())
 }
 
 /// What the screen asks the user to choose, if it does. The text may be the
@@ -1013,9 +1090,10 @@ mod tests {
         assert_eq!(menu.options[2], "No, and tell Codex what to do differently (esc)");
         assert_eq!(menu.cursor, Some(0));
         assert_eq!(answer(&menu, 2), [Press::Down, Press::Down, Press::Enter]);
-        // The question is the one that begins a paragraph, not the end of a wrapped line.
+        // Where nothing asks at the beginning of a paragraph, the question is the paragraph whose end asks, whole: this pin said the end of its
+        // wrapped line alone (`exact command?`) until fix91 (b237), which was the fault and not a design.
         let wrapped = "  Reason: Do you approve running this\n  exact command?\n\n› 1. Yes\n  2. No\n";
-        assert_eq!(find(wrapped).unwrap().question.as_deref(), Some("exact command?"));
+        assert_eq!(find(wrapped).unwrap().question.as_deref(), Some("Reason: Do you approve running this exact command?"));
     }
 
     #[test]
@@ -1597,4 +1675,209 @@ Which parts? (2/2)
         assert_eq!(find(&old).map(|menu| menu.kind), None);
     }
 
+    /// `screen` as a pane that is `width` columns wide shows it. The agents wrap their own words to the width of the pane: a line that is longer is
+    /// broken at a space, and what is left goes on the next line at the same indent. What has no space to break at (a rule) is cut where the pane
+    /// ends, as a terminal does.
+    fn wrapped_at(screen: &str, width: usize) -> String {
+        let mut out = String::new();
+        for line in screen.lines() {
+            let indent = line.chars().take_while(|ch| *ch == ' ').count();
+            assert!(indent < width, "a pane that is narrower than the indent of a line is not one");
+            let mut rest: Vec<char> = line.trim_end().chars().collect();
+            while rest.len() > width {
+                let at = rest[..=width].iter().rposition(|ch| *ch == ' ').filter(|at| *at > indent).unwrap_or(width);
+                out.extend(&rest[..at]);
+                out.push('\n');
+                let tail: String = rest[at..].iter().collect();
+                rest = " ".repeat(indent).chars().chain(tail.trim_start().chars()).collect();
+            }
+            out.extend(&rest);
+            out.push('\n');
+        }
+        out
+    }
+
+    /// What the stand-in agent of the README's pictures (`fakeagent5/docs_agent.py`) has on its screen when it plays Codex: the stand-in breaks the
+    /// question itself, after "run the", and it does so right under the line of what it did, with no blank line between.
+    const CODEX_STAND_IN: &str = "\
+ >_ codex
+ ~/projects/alpha
+
+• Plan
+  1. reproduce the crash
+  2. run the suite
+• Edit src/rows.rs (+9 -2)
+  Would you like to run the
+  following command?
+
+  $ cargo test --lib
+
+› 1. Yes, proceed (y)
+  2. Yes, and do not ask again (a)
+  3. No, tell Codex what to do
+
+  enter to confirm, esc to cancel
+";
+
+    #[test]
+    fn a_question_that_wraps_over_two_or_three_lines_comes_out_whole_from_codex() {
+        let whole = Some("Would you like to run the following command?");
+        // The premise: at 38 columns the question breaks after "following".
+        assert!(wrapped_at(CODEX, 38).contains("Would you like to run the following\ncommand?\n"));
+        for width in [38, 60] {
+            for (name, screen) in [("CODEX", CODEX), ("CODEX_REAL", CODEX_REAL)] {
+                let pane = wrapped_at(screen, width);
+                let menu = find(&pane).unwrap_or_else(|| panic!("{name} at {width} columns is a list:\n{pane}"));
+                assert_eq!(menu.question.as_deref(), whole, "{name} at {width} columns:\n{pane}");
+                assert_eq!((menu.options.len(), menu.cursor), (3, Some(0)), "{name} at {width} columns");
+            }
+        }
+        // Every width from the narrowest at which the list can still be read (the options themselves wrap over more lines than `list` takes
+        // between two) to the widest of a captured screen: where the question wraps over two lines and over three, and where the reason, which
+        // asks too, wraps. `CODEX_REAL` has the question 16 lines above the list at 24 columns, which `ABOVE` does not reach, so it starts at 28.
+        for (name, screen, narrowest) in [("CODEX", CODEX, 17), ("CODEX_REAL", CODEX_REAL, 28), ("CODEX_STAND_IN", CODEX_STAND_IN, 12)] {
+            for width in narrowest..=100 {
+                let pane = wrapped_at(screen, width);
+                let menu = find(&pane).unwrap_or_else(|| panic!("{name} at {width} columns is a list:\n{pane}"));
+                assert_eq!(menu.question.as_deref(), whole, "{name} at {width} columns:\n{pane}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_stand_in_agents_question_is_whole_and_leaves_out_the_line_of_what_it_did() {
+        let menu = find(CODEX_STAND_IN).expect("a list");
+        assert_eq!(menu.question.as_deref(), Some("Would you like to run the following command?"));
+        assert_eq!((menu.options.len(), menu.cursor), (3, Some(0)));
+        assert_eq!(answer(&menu, 1), [Press::Down, Press::Enter]);
+    }
+
+    #[test]
+    fn a_question_of_claude_code_that_wraps_comes_out_whole_in_a_narrow_pane() {
+        let whole = Some("Do you want to proceed?");
+        for (name, screen) in [("CLAUDE_PLAIN", CLAUDE_PLAIN), ("CLAUDE_REAL", CLAUDE_REAL)] {
+            // Wide enough for the question to be one line: as it was.
+            for width in [38, 60] {
+                let pane = wrapped_at(screen, width);
+                assert_eq!(find(&pane).expect("a list").question.as_deref(), whole, "{name} at {width} columns");
+            }
+            // Narrow enough for it to wrap, after "want to", down to where the options wrap over more lines than `list` takes between two.
+            assert!(wrapped_at(screen, 20).contains(" Do you want to\n proceed?\n"), "{name}");
+            for width in if name == "CLAUDE_PLAIN" { 14..=23 } else { 19..=23 } {
+                let pane = wrapped_at(screen, width);
+                let menu = find(&pane).unwrap_or_else(|| panic!("{name} at {width} columns is a list:\n{pane}"));
+                assert_eq!(menu.question.as_deref(), whole, "{name} at {width} columns:\n{pane}");
+                assert_eq!(menu.cursor, Some(0), "{name} at {width} columns");
+            }
+        }
+        // A longer question, as Claude Code words one for a fetch, breaks at 38 columns after "fetch".
+        let fetch = wrapped_at(" Do you want to allow Claude to fetch content from github.com?\n ❯ 1. Yes\n   2. No\n", 38);
+        assert!(fetch.contains(" Do you want to allow Claude to fetch\n content from github.com?\n"));
+        assert_eq!(find(&fetch).expect("a list").question.as_deref(), Some("Do you want to allow Claude to fetch content from github.com?"));
+        // The box that Claude Code draws around its dialog is not part of what is said, nor of the indent.
+        let boxed = "\
+╭────────────────────╮
+│ Bash command       │
+│                    │
+│   cargo test       │
+│                    │
+│ Do you want to     │
+│ proceed?           │
+│ ❯ 1. Yes           │
+│   2. No            │
+╰────────────────────╯
+";
+        assert_eq!(find(boxed).expect("a list").question.as_deref(), whole);
+    }
+
+    #[test]
+    fn of_two_paragraphs_that_ask_the_one_that_is_not_a_note_is_the_question() {
+        let said = |text: &str| Some(text.to_string());
+        // Nothing but the reason asks: it is the question, whole (it was its last line alone).
+        let only = "  Reason: Do you approve running this\n  exact command?\n\n› 1. Yes\n  2. No\n";
+        assert_eq!(find(only).unwrap().question, said("Reason: Do you approve running this exact command?"));
+        // Where the reason is nearer to the list, and both wrap: the question is the one that is no note.
+        let both = "  Would you like to run the\n  following command?\n\n  Reason: Do you approve running\n  this exact command?\n\n  $ ls\n\n› 1. Yes\n  2. No\n";
+        assert_eq!(find(both).unwrap().question, said("Would you like to run the following command?"));
+        // Two that are no notes: the nearer, as it always was (what an agent asked a moment ago is not what the dialog asks).
+        let two = "  Which database does the\n  service use?\n\n  Would you like to run the\n  following command?\n\n  $ psql\n\n› 1. Yes\n  2. No\n";
+        assert_eq!(find(two).unwrap().question, said("Would you like to run the following command?"));
+        // A question that begins a paragraph is taken before any that wraps, in a wide pane as it was.
+        let wide = "  Reason: Do you approve running this\n  exact command?\n\n  Run it?\n\n› 1. Yes\n  2. No\n";
+        assert_eq!(find(wide).unwrap().question, said("Run it?"));
+    }
+
+    #[test]
+    fn a_line_is_joined_to_the_one_above_only_where_it_goes_on_the_same_sentence() {
+        let asked = |above: &str, last: &str| find(&format!("{above}\n{last}\n❯ 1. Yes\n  2. No\n")).expect("a list").question;
+        let said = |text: &str| Some(text.to_string());
+        // The same indent, nothing between, no end of a sentence above: one question, over two lines and over three.
+        assert_eq!(asked("  Do you want to run the", "  following command?"), said("Do you want to run the following command?"));
+        assert_eq!(asked("  Do you want to\n  run the following", "  command?"), said("Do you want to run the following command?"));
+        // The walls of a box are not part of the indent.
+        assert_eq!(asked("│ Do you want to run the │", "│ following command?     │"), said("Do you want to run the following command?"));
+        // Another indent: not the same paragraph.
+        assert_eq!(asked("Do you want to run the", "  following command?"), said("following command?"));
+        assert_eq!(asked("    Do you want to run the", "  following command?"), said("following command?"));
+        // What ends a sentence, a question or a label is not the beginning of this line.
+        assert_eq!(asked("  Nothing was changed.", "  then run it?"), said("then run it?"));
+        assert_eq!(asked("  Nothing was changed!", "  then run it?"), said("then run it?"));
+        assert_eq!(asked("  Reason:", "  because it writes?"), said("because it writes?"));
+        // What begins an item of its own: a bullet, a number, a prompt sign, the cursor of a list.
+        for item in [
+            "  • Edit src/rows.rs (+9 -2)",
+            "  - Edit src/rows.rs",
+            "  * Edit src/rows.rs",
+            "  1. Edit src/rows.rs",
+            "  2) Edit src/rows.rs",
+            "  › Edit src/rows.rs",
+            "  ❯ Edit src/rows.rs",
+            "  > Edit src/rows.rs",
+        ] {
+            assert_eq!(asked(item, "  and then run it?"), said("and then run it?"), "{item}");
+        }
+        // A word that begins with a dash is a word, and not a bullet.
+        assert_eq!(asked("  Run cargo test with", "  --release now?"), said("Run cargo test with --release now?"));
+        // A title right above a question that begins a sentence of its own is a title.
+        assert_eq!(asked(" Bash command", " Do you want to proceed?"), said("Do you want to proceed?"));
+        assert_eq!(asked("  Warning: this overwrites the file", "  Continue?"), said("Continue?"));
+        // A rule, or a blank line, between.
+        assert_eq!(asked("  ────────────────", "  following command?"), said("following command?"));
+        assert_eq!(asked("  Do you want to run the\n", "  following command?"), said("following command?"));
+    }
+
+    #[test]
+    fn a_wrapped_question_is_put_together_within_bounds_whatever_the_screen_holds() {
+        let list = "\n❯ 1. Yes\n  2. No\n";
+        let asked = |screen: &str| find(&format!("{screen}{list}")).expect("a list").question;
+        // A line of 400 characters above its end: joined they are more than a question can be, and only the end is.
+        let long = "word ".repeat(80);
+        assert_eq!(asked(&format!("  {}\n  and the end?\n", long.trim_end())).as_deref(), Some("and the end?"));
+        // Lines of 120 characters: as many as keep it within 400 characters, the ones nearest to the end.
+        let rows: Vec<String> = (1..=5).map(|n| format!("  l{n}{}", "x".repeat(118))).collect();
+        let question = asked(&format!("{}\n  and the end?\n", rows.join("\n"))).expect("a question");
+        assert_eq!(question.chars().count(), 12 + 3 * 121);
+        assert!(question.starts_with("l3x") && question.ends_with(" and the end?"));
+        // A screen of 14 lines that wrap: the last six.
+        let lines: Vec<String> = (1..=14).map(|n| format!("  line{n:02} of one sentence{}", if n == 14 { "?" } else { "" })).collect();
+        let question = asked(&format!("{}\n", lines.join("\n"))).expect("a question");
+        let last_six: Vec<String> = (9..=14).map(|n| format!("line{n:02} of one sentence")).collect();
+        assert_eq!(question, format!("{}?", last_six.join(" ")));
+        // A line that is only a question mark goes on the line above, and one that has nothing above it is the question.
+        assert_eq!(asked("  Run it\n  ?\n").as_deref(), Some("Run it ?"));
+        assert_eq!(asked("  ?\n").as_deref(), Some("?"));
+        // A question mark in the middle of a word asks nothing: what stands together right above the list is the title.
+        assert_eq!(asked("  Which one?or none\n").as_deref(), Some("Which one?or none"));
+        // Nothing but empty lines and rules above the list: nothing is asked.
+        assert_eq!(asked("   \n  ────\n   \n"), None);
+        // Whatever a stranger wrote, as the end of the question, as the line above it, and as both, in letters of every size.
+        for (name, text) in crate::testkit::hostile::texts() {
+            for screen in [format!("  start of it\n  {text}?\n"), format!("  {text}\n  end of it?\n"), format!("  {text}\n  {text}?\n"), format!("{text}?\n")] {
+                let Some(menu) = find(&format!("{screen}{list}")) else { continue };
+                let question = menu.question.unwrap_or_default();
+                let whole_line = screen.lines().any(|line| inside(line) == question);
+                assert!(question.chars().count() <= 400 || whole_line, "{name}: {} characters over {screen:?}", question.chars().count());
+            }
+        }
+    }
 }
