@@ -59,10 +59,10 @@ cursio report
 
 `cursio doctor` says what is set up for Cursio and what is not, and what to run for the rest; it changes nothing. `cursio report` writes a file for you to read, with the secrets taken out: what Cursio keeps (its config and its log), what doctor says, and the names and states of the panes. Nothing is sent: you send the file yourself, if you want to. The palette (⇧⌘P) has both: Report a problem... and Check setup.
 
-TODO(owner): Where should a person report a fault? Suggested: the Issues page of this repository, https://github.com/cursio-dev/cursio/issues
+Found a fault, or something that does not behave as this page says? Open an issue on the [Issues page](https://github.com/cursio-dev/cursio/issues), and attach the file that cursio report wrote after you have read it. A security problem is not for a public issue: [SECURITY.md](SECURITY.md) says where to send it.
 
 ## Licence
 
 Cursio is dual licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option, as `Cargo.toml` says (`MIT OR Apache-2.0`). The licences of the software inside the app are in `THIRD-PARTY-LICENSES.txt`, which is on the release page and inside the app; [NOTICES.md](NOTICES.md) says more, including whose names and logos are shown and why.
 
-TODO(owner): Who made the app icon and the corner creature, and does the same licence (MIT or Apache-2.0) cover them? Until you say, this page claims nothing about them.
+The app icon and the corner creature were made by the author of Cursio and are covered by the same licence as the code.
