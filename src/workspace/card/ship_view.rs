@@ -61,12 +61,12 @@ fn no_git_words(machine: Option<&str>) -> (String, &'static str) {
 
 /// What the line over the list of changes says they come to. A list that git's answer was cut to (`cut` is how many there were past
 /// the last that is kept, `gitops::Status::more`) says how many of how many, so that the most that is kept is not taken for all there
-/// are; a whole list says its count and nothing else.
+/// are; a whole list says its count and nothing else, with its thousands told apart as the cut one does (b205).
 pub(super) fn changes_count_words(shown: usize, cut: usize) -> String {
     if cut > 0 {
         return format!("{} of {} files", diff::thousands(shown), diff::thousands(shown + cut));
     }
-    format!("{shown} file{}", if shown == 1 { "" } else { "s" })
+    format!("{} file{}", diff::thousands(shown), if shown == 1 { "" } else { "s" })
 }
 
 /// The words over a section of files: its name and how many files it holds. Where the line over the list says that the list was cut

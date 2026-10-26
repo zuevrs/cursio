@@ -36,6 +36,26 @@ fn a_card_whose_folder_was_counted_from_a_cut_list_says_at_least_how_many_files_
     assert_eq!(card_counts(None, Column::ReviewReady, one.delta).as_deref(), Some("1 file"));
 }
 
+/// b205: a count of a whole list that is a thousand or more has its thousands told apart on the Board as it has in the Changes panel and the
+/// Branch view, in every place a card says one: the sentence, the count at the foot (the folder's files, its lines, and the card's own agent's
+/// lines and files). The count of a card said `1234 files` and `+12345 -1007` where the panel says `1,234`.
+#[test]
+fn a_card_that_counts_a_whole_list_of_a_thousand_or_more_tells_the_thousands_of_every_number_apart() {
+    // Files that have no lines to count.
+    let whole = glance(counted(1234));
+    assert_eq!(whole.said, "1,234 files to look over");
+    assert_eq!(card_counts(None, Column::ReviewReady, whole.delta).as_deref(), Some("1,234 files"));
+    assert_eq!(card_counts(None, Column::ReviewReady, Delta::Files(999)).as_deref(), Some("999 files"), "under a thousand nothing is told apart");
+    assert_eq!(card_counts(None, Column::ReviewReady, Delta::Files(2999)).as_deref(), Some("2,999 files"), "one short of the most that are kept is whole");
+    // The folder's lines.
+    let folder = Delta::Lines(crate::diff::Count { added: 12_345, removed: 1_007, binary: false });
+    assert_eq!(card_counts(None, Column::ReviewReady, folder).as_deref(), Some("+12,345 -1,007"));
+    // What the card's own agent counted: its lines, and the files they are in.
+    let own = Counts { steps: 8, added: 12_345, removed: 1_007, files: 1_432 };
+    assert_eq!(own.lines().as_deref(), Some("+12,345 -1,007"));
+    assert_eq!(card_counts(Some(own), Column::ReviewReady, Delta::Unknown).as_deref(), Some("+12,345 -1,007 \u{b7} 1,432 files"));
+}
+
 #[test]
 fn the_facts_of_a_card_take_a_cut_list_for_a_least_and_what_has_lines_for_lines_and_the_facts_of_the_tab_for_whole() {
     assert_eq!(delta_of(None, Some(&counted(3000))), Delta::FilesCut(3000));

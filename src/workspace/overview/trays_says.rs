@@ -45,9 +45,9 @@ impl Counts {
         (steps > 0).then_some(Counts { steps, added: tally.added, removed: tally.removed, files: tally.files })
     }
 
-    /// `+41 -6`, when the sizes of edits were told.
+    /// `+41 -6`, when the sizes of edits were told; from a thousand the numbers have their thousands told apart (`+12,345 -1,007`, b205).
     pub(super) fn lines(self) -> Option<String> {
-        (self.added + self.removed > 0).then(|| format!("+{} -{}", self.added, self.removed))
+        (self.added + self.removed > 0).then(|| format!("+{} -{}", crate::diff::thousands(self.added as usize), crate::diff::thousands(self.removed as usize)))
     }
 }
 
@@ -57,13 +57,13 @@ impl Counts {
 pub(super) fn card_counts(counts: Option<Counts>, column: Column, delta: Delta) -> Option<String> {
     if let Some(counts) = counts {
         if let Some(lines) = counts.lines() {
-            return Some(if counts.files > 1 { format!("{lines} \u{b7} {} files", counts.files) } else { lines });
+            return Some(if counts.files > 1 { format!("{lines} \u{b7} {} files", crate::diff::thousands(counts.files as usize)) } else { lines });
         }
         return Some(if counts.steps == 1 { "1 step".to_string() } else { format!("{} steps", counts.steps) });
     }
     match (column, delta) {
-        (Column::ReviewReady, Delta::Lines(lines)) => Some(format!("+{} -{}", lines.added, lines.removed)),
-        (Column::ReviewReady, Delta::Files(files)) => Some(format!("{files} {}", if files == 1 { "file" } else { "files" })),
+        (Column::ReviewReady, Delta::Lines(lines)) => Some(format!("+{} -{}", crate::diff::thousands(lines.added), crate::diff::thousands(lines.removed))),
+        (Column::ReviewReady, Delta::Files(files)) => Some(format!("{} {}", crate::diff::thousands(files), if files == 1 { "file" } else { "files" })),
         (Column::ReviewReady, Delta::FilesCut(files)) => Some(format!("{} files", crate::diff::at_least(files, true))),
         _ => None,
     }

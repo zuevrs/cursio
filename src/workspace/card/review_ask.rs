@@ -79,7 +79,11 @@ fn review_request(scope: ReviewScope, project: &str, branch: Option<&str>, files
     let total = if counted.is_empty() {
         String::new()
     } else {
-        format!(", +{} -{}", counted.iter().map(|(added, _)| added).sum::<usize>(), counted.iter().map(|(_, removed)| removed).sum::<usize>())
+        format!(
+            ", +{} -{}",
+            diff::thousands(counted.iter().map(|(added, _)| added).sum::<usize>()),
+            diff::thousands(counted.iter().map(|(_, removed)| removed).sum::<usize>())
+        )
     };
     let place = match branch {
         Some(branch) => format!("`{}` (branch `{}`)", plain(project), plain(branch)),
@@ -88,11 +92,11 @@ fn review_request(scope: ReviewScope, project: &str, branch: Option<&str>, files
     let count = if cut {
         format!("{} changed files", diff::at_least(files.len(), true))
     } else {
-        format!("{} file{}", files.len(), if files.len() == 1 { "" } else { "s" })
+        format!("{} file{}", diff::thousands(files.len()), if files.len() == 1 { "" } else { "s" })
     };
     let mut text = format!("Review {what} in {place}: {count}{total}.\n\nFiles:\n");
     for file in files.iter().take(MOST_NAMED) {
-        let counts = file.counts.map(|(added, removed)| format!("+{added} -{removed}"));
+        let counts = file.counts.map(|(added, removed)| format!("+{} -{}", diff::thousands(added), diff::thousands(removed)));
         let details: Vec<&str> = [Some(file.said.as_str()).filter(|said| !said.is_empty()), counts.as_deref()].into_iter().flatten().collect();
         if details.is_empty() {
             text.push_str(&format!("- {} {}\n", file.letter, file.path));

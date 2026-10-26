@@ -34,14 +34,16 @@ fn the_request_says_at_least_how_many_files_changed_where_git_left_some_out_and_
         "the whole sentence"
     );
     assert!(cut.contains("\n- and 2,960+ more files that are not named here\n"), "{cut}");
-    // Whole: exactly as many as are kept is not cut, and a short list is asked for in the words it always had.
+    // Whole: exactly as many as are kept is not cut, and a short list is asked for in the words it always had. Mended to the new fact of b205
+    // over these two lines: a whole count from 1,000 has its thousands told apart, as the cut one above has (they pinned `3000 files.` and
+    // `2960 more files`).
     let whole = request(ReviewScope::Uncommitted, said(3000, 0)).expect("a request for what is listed");
     assert_eq!(
         whole.lines().next(),
-        Some("Review the changes that are not committed yet, staged or not in `cut-ask`: 3000 files."),
+        Some("Review the changes that are not committed yet, staged or not in `cut-ask`: 3,000 files."),
         "the whole sentence"
     );
-    assert!(whole.contains("\n- and 2960 more files that are not named here\n"), "{whole}");
+    assert!(whole.contains("\n- and 2,960 more files that are not named here\n"), "{whole}");
     let short = request(ReviewScope::Uncommitted, said(40, 0)).expect("a request for what is listed");
     assert_eq!(short.lines().next(), Some("Review the changes that are not committed yet, staged or not in `cut-ask`: 40 files."));
     assert!(!short.contains("more files that are not named"), "{short}");
@@ -66,4 +68,26 @@ fn the_whole_request_for_a_cut_list_counts_the_files_it_names_and_the_rest_as_at
     let whole = review_request(ReviewScope::Uncommitted, "p", Some("main"), &files, false);
     let after = |text: &str| text.split_once("\n\nFiles:\n").map(|(_, rest)| rest.replace("2+ more", "2 more")).unwrap();
     assert_eq!(after(&cut), after(&whole));
+}
+
+/// b205: every number that the request says has its thousands told apart from 1,000 where the list is whole, as the window says every count:
+/// the sentence, the lines put in and taken out in all, a file's own pair, and the files that are not named. The request is the person's own
+/// message in the Thread, and it said `1234 files, +2733 -2468000` where the panel it came from says `1,234`.
+#[test]
+fn a_request_for_a_long_whole_list_tells_the_thousands_of_every_number_apart() {
+    let asked = |ix: usize| Asked { letter: "M", path: format!("src/f{ix}.rs"), said: String::new(), counts: Some((if ix == 0 { 1500 } else { 1 }, 2000)) };
+    let files: Vec<Asked> = (0..1234).map(asked).collect();
+    let request = review_request(ReviewScope::Uncommitted, "p", None, &files, false);
+    assert_eq!(
+        request.lines().next(),
+        Some("Review the changes that are not committed yet, staged or not in `p`: 1,234 files, +2,733 -2,468,000."),
+        "the sentence and the total"
+    );
+    assert!(request.contains("\n- M src/f0.rs (+1,500 -2,000)\n"), "a file's own pair: {request}");
+    assert!(request.contains("\n- M src/f1.rs (+1 -2,000)\n"), "a pair under a thousand is as it was on each side: {request}");
+    assert!(request.contains("\n- and 1,194 more files that are not named here\n"), "{request}");
+    // A short one, of small counts, is as it always was.
+    let small: Vec<Asked> = (0..3).map(|ix| Asked { counts: Some((ix, 1)), ..asked(ix) }).collect();
+    let short = review_request(ReviewScope::Uncommitted, "p", None, &small, false);
+    assert_eq!(short.lines().next(), Some("Review the changes that are not committed yet, staged or not in `p`: 3 files, +3 -3."));
 }
