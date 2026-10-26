@@ -550,19 +550,24 @@ fn cut_to(text: &str, most: usize) -> String {
 }
 
 /// What a permission asks, as a question: `Run cargo test?`, `Edit src/main.rs?`. A command is said as the command, whatever the agent
-/// titled the call.
+/// titled the call. It is said WHOLE (`b223`): what a person allows is the command, and one that is cut at 70 letters could be a different
+/// one after the cut (`... && rm -rf ~` is where a long chain hides what it does). The card clamps a long question to three lines and has the
+/// press that gives the rest (`QUESTION_LINES`), so the length costs the card nothing at rest.
 pub(crate) fn permission_question(kind: &str, title: &str, command: Option<&str>) -> String {
-    let title = first_line(title).trim_matches('`').trim_end_matches(['?', '.', ':']).trim();
     let command = command.map(first_line).filter(|command| !command.is_empty());
+    let named = first_line(title).trim_matches('`');
+    // What an agent says as a sentence loses the mark that ends it. A title that ends in the command keeps the command's own last letters
+    // though: the dot of `git add .` is no full stop, and `git add?` is another command than the one that runs.
+    let title = if command.is_some_and(|command| named.ends_with(command)) { named } else { named.trim_end_matches(['?', '.', ':']).trim() };
     if title.is_empty() || title == "a tool call" {
         return match command {
-            Some(command) => format!("Run `{}`?", cut_to(command, 70)),
+            Some(command) => format!("Run `{command}`?"),
             None => "Allow this tool call?".to_string(),
         };
     }
     match (kind, command) {
-        ("execute", Some(command)) if title == command || title.trim_matches('`') == command => format!("Run `{}`?", cut_to(command, 70)),
-        _ => format!("{}?", cut_to(title, 90)),
+        ("execute", Some(command)) if title == command || title.trim_matches('`') == command => format!("Run `{command}`?"),
+        _ => format!("{title}?"),
     }
 }
 
@@ -889,7 +894,9 @@ fn code_block(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString) 
                 .text_color(color)
                 .when_some(fill, |this, fill| this.bg(fill))
                 .child(div().w(px(design::MD)).flex_none().text_color(dim).child(mark))
-                .child(div().flex_1().min_w_0().truncate().child(SharedString::from(text)))
+                // A line that is wider than the block goes on in the next line (a word that is wider than the block breaks where it must): the
+                // block is where a command is read before it is allowed, and a cut line (`b223`) hid the end of it. A short line is one line, as before.
+                .child(div().flex_1().min_w_0().child(SharedString::from(text)))
         }))
 }
 
@@ -1417,13 +1424,13 @@ pub(crate) fn cap_of(window_height: f32) -> f32 {
     (window_height - OVER - UNDER - below).max(pictures::CARD_KEEPS)
 }
 
-/// The command or target of a refused permission, for its `Skipped <command>` line.
+/// The command or target of a refused permission, for its `Skipped <command>` line: all of it (`b223`), for the line is what is left of what was
+/// refused, and it goes on in the next line where the Thread is narrow.
 pub(crate) fn skipped_permission_command(ask: &Ask) -> String {
     if let Some(cmd) = govern::command_of(&ask.details).map(first_line).filter(|cmd| !cmd.is_empty()) {
-        return cut_to(crate::chat_tools::clean_shell(cmd), 90);
+        return crate::chat_tools::clean_shell(cmd).to_string();
     }
-    let cleaned = crate::chat_tools::clean_shell(first_line(&ask.title).trim_end_matches('?'));
-    cut_to(cleaned, 90)
+    crate::chat_tools::clean_shell(first_line(&ask.title).trim_end_matches('?')).to_string()
 }
 
 /// The line that is left of an ask that was answered: the question in the quiet words, the answer in the plain ones. A script finds it by
@@ -1445,7 +1452,7 @@ pub(crate) fn line(ask: &Ask, answer: &chat::Answer, kind: &str, from: Option<St
                 .text_size(px(THREAD_ROW))
                 .text_color(dim(theme))
                 .child(div().flex_none().child(SharedString::from(skipped)))
-                .when(!cmd.is_empty(), |this| this.child(div().min_w_0().truncate().child(SharedString::from(cmd)))),
+                .when(!cmd.is_empty(), |this| this.child(div().min_w_0().child(SharedString::from(cmd)))),
             move || format!("chat-answered-{id}"),
         )
         .into_any_element();
@@ -1471,6 +1478,8 @@ pub(crate) fn line(ask: &Ask, answer: &chat::Answer, kind: &str, from: Option<St
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod whole_command_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1763,8 +1772,10 @@ mod tests {
         assert_eq!(permission_question("execute", "a tool call", Some("ls -la")), "Run `ls -la`?");
         assert_eq!(permission_question("other", "a tool call", None), "Allow this tool call?");
         assert_eq!(permission_question("read", "Read Cargo.toml?", None), "Read Cargo.toml?");
+        // Mended with `b223`, on purpose: this line said `< 100` (a title was cut at 90 letters). What a card asks is said whole now, as a
+        // command is, and the card clamps a long question to three lines with a press for the rest.
         let long = "x".repeat(300);
-        assert!(permission_question("edit", &format!("Edit {long}"), None).chars().count() < 100);
+        assert_eq!(permission_question("edit", &format!("Edit {long}"), None), format!("Edit {long}?"));
     }
 
     #[test]
