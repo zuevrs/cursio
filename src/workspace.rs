@@ -123,6 +123,8 @@ mod update_agents_tests;
 mod update_rows_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod start_in_folder_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod hidden_tab_place_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
