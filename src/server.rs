@@ -691,7 +691,9 @@ pub(crate) struct ChildReport {
     pub said: Option<String>,
 }
 
-fn append_dropped_notice(base: String, dropped: usize) -> String {
+/// Puts at the end of a report what a box of reports let go: nothing for none, `(+1 earlier report dropped)`, `(+N earlier reports dropped)`. A
+/// Thread Manager's held reports say it in the same words (`Engine::flush_held_wakes`, fix92, t3), and `acp::transcript` knows the shape.
+pub(crate) fn append_dropped_notice(base: String, dropped: usize) -> String {
     if dropped == 0 {
         base
     } else if dropped == 1 {
