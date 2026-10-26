@@ -445,7 +445,7 @@ fn send_cuts_the_list_before_the_message_and_says_the_edited_words_in_one_step_w
         // At once: the box is closed, the list ends before the message, and the words were said.
         assert_eq!(the_edit_of(&view, cx), None, "the box closed");
         assert_eq!(terminal.read(cx).chat().unwrap().items.len(), 3, "the list was cut before his message: its words go with the cut");
-        assert_eq!(view.read(cx).recall.said.last().map(String::as_str), Some("second, better"), "the edited words were said");
+        assert_eq!(view.read(cx).recall.said.last().map(|said| said.text.as_str()), Some("second, better"), "the edited words were said");
         assert_eq!(view.read(cx).recall.said.len(), 4, "once");
         assert_eq!(view.read(cx).draft(cx), "half a thought", "and the field under the conversation was not used for it");
         // The first frame after it shows neither the old message nor the box.
@@ -479,7 +479,7 @@ fn return_sends_the_box_and_shift_return_begins_another_line(cx: &mut TestAppCon
     cx.update_window(handle, |_, _, cx| {
         assert_eq!(the_edit_of(&view, cx), None, "Return sent it");
         assert_eq!(terminal.read(cx).chat().unwrap().items.len(), 3);
-        assert_eq!(view.read(cx).recall.said.last().map(String::as_str), Some("second\nagain"));
+        assert_eq!(view.read(cx).recall.said.last().map(|said| said.text.as_str()), Some("second\nagain"));
     })
     .unwrap();
 }
@@ -570,7 +570,7 @@ fn where_the_turns_after_it_kept_files_send_asks_first_with_three_buttons_and_ea
         assert_eq!(the_edit_of(&view, cx), None, "the box is gone");
         assert!(view.read(cx).revert_ask.is_none());
         assert_eq!(terminal.read(cx).chat().unwrap().items.len(), 4, "the list ends with the first turn and its line of files");
-        assert_eq!(view.read(cx).recall.said.last().map(String::as_str), Some("second"), "the words were said again");
+        assert_eq!(view.read(cx).recall.said.last().map(|said| said.text.as_str()), Some("second"), "the words were said again");
     })
     .unwrap();
 }
@@ -589,7 +589,7 @@ fn on_another_computer_send_cuts_and_says_without_asking_about_files(cx: &mut Te
         assert!(view.read(cx).revert_ask.is_none(), "files on another computer are not asked about");
         assert_eq!(the_edit_of(&view, cx), None);
         assert_eq!(terminal.read(cx).chat().unwrap().items.len(), 4);
-        assert_eq!(view.read(cx).recall.said.last().map(String::as_str), Some("second"));
+        assert_eq!(view.read(cx).recall.said.last().map(|said| said.text.as_str()), Some("second"));
     })
     .unwrap();
 }
@@ -623,7 +623,7 @@ fn the_files_of_his_message_ride_above_its_words_and_each_one_comes_off_with_its
         let items = terminal.read(cx).chat().unwrap().items.len();
         assert_eq!(items, 0, "the list is cut before the message that was first");
         assert_eq!(the_edit_of(&view, cx), None);
-        assert_eq!(view.read(cx).recall.said.last().map(String::as_str), Some("look at the other one"));
+        assert_eq!(view.read(cx).recall.said.last().map(|said| said.text.as_str()), Some("look at the other one"));
         // With neither words nor a file there is nothing to say again.
         view.update(cx, |view, cx| view.edit_send(0, "  ".into(), Vec::new(), window, cx));
         assert_eq!(view.read(cx).recall.said.len(), 2, "the message was said once and the empty one not at all");

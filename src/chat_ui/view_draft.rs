@@ -536,25 +536,25 @@ impl ChatView {
         sync_stamps_from(&mut self.stamps, &log.items, stamp_from, crate::sessions::wall_now());
         if let Some(new_items) = log.items.get(seen..) {
             if new_items.len() > MOST_RECALLED {
-                let mut recent: Vec<&str> = Vec::with_capacity(MOST_RECALLED);
+                let mut recent: Vec<(&str, &[String])> = Vec::with_capacity(MOST_RECALLED);
                 for item in new_items.iter().rev() {
-                    if let Item::User { text, queued: false, .. } = item {
+                    if let Item::User { text, files, queued: false } = item {
                         let trimmed = text.trim();
-                        if !trimmed.is_empty() && recent.last().copied() != Some(trimmed) {
-                            recent.push(trimmed);
+                        if (!trimmed.is_empty() || !files.is_empty()) && recent.last().copied() != Some((trimmed, files.as_slice())) {
+                            recent.push((trimmed, files.as_slice()));
                             if recent.len() == MOST_RECALLED {
                                 break;
                             }
                         }
                     }
                 }
-                for text in recent.into_iter().rev() {
-                    self.recall.push(text);
+                for (text, files) in recent.into_iter().rev() {
+                    self.recall.push(text, files);
                 }
             } else {
                 for item in new_items {
-                    if let Item::User { text, queued: false, .. } = item {
-                        self.recall.push(text);
+                    if let Item::User { text, files, queued: false } = item {
+                        self.recall.push(text, files);
                     }
                 }
             }
@@ -810,6 +810,7 @@ impl ChatView {
         let items_before = self.terminal.read(cx).chat().map_or(0, |log| log.items.len());
         let sent = {
             let files: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
+            let said_files = files.clone();
             let saved_prelude = self.restart_prelude.clone();
             let outbound = crate::chat_restart::take_prelude(&mut self.restart_prelude, &text);
             let sent = if !ready && self.restarting {
@@ -827,7 +828,7 @@ impl ChatView {
                 self.files.clear();
                 self.path_offers.clear();
                 self.spoke = true;
-                self.recall.push(&text);
+                self.recall.push(&text, &said_files);
             } else {
                 self.restart_prelude = saved_prelude;
             }
@@ -857,7 +858,7 @@ impl ChatView {
 
     /// The field is emptied, and its draft with it: what was written was sent, or was run as a command (`slash`).
     pub(super) fn clear_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.recall.at = None;
+        self.recall.let_go();
         self.draft_task = None;
         self.composer.update(cx, |input, cx| input.set_value("", window, cx));
         self.empty = true;
@@ -865,15 +866,29 @@ impl ChatView {
         self.draft_edited = false;
     }
 
-    /// The arrow up or down: it brings back what was sent, or goes forward again from there (see `Recall`). Whether the key
-    /// was the history's; when it was not, it is the editor's, and moves the caret.
+    /// The arrow up or down: it brings back what was sent, with the files that went along with it, or goes forward again from there
+    /// (see `Recall`). Whether the key was the history's; when it was not, it is the editor's, and moves the caret.
     pub(super) fn recall_step(&mut self, older: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let (field, cursor) = {
             let composer = self.composer.read(cx);
             (composer.value().to_string(), composer.cursor())
         };
+        let held = self.recall.shown(&field).is_some();
         let next = if older { self.recall.older(&field, cursor) } else { self.recall.newer(&field, cursor) };
         let Some(text) = next else { return false };
+        // The files that the message on the field brought go with it; the ones that the person put there are not among them, and stay.
+        let left = std::mem::take(&mut self.recall.brought);
+        if held && !left.is_empty() {
+            self.files.retain(|file| !left.contains(&file.path));
+            self.draft_edited = true;
+            self.draft_save_now(cx);
+        }
+        let before = self.attached();
+        let files: Vec<PathBuf> = self.recall.files().iter().map(PathBuf::from).collect();
+        if !files.is_empty() {
+            self.attach(&files, cx);
+        }
+        self.recall.brought = self.attached().into_iter().filter(|path| !before.contains(path)).collect();
         if text != field {
             self.composer.update(cx, |input, cx| {
                 input.set_value(text.clone(), window, cx);
@@ -882,8 +897,8 @@ impl ChatView {
             // What is held is not what the offers were for.
             self.empty = text.trim().is_empty();
             self.offering = None;
-            cx.notify();
         }
+        cx.notify();
         true
     }
 
@@ -912,10 +927,10 @@ impl ChatView {
     /// Words and files that were told once are told again, as a new turn at the end of the conversation: nothing before it is rewritten
     /// (an agent cannot take back what it did). It is what Retry does for a turn that did not end well.
     pub(super) fn say_again(&mut self, text: String, files: Vec<String>, cx: &mut Context<Self>) {
-        if !self.tell(&chat::Input::Say { text: text.clone(), files }, cx) {
+        if !self.tell(&chat::Input::Say { text: text.clone(), files: files.clone() }, cx) {
             return;
         }
-        self.recall.push(&text);
+        self.recall.push(&text, &files);
         self.spoke = true;
         self.list.update(cx, |list, cx| list.scroll_to_end(cx));
     }

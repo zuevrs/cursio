@@ -317,32 +317,47 @@ fn count_lines(path: &Path, size: u64) -> Option<usize> {
 /// How many of the messages that were sent the arrow up can bring back.
 const MOST_RECALLED: usize = 40;
 
-/// The messages that were sent in this chat, oldest first, and which of them the field holds because the arrows brought it
-/// back. It lives as long as the conversation is shown, and is kept apart from what the agent was told: a message that was
-/// taken back out of the queue was sent all the same, and comes back to be written again.
+/// The messages that were sent in this chat, oldest first, each with the files that went along with it, and which of them the
+/// field holds because the arrows brought it back. It lives as long as the conversation is shown, and is kept apart from what the
+/// agent was told: a message that was taken back out of the queue was sent all the same, and comes back to be written again.
 #[derive(Default, Clone)]
 pub(crate) struct Recall {
-    said: Vec<String>,
+    said: Vec<chat::Message>,
     at: Option<usize>,
+    /// The files that the arrow put on the field with the message that it brought, when they were not on it already: they leave with
+    /// that message, as the arrow goes on to another one or back to an empty field. What was on the field before is the person's, and stays.
+    brought: Vec<String>,
 }
 
 impl Recall {
-    /// A message was sent: it is the one that comes back first. What is the same as the one before is not kept twice.
-    fn push(&mut self, text: &str) {
-        self.at = None;
+    /// A message was sent: it is the one that comes back first. What is the same as the one before is not kept twice. A message
+    /// of files alone is one, as one of words alone is; one of neither is none.
+    fn push(&mut self, text: &str, files: &[String]) {
+        self.let_go();
         let text = text.trim();
-        if text.is_empty() || self.said.last().is_some_and(|last| last == text) {
+        if (text.is_empty() && files.is_empty()) || self.said.last().is_some_and(|last| last.text == text && last.files == files) {
             return;
         }
-        self.said.push(text.to_string());
+        self.said.push(chat::Message { text: text.to_string(), files: files.to_vec() });
         if self.said.len() > MOST_RECALLED {
             self.said.remove(0);
         }
     }
 
+    /// What the field holds is not what was brought back any more, or nothing was: the files that came with it are the field's own.
+    fn let_go(&mut self) {
+        self.at = None;
+        self.brought.clear();
+    }
+
     /// Which message the field holds, when it holds what was brought back and nothing was done to it since.
     fn shown(&self, field: &str) -> Option<usize> {
-        self.at.filter(|&at| self.said.get(at).is_some_and(|said| said == field))
+        self.at.filter(|&at| self.said.get(at).is_some_and(|said| said.text == field))
+    }
+
+    /// The files that went along with the message that the arrows stand on; none past the last one, where the field is empty again.
+    fn files(&self) -> Vec<String> {
+        self.at.and_then(|at| self.said.get(at)).map(|said| said.files.clone()).unwrap_or_default()
     }
 
     /// The arrow up: what the field holds from now, when the key is the history's and not the editor's. That is when the field is
@@ -355,13 +370,13 @@ impl Recall {
                 return None;
             }
             self.at = Some(self.said.len() - 1);
-            return self.said.last().cloned();
+            return self.said.last().map(|said| said.text.clone());
         };
         if field.get(..cursor).is_some_and(|before| before.contains('\n')) {
             return None;
         }
         self.at = Some(at.saturating_sub(1));
-        self.said.get(at.saturating_sub(1)).cloned()
+        self.said.get(at.saturating_sub(1)).map(|said| said.text.clone())
     }
 
     /// The arrow down: forward again, from what was brought back, with the caret on its last line; past the last the
@@ -376,18 +391,18 @@ impl Recall {
         }
         if at + 1 < self.said.len() {
             self.at = Some(at + 1);
-            self.said.get(at + 1).cloned()
+            self.said.get(at + 1).map(|said| said.text.clone())
         } else {
             self.at = None;
             Some(String::new())
         }
     }
 
-    /// Escape: what was brought back stays in the field as it is, and is the field's own now. Whether there was something
-    /// brought back to leave (when there was not, Escape is not the history's).
+    /// Escape: what was brought back stays in the field as it is, and is the field's own now, with the files that came with it.
+    /// Whether there was something brought back to leave (when there was not, Escape is not the history's).
     fn leave(&mut self, field: &str) -> bool {
         let brought = self.shown(field).is_some();
-        self.at = None;
+        self.let_go();
         brought
     }
 }
@@ -1411,16 +1426,16 @@ impl ChatView {
             live: Default::default(),
         };
         if let Some(log) = view.terminal.read(cx).chat() {
-            let texts: Vec<String> = log
+            let said: Vec<(String, Vec<String>)> = log
                 .items
                 .iter()
                 .filter_map(|item| match item {
-                    Item::User { text, queued: false, .. } => Some(text.clone()),
+                    Item::User { text, files, queued: false } => Some((text.clone(), files.clone())),
                     _ => None,
                 })
                 .collect();
-            for text in texts {
-                view.recall.push(&text);
+            for (text, files) in said {
+                view.recall.push(&text, &files);
             }
         }
         view.draft_restore(window, cx);

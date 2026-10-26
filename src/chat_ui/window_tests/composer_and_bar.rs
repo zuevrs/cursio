@@ -34,7 +34,8 @@ fn what_is_sent_leaves_the_field_with_its_files(cx: &mut TestAppContext) {
             view.send(window, cx);
             assert_eq!(view.draft(cx), "", "the field is empty once the words are sent");
             assert!(view.attached().is_empty());
-            assert_eq!(view.recall.said, ["fix the build"]);
+            // Mended to the new fact (b220): the arrow up keeps the file that went along with the words, not the words alone.
+            assert_eq!(view.recall.said, [chat::Message { text: "fix the build".into(), files: vec![file.to_str().unwrap().to_string()] }]);
         });
         assert!(notes(&terminal, cx).is_empty());
     })
