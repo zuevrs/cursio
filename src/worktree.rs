@@ -20,6 +20,8 @@ mod timeout_tests;
 mod power_tests;
 #[cfg(all(test, feature = "gui"))]
 mod ended_tests;
+#[cfg(test)]
+mod submodule_tests;
 /// The name of a task from what it was asked to do: only the window asks for it.
 #[cfg(feature = "gui")]
 mod name;
@@ -1040,6 +1042,44 @@ pub fn make_files(plan: &Plan) -> Result<Made, String> {
     make_files_unless(plan, &Stop::default())
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Lets git use its `file` transport for the submodules of a test's repository, which git itself refuses for a submodule that is cloned
+    /// from a folder of this computer (`protocol.file.allow`). Production never loosens what git decides there.
+    static TEST_FILE_TRANSPORT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// How long the submodules of a new task have to be filled: they are cloned, and a big one takes minutes.
+const SUBMODULE_PATIENCE: Duration = Duration::from_secs(600);
+
+/// Why a git that fills submodules failed: its first `fatal:` line, which is the cause. The first line of what it writes is only
+/// `Cloning into ...`, and the last says that the clone failed.
+fn fatal_of(said: &Said) -> String {
+    said.err.lines().map(str::trim).find_map(|line| line.strip_prefix("fatal: ")).map_or_else(|| said.complaint(), str::to_string)
+}
+
+/// Fills the submodules of a new task. `git worktree add` leaves the folder of each one empty, so a task of a project that has some began
+/// with nothing in them, and a build or a test that read one failed for a reason that was none of the task's. Git is asked only when the
+/// project has a `.gitmodules` (a project with none costs no call) and the making was not asked to stop. A submodule that cannot be fetched
+/// (no network, no access, a transport that git refuses) never stops the task: its folder stays empty, and the answer is a note that says
+/// so, and why, in the words of the other notes. A step of git that has begun is let finish (`Stop`), within `SUBMODULE_PATIENCE`.
+fn fill_submodules(new: &Path, stop: &Stop) -> Option<String> {
+    if stop.asked() || !fs::symlink_metadata(new.join(".gitmodules")).is_ok_and(|meta| meta.is_file()) {
+        return None;
+    }
+    let mut args: Vec<&str> = Vec::new();
+    #[cfg(test)]
+    if TEST_FILE_TRANSPORT.with(std::cell::Cell::get) {
+        args.extend(["-c", "protocol.file.allow=always"]);
+    }
+    args.extend(["submodule", "update", "--init", "--recursive"]);
+    match run(new, &args, SUBMODULE_PATIENCE) {
+        Ok(said) if said.ok => None,
+        Ok(said) => Some(format!("the submodules are left empty: {}", fatal_of(&said))),
+        Err(error) => Some(format!("the submodules are left empty: {error}")),
+    }
+}
+
 /// `make_files`, unless it is asked to stop first: then nothing is made, and the answer says so. Once git has been asked for
 /// the worktree it is let finish, and what it made is kept.
 pub fn make_files_unless(plan: &Plan, stop: &Stop) -> Result<Made, String> {
@@ -1047,6 +1087,9 @@ pub fn make_files_unless(plan: &Plan, stop: &Stop) -> Result<Made, String> {
         return Err(STOPPED_FIRST.to_string());
     }
     let created = create(plan)?;
+    // The submodules are filled before anything else is put in the folder: git clones into a place that is empty, and a copied folder that
+    // landed in one of their places would stop it.
+    let mut notes: Vec<String> = fill_submodules(&created.path, stop).into_iter().collect();
     let mut carried = if plan.cow {
         carry_env(&plan.project.top, &created.path, &plan.project.carry)
     } else {
@@ -1059,7 +1102,6 @@ pub fn make_files_unless(plan: &Plan, stop: &Stop) -> Result<Made, String> {
             carried.skipped.push((format!("{name}/"), "a folder is cloned with Copy-on-Write, which is off or cannot be done here".to_string()));
         }
     }
-    let mut notes = Vec::new();
     if let Some(admin) = git_dir_of(&created.path)
         && let Some(mut marker) = read_marker(&admin)
     {
@@ -1485,7 +1527,11 @@ pub fn archive(from: &Path, path: &Path, mode: Mode) -> Result<Archived, String>
     // What is asked of git here is only what git itself allows: without `--force` it refuses what has changes.
     // (A folder that is gone has nothing in it to lose, and git forgets it the same way.)
     let folder = entry.path.to_string_lossy().into_owned();
-    let force = mode == Mode::Force || !entry.path.exists();
+    // Git refuses a worktree that has submodules, clean or not ("working trees containing submodules cannot be moved or removed"), and a
+    // new task has its submodules filled: for it `--force` is how git is asked. What that would lose has been looked at above, as it is for
+    // every task: `state_of` counts a submodule that has a change, a new commit or a file that is not committed as a file with changes,
+    // and that refuses the removal here unless it was asked to be forced.
+    let force = mode == Mode::Force || !entry.path.exists() || holds_submodules(&entry.path);
     // Git counts every file that it does not have as one that would be lost, the copies that a task was given too (an `.claude/settings.local.json`
     // that the project keeps out of git, and its `.gitignore` does not name), though each is the project's own file as it was. Those that hold
     // still what they were given are taken out first, and are put back if git says no for another reason: so that the task is archived
@@ -1508,6 +1554,12 @@ pub fn archive(from: &Path, path: &Path, mode: Mode) -> Result<Archived, String>
         branch_deleted = run(&main.path, &["branch", "-D", "--", branch], GIT_QUICK).is_ok_and(|said| said.ok);
     }
     Ok(Archived { state, removed: true, branch_deleted, kept: None })
+}
+
+/// Whether git keeps submodules for a worktree: the folder `modules` in git's own folder for the worktree says so, and it is what makes
+/// `git worktree remove` refuse the worktree without `--force`.
+fn holds_submodules(worktree: &Path) -> bool {
+    git_dir_of(worktree).is_some_and(|admin| admin.join("modules").is_dir())
 }
 
 /// How often `wait_gone` looks.

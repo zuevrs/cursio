@@ -1228,7 +1228,7 @@ impl Workspace {
     /// has ended (`PANES_END_WITHIN`): the question says that an agent that works in the task "will be stopped", and an agent that is alive
     /// writes into a folder that git is taking away (`git worktree remove` fails on one that is not empty, or leaves one half done). Where git
     /// then refuses, the question stays with its words and its button, and the tabs that were closed are not brought back: the task is
-    /// still there as a folder and a branch, and a tab opened in it is one press.
+    /// still there as a folder and a branch, and a tab opened in its folder asks again.
     pub(super) fn archive_task_now(&mut self, force: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Dialog::Archive(ask)) = &mut self.task else {
             return;
