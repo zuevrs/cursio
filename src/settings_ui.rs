@@ -3504,7 +3504,7 @@ impl SettingsView {
                         more,
                     ),
                     ("Levels down", "One is an agent and the agents it started".to_string(), "teach orchestration depth levels nested grandchildren cap limit", more),
-                    ("Agents each", "How many an agent may have started at once".to_string(), "teach orchestration children each at once cap limit", more),
+                    ("Agents each", "How many an agent may have at work at once; finished ones are not counted".to_string(), "teach orchestration children each at once cap limit", more),
                     (
                         "Let agents bring a tab to the front",
                         teach_page::focus_words(self.config.agents_may_focus).to_string(),

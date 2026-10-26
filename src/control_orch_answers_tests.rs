@@ -106,8 +106,8 @@ fn a_start_that_cannot_work_answers_at_once_closes_the_dead_pane_and_max_childre
     assert!(took < bound, "must not wait 40s for a shell that printed command not found: the better of two took {took:?}");
 
     let relations = [
-        crate::server::Relation { id: 1, parent: None, exited: None, is_agent: true },
-        crate::server::Relation { id: 2, parent: Some(1), exited: None, is_agent: true },
+        crate::server::Relation { id: 1, parent: None, exited: None, is_agent: true, state: None },
+        crate::server::Relation { id: 2, parent: Some(1), exited: None, is_agent: true, state: None },
     ];
     let orch = crate::config::OrchestrationConfig {
         enabled: true,
@@ -115,12 +115,30 @@ fn a_start_that_cannot_work_answers_at_once_closes_the_dead_pane_and_max_childre
         max_children: 1,
         max_tab_panes: 8,
     };
+    // Mended to the new fact (fix92, t1): the cap counts the helpers at work, and its refusal says which kind counts and names the key; it no
+    // longer tells the Manager to close a helper, because a finished one takes no place of it. `pane_close` is in the words of the second
+    // ceiling, which finished helpers that are kept open fill.
     let refused = crate::server::check_orchestration_caps(&orch, &relations, Some(1)).unwrap_err();
     assert!(
-        refused.contains("pane 1 already started 1 agents")
+        refused.contains("pane 1 already started 1 agents that are still at work")
+            && refused.contains("finished")
+            && refused.contains("`orchestration.max_children`"),
+        "max_children refusal must say that helpers at work are counted, and name the key: {refused}"
+    );
+    let mut kept_open = vec![relations[0].clone()];
+    kept_open.extend((2..=5).map(|id| crate::server::Relation {
+        id,
+        parent: Some(1),
+        exited: None,
+        is_agent: true,
+        state: Some(crate::wire::AgentState::Done),
+    }));
+    let refused = crate::server::check_orchestration_caps(&orch, &kept_open, Some(1)).unwrap_err();
+    assert!(
+        refused.contains("pane 1 already started 4 agents")
             && refused.contains("pane_close")
             && refused.contains("`orchestration.max_children`"),
-        "max_children refusal must explain pane_close and max_children: {refused}"
+        "the refusal for finished helpers that are kept open must explain pane_close and max_children: {refused}"
     );
 }
 
