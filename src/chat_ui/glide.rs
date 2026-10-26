@@ -269,7 +269,8 @@ impl ChatView {
     }
 }
 
-/// The row at the list row `at`, held in a box that glides when it is the end of the list (`State::end`).
+/// The row at the list row `at`, held in a box that glides when it is the end of the list (`State::end`). The row is given with what hangs
+/// under it, the live line where it is the last (`live_line::hang`): that overflows the box with the row and goes up with it.
 pub(super) fn tail(row: AnyElement, entry: RowEntry, at: usize, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let (end, came, room) = view
         .read_with(cx, |this, cx| {

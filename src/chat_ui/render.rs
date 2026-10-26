@@ -186,13 +186,14 @@ impl Render for ChatView {
                         &seen,
                         &view,
                     );
-                    return live_line::hang(glide::tail(part, entry, at, &view, cx), at + 1 == list_count, live_rows.as_ref(), theme);
+                    // The line hangs under the row INSIDE the box of the glide, so that it goes up with the row (see `live_line::hang`).
+                    return glide::tail(live_line::hang(part, at + 1 == list_count, live_rows.as_ref(), theme), entry, at, &view, cx);
                 }
                 let item = terminal.read(cx).chat().and_then(|log| log.items.get(entry.ix)).cloned();
                 match item {
                     Some(item) => {
-                        let row = glide::tail(cursor::recorded(row(&item, entry.ix, theme, &mono, &view, window, cx), entry.ix, &seen, &view), entry, at, &view, cx);
-                        live_line::hang(row, at + 1 == list_count, live_rows.as_ref(), theme)
+                        let row = cursor::recorded(row(&item, entry.ix, theme, &mono, &view, window, cx), entry.ix, &seen, &view);
+                        glide::tail(live_line::hang(row, at + 1 == list_count, live_rows.as_ref(), theme), entry, at, &view, cx)
                     }
                     None => div().into_any_element(),
                 }
