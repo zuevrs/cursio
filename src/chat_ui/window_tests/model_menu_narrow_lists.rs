@@ -275,8 +275,10 @@ fn faults(case: &Case, seen: &Seen, pane: Pane) -> Vec<String> {
             if place != Stand::Neither && (list.1 < EDGE - 0.5 || list.1 + list.3 > pane.height - EDGE + 0.5) {
                 faults.push(format!("the list is not inside the pane from the top and the foot, where it has room at one side of its row: {list:?}"));
             }
-            // Sideways it begins at the menu's left edge, which a pointer that leaves the row is over, and is pushed in from the PANE's edges (to the left one
-            // where it is wider than the pane).
+            // Sideways it begins at the menu's left edge, which a pointer that leaves the row is over, and is pushed in from the PANE's edges; a list that is
+            // wider than the pane's room (the models' with their field, 340, in a pane of 300) is pushed in from the WINDOW's edges instead, so that none of
+            // it is cut off by the window (the mend of the round r98: `chat_options_gui.sh` saw such a list run 18 points past the window's right edge).
+            let (from, to) = if list.2 <= to - from - 2.0 * EDGE { (from, to) } else { (0.0, pane.window()) };
             let begins = menu.0.max(from + EDGE);
             let wanted = if begins + list.2 <= to - EDGE { begins } else { (to - EDGE - list.2).max(from + EDGE) };
             if (list.0 - wanted).abs() > 1.0 {
@@ -339,7 +341,7 @@ fn in_a_pane_from_300_to_690_no_list_covers_its_row_in_a_thread_with_a_turn_in_i
 
 // The pane of the app is less than its window by a rail at the left and a margin at the right, and the library keeps a list inside the WINDOW; a list that stands
 // over the menu's rows is kept inside the PANE, as the menu is (`inside`), and does not go over the rail (the window is 50 wider than the pane, as the scripts
-// that run on the mini have it).
+// that run on the mini have it), unless it is wider than the pane's room: then it is kept inside the window, over the rail, and not cut off at the window's edge.
 #[gpui_kit::test]
 fn in_a_pane_that_is_narrower_than_its_window_the_list_over_the_menus_rows_stays_inside_the_pane(cx: &mut TestAppContext) {
     let (wrong, met) = table(cx, a_turn(), &[760.0], (24.0, 26.0));

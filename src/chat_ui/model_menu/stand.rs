@@ -7,7 +7,8 @@
 //! the second hairline): the list opens BELOW the lit row, over the rows under it, its top at the row's bottom edge, so that the row and the rows above it stay
 //! seen; where the pane has no room below it opens ABOVE the row, its bottom at the row's top edge; and where it has room at neither it is still put under the
 //! row (never over it) and the foot of the list is cut off by the pane. Sideways it begins at the menu's left edge, which is where a pointer that leaves the row
-//! is, and is pushed in from the pane's edges.
+//! is, and is pushed in from the pane's edges; a list that is wider than the pane's room (the models' with their field in a pane of 300) is pushed in from the
+//! window's edges instead, so that no part of it is cut off by the window (`room`, a mend of the round r98 after `chat_options_gui.sh` found it).
 //!
 //! The list is measured and put in place in the frame that draws it, as `inside` does the menu: its height is known only after its layout, and the measure of the
 //! last frame would show it where it was for one frame.
@@ -47,6 +48,15 @@ pub fn top(row: (f32, f32), height: f32, room: (f32, f32)) -> f32 {
 /// most right edge, the pane's margin taken off) where it runs over it, and at the room's left edge where the list is wider than the room.
 pub fn left(menu: f32, width: f32, room: (f32, f32)) -> f32 {
     menu.min(room.1 - width).max(room.0)
+}
+
+/// The room sideways for a list `width` points wide: the pane's (its two edges, the list kept `edge` points from each), and the WINDOW's where the pane has not the
+/// room for it. A list as wide as the models' with their field (340) or the notes of a mode is wider than a pane of 300: kept at the pane's left edge it ran 7 to 19
+/// points past the window's right edge (`chat_options_gui.sh` says so at 300 in three places), where the rule of the library that stood before this one kept every
+/// list inside the window. The window is the room of last resort, so a list that fits in no pane is seen whole and not cut off at the window's edge.
+pub fn room(pane: (f32, f32), width: f32, window: f32, edge: f32) -> (f32, f32) {
+    let in_pane = (pane.0 + edge, pane.1 - edge);
+    if width <= in_pane.1 - in_pane.0 { in_pane } else { (edge, window - edge) }
 }
 
 /// The list, put where `top` and `left` say. It stands in a box that has no size, at the menu's left edge and `reach` over the top of the lit row (the way the
@@ -100,8 +110,9 @@ impl Element for Stands {
         let size = window.layout_bounds(*list).size;
         let (width, height) = (f32::from(size.width), f32::from(size.height));
         let viewport = window.viewport_size();
-        let sideways = self.pane.unwrap_or((0.0, f32::from(viewport.width)));
-        let x = left(f32::from(bounds.origin.x), width, (sideways.0 + self.edge, sideways.1 - self.edge));
+        let across = f32::from(viewport.width);
+        let sideways = self.pane.unwrap_or((0.0, across));
+        let x = left(f32::from(bounds.origin.x), width, room(sideways, width, across, self.edge));
         let row_top = f32::from(bounds.origin.y) + self.reach;
         let y = top((row_top, row_top + self.row), height, (self.edge, f32::from(viewport.height) - self.edge));
         let moved = point(px(x - f32::from(bounds.origin.x)).round(), px(y - f32::from(bounds.origin.y)).round());
@@ -171,6 +182,25 @@ mod tests {
         assert_eq!(left(200.0, 260.0, room), 146.0, "pushed in from the right");
         assert_eq!(left(-20.0, 260.0, room), 4.0, "and from the left");
         assert_eq!(left(30.0, 340.0, (4.0, 296.0)), 4.0, "a list wider than the room has the room's left edge, as the library's own rule leaves it");
+    }
+
+    #[test]
+    fn a_list_that_fits_the_pane_keeps_the_panes_room_and_one_that_does_not_takes_the_windows() {
+        // A pane of 300 at the right of a rail of 50, in a window of 350: the pane's room is 292 wide, kept 4 from each edge.
+        let pane = (50.0, 350.0);
+        assert_eq!(room(pane, 260.0, 350.0, 4.0), (54.0, 346.0), "a list that fits has the pane's room");
+        assert_eq!(room(pane, 292.0, 350.0, 4.0), (54.0, 346.0), "to the last point that fits");
+        assert_eq!(room(pane, 293.0, 350.0, 4.0), (4.0, 346.0), "one point more and it is the window's");
+        // The models' list with its field (340), the levels' (340) and the notes of the modes (about 300): none runs past the window's right edge.
+        for width in [300.0_f32, 320.0, 340.0] {
+            let room = room(pane, width, 350.0, 4.0);
+            let x = left(57.0, width, room);
+            assert!(x >= 4.0 && x + width <= 346.0, "a list {width} wide at {x} is not inside a window of 350 with a margin of 4");
+        }
+        // No pane drawn yet: the window is the pane, and the two rooms are the same.
+        assert_eq!(room((0.0, 350.0), 340.0, 350.0, 4.0), (4.0, 346.0));
+        // A window narrower than the list: it begins at the margin and the foot of its width is cut off, as before.
+        assert_eq!(left(57.0, 340.0, room((0.0, 320.0), 340.0, 320.0, 4.0)), 4.0);
     }
 
     #[test]
