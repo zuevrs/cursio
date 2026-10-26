@@ -54,6 +54,10 @@ pub mod overlap;
 mod overlap_tests;
 #[cfg(test)]
 mod places_tests;
+/// Waiting for the checks of a pull request to end (`cursio git checks --wait`).
+mod wait;
+#[cfg(test)]
+mod wait_tests;
 pub use cli::command;
 pub use graph::{Graph, Lane, graph};
 pub use probe::{Probe, probe};

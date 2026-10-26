@@ -3,8 +3,11 @@
 //! run it, and what it prints comes back over ssh, so that nothing of this needs to be told again for a remote disk.
 //!
 //! A success is `{"ok":true, ...}` with what was asked for under a name of its own, and an exit status of 0; a failure is
-//! `{"ok":false,"error":{"kind":...},"message":...}` and 1; a command line that cannot be understood is 2.
+//! `{"ok":false,"error":{"kind":...},"message":...}` and 1; a command line that cannot be understood is 2. The one
+//! answer that is a success and has another status is a wait for the checks (`checks --wait`): it is `ok` however it
+//! ended, and its status says how (see `wait::Ended::code`).
 
+use super::wait::{self, Ended, Waited};
 use super::*;
 use serde_json::{Map, Value};
 use std::path::PathBuf;
@@ -35,7 +38,13 @@ usage: cursio git [--root DIR | --pane PANE] [--json] [--machine NAME] VERB ...
   pr merge NUMBER --yes       merge the pull request of the branch as one squashed commit, on GitHub (not done without --yes;
                               never forced, and refused while a check fails or still runs, it conflicts, it is a draft or
                               a review is waited for; the branch and the worktree stay)
-  checks                      what the checks of the pull request say
+  checks [--wait [--timeout SECONDS]]
+                              what the checks of the pull request say. With --wait it waits first, asking again every
+                              15 s while a check is pending (SECONDS at most: 120 if not said, from 1 to 1800), and ends
+                              with a status that says how: 0 all passed, 3 one failed, 4 there is nothing to wait for
+                              (the pull request is closed or merged, or there is none, or it has no checks), 124 still
+                              pending when the time was out; a failure of gh ends it at once, as it does without --wait.
+                              --json adds `waited` (seconds) and `ended` (passed, failed, closed, none or timeout)
   check-log --name CHECK [--link URL]
                               the end of what a failed check said (the log of its GitHub Actions run when --link is one,
                               else what `gh pr checks` says of it): at most 120 lines and 16 KB
@@ -73,17 +82,19 @@ impl From<Error> for Told {
     }
 }
 
-/// What a verb said: for a program as JSON, for a person as lines.
+/// What a verb said: for a program as JSON, for a person as lines, and the status that the command ends with (0, but for
+/// a wait that ended with news that a script is to read in the status).
 struct Said {
     json: Value,
     text: String,
+    code: i32,
 }
 
 fn said(text: impl Into<String>, name: &str, data: impl Serialize) -> Said {
     let mut json = Map::new();
     json.insert("ok".into(), Value::Bool(true));
     json.insert(name.into(), serde_json::to_value(data).unwrap_or(Value::Null));
-    Said { json: Value::Object(json), text: text.into() }
+    Said { json: Value::Object(json), text: text.into(), code: 0 }
 }
 
 /// The command line, taken apart: an option that is known is taken out wherever it stands, and what is left is the
@@ -231,6 +242,56 @@ fn checks_text(checks: &Checks) -> String {
     };
     text.extend(checks.items.iter().map(check_line));
     text
+}
+
+/// How many names of failed checks the line that says how a wait ended gives, before it says how many more there are.
+const NAMES_TOLD: usize = 3;
+
+/// How a wait for the checks ended, as lines for a person: one that says it, and under it what the checks say (a branch
+/// that has no pull request has none to say).
+fn waited_text(waited: &Waited) -> String {
+    let after = if waited.seconds == 0 { String::new() } else { format!(" after {} s", waited.seconds) };
+    let checks = waited.checks();
+    let lead = match (waited.ended, &waited.pr) {
+        (Ended::Timeout, _) => format!("still pending after {} s", waited.seconds),
+        (Ended::Passed, _) => format!("the checks have ended{after}: all passed"),
+        (Ended::Failed, _) => {
+            let failed: Vec<String> = checks
+                .items
+                .iter()
+                .filter(|check| matches!(check.state, CheckState::Failed | CheckState::Cancelled))
+                .map(|check| one_line(&check.name))
+                .collect();
+            let mut names: Vec<String> = failed.iter().take(NAMES_TOLD).cloned().collect();
+            if failed.len() > NAMES_TOLD {
+                names.push(format!("and {} more", failed.len() - NAMES_TOLD));
+            }
+            format!("the checks have ended{after}: {} failed ({})", failed.len(), names.join(", "))
+        }
+        (Ended::Closed, Some(pr)) if pr.state == PrState::Merged => format!("pull request #{} is merged", pr.number),
+        (Ended::Closed, Some(pr)) => format!("pull request #{} was closed, not merged", pr.number),
+        (Ended::Nothing, Some(pr)) if pr.checks.summary == Summary::None => {
+            "this pull request has no checks (yet): there is nothing to wait for".to_string()
+        }
+        (Ended::Nothing, Some(_)) => "GitHub does not say how the checks stand: there is nothing to wait for".to_string(),
+        (Ended::Closed | Ended::Nothing, None) => "this branch has no pull request".to_string(),
+    };
+    let mut text = format!("{lead}\n");
+    if waited.pr.is_some() {
+        text.push_str(&checks_text(&checks));
+    }
+    text
+}
+
+/// What a wait for the checks said: what `checks` says, then how long it was and how it ended; the status is how it ended.
+fn waited_said(waited: &Waited) -> Said {
+    let mut said = said(waited_text(waited), "checks", waited.checks());
+    if let Value::Object(json) = &mut said.json {
+        json.insert("waited".into(), waited.seconds.into());
+        json.insert("ended".into(), serde_json::to_value(waited.ended).unwrap_or(Value::Null));
+    }
+    said.code = waited.ended.code();
+    said
 }
 
 fn pr_text(pr: &Pr) -> String {
@@ -533,9 +594,18 @@ fn execute(args: &[String]) -> Result<Said, Told> {
             Ok(said(text, "base", base))
         }
         "checks" => {
+            let waits = line.flag("--wait");
+            let timeout = line.value("--timeout")?;
             line.rest()?;
-            let checks = checks(root)?;
-            Ok(said(checks_text(&checks), "checks", checks))
+            if !waits {
+                if timeout.is_some() {
+                    return Err(Told::Usage("--timeout goes with --wait".to_string()));
+                }
+                let checks = checks(root)?;
+                return Ok(said(checks_text(&checks), "checks", checks));
+            }
+            let timeout = wait::timeout_of(timeout.as_deref()).map_err(Told::Usage)?;
+            Ok(waited_said(&wait::for_checks(root, timeout)?))
         }
         "author" => {
             line.rest()?;
@@ -609,8 +679,8 @@ pub fn answer(args: &[String]) -> (i32, String, String) {
         return (0, USAGE.to_string(), String::new());
     }
     match execute(args) {
-        Ok(said) if json => (0, format!("{}\n", said.json), String::new()),
-        Ok(said) => (0, said.text, String::new()),
+        Ok(said) if json => (said.code, format!("{}\n", said.json), String::new()),
+        Ok(said) => (said.code, said.text, String::new()),
         Err(Told::Failed(error)) if json => {
             let mut body = Map::new();
             body.insert("ok".into(), Value::Bool(false));
