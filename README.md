@@ -26,13 +26,23 @@ A pane is a Terminal, which is the agent's own screen, or a Thread, which Cursio
 
 An agent you mark as a Manager can start helpers, and the Board shows what needs you, what runs, what is ready to review and what is done.
 
-<!-- gif-slot: manager-board -->
+<img alt="A Manager Thread starts two helpers that open beside it in the tab. One helper asks to run a command: on the Board the family's card is in Needs you with the answers Allow once, Always allow and Reject. Allow once moves the card to Running, and when both helpers are done it ends in Done." src="docs/img/gif/manager-board.gif">
+
+A Manager starts helpers with `cursio agent start`; they open beside it in the same tab, and the Board keeps the whole family on one card that waits in Needs you while a helper asks (you answer on the card), then runs, then lands in Done.
 
 ## A Task is a Worktree, up to the pull request
 
 A Task is a git Worktree with an agent started in it, so each Task has a checkout of its own, and the Branch view takes its branch to a pull request and its squash merge.
 
-<!-- gif-slot: new-task-pr -->
+<img alt="A New task card with the words Fix the failing parser test and the Worktree named fix-parser. Start task opens a tab in ~/projects/alpha-worktrees/fix-parser where an agent changes three files; the Changes panel lists them, they are committed and pushed, and Create pull request in the Branch view makes pull request #12, which says Ready to merge." src="docs/img/gif/new-task-pr.gif">
+
+New Task makes a Worktree on a branch of its own and starts the agent in it; the Changes panel commits and pushes what the agent changed, and the Branch view makes the pull request and says when it is ready to merge.
+
+## Find anything
+
+<img alt="The one search with the word notes finds a tab, commands that were run, files and a session, and Return goes to the notes tab. The Sessions panel lists the sessions that agents had in the project; the menu of the first row has Open as Thread, and the session opens in a tab of its own with what was said in it." src="docs/img/gif/find-anything.gif">
+
+The one search (⌘P) finds a tab, a command that was run, a file or a session by a word of it and Return goes to the first row, and the Sessions panel lists what agents did in the project, where the menu of a row opens a session again as a Thread.
 
 ## Download
 

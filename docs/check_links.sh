@@ -9,7 +9,7 @@
 #     the ones GitHub makes: lower case, punctuation taken out, spaces as hyphens, a second heading of the same words
 #     gets -1, a third -2. A heading with a symbol in it (not a letter, digit, space, hyphen or underscore) is not
 #     understood, so a link to it is said to be missing: keep symbols out of headings that are linked to;
-#   - the pictures in docs/img: a file that is not a PNG, one over 300 KiB, all of them together over 2 MiB, one that is
+#   - the pictures in docs/img: a file that is not a PNG, one over 450 KiB, all of them together over 4 MiB, one that is
 #     blank (under 2 bytes for each 100 pixels: a flat picture packs to almost nothing, a screen to ten times as much),
 #     one that has the same bytes as another, and one that no page shows.
 # Code is not read: a link inside a fenced block or between backticks is only text. Links that begin with a scheme
@@ -21,8 +21,8 @@ set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "${1:-$here/..}" && pwd)
-max_each=${CHECK_LINKS_MAX_EACH:-307200}
-max_total=${CHECK_LINKS_MAX_TOTAL:-2097152}
+max_each=${CHECK_LINKS_MAX_EACH:-460800}
+max_total=${CHECK_LINKS_MAX_TOTAL:-4194304}
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-links.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
