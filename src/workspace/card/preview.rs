@@ -33,6 +33,8 @@ mod page_table_tests;
 mod beside_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod strip_beside_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod follow_tests;
 
 /// What is known of the file that is looked at.
 pub(super) enum Shown {
@@ -98,6 +100,39 @@ impl Opened {
     }
 }
 
+/// How often the disk is asked what the file that is looked at is now, where nothing has said that the folder changed (a folder that is listened
+/// to makes it a net: `safety_net`).
+const PREVIEW_EVERY: Duration = Duration::from_secs(2);
+
+/// How big a file was and when it was written: what tells that it is not what was read.
+type Stamp = (u64, std::time::SystemTime);
+
+/// The size of a file and the time it was written, or none when it is not there (or cannot be asked).
+fn stamp_of(path: &Path) -> Option<Stamp> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.len(), meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH)))
+}
+
+/// What the viewer keeps to tell that the file has been written to since it was read (`preview_follow`).
+struct Follow {
+    /// The file's path from the root of the project, as it was read.
+    rel: String,
+    /// Its stamp from just before it was read: none when it was not there.
+    stamp: Option<Stamp>,
+    /// When the disk was last asked about it.
+    looked: Instant,
+    /// The look that is going on, out of the way of the window.
+    looking: Option<Task<()>>,
+    /// The folder was heard to change while that look was going on: it is looked at once more when it is over.
+    stale: bool,
+}
+
+impl Follow {
+    fn new(rel: String) -> Follow {
+        Follow { rel, stamp: None, looked: crate::widgets::now(), looking: None, stale: false }
+    }
+}
+
 /// The file that is looked at.
 pub(super) struct Preview {
     root: PathBuf,
@@ -118,6 +153,9 @@ pub(super) struct Preview {
     /// read beside it when its pane has the room (`file_beside`), and `Add to prompt` puts the words on its line. None when the pane
     /// that had the keys was no Thread.
     asker: Option<PaneId>,
+    /// What tells that the file was written to since it was read. None for a file of another computer and for a picture, which are not read
+    /// again here.
+    follow: Option<Follow>,
 }
 
 impl Preview {
@@ -360,6 +398,7 @@ impl Workspace {
         let far = self.far.clone();
         let (path, remote) = (path.to_path_buf(), far.is_some());
         let picture = !remote && is_image(&path);
+        let follow = (!remote && !picture).then(|| Follow::new(rel.clone()));
         let (shown, size, reading) = if picture {
             let size = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
             (Shown::Image, size, None)
@@ -367,9 +406,11 @@ impl Workspace {
             let (asked_root, asked_rel, kept) = (root.clone(), rel, path.clone());
             let named = path.clone();
             let task = cx.spawn(async move |this, cx| {
-                let read = cx
+                let (stamp, read) = cx
                     .background_executor()
                     .spawn(async move {
+                        // Before it is read, so that a write that comes in the middle of the read is seen by the next look and not lost.
+                        let stamp = if remote { None } else { stamp_of(&named) };
                         let glance = match far {
                             Some(far) => far
                                 .ask(Question::Glance { root: far::text_of(&asked_root), path: asked_rel })
@@ -377,11 +418,14 @@ impl Workspace {
                                 .and_then(|told| told.glance.ok_or_else(|| "The other computer did not say what is in it.".to_string())),
                             None => disk::glance(&asked_root, &asked_rel, disk::GLANCE_BYTES, disk::GLANCE_LINES),
                         };
-                        glance.map(|glance| shown_of(glance, &named))
+                        (stamp, glance.map(|glance| shown_of(glance, &named)))
                     })
                     .await;
                 let _ = this.update(cx, |this, cx| {
                     if let Some(preview) = this.files.card.preview.as_mut().filter(|preview| preview.path == kept) {
+                        if let Some(follow) = preview.follow.as_mut() {
+                            follow.stamp = stamp;
+                        }
                         match read {
                             Ok((size, shown)) => {
                                 preview.size = size;
@@ -411,10 +455,86 @@ impl Workspace {
             _reading: reading,
             hears: None,
             asker,
+            follow,
         });
         self.files_menu = None;
         window.focus(&self.peek_focus, cx);
         cx.notify();
+    }
+
+    /// The file that is looked at is the file as it is now. When an agent, an editor or a script has written to it, or taken it away, since it was
+    /// read (its size or the time it was written is not what it was), it is read again and what shows is what is in it: the place that was scrolled
+    /// to stays, and so do the lines that were picked while the file still has them. The disk is asked about it (one look, out of the way of the
+    /// window) at most once in `PREVIEW_EVERY` and the file is read only when it has changed, so nothing is read for every frame; `forced` is for
+    /// when the folder was heard to change (`card_catch_up`), which does not wait for the time. A file of another computer, a picture and a
+    /// plugin's document are not looked at again here, and the viewer has no find to keep in step.
+    pub(in crate::workspace) fn preview_follow(&mut self, forced: bool, cx: &mut Context<Self>) {
+        let every = self.safety_net(PREVIEW_EVERY);
+        let now = crate::widgets::now();
+        let Some(preview) = self.files.card.preview.as_mut() else { return };
+        let settled = !matches!(preview.shown, Shown::Reading) && preview.opened().is_none();
+        let (root, path) = (preview.root.clone(), preview.path.clone());
+        let Some(follow) = preview.follow.as_mut().filter(|_| settled) else { return };
+        if follow.looking.is_some() {
+            // What the look finds may be from before the change that was just heard: it is looked at once more when it is over.
+            follow.stale |= forced;
+            return;
+        }
+        if !forced && now.saturating_duration_since(follow.looked) < every {
+            return;
+        }
+        follow.looked = now;
+        let (rel, had, kept) = (follow.rel.clone(), follow.stamp, path.clone());
+        let task = cx.spawn(async move |this, cx| {
+            let found = cx
+                .background_executor()
+                .spawn(async move {
+                    let stamp = stamp_of(&path);
+                    (stamp != had).then(|| {
+                        let read = disk::glance(&root, &rel, disk::GLANCE_BYTES, disk::GLANCE_LINES).map(|glance| shown_of(glance, &path));
+                        (stamp, read)
+                    })
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(preview) = this.files.card.preview.as_mut().filter(|preview| preview.path == kept) else { return };
+                let stale = preview.follow.as_mut().is_some_and(|follow| {
+                    follow.looking = None;
+                    std::mem::take(&mut follow.stale)
+                });
+                if let Some((stamp, read)) = found {
+                    if let Some(follow) = preview.follow.as_mut() {
+                        follow.stamp = stamp;
+                    }
+                    match read {
+                        Ok((size, shown)) => {
+                            preview.size = size;
+                            // What was picked stays while the file still has those lines, and goes when it has not.
+                            let lines = if let Shown::Text { rows, .. } = &shown { rows.len() } else { 0 };
+                            preview.picked = preview.picked.filter(|picked| picked.range().last <= lines);
+                            if !matches!(&shown, Shown::Text { page: Some(_), .. }) {
+                                preview.page = Page::Raw;
+                            }
+                            preview.set_file(shown);
+                        }
+                        // A file that is gone says so in the words of a file that cannot be read.
+                        Err(why) => {
+                            preview.size = 0;
+                            preview.picked = None;
+                            preview.page = Page::Raw;
+                            preview.set_file(Shown::Said(why));
+                        }
+                    }
+                    cx.notify();
+                }
+                if stale {
+                    this.preview_follow(true, cx);
+                }
+            });
+        });
+        if let Some(follow) = self.files.card.preview.as_mut().and_then(|preview| preview.follow.as_mut()) {
+            follow.looking = Some(task);
+        }
     }
 
     /// The file is put away, and the keyboard goes back to the pane.
@@ -1323,6 +1443,7 @@ mod tests {
             _reading: None,
             hears: None,
             asker: None,
+            follow: None,
         }
     }
 

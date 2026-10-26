@@ -1127,6 +1127,7 @@ impl Workspace {
     /// and it does something only when something is different.
     pub(super) fn card_follow(&mut self, cx: &mut Context<Self>) {
         self.plugin_tab_follow(cx);
+        self.preview_follow(false, cx);
         let root = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf());
         // What is looked at is a change in the project that is shown.
         if self.files.card.peek.as_ref().is_some_and(|peek| Some(&peek.root) != root.as_ref()) {
@@ -1179,6 +1180,7 @@ impl Workspace {
         }
         self.ship_woke();
         self.card_refresh_peek(true, cx);
+        self.preview_follow(true, cx);
         let root = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf());
         if let Some(root) = root
             && self.files.open
