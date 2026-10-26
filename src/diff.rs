@@ -459,12 +459,13 @@ pub fn thousands(number: usize) -> String {
     out
 }
 
-/// A count that may be a lower bound: of a list that is whole it is the number as `to_string` writes it, and of a list that was cut at the
-/// most that is kept (`gitops::Status::more`, `disk::is_cut`) it is the number with its thousands told apart and a plus, `3,000+`, since
-/// there are at least that many and the person is told so (b52). Every place that shows a count made from such a list takes it from here:
-/// none writes the plus itself.
+/// A count that may be a lower bound: of a list that is whole it is the number with its thousands told apart, `2,999`, and of a list that
+/// was cut at the most that is kept (`gitops::Status::more`, `disk::is_cut`) it is the same number with a plus, `3,000+`, since there are at
+/// least that many and the person is told so (b52). A whole count said `2999` until b205, where the Branch view and every other count of the
+/// window said `2,999`: one number is one writing. Every place that shows a count made from such a list takes it from here: none writes the
+/// plus itself.
 pub fn at_least(count: usize, cut: bool) -> String {
-    if cut { format!("{}+", thousands(count)) } else { count.to_string() }
+    if cut { format!("{}+", thousands(count)) } else { thousands(count) }
 }
 
 #[cfg(test)]

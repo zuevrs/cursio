@@ -573,7 +573,7 @@ impl Workspace {
                     .truncate()
                     .text_size(px(SECOND))
                     .text_color(theme.text_dim)
-                    .child(format!("{count} line{} picked", if count == 1 { "" } else { "s" })),
+                    .child(picked_words(count)),
             )
             .child(div().flex_1())
             .child(probe::named(
@@ -666,6 +666,11 @@ impl Workspace {
         }
         probe::named(body.child(with_track(diff, &kit.marks, theme)), || "peek-body".to_string()).into_any_element()
     }
+}
+
+/// What the bar under the head says of the lines that are picked out: how many, with the thousands told apart from 1,000 (b205).
+fn picked_words(count: usize) -> String {
+    format!("{} line{} picked", crate::diff::thousands(count), if count == 1 { "" } else { "s" })
 }
 
 #[cfg(test)]
@@ -797,6 +802,15 @@ mod tests {
         assert_eq!(neighbour(&paths, "b.rs", false), Some(0));
         assert_eq!(neighbour(&paths, "a.rs", false), None);
         assert_eq!(neighbour(&paths, "gone.rs", true), None, "a file that is not in the list");
+    }
+
+    #[test]
+    fn the_bar_under_the_head_says_how_many_lines_are_picked_with_the_thousands_told_apart() {
+        assert_eq!(picked_words(1), "1 line picked");
+        assert_eq!(picked_words(12), "12 lines picked");
+        assert_eq!(picked_words(999), "999 lines picked");
+        // b205: a count from 1,000 has its thousands told apart, as every count of the window has (a whole file of a diff can be picked).
+        assert_eq!(picked_words(1234), "1,234 lines picked");
     }
 
     #[test]

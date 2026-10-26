@@ -1542,11 +1542,11 @@ fn kept_words(state: &worktree::State, why: Option<&str>) -> String {
         let shown: Vec<&str> = state.files.iter().take(3).map(String::as_str).collect();
         let more = state.changed.saturating_sub(shown.len());
         let names = match (shown.as_slice(), more) {
-            ([], _) => format!("{} files", state.changed),
+            ([], _) => format!("{} files", crate::diff::thousands(state.changed)),
             ([one], 0) => (*one).to_string(),
             ([first, last], 0) => format!("{first} and {last}"),
             ([first, second, last], 0) => format!("{first}, {second} and {last}"),
-            (shown, more) => format!("{} and {more} more", shown.join(", ")),
+            (shown, more) => format!("{} and {} more", shown.join(", "), crate::diff::thousands(more)),
         };
         reasons.push(format!("{names} {} not committed", if state.changed == 1 { "is" } else { "are" }));
     }
@@ -1723,6 +1723,10 @@ mod tests {
         assert_eq!(kept_words(&left(11, &names, 0), None), "Worktree kept: f0.rs, f1.rs, f2.rs and 8 more are not committed");
         // A folder that is all new is one name, as git says it.
         assert_eq!(kept_words(&left(1, &["scratch/"], 0), None), "Worktree kept: scratch/ is not committed");
+        // b205: the files that are counted, because none is named or because they are the rest, have their thousands told apart from 1,000.
+        assert_eq!(kept_words(&left(1432, &[], 0), None), "Worktree kept: 1,432 files are not committed");
+        assert_eq!(kept_words(&left(1432, &names, 0), None), "Worktree kept: f0.rs, f1.rs, f2.rs and 1,429 more are not committed");
+        assert_eq!(kept_words(&left(999, &[], 0), None), "Worktree kept: 999 files are not committed");
         // Commits that only the worktree has, with or without files.
         assert_eq!(kept_words(&left(0, &[], 1), None), "Worktree kept: it has 1 commit that no other branch has");
         assert_eq!(kept_words(&left(0, &[], 3), None), "Worktree kept: it has 3 commits that no other branch has");

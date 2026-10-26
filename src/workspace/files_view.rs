@@ -648,12 +648,13 @@ impl Workspace {
 /// What the line above the rows of what was found says: how many files go with what was typed, that the rows are the best of
 /// more, and that the rest of the project is still being read.
 fn found_said(shown: usize, all: usize, reading: bool) -> String {
-    let files = |count: usize| if count == 1 { "1 file".to_string() } else { format!("{count} files") };
+    let files = |count: usize| if count == 1 { "1 file".to_string() } else { format!("{} files", crate::diff::thousands(count)) };
+    let (shown_said, all_said) = (crate::diff::thousands(shown), crate::diff::thousands(all));
     match (shown < all, reading) {
         (false, false) => files(all),
-        (true, false) => format!("The best {shown} of {all} files"),
+        (true, false) => format!("The best {shown_said} of {all_said} files"),
         (false, true) => format!("{} so far \u{b7} reading the rest\u{2026}", files(all)),
-        (true, true) => format!("The best {shown} of {all} so far \u{b7} reading the rest\u{2026}"),
+        (true, true) => format!("The best {shown_said} of {all_said} so far \u{b7} reading the rest\u{2026}"),
     }
 }
 
@@ -665,7 +666,13 @@ mod tests {
     fn the_line_over_what_was_found_counts_them_and_says_when_they_are_the_best_of_more_or_not_all_there_is() {
         assert_eq!(found_said(1, 1, false), "1 file");
         assert_eq!(found_said(12, 12, false), "12 files");
-        assert_eq!(found_said(200, 1432, false), "The best 200 of 1432 files");
+        // Mended to the new fact of b205 over this line: it pinned `The best 200 of 1432 files`; a count from 1,000 has its thousands told apart,
+        // as every count of the window has.
+        assert_eq!(found_said(200, 1432, false), "The best 200 of 1,432 files");
+        assert_eq!(found_said(1432, 1432, false), "1,432 files");
+        assert_eq!(found_said(200, 1432, true), "The best 200 of 1,432 so far \u{b7} reading the rest\u{2026}");
+        assert_eq!(found_said(1432, 1432, true), "1,432 files so far \u{b7} reading the rest\u{2026}");
+        assert_eq!(found_said(200, 999, false), "The best 200 of 999 files");
         assert_eq!(found_said(3, 3, true), "3 files so far \u{b7} reading the rest\u{2026}");
         assert_eq!(found_said(1, 1, true), "1 file so far \u{b7} reading the rest\u{2026}");
         assert_eq!(found_said(200, 900, true), "The best 200 of 900 so far \u{b7} reading the rest\u{2026}");
