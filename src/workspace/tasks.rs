@@ -30,6 +30,12 @@ mod click_away_tests;
 mod dsh_screen_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod merge_poll_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod archive_order_tests;
+
+/// How long Archive Task waits, when the panes of a task are closed, for what they ran to end before it asks git for the folder. The server
+/// hangs a pane's programs up and kills what ignores that after 2 s (`close_one`), so 3 s is the time to let them end and a little over.
+const PANES_END_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// The branches that the sheet offers to make a task from: the rest are a word away on the command line.
 const MOST_BASES: usize = 12;
@@ -1217,6 +1223,12 @@ impl Workspace {
     }
 
     /// Takes the task away. When something would be lost it is only done with `force`, which is a button of its own.
+    ///
+    /// The panes that work in the folder go FIRST, and git is asked for the folder after, away from the window and once what the panes ran
+    /// has ended (`PANES_END_WITHIN`): the question says that an agent that works in the task "will be stopped", and an agent that is alive
+    /// writes into a folder that git is taking away (`git worktree remove` fails on one that is not empty, or leaves one half done). Where git
+    /// then refuses, the question stays with its words and its button, and the tabs that were closed are not brought back: the task is
+    /// still there as a folder and a branch, and a tab opened in it is one press.
     pub(super) fn archive_task_now(&mut self, force: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Dialog::Archive(ask)) = &mut self.task else {
             return;
@@ -1235,37 +1247,38 @@ impl Workspace {
         let looked_again = !force && mode == Mode::Force;
         ask.working = true;
         ask.problem = None;
-        ask.work = Some(cx.spawn_in(window, async move |this, cx| {
+        let held = ask.focus.clone();
+        let running = self.close_tabs_in(&root, main, window, cx);
+        // Closing a pane gives the keyboard to the pane in front: the question keeps it, for the Escape and the Enter after a refusal.
+        window.focus(&held, cx);
+        let work = cx.spawn_in(window, async move |this, cx| {
             let from = root.clone();
             let done = cx
                 .background_executor()
                 .spawn(async move {
+                    // The programs of the panes were told to end when the panes were closed: git is asked when they have, or when they will not.
+                    worktree::wait_gone(&running, PANES_END_WITHIN);
                     if looked_again && worktree::archive(&from, &from, Mode::Check)?.state.changed > 0 {
                         return Err("files in it changed since the question was asked: look at it again".to_string());
                     }
                     worktree::archive(&from, &from, mode)
                 })
                 .await;
-            let _ = this.update_in(cx, |this, window, cx| this.task_archived(done, &root, &name, main, window, cx));
-        }));
+            let _ = this.update_in(cx, |this, window, cx| this.task_archived(done, &name, window, cx));
+        });
+        if let Some(Dialog::Archive(ask)) = &mut self.task {
+            ask.work = Some(work);
+        }
         cx.notify();
     }
 
-    /// The task is gone, or git would not: then the question stays, and says why.
-    fn task_archived(
-        &mut self,
-        done: Result<worktree::Archived, String>,
-        root: &Path,
-        name: &str,
-        main: Option<PathBuf>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    /// The task is gone, or git would not: then the question stays, and says why. The panes were closed before git was asked.
+    fn task_archived(&mut self, done: Result<worktree::Archived, String>, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         let problem = match done {
             Ok(done) if done.removed => {
                 self.task = None;
                 probe::forget_named("task-");
-                self.close_tabs_in(root, main, window, cx);
+                self.keyboard_after_form(window, cx);
                 let told = match (&done.state.branch, done.branch_deleted) {
                     (Some(branch), true) => format!("{name} was archived, and its branch {branch} with it: it was merged."),
                     (Some(branch), false) => format!("{name} was archived. Its branch {branch} is kept, with its commits."),
@@ -1309,11 +1322,12 @@ impl Workspace {
         }
     }
 
-    /// The panes that have their shell in the folder that is gone are closed, and a tab goes when none of its panes is
+    /// The panes that have their shell in the folder of a task that is being taken away are closed, and a tab goes when none of its panes is
     /// left: a split keeps the panes that are somewhere else, and a pinned tab that would be left with none asks, as it
     /// does when it is closed by hand. When every tab goes, a tab in the project is opened first, so that the window is not
-    /// left with none.
-    fn close_tabs_in(&mut self, root: &Path, main: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+    /// left with none. Gives the programs that the closed panes ran, as they were when they were closed (`programs_of`), for the removal
+    /// to wait for.
+    fn close_tabs_in(&mut self, root: &Path, main: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Vec<u32> {
         let inside: HashSet<PaneId> = self
             .panes
             .iter()
@@ -1326,6 +1340,7 @@ impl Workspace {
             let project = main.filter(|folder| folder.is_dir()).or_else(|| root.parent().map(Path::to_path_buf));
             self.open_tab(project, None, window, cx);
         }
+        let running = self.programs_of(&closing.panes, cx);
         for pane in closing.panes {
             self.close_pane_by_id(pane, window, cx);
         }
@@ -1334,6 +1349,31 @@ impl Workspace {
                 self.request_close_tab(ix, window, cx);
             }
         }
+        running
+    }
+
+    /// What the panes `ids` run, as it is now: each pane's own program (its shell, which the server named when this window looked at the
+    /// pane) and what that started. A pane that has ended has none, and a number from another computer is no process here, so a pane on
+    /// another computer has none either. It is read BEFORE the panes are closed: closing one makes the server forget it.
+    fn programs_of(&self, ids: &[PaneId], cx: &gpui_kit::App) -> Vec<u32> {
+        if self.machine.is_some() {
+            return Vec::new();
+        }
+        let mut programs = Vec::new();
+        for id in ids {
+            let Some(pane) = self.panes.get(id) else { continue };
+            let terminal = pane.terminal.read(cx);
+            if terminal.exited.is_some() || terminal.lost {
+                continue;
+            }
+            let shell = self.session.shell_pid(*id).or_else(|| self.session.panes().iter().find(|info| info.id == *id).map(|info| info.pid));
+            let Some(shell) = shell.filter(|pid| *pid > 1) else { continue };
+            programs.push(shell);
+            if let Ok(shell) = libc::pid_t::try_from(shell) {
+                programs.extend(crate::procinfo::child_tree(shell));
+            }
+        }
+        programs
     }
 
     /// Whether an agent is at work in a pane that has its shell in the folder of a task: what taking the task away cuts
