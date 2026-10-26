@@ -273,9 +273,9 @@ fn line_el(shown: &Shown, theme: Theme) -> AnyElement {
 /// The row with the line hung under its own bottom edge, in the room that the list keeps there, when it is the last row of the list
 /// (`last`) and there is a line. The caller puts this whole in the box that the end of the list glides in (`glide::tail`), and not the row
 /// alone: that box is as tall as the row only when the glide is over, and while a row comes or grows the row inside it is laid out whole and
-/// drawn at once, below the bottom of the box. A line hung under the BOX stood still under a row whose text was drawn over it for the first
-/// frames of the glide (`fix83_live_line_overlap`: up to 20 points, for four frames); hung under the row's own bottom it goes up with the row,
-/// a whole line all the way, and no frame has the two over each other.
+/// drawn at once, below the bottom of the box. A line hung under the BOX stood still while the row's text was drawn over it, about 20 points
+/// for four frames, when a row came (`fix83_live_line_overlap`), and while an answer grew its last words came within 3 points of the line
+/// (28 at rest) and went back; hung under the row's own bottom the line goes with the row, a whole line, at the same distance all the way.
 pub(super) fn hang(row: AnyElement, last: bool, shown: Option<&Shown>, theme: Theme) -> AnyElement {
     let Some(shown) = shown.filter(|_| last) else { return row };
     div()
