@@ -29,8 +29,11 @@ fn remember(server: &Server, pane: u32) {
     );
 }
 
+/// The keyboards of the test panes (what is typed into a pane arrives there), kept so that no pane's input is closed while a test runs.
+type Keyboards = Vec<mpsc::Receiver<Vec<u8>>>;
+
 /// The Manager and the pane to be named, with the caps of this computer as they usually are (a start is judged by them before it goes on).
-fn world() -> Option<(Arc<Server>, Vec<mpsc::Receiver<Vec<u8>>>)> {
+fn world() -> Option<(Arc<Server>, Keyboards)> {
     if config::Config::load().0.orchestration != config::OrchestrationConfig::default() {
         println!("SKIPPED: the caps of this computer are not the usual ones, which this test counts on");
         return None;
