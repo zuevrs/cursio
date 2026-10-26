@@ -11,7 +11,7 @@ Cursio opens one setup screen: a mark for each agent it knows, with a dot that s
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/settings-agents-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="img/settings-agents-light.png">
-  <img alt="Settings, Agents: a row for each agent. Claude Code, Codex, Gemini CLI, Cursor Agent, OpenCode and omp say Needs one step and have a Set up button; Droid, Aider and Amp say Ready." src="img/settings-agents-light.png">
+  <img alt="Settings, Agents: a row for each agent. Claude Code, Codex, Gemini CLI, OpenCode, Droid, Aider and Amp say Ready; Cursor Agent and omp say Needs one step and have a Set up button." src="img/settings-agents-light.png">
 </picture>
 
 ## The window
@@ -55,7 +55,7 @@ When the agent asks, the question is a card over the field: Allow, Reject or Alw
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/thread-asks-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="img/thread-asks-light.png">
-  <img alt="A Thread that asks before it edits: a card says Edit src/main.rs? and shows the change as a diff, with Always allow, Reject and Allow." src="img/thread-asks-light.png">
+  <img alt="A Thread that asks before it edits: a card says Edit src/lib.rs? and shows the change as a diff, with Always allow, Reject and Allow." src="img/thread-asks-light.png">
 </picture>
 
 At the end of a turn the Thread lists the files the turn changed, with Review, Undo all and Keep all. Undo all takes the turn back from a checkpoint: the files of the project kept at the start and the end of each turn as a git commit that no branch has, under `refs/cursio/checkpoints`. Taking a checkpoint touches none of your files, your index or your branches. A Thread keeps checkpoints unless `checkpoints` is false, within 50,000 files and 2,048 MiB. In the field, `@` names a file; ⌘F finds in the Thread; ⌘L quotes a selection. A Thread can be given Cursio's own tools, the panes and the browser, with `chat_tools`.
@@ -89,7 +89,7 @@ The Board is one of the four views of Show All Tabs. A tab lies in the column Ne
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/board-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="img/board-light.png">
-  <img alt="The Board with the columns Needs you, Running and Done. In Needs you is a card for the Manager claude, which says 1 needs you, 1 failed, 1 done, and under it the cards of its helpers: reviewer (Needs you), fixer (Failed) and builder (Done). Running says Nothing is running." src="img/board-light.png">
+  <img alt="The Board with the columns Needs you, Running and Done. In Needs you, which says 2 of 3, is a card for the Manager claude, which says 1 needs you, 1 failed, and under it the cards of its helpers: reviewer (Needs you) and fixer (Failed). Running has gemini, at work on Refactoring src/main.rs, and Done has opencode, Settings page written." src="img/board-light.png">
 </picture>
 
 A helper never starts with more power than its Manager: such a start is refused whole, with exit 5. An agent may answer a helper's question or refuse its ask, but allowing what a helper asks is yours.
