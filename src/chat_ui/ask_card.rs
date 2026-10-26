@@ -31,6 +31,10 @@ const LETTERS: usize = 26;
 
 /// The most lines of a question that are read before `more`.
 const QUESTION_LINES: usize = 3;
+/// How many letters of a permission's question are read before `more` (`b223`). What a person is asked to allow is as long as the command, and a
+/// clamp of lines would hide the end of a long one in a narrow card and say nothing of it: the head of a permission is cut by letters, with the
+/// ellipsis that says so, at the same place in a card of any width.
+const PERMISSION_HEAD: usize = 160;
 /// How many lines of a command or a change the sunken block shows before `show all`.
 pub(super) const CODE_LINES: usize = 6;
 
@@ -1163,15 +1167,32 @@ pub(crate) fn pill(spec: &Spec, look: &Look<'_>) -> AnyElement {
     div().w_full().flex().justify_start().child(named(pill, move || format!("chat-ask-{id}-open"))).into_any_element()
 }
 
+/// What the card draws of its question, whether `more` (and then `less`) stands under it, and whether the first lines clamp it. A permission is
+/// cut by its letters where it is longer than `PERMISSION_HEAD` and never by lines, so that its end is not lost to the width of the card without
+/// a word (`b223`); any other question is clamped to `QUESTION_LINES` lines until it is asked for whole.
+fn question_shown(spec: &Spec, whole: bool) -> (String, bool, bool) {
+    let letters = spec.question.chars().count();
+    if spec.permits() || spec.permission_list {
+        let long = letters > PERMISSION_HEAD;
+        let words = if long && !whole {
+            format!("{}\u{2026}", crate::graphemes::head(&spec.question, PERMISSION_HEAD - 1))
+        } else {
+            spec.question.clone()
+        };
+        return (words, long, false);
+    }
+    let long = spec.question.lines().count() > QUESTION_LINES || letters > QUESTION_LINES * 80;
+    (spec.question.clone(), long, long && !whole)
+}
+
 /// The card.
 pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, cx: &mut App) -> AnyElement {
     let theme = look.theme;
     let id = spec.id;
     let on = look.on.clone();
     let off = draft.sent;
-    // What the question is, cut after a few lines until it is asked for whole.
-    let long = spec.question.lines().count() > QUESTION_LINES || spec.question.chars().count() > QUESTION_LINES * 80;
-    let cut_question = long && !draft.whole_question;
+    // What the question is, cut after a few lines (a permission: a few letters) until it is asked for whole.
+    let (said, long, cut_question) = question_shown(spec, draft.whole_question);
     // The label the agent put over the question is the card's quiet title, read first.
     let title = spec.title.clone().map(|title| {
         div().text_size(px(THREAD_META)).line_height(relative(1.4)).font_weight(FontWeight::MEDIUM).text_color(dim(theme)).child(SharedString::from(title))
@@ -1191,7 +1212,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(theme.text)
                 .when(cut_question, |this| this.max_h(px(anatomy::HEAD_LINE * QUESTION_LINES as f32)).overflow_hidden())
-                .child(SharedString::from(spec.question.clone())),
+                .child(SharedString::from(said)),
         )
         .when(long, |this| {
             let on = on.clone();
