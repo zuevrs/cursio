@@ -354,17 +354,20 @@ impl Engine {
         self.line(out, Block::Tool, &shown);
     }
 
-    /// Drops the waiting queue on Stop and tells the window the texts that waited so it can return them to the composer.
+    /// Drops the waiting queue on Stop and tells the window the texts that waited, and the files that went along with each, so it can return
+    /// them to the composer.
     fn drop_queue_to_composer(&mut self, out: &mut Vec<Out>) -> usize {
-        let texts: Vec<String> = self
+        let (texts, files): (Vec<String>, Vec<Vec<String>>) = self
             .queue
             .iter()
             .filter(|queued| !queued.wake)
-            .map(|queued| queued.text.clone())
-            .collect();
+            .map(|queued| (queued.text.clone(), queued.files.clone()))
+            .unzip();
+        // No file in any of them: nothing is said of files, which is what was told before there were any.
+        let files = if files.iter().all(Vec::is_empty) { Vec::new() } else { files };
         let dropped = self.drop_queue(out);
         if !texts.is_empty() {
-            self.window(out, chat::Event::QueueDropped { texts });
+            self.window(out, chat::Event::QueueDropped { texts, files });
         }
         dropped
     }
@@ -1426,7 +1429,7 @@ mod tests {
         let dropped_events: Vec<Vec<String>> = out
             .iter()
             .filter_map(|o| match o {
-                Out::Chat(chat::Event::QueueDropped { texts }) => Some(texts.clone()),
+                Out::Chat(chat::Event::QueueDropped { texts, .. }) => Some(texts.clone()),
                 _ => None,
             })
             .collect();
@@ -1438,6 +1441,67 @@ mod tests {
         let unqueued = out.iter().filter(|o| matches!(o, Out::Chat(chat::Event::Unqueued { at: 0 }))).count();
         assert_eq!(unqueued, 2);
         assert!(out.iter().any(|o| matches!(o, Out::Screen(s) if s.contains("2 messages that waited were dropped"))));
+        crate::scrollsave::clear_queue_in(&crate::config::data_dir(), &engine.queue_keys());
+    }
+
+    /// What a window is told at a Stop, as it is on the wire: the words of the messages that waited, and beside them the files that went along with
+    /// each (b221). A Stop that gives no file back tells it as it always did, so that a window of an older build reads it.
+    fn dropped_on_the_wire(out: &[Out]) -> Vec<serde_json::Value> {
+        out.iter()
+            .filter_map(|o| match o {
+                Out::Chat(event @ chat::Event::QueueDropped { .. }) => Some(serde_json::to_value(event).unwrap()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn stop_gives_back_the_files_of_the_messages_that_waited_beside_their_words() {
+        let mut opts = parse_args(&["claude".to_string()], false, false, 80).unwrap();
+        opts.chat = true;
+        let mut engine = Engine::new(opts);
+        engine.session = Some("s-stop-queue-files".into());
+        engine.enter(Phase::Turn(1));
+
+        let mut out = Vec::new();
+        engine.said("first waiting".into(), Vec::new(), &mut out);
+        engine.said("with a picture".into(), vec!["/p/shot.png".into(), "/p/note.md".into()], &mut out);
+        engine.said(String::new(), vec!["/p/alone.png".into()], &mut out);
+        assert_eq!(engine.queue.len(), 3);
+
+        out.clear();
+        engine.cancel(&mut out);
+        assert!(engine.queue.is_empty());
+        assert_eq!(
+            dropped_on_the_wire(&out),
+            vec![serde_json::json!({
+                "t": "queue_dropped",
+                "texts": ["first waiting", "with a picture", ""],
+                "files": [[], ["/p/shot.png", "/p/note.md"], ["/p/alone.png"]],
+            })],
+            "one list of files for each message that waited, in the order of the words"
+        );
+        crate::scrollsave::clear_queue_in(&crate::config::data_dir(), &engine.queue_keys());
+    }
+
+    #[test]
+    fn a_stop_with_no_file_in_the_queue_tells_no_files_at_all() {
+        let mut opts = parse_args(&["claude".to_string()], false, false, 80).unwrap();
+        opts.chat = true;
+        let mut engine = Engine::new(opts);
+        engine.session = Some("s-stop-queue-no-files".into());
+        engine.enter(Phase::Turn(1));
+
+        let mut out = Vec::new();
+        engine.said("first waiting".into(), Vec::new(), &mut out);
+        engine.said("second waiting".into(), Vec::new(), &mut out);
+        out.clear();
+        engine.cancel(&mut out);
+        assert_eq!(
+            dropped_on_the_wire(&out),
+            vec![serde_json::json!({"t": "queue_dropped", "texts": ["first waiting", "second waiting"]})],
+            "it is the message that was told before the files were: the same bytes"
+        );
         crate::scrollsave::clear_queue_in(&crate::config::data_dir(), &engine.queue_keys());
     }
 

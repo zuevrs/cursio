@@ -20,14 +20,14 @@ impl ChatView {
             self.empty = text.trim().is_empty();
             self.composer.update(cx, |input, cx| input.set_value(text, window, cx));
         }
-        if let Some((seq, texts)) = dropped
+        if let Some((seq, messages)) = dropped
             && seq > self.dropped_queue_seq
         {
             self.dropped_queue_seq = seq;
             let mut draft = self.composer.read(cx).value().to_string();
-            for text in &texts {
-                if !text.is_empty() {
-                    let more = added(&draft, text);
+            for message in &messages {
+                if !message.text.is_empty() {
+                    let more = added(&draft, &message.text);
                     draft.push_str(&more);
                 }
             }
@@ -36,6 +36,12 @@ impl ChatView {
                 input.set_cursor_position(end_of(&draft), window, cx);
             });
             self.empty = draft.trim().is_empty();
+            // The files that went along with them come back on the field too, after the ones that are on it (as for a message that waited and
+            // is taken back to be edited: `queue_edit`); one that is gone is left out, as for any attach.
+            let files: Vec<PathBuf> = messages.iter().flat_map(|message| message.files.iter().map(PathBuf::from)).collect();
+            if !files.is_empty() {
+                self.attach(&files, cx);
+            }
             self.draft_edited = true;
             self.draft_save_now(cx);
         }

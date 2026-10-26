@@ -445,10 +445,14 @@ pub enum Event {
         can: bool,
     },
     /// Waiting messages that were dropped when the user stopped the turn, in the order they were sent, so the window can
-    /// return their words to the composer.
+    /// return their words to the composer, and the files that went along with them. `files` is one list for each message of
+    /// `texts`, and is left out when no message had a file: what an older server tells has none (a window reads it as words
+    /// alone), and an older window reads what is told now by its words.
     QueueDropped {
         #[serde(default)]
         texts: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<Vec<String>>,
     },
     /// Whether the agent takes the steering and the cancelling of one of its subagents that a window sends (`omp --mode rpc`:
     /// `steer_subagent`, `cancel_subagent`). An agent that does not say so is taken not to: no button is offered that would do nothing.
@@ -1071,8 +1075,8 @@ pub struct ChatLog {
     pub put_notes: Vec<String>,
     /// The session title reported by the agent (`Event::Titled`), kept distinct from the agent's product identity (`who`).
     pub title: Option<String>,
-    /// Waiting messages dropped by Stop (`(seq, texts)` from `Event::QueueDropped`) to be returned to the composer.
-    pub dropped_queue: Option<(u64, Vec<String>)>,
+    /// Waiting messages dropped by Stop (`(seq, messages)` from `Event::QueueDropped`), words and files, to be returned to the composer.
+    pub dropped_queue: Option<(u64, Vec<Message>)>,
     /// The agent takes the window's steering and cancelling of a subagent (`Event::Steerable`): the roster has Steer and Cancel for a
     /// subagent that runs only when it does. It stays false for an agent that does not say so.
     pub can_steer_subagents: bool,
@@ -1589,14 +1593,17 @@ impl ChatLog {
             Event::Loading { total } => self.loading_total = (total > 0).then_some(total),
             Event::Titled { title } => self.title = title,
             Event::OpenUrl { url } => self.open_url = Some((self.told, url)),
-            Event::QueueDropped { texts } => {
-                let texts: Vec<String> = texts
+            Event::QueueDropped { texts, files } => {
+                // The files are one list for each of the words, in their order; a server that tells none gives the words alone. A message of
+                // files alone has no words and is still one.
+                let mut files = files.into_iter();
+                let messages: Vec<Message> = texts
                     .into_iter()
-                    .map(|t| crate::chat_restart::displayed_user_text(&t).to_string())
-                    .filter(|t| !t.is_empty())
+                    .map(|text| Message { text: crate::chat_restart::displayed_user_text(&text).to_string(), files: files.next().unwrap_or_default() })
+                    .filter(|message| !message.text.is_empty() || !message.files.is_empty())
                     .collect();
-                if !texts.is_empty() {
-                    self.dropped_queue = Some((self.told, texts));
+                if !messages.is_empty() {
+                    self.dropped_queue = Some((self.told, messages));
                 }
             }
         }
@@ -2018,6 +2025,9 @@ mod retry_tests;
 
 #[cfg(test)]
 mod settle_tests;
+
+#[cfg(test)]
+mod queue_dropped_tests;
 
 #[cfg(test)]
 mod tests {
