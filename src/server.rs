@@ -220,6 +220,9 @@ struct PaneInner {
     light: light::Light,
     /// Whether the helper has been told of to its parent for the quiet spell it is in, and what the windows were last told of it (see `server_quiet`).
     quiet: quiet::Quiet,
+    /// A Done that the agent said while a helper of its own was at work: kept until the last helper ends, and gone when the agent says
+    /// anything for itself after it (`apply_told`, `release_held`; `server_held`).
+    done_held: Option<Said>,
     #[cfg(test)]
     stop_clock: Option<Arc<Mutex<Instant>>>,
 }
@@ -1966,6 +1969,7 @@ impl Server {
                 stop_watch: crate::stop_watch::StopWatch::new(),
                 light: light::Light::new(),
                 quiet: quiet::Quiet::default(),
+                done_held: None,
                 stop_clock: None,
             }),
             master: File::open("/dev/null").unwrap(),
@@ -2274,6 +2278,7 @@ impl Server {
                 stop_watch: crate::stop_watch::StopWatch::new(),
                 light: light::Light::new(),
                 quiet: quiet::Quiet::default(),
+                done_held: None,
                 #[cfg(test)]
                 stop_clock: None,
             }),
@@ -2413,7 +2418,7 @@ impl Server {
         };
         let mut inner = lock(&pane.inner);
         inner.last_status_source = Some("hook");
-        self.apply_said(&pane, &mut inner, said);
+        self.apply_told(&pane, &mut inner, said);
         client.reply(&Reply::Ok);
     }
 
@@ -2452,7 +2457,7 @@ impl Server {
             Verdict::Nothing => return,
         };
         inner.last_status_source = Some("osc");
-        self.apply_said(pane, inner, said);
+        self.apply_told(pane, inner, said);
     }
 
     fn apply_said(&self, pane: &Pane, inner: &mut PaneInner, said: Said) {
@@ -2462,6 +2467,10 @@ impl Server {
         {
             self.apply_helper(pane, inner, note);
             return;
+        }
+        // The agent speaks for itself (a helper's step is not that): a Done that was kept for a helper is no longer what it says.
+        if said.subagent.as_ref().is_none_or(|note| note.done) {
+            inner.done_held = None;
         }
         let message = said.message.as_deref().and_then(wire::tidy_message);
         let task = said.task.as_deref().and_then(wire::tidy_task);
@@ -3034,6 +3043,9 @@ impl Server {
         }
         let reply = pane.info_reply(inner);
         inner.broadcast_reply(&reply);
+        if note.done {
+            self.release_held(pane, inner);
+        }
     }
 
     /// Something was typed into a pane whose agent says it is working or
@@ -5144,6 +5156,7 @@ fn watch_panes(watching: std::sync::Weak<Server>) {
                 }
                 if forgotten {
                     inner.status = None;
+                    inner.done_held = None;
                     inner.own_state = None;
                     inner.trail.clear();
                     inner.tracker = Tracker::default();
@@ -5452,6 +5465,16 @@ mod power_cap;
 #[cfg(test)]
 #[path = "server_power_tests.rs"]
 mod power_cap_tests;
+
+/// A Stop that an agent says while a helper of its own is still at work is kept until the last helper ends (b226): the pane is not Done, and
+/// the person is not told it finished, while the work goes on.
+#[path = "server_held.rs"]
+mod held;
+
+/// What the hook lines of Claude Code come to at the server's door while a helper is at work, and what the window attached to the pane is told.
+#[cfg(test)]
+#[path = "server_held_tests.rs"]
+mod held_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
@@ -6530,10 +6553,20 @@ sleep 6
             "nothing came of a helper that was never known"
         );
 
-        // The agent is done: so are its helpers, and that is news.
+        // The agent says it is done while a2 still works: that is not the end of the turn (b226, mended to the new fact: this said that the
+        // Stop made the pane Done at once and every helper with it), and nobody is told so. When a2 ends the Stop takes effect: the agent
+        // is done, so are its helpers, and that is news.
         tell(&path, says(6, Some(AgentState::Done), Some("All reviewed".into()))).unwrap();
+        assert!(
+            window
+                .hear(Duration::from_millis(700), |_, status| status.as_ref().is_some_and(|status| status.state == AgentState::Done))
+                .is_none(),
+            "a Stop is kept while a helper works"
+        );
+        tell(&path, helper(6, None, "a2", Some("Found it too"), true)).unwrap();
         let done = heard(&window, |status| status.state == AgentState::Done);
         assert!(done.serial > started.serial);
+        assert_eq!(done.message.as_deref(), Some("All reviewed"));
         assert!(done.subagents.len() == 2 && done.subagents.iter().all(|sub| sub.done));
 
         // A helper that is seen to work again after that is at work, and is
@@ -7185,6 +7218,7 @@ sleep 6
                 stop_watch: crate::stop_watch::StopWatch::new(),
                 light: light::Light::new(),
                 quiet: quiet::Quiet::default(),
+                done_held: None,
                 stop_clock: None,
             }),
             master: File::open("/dev/null").unwrap(),
