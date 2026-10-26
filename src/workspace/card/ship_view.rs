@@ -97,19 +97,27 @@ fn notice(theme: Theme, bad: bool) -> gpui_kit::Div {
         .text_color(theme.text_dim)
 }
 
-fn light_colour(light: Light, theme: Theme) -> gpui_kit::Hsla {
+/// What a light of the chip is as a tone of the Branch view, which is how a dot is given its colour (`branch_dot`): the four lights are the four
+/// tones (green is done, amber waits for something or has a conflict to settle, red fails, grey has nothing to say and keeps the faint ink it had).
+fn light_tone(light: Light) -> crate::chat_ui::BranchTone {
+    use crate::chat_ui::BranchTone;
     match light {
-        Light::Green => theme.ok,
-        Light::Red => theme.danger,
-        Light::Amber => theme.warn,
-        Light::Grey => theme.text_faint,
+        Light::Green => BranchTone::Done,
+        Light::Red => BranchTone::Danger,
+        Light::Amber => BranchTone::Waiting,
+        Light::Grey => BranchTone::Quiet,
     }
 }
 
-/// The dot in the chip of a pull request: the colour of what the pull request comes to (`ship::light_of`: red for failing checks, amber for
-/// checks that run or a conflict with its base, green for one that can be merged). It is a part of its own so that a test reads its colour back.
-fn chip_dot(pr: &gitops::Pr, theme: Theme) -> gpui_kit::Div {
-    widgets::dot(light_colour(ship::light_of(pr), theme), 7.0)
+/// The dot in the chip of a pull request, painted in this one place for both ways that the chip is made (b116): the tone of the whole state of
+/// the branch where the Branch view has a plan to read (`plan_tone`, `Plan::tone`), and the colour of what the pull request comes to
+/// (`ship::light_of`: red for failing checks, amber for checks that run or a conflict with its base, green for one that can be merged) where it
+/// has none. Both go through `branch_dot`, which paints the chip over the field of a Thread too, so a dot takes the tokens for dots (`done`,
+/// `waiting`, `danger`) and never the pair for words (`ok`, `warn`), and one state is one colour whichever way the window has. It is a part of
+/// its own so that a test reads its colour back.
+fn chip_dot(pr: &gitops::Pr, plan_tone: Option<crate::chat_ui::BranchTone>, theme: Theme) -> gpui_kit::Div {
+    let tone = plan_tone.unwrap_or_else(|| light_tone(ship::light_of(pr)));
+    widgets::dot(crate::chat_ui::branch_dot(tone, theme), 7.0)
 }
 
 /// The one quiet line of the popover, over the list of the checks, when the pull request conflicts with its base: the words that the Board's
@@ -1269,13 +1277,8 @@ impl Workspace {
         let light = ship::light_of(pr);
         // The dot takes the colour of the whole state of the branch (`branch_view`): amber while something is waited for or to be settled,
         // green when it is ready or merged, red when a check failed. Where the branch has no plan to read, it is the pull request's own
-        // dot (`chip_dot`, which `ship_conflict_window_tests` read back).
-        let branch_colour = self
-            .files
-            .tree
-            .as_ref()
-            .and_then(|tree| self.branch_plan_of(tree.root(), cx))
-            .map(|plan| crate::chat_ui::branch_dot(plan.tone, theme));
+        // light; `chip_dot` paints both in the one way (`ship_conflict_window_tests` read it back).
+        let plan_tone = self.files.tree.as_ref().and_then(|tree| self.branch_plan_of(tree.root(), cx)).map(|plan| plan.tone);
         let failing = match pr.checks.summary {
             gitops::Summary::Failing(count) if light == Light::Red => format!(" ({count})"),
             _ => String::new(),
@@ -1298,10 +1301,7 @@ impl Workspace {
                 .text_size(px(11.0))
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                 .text_color(theme.text_dim)
-                .child(div().flex_none().child(match branch_colour {
-                    Some(colour) => widgets::dot(colour, 7.0),
-                    None => chip_dot(pr, theme),
-                }))
+                .child(div().flex_none().child(chip_dot(pr, plan_tone, theme)))
                 .child(div().min_w_0().truncate().child(SharedString::from(format!("#{}{failing}", pr.number))))
                 .tooltip(widgets::tip_with(ship::pr_said(pr), pr.title.clone(), theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ship_toggle_chip(window, cx))),
