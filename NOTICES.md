@@ -23,6 +23,7 @@ One licence works in its own way. `option-ext` is under MPL-2.0, which asks that
 
 - The icons of the interface are [Lucide](https://lucide.dev) (ISC licence). They come with the `gpui-kit-assets` crate, and the licence text is in `THIRD-PARTY-LICENSES.txt`.
 - The logos of other people's programs in the tabs and the sidebar (`assets/logos/`) come from [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT licence). The marks of pi and omp are taken from the sites of those programs, under the same text. The details are in `assets/logos/NOTICE`, and the text of the licence is in `assets/logos/LICENSE`. Both are in `THIRD-PARTY-LICENSES.txt` too.
+- The app's own icon (`icon/`: the `AppIcon` files, `AppIcon.icon` and `icon/art/`) and the corner creature (its pictures `icon/art/mascot_dark.png` and `icon/art/mascot_light.png`, and the code of its life in `src/chat_ui/mascot/`) were made by the author of Cursio and are under the same licence as the code (MIT OR Apache-2.0).
 - Cursio puts no font of its own in the app. It uses the fonts that are on your Mac (Menlo is the default font of the terminal).
 
 ## Names
