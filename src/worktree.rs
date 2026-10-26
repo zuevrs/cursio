@@ -18,6 +18,8 @@ mod words_tests;
 mod timeout_tests;
 #[cfg(test)]
 mod power_tests;
+#[cfg(all(test, feature = "gui"))]
+mod ended_tests;
 /// The name of a task from what it was asked to do: only the window asks for it.
 #[cfg(feature = "gui")]
 mod name;
@@ -1506,6 +1508,42 @@ pub fn archive(from: &Path, path: &Path, mode: Mode) -> Result<Archived, String>
         branch_deleted = run(&main.path, &["branch", "-D", "--", branch], GIT_QUICK).is_ok_and(|said| said.ok);
     }
     Ok(Archived { state, removed: true, branch_deleted, kept: None })
+}
+
+/// How often `wait_gone` looks.
+#[cfg(feature = "gui")]
+const WAIT_STEP: Duration = Duration::from_millis(25);
+
+/// Whether a process is still there. `kill` with the signal 0 only looks, and a process of somebody else's answers with a refusal, which
+/// says that it is there. A number that is no process to look at is none: 0 and 1, which `kill` would take for a group and for init, and
+/// one that a `pid_t` cannot hold, which it would turn into a group too.
+#[cfg(feature = "gui")]
+fn running(pid: u32) -> bool {
+    let Ok(pid) = libc::pid_t::try_from(pid) else { return false };
+    if pid <= 1 {
+        return false;
+    }
+    // SAFETY: the signal 0 is sent to nobody; `kill` only says whether the process could be signalled.
+    unsafe { libc::kill(pid, 0) == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) }
+}
+
+/// Waits until none of the processes `pids` is there any more, or `within` is over, and says whether they all ended. For what the panes of a
+/// task ran, when Archive Task has closed them: the server hangs a pane's programs up and does not wait for them, and a program that still
+/// writes into the folder when git is asked to remove it makes `git worktree remove` fail on a folder that is not empty. One that ignores
+/// the hang-up is killed by the server after 2 s, so a little more than that is all there is to wait for; when the time is over git is
+/// asked all the same, and what is left is what git itself says no to.
+#[cfg(feature = "gui")]
+pub fn wait_gone(pids: &[u32], within: Duration) -> bool {
+    let until = Instant::now() + within;
+    loop {
+        if !pids.iter().any(|pid| running(*pid)) {
+            return true;
+        }
+        if Instant::now() >= until {
+            return false;
+        }
+        std::thread::sleep(WAIT_STEP);
+    }
 }
 
 // ---- `cursio worktree` -------------------------------------------------------------------------------------------------
