@@ -577,8 +577,8 @@ fn in_a_narrow_pane_the_menu_and_its_list_stay_inside_the_window_and_the_list_go
                 press_chip(window, cx, &items)
             });
             assert!(within(first["chat-model-menu"], window_box), "{width}: the first menu is inside the window: {:?}", first["chat-model-menu"]);
-            // The keys open the list: where it has no room beside the menu it covers the row, and a press at the row's middle (the pointer's
-            // own way) would be a press on its first line.
+            // The keys open the list. MENDED for `fix84_menu_narrow`: where it has no room beside the menu it no longer covers the row that opened it (it
+            // stands under it, `model_menu_narrow_lists` measures every width and every list).
             for _ in 0..=at {
                 press(cx, handle, "down");
             }
@@ -588,7 +588,8 @@ fn in_a_narrow_pane_the_menu_and_its_list_stay_inside_the_window_and_the_list_go
             assert!(within(list, window_box), "{width}: the list of {part} is inside the window: {list:?}");
             assert!(open.contains_key("chat-model-side-row-0"), "{width}: its rows are drawn");
             // At the right of the menu where there is room for the list at its least width, at its left where there is room only there, and
-            // where there is none on either side the list is pushed in from the window's edge and may cover the menu.
+            // where there is none on either side (MENDED for `fix84_menu_narrow`, it was "pushed in from the window's edge and may cover the menu") the
+            // list stands under the row that opened it, or over it where there is no room under, and never over the row.
             let least = match part {
                 "model" => 260.0,
                 _ => 180.0,
@@ -599,6 +600,9 @@ fn in_a_narrow_pane_the_menu_and_its_list_stay_inside_the_window_and_the_list_go
                 assert!(right, "{width}: the list of {part} is at the right of the menu: {list:?} {menu:?}");
             } else if room_left {
                 assert!(left, "{width}: the list of {part} is at the left of the menu where there is no room at the right: {list:?} {menu:?}");
+            } else {
+                let row = open[format!("chat-model-row-{part}-lit").as_str()];
+                assert!(list.1 >= row.1 + row.3 - 0.5 || list.1 + list.3 <= row.1 + 0.5, "{width}: the list of {part} is over the row that opened it: {list:?} {row:?}");
             }
         }
     }

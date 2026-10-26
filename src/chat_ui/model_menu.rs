@@ -1,5 +1,8 @@
 //! The menu that the chip of the model opens, in the shape of Cursor's: a short menu of rows (`Context`, `Effort`, `Model`), each with what
-//! is on now and a chevron, and beside the row that is lit the list of what it chooses among, as the library's own menus have it.
+//! is on now and a chevron, and beside the row that is lit the list of what it chooses among, as the library's own menus have it. A pane that has no
+//! room for the list beside the menu (`side_place`: the menu's width and the list's, so under some 540 points for the narrowest list and under some
+//! 700 for the list of the models with its field) has it stand UNDER the lit row, over the rows below it, or ABOVE the row where there is no room
+//! under it, and never over the row itself (`stand`, `fix84_menu_narrow`).
 //!
 //! `rows` is the plan as plain data (which rows an agent has, and what each says is on), so that every agent of `chat_options::fixtures` is
 //! tested without a window. `ModelMenu` is the first menu, which the library has no item for: its submenu is a plain label and a chevron,
@@ -17,10 +20,12 @@
 //! levels are not such an order keeps the row and its list.
 
 mod inside;
+mod stand;
 
 use super::effort_card::{self, CardEvent, EffortCard};
 use super::*;
 use inside::Inside;
+use stand::{Flank, Stands};
 use gpui_kit::base::POPUP_PRIORITY;
 use gpui_kit::base::actions::{Cancel, Confirm, SelectDown, SelectLeft, SelectRight, SelectUp};
 use gpui_kit::component::popover::Popover;
@@ -136,8 +141,12 @@ const EDGE: f32 = 4.0;
 /// How wide the first menu is, whatever the agent says in it: the value of a row (a model's name) is cut with an ellipsis at the end, so
 /// that the menu does not widen and narrow as the model is changed, and the lists beside it are always in the same place.
 const PANEL: f32 = 264.0;
-/// How far a list stands from the first menu, and how far it reaches over the corner of its row so that its first line is level with it.
+/// How far a list stands from the first menu when it stands beside it.
 const GAP_SIDE: f32 = 2.0;
+/// How far the rows stand inside the first menu (its padding): a list that begins at the menu's left edge begins this far left of its row.
+const PAD: f32 = 4.0;
+/// How far over the top of its row the box that holds a list stands, so that the first line of the list (it has the same padding) is level with the row.
+const REACH: f32 = 4.0;
 /// How long the pointer rests on a row before its list opens, where motion is wanted: a pointer that is on its way to the list that is open
 /// goes over the rows between and opens none of theirs. A press opens it at once.
 pub(super) const REST: Duration = Duration::from_millis(140);
@@ -572,20 +581,28 @@ impl ModelMenu {
         self.close_side(window, cx);
     }
 
-    /// Where the list of a row, which is `width` wide at least, stands beside its row: to the right of the first menu, and to the left of it where the window has no room
-    /// at its right for the list at its least width and has at its left. Where it has room on neither side the list is at the right, and
-    /// the window's margin pushes it back over the menu. The offset is from the left edge of the row, which stands 4 points inside the menu.
-    fn side_place(&self, width: f32, window: &Window) -> (Anchor, Pixels) {
-        let list = px(width + GAP_SIDE);
-        let (from, to) = (self.bounds.origin.x, self.bounds.origin.x + self.bounds.size.width);
-        let room_right = to + list + px(EDGE) <= window.bounds().size.width;
-        let room_left = from - list >= px(EDGE);
-        if room_left && !room_right {
-            (Anchor::TopRight, px(-(4.0 + GAP_SIDE)))
-        } else {
-            (Anchor::TopLeft, self.bounds.size.width + px(GAP_SIDE - 4.0))
+    /// Where the list of a row, which is `width` wide at least, stands: beside the first menu, to the right of it, and to the left of it where the window has no room
+    /// at its right for the list at its least width and has at its left (the library keeps it inside the window); and where the window has room on neither side
+    /// (a pane of some 540 to 700 points and under, by the list's width) `Place::Over`, which `stand` puts under the lit row, above it where there is no
+    /// room under, and never over the row itself.
+    /// The offset of a place beside is from the left edge of the row, which stands `PAD` points inside the menu.
+    fn side_place(&self, width: f32, window: &Window) -> Place {
+        let menu = (f32::from(self.bounds.origin.x), f32::from(self.bounds.origin.x + self.bounds.size.width));
+        match stand::beside(menu, width + GAP_SIDE, f32::from(window.bounds().size.width), EDGE) {
+            Some(Flank::Right) => Place::Beside(Anchor::TopLeft, self.bounds.size.width + px(GAP_SIDE - PAD)),
+            Some(Flank::Left) => Place::Beside(Anchor::TopRight, px(-(PAD + GAP_SIDE))),
+            None => Place::Over,
         }
     }
+}
+
+/// Where the list of the lit row stands in relation to the first menu.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Place {
+    /// Beside the menu: the corner of the list that is held at the box that holds it, and how far that box stands from the row's left edge.
+    Beside(Anchor, Pixels),
+    /// The window has no room for it beside the menu: it stands over the menu's rows (`stand`).
+    Over,
 }
 
 /// A mark with nothing to see, at the corner of what it is in and as big as it, that says where that is.
@@ -614,10 +631,13 @@ impl Render for ModelMenu {
         // The rows have the corners and the wash of the library's own, so that this menu and the lists beside it read as one.
         let radius = cx.theme().radius.min(gpui_kit::px(8.0));
         let wash = design::wash(&theme);
-        let (anchor, left) = match &self.side {
+        let list_place = match &self.side {
             Some(side) => self.side_place(self.list_width(side.at), window),
-            None => (Anchor::TopLeft, px(0.0)),
+            None => Place::Beside(Anchor::TopLeft, px(0.0)),
         };
+        // The menu stands inside the PANE, which is less than the window where a rail, a panel or another pane is beside it (`inside`). A pane that no
+        // frame has drawn yet is no limit: the library keeps the menu inside the window.
+        let pane = self.view.upgrade().and_then(|view| view.read(cx).rest.marks.pane_span());
         let menu = cx.entity();
         // What each row says, the parts first and then the rows below the second hairline, with the rule that goes before it.
         struct Shown {
@@ -695,18 +715,14 @@ impl Render for ModelMenu {
                 .when_some(open, |this, list| {
                     // A zero-sized box holds the list: the row centres what is in it, a child that has no place of its own, and the list would
                     // stand level with the middle of its row and not with its top. The box is where the list's corner is to be (the row's top,
-                    // beside the menu), so that where the window has no room the list is moved to fit by what the window knows of it.
-                    this.child(
-                        div().absolute().top(px(-4.0)).left(left).size_0().child(
-                            deferred(
-                                anchored()
-                                    .anchor(anchor)
-                                    .child(named(div().id("chat-model-side").occlude().child(list).child(bounds_mark(menu.clone(), true)), || "chat-model-side".to_string()))
-                                    .snap_to_window_with_margin(Edges::all(gpui_kit::px(EDGE))),
-                            )
-                            .with_priority(POPUP_PRIORITY + 1),
-                        ),
-                    )
+                    // beside the menu: the menu's left edge where the list stands over the menu), so that where the window has no room the list is
+                    // moved to fit by what the window knows of it.
+                    let list = named(div().id("chat-model-side").occlude().child(list).child(bounds_mark(menu.clone(), true)), || "chat-model-side".to_string());
+                    let (left, held) = match list_place {
+                        Place::Beside(anchor, left) => (left, deferred(anchored().anchor(anchor).child(list).snap_to_window_with_margin(Edges::all(gpui_kit::px(EDGE))))),
+                        Place::Over => (px(-PAD), deferred(Stands::new(REACH, MENU_ROW, pane, EDGE, list))),
+                    };
+                    this.child(div().absolute().top(px(-REACH)).left(left).size_0().child(held.with_priority(POPUP_PRIORITY + 1)))
                 });
             // The row that is lit is also known as `chat-model-row-{part}-lit`: the lit row is the one whose list is open, and a script reads that.
             let line = named(line, {
@@ -742,9 +758,6 @@ impl Render for ModelMenu {
         }
         // The panel is as wide as the block needs (it is as wide as the card was, and the air of the panel at each side of it) where there is one.
         let panel = if self.block.is_some() { px(effort_card::CARD_W) + gpui_kit::px(8.0) } else { px(PANEL) };
-        // The menu stands inside the PANE, which is less than the window where a rail, a panel or another pane is beside it (`inside`). A pane that no
-        // frame has drawn yet is no limit: the library keeps the menu inside the window.
-        let pane = self.view.upgrade().and_then(|view| view.read(cx).rest.marks.pane_span());
         let menu = named(
             div()
                 .id("chat-model-menu")
