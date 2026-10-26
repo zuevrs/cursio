@@ -54,8 +54,8 @@ pub mod overlap;
 mod overlap_tests;
 #[cfg(test)]
 mod places_tests;
-/// Waiting for the checks of a pull request to end (`cursio git checks --wait`).
-mod wait;
+/// Waiting for the checks of a pull request to end (`cursio git checks --wait`); the tool `checks` of an agent takes its numbers from here.
+pub mod wait;
 #[cfg(test)]
 mod wait_tests;
 pub use cli::command;

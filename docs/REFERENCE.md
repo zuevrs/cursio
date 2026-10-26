@@ -16,7 +16,7 @@ The tables of Cursio: its command line, its settings, its shortcuts, and how its
 | `cursio browser` | a browser of its own for agents |
 | `cursio mcp` | Cursio's panes and browser as tools for any agent that speaks the Model Context Protocol |
 | `cursio screen` | look at windows and use the mouse and keyboard, as a person would, where macOS has been told to allow it |
-| `cursio git` | what a person does with git before the work leaves this computer, and the pull request of the branch through gh |
+| `cursio git` | what a person does with git before the work leaves this computer, and the pull request of the branch through gh; `checks --wait [--timeout SECONDS]` waits for its checks to end (120 seconds if not said, 1 to 1800) instead of answering at once |
 | `cursio project` | the folders and files of the project that a pane is in, and the text of one |
 | `cursio checkpoint` | the files of a project as they were at the start and the end of each turn of an agent, what a turn changed, and a turn's edits taken back |
 | `cursio schedule` | automations: runs that start by themselves, on a time or an event, kept by the session server |
