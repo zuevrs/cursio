@@ -234,6 +234,16 @@ impl PaneInner {
         self.printed.elapsed()
     }
 
+    /// What the pane's agent last said it was doing, for the cap on helpers (`Relation::state`). An agent that has said nothing yet is `None`:
+    /// it is still starting. One that spoke and has left the shell in front is `Done`, though its status is gone: `watch_panes` forgets the
+    /// status then, and keeps the time of the last word, which is what tells an agent that ended from one that is yet to begin.
+    fn agent_state(&self) -> Option<AgentState> {
+        match &self.status {
+            Some(status) => Some(status.state),
+            None => self.last_status_at.map(|_| AgentState::Done),
+        }
+    }
+
     fn stop_now(&self, wall: Instant) -> Instant {
         #[cfg(test)]
         if let Some(clock) = &self.stop_clock {
@@ -355,7 +365,20 @@ pub(crate) struct Relation {
     pub id: u32,
     pub parent: Option<u32>,
     pub is_agent: bool,
+    /// What the agent in the pane last said it was doing (`PaneInner::agent_state` for the server, the pane's status for the command line).
+    /// `None` is an agent that has said nothing yet, one that is still starting.
+    pub state: Option<AgentState>,
     pub exited: Option<i32>,
+}
+
+impl Relation {
+    /// Whether the pane takes one of its parent's places under `max_children` (fix92, t1, his answer A of 2026-10-26 22:00): an agent that is
+    /// starting, at work or waiting for the person. A helper that is done or has failed, a pane that is not an agent (a shell) and a pane that
+    /// has ended take none, so a Manager that keeps its finished helpers open can start the next ones. The second ceiling (`open_ceiling`)
+    /// counts them all.
+    pub(crate) fn at_work(&self) -> bool {
+        self.is_agent && self.exited.is_none() && !matches!(self.state, Some(AgentState::Done | AgentState::Error))
+    }
 }
 
 /// Live child panes whose `parent` is `parent` (`exited` is `None`), sorted by pane id.
@@ -367,6 +390,61 @@ pub(crate) fn live_children_of(relations: &[Relation], parent: u32) -> Vec<u32> 
         .collect();
     out.sort_unstable();
     out
+}
+
+/// The live child panes of `parent` that take a place under `max_children` (`Relation::at_work`), sorted by pane id.
+pub(crate) fn working_children_of(relations: &[Relation], parent: u32) -> Vec<u32> {
+    let mut out: Vec<u32> = relations.iter().filter(|rel| rel.parent == Some(parent) && rel.at_work()).map(|rel| rel.id).collect();
+    out.sort_unstable();
+    out
+}
+
+/// How many times `max_children` a Manager may keep open under it, finished helpers and plain shells too (the second ceiling of the cap on
+/// helpers, `open_ceiling`): helpers that nobody closes cannot pile up without end, and the first ceiling alone no longer stops them.
+pub(crate) const OPEN_PER_PLACE: u32 = 4;
+
+/// The most panes one Manager may keep open under it, whatever `max_children` is.
+pub(crate) const OPEN_MOST: u32 = 64;
+
+/// How many live panes, at work or not, one pane may have under it: `max_children` times `OPEN_PER_PLACE`, and never more than `OPEN_MOST`.
+pub(crate) fn open_ceiling(max_children: u32) -> u32 {
+    max_children.saturating_mul(OPEN_PER_PLACE).min(OPEN_MOST)
+}
+
+/// How many more helpers `parent` may start now: the smaller of what is left of `max_children` after the helpers at work and of the second
+/// ceiling after every pane it keeps open. `check_orchestration_caps` refuses exactly when this is 0 (`cursio whoami` tells it as `remaining`).
+pub(crate) fn children_room(config: &config::OrchestrationConfig, relations: &[Relation], parent: u32) -> u32 {
+    let at_work = working_children_of(relations, parent).len() as u32;
+    let open = live_children_of(relations, parent).len() as u32;
+    config.max_children.saturating_sub(at_work).min(open_ceiling(config.max_children).saturating_sub(open))
+}
+
+/// What a start (and an adoption) is told when the helpers at work fill `max_children`. The number after `already started` is read back by
+/// `family::refusal_note` for the rail's note, so the words keep that shape.
+fn at_work_refusal(parent: u32, at_work: u32) -> String {
+    format!(
+        "refused: pane {parent} already started {at_work} agents that are still at work (starting, working or waiting for you); helpers that are finished do not count, so wait for one to finish, or raise `orchestration.max_children` in config.toml or Settings"
+    )
+}
+
+/// What a start (and an adoption) is told when the panes it keeps open, finished ones and all, fill the second ceiling (`open_ceiling`).
+fn kept_open_refusal(parent: u32, open: u32, at_work: u32, max_children: u32) -> String {
+    let finished = open.saturating_sub(at_work);
+    let (who, advice) = if finished > 0 {
+        (format!("{finished} finished or idle"), "close the finished ones with `pane_close` (`cursio close`)")
+    } else {
+        ("all at work".to_string(), "wait for one to finish")
+    };
+    // Raising `max_children` helps only while four times it is still under the fixed most.
+    let raise = if max_children.saturating_mul(OPEN_PER_PLACE) < OPEN_MOST {
+        ", or raise `orchestration.max_children` in config.toml or Settings"
+    } else {
+        ""
+    };
+    format!(
+        "refused: pane {parent} already started {open} agents and keeps all of them open ({who}); at most {} may stay open (four times `orchestration.max_children`, up to {OPEN_MOST}), so {advice}{raise}",
+        open_ceiling(max_children)
+    )
 }
 
 /// How many agent panes sit strictly above `pane` in the `parent` chain. Cycle-safe.
@@ -453,7 +531,8 @@ pub(crate) fn check_idem_table(
     }
 }
 
-/// Checks `[orchestration]` caps for a `Spawn` or `Launch` carrying `parent_pane`.
+/// Checks `[orchestration]` caps for a `Spawn` or `Launch` carrying `parent_pane`. The cap on helpers counts the ones AT WORK (`Relation::at_work`,
+/// at most `max_children`), and a second, larger ceiling counts every live child, finished ones too (`open_ceiling`).
 pub(crate) fn check_orchestration_caps(
     config: &config::OrchestrationConfig,
     relations: &[Relation],
@@ -476,18 +555,23 @@ pub(crate) fn check_orchestration_caps(
             config.max_depth
         ));
     }
-    let live_children = live_children_of(relations, parent).len() as u32;
-    if live_children >= config.max_children {
-        return Err(format!(
-            "refused: pane {parent} already started {live_children} agents; finished helpers keep their places until closed with `pane_close` (`cursio close`), or raise `orchestration.max_children` in config.toml or Settings"
-        ));
+    // Two ceilings (fix92, t1): the helpers AT WORK may be `max_children`, and every pane that is kept open, finished ones too, at most
+    // `open_ceiling`. The first is the cap he knows; the second only stops helpers that nobody closes from piling up.
+    let at_work = working_children_of(relations, parent).len() as u32;
+    if at_work >= config.max_children {
+        return Err(at_work_refusal(parent, at_work));
+    }
+    let open = live_children_of(relations, parent).len() as u32;
+    if open >= open_ceiling(config.max_children) {
+        return Err(kept_open_refusal(parent, open, at_work, config.max_children));
     }
     Ok(())
 }
 
 /// Checks that the person may put the pane `pane` under the pane `parent` after the fact (`Request::Adopt`). The guards are those of a
 /// start (`check_orchestration_caps`), with the sentences that name the setting: how deep the family may go, counting the panes that
-/// are under `pane` already, and how many live panes `parent` may have. A start cannot meet the one guard that is added: a pane cannot go
+/// are under `pane` already, and how many live panes `parent` may have (the helpers at work, and the second ceiling of all that stay open;
+/// a pane that is not at work takes no place of the first). A start cannot meet the one guard that is added: a pane cannot go
 /// under itself, nor under a pane that it started (that would be a circle). The switch `orchestration.enabled` is not asked: it says
 /// whether agents may start agents, and this is the person's own doing. A pane that is under `parent` already is no change, and is
 /// never refused.
@@ -516,12 +600,17 @@ pub(crate) fn check_adoption(config: &config::OrchestrationConfig, relations: &[
             config.max_depth
         ));
     }
-    // A pane that has ended is not a live child, and takes no room.
-    let live_children = live_children_of(relations, parent).len() as u32;
-    if this.exited.is_none() && live_children >= config.max_children {
-        return Err(format!(
-            "refused: pane {parent} already started {live_children} agents; finished helpers keep their places until closed with `pane_close` (`cursio close`), or raise `orchestration.max_children` in config.toml or Settings"
-        ));
+    // A pane that has ended is not a live child, and takes no room. One that is not at work (a shell, a helper that is done) takes no place of
+    // `max_children`, only of the second ceiling, as it does when it is started.
+    if this.exited.is_none() {
+        let at_work = working_children_of(relations, parent).len() as u32;
+        if this.at_work() && at_work >= config.max_children {
+            return Err(at_work_refusal(parent, at_work));
+        }
+        let open = live_children_of(relations, parent).len() as u32;
+        if open >= open_ceiling(config.max_children) {
+            return Err(kept_open_refusal(parent, open, at_work, config.max_children));
+        }
     }
     Ok(())
 }
@@ -2159,6 +2248,7 @@ impl Server {
                     id: pane.id,
                     parent: pane.parent(),
                     is_agent: pane.is_agent(&inner, config),
+                    state: inner.agent_state(),
                     exited: inner.exited,
                 }
             })
@@ -5496,6 +5586,10 @@ mod resize_tests;
 #[cfg(test)]
 #[path = "server_socket_path_tests.rs"]
 mod socket_path_tests;
+/// The cap on a Manager's helpers counts the helpers that work, and a second ceiling bounds the ones kept open (fix92, t1).
+#[cfg(test)]
+#[path = "server_caps_tests.rs"]
+mod caps_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
@@ -8558,7 +8652,7 @@ sleep 6
     }
 
     fn relation(id: u32, parent: Option<u32>, is_agent: bool) -> Relation {
-        Relation { id, parent, is_agent, exited: None }
+        Relation { id, parent, is_agent, state: None, exited: None }
     }
 
     #[test]
@@ -8601,25 +8695,27 @@ sleep 6
         assert_eq!(ok(&orch(1, 6), 6, 1), Ok(()));
         assert!(ok(&orch(1, 6), 9, 2).unwrap_err().contains("max_depth = 1"), "under a pane that is under a lead");
 
-        // The children: 1 has two, and the setting says that is all.
-        let said = ok(&orch(1, 2), 8, 1).unwrap_err();
+        // The children: 1 has two agents at work, and the setting says that is all. (fix92, t1: the pane that goes under was the shell 8; a shell
+        // takes no place of `max_children` now, only of the second ceiling, so it is the agent 9 that is refused, and the shell goes in.)
+        let said = ok(&orch(1, 2), 9, 1).unwrap_err();
         assert!(said.starts_with("refused:") && said.contains("pane 1 already started 2 agents") && said.contains("`orchestration.max_children`"), "{said}");
-        assert_eq!(ok(&orch(1, 3), 8, 1), Ok(()));
-        // Only live panes are counted: one that ended makes room, and one that ended takes none.
+        assert_eq!(ok(&orch(1, 2), 8, 1), Ok(()), "a shell takes no place of max_children");
+        assert_eq!(ok(&orch(1, 3), 9, 1), Ok(()));
+        // Only live panes are counted: one that ended makes room, and one that ended takes none (the agent 6 that ended, as 7 the shell was).
         let after_end_of = |pane: u32| {
             let mut ended = relations.clone();
             ended.iter_mut().find(|rel| rel.id == pane).unwrap().exited = Some(0);
             ended
         };
-        assert_eq!(check_adoption(&orch(1, 2), &after_end_of(2), 8, 1), Ok(()), "a pane that ended makes room");
-        assert_eq!(check_adoption(&orch(1, 2), &after_end_of(7), 7, 1), Ok(()), "a pane that ended takes no room");
+        assert_eq!(check_adoption(&orch(1, 2), &after_end_of(2), 9, 1), Ok(()), "a pane that ended makes room");
+        assert_eq!(check_adoption(&orch(1, 2), &after_end_of(6), 6, 1), Ok(()), "a pane that ended takes no room");
 
         // The switch of the agents that start agents is not what the person is asked: it is the person's own doing.
         let off = config::OrchestrationConfig { enabled: false, max_depth: 1, max_children: 6, max_tab_panes: 8 };
         assert_eq!(ok(&off, 8, 1), Ok(()));
         // And what a start is told is the same sentence: the one that names the setting.
         let start = check_orchestration_caps(&orch(1, 2), &relations, Some(1)).unwrap_err();
-        assert_eq!(start, ok(&orch(1, 2), 8, 1).unwrap_err());
+        assert_eq!(start, ok(&orch(1, 2), 9, 1).unwrap_err());
     }
 
     #[test]

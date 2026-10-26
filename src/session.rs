@@ -3048,7 +3048,11 @@ sleep 30
             }
             assert_eq!(crate::asked::refusal_of(pane).is_some(), wanted, "pane {pane}");
         };
-        server.say(&Reply::Refused { parent: 130, message: "refused: pane 130 already started 6 agents; raise `orchestration.max_children`".into() });
+        // The sentence is the one the server says since fix92 (t1): the cap counts the agents at work.
+        server.say(&Reply::Refused {
+            parent: 130,
+            message: "refused: pane 130 already started 6 agents that are still at work (starting, working or waiting for you); helpers that are finished do not count, so wait for one to finish, or raise `orchestration.max_children` in config.toml or Settings".into(),
+        });
         until_is(true, 130);
         assert!(crate::asked::refusal_of(131).is_none(), "only the pane that asked has it");
         // A pane that it started after all: what was said is stale.

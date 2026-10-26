@@ -1395,6 +1395,10 @@ pub(crate) fn is_agent_info(info: &PaneInfo, config: &Config) -> bool {
     is_agent_pane(AgentFacts { said: info.status.is_some(), any_program: true, ..AgentFacts::default() }, &info.process, config)
 }
 
+/// The family as the command line reads it from the list of panes. An agent's state is its status's: an agent that ended and left the shell
+/// in front has no status here, and is no agent either (`is_agent_info`), so it takes no place of `max_children`, as it does not on the
+/// server. What the command line cannot count is a start whose shell has not yet run its line (a shell in front, nothing said), which the
+/// server does count: the server judges every start on its own computer, and this reading only precedes a start on another (fix92, t1).
 pub(crate) fn relations_of(panes: &[PaneInfo], config: &Config) -> Vec<crate::server::Relation> {
     panes
         .iter()
@@ -1402,6 +1406,7 @@ pub(crate) fn relations_of(panes: &[PaneInfo], config: &Config) -> Vec<crate::se
             id: p.id,
             parent: p.parent,
             is_agent: is_agent_info(p, config),
+            state: p.status.as_ref().map(|status| status.state),
             exited: p.exited,
         })
         .collect()
@@ -1427,6 +1432,7 @@ pub fn whoami_value(panes: &[PaneInfo], pane_id: Option<u32>, config: &Config) -
     let live_children = pane_id
         .map(|id| crate::server::live_children_of(&relations, id))
         .unwrap_or_default();
+    let working_children = pane_id.map(|id| crate::server::working_children_of(&relations, id)).unwrap_or_default();
     let depth = pane_id
         .map(|id| crate::server::agent_depth_of(&relations, id))
         .unwrap_or(0);
@@ -1439,12 +1445,15 @@ pub fn whoami_value(panes: &[PaneInfo], pane_id: Option<u32>, config: &Config) -
     } else {
         0
     };
-    let remaining_children = if orch.enabled {
-        orch.max_children.saturating_sub(live_children.len() as u32)
-    } else {
-        0
+    // What is left is what `check_orchestration_caps` would let through: the places of `max_children` that no helper at work holds, and the room
+    // under the second ceiling that no pane kept open holds (finished helpers hold the second only).
+    let remaining_children = match pane_id {
+        _ if !orch.enabled => 0,
+        Some(id) => crate::server::children_room(orch, &relations, id),
+        // No pane to speak of: nothing is started under it yet.
+        None => crate::server::children_room(orch, &[], 0),
     };
-    let can_spawn = orch.enabled && child_depth <= orch.max_depth && (live_children.len() as u32) < orch.max_children;
+    let can_spawn = orch.enabled && child_depth <= orch.max_depth && remaining_children > 0;
     json!({
         "pane": pane_id,
         "name": me.and_then(|p| p.name.as_deref()),
@@ -1456,11 +1465,13 @@ pub fn whoami_value(panes: &[PaneInfo], pane_id: Option<u32>, config: &Config) -
         "parent": me.and_then(|p| p.parent),
         "children": children,
         "live_children": live_children,
+        "working_children": working_children,
         "depth": depth,
         "caps": {
             "enabled": orch.enabled,
             "max_depth": orch.max_depth,
             "max_children": orch.max_children,
+            "max_open_children": crate::server::open_ceiling(orch.max_children),
             "remaining_depth": remaining_depth,
             "remaining_children": remaining_children,
             "can_spawn": can_spawn,
@@ -1488,6 +1499,7 @@ pub fn whoami_text(value: &Value) -> String {
     let enabled = caps["enabled"].as_bool().unwrap_or(true);
     let max_depth = caps["max_depth"].as_u64().unwrap_or(1);
     let max_children = caps["max_children"].as_u64().unwrap_or(6);
+    let max_open = caps["max_open_children"].as_u64().unwrap_or_else(|| u64::from(crate::server::open_ceiling(max_children as u32)));
     let rem_depth = caps["remaining_depth"].as_u64().unwrap_or(0);
     let rem_children = caps["remaining_children"].as_u64().unwrap_or(0);
     format!(
@@ -1497,7 +1509,7 @@ pub fn whoami_text(value: &Value) -> String {
          parent:   {parent}\n\
          children: {children}\n\
          depth:    {depth} (max_depth {max_depth}, {rem_depth} remaining)\n\
-         caps:     enabled={enabled}, max_children={max_children} ({rem_children} remaining)\n"
+         caps:     enabled={enabled}, max_children={max_children} ({rem_children} remaining; helpers at work count, finished ones do not, and at most {max_open} may stay open)\n"
     )
 }
 

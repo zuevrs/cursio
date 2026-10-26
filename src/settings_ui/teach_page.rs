@@ -89,14 +89,15 @@ fn number_word(number: u32) -> String {
     WORDS.get(number as usize).map_or_else(|| number.to_string(), |word| (*word).to_string())
 }
 
-/// The two caps in a line, as the row of the switch says them: `Each agent may start up to six agents, one level down`.
+/// The two caps in a line, as the row of the switch says them: `Each agent may have up to six agents at work, one level down`. The number
+/// counts the agents at work, and not the ones that are finished (fix92, t1: it said `start`, when every one that was started kept its place).
 pub(super) fn caps_words(enabled: bool, levels: u32, each: u32) -> String {
     if !enabled {
         return "Agents may not start other agents".to_string();
     }
     let agents = if each == 1 { "one agent".to_string() } else { format!("{} agents", number_word(each)) };
     let level = if levels == 1 { "one level".to_string() } else { format!("{} levels", number_word(levels)) };
-    format!("Each agent may start up to {agents}, {level} down")
+    format!("Each agent may have up to {agents} at work, {level} down")
 }
 
 /// What the row of the switch for bringing a tab to the front says of it: what an agent can do with a tab, with the switch on and off.
@@ -157,7 +158,7 @@ impl SettingsView {
             ),
             self.row(
                 "Agents each",
-                "How many an agent may have started at once",
+                "How many an agent may have at work at once; finished ones are not counted",
                 "teach orchestration children each at once cap limit",
                 each_stepper,
             ),
@@ -224,10 +225,11 @@ mod tests {
 
     #[test]
     fn the_caps_are_said_in_words_and_off_says_so() {
-        assert_eq!(caps_words(true, 1, 6), "Each agent may start up to six agents, one level down");
-        assert_eq!(caps_words(true, 2, 1), "Each agent may start up to one agent, two levels down");
-        assert_eq!(caps_words(true, 3, 12), "Each agent may start up to twelve agents, three levels down");
-        assert_eq!(caps_words(true, 1, 13), "Each agent may start up to 13 agents, one level down");
+        // Mended to the new fact (fix92, t1): the number counts the agents at work, so it says `at work` where it said `start`.
+        assert_eq!(caps_words(true, 1, 6), "Each agent may have up to six agents at work, one level down");
+        assert_eq!(caps_words(true, 2, 1), "Each agent may have up to one agent at work, two levels down");
+        assert_eq!(caps_words(true, 3, 12), "Each agent may have up to twelve agents at work, three levels down");
+        assert_eq!(caps_words(true, 1, 13), "Each agent may have up to 13 agents at work, one level down");
         assert_eq!(caps_words(false, 1, 6), "Agents may not start other agents");
         // The steppers stay inside what the server can be asked for.
         assert!(LEVELS.0 >= 1 && EACH.0 >= 1 && LEVELS.1 >= LEVELS.0 && EACH.1 >= EACH.0);

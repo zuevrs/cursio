@@ -99,7 +99,7 @@ The rest are in tables of their own; a table is a section of the file (`[font]`)
 | `[quick_entry]` | `key` | The quick-entry bar: a line that opens over whatever you are doing, to type a prompt for an agent |
 | `[usage]` | `currency`, `claude`, `codex` | What the agents used, in the panel of the sessions |
 | `[tools]` | `set` | What Cursio's tools may do for an agent that is given them: `panes`, `look` or `screen` (Settings, Agents, or `cursio mcp install AGENT`) |
-| `[orchestration]` | `enabled`, `max_depth`, `max_children` | How far an agent in a pane may go when it starts other panes or agents |
+| `[orchestration]` | `enabled`, `max_depth`, `max_children` | How far an agent in a pane may go when it starts other panes or agents; `max_children` counts the helpers at work, not the finished ones (four times as many may stay open, up to 64) |
 | `[prompts]` | `git_commit`, `git_commit_push`, `git_pull_request`, `git_review`, `git_fix_comments`, `git_conflicts` | The words of the asks of the Changes view, which are put on the agent's line for you to read and send |
 | `[plugins]`, `[plugin.ID]` | `enabled`, `catalogs`; `env`, `settings`, `watch` | Extensions in `~/.config/cursio/plugins/ID/plugin.toml`; each stays off until you enable and approve it |
 | `[[agents]]` | `name`, `command` | Your own agents, or a known one started differently |
