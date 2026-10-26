@@ -298,7 +298,7 @@ mod tests {
         // Match by HostName
         assert_eq!(classify_status(json, "box", "devbox"), expected);
         // Match by user@host
-        assert_eq!(classify_status(json, "box", "romanzuev@devbox"), expected);
+        assert_eq!(classify_status(json, "box", "casey@devbox"), expected);
         // Match by short DNSName
         assert_eq!(classify_status(json, "box", "devbox.tail1234.ts.net"), expected);
         // Match by full DNSName. with trailing dot

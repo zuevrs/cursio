@@ -36,7 +36,7 @@ fn ordinary_lines_are_not_secrets() {
         "cargo test --locked --release --features offscreen suggest::",
         "cd ~/projects/cursio",
         "docker run -p 8080:80 nginx",
-        "ls -la /Users/Roman2/Projects/cursio-par/something-long/another-folder-with-a-long-name-123",
+        "ls -la /Users/casey2/Projects/cursio-par/something-long/another-folder-with-a-long-name-123",
         "ssh macmini",
         "rm -rf target",
         "export PATH=$HOME/bin:$PATH",
