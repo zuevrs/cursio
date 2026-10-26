@@ -5484,6 +5484,10 @@ mod claim;
 #[cfg(test)]
 #[path = "server_claim_tests.rs"]
 mod claim_tests;
+/// Fewer rows keep the prompt row: the lines that no longer fit go out at the top, and the line the cursor is on stays (b229).
+#[cfg(test)]
+#[path = "server_resize_tests.rs"]
+mod resize_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
