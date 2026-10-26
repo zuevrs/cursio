@@ -118,3 +118,31 @@ fn a_refused_long_command_is_left_in_the_thread_whole_and_a_short_one_is_one_lin
     // At rest the line is what it was: one line high at any width.
     assert_eq!(skipped_height(cx, "rm -rf dist", 900.0), short);
 }
+
+/// A command of 40 letters and `repeats` times 21: its question is a few letters longer.
+fn command_of(repeats: usize) -> String {
+    let command = format!("cd /Users/someone/Projects/a-project && {}", "cargo test --release ".repeat(repeats));
+    command.trim_end().to_string()
+}
+
+#[gpui_kit::test]
+fn what_the_width_of_the_card_would_hide_of_a_question_has_a_press_at_every_width(cx: &mut TestAppContext) {
+    // 215 letters are four lines in a card of 360 points and two in one of 860: a clamp of three lines hid the end of it with no word, and the
+    // old rule for `more` (240 letters) did not ask for the press. A permission's head is cut by letters, so the press is there at any width;
+    // and what is all of it in the head (110 letters) has no press that gives nothing, at any width.
+    for (command, has_press) in [(command_of(8), true), (command_of(3), false)] {
+        let (_guard, handle, _view) = asked(cx, &command);
+        for width in [860.0f32, 520.0, 360.0] {
+            let boxes = cx.update_window(handle, |_, window, cx| drawn_at(window, cx, width)).unwrap();
+            assert_eq!(
+                boxes.contains_key("chat-ask-1-more"),
+                has_press,
+                "{} letters of command and `more` at {width} points: {:?}",
+                command.len(),
+                boxes.keys().collect::<Vec<_>>()
+            );
+        }
+        // The next window is of its own: this one only lent its conversation.
+        cx.update_window(handle, |_, window, _| window.remove_window()).unwrap();
+    }
+}

@@ -1,6 +1,7 @@
 //! A command that a person is asked to allow is shown whole (`b223`): the question of the card says all of it however the agent titled the
-//! call, and nothing of it is cut at a number of letters of the card's own or put in other words. A command that is too long for three lines
-//! of the card's head is cut there, by the card's `more`, which has the rest one press away (`the_question_of_a_long_command_has_the_rest_of_it_one_press_away` in `window_tests/ask_command_whole.rs`).
+//! call, and nothing of it is cut at a number of letters of the card's own or put in other words. What the card draws of a question that is
+//! longer than `PERMISSION_HEAD` letters is its head, with the ellipsis, and the card's `more` has the rest one press away at any width of the
+//! card (`question_shown`; `the_question_of_a_long_command_has_the_rest_of_it_one_press_away` in `window_tests/ask_command_whole.rs`).
 
 use super::*;
 use crate::chat::{Ask, AskKind};
@@ -95,4 +96,72 @@ fn what_a_refused_command_leaves_in_the_thread_is_the_command_whole() {
     };
     assert_eq!(skipped_permission_command(&ask), command);
     assert_eq!(skipped_permission_command(&Ask { details: Vec::new(), ..ask }), command, "and the same when it is only the title that says it");
+}
+
+/// The card of a permission for `command`, as `spec_of` makes it.
+fn spec_for(command: &str) -> Spec {
+    let ask = Ask {
+        id: 9,
+        what: AskKind::Permission,
+        title: command.to_string(),
+        details: vec![Detail::Output(format!("$ {command}"))],
+        offers: strings(&["Allow once", "Reject"]),
+        shape: chat::Shape::default(),
+        answer: None,
+    };
+    spec_of(&ask, "execute", None, None)
+}
+
+#[test]
+fn a_permission_is_cut_by_its_letters_with_a_press_for_the_rest_and_never_by_the_width_of_the_card() {
+    let spec = spec_for(&long_command());
+    assert!(spec.permits());
+    let (head, press, clamped) = question_shown(&spec, false);
+    // The head is the first of the question to the letter, with the ellipsis in the last place of the count: the same in a card of any width.
+    assert_eq!(head.chars().count(), PERMISSION_HEAD, "{head:?}");
+    let kept = head.trim_end_matches('\u{2026}');
+    assert!(head.ends_with('\u{2026}') && spec.question.starts_with(kept), "{head:?}");
+    assert!(press && !clamped, "a press for the rest, and no clamp of lines that would cut it again");
+    // After the press all of it, to the byte; the press stays, to say `less`.
+    assert_eq!(question_shown(&spec, true), (spec.question.clone(), true, false));
+}
+
+#[test]
+fn a_permission_that_is_all_in_the_head_has_no_press_that_gives_nothing() {
+    for letters in [0usize, 1, 40, PERMISSION_HEAD - 1, PERMISSION_HEAD] {
+        let mut spec = spec_for("ls");
+        spec.question = "x".repeat(letters);
+        assert_eq!(question_shown(&spec, false), (spec.question.clone(), false, false), "{letters} letters");
+    }
+    let mut spec = spec_for("ls");
+    spec.question = "x".repeat(PERMISSION_HEAD + 1);
+    let (head, press, _) = question_shown(&spec, false);
+    assert!(press && head.chars().count() == PERMISSION_HEAD && head.ends_with('\u{2026}'), "one letter more than the head has the press");
+}
+
+#[test]
+fn the_head_of_a_permission_is_cut_between_whole_letters_and_never_in_the_middle_of_one() {
+    // A family of emoji is seven `char`s that are one letter to the eye; a cut inside it would draw a different picture.
+    let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}";
+    assert_eq!(family.chars().count(), 7);
+    let mut spec = spec_for("ls");
+    spec.question = family.repeat(40);
+    let (head, press, _) = question_shown(&spec, false);
+    let kept = head.trim_end_matches('\u{2026}');
+    assert!(press && !kept.is_empty() && kept.chars().count() % 7 == 0 && kept.chars().count() < PERMISSION_HEAD, "{:?}", kept.chars().count());
+    assert!(kept.chars().count() >= PERMISSION_HEAD - 7, "the head is not cut shorter than the count needs: {}", kept.chars().count());
+}
+
+#[test]
+fn a_question_of_the_agent_is_clamped_by_lines_as_it_was() {
+    let mut spec = spec_for("ls");
+    spec.foot = Foot::Pick;
+    spec.question = "word ".repeat(60);
+    // 300 letters: three lines of 80 are 240, so it has the press and the clamp, and the whole text under them.
+    assert_eq!(question_shown(&spec, false), (spec.question.clone(), true, true));
+    assert_eq!(question_shown(&spec, true), (spec.question.clone(), true, false));
+    spec.question = "short\nlines\nthat\nare\nfour".to_string();
+    assert_eq!(question_shown(&spec, false), (spec.question.clone(), true, true), "four lines are more than three");
+    spec.question = "one short line".to_string();
+    assert_eq!(question_shown(&spec, false), (spec.question.clone(), false, false));
 }
