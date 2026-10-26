@@ -3673,6 +3673,12 @@ impl Server {
         }
     }
 
+    /// Whether the pane is there and its program has not ended: what an `--idem` key must name to be answered with that pane (`launch`), and
+    /// the view that `prune_tabs` takes of the panes of a tab.
+    fn is_running(&self, pane: u32) -> bool {
+        self.pane(pane).is_some_and(|pane| lock(&pane.inner).exited.is_none())
+    }
+
     /// Whether a pane that is still running already has this name.
     fn name_taken(&self, name: &str, except: Option<u32>) -> bool {
         let panes: Vec<Arc<Pane>> = lock(&self.panes).values().cloned().collect();
@@ -3689,11 +3695,13 @@ impl Server {
         let _naming = lock(&self.naming);
         let idem_key = launch.idem.as_deref().map(str::trim).filter(|k| !k.is_empty()).map(str::to_string);
         if let Some(ref key) = idem_key {
-            let mut table = lock(&self.idem);
-            match check_idem_table(&mut table, launch.parent_pane, key, launch.input.as_deref(), Instant::now()) {
-                IdemOutcome::Replay(pane) => return Ok(pane),
+            let outcome = check_idem_table(&mut lock(&self.idem), launch.parent_pane, key, launch.input.as_deref(), Instant::now());
+            match outcome {
+                IdemOutcome::Replay(pane) if self.is_running(pane) => return Ok(pane),
+                // The pane that the key names was closed, or its program has ended (fix92, t4): the key is free again and the start goes on to
+                // make a new helper, which the table holds once it has started. A tab's key is looked at in the same way (`tab_opened_for`).
+                IdemOutcome::Replay(_) | IdemOutcome::Fresh => {}
                 IdemOutcome::Mismatch(err) => return Err(err),
-                IdemOutcome::Fresh => {}
             }
         }
         self.check_caps(launch.parent_pane)?;
@@ -5607,6 +5615,10 @@ mod caps_tests;
 #[cfg(test)]
 #[path = "server_held_input_tests.rs"]
 mod held_input_tests;
+/// An `--idem` key whose helper is gone starts a new helper, and one whose helper is there hands back the same pane (fix92, t4).
+#[cfg(test)]
+#[path = "server_idem_pane_tests.rs"]
+mod idem_pane_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
