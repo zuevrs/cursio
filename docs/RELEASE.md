@@ -39,7 +39,7 @@ Then download the files from the run's page (they come as one zip), unzip them, 
 5. **Wait for `Release`** on the Actions tab. When it is green, the draft release is there, with the five files. (The workflow `CI` also starts its macOS job on a `v*` tag. That is the same commit looked at a second time. The head of `release.yml` says how to stop it.)
 6. **Look at it the way a stranger will.** Download the dmg with a browser (that gives it the mark that a real download has). Use a Mac user account that never ran Cursio (System Settings, Users & Groups, add a standard user; delete it after). Follow `docs/INSTALL.md` word by word: the first open, Open Anyway, each permission when it comes up. Do it on macOS 15 and on macOS 26. Write down anything the page did not say, and mend the page.
 7. **Write what changed.** The draft's notes end with a bold line, `WHAT CHANGED: write it here, then press Publish.` Edit the draft and replace that line.
-8. **Publish.** Press the green button on the draft. A release of a version with a hyphen is marked **Pre-release**.
+8. **Publish.** The workflow marks the draft of a version with a hyphen (`0.1.0-alpha.1`) as **Pre-release**. BEFORE you press the green button, untick `Set as a pre-release` and tick `Set as the latest release`, an alpha too: Cursio's own update check asks GitHub for the latest release (`src/update_check.rs` reads `/releases/latest`), and a repository whose releases are all pre-releases answers it with none, so a later alpha would never see an earlier one. Then press the green button.
 
 ## C. Signing and notarization, when the Apple account exists
 
