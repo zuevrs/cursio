@@ -57,6 +57,22 @@ pub fn socket_path() -> PathBuf {
     data_dir().join("cursio.sock")
 }
 
+/// Why a socket cannot be at `path`, in one plain line, or nothing when it can (b231). The system cuts the path of a unix socket at the
+/// room of `sun_path` (104 bytes on a Mac, 108 on Linux, one of them for the end of the path) and says "path must be shorter than SUN_LEN"
+/// of one that does not fit, which says neither whose folder is too deep nor what to do about it.
+pub fn socket_path_problem(path: &std::path::Path) -> Option<String> {
+    use std::os::unix::ffi::OsStrExt as _;
+    let room = std::mem::size_of::<libc::sockaddr_un>() - std::mem::offset_of!(libc::sockaddr_un, sun_path);
+    let bytes = path.as_os_str().as_bytes().len();
+    (bytes >= room).then(|| {
+        format!(
+            "the socket path {} is too long: {bytes} bytes, and this system takes at most {}; put CURSIO_HOME at a shorter folder",
+            path.display(),
+            room - 1,
+        )
+    })
+}
+
 pub fn state_path() -> PathBuf {
     data_dir().join("state.json")
 }

@@ -33,6 +33,9 @@ pub(super) fn claim(path: &Path) -> std::io::Result<Claim> {
 pub(super) fn claim_within(path: &Path, wait: Duration) -> std::io::Result<Claim> {
     use std::os::fd::AsRawFd as _;
     use std::os::unix::fs::OpenOptionsExt as _;
+    if let Some(problem) = config::socket_path_problem(path) {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, problem));
+    }
     let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).mode(0o600).open(path.with_extension("lock")).ok();
     let mut turn = None;
     if let Some(file) = file {

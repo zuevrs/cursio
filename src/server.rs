@@ -5351,6 +5351,10 @@ pub fn connect_existing() -> std::io::Result<UnixStream> {
 /// Connects to the standalone server, starting it if it is not running.
 pub fn connect() -> std::io::Result<UnixStream> {
     let path = config::socket_path();
+    // A path that does not fit a socket would start a server that cannot bind it, and wait three seconds for it (b231).
+    if let Some(problem) = config::socket_path_problem(&path) {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, problem));
+    }
     if let Ok(stream) = UnixStream::connect(&path) {
         return Ok(stream);
     }
@@ -5488,6 +5492,10 @@ mod claim_tests;
 #[cfg(test)]
 #[path = "server_resize_tests.rs"]
 mod resize_tests;
+/// A socket path over what the system takes is told in one plain line, and a short one is not moved (b231).
+#[cfg(test)]
+#[path = "server_socket_path_tests.rs"]
+mod socket_path_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
@@ -5527,7 +5535,11 @@ fn start_daemon() -> std::io::Result<()> {
 
 /// For `cursio --kill-server` and `cursio --list`: one request, one answer.
 pub fn ask(request: Request) -> std::io::Result<Option<Reply>> {
-    let mut stream = UnixStream::connect(config::socket_path())?;
+    let path = config::socket_path();
+    if let Some(problem) = config::socket_path_problem(&path) {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, problem));
+    }
+    let mut stream = UnixStream::connect(path)?;
     stream.write_all(&wire::control(&Request::Hello {
         version: wire::VERSION,
         outside: false,
