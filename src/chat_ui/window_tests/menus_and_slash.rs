@@ -1415,6 +1415,7 @@ fn stop_returns_waiting_messages_to_composer_after_existing_text(cx: &mut TestAp
                     Event::Unqueued { at: 0 },
                     Event::QueueDropped {
                         texts: vec!["first waiting".into(), "second waiting".into()],
+                        files: Vec::new(),
                     },
                     Event::Working { doing: None, secs: 0 },
                 ],
