@@ -203,3 +203,4 @@ mod effort_menu_keys;
 mod effort_menu_looks;
 mod effort_menu_reset;
 mod model_menu_narrow_lists;
+mod field_while_looked_up;
