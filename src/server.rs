@@ -5255,13 +5255,14 @@ pub fn run_daemon() -> std::io::Result<()> {
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
     let path = config::socket_path();
 
-    // Only one server at a time: if someone answers, they are it.
-    if UnixStream::connect(&path).is_ok() {
-        return Ok(());
-    }
-    let _ = std::fs::remove_file(&path);
-    let listener = UnixListener::bind(&path)?;
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+    // Only one server at a time: if another has the socket, this one has nothing to do (`server_claim`). The turn is held until this one ends.
+    let (listener, _turn) = match claim::claim(&path)? {
+        claim::Claim::Theirs => {
+            eprintln!("cursio: a session server already has {}; this one ends", path.display());
+            return Ok(());
+        }
+        claim::Claim::Mine { listener, _turn } => (listener, _turn),
+    };
 
     let server = Server::new(true);
     let _ = server.plugin_host();
@@ -5475,6 +5476,14 @@ mod held;
 #[cfg(test)]
 #[path = "server_held_tests.rs"]
 mod held_tests;
+
+/// Who may be the session server of a folder: the claim of the socket that two servers started together cannot both win (b228).
+#[path = "server_claim.rs"]
+mod claim;
+/// Servers that come to one socket together, one that is already there, and a socket that nobody answers at.
+#[cfg(test)]
+#[path = "server_claim_tests.rs"]
+mod claim_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
