@@ -23,7 +23,7 @@ unicode-width = "0.2"
 # The window's libraries have it in the build already, at this version.
 unicode-segmentation = "1.13.3"
 # The window.
-gpui-kit = { version = "0.7", optional = true }
+gpui-kit = { version = "0.8", optional = true }
 futures = { version = "0.3", optional = true }
 log = { version = "0.4", optional = true }
 # The files of a project, as `git` would list them: what its `.gitignore` leaves out is left out.
