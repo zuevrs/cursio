@@ -807,6 +807,14 @@ pub(crate) fn format_wake_fallback(wake: &wire::SubagentWake) -> String {
 /// Maximum number of pending child reports (or queued idle inputs) held per pane.
 pub(crate) const INBOX_CAPACITY: usize = 16;
 
+/// What an input is told when `--when idle` would hold it for a pane that already holds `INBOX_CAPACITY` of them (fix92, t2): the limit, and the
+/// two ways on. It is a refusal like the caps', so the sender hears it as an error and can try again.
+fn held_inbox_full(pane: u32) -> String {
+    format!(
+        "refused: pane {pane} already has {INBOX_CAPACITY} inputs held until it is idle, which is all it keeps; wait for it to be idle, or send without `--when idle`"
+    )
+}
+
 /// Cooldown after a human types in a pane before automated reports or `--when idle` inputs are delivered.
 pub(crate) const HUMAN_TYPING_COOLDOWN: Duration = Duration::from_secs(5);
 
@@ -2755,7 +2763,8 @@ impl Server {
     }
 
     /// Evaluates the server's typing guard for `target_id` and either allows immediate send,
-    /// queues `held` in the pane's 16-item inbox (`--when idle`), or returns a `"refused: ..."` error.
+    /// queues `held` in the pane's 16-item inbox (`--when idle`), or returns a `"refused: ..."` error, which is also what an input
+    /// is told when the inbox is full.
     pub(crate) fn gate_input(
         &self,
         target_id: u32,
@@ -2804,7 +2813,9 @@ impl Server {
             let mut guard = lock(&self.held_inputs);
             let queue = guard.entry(target_id).or_default();
             if queue.len() >= INBOX_CAPACITY {
-                queue.pop_front();
+                // The pane keeps the 16 that came first and tells the one that comes after them, in words (fix92, t2). It used to throw the
+                // OLDEST away and answer `Ok`, so a prompt that its sender thought was waiting was never typed, and nobody was told.
+                return InputDecision::Refuse(held_inbox_full(target_id));
             }
             queue.push_back(held);
         }
@@ -5590,6 +5601,10 @@ mod socket_path_tests;
 #[cfg(test)]
 #[path = "server_caps_tests.rs"]
 mod caps_tests;
+/// An input held for a busy pane (`--when idle`) is refused in words when the pane keeps its 16, and none is let go without a word (fix92, t2).
+#[cfg(test)]
+#[path = "server_held_input_tests.rs"]
+mod held_input_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
@@ -8455,24 +8470,27 @@ sleep 6
             typing_err
         );
 
-        // Agent caller with --when idle is held in `held_inputs` (capped at 16).
+        // Agent caller with --when idle is held in `held_inputs` (capped at 16). Mended to the new fact (fix92, t2): the 17th and the 18th are
+        // refused in words, and the 16 that wait are the FIRST 16 (they were the last 16, the two oldest thrown away without a word).
         for idx in 1..=18 {
-            assert_eq!(
-                server.gate_input(
-                    2,
-                    Some(1),
-                    true,
-                    false,
-                    HeldInput::Say { text: format!("msg-{idx}"), enter: false },
-                    now + Duration::from_secs(2),
-                ),
-                InputDecision::HoldUntilIdle
+            let decision = server.gate_input(
+                2,
+                Some(1),
+                true,
+                false,
+                HeldInput::Say { text: format!("msg-{idx}"), enter: false },
+                now + Duration::from_secs(2),
             );
+            if idx <= INBOX_CAPACITY {
+                assert_eq!(decision, InputDecision::HoldUntilIdle);
+            } else {
+                assert_eq!(decision, InputDecision::Refuse(held_inbox_full(2)));
+            }
         }
         assert_eq!(lock(&server.held_inputs).get(&2).map(|q| q.len()), Some(INBOX_CAPACITY));
         assert!(target_rx.try_recv().is_err());
 
-        // Once 5 s human cooldown passes and target transitions to Done, held inputs flush in order (msg-3..=msg-18).
+        // Once 5 s human cooldown passes and target transitions to Done, held inputs flush in order (msg-1..=msg-16).
         lock(&target_pane.inner).last_human_key_at = Some(now - HUMAN_TYPING_COOLDOWN - Duration::from_secs(1));
         server.apply_said(
             &target_pane,
@@ -8480,7 +8498,7 @@ sleep 6
             Said { state: Some(AgentState::Done), agent: Some("codex".into()), ..Said::nothing() },
         );
         let first_flushed = target_rx.recv_timeout(Duration::from_secs(1)).expect("first held input flushed");
-        assert_eq!(String::from_utf8_lossy(&first_flushed), "msg-3");
+        assert_eq!(String::from_utf8_lossy(&first_flushed), "msg-1");
 
         let _ = std::fs::remove_dir_all(&dir);
     }
