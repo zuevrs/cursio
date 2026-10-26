@@ -207,3 +207,4 @@ mod field_while_looked_up;
 mod recall_files;
 mod queue_files;
 mod recall_late_history;
+mod ask_command_whole;
