@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 type Placed = (f32, f32, f32, f32);
-type Boxes = BTreeMap<String, Placed>;
+pub(super) type Boxes = BTreeMap<String, Placed>;
 
 const WIDTH: f32 = 860.0;
 const HEIGHT: f32 = 560.0;
@@ -34,7 +34,7 @@ fn message(text: &str) -> Event {
 
 /// A Thread at work that fills the pane, as the stand-in of the script has it: `turns` finished turns, then a question that has no answer yet,
 /// so the row that comes next is a tool row right under the question.
-fn thread_at_work(turns: usize) -> Vec<Event> {
+pub(super) fn thread_at_work(turns: usize) -> Vec<Event> {
     let mut told = Vec::new();
     for n in 0..turns {
         told.push(message(&format!("question {n}")));
@@ -48,7 +48,7 @@ fn thread_at_work(turns: usize) -> Vec<Event> {
     told
 }
 
-fn drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) -> Boxes {
+pub(super) fn drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) -> Boxes {
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(WIDTH), px(HEIGHT)));
         window.bounds_changed(cx);
@@ -65,7 +65,7 @@ fn drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatVie
 }
 
 /// What the window is told, and one frame drawn after it: the first frame of what came.
-fn hear(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, told: Vec<Event>) -> Boxes {
+pub(super) fn hear(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, told: Vec<Event>) -> Boxes {
     cx.update_window(handle, |_, window, cx| {
         terminal.update(cx, |terminal, cx| terminal.hears(&told, cx));
         view.update(cx, |view, cx| view.sync(cx));
@@ -76,7 +76,7 @@ fn hear(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Term
 }
 
 /// Time goes by on the window's motion clock, which the glide and the line both read.
-fn pass(ms: u64) {
+pub(super) fn pass(ms: u64) {
     crate::widgets::advance_clock(Duration::from_millis(ms));
 }
 
@@ -130,7 +130,7 @@ fn track(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Ter
     Track { tops, way, last }
 }
 
-fn began(id: &str, title: &str, kind: &str) -> Event {
+pub(super) fn began(id: &str, title: &str, kind: &str) -> Event {
     Event::ToolBegan { id: id.into(), title: title.into(), kind: kind.into(), parent: None, agent: None, args: None }
 }
 
