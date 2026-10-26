@@ -1278,7 +1278,9 @@ impl Workspace {
             Ok(done) if done.removed => {
                 self.task = None;
                 probe::forget_named("task-");
-                self.keyboard_after_form(window, cx);
+                // The keyboard goes to the pane in front, as it did when the tabs were closed after the removal: an overview that was up is
+                // left, as it was, and not given the keyboard back as Escape does (`keyboard_after_form`).
+                self.focus_current(window, cx);
                 let told = match (&done.state.branch, done.branch_deleted) {
                     (Some(branch), true) => format!("{name} was archived, and its branch {branch} with it: it was merged."),
                     (Some(branch), false) => format!("{name} was archived. Its branch {branch} is kept, with its commits."),
