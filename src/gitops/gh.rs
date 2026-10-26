@@ -34,12 +34,35 @@ pub fn find_program(name: &str, path: &str, more: &[String]) -> Option<PathBuf> 
 
 /// The places a window that was started from the Dock, with the bare path of one, still finds such tools in.
 fn usual_places() -> Vec<String> {
+    // A test names the places itself when it wants some (a folder it made), so that what it runs does not depend on the machine it is run on.
+    #[cfg(test)]
+    if let Some(chosen) = super::tests::places() {
+        return chosen;
+    }
     let home = std::env::var("HOME").unwrap_or_default();
     ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
         .iter()
         .map(|dir| dir.to_string())
         .chain([format!("{home}/.local/bin"), format!("{home}/.nix-profile/bin")])
         .collect()
+}
+
+/// A path, as `PATH` is: the person's own folders as they stand and in their order (an empty one is no folder), and then each of `places` that
+/// they do not have already. The places come AFTER what the person has, never before: a tool that they put first on their path is the one that runs.
+pub(super) fn path_with(own: &str, places: &[String]) -> String {
+    let mut all: Vec<&str> = own.split(':').filter(|dir| !dir.is_empty()).collect();
+    for place in places {
+        if !all.contains(&place.as_str()) {
+            all.push(place);
+        }
+    }
+    all.join(":")
+}
+
+/// `own`, a path, with the usual places after it. It is what `gh` is run with, and git too (`b224`): a hook that runs `npx` or `cargo`, a filter
+/// and a credential helper are found as they are from a terminal, though the window was started from the Dock with the path `/usr/bin:/bin`.
+pub(super) fn with_usual_places(own: &str) -> String {
+    path_with(own, &usual_places())
 }
 
 /// The `gh` to run: the one first on the path.
@@ -54,9 +77,8 @@ pub fn program() -> Option<PathBuf> {
 /// What `gh` needs of the world: no spinner and no news of updates on a pipe, and the places that `git` is in, which it
 /// runs itself.
 fn world() -> Vec<(&'static str, String)> {
-    let path = std::env::var("PATH").unwrap_or_default();
-    let all: Vec<String> = path.split(':').filter(|dir| !dir.is_empty()).map(str::to_string).chain(usual_places()).collect();
-    vec![("GH_NO_UPDATE_NOTIFIER", "1".into()), ("GH_SPINNER_DISABLED", "1".into()), ("PATH", all.join(":"))]
+    let path = with_usual_places(&std::env::var("PATH").unwrap_or_default());
+    vec![("GH_NO_UPDATE_NOTIFIER", "1".into()), ("GH_SPINNER_DISABLED", "1".into()), ("PATH", path)]
 }
 
 pub(super) fn gh(root: &Path, args: &[&str], input: Option<&[u8]>, patience: Duration) -> Result<Ran, Error> {

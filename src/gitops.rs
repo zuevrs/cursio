@@ -52,6 +52,8 @@ mod hostile_tests;
 pub mod overlap;
 #[cfg(test)]
 mod overlap_tests;
+#[cfg(test)]
+mod places_tests;
 pub use cli::command;
 pub use graph::{Graph, Lane, graph};
 pub use probe::{Probe, probe};
@@ -557,6 +559,18 @@ fn is_transient_fork_or_exec_error(stderr: &[u8]) -> bool {
         || text.contains("fork:")
 }
 
+/// The path that `command` will run with: the one that was set for it, or else the one this program has. None when this program's own is not text.
+fn path_of(command: &Command) -> Option<String> {
+    if let Some((_, set)) = command.get_envs().find(|(key, _)| *key == std::ffi::OsStr::new("PATH")) {
+        return Some(set.map(|set| set.to_string_lossy().into_owned()).unwrap_or_default());
+    }
+    match std::env::var("PATH") {
+        Ok(path) => Some(path),
+        Err(std::env::VarError::NotPresent) => Some(String::new()),
+        Err(std::env::VarError::NotUnicode(_)) => None,
+    }
+}
+
 fn run_once(
     program: &Path,
     dir: &Path,
@@ -595,6 +609,11 @@ fn run_once(
     // after the strip, so that what a shell or a hook has set is still taken away.
     for (key, value) in envs.iter().filter(|(key, _)| REPOSITORY_VARIABLES.contains(key)) {
         command.env(key, value);
+    }
+    // A window that was started from the Dock has the path `/usr/bin:/bin`, and what git starts (a hook that runs `npx` or `cargo`, a filter, a
+    // credential helper) is found where a terminal finds it: the usual places come after the person's own folders, as they do for `gh` (`b224`).
+    if let Some(own) = path_of(&command) {
+        command.env("PATH", gh::with_usual_places(&own));
     }
     // SAFETY: only `setsid` and the signal mask, which are async-signal-safe, between fork and exec.
     unsafe {
@@ -1989,6 +2008,20 @@ mod tests {
         GH.with(|gh| *gh.borrow_mut() = program);
     }
 
+    thread_local! {
+        /// The usual places that the programs of a test of this thread are given after the path they have (`gh::usual_places`): `None` is the machine's
+        /// own, and a test that wants a program found in one says which places there are, a folder it made.
+        static PLACES: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
+    }
+
+    pub(super) fn places() -> Option<Vec<String>> {
+        PLACES.with(|places| places.borrow().clone())
+    }
+
+    pub(super) fn set_places(places: Option<Vec<String>>) {
+        PLACES.with(|slot| *slot.borrow_mut() = places);
+    }
+
     fn test_name() -> String {
         std::thread::current().name().unwrap_or("a test").to_string()
     }
@@ -2068,6 +2101,15 @@ mod tests {
         /// A hook of the person's, for every project.
         pub(super) fn hook(&self, name: &str, script: &str) {
             crate::testkit::stage::executable(&self.dir.join("hooks").join(name), format!("#!/bin/sh\n{script}\n"));
+        }
+
+        /// The path that the programs of this test are run with, as a window that was started from the Dock has one: `/usr/bin:/bin`.
+        pub(super) fn path_is(&self, path: &str) {
+            ENV.with(|env| {
+                let mut env = env.borrow_mut();
+                env.retain(|(key, _)| key != "PATH");
+                env.push(("PATH".to_string(), Some(path.to_string())));
+            });
         }
 
         pub(super) fn raw(&self, dir: &Path, args: &[&str]) -> std::process::Output {
@@ -2180,6 +2222,7 @@ mod tests {
         fn drop(&mut self) {
             ENV.with(|slot| slot.borrow_mut().clear());
             GH.with(|gh| *gh.borrow_mut() = None);
+            PLACES.with(|places| *places.borrow_mut() = None);
             let _ = fs::remove_dir_all(&self.dir);
         }
     }
