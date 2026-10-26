@@ -202,3 +202,4 @@ mod effort_menu_block;
 mod effort_menu_keys;
 mod effort_menu_looks;
 mod effort_menu_reset;
+mod model_menu_narrow_lists;
