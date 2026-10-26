@@ -26,10 +26,14 @@ pub(super) enum Claim {
 /// answers within a moment) or on its way out (it ends within a moment). A server that is neither is not this one's to put out.
 const TURN_WAIT: Duration = Duration::from_secs(1);
 
+/// Takes the socket at `path` for this server, or says that another has it. An error is only what the system said of a socket that cannot be
+/// made there (a path that is too long is told in one plain line, `config::socket_path_problem`).
 pub(super) fn claim(path: &Path) -> std::io::Result<Claim> {
     claim_within(path, TURN_WAIT)
 }
 
+/// `claim` with the time to wait for a turn that another has and nobody answers for: the turn comes to this server when the other ends, and
+/// `Theirs` is what it gets when the other answers, or has gone on holding the turn for the whole of `wait`.
 pub(super) fn claim_within(path: &Path, wait: Duration) -> std::io::Result<Claim> {
     use std::os::fd::AsRawFd as _;
     use std::os::unix::fs::OpenOptionsExt as _;
