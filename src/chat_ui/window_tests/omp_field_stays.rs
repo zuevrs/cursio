@@ -434,6 +434,66 @@ fn a_thread_that_was_asked_to_go_back_to_a_session_has_its_field_at_the_foot_bef
     assert!(frames[0].line.contains("chat-state-loading"), "the first frame has the wait for the session in the room:\n{}", timeline(&frames));
 }
 
+// ---- 3b. a session that was asked for and has no rows to show --------------------------------------------------------------------
+
+/// What omp tells of a session that it goes back to and tells no rows of: nothing after its first hello, and once it is up that it went back
+/// and told none. `loaded` is whether the agent tells what was said in a session at all, which is how an agent says that it does not.
+fn told_none(script: &mut [Moment], loaded: bool) {
+    also(script, 1000, vec![Event::Resumed { loaded, told: 0 }]);
+}
+
+/// The field first stands at the foot, goes up to the middle on a move and stays there.
+fn goes_up_gliding(frames: &[Frame], what: &str) {
+    let (first, last) = (&frames[0], frames.last().unwrap());
+    assert!(!first.middle && HEIGHT - first.bottom() < 40.0, "{what}: it first stands at the foot:\n{}", timeline(frames));
+    assert!(last.middle && last.top() > HEIGHT / 3.0 && last.bottom() < HEIGHT * 2.0 / 3.0, "{what}: it ends in the middle:\n{}", timeline(frames));
+    assert!(frames.iter().any(|frame| frame.moving), "{what}: it glides, and does not jump:\n{}", timeline(frames));
+    let tops: Vec<f32> = frames.iter().map(Frame::top).collect();
+    assert!(tops.windows(2).all(|pair| pair[1] <= pair[0] + 0.01), "{what}: it only goes up: {tops:?}\n{}", timeline(frames));
+    assert!(
+        frames.iter().any(|frame| frame.top() < first.top() - 20.0 && frame.top() > last.top() + 5.0),
+        "{what}: a frame of it is on the way:\n{}",
+        timeline(frames)
+    );
+}
+
+#[gpui_kit::test]
+fn a_session_that_the_agent_only_goes_on_from_has_its_field_at_the_foot_from_the_first_frame_to_the_last_with_its_line_in_the_room(cx: &mut TestAppContext) {
+    // An agent that does not tell what was said in a session (`loaded` false) leaves a room that says so (`State::Silent`): it is no empty room,
+    // which a new Thread has, so the field stays where the wait for the session had it and nothing moves when the agent is up.
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = omp_window(cx, Begins::Asked("omp-old"), vec![Event::Reset, hello(false, Some("omp-old"))]);
+    let mut script = start(Some("omp-old"));
+    told_none(&mut script, false);
+    let frames = play(cx, handle, &terminal, &view, script);
+    at_the_foot(&frames, "a Thread that was asked to go back to a session that its agent only goes on from");
+    assert!(frames.iter().filter(|frame| frame.at < 1000).all(|frame| frame.line.contains("chat-state-loading")), "the wait is in the room until the agent is up:\n{}", timeline(&frames));
+    assert!(frames.iter().filter(|frame| frame.at >= 1000).all(|frame| frame.line.contains("chat-state-silent")), "and then the line of what the agent does not show:\n{}", timeline(&frames));
+}
+
+#[gpui_kit::test]
+fn a_session_that_was_asked_for_and_loads_with_nothing_in_it_is_an_empty_room_and_its_field_goes_up_to_the_middle_once_when_the_agent_is_up(cx: &mut TestAppContext) {
+    // b51. A session that the agent told and that had nothing in it is an empty conversation (`chat_states::state_of`, pinned there), and the room of
+    // an empty conversation has its field in the middle (`plain_fresh`). While the session loads the room is the wait, which has the field at the
+    // foot, so the one move is the wait giving way to the empty room, once, when the agent says that it is up. That is what a person sees today.
+    // Whether such a Thread should keep the foot, as one that began anew does, changes what the owner sees and is asked in the report of fix82:
+    // if he turns it, this is the test to turn.
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = omp_window(cx, Begins::Asked("omp-old"), vec![Event::Reset, hello(false, Some("omp-old"))]);
+    let mut script = start(Some("omp-old"));
+    told_none(&mut script, true);
+    let frames = play(cx, handle, &terminal, &view, script);
+    let loading = before(&frames, 1000);
+    at_the_foot(&loading, "while the session that has nothing in it loads");
+    assert!(loading.iter().all(|frame| frame.line.contains("chat-state-loading")), "the wait is in the room until the agent is up:\n{}", timeline(&frames));
+    goes_up_gliding(&from(&frames, 1000), "a session that loaded with nothing in it, when the agent is up");
+    // Once: nothing after the glide moves it again, down or up.
+    let settled: Vec<Frame> = frames.iter().filter(|frame| frame.at >= 1300).cloned().collect();
+    in_the_middle(&settled, "the empty room of a session that was gone back to");
+    let last = frames.last().unwrap();
+    assert!(last.line.contains("state \"plain\"") && last.line.contains("wants_middle true"), "its room is the plain one:\n{}", timeline(&frames));
+}
+
 // ---- 4. the first message that is not the person's --------------------------------------------------------------------------------
 
 #[gpui_kit::test]
