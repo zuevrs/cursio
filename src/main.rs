@@ -652,6 +652,9 @@ mod hover_rules;
 mod look_rules;
 
 #[cfg(test)]
+mod docs_gif_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::{BTreeMap, BTreeSet};
