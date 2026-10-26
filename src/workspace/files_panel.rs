@@ -332,6 +332,9 @@ impl Workspace {
         self.browser_follow(cx);
         if self.card_shown() {
             self.card_follow(cx);
+        } else {
+            // The file that is read over the panes is the file as it is now, with the panels shut too.
+            self.preview_follow(false, cx);
         }
     }
 
