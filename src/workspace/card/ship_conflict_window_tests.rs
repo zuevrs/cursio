@@ -45,15 +45,48 @@ fn the_dot_of_the_chip_of_a_pull_request_that_conflicts_is_the_amber_of_checks_t
     for scheme in schemes::all() {
         let theme = Theme::from_scheme(scheme);
         let name = scheme.name;
-        let dot = |pr: &Pr| told(chip_dot(pr, theme)).background;
+        let dot = |pr: &Pr| told(chip_dot(pr, None, theme)).background;
         // The study's third state: five checks that passed, and GitHub says CONFLICTING.
+        // b116 mended this pin to the new fact: a dot is a DOT, so the amber is `waiting` and the green is `done` (the tokens for dots, which
+        // the chip has where the Branch view has a plan), and no longer `warn` and `ok`, the pair for WORDS that said a state here before.
         let conflicting = open(Mergeable::Conflicting, &[PASSED; 5]);
-        assert_eq!(dot(&conflicting), Some(Fill::from(theme.warn)), "{name}: five checks passed and a conflict");
-        assert_ne!(dot(&conflicting), Some(Fill::from(theme.ok)), "{name}: it is not the green of a pull request that merges");
+        assert_eq!(dot(&conflicting), Some(Fill::from(theme.waiting)), "{name}: five checks passed and a conflict");
+        assert_ne!(dot(&conflicting), Some(Fill::from(theme.done)), "{name}: it is not the green of a pull request that merges");
         assert_eq!(dot(&conflicting), dot(&open(Mergeable::Yes, &[PASSED, CheckState::Pending])), "{name}: the amber of checks that run");
         // What it was before is still what it is for the others: green merges, red fails (a conflict does not hide a failed check).
-        assert_eq!(dot(&open(Mergeable::Yes, &[PASSED; 5])), Some(Fill::from(theme.ok)), "{name}: a pull request that merges cleanly");
+        assert_eq!(dot(&open(Mergeable::Yes, &[PASSED; 5])), Some(Fill::from(theme.done)), "{name}: a pull request that merges cleanly");
         assert_eq!(dot(&open(Mergeable::Conflicting, &[PASSED, CheckState::Failed])), Some(Fill::from(theme.danger)), "{name}: a failed check and a conflict");
+    }
+}
+
+/// One dot for one state (b116): where the Branch view has no plan the chip paints the pull request's own light, and where it has one the tone
+/// of the whole state (`branch_dot`, which also paints the chip over the field of a Thread). For every state that the two ways both read the
+/// same way the dot is the same colour, whichever way the window happens to have: a person whose Thread is shown beside the panel and one whose
+/// is not look at one pull request. (The states that the two ways read differently, a merged pull request and the ones held by a draft or a
+/// review, are not here: that is a choice of what the dot says and not of what it is painted with.)
+#[test]
+fn the_dot_of_the_chip_is_the_same_colour_with_a_plan_and_without_one_for_a_state_that_both_ways_read_alike() {
+    let alike = [
+        ("checks that run", open(Mergeable::Yes, &[PASSED, CheckState::Pending])),
+        ("five checks that passed and a conflict", open(Mergeable::Conflicting, &[PASSED; 5])),
+        ("a failed check", open(Mergeable::Yes, &[PASSED, CheckState::Failed])),
+        ("a failed check and a conflict", open(Mergeable::Conflicting, &[PASSED, CheckState::Failed])),
+        ("five checks that passed and a clean merge", open(Mergeable::Yes, &[PASSED; 5])),
+    ];
+    for scheme in schemes::all() {
+        let theme = Theme::from_scheme(scheme);
+        for (what, pr) in &alike {
+            let said = crate::workspace::card::branch_view::chip(Some(&Ok(Some(pr.clone()))), None).expect("a pull request has a chip");
+            let tone = said.tone.unwrap_or_else(|| panic!("{}: the chip of {what} has a dot", scheme.name));
+            let without_plan = told(chip_dot(pr, None, theme)).background;
+            assert_eq!(
+                without_plan,
+                Some(Fill::from(crate::chat_ui::branch_dot(tone, theme))),
+                "{}: {what}: the dot without a plan is the dot of the tone {tone:?} that the plan gives it",
+                scheme.name
+            );
+            assert_eq!(without_plan, told(chip_dot(pr, Some(tone), theme)).background, "{}: {what}: with the plan's tone it is the same dot", scheme.name);
+        }
     }
 }
 
