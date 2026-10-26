@@ -589,8 +589,11 @@ impl Engine {
 
     pub(super) fn deliver_wake_report(&mut self, report: String, out: &mut Vec<Out>) {
         if !self.asks.is_empty() {
-            if self.held_wakes.len() >= 16 {
+            // The box holds as many as a Terminal Manager's does, the newest of them; the ones let go are counted and said (`flush_held_wakes`),
+            // where they used to leave without a word, so that the model never knew a helper had finished.
+            if self.held_wakes.len() >= crate::server::INBOX_CAPACITY {
                 self.held_wakes.pop_front();
+                self.held_wakes_dropped += 1;
             }
             self.held_wakes.push_back(report);
             return;
@@ -608,6 +611,12 @@ impl Engine {
     pub(super) fn flush_held_wakes(&mut self, out: &mut Vec<Out>) {
         if !self.asks.is_empty() {
             return;
+        }
+        // What was let go is said ONCE, at the end of the last of the reports that stay, in the words of a Terminal Manager's box
+        // (`ParentReportBox`): the reports go to the model as one prompt, and it hears there that it was not told of every helper.
+        let dropped = std::mem::take(&mut self.held_wakes_dropped);
+        if let Some(last) = self.held_wakes.back_mut() {
+            *last = crate::server::append_dropped_notice(std::mem::take(last), dropped);
         }
         while let Some(report) = self.held_wakes.pop_front() {
             self.deliver_wake_report(report, out);

@@ -679,6 +679,8 @@ pub struct Engine {
     queue_paused: bool,
     /// Child `[cursio]` reports held while an Ask is open (`!self.asks.is_empty()`), flushed when the last Ask is answered.
     pub(super) held_wakes: VecDeque<String>,
+    /// How many of those were let go because the box was full (`INBOX_CAPACITY`) while the Ask stood open: said with the ones that stay (fix92, t3).
+    pub(super) held_wakes_dropped: usize,
     /// Whether the active turn was started by a `/compact` prompt.
     pub(super) compacting: bool,
     /// Last `Done`/`Error` message seen per child pane since that child last worked, used to coalesce duplicate end wakes.
@@ -784,6 +786,7 @@ impl Engine {
             pending_steers: Vec::new(),
             queue_paused: false,
             held_wakes: VecDeque::new(),
+            held_wakes_dropped: 0,
             compacting: false,
             ended_children: HashMap::new(),
             last_usage: None,
