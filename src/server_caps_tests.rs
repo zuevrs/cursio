@@ -259,6 +259,8 @@ fn a_start_by_launch_is_refused_in_words_for_six_working_helpers_and_let_through
     assert!(refused.starts_with("refused:") && refused.contains("`pane_close`") && refused.contains("at most 24 may stay open"), "{refused}");
 }
 
+/// The rail is the window's (`family` is not built in the headless server), so this one is not either: the Linux job builds the tests without it.
+#[cfg(feature = "gui")]
 #[test]
 fn the_rail_reads_the_number_in_both_refusals_as_it_read_it_before() {
     let at_work = check_orchestration_caps(&orch(6), &relations_of_family(&all(6, WORKING)), Some(MANAGER)).unwrap_err();
