@@ -22,6 +22,8 @@ mod power_tests;
 mod ended_tests;
 #[cfg(test)]
 mod submodule_tests;
+#[cfg(test)]
+mod hidden_untracked_tests;
 /// The name of a task from what it was asked to do: only the window asks for it.
 #[cfg(feature = "gui")]
 mod name;
