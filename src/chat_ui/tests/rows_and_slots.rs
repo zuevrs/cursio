@@ -93,9 +93,9 @@ use crate::testkit::mutate::thread_cpu_time;
     fn the_arrow_up_brings_back_what_was_sent_and_the_arrow_down_goes_forward_again() {
         let mut recall = Recall::default();
         assert_eq!(recall.older("", 0), None, "nothing was sent: the arrow is the editor's");
-        recall.push("first");
-        recall.push("second");
-        recall.push("second");
+        recall.push("first", &[]);
+        recall.push("second", &[]);
+        recall.push("second", &[]);
         assert_eq!(recall.said, ["first", "second"], "the same twice in a row is kept once");
         // In an empty field the last message comes back, and from there the one before it; at the oldest it stays.
         assert_eq!(recall.older("", 0).as_deref(), Some("second"));
@@ -111,15 +111,15 @@ use crate::testkit::mutate::thread_cpu_time;
         assert_eq!(recall.older("second and more", 15), None);
         assert_eq!(recall.newer("second and more", 15), None);
         // What was sent after goes first again.
-        recall.push("third");
+        recall.push("third", &[]);
         assert_eq!(recall.older("", 0).as_deref(), Some("third"));
     }
 
     #[test]
     fn escape_leaves_what_was_brought_back_as_it_is() {
         let mut recall = Recall::default();
-        recall.push("one");
-        recall.push("two");
+        recall.push("one", &[]);
+        recall.push("two", &[]);
         assert!(!recall.leave(""), "nothing was brought back: Escape is not the history's");
         assert_eq!(recall.older("", 0).as_deref(), Some("two"));
         assert!(recall.leave("two"));
@@ -131,8 +131,8 @@ use crate::testkit::mutate::thread_cpu_time;
     #[test]
     fn a_message_of_several_lines_is_moved_in_by_the_arrows_until_the_caret_is_at_its_edge() {
         let mut recall = Recall::default();
-        recall.push("old");
-        recall.push("two\nlines");
+        recall.push("old", &[]);
+        recall.push("two\nlines", &[]);
         assert_eq!(recall.older("", 0).as_deref(), Some("two\nlines"));
         // The caret is at the end, on the second line: up moves it up a line, which is the editor's.
         assert_eq!(recall.older("two\nlines", 9), None);
@@ -147,13 +147,14 @@ use crate::testkit::mutate::thread_cpu_time;
     fn only_a_few_dozen_messages_are_kept() {
         let mut recall = Recall::default();
         for n in 0..MOST_RECALLED + 10 {
-            recall.push(&format!("message {n}"));
+            recall.push(&format!("message {n}"), &[]);
         }
-        recall.push("  \n ");
+        recall.push("  \n ", &[]);
         assert_eq!(recall.said.len(), MOST_RECALLED);
         let last = format!("message {}", MOST_RECALLED + 9);
-        assert_eq!(recall.said.last(), Some(&last));
-        assert_eq!(recall.said.first().map(String::as_str), Some("message 10"));
+        // `said` holds messages (words and files) since b220: the words are what these lines read, as they did.
+        assert_eq!(recall.said.last().map(|said| said.text.as_str()), Some(last.as_str()));
+        assert_eq!(recall.said.first().map(|said| said.text.as_str()), Some("message 10"));
         assert_eq!(recall.older("", 0), Some(last));
     }
 

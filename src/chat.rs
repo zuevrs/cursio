@@ -974,6 +974,23 @@ pub struct Retry {
     pub files: Vec<String>,
 }
 
+/// What a message of the person carries: its words and the files that went along with it (their paths, on the computer the agent is on).
+/// It is what the arrow up brings back to the field (`chat_ui::Recall`) and what a Stop gives back of the messages that waited
+/// (`Event::QueueDropped`): the words alone left the files behind.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Message {
+    pub text: String,
+    pub files: Vec<String>,
+}
+
+/// A message of words alone is equal to those words, which is what a test of the arrow up says of what it kept.
+#[cfg(test)]
+impl PartialEq<&str> for Message {
+    fn eq(&self, words: &&str) -> bool {
+        self.files.is_empty() && self.text == *words
+    }
+}
+
 /// What the agent is busy with.
 #[derive(Clone, Debug)]
 pub struct Working {

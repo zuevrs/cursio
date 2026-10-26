@@ -489,7 +489,7 @@ impl ChatView {
             self.edit_drafts.remove(&ix);
             self.editing = None;
             self.cut_to(keep, cx);
-            self.recall.push(&words);
+            self.recall.push(&words, &files);
             self.spoke = true;
             window.focus(&self.focus, cx);
             self.list.update(cx, |list, cx| list.scroll_to_end(cx));
@@ -508,7 +508,7 @@ impl ChatView {
             self.add_text(&words, window, cx);
             return false;
         }
-        self.recall.push(&words);
+        self.recall.push(&words, &files);
         self.spoke = true;
         window.focus(&self.focus, cx);
         self.list.update(cx, |list, cx| list.scroll_to_end(cx));

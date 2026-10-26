@@ -20,7 +20,7 @@ impl ChatView {
 
     /// A command that was run here leaves the field as a message that was sent does, and the arrow up brings it back.
     fn spent(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.recall.push(text);
+        self.recall.push(text, &[]);
         self.clear_field(window, cx);
         self.empty = true;
         self.offering = None;
