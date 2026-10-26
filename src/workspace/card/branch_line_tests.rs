@@ -45,3 +45,40 @@ fn the_line_is_read_from_what_the_branch_changed_as_the_server_said_it() {
     // A list that was cut (3,000 are listed, and 17 more were left out) says `3,000+`.
     assert_eq!(changed_line_of(&changes_of(3000, 17, Some((9_000, 1)))), "3,000+ files changed since main \u{b7} +9,000 \u{2212}1");
 }
+
+/// What a count of this view says, said once for a list that was cut and once for a list that was not (b182). The first one's plus is
+/// `diff::at_least`'s (`3,000+`), the second has its thousands told apart as every count of the view has, and what either says here is what
+/// it said before the plus was taken from the helper: the same words, byte for byte.
+#[test]
+fn a_count_that_was_cut_says_at_least_and_a_whole_one_has_its_thousands_told_apart() {
+    assert_eq!(changed_line(1234, false, "main", None), "1,234 files changed since main");
+    assert_eq!(changed_line(1234, true, "main", None), "1,234+ files changed since main");
+    assert_eq!(changed_line(20_000, true, "main", None), "20,000+ files changed since main");
+    // The commits of the log that are not among the rows. A log stops at its limit (500), so a whole count is below a thousand in the
+    // window's own life; the words are the same for a number that a server of another build says, and the plus is the helper's.
+    let earlier = |count: usize, capped: bool| earlier_said(&graph_from(&[], count, capped));
+    assert_eq!(earlier(0, false), None);
+    assert_eq!(earlier(3, false).as_deref(), Some("+3 earlier"));
+    assert_eq!(earlier(500, true).as_deref(), Some("+500+ earlier"));
+    assert_eq!(earlier(1_200, false).as_deref(), Some("+1,200 earlier"));
+    assert_eq!(earlier(1_200, true).as_deref(), Some("+1,200+ earlier"));
+}
+
+/// The plus of a count that was cut is written by `diff::at_least` and by nothing else. The Changes panel, the Board and the staged count
+/// took it from there in b52; the Branch view kept two forms of its own from its first day, `thousands(files)` and a `+` after it for the
+/// line under the view, and the same for the commits that the rows leave out, until b182. A line of the view that writes `"+"` after a
+/// number brings the second spelling back, and the two stop being one way of saying `3,000+`.
+#[test]
+fn the_plus_of_a_count_that_was_cut_is_written_by_the_one_helper_and_not_again_by_the_branch_view() {
+    let mut strays = Vec::new();
+    for (file, code) in [("branch_view.rs", include_str!("branch_view.rs")), ("branch_block.rs", include_str!("branch_block.rs"))] {
+        for (at, line) in code.lines().enumerate() {
+            let said = line.trim_start();
+            // A comment may name the plus; only code writes it. A prefix that opens a sentence (`+500 earlier`) is no plus of a cut count.
+            if !said.starts_with("//") && (said.contains("\"+\"") || said.contains("}+\"")) {
+                strays.push(format!("{file}:{}", at + 1));
+            }
+        }
+    }
+    assert!(strays.is_empty(), "these lines write the plus of a cut count themselves, `diff::at_least` is the one place that does: {strays:?}");
+}

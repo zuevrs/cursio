@@ -268,8 +268,16 @@ fn lines(graph: &Graph, probe: Option<&Result<Probe, gitops::Error>>, base: &str
         .collect()
 }
 
+/// A count of this view that may be a lower bound (`cut`: the list was cut short, or the log stopped at its limit). The plus is
+/// `diff::at_least`'s, the one place that writes it (the Changes panel, the Board and the staged count take it from there too, b182); a
+/// whole count has its thousands told apart, as every count of this view has (the conflicts, the commits at the foot, the pair `+n −n`),
+/// where `at_least` writes a whole count as `to_string` does, for the lines of the Changes panel that were said so before it had a plus.
+fn counted(count: usize, cut: bool) -> String {
+    if cut { crate::diff::at_least(count, true) } else { crate::diff::thousands(count) }
+}
+
 fn earlier_said(graph: &Graph) -> Option<String> {
-    (graph.earlier > 0).then(|| format!("+{}{} earlier", crate::diff::thousands(graph.earlier), if graph.capped { "+" } else { "" }))
+    (graph.earlier > 0).then(|| format!("+{} earlier", counted(graph.earlier, graph.capped)))
 }
 
 /// The line about the checks, only where something is not green: how many of how many are running, failing, or (when it is something
@@ -439,7 +447,7 @@ pub(in crate::workspace) fn card_height(plan: &Plan) -> f32 {
 /// (`3 files changed since main · +186 −24`, the minus sign U+2212). `more` says that the list was cut at its end and there were more
 /// files, so the number is at least what it says (`3,000+`). Where the lines are not known (`lines` is none) the pair is left out.
 pub(in crate::workspace) fn changed_line(files: usize, more: bool, base: &str, lines: Option<(usize, usize)>) -> String {
-    let count = format!("{}{}", crate::diff::thousands(files), if more { "+" } else { "" });
+    let count = counted(files, more);
     let noun = if files == 1 && !more { "file" } else { "files" };
     let mut line = format!("{count} {noun} changed since {base}");
     if let Some((added, removed)) = lines {
