@@ -256,6 +256,42 @@ pub fn state_of(log: &ChatLog, content: Option<bool>, anew: bool) -> State {
     State::Plain
 }
 
+/// Whether the room waits for the lookup into the files of the agent (`States::find_out`) to say which room it is: the agent went back to the
+/// session, loaded it and told nothing (`state_of` gives `Silent` for that where the session has something in it, and the plain room where it
+/// has not), and nothing was said in the Thread since. Said by the log alone; the lookup being out is what `States` adds (b207).
+pub fn awaits_the_look(log: &ChatLog) -> bool {
+    log.ready && !log.over && log.resumed == Some((true, 0)) && said_nothing(log)
+}
+
+/// Whether the files of the agent say that the session has something in it (`sessions::has_content_here`). A window test says what they hold
+/// (`files_hold_in_test`), since the files of whoever runs the test are not what it asks about.
+fn files_hold(product: Product, who: &str, cwd: &std::path::Path, id: &str) -> bool {
+    #[cfg(test)]
+    if let Some(held) = FILES_IN_TEST.with(std::cell::Cell::get) {
+        return held;
+    }
+    sessions::has_content_here(product, who, cwd, id)
+}
+
+#[cfg(test)]
+std::thread_local! {
+    /// What the files of the agents hold for the lookups of this test thread, where a test says (`files_hold_in_test`); none: they are read.
+    static FILES_IN_TEST: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Says that the files of the agents hold a session with something in it (`held`) or none, for the lookups made on this test thread until the
+/// guard is dropped. The lookup runs on the test's own thread (a test executor runs its background tasks where it is pumped).
+#[cfg(test)]
+pub(crate) fn files_hold_in_test(held: bool) -> impl Drop {
+    struct Guard(Option<bool>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            FILES_IN_TEST.with(|slot| slot.set(self.0));
+        }
+    }
+    Guard(FILES_IN_TEST.with(|slot| slot.replace(Some(held))))
+}
+
 /// What went wrong, in words, and the lines the program printed with it: the last failure that was told, and the quiet note that
 /// follows it (the program tells both, one after the other, when it could not come up).
 fn failure_of(log: &ChatLog) -> (String, Vec<String>) {
@@ -706,6 +742,10 @@ impl States {
             // program is up (or over) the Thread waits for it, as it does once the first thing the program says carries the session
             // (`state_of`). So the room is the wait, and the field is not in the middle for the moments before that.
             State::Plain if !log.ready && !log.over && !log.login && terminal.resumed_from().is_some() => State::Loading { waiting: None },
+            // The agent loaded the session and told nothing, and its files are being looked into (`find_out`): which room this is, the plain one
+            // or the one that says what the agent keeps, is not known until they answer, so the wait goes on. The field stays at the foot where it
+            // stood in it and goes where the answer puts it, once, and not up to the middle for the moments of the lookup and down after them.
+            State::Plain if self.looking && awaits_the_look(log) => State::Loading { waiting: None },
             state => state,
         });
         // A conversation that is over and was up is plainly the conversation, with a band in the place of the field; one that could not
@@ -790,10 +830,13 @@ impl States {
         let who = log.who.clone();
         self.looking = true;
         cx.spawn(async move |this, cx| {
-            let found = cx.background_executor().spawn(async move { sessions::has_content_here(product, &who, &cwd, &id) }).await;
+            let found = cx.background_executor().spawn(async move { files_hold(product, &who, &cwd, &id) }).await;
             let _ = this.update(cx, |this, cx| {
                 this.looking = false;
                 this.content = Some(found);
+                // The list was not synced while the wait stood (`hides_the_list`, `awaits_the_look`): the window syncs it when the pane tells
+                // its observers, as it does after anything the program says.
+                this.terminal.update(cx, |_, cx| cx.notify());
                 cx.notify();
             });
         })
@@ -1799,6 +1842,27 @@ mod tests {
         assert_eq!(state_of(&log(vec![hello(true, Some("new-1"))]), Some(true), false), State::Plain);
         assert_eq!(silent_line("Codex"), "Codex does not show the earlier messages, but it remembers them");
         assert_eq!(silent_line(""), "The agent does not show the earlier messages, but it remembers them");
+    }
+
+    #[test]
+    fn the_room_waits_for_the_files_only_where_the_log_cannot_say_which_room_it_is() {
+        // An agent that loaded the session and told nothing: the plain room or the silent one, and the files say which (b207).
+        let resumed = |loaded: bool, told: u64| log(vec![hello(true, Some("old-1")), Event::Resumed { loaded, told }]);
+        assert!(awaits_the_look(&resumed(true, 0)));
+        // One that only goes on from a session is silent whatever the files hold, and one that told something is the conversation.
+        assert!(!awaits_the_look(&resumed(false, 0)));
+        assert!(!awaits_the_look(&resumed(true, 3)));
+        // A new conversation has no `Resumed`; one that is not up or is over has no room of this kind; a word said since is the conversation.
+        assert!(!awaits_the_look(&log(vec![hello(true, Some("new-1"))])));
+        assert!(!awaits_the_look(&log(vec![hello(false, Some("old-1")), Event::Resumed { loaded: true, told: 0 }])));
+        assert!(!awaits_the_look(&log(vec![hello(true, Some("old-1")), Event::Resumed { loaded: true, told: 0 }, Event::Over])));
+        let said = log(vec![hello(true, Some("old-1")), Event::Resumed { loaded: true, told: 0 }, Event::User { text: "go on".into(), queued: false, files: vec![] }]);
+        assert!(!awaits_the_look(&said));
+        // A quiet note of the start is no word said.
+        assert!(awaits_the_look(&log(vec![hello(true, Some("old-1")), Event::Resumed { loaded: true, told: 0 }, note("this agent has none of Cursio's tools", false)])));
+        // Wherever it waits, the answer of the files is what `state_of` takes, as before.
+        assert_eq!(state_of(&resumed(true, 0), Some(true), false), State::Silent { only_resumed: false });
+        assert_eq!(state_of(&resumed(true, 0), Some(false), false), State::Plain);
     }
 
     #[test]
