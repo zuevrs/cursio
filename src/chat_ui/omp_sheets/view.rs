@@ -97,6 +97,7 @@ pub(in crate::chat_ui) struct Open {
 }
 
 impl PickerSheet {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn new(theme: Theme, mono: SharedString, name: &'static str, props: Props, load: Load, scope: Scope, query: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| Field::new(props.placeholder.clone(), theme, 13.0, window, cx));
         if !query.is_empty() {
@@ -210,10 +211,11 @@ impl PickerSheet {
 
     /// The light is on another row: it is shown (the list scrolls to it), and its preview is asked for after a short rest.
     fn lit_moved(&mut self, scroll: bool, cx: &mut Context<Self>) {
-        if scroll && let Some(lit) = self.lit {
-            if let Some(line) = self.shown.lines.iter().position(|line| *line == Line::Item(lit)) {
-                self.scroll.scroll_to_item(line);
-            }
+        if scroll
+            && let Some(lit) = self.lit
+            && let Some(line) = self.shown.lines.iter().position(|line| *line == Line::Item(lit))
+        {
+            self.scroll.scroll_to_item(line);
         }
         self.resting = None;
         let Some(item) = self.lit.and_then(|at| self.props.items.get(at)) else { return };
@@ -300,6 +302,7 @@ impl PickerSheet {
     }
 
     /// What the sheet says, for a test: its title, how many rows it lists, which is lit, and what stands in the place of a list.
+    #[cfg(test)]
     pub(super) fn report(&self, cx: &gpui_kit::App) -> String {
         let rows: Vec<String> = self
             .shown

@@ -26,6 +26,7 @@ impl Scope {
     }
 
     /// What a report says of it.
+    #[cfg(test)]
     pub(super) fn word(self) -> &'static str {
         match self {
             Scope::Folder => "folder",

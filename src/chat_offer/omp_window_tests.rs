@@ -98,7 +98,7 @@ fn the_row_of_the_menu_is_the_window_and_stands_with_the_commands_of_the_thread(
 #[test]
 fn choosing_the_row_runs_the_window_and_what_is_typed_is_never_all_there_is_to_complete() {
     let window = Offer::Window(Sheet::Resume);
-    assert!(!is_all_typed(&[window.clone()], "/resume"), "Enter on it chooses it: it is not sent");
+    assert!(!is_all_typed(std::slice::from_ref(&window), "/resume"), "Enter on it chooses it: it is not sent");
     assert_eq!(tier3_action(Some(Product::Omp), "resume"), Tier3Action::Sheet(Sheet::Resume));
     assert_eq!(tier3_action(Some(Product::Omp), "RESUME"), Tier3Action::Sheet(Sheet::Resume));
     assert_eq!(tier3_action(Some(Product::Omp), "tree"), Tier3Action::OpenTerminal, "the others of omp's screen are as they were");
