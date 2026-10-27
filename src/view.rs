@@ -2253,6 +2253,13 @@ pub(crate) fn strip_tone(theme: &Theme, status: Status, lit: bool) -> Hsla {
     }
 }
 
+/// What the pointer lights the row of a fold with: the window's one hover, the text's ink at 6 per cent laid over the pane as it is drawn
+/// (`design::wash`). It is no tone: `hover` of `Raised` is solid, the pane's own tone a step lit, and the pane's card is drawn a little
+/// see-through, so on Cursio Light it came out 241 on a pane that the picture has as 240 (the tone is 255) and the pointer showed nothing.
+fn fold_row_hover(theme: &Theme) -> Hsla {
+    design::wash(theme)
+}
+
 /// A block of the last frame, as far as what its buttons need of it.
 #[derive(Clone, Copy)]
 struct BlockAt {
@@ -2453,7 +2460,7 @@ impl TerminalView {
                     .flex()
                     .items_center()
                     .cursor_pointer()
-                    .hover(|style| style.bg(design::hover(&theme, Tone::Raised)))
+                    .hover(|style| style.bg(fold_row_hover(&theme)))
                     .font_family(self.font_family.clone())
                     .text_size(self.font_size)
                     .text_color(theme.text_dim)
@@ -3543,6 +3550,8 @@ mod copy_flash_window_tests;
 mod jump_button_window_tests;
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod long_fold_look_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod wheel_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
