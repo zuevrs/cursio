@@ -50,6 +50,7 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/chat_ui/view_strips.rs", "state 2", "the pill on the top edge of the field and the chip of what the Thread has off say a state"),
     ("src/files_list.rs", "dot 1", "the change dot of a row, 6 points"),
     ("src/findbar.rs", "icon 1", "the round buttons of the find bar, icon only"),
+    ("src/jump_button.rs", "icon 1", "the round jump-to-bottom button of a Terminal pane: an arrow and no word, as the round buttons of the Thread are"),
     ("src/machines.rs", "dot 1", "the status dot of a computer, 7 points"),
     ("src/palette.rs", "dot 1", "the dots of a colour scheme's swatch, 5 points"),
     ("src/quick_entry_ui.rs", "icon 2", "the round Send button and the remove cross of a file chip, icon only"),
