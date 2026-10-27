@@ -529,12 +529,15 @@ impl Render for EffortCard {
             || "chat-effort-handle".to_string(),
         );
         let way = SliderIndicator::new(&self.slider).absolute().left(px(PAD)).right(px(PAD)).top_0().h_full().child(handle).children(zones);
+        // How much of the track is the dark ground of the show and not the fill: the fill fades as the handle lands and the ground is all there from then
+        // on; as the grid folds back (the handle has left) the ground stays until half of it is gone and the fill is back with the last of it.
+        let ground = if top { arrival.map_or(1.0, |came| arrival::ground_in(came).max(arrival::ground_out(cover))) } else { arrival::ground_out(cover) };
         let drawn = Track {
             colours: palette,
             stops: count,
             default: stops.default,
             place,
-            show: (top || cover > 0.0).then_some(ShowFrame { kind: look.show, seed: seed_of(&who), t: if top { beat.t } else { self.frozen }, cover, arrival }),
+            show: (top || cover > 0.0).then_some(ShowFrame { kind: look.show, seed: seed_of(&who), t: if top { beat.t } else { self.frozen }, cover, arrival, ground, alive: running }),
             shape: look.handle,
             logo: logo_of(&who),
             held,

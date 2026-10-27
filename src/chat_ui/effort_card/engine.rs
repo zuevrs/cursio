@@ -103,7 +103,7 @@ impl Cells {
 }
 
 /// A number from a seed and three words, evenly 0 to 1: the same words always give the same number.
-fn unit(seed: u64, a: u64, b: u64, c: u64) -> f32 {
+pub(super) fn unit(seed: u64, a: u64, b: u64, c: u64) -> f32 {
     let mut x = seed ^ a.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ b.wrapping_mul(0xC2B2_AE3D_27D4_EB4F).rotate_left(21) ^ c.wrapping_mul(0x1656_67B1_9E37_79F9).rotate_left(42);
     x ^= x >> 33;
     x = x.wrapping_mul(0xFF51_AFD7_ED55_8CCD);

@@ -3,8 +3,8 @@
 //! test can read each of them on all sixteen schemes.
 //!
 //! The words on the card read 4.5 : 1 or better on the menu's own colour, whatever the look: the name is the look's colour moved only as far
-//! as it takes (`theme::readable`), the ends and the caption are the theme's `text_dim`. The marks of the track (a stop's dot, the stroke
-//! round the handle) read 3 : 1 on what they lie on, as the web counts non-text contrast; a cell of the show is a picture and is not held to it.
+//! as it takes (`theme::readable`), the ends and the caption are the theme's `text_dim`. The marks of the track (a stop's dot, the agent's mark
+//! that is the handle) read 3 : 1 on what they lie on, as the web counts non-text contrast; a cell of the show is a picture and is not held to it.
 //!
 //! A cell of the show goes through four colours as its light rises (`Colours::cell`): off (nearly one with the ground), the look's middle colour,
 //! its lit colour and, at the full, a heat: white-hot on a dark ground, the deepest of the look on a light one. A cell that is hot also gives light
@@ -50,10 +50,15 @@ pub struct Colours {
     pub cell_at: [f32; 4],
     /// The colour of the light that a hot cell and the head of the show give to what is round them.
     pub bloom: Hsla,
-    /// The handle's body, the line round it, and the agent's mark on it at the top stop.
-    pub handle: Hsla,
-    pub handle_ring: Hsla,
-    pub glyph: Hsla,
+    /// The agent's mark, which IS the handle (`build64_effort_show_details`, s1: no plate under it, as the post's creature has none): its colour where
+    /// it stands on the fill, at a stop below the top, and where it stands on the dark ground of the show, at the top stop (the one reads 3 : 1 on
+    /// the fill under the handle, the other on the ground), and the white-hot colour it takes for a moment as the handle lands.
+    pub mark_on_fill: Hsla,
+    pub mark_on_ground: Hsla,
+    pub mark_hot: Hsla,
+    /// A plate under the mark, only where no colour of the look reads 3 : 1 on the fill under the handle. `tests/palette.rs` lists the looks and
+    /// schemes that have one; for the nine looks on the sixteen schemes it is none.
+    pub plate: Option<Hsla>,
     /// The light round the handle at the top stop.
     pub glow: Hsla,
     /// The name of the lit level in the head, read on the menu.
@@ -103,9 +108,8 @@ pub fn colours(theme: &Theme, look: &EffortLook, place: f32) -> Colours {
     let fill_from = theme::mix(well, base, strength);
     let fill_to = theme::mix(fill_from, glow, 0.15 + 0.55 * lift);
 
+    // The ink that a stop's dot takes on the fill where white reads on it.
     let handle = if dark { gpui_kit::hsla(0.0, 0.0, 0.97, 1.0) } else { gpui_kit::hsla(0.0, 0.0, 1.0, 1.0) };
-    let handle_ring = theme::readable(theme::mix(theme.text, well, 0.4), well, SEEN + SEEN_SLACK);
-    let glyph = theme::readable(theme::mix(base, theme.text, 0.1), handle, SEEN + SEEN_SLACK + 0.5);
 
     // The ground of the show is the menu's own colour with a hint of the look, so that a lit cell is a light on it and not one brown among browns.
     // On a dark scheme the tinted menu is then taken down a good way, so that the cells are lights in the dark and not tints on a grey (the tint
@@ -118,6 +122,23 @@ pub fn colours(theme: &Theme, look: &EffortLook, place: f32) -> Colours {
     // (the paler of the two) to the look's colour and on to the deepest of it.
     let (cell_mid, cell_on, cell_hot) = if dark { (base, glow, theme::mix(glow, white, 0.8)) } else { (glow, base, theme::mix(base, black, 0.32)) };
     let cell_at = if dark { CELL_AT_DARK } else { CELL_AT_LIGHT };
+
+    // The mark on the fill is the look's tint at the pale end or at the deep end, the one that reads 3 : 1 on the fill under the handle (the pale
+    // end first on a dark scheme, the deep end first on a light one); where neither does, the mark stands on a plate of the other kind. On the
+    // ground of the show it is the look's light on a dark scheme and its deep colour on a light one, moved only as far as it takes to read.
+    let (pale, deep) = (theme::mix(glow, white, 0.55), theme::mix(base, black, 0.72));
+    let (first, second) = if dark { (pale, deep) } else { (deep, pale) };
+    let reads = |ink: Hsla, on: Hsla| theme::contrast(ink, on) >= SEEN + SEEN_SLACK;
+    let (mark_on_fill, plate) = if reads(first, fill_to) {
+        (first, None)
+    } else if reads(second, fill_to) {
+        (second, None)
+    } else {
+        // Neither: the one that stands out better from the fill is a plate, and the other, which the plate's own colour is far from, is the mark.
+        let (plate, mark) = if theme::contrast(first, fill_to) >= theme::contrast(second, fill_to) { (first, second) } else { (second, first) };
+        (theme::readable(mark, plate, SEEN + SEEN_SLACK), Some(plate))
+    };
+    let mark_on_ground = theme::readable(if dark { theme::mix(glow, white, 0.30) } else { theme::mix(base, black, 0.35) }, show_ground, SEEN + SEEN_SLACK + 0.5);
 
     let name = theme::readable(theme::mix(base, glow, 0.35 + 0.55 * lift), card, WORDS);
     // A stop's dot on the fill is the handle's white where white reads 3 : 1 on the palest the fill gets (the last stop below the top, where
@@ -141,9 +162,10 @@ pub fn colours(theme: &Theme, look: &EffortLook, place: f32) -> Colours {
         cell_hot,
         cell_at,
         bloom: glow,
-        handle,
-        handle_ring,
-        glyph,
+        mark_on_fill,
+        mark_on_ground,
+        mark_hot: cell_hot,
+        plate,
         glow,
         name,
     }
@@ -171,6 +193,9 @@ mod tests {
     use super::*;
     use crate::theme::schemes;
     use crate::vendors;
+
+    /// How many (look, scheme, place) triples may have a plate: set to what the test found when it was written (`measure.md`, s5, says which).
+    const PLATED_MOST: usize = 0;
 
     fn looks() -> Vec<(String, EffortLook)> {
         let mut rows: Vec<(String, EffortLook)> = vendors::all().iter().map(|&vendor| (format!("{vendor:?}"), vendor.spec().effort_look)).collect();
@@ -209,12 +234,32 @@ mod tests {
                 assert!(on_well >= SEEN, "{who} on {scheme}: a stop's dot on the well reads {on_well:.2} : 1");
                 let on_fill = theme::contrast(theme::over(palette.dot_on_fill, palette.fill_to), palette.fill_to);
                 assert!(on_fill >= SEEN, "{who} on {scheme}: a stop's dot on the fill reads {on_fill:.2} : 1");
-                let ring = theme::contrast(palette.handle_ring, palette.well);
-                assert!(ring >= SEEN, "{who} on {scheme}: the line round the handle reads {ring:.2} : 1 on the well");
-                let glyph = theme::contrast(palette.glyph, palette.handle);
-                assert!(glyph >= SEEN, "{who} on {scheme}: the agent's mark reads {glyph:.2} : 1 on the handle");
+                // MENDED for build64 s1: the mark is the handle, with no plate and no line round it, so the mark is what must read: on the fill under
+                // it (or on its plate, where the look has one) at a stop below the top, and on the ground of the show at the top stop.
+                let under = palette.plate.unwrap_or(palette.fill_to);
+                let on_fill = theme::contrast(palette.mark_on_fill, under);
+                assert!(on_fill >= SEEN, "{who} on {scheme}: the agent's mark reads {on_fill:.2} : 1 on what it stands on below the top");
+                let on_ground = theme::contrast(palette.mark_on_ground, palette.show_ground);
+                assert!(on_ground >= SEEN, "{who} on {scheme}: the agent's mark reads {on_ground:.2} : 1 on the ground of the show");
             }
         }
+    }
+
+    #[test]
+    fn a_plate_under_the_mark_is_for_the_looks_and_schemes_where_no_colour_of_the_look_reads_on_the_fill_and_this_is_the_list() {
+        let mut plated = Vec::new();
+        for (scheme, theme) in themes() {
+            for (who, look) in looks() {
+                for place in [0.0_f32, 0.5, 1.0] {
+                    let palette = colours(&theme, &look, place);
+                    if palette.plate.is_some() {
+                        plated.push(format!("{who} on {scheme} at {place}"));
+                    }
+                }
+            }
+        }
+        // The list is the fact, and it only shrinks: a look that gains a plate is a look whose mark no longer reads on its own fill.
+        assert!(plated.len() <= PLATED_MOST, "{} places have a plate: {plated:?}", plated.len());
     }
 
     #[test]

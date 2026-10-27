@@ -17,6 +17,7 @@ mod card;
 mod colours;
 mod engine;
 mod paint;
+mod rays;
 mod rhythm;
 mod stops;
 
