@@ -247,7 +247,10 @@ fn critters(cells: &mut Cells, seed: u64, t: f32) {
         // Two lanes, the creature standing on rows 0 to 2 or on rows 1 to 3 (a little under the row line, so that its hop never leaves the grid).
         let row = if i % 2 == 0 { 0.35 } else { 0.65 };
         let middle = at + 2.0;
-        let shine = 0.62 + 0.38 * ramp(middle.round().clamp(0.0, cols as f32 - 1.0) as usize, cols);
+        // The light of a creature falls off a good deal to the left: the video's near third of the track is 1.66 times the far third in luminance over a
+        // ground of 27, so over the ground the light of a creature is about three times as strong near the handle as at the far end (`build73_effort_signatures`, t3).
+        // It is at the full from nine tenths of the track on, where the creature is still whole, and not only at the handle where it is already fading.
+        let shine = 0.22 + 0.78 * (1.12 * ramp(middle.round().clamp(0.0, cols as f32 - 1.0) as usize, cols)).min(1.0);
         // Near the handle the creature fades into it.
         let into = 1.0 - smooth(middle, cols as f32 - 6.0, cols as f32 - 1.0);
         flare = flare.max(smooth(middle, cols as f32 - 8.0, cols as f32 - 4.0) * into);
