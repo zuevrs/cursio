@@ -260,6 +260,8 @@ pub struct Taps {
     pub tsp_events: Vec<(i32, crate::tsp::Event)>,
     /// In-band shell completion lists (`APC cursio;complete;` or `OSC 7771;`) heard since this was last emptied.
     pub completions: Vec<(Option<String>, Vec<crate::complete::Candidate>)>,
+    /// The last time a mark was stamped with, so that no two marks of one terminal get the same one (`stamp`).
+    stamped: u64,
     /// What time it is, for a test.
     #[cfg(test)]
     pub now: Option<u64>,
@@ -469,13 +471,16 @@ impl Taps {
         }
     }
 
-    /// The time, as marks are stamped with it: milliseconds since the epoch.
-    fn stamp(&self) -> u64 {
+    /// The time, as marks are stamped with it: milliseconds since the epoch, and each one later than the one before it. The start of a
+    /// command is the name that its fold is kept under, and the end of one command and the start of the next are heard within one
+    /// millisecond when they come in one read (a paste of several lines does that), which would give two blocks one name.
+    fn stamp(&mut self) -> u64 {
         #[cfg(test)]
         if let Some(now) = self.now {
             return now;
         }
-        crate::marks::now()
+        self.stamped = crate::marks::now().max(self.stamped.saturating_add(1));
+        self.stamped
     }
 }
 
@@ -1533,6 +1538,25 @@ mod tests {
             advance(&mut parser, &mut term, &mut taps, None, b"\x1b]133;D;0\x07");
         }
         assert_eq!(taps.finished.len(), FINISHED_KEPT);
+    }
+
+    #[test]
+    fn commands_heard_in_one_read_are_stamped_one_after_the_other_never_with_the_same_millisecond() {
+        let events = Recorder::default();
+        let mut term = Term::new(emulator(100, Osc52::OnlyCopy), &Size, events);
+        let (mut parser, mut taps) = (Processor::<StdSyncHandler>::new(), Taps::default());
+        // A short command and a long one that come in one read, as a paste of two lines is heard: the clock says one millisecond for all
+        // four marks, and a block's start is what its fold is kept under.
+        let heard = [
+            &b"\x1b]133;A\x07$ \x1b]133;B\x07ls\r\n\x1b]133;C\x07a\r\n\x1b]133;D;0\x07"[..],
+            &b"\x1b]133;A\x07$ \x1b]133;B\x07seq\r\n\x1b]133;C\x07b\r\n\x1b]133;D;0\x07"[..],
+        ]
+        .concat();
+        advance(&mut parser, &mut term, &mut taps, None, &heard);
+        let [first, second] = &taps.finished[..] else { panic!("two commands ended, not {:?}", taps.finished) };
+        let first_began = first.started.expect("the first is in the rows");
+        let second_began = second.started.expect("the second is in the rows");
+        assert!(first_began < first.ended && first.ended < second_began && second_began < second.ended, "{first:?} {second:?}");
     }
 
     #[test]
