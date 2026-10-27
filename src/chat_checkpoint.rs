@@ -217,7 +217,7 @@ pub fn preview_words(changed: &[(String, usize, usize)]) -> String {
         return "Files already match this checkpoint".to_string();
     }
     let (added, removed) = changed.iter().fold((0, 0), |(added, removed), (_, put, taken)| (added + put, removed + taken));
-    format!("Undo {} {} (+{added} -{removed})", changed.len(), files(changed.len()))
+    format!("Undo {} {} (+{} -{})", crate::diff::thousands(changed.len()), files(changed.len()), crate::diff::thousands(added), crate::diff::thousands(removed))
 }
 
 /// Takes the turn back; the files that are `overwrite` are put back even though they were changed since. This asks git and writes the
@@ -233,12 +233,12 @@ pub fn restored_words(report: &Report) -> String {
     let put = report.restored.len() + report.deleted.len();
     let kept = report.conflicts().len();
     let left = report.skipped.iter().filter(|one| !matches!(one.why, Why::Changed | Why::AlreadyBack)).count();
-    let mut said = if put == 0 { "Nothing restored".to_string() } else { format!("{put} {} restored", files(put)) };
+    let mut said = if put == 0 { "Nothing restored".to_string() } else { format!("{} {} restored", crate::diff::thousands(put), files(put)) };
     if kept > 0 {
-        said.push_str(&format!(", {kept} you changed {} kept", if kept == 1 { "was" } else { "were" }));
+        said.push_str(&format!(", {} you changed {} kept", crate::diff::thousands(kept), if kept == 1 { "was" } else { "were" }));
     }
     if left > 0 {
-        said.push_str(&format!(", {left} could not be put back"));
+        said.push_str(&format!(", {} could not be put back", crate::diff::thousands(left)));
     }
     said
 }
@@ -249,7 +249,7 @@ pub fn changed_since_words(changed: &[String], rest: usize) -> String {
     let name = |path: &String| Path::new(path).file_name().map_or_else(|| path.clone(), |name| name.to_string_lossy().into_owned());
     let who = match changed {
         [one] => format!("{} changed", name(one)),
-        many => format!("{} files changed", many.len()),
+        many => format!("{} files changed", crate::diff::thousands(many.len())),
     };
     match (rest, changed.len()) {
         (0, _) => format!("{who} since this turn: there is nothing else to put back"),
@@ -285,7 +285,7 @@ fn grouped(number: u64) -> String {
 pub fn row_words(changed: usize) -> String {
     match changed {
         0 => String::new(),
-        count => format!("{count} {} changed", files(count)),
+        count => format!("{} {} changed", crate::diff::thousands(count), files(count)),
     }
 }
 
@@ -415,6 +415,39 @@ mod tests {
         assert_eq!(preview_words(&two), "Undo 2 files (+12 -5)");
         assert_eq!(preview_words(&two[..1]), "Undo 1 file (+3 -1)");
         assert_eq!(preview_words(&[("logo.png".to_string(), 0, 0)]), "Undo 1 file (+0 -0)", "a binary file is a change of no lines");
+    }
+
+    #[test]
+    fn a_count_from_a_thousand_up_is_written_with_its_commas_in_every_line_that_counts_files_or_lines() {
+        // 1,234 and 12,345 are the sizes of a turn that formatted a project or made a lockfile: b215 wrote them as 1234 and 12345.
+        for (count, said) in [(1_234_usize, "1,234"), (12_345, "12,345")] {
+            let changed: Vec<(String, usize, usize)> = (0..count).map(|at| (format!("f{at}.rs"), 10, 5)).collect();
+            assert_eq!(
+                preview_words(&changed),
+                format!("Undo {said} files (+{} -{})", crate::diff::thousands(count * 10), crate::diff::thousands(count * 5)),
+                "the question before an undo"
+            );
+            assert_eq!(row_words(count), format!("{said} files changed"), "the row under a turn");
+            let names: Vec<String> = (0..count).map(|at| format!("f{at}.rs")).collect();
+            assert_eq!(
+                changed_since_words(&names, 0),
+                format!("{said} files changed since this turn: there is nothing else to put back"),
+                "the line about files that were changed since"
+            );
+            assert_eq!(
+                changed_since_words(&names, 1),
+                format!("{said} files changed since this turn, so they stay as they are"),
+                "the line about files that were changed since, with some to put back"
+            );
+            let report = Report {
+                restored: names.clone(),
+                skipped: names.iter().map(|path| Skipped { path: path.clone(), why: Why::Changed }).collect(),
+                ..Report::default()
+            };
+            assert_eq!(restored_words(&report), format!("{said} files restored, {said} you changed were kept"), "what an undo did");
+            let failed = Report { skipped: names.iter().map(|path| Skipped { path: path.clone(), why: Why::Failed("no".into()) }).collect(), ..Report::default() };
+            assert_eq!(restored_words(&failed), format!("Nothing restored, {said} could not be put back"), "what an undo could not do");
+        }
     }
 
     #[test]

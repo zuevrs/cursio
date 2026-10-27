@@ -23,7 +23,8 @@ use crate::testkit::mutate::thread_cpu_time;
         };
         assert_ne!(signature(&tool(vec![])), signature(&tool(vec![Detail::Output("x".into())])));
         assert_eq!(all_words(60, 0), "Show all 60 lines");
-        assert_eq!(all_words(240, 4760), "Show 240 of 5000 lines");
+        // Mended for fix95 p4 (b215): 5000 is written 5,000, with the comma every count of the window has from a thousand up.
+        assert_eq!(all_words(240, 4760), "Show 240 of 5,000 lines");
     }
 
     #[test]

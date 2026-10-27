@@ -138,6 +138,30 @@ fn row_counts(counts: (usize, usize), theme: Theme, mono: &SharedString) -> Div 
     counts_chip(counts, theme, mono).text_size(px(THREAD_ROW))
 }
 
+/// What the chip of a search says of how many places it found: `No results`, `1 result`, `1,234 results`.
+pub(super) fn results_words(total: usize) -> String {
+    match total {
+        0 => "No results".to_string(),
+        1 => "1 result".to_string(),
+        n => format!("{} results", crate::diff::thousands(n)),
+    }
+}
+
+/// The last line of a list of places that the card cuts short: `… 12 more places`.
+pub(super) fn more_places_words(hidden: usize) -> String {
+    format!("\u{2026} {} more places", crate::diff::thousands(hidden))
+}
+
+/// What the head of a hunk says when lines of the file lie between it and the hunk before it: `+120 lines`.
+pub(super) fn skip_words(skip: usize) -> String {
+    format!("+{} lines", crate::diff::thousands(skip))
+}
+
+/// What the row of a helper that works under the agent says it has done so far: `3 tools · 12,345 tokens`.
+pub(super) fn metrics_words(tools: u64, tokens: u64) -> String {
+    format!("{} tools \u{b7} {} tokens", crate::chat::grouped(tools), crate::chat::grouped(tokens))
+}
+
 /// What the verb of a row says in place of its own when the call failed, as Cursor says it: `Read attempted` of a read that did not come
 /// to anything and `Edit attempted` of an edit that did not. Nothing is said of any other call that failed (a command that failed is a
 /// command, drawn as the others are), and nothing of one that was stopped or that went well.
@@ -631,9 +655,9 @@ fn hunk_cards(
             let (accept_id, reject_id) = (id_prefix.clone(), id_prefix.clone());
             let (accept_probe, reject_probe) = (id_prefix.clone(), id_prefix.clone());
             let head_label = match (&hunk.path, hunk.skipped_before) {
-                (Some(path), Some(skip)) => format!("{path} \u{b7} +{skip} lines"),
+                (Some(path), Some(skip)) => format!("{path} \u{b7} {}", skip_words(skip)),
                 (Some(path), None) => format!("{path} \u{b7} Hunk {}", h + 1),
-                (None, Some(skip)) => format!("Hunk {} \u{b7} +{skip} lines", h + 1),
+                (None, Some(skip)) => format!("Hunk {} \u{b7} {}", h + 1, skip_words(skip)),
                 (None, None) => format!("Hunk {}", h + 1),
             };
             // What came of a hunk is a word with a little of its colour in the well (solid, no tint laid over it).
@@ -734,15 +758,7 @@ fn search(look: &Look, cx: &App) -> AnyElement {
     let mut chips = Vec::new();
     if finished && look.state != ToolState::Failed {
         let total = found.len() + left;
-        chips.push(chip(
-            match total {
-                0 => "No results".to_string(),
-                1 => "1 result".to_string(),
-                n => format!("{n} results"),
-            },
-            dim(look.theme),
-            None,
-        ));
+        chips.push(chip(results_words(total), dim(look.theme), None));
     }
     let object = code_el(&said, look.theme, look.mono);
     let can_all = found.len() > PLACES;
@@ -770,7 +786,7 @@ fn search(look: &Look, cx: &App) -> AnyElement {
                     .gap(px(S1))
                     .child(places)
                     .children(words)
-                    .when(hidden > 0, |this| this.child(div().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(format!("\u{2026} {hidden} more places")))))
+                    .when(hidden > 0, |this| this.child(div().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(more_places_words(hidden)))))
                     .into_any_element(),
             )
         },
@@ -1666,7 +1682,7 @@ pub(super) fn subagents_roster(
                 } else {
                     sub.assignment.clone()
                 };
-                let metrics = format!("{tools_count} tools \u{b7} {tokens_count} tokens");
+                let metrics = metrics_words(tools_count, tokens_count);
                 let now_badge = current_tool.as_ref().filter(|s| !s.trim().is_empty()).map(|now| {
                     div()
                         .flex_none()

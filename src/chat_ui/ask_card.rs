@@ -885,9 +885,7 @@ fn code_block(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString) 
                 Detail::Added(text) => ("+", text.clone(), theme.text, Some(mix(well, theme.ok, 0.18))),
                 Detail::Removed(text) => ("\u{2212}", text.clone(), theme.text, Some(mix(well, theme.danger, 0.18))),
                 Detail::Same(text) => (" ", text.clone(), dim, None),
-                Detail::Skip(count) => ("\u{2026}", format!("{count} unchanged lines"), dim, None),
-                Detail::More(count) => ("\u{2026}", format!("{count} more lines"), dim, None),
-                Detail::Left(count) => ("\u{2026}", format!("{count} lines left out"), dim, None),
+                Detail::Skip(_) | Detail::More(_) | Detail::Left(_) => ("\u{2026}", super::rows::gap_words(line).unwrap_or_default(), dim, None),
                 Detail::Exit(code) => (" ", format!("exit {code}"), legible_on(theme.danger, well, theme), None),
             };
             div()

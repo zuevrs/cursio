@@ -151,7 +151,13 @@ fn make(kind: Visual, code: &str, colors: Option<&mermaid::Colors>) -> Preview {
 }
 
 fn count_words(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
+    format!("{} {}", crate::diff::thousands(n), if n == 1 { one } else { many })
+}
+
+/// What the head of a table says: how many rows (with a plus where the table was cut) and how many columns, `2 rows · 3 columns`.
+pub(super) fn about_words(rows: usize, cut: bool, columns: usize) -> String {
+    let more = if cut { "+" } else { "" };
+    format!("{}{more} row{} \u{b7} {}", crate::diff::thousands(rows), if rows == 1 { "" } else { "s" }, count_words(columns, "column", "columns"))
 }
 
 fn figure_of(svg: &str, about: String) -> Result<Arc<Figure>, String> {
@@ -439,9 +445,7 @@ impl Table {
 
     /// What the head says: how many rows and columns.
     fn about(&self) -> String {
-        let rows = self.rows.len();
-        let more = if self.cut { "+" } else { "" };
-        format!("{rows}{more} row{} \u{b7} {} column{}", if rows == 1 { "" } else { "s" }, self.header.len(), if self.header.len() == 1 { "" } else { "s" })
+        about_words(self.rows.len(), self.cut, self.header.len())
     }
 }
 
