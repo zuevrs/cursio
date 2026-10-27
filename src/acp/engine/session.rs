@@ -478,6 +478,8 @@ impl Engine {
         if let Some(words) = self.fork_fallback_note.take() {
             self.window(out, chat::Event::Note { text: words, bad: false });
         }
+        // Where the agent was begun again on another account, the Thread says so here, above the turn that is the first of the new session.
+        self.say_switched(out);
         for words in std::mem::take(&mut self.skipped_mcp_notes) {
             let shown = self.look.dim(&words);
             self.note(out, &shown);
