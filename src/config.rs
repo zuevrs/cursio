@@ -1587,6 +1587,22 @@ pub struct Config {
     /// installed which version of that agent is (`update_check.rs`, `update_check/agents.rs`), which it does unless this says `false`
     /// (`check_updates()` is the answer; the file's own word is kept so that a default is not written out).
     pub check_updates: Option<bool>,
+    /// Whether the window moves less than it would: `auto` (the default) follows System Settings, Accessibility, Display, Reduce motion;
+    /// `on` and `off` are Cursio's own word over the system's (`access.rs`).
+    pub reduce_motion: ReduceMotion,
+}
+
+/// What `reduce_motion` says: the system's own switch (`auto`), or Cursio's word over it.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ReduceMotion {
+    /// Whatever System Settings says.
+    #[default]
+    Auto,
+    /// Less motion, whatever the system says.
+    On,
+    /// The usual motion, whatever the system says.
+    Off,
 }
 
 /// What a window does with a tab that an agent opened or asked for: goes to it, or tells the person and leaves the choice to him.
@@ -1666,6 +1682,7 @@ impl Default for Config {
             legacy_rig_tables: 0,
             agents_may_focus: false,
             check_updates: None,
+            reduce_motion: ReduceMotion::Auto,
         }
     }
 }
@@ -1942,8 +1959,16 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # `schemes` beside this one. An id that is not known is "auto".
 # theme = "auto"
 
-# Whether the desktop shows faintly through the window, blurred (macOS).
+# Whether the desktop shows faintly through the window, blurred (macOS). It is
+# off while System Settings asks for Reduce transparency, and the edges of boxes
+# and the dividers are firmer while it asks for Increase contrast (both are read
+# when Cursio starts).
 # glass = false
+
+# Whether the window moves less: "auto" follows System Settings (Accessibility,
+# Display, Reduce motion), "on" and "off" are Cursio's own word over it. Read
+# when Cursio starts or the file changes.
+# reduce_motion = "auto"
 
 # How big the interface is, in per cent: 85 to 140, in steps of 5. The text of
 # the panes has its own size, font.size below. Command-Option-plus, minus and
@@ -4704,3 +4729,6 @@ mod wheel_tests;
 
 #[cfg(test)]
 mod swap_tests;
+
+#[cfg(test)]
+mod access_tests;

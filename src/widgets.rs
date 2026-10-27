@@ -285,7 +285,11 @@ pub fn follow_the_system(cx: &mut App) {
         crate::theme::sync_scrollbar_motion(cx);
         return;
     }
-    ASKED_FOR_LESS.store(cx.reduce_motion(), Ordering::Relaxed);
+    // `reduce_motion = "on" | "off"` is the file's own word over what the library read from the system (`access::motion_reduced`);
+    // `auto` leaves it as it was read.
+    let reduced = crate::access::motion_reduced(crate::access::motion_setting(), cx.reduce_motion());
+    cx.set_reduce_motion(reduced);
+    ASKED_FOR_LESS.store(reduced, Ordering::Relaxed);
     crate::theme::sync_scrollbar_motion(cx);
 }
 

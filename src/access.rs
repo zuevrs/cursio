@@ -1,0 +1,159 @@
+//! What the system says of seeing, and what the window does about it. System Settings, Accessibility, Display has three
+//! switches that matter to a window: Reduce motion (the library reads it into the app, and `widgets::follow_the_system`
+//! follows it), Reduce transparency and Increase contrast (read here). Tern follows all three, and has a word of its own for
+//! motion (System, On, Off) that wins over the system's. Cursio does the same:
+//!
+//! - Reduce transparency turns the `glass` of the window off while it is on (the key stays as the person set it, and the glass
+//!   is there again at the next start when the system no longer asks: `glass_shown`, `glass_on`).
+//! - Increase contrast makes the strokes firmer: the edge of a box and a divider take more of the text's colour
+//!   (`design::edge_step` and `design::line_step`).
+//! - `reduce_motion = "auto" | "on" | "off"` (`config::ReduceMotion`) says on or off over what the system asks (`motion_reduced`);
+//!   `widgets::follow_the_system` applies it each time it follows the system, and a change of the key in the file is applied
+//!   when the window takes the file up.
+//!
+//! Reduce transparency and Increase contrast are read once, when Cursio starts (`start`): macOS tells no one when a switch is
+//! turned, and a window that dressed itself again at each activation would be a second path for the same look. They are for the
+//! next start, which REFERENCE.md says.
+//!
+//! A picture that is drawn offscreen, a test, and every system but macOS read all of them as off, so that a picture or a test
+//! never depends on the settings of the Mac it ran on.
+
+use crate::config::ReduceMotion;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+
+/// What System Settings says of contrast and transparency at the moment of a reading.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Display {
+    /// Increase contrast is on.
+    pub increase_contrast: bool,
+    /// Reduce transparency is on.
+    pub reduce_transparency: bool,
+}
+
+/// Asks the system. It says nothing is asked for offscreen, in a test, and on a system that has no such switch.
+pub fn read() -> Display {
+    #[cfg(all(target_os = "macos", not(feature = "offscreen")))]
+    {
+        if !cfg!(test) {
+            let (increase_contrast, reduce_transparency) = crate::macos::display_options();
+            return Display { increase_contrast, reduce_transparency };
+        }
+    }
+    Display::default()
+}
+
+/// Whether the file's word or the system's switch makes the window move less: the file's `on` and `off` win, and `auto` is what
+/// the system says.
+pub fn motion_reduced(setting: ReduceMotion, system: bool) -> bool {
+    match setting {
+        ReduceMotion::On => true,
+        ReduceMotion::Off => false,
+        ReduceMotion::Auto => system,
+    }
+}
+
+/// Whether the window lets the desktop show through: `glass` is asked for, this build can do it, and the system has not asked
+/// for less transparency.
+pub fn glass_shown(asked: bool, supported: bool, reduce_transparency: bool) -> bool {
+    asked && supported && !reduce_transparency
+}
+
+/// `glass_shown` for this build and for the system as it was when Cursio started: what the window really does with `glass`.
+pub fn glass_on(asked: bool) -> bool {
+    glass_shown(asked, crate::theme::glass_supported(), reduce_transparency())
+}
+
+static CONTRAST: AtomicBool = AtomicBool::new(false);
+static TRANSPARENCY: AtomicBool = AtomicBool::new(false);
+static MOTION: AtomicU8 = AtomicU8::new(0);
+
+/// Whether Increase contrast was on when Cursio started.
+pub fn increase_contrast() -> bool {
+    CONTRAST.load(Ordering::Relaxed)
+}
+
+/// Whether Reduce transparency was on when Cursio started.
+pub fn reduce_transparency() -> bool {
+    TRANSPARENCY.load(Ordering::Relaxed)
+}
+
+/// What `reduce_motion` says now.
+pub fn motion_setting() -> ReduceMotion {
+    match MOTION.load(Ordering::Relaxed) {
+        1 => ReduceMotion::On,
+        2 => ReduceMotion::Off,
+        _ => ReduceMotion::Auto,
+    }
+}
+
+/// Takes the file's word for motion: the next `widgets::follow_the_system` applies it over what the library read.
+pub fn set_motion(setting: ReduceMotion) {
+    MOTION.store(
+        match setting {
+            ReduceMotion::Auto => 0,
+            ReduceMotion::On => 1,
+            ReduceMotion::Off => 2,
+        },
+        Ordering::Relaxed,
+    );
+}
+
+/// Reads what the system says of contrast and transparency, once, when the app starts: before the first theme is made and before
+/// the window opens; and takes the file's word for motion.
+pub fn start(motion: ReduceMotion) {
+    set_motion(motion);
+    let display = read();
+    CONTRAST.store(display.increase_contrast, Ordering::Relaxed);
+    TRANSPARENCY.store(display.reduce_transparency, Ordering::Relaxed);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_files_on_and_off_win_over_the_system_and_auto_is_the_system() {
+        for system in [false, true] {
+            assert!(motion_reduced(ReduceMotion::On, system), "on, system {system}");
+            assert!(!motion_reduced(ReduceMotion::Off, system), "off, system {system}");
+            assert_eq!(motion_reduced(ReduceMotion::Auto, system), system, "auto, system {system}");
+        }
+    }
+
+    #[test]
+    fn reduce_transparency_turns_the_glass_off_and_nothing_else_does() {
+        // All eight combinations of: asked for, possible here, the system asks for less transparency.
+        for (asked, supported, less, shown) in [
+            (true, true, false, true),
+            (true, true, true, false),
+            (true, false, false, false),
+            (true, false, true, false),
+            (false, true, false, false),
+            (false, true, true, false),
+            (false, false, false, false),
+            (false, false, true, false),
+        ] {
+            assert_eq!(glass_shown(asked, supported, less), shown, "asked {asked}, supported {supported}, less transparency {less}");
+        }
+    }
+
+    #[test]
+    fn a_picture_a_test_and_every_run_that_is_not_the_app_read_the_system_as_asking_for_nothing() {
+        assert_eq!(read(), Display::default());
+        assert!(!increase_contrast() && !reduce_transparency());
+        assert_eq!(motion_setting(), ReduceMotion::Auto);
+        assert_eq!(glass_on(true), crate::theme::glass_supported(), "with nothing asked of it the system takes nothing from the glass");
+    }
+
+    #[test]
+    fn increase_contrast_makes_the_edge_and_the_divider_firmer_and_off_is_what_it_always_was() {
+        use crate::design;
+        assert_eq!(design::edge_step(false), design::EDGE_STEP);
+        assert_eq!(design::line_step(false), design::LINE_STEP);
+        assert_eq!((design::EDGE_STEP, design::LINE_STEP), (0.07, 0.06), "what it always was");
+        assert!(design::edge_step(true) > 3.0 * design::edge_step(false), "an edge of 7 per cent becomes one that the eye cannot miss");
+        assert!(design::line_step(true) > 2.0 * design::line_step(false));
+        assert!(design::edge_step(true) > design::line_step(true), "an edge is still firmer than a divider");
+        assert!(design::edge_step(true) <= 0.5, "and still a stroke, not a fill");
+    }
+}

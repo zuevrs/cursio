@@ -69,9 +69,10 @@ impl Look {
         schemes::find(self.remembered[Self::slot(family)]).unwrap_or_else(|| schemes::default_for(family))
     }
 
-    /// Whether the glass is really on: it is asked for, and this build of Cursio can do it.
+    /// Whether the glass is really on: it is asked for, this build of Cursio can do it, and the system has not asked for Reduce
+    /// transparency (`access::glass_on`).
     pub(super) fn glassy(&self) -> bool {
-        self.glass && theme::glass_supported()
+        crate::access::glass_on(self.glass)
     }
 
     /// A scheme as the window shows it, with the glass when that is on.
@@ -186,7 +187,7 @@ impl Workspace {
         }
         self.look.glass = on;
         if theme::glass_supported() {
-            window.set_background_appearance(if on {
+            window.set_background_appearance(if crate::access::glass_on(on) {
                 WindowBackgroundAppearance::Blurred
             } else {
                 WindowBackgroundAppearance::Transparent
