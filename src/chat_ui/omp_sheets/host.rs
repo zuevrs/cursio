@@ -29,6 +29,7 @@ pub(in crate::chat_ui) fn settings_door_calls() -> usize {
 /// What a sheet is of: the names of its controls begin with it.
 pub(in crate::chat_ui) const RESUME: &str = "omp-resume";
 pub(in crate::chat_ui) const MODELS: &str = "omp-models";
+pub(in crate::chat_ui) const HISTORY: &str = "omp-history";
 
 impl ChatView {
     /// What the sheet says, for a test: nothing while it is shut.
@@ -53,12 +54,12 @@ impl ChatView {
 
     /// Where omp keeps its sessions: its own folder (`OMP_CODING_AGENT_DIR`, the active account's, or `.omp/agent`), which is the one that the
     /// Sessions panel reads too. A test names it (`with_test_omp_agent_dir`), and reads no folder of the person's own.
-    fn omp_home(&self) -> Option<PathBuf> {
+    pub(super) fn omp_home(&self) -> Option<PathBuf> {
         crate::acp::omp_rpc::omp_agent_dir()
     }
 
     /// The folder this Thread works in.
-    fn thread_folder(&self, cx: &App) -> Option<PathBuf> {
+    pub(super) fn thread_folder(&self, cx: &App) -> Option<PathBuf> {
         self.terminal.read(cx).cwd.clone().or_else(|| std::env::current_dir().ok())
     }
 
@@ -67,6 +68,7 @@ impl ChatView {
         match sheet {
             crate::chat_offer::Sheet::Resume => self.open_resume_sheet(words, window, cx),
             crate::chat_offer::Sheet::Settings => self.open_settings_by_command(window, cx),
+            crate::chat_offer::Sheet::History => self.open_history_sheet(words, window, cx),
         }
     }
 
@@ -232,7 +234,7 @@ impl ChatView {
     }
 
     /// What the sheet asked of the Thread.
-    fn picker_event(&mut self, event: &SheetEvent, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn picker_event(&mut self, event: &SheetEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             SheetEvent::Close => self.close_picker_sheet(window, cx),
             SheetEvent::Scope(scope) => {
@@ -281,6 +283,7 @@ impl ChatView {
                 }
             }
             Some(MODELS) => self.use_model(&id, window, cx),
+            Some(HISTORY) => self.insert_prompt(id, window, cx),
             _ => {}
         }
     }

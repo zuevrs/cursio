@@ -18,7 +18,7 @@ use crate::workspace::glyph;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, ClickEvent, Context, Div, Entity, EventEmitter, FocusHandle, FontWeight, Hsla, InteractiveElement, IntoElement, KeyDownEvent,
+    AnyElement, AppContext as _, ClickEvent, ClipboardItem, Context, Div, Entity, EventEmitter, FocusHandle, FontWeight, Hsla, InteractiveElement, IntoElement, KeyDownEvent,
     MouseButton, MouseDownEvent, ParentElement, Render, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Subscription, Task, Window, canvas, div,
 };
 use std::cell::Cell;
@@ -32,6 +32,12 @@ const MARGIN: f32 = controls::LG;
 const CARD_ONE: f32 = 40.0;
 const CARD_TWO: f32 = 54.0;
 const LINE: f32 = 32.0;
+/// A line of a table that only tells, and the room that the name of a line has.
+const INFO_LINE: f32 = 30.0;
+const INFO_NAME: f32 = 150.0;
+/// How far in a row of a tree stands for each step of depth, and how many steps are drawn: a deeper row is drawn as deep as the last.
+const STEP: f32 = 14.0;
+const MOST_STEPS: usize = 8;
 /// The room a group's heading takes.
 const HEAD_ROOM: f32 = 28.0;
 /// The preview at the side is this wide at most, and a sheet narrower than `SIDE_FROM` has none (the list takes the width).
@@ -79,6 +85,8 @@ pub(in crate::chat_ui) struct PickerSheet {
     pub(in crate::chat_ui) focus: FocusHandle,
     scroll: ScrollHandle,
     room: Rc<Cell<(f32, f32)>>,
+    /// The copy button that was pressed last (`Props::copies`): its label says `Copied` for as long as the window is open.
+    copied: Option<usize>,
     _search_changes: Subscription,
 }
 
@@ -129,6 +137,7 @@ impl PickerSheet {
             focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
             room: Rc::new(Cell::new((0.0, 0.0))),
+            copied: None,
             _search_changes: changes,
         };
         sheet.reshow(true, cx);
@@ -157,8 +166,9 @@ impl PickerSheet {
     }
 
     /// Where the keyboard goes when the sheet opens: the search, so that the first letter typed is a word of it.
+    /// A window that only tells has no search: the keyboard is the sheet's own, so that Escape reaches it.
     pub(in crate::chat_ui) fn search_focus(&self, cx: &gpui_kit::App) -> FocusHandle {
-        self.search.read(cx).focus.clone()
+        if self.props.no_search { self.focus.clone() } else { self.search.read(cx).focus.clone() }
     }
 
     /// The list that was read for `scope` is handed in: it is what is listed, and the row that was lit stays lit where it is still there.
@@ -233,6 +243,10 @@ impl PickerSheet {
             self.scroll.scroll_to_item(line);
         }
         self.resting = None;
+        // A list of lines has no preview to read for the row that is lit.
+        if matches!(self.props.layout, Layout::Plain | Layout::Info) {
+            return;
+        }
         let Some(item) = self.lit.and_then(|at| self.props.items.get(at)) else { return };
         if item.glance.is_some() || self.glances.contains_key(&item.id) {
             return;
@@ -307,6 +321,14 @@ impl PickerSheet {
         }
     }
 
+    /// A copy button was pressed: what it holds goes on the clipboard, and its label says so.
+    fn copy(&mut self, at: usize, cx: &mut Context<Self>) {
+        let Some(text) = self.props.copies.get(at) else { return };
+        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+        self.copied = Some(at);
+        cx.notify();
+    }
+
     fn click_row(&mut self, at: usize, clicks: usize, cx: &mut Context<Self>) {
         self.lit = Some(at);
         self.lit_moved(false, cx);
@@ -323,7 +345,10 @@ impl PickerSheet {
             .shown
             .items()
             .filter_map(|at| self.props.items.get(at))
-            .map(|item| format!("{}{}", if item.current { "*" } else { "" }, item.label))
+            .map(|item| match (self.props.layout, item.facts.first()) {
+                (Layout::Info, Some(value)) => format!("{}: {value}", item.label),
+                _ => format!("{}{}", if item.current { "*" } else { "" }, item.label),
+            })
             .collect();
         let lit = self.lit.and_then(|at| self.props.items.get(at)).map_or("none".to_string(), |item| item.label.clone());
         let state = match &self.load {
@@ -334,8 +359,9 @@ impl PickerSheet {
         };
         let glance = self.glance().map_or("none".to_string(), |glance| glance.title.clone());
         let buttons: Vec<String> = self.props.actions.iter().map(|action| action.label.clone()).collect();
+        let note = if self.props.note.is_empty() { String::new() } else { format!(" | note \"{}\"", self.props.note) };
         format!(
-            "picker {}: {} | {} | scope {} | search \"{}\" | {} {} | lit {} | glance {} | buttons [{}] | rows [{}]",
+            "picker {}: {} | {} | scope {} | search \"{}\" | {} {} | lit {} | glance {} | buttons [{}]{note} | rows [{}]",
             self.name,
             self.props.title,
             state,
@@ -352,7 +378,13 @@ impl PickerSheet {
 
     /// What stands where a list with no row would be: what the list says of itself, or that the words found none.
     fn empty_words(&self, query: &str) -> String {
-        if query.trim().is_empty() { self.props.empty.clone() } else { format!("No {} match \"{}\"", self.props.noun, query.trim()) }
+        if query.trim().is_empty() {
+            self.props.empty.clone()
+        } else if !self.props.no_match.is_empty() {
+            self.props.no_match.to_string()
+        } else {
+            format!("No {} match \"{}\"", self.props.noun, query.trim())
+        }
     }
 }
 
@@ -397,7 +429,7 @@ impl Render for PickerSheet {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                    let focus = this.search.read(cx).focus.clone();
+                    let focus = this.search_focus(cx);
                     window.focus(&focus, cx);
                     cx.stop_propagation();
                 }),
@@ -495,6 +527,7 @@ impl PickerSheet {
                 }),
             move || title_name.clone(),
         );
+        let tells = self.props.no_search;
         div()
             .flex_none()
             .flex()
@@ -503,8 +536,9 @@ impl PickerSheet {
             .px(px(controls::LG))
             .h(px(52.0))
             .child(title)
-            .child(well)
-            .child(div().flex_none().min_w(px(16.0)).text_size(px(12.0)).text_color(theme.text_faint).child(count))
+            .when(!tells, |head| head.child(well))
+            .when(tells, |head| head.child(div().flex_1().min_w_0()))
+            .when(!tells, |head| head.child(div().flex_none().min_w(px(16.0)).text_size(px(12.0)).text_color(theme.text_faint).child(count)))
             .child(close)
     }
 
@@ -537,8 +571,34 @@ impl PickerSheet {
                     div().flex_none().border_t_1().border_color(rule).child(glance),
                 );
             }
+            Layout::Plain | Layout::Info => {
+                let columns = self.props.layout == Layout::Plain && !self.props.columns.is_empty();
+                body = body
+                    .flex_col()
+                    .when(!self.props.note.is_empty(), |body| body.child(self.note_line()))
+                    .when(columns, |body| body.child(self.column_head()))
+                    .child(div().flex_1().min_h_0().flex().flex_col().child(list));
+            }
         }
         body
+    }
+
+    /// What the window says in plain words under its head: what it cannot show, and where to look for it.
+    fn note_line(&self) -> AnyElement {
+        let theme = self.theme;
+        let name = self.name_of("note");
+        named(
+            div()
+                .flex_none()
+                .px(px(controls::LG))
+                .py(px(controls::SM))
+                .text_size(px(12.0))
+                .line_height(px(17.0))
+                .text_color(theme.text_dim)
+                .child(SharedString::from(self.props.note.clone())),
+            move || name.clone(),
+        )
+        .into_any_element()
     }
 
     /// The names of the columns, over the list of a layout of rows, at the places the facts of a row stand.
@@ -651,6 +711,8 @@ impl PickerSheet {
         let label = label_of(item, &places, &theme);
         let tall = !item.detail.is_empty();
         let name = self.name_of(&format!("row-{n}"));
+        // A table that only tells has no row to light, to point at or to pick.
+        let tells = self.props.layout == Layout::Info;
         let frame = div()
             .id(("omp-picker-row", n))
             .flex_none()
@@ -660,21 +722,26 @@ impl PickerSheet {
             .gap(px(controls::MD))
             .px(px(controls::MD))
             .rounded(px(design::R_CONTROL))
-            .cursor_pointer()
             .when(self.props.layout == Layout::Cards, |row| row.h(px(if tall { CARD_TWO } else { CARD_ONE })))
-            .when(self.props.layout == Layout::Rows, |row| row.h(px(LINE)))
-            .when(lit, |row| row.bg(design::selected(&theme, Tone::Floating)))
-            .when(!lit, |row| row.hover_tone(&theme, Tone::Floating))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                    this.click_row(at, event.click_count, cx);
-                    cx.stop_propagation();
-                }),
-            );
+            .when(matches!(self.props.layout, Layout::Rows | Layout::Plain), |row| row.h(px(LINE)))
+            .when(tells, |row| row.min_h(px(INFO_LINE)).py(px(controls::XS)))
+            .when(!tells, |row| row.cursor_pointer())
+            .when(lit && !tells, |row| row.bg(design::selected(&theme, Tone::Floating)))
+            .when(!lit && !tells, |row| row.hover_tone(&theme, Tone::Floating))
+            .when(!tells, |row| {
+                row.on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                        this.click_row(at, event.click_count, cx);
+                        cx.stop_propagation();
+                    }),
+                )
+            });
         let body = match self.props.layout {
             Layout::Cards => self.card_row(frame, item, label, &theme),
-            Layout::Rows => self.line_row(frame, item, label, &theme),
+            Layout::Rows => self.line_row(frame, item, label, &theme, true),
+            Layout::Plain => self.line_row(frame, item, label, &theme, item.mono),
+            Layout::Info => self.info_row(frame, item, &theme),
         };
         named(body, move || name.clone()).into_any_element()
     }
@@ -711,17 +778,30 @@ impl PickerSheet {
         )
     }
 
-    fn line_row(&self, frame: gpui_kit::Stateful<Div>, item: &Item, label: Div, theme: &Theme) -> gpui_kit::Stateful<Div> {
+    /// A row of one line: the label, the facts in their columns and the mark of the one in use. `mono` is the label in the figures' letters (a
+    /// model's name), and not in the window's own (the words of a prompt).
+    fn line_row(&self, frame: gpui_kit::Stateful<Div>, item: &Item, label: Div, theme: &Theme, mono: bool) -> gpui_kit::Stateful<Div> {
         let theme = *theme;
         let mark = item.mark.as_ref().map(|mark| mark_view(mark, &theme));
+        let ink = if item.faint { theme.text_faint } else { theme.text };
+        let indent = item.depth.min(MOST_STEPS) as f32 * STEP;
         let first = div()
             .flex_1()
             .min_w_0()
             .flex()
             .items_center()
             .gap(px(controls::SM))
+            .when(indent > 0.0, |first| first.child(div().w(px(indent)).flex_none()))
             .children(mark)
-            .child(label.min_w_0().overflow_hidden().whitespace_nowrap().font_family(self.mono.clone()).text_size(px(12.5)).text_color(theme.text))
+            .child(
+                label
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .when(mono, |label| label.font_family(self.mono.clone()).text_size(px(12.5)))
+                    .when(!mono, |label| label.text_size(px(13.0)))
+                    .text_color(ink),
+            )
             .children(item.chips.iter().map(|chip| chip_view(chip, &theme)))
             .children(item.badges.iter().map(|badge| tag(badge, &theme)));
         let mut row = frame.child(first);
@@ -741,6 +821,27 @@ impl PickerSheet {
         }
         // The mark of the one in use, at the end of its row, where the eye reads down.
         row.child(div().w(px(controls::ICON)).flex_none().when(item.current, |slot| slot.child(glyph(assets::CHECK, controls::ICON, theme.ok))))
+    }
+
+    /// A line of a table that only tells: its name in dim words, and what it is after it (`mono` where it is a path or an id).
+    fn info_row(&self, frame: gpui_kit::Stateful<Div>, item: &Item, theme: &Theme) -> gpui_kit::Stateful<Div> {
+        let theme = *theme;
+        let value = item.facts.first().cloned().unwrap_or_default();
+        frame
+            .items_start()
+            .child(div().w(px(INFO_NAME)).flex_none().text_size(px(12.5)).text_color(theme.text_dim).child(SharedString::from(item.label.clone())))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis_middle()
+                    .text_size(px(12.5))
+                    .text_color(theme.text)
+                    .when(item.mono, |value| value.font_family(self.mono.clone()))
+                    .child(SharedString::from(value)),
+            )
     }
 
     /// What is said of the row that is lit: at the side of the list (a session), or under it (a model). It says that it is reading while the
@@ -841,7 +942,8 @@ impl PickerSheet {
 
     /// The keys that work, for the middle of the foot.
     fn hints(&self) -> String {
-        let mut parts = vec!["Up Down move".to_string()];
+        // A table that only tells has no row to move to.
+        let mut parts = if self.props.layout == Layout::Info { Vec::new() } else { vec!["Up Down move".to_string()] };
         for action in &self.props.actions {
             if !action.key.is_empty() {
                 parts.push(format!("{} {}", action.key, action.label.to_lowercase()));
@@ -855,26 +957,32 @@ impl PickerSheet {
         let kind = if action.primary { widgets::Kind::Primary } else if action.what == Do::Close { widgets::Kind::Quiet } else { widgets::Kind::Secondary };
         let what = action.what;
         let part = match what {
-            Do::Pick => "pick",
-            Do::PickOther => "other",
-            Do::Scope => "scope-button",
-            Do::Close => "close-button",
+            Do::Pick => "pick".to_string(),
+            Do::PickOther => "other".to_string(),
+            Do::Scope => "scope-button".to_string(),
+            Do::Close => "close-button".to_string(),
+            Do::Copy(at) => format!("copy-{at}"),
         };
-        let name = self.name_of(part);
+        let name = self.name_of(&part);
         let off = action.off.is_some() || matches!(what, Do::Pick | Do::PickOther) && (self.lit.is_none() || self.load != Load::Ready);
         let reason = action.off;
+        let label = match what {
+            Do::Copy(at) if self.copied == Some(at) => "Copied".to_string(),
+            _ => action.label.clone(),
+        };
         named(
-            widgets::button(SharedString::from(name.clone()), SharedString::from(action.label.clone()), kind, theme)
+            widgets::button(SharedString::from(name.clone()), SharedString::from(label), kind, theme)
                 .disabled(off)
                 .when_some(reason, |button, why| button.tooltip(why))
                 .on_click(cx.listener(
                 move |this, _: &ClickEvent, window, cx| {
-                    let focus = this.search.read(cx).focus.clone();
+                    let focus = this.search_focus(cx);
                     window.focus(&focus, cx);
                     match what {
                         Do::Pick | Do::PickOther => this.pick(what, cx),
                         Do::Scope => this.other_scope(cx),
                         Do::Close => cx.emit(SheetEvent::Close),
+                        Do::Copy(at) => this.copy(at, cx),
                     }
                 },
             )),

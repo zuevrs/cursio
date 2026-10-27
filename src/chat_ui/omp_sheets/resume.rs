@@ -147,6 +147,7 @@ pub(super) fn props_with(sessions: &[Past], scope: Scope, current: Option<&str>,
             Scope::Folder => "No sessions in this folder yet".to_string(),
             Scope::All => "No sessions yet".to_string(),
         },
+        ..Props::default()
     }
 }
 

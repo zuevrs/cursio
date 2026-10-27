@@ -62,6 +62,8 @@ actions!(
         OfferDown,
         OfferAccept,
         OfferClose,
+        // The prompts that were typed in omp's sessions, from the field of a Thread of omp (`ctrl+r`).
+        OpenPromptHistory,
         // The application.
         Minimize,
         Zoom,

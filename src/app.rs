@@ -520,6 +520,8 @@ fn field_keys() -> Vec<KeyBinding> {
         KeyBinding::new("ctrl-h", Backspace, IN),
         KeyBinding::new("ctrl-b", MoveLeft, IN),
         KeyBinding::new("ctrl-f", MoveRight, IN),
+        // omp's own key for its history of prompts, in the Thread's field (an omp Thread only: another agent's field has no use for it).
+        KeyBinding::new("ctrl-r", crate::actions::OpenPromptHistory, COMPOSER),
         // Cursor's key for a paste of the words as they are. In the Thread's field and in the box that edits a message it is the paste that
         // a long text does not fold into a chip; a field that has no use for it takes no action, and the key does nothing there.
         KeyBinding::new("cmd-shift-v", crate::actions::PasteAsText, IN),
