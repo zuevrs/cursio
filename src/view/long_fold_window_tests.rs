@@ -265,6 +265,6 @@ fn a_fold_that_stands_asks_for_no_frame_of_its_own_while_the_pane_is_at_rest(cx:
     pane.fold(cx, 9_300_001, false);
     pane.draw(cx);
     let unfolded = at_rest(cx);
-    let settled = (without.1, folded.1, unfolded.1);
-    assert_eq!(settled, (0, 0, 0), "frames asked for in two seconds at rest, after the first two (with no fold, with one, after it): {without:?}, {folded:?}, {unfolded:?}");
+    // The same as the pane that never had a fold, which is none or whatever the pane asks for by itself.
+    assert_eq!((folded.1, unfolded.1), (without.1, without.1), "frames in two seconds at rest, after the first two (no fold, a fold, none again): {without:?}, {folded:?}, {unfolded:?}");
 }
