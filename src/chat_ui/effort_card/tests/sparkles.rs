@@ -57,7 +57,7 @@ fn no_more_than_the_most_are_ever_alight_and_each_is_small_near_the_handle_and_d
         for landed in [true, false] {
             for k in 0..3000 {
                 let t = k as f32 * 0.01;
-                let all = twinklers(seed, t, landed, ULTRATHINK);
+                let all = twinklers_all(seed, t, landed, ULTRATHINK);
                 assert!(all.len() <= MOST, "seed {seed} at {t} s: {} at once", all.len());
                 for icon in &all {
                     let far = icon.dx.hypot(icon.dy);
@@ -210,10 +210,18 @@ fn a_landing_throws_the_dotted_rays_of_its_window_and_they_are_gone_in_a_second_
         assert!(dotted_rays(seed, Some(1.3), STARFALL).is_empty() && dotted_rays(seed, Some(1.3), EUREKA).is_empty() && dotted_rays(seed, Some(1.3), ULTRATHINK).is_empty());
         assert!(dotted_rays(seed, None, EUREKA).is_empty(), "no landing, no rays");
         assert!(dotted_rays(seed, Some(0.5), COMET).is_empty(), "Comet has rays of its own and not these");
+        // The long rays of Starfall and Eureka (the video's rows of dashes reach 25 points or so) and the short ones of Ultrathink.
         for k in 0..130 {
-            for ray in dotted_rays(seed, Some(k as f32 * 0.01), EUREKA) {
-                assert!((RAY_DOTS.0..=RAY_DOTS.1).contains(&ray.dots) && (0.0..=RAY_PEAK).contains(&ray.alpha), "{ray:?}");
-                assert!((RAY_FROM.0..=RAY_FROM.1).contains(&ray.from), "{ray:?}");
+            for flavour in [EUREKA, STARFALL] {
+                for ray in dotted_rays(seed, Some(k as f32 * 0.01), flavour) {
+                    assert!((LONG_DOTS.0..=LONG_DOTS.1).contains(&ray.dots) && (0.0..=RAY_PEAK).contains(&ray.alpha), "{ray:?}");
+                    assert!((LONG_FROM.0..=LONG_FROM.1).contains(&ray.from) && (ray.pitch - RAY_PITCH).abs() < 1e-6, "{ray:?}");
+                    let reach = ray.from + ray.pitch * (ray.dots - 1) as f32;
+                    assert!((21.0..=32.5).contains(&reach), "{ray:?}: the last dot stands {reach} points out");
+                }
+            }
+            for ray in dotted_rays(seed, Some(k as f32 * 0.01), ULTRATHINK) {
+                assert!((RAY_DOTS.0..=RAY_DOTS.1).contains(&ray.dots) && (RAY_FROM.0..=RAY_FROM.1).contains(&ray.from), "{ray:?}");
             }
         }
     }
@@ -267,7 +275,7 @@ fn the_specks_of_a_landing_are_tiny_dots_that_come_in_a_twentieth_of_a_second_an
             let mut most = 0;
             for k in 0..220 {
                 let t = k as f32 * 0.01;
-                let list = specks(seed, t, true, flavour);
+                let list = specks_all(seed, t, true, flavour);
                 most = most.max(list.len());
                 assert!(list.len() <= SPECK_MOST, "seed {seed} at {t} s: {} specks", list.len());
                 for one in &list {

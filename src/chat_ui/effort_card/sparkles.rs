@@ -44,6 +44,8 @@ pub struct DottedRay {
     pub angle: f32,
     pub from: f32,
     pub dots: usize,
+    /// How far apart the dots are, in points.
+    pub pitch: f32,
     pub alpha: f32,
 }
 
@@ -58,18 +60,21 @@ pub struct Flavour {
     pub rays: usize,
     pub rays_born: (f32, f32),
     pub ray_life: f32,
+    /// Whether the rays are long (Starfall's and Eureka's: from a few points out of the handle's middle to 25 or so, as the video's are, seven to nine dots
+    /// each) and not the short ones of Ultrathink's window (three dots, 14 to 18 points out).
+    pub long_rays: bool,
     pub specks: (f32, f32, f32),
 }
 
 /// Ultrathink's window (2.45 s of the video, which the five kinds that have no window of their own take too): one or two dotted rays in 0.3 to 0.6 s,
 /// and a speck now and then (the video's detector finds as many dots as icons there).
-pub const ULTRATHINK: Flavour = Flavour { density: 1.0, shares: [0.60, 0.80, 0.95], rays: 2, rays_born: (0.30, 0.60), ray_life: 0.55, specks: (0.10, 1.25, 0.15) };
+pub const ULTRATHINK: Flavour = Flavour { density: 1.0, shares: [0.60, 0.80, 0.95], rays: 2, rays_born: (0.30, 0.60), ray_life: 0.55, long_rays: false, specks: (0.10, 1.25, 0.15) };
 /// Comet's window (15.65 s): no icon but a few lone white specks, mostly from 0.6 s on, and the rays that Comet has of its own (`comet_dots`) are not these.
-pub const COMET: Flavour = Flavour { density: 0.25, shares: [0.10, 0.20, 0.30], rays: 0, rays_born: (0.0, 0.0), ray_life: 0.0, specks: (0.55, 1.45, 0.11) };
+pub const COMET: Flavour = Flavour { density: 0.25, shares: [0.10, 0.20, 0.30], rays: 0, rays_born: (0.0, 0.0), ray_life: 0.0, long_rays: false, specks: (0.55, 1.45, 0.11) };
 /// Starfall's window (24.45 s): a few pluses, and five dotted rays that stand from 0.12 s to a second and a bit.
-pub const STARFALL: Flavour = Flavour { density: 0.5, shares: [0.15, 0.85, 0.92], rays: 5, rays_born: (0.12, 0.34), ray_life: 0.80, specks: (0.20, 0.80, 0.12) };
+pub const STARFALL: Flavour = Flavour { density: 0.5, shares: [0.15, 0.85, 0.92], rays: 5, rays_born: (0.12, 0.34), ray_life: 0.80, long_rays: true, specks: (0.20, 0.80, 0.12) };
 /// Eureka's window (37.95 s): a few icons, and seven dotted rays in the first 0.15 s that are gone by 0.7 s.
-pub const EUREKA: Flavour = Flavour { density: 0.35, shares: [0.40, 0.60, 0.75], rays: 7, rays_born: (0.0, 0.15), ray_life: 0.55, specks: (0.05, 0.40, 0.07) };
+pub const EUREKA: Flavour = Flavour { density: 0.35, shares: [0.40, 0.60, 0.75], rays: 7, rays_born: (0.0, 0.15), ray_life: 0.55, long_rays: true, specks: (0.05, 0.40, 0.07) };
 
 /// The grammar of a kind of show: the video's window where it has one and Ultrathink's where it has none.
 pub fn flavour(show: Show) -> Flavour {
@@ -168,6 +173,14 @@ pub fn envelope(age: f32, life: f32) -> f32 {
 /// The icons alight `t` seconds after the handle came to the top stop, for a pane's `seed` (so that two panes do not twinkle alike). `landed`: the
 /// handle came by a move that was seen, so the first wave is there. None before the show began; never more than `MOST`.
 pub fn twinklers(seed: u64, t: f32, landed: bool, flavour: Flavour) -> Vec<Twinkler> {
+    let mut out = twinklers_all(seed, t, landed, flavour);
+    out.truncate(MOST);
+    out
+}
+
+/// What `twinklers` has before it is cut to `MOST`. The schedule never makes more than that (a test reads this and says so), so the cut takes nothing:
+/// it is there so that the bound is the code's and not only the test's.
+pub(super) fn twinklers_all(seed: u64, t: f32, landed: bool, flavour: Flavour) -> Vec<Twinkler> {
     let mut out = Vec::new();
     if t < 0.0 {
         return out;
@@ -234,6 +247,10 @@ pub const RAY_PITCH: f32 = 3.1;
 pub const RAY_FROM: (f32, f32) = (14.0, 18.0);
 pub const RAY_DOTS: (usize, usize) = (3, 3);
 pub const RAY_DOT: f32 = 1.4;
+/// The long rays (`Flavour::long_rays`): at the same pitch, from nearer the handle, with more dots. The video's rays in the windows of Starfall and Eureka
+/// are rows of dashes that reach past the handle's flare to 25 points or so, which three dots at 14 points did not.
+pub const LONG_FROM: (f32, f32) = (7.0, 10.0);
+pub const LONG_DOTS: (usize, usize) = (7, 9);
 
 /// Comet's eight faint rays, which in the video are rows of tiny dots (three, outer one brightest) at 45 degrees apart round the head that stand
 /// out at the peaks of the head's glow and are all but gone between them: how many, how many dots, how far from the middle of the handle the first
@@ -257,6 +274,7 @@ pub fn comet_dots(seed: u64, t: f32) -> Vec<DottedRay> {
                 angle: TAU * i as f32 / COMET_RAYS as f32 + 0.4 + 0.12 * (unit(seed, 293, id, 0) - 0.5),
                 from: COMET_FROM,
                 dots: COMET_DOTS,
+                pitch: RAY_PITCH,
                 alpha: lift * twinkle,
             }
         })
@@ -276,8 +294,9 @@ pub fn dotted_rays(seed: u64, since: Option<f32>, flavour: Flavour) -> Vec<Dotte
                 return None;
             }
             let alpha = RAY_PEAK * smooth(age / RAY_COME) * (1.0 - smooth((age - RAY_HOLD) / (flavour.ray_life - RAY_HOLD)));
-            let dots = RAY_DOTS.0 + (unit(seed, 99, id, 0) * (RAY_DOTS.1 - RAY_DOTS.0 + 1) as f32) as usize;
-            Some(DottedRay { angle: phase + GOLDEN * i as f32, from: between(RAY_FROM, unit(seed, 100, id, 0)), dots: dots.min(RAY_DOTS.1), alpha })
+            let (count, from) = if flavour.long_rays { (LONG_DOTS, LONG_FROM) } else { (RAY_DOTS, RAY_FROM) };
+            let dots = count.0 + (unit(seed, 99, id, 0) * (count.1 - count.0 + 1) as f32) as usize;
+            Some(DottedRay { angle: phase + GOLDEN * i as f32, from: between(from, unit(seed, 100, id, 0)), dots: dots.min(count.1), pitch: RAY_PITCH, alpha })
         })
         .collect()
 }
@@ -294,6 +313,13 @@ pub const SPECK_MOST: usize = 10;
 /// `to`, each up in a twentieth of a second 14 to 26 points from the middle of the handle, drifting out and gone in about half a second. They belong
 /// to a landing that was seen, as the wave does.
 pub fn specks(seed: u64, t: f32, landed: bool, flavour: Flavour) -> Vec<Twinkler> {
+    let mut out = specks_all(seed, t, landed, flavour);
+    out.truncate(SPECK_MOST);
+    out
+}
+
+/// What `specks` has before it is cut to `SPECK_MOST` (see `twinklers_all`).
+pub(super) fn specks_all(seed: u64, t: f32, landed: bool, flavour: Flavour) -> Vec<Twinkler> {
     let (from, to, every) = flavour.specks;
     if !landed || t < from || every <= 0.0 {
         return Vec::new();

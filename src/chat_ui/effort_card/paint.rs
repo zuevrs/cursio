@@ -275,7 +275,7 @@ fn paint_dotted(window: &mut Window, centre: Point<Pixels>, list: &[DottedRay], 
     for ray in list {
         let (sin, cos) = ray.angle.sin_cos();
         for i in 0..ray.dots {
-            let reach = ray.from + sparkles::RAY_PITCH * i as f32;
+            let reach = ray.from + ray.pitch * i as f32;
             let along = if ray.dots > 1 { i as f32 / (ray.dots - 1) as f32 } else { 1.0 };
             window.paint_quad(fill(Bounds::new(at(centre, cos * reach - edge / 2.0, sin * reach - edge / 2.0), size(px(edge), px(edge))), faded(ink, ray.alpha * (0.45 + 0.55 * along))).corner_radii(px(edge / 2.0)));
         }
