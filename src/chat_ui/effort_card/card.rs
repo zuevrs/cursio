@@ -22,6 +22,7 @@
 use super::arrival;
 use super::colours::{self, Colours};
 use super::engine;
+use super::name::{self, Ink};
 use super::paint::{self, CARD_PAD, CARD_W, GAP, PAD, ShowFrame, TRACK_H, Track};
 use super::rhythm::{self, Pace};
 use super::stops::Stops;
@@ -32,12 +33,9 @@ use gpui_kit::base::{Slider as Behaviour, SliderIndicator, SliderTrack};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::{Focusable, FontWeight, Hsla, Subscription};
 use std::time::{Duration, Instant};
-use unicode_segmentation::UnicodeSegmentation;
 
 /// How near an end of the track the stop that is `Recommended` may be and its words stand under it: half of them is 34 points, and the rest is air.
 const RECOMMENDED_NEAR: f32 = 40.0;
-/// How far below its place a letter of a name starts, in points: it rises as it comes in (the pattern of `motion::arrive`).
-const LETTER_RISE: f32 = 5.0;
 /// The most `char`s of a level's name that the head says, with the ellipsis of a cut one among them. The head is 264 points wide inside the block;
 /// the title, the gap and the arrow that puts the level back take some 80 of them, and the name is 15 points on a medium weight, some 8.5 a letter, so
 /// 20 letters are about 170 points and leave air. The agents' own names are short (`Extra High`, `Provider default`: 16): the cut is for a name that
@@ -145,9 +143,12 @@ pub struct EffortCard {
     /// shows no glide from the left end), and the glide it is on.
     at: Option<f32>,
     glide: Option<Glide>,
-    /// The stop whose name is drawn, and when it came, while its letters are still coming in.
+    /// The stop whose name is drawn, and when it came, while it is still coming out of its blur.
     name_stop: Option<usize>,
     name_since: Option<Instant>,
+    /// The name and the ink that were drawn at the last frame, and the ones that a change of name replaced while the old word goes into its blur.
+    name_was: Option<Named>,
+    name_gone: Option<Named>,
     /// When the handle came to the top stop, which is time 0 of the show.
     top_since: Option<Instant>,
     /// Whether the handle was at the top stop at the last frame (none before the first one), how much of the track the grid of the show covers from
@@ -197,6 +198,8 @@ impl EffortCard {
             glide: None,
             name_stop: None,
             name_since: None,
+            name_was: None,
+            name_gone: None,
             top_since: None,
             was_top: None,
             cover: 0.0,
@@ -363,33 +366,29 @@ pub fn shown_name(name: &str) -> String {
     format!("{}\u{2026}", crate::graphemes::head(name, NAME_MOST - 1).trim_end())
 }
 
-/// A letter of the name (a whole grapheme cluster: a letter with its accents, an emoji with its skin tone), `came` of the way in (0 not there,
-/// 1 as written): it grows out of a blur, which is the letter twice more, a little to each side and faint, drawing together as it comes, and it
-/// rises from a little below its place as it does (the offset of the drawing, so that nothing moves under it).
-fn letter(cluster: &str, ink: Hsla, came: f32) -> AnyElement {
-    let cluster = if cluster == " " { "\u{a0}" } else { cluster };
-    let one = |ink: Hsla| div().flex_none().text_color(ink).child(SharedString::from(cluster.to_string()));
-    if came >= 1.0 {
-        return one(ink).into_any_element();
-    }
-    let blur = (1.0 - came) * 3.5;
-    let ghost = |dx: f32| div().absolute().top_0().left(px(dx)).child(one(Hsla { a: ink.a * (1.0 - came) * 0.45, ..ink }));
-    div()
-        .relative()
-        .top(px(LETTER_RISE * (1.0 - came)))
-        .flex_none()
-        .child(ghost(-blur))
-        .child(ghost(blur))
-        .child(div().opacity(came * came).child(one(ink)))
-        .into_any_element()
+/// A name as it was drawn: its words, whether it is the rainbow of a top word, and the colour it is when it is not.
+#[derive(Clone)]
+struct Named {
+    label: String,
+    rainbow: bool,
+    flat: Hsla,
 }
 
-/// The name of the lit level in the colour of its place, its letters coming in where `since` says they still are.
-fn name_of(label: &str, ink: Hsla, since: Option<Duration>) -> Div {
-    let row = div().flex().items_center().whitespace_nowrap();
-    match since {
-        Some(elapsed) => row.children(label.graphemes(true).enumerate().map(|(index, cluster)| letter(cluster, ink, rhythm::letter_in(index, elapsed)))),
-        None => row.text_color(ink).child(SharedString::from(label.to_string())),
+impl EffortCard {
+    /// The name of the lit level: one sharp word, or, for the moments after a change, the new word coming out of its blur over the old one going into
+    /// it. `t` is the show's clock, which turns the rainbow of a top word that has one.
+    fn name_div(&self, now: &Named, age: Option<f32>, t: f32, theme: &Theme) -> Div {
+        let ink = |named: &Named| {
+            if named.rainbow {
+                Ink::Rainbow { t, dark: theme.appearance == Appearance::Dark, card: theme.overlay }
+            } else {
+                Ink::Flat(named.flat)
+            }
+        };
+        let sharp = name::Blur { sigma: 0.0, alpha: 1.0 };
+        let Some(age) = age else { return div().flex().items_center().child(name::blurred(&now.label, ink(now), sharp)) };
+        let old = self.name_gone.as_ref().zip(name::going(age)).map(|(old, blur)| name::gone(&old.label, ink(old), blur));
+        div().relative().flex().items_center().child(name::blurred(&now.label, ink(now), name::coming(age))).children(old)
     }
 }
 
@@ -423,13 +422,18 @@ impl Render for EffortCard {
         };
         // What is drawn is the cut name, and what is said to a screen reader (and to a script) is the whole one.
         let label = shown_name(&said);
+        let named_now = Named { label: label.clone(), rainbow: look.rainbow && shown == stops.top() && look.word.is_some(), flat: colours::colours(&theme, &look, stops.place(shown)).name };
         if self.name_stop != Some(shown) {
+            self.name_gone = if motion { self.name_was.take() } else { None };
             self.name_since = (motion && self.name_stop.is_some()).then_some(now);
             self.name_stop = Some(shown);
         }
-        let name_for = self.name_since.map(|since| now.saturating_duration_since(since)).filter(|&elapsed| elapsed < rhythm::name_takes(label.graphemes(true).count()));
+        self.name_was = Some(named_now.clone());
+        // How long ago the name changed, in seconds, while the word is still coming out of its blur (and the old one is still going into it).
+        let name_for = self.name_since.map(|since| now.saturating_duration_since(since).as_secs_f32()).filter(|&age| age < name::TAKES);
         if name_for.is_none() {
             self.name_since = None;
+            self.name_gone = None;
         }
 
         // ---- the clock of the show, and the one chain of callbacks that asks for the next frame
@@ -470,10 +474,7 @@ impl Render for EffortCard {
             .gap(px(S2))
             .min_w_0()
             .child(named(div().flex_none().text_size(px(MENU_WORDS)).text_color(theme.text_dim).child("Effort"), || "chat-effort-title".to_string()))
-            .child(named(
-                name_of(&label, palette.name, name_for).text_size(px(15.0)).font_weight(FontWeight::MEDIUM).min_w_0().overflow_hidden(),
-                || "chat-effort-name".to_string(),
-            ));
+            .child(named(self.name_div(&named_now, name_for, beat.t, &theme).text_size(px(15.0)).font_weight(FontWeight::MEDIUM).min_w_0(), || "chat-effort-name".to_string()));
         let reset = stops.default.filter(|&default| default != shown).map(|default| {
             named(
                 div()

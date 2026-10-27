@@ -72,6 +72,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // omp: gold, a choice of this table (omp's mark is black and white here, see `mark`); an orbit, as its pi goes round.
     effort_look: EffortLook {
         word: None,
+        rainbow: false,
         show: Show::Orbit,
         handle: Handle::Disc,
         dark: Hue { base: 0xE0A526, glow: 0xFFE39A },

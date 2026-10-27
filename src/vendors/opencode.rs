@@ -74,6 +74,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // OpenCode: terminal green, a choice of this table (its mark has no hue, see `mark`); a block that sweeps the track, as a cursor does.
     effort_look: EffortLook {
         word: None,
+        rainbow: false,
         show: Show::Scan,
         handle: Handle::Square,
         dark: Hue { base: 0x3FCF8E, glow: 0xC6FFE3 },

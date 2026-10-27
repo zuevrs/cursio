@@ -65,6 +65,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // dsh: DeepSeek's blue of its mark (see `mark`), darker on a light ground; a comet.
     effort_look: EffortLook {
         word: None,
+        rainbow: false,
         show: Show::Comet,
         handle: Handle::Disc,
         dark: Hue { base: 0x4D6BFE, glow: 0xA8B9FF },

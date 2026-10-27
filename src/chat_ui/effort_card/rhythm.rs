@@ -2,7 +2,7 @@
 //!
 //! The card asks for a frame in two cases and no other. While the show of the top stop runs (the card is open, the handle is at the top stop,
 //! motion is wanted (`widgets::moves`) and the window is in front) it asks for a frame at each refresh of the display; and the short moves of a
-//! stop being chosen (the handle's glide and the letters of the name coming in) ask the same while they last, a third of a second at most.
+//! stop being chosen (the handle's glide and the name coming out of its blur) ask the same while they last, a third of a second at most.
 //! Anywhere else, at a lower stop, at rest after the moves, with the card shut, with motion off or with the window behind, NO frame is asked
 //! for: a card that nobody touches draws nothing at all.
 //!
@@ -45,10 +45,6 @@ pub fn clock(cx: &App) -> Instant {
 pub const GAP: Duration = Duration::from_millis(15);
 /// How long the handle takes to glide from one stop to another.
 pub const GLIDE: Duration = Duration::from_millis(140);
-/// How long a letter of the name takes to come in, and how much later than the one before it each starts.
-pub const LETTER: Duration = Duration::from_millis(260);
-pub const STAGGER: Duration = Duration::from_millis(24);
-
 /// The glide's curve: fast at first and slowing into the stop, 0 to 1.
 pub fn ease_out(t: f32) -> f32 {
     let left = 1.0 - t.clamp(0.0, 1.0);
@@ -58,18 +54,6 @@ pub fn ease_out(t: f32) -> f32 {
 /// Where the handle is, `elapsed` after it set out from `from` for `to` (both places of the track, 0 to 1).
 pub fn glided(from: f32, to: f32, elapsed: Duration) -> f32 {
     from + (to - from) * ease_out(elapsed.as_secs_f32() / GLIDE.as_secs_f32())
-}
-
-/// How far the `index`th letter of a name has come in, `elapsed` after the name changed: 0 is not there and 1 is as written.
-pub fn letter_in(index: usize, elapsed: Duration) -> f32 {
-    let started = STAGGER * index as u32;
-    let sinced = elapsed.saturating_sub(started).as_secs_f32();
-    ease_out(sinced / LETTER.as_secs_f32())
-}
-
-/// How long a name of `letters` letters takes to come in whole.
-pub fn name_takes(letters: usize) -> Duration {
-    STAGGER * letters.saturating_sub(1) as u32 + LETTER
 }
 
 /// What one frame of the show is and whether it asks for the next one.
@@ -184,22 +168,5 @@ mod tests {
             assert!(place >= last, "it never goes back");
             last = place;
         }
-    }
-
-    #[test]
-    fn the_letters_of_a_name_come_in_one_after_another_and_the_whole_name_is_there_when_it_says() {
-        assert_eq!(letter_in(0, Duration::ZERO), 0.0);
-        for index in 0..8 {
-            let first = letter_in(index, ms(100));
-            let next = letter_in(index + 1, ms(100));
-            assert!(first >= next, "letter {index} is further than the one after it");
-        }
-        for letters in [1_usize, 5, 12] {
-            let done = name_takes(letters);
-            for index in 0..letters {
-                assert_eq!(letter_in(index, done), 1.0, "letter {index} of {letters} is there at {done:?}");
-            }
-        }
-        assert!(name_takes(12) < ms(600), "a long name is whole in well under a second");
     }
 }
