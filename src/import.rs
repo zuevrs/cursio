@@ -14,6 +14,7 @@ mod ghostty;
 mod plist;
 mod wezterm;
 
+use crate::config::{CursorBlink, CursorShapeSetting};
 use crate::config_edit::{self, Change, Pick};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
@@ -176,6 +177,11 @@ pub struct Imported {
     pub notes: Vec<String>,
     /// Things worth seeing before it is agreed to: the text cannot be read on its own background.
     pub warnings: Vec<String>,
+    /// The shape of the cursor, where the other terminal's word for it is one that Cursio has the same of (`cursor_shape`); any other stays in
+    /// `cursor_style` and is said as skipped.
+    pub cursor_shape: Option<CursorShapeSetting>,
+    /// Whether the cursor blinks, where the other terminal's word for it says what one of Cursio's three words says (`cursor_blink`).
+    pub cursor_blink: Option<CursorBlink>,
 }
 
 impl Imported {
@@ -197,6 +203,8 @@ impl Imported {
             skipped: Vec::new(),
             notes: Vec::new(),
             warnings: Vec::new(),
+            cursor_shape: None,
+            cursor_blink: None,
         }
     }
 
@@ -244,7 +252,17 @@ impl Imported {
     /// reason, and the text's contrast is looked at.
     pub(crate) fn finish(mut self) -> Imported {
         if let Some(style) = self.cursor_style.clone() {
-            self.skip(format!("cursor style ({style})"), "Cursio draws the cursor in its own shape");
+            self.skip(
+                format!("cursor style ({style})"),
+                "Cursio's cursor has the shape a program asks for, unless one is set: Settings, Terminal, Cursor, Shape",
+            );
+        }
+        if self.cursor_shape.is_some() {
+            // The other terminals take the shape as the one a program may change (vim does); Cursio's fixed shape is the one that stays.
+            self.notes.push(
+                "the cursor's shape stays as it is set, also where a program asks for another one (vim does): Settings, Terminal, Cursor, Shape: Auto lets a program change it"
+                    .to_string(),
+            );
         }
         if let Some(shell) = self.shell.clone() {
             self.skip(format!("shell ({shell})"), "Cursio starts your login shell, whatever it is");
@@ -282,6 +300,8 @@ impl Imported {
             && self.scrollback.is_none()
             && self.option_as_meta.is_none()
             && self.copy_on_select.is_none()
+            && self.cursor_shape.is_none()
+            && self.cursor_blink.is_none()
     }
 
     /// The name the colours are given in Cursio's list of looks.
@@ -315,6 +335,19 @@ impl Imported {
         }
         if let Some(on) = self.copy_on_select {
             lines.push(("Copy on select", if on { "on".into() } else { "off".into() }));
+        }
+        if let Some(shape) = self.cursor_shape {
+            lines.push(("Cursor shape", shape.word().to_string()));
+        }
+        if let Some(blink) = self.cursor_blink {
+            lines.push((
+                "Cursor blink",
+                match blink {
+                    CursorBlink::Off => "never".into(),
+                    CursorBlink::On => "always".into(),
+                    CursorBlink::Auto => "when a program asks for it".into(),
+                },
+            ));
         }
         lines
     }
@@ -768,6 +801,12 @@ pub fn plan(imported: &Imported) -> Plan {
     if let Some(on) = imported.copy_on_select {
         picks.push(Pick::CopyOnSelect(on));
     }
+    if let Some(shape) = imported.cursor_shape {
+        picks.push(Pick::CursorShape(shape));
+    }
+    if let Some(blink) = imported.cursor_blink {
+        picks.push(Pick::CursorBlink(blink));
+    }
     let scheme = imported.colours.as_ref().map(|palette| {
         SchemeFile::from_palette(scheme_id(imported.source, imported.palette_name.as_deref()), imported.scheme_name(), palette)
     });
@@ -943,8 +982,8 @@ pub fn undo() -> Result<String, String> {
 const USAGE: &str = "usage: cursio import                      which terminals left settings on this Mac (looks at which files exist, reads none)
        cursio import --from ghostty|wezterm|iterm|alacritty|terminal [--file PATH] [--dry-run] [--json]
                               read that terminal's settings and bring them along: its font, size,
-                              colours (as a look of Cursio's own, named \"Imported: ...\"), scrollback
-                              and Option key; what is left behind is listed with the reason.
+                              colours (as a look of Cursio's own, named \"Imported: ...\"), scrollback,
+                              Option key and the cursor's shape and blink; what is left behind is listed with the reason.
                               --dry-run reads and says, and writes nothing; --file reads that file
                               (a .itermcolors, a Ghostty theme, an Alacritty colour file) and not
                               the terminal's own. The config is copied to config.toml.cursio-backup-TIME first
@@ -967,6 +1006,7 @@ fn json_of(imported: &Imported, path: &Path) -> serde_json::Value {
         "scrollback": imported.scrollback,
         "option_as_meta": imported.option_as_meta,
         "copy_on_select": imported.copy_on_select,
+        "cursor": { "shape": imported.cursor_shape.map(CursorShapeSetting::word), "blink": imported.cursor_blink.map(CursorBlink::word) },
         "keybinds": imported.keybinds_note,
         "skipped": imported.skipped.iter().map(|skipped| serde_json::json!({ "what": skipped.what, "why": skipped.why })).collect::<Vec<_>>(),
         "notes": imported.notes,
@@ -1431,3 +1471,5 @@ mod cluster_cut_tests;
 mod scheme_id_tests;
 #[cfg(test)]
 mod name_cut_tests;
+#[cfg(test)]
+mod cursor_tests;

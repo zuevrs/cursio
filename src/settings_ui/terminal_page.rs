@@ -3,6 +3,22 @@
 
 use super::*;
 
+/// What each of the cursor's rows says under its title, and the words a search for it goes by: the page and its search read the same ones.
+pub(super) const CURSOR_SHAPE: (&str, &str) = (
+    "Auto is what the program asks for",
+    "cursor shape block rounded soft corners bar beam underline caret terminal pane auto program asks stays whatever it asks outline without the keyboard",
+);
+pub(super) const CURSOR_BLINK: (&str, &str) = (
+    "Auto blinks when the program asks for it",
+    "cursor blink blinking flash steady caret terminal pane off on auto program asks reduced motion in the pane that has the keyboard",
+);
+pub(super) const CURSOR_FADE: (&str, &str) = (
+    "A blinking cursor fades in and out and does not switch",
+    "cursor fade fades smooth soft blink blinking opacity ease terminal pane in out switch",
+);
+/// The fade's line while the blink is off: the fade does nothing then.
+const CURSOR_FADE_IDLE: &str = "Does nothing while Blink is off";
+
 impl SettingsView {
     pub(super) fn appearance_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let config = &self.config;
@@ -263,6 +279,7 @@ impl SettingsView {
         ]
         .into_iter()
         .chain(self.font_items(window, cx))
+        .chain(self.cursor_items(cx))
         .chain([
             Item::Heading("History on disk"),
             self.row(
@@ -282,6 +299,64 @@ impl SettingsView {
             ),
         ])
         .collect()
+    }
+
+    /// The part of the Terminal page that is about the cursor (`cursor_kit`): what shape it is, whether it blinks and whether the blink fades.
+    fn cursor_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
+        let terminal = &self.config.terminal;
+        let shape = self.segments(
+            "cursor-shape",
+            &[
+                ("Auto", config::CursorShapeSetting::Auto),
+                ("Block", config::CursorShapeSetting::Block),
+                ("Rounded", config::CursorShapeSetting::Rounded),
+                ("Bar", config::CursorShapeSetting::Bar),
+                ("Underline", config::CursorShapeSetting::Underline),
+            ],
+            terminal.cursor_shape,
+            Pick::CursorShape,
+            cx,
+        );
+        let blink = self.segments(
+            "cursor-blink",
+            &[("Off", config::CursorBlink::Off), ("On", config::CursorBlink::On), ("Auto", config::CursorBlink::Auto)],
+            terminal.cursor_blink,
+            Pick::CursorBlink,
+            cx,
+        );
+        // The fade does nothing while the cursor does not blink, and its switch has the look of what cannot be used then. It still turns, so
+        // that the choice can be made first and the blink after it.
+        let fade_matters = self.fade_matters();
+        let fade = self.switch("cursor-fade", terminal.cursor_fade, Pick::CursorFade, cx);
+        let fade = if fade_matters { fade } else { Switched { el: fade.el.opacity(controls::DISABLED), flip: fade.flip } };
+        vec![
+            Item::Heading("Cursor"),
+            self.row("Shape", CURSOR_SHAPE.0, CURSOR_SHAPE.1, shape),
+            self.row("Blink", CURSOR_BLINK.0, CURSOR_BLINK.1, blink),
+            self.row("Fade", self.fade_words(), CURSOR_FADE.1, fade),
+        ]
+    }
+
+    /// What the fade row says under its title: what it does, or that it does nothing while the blink is off (the search table says the same).
+    pub(super) fn fade_words(&self) -> &'static str {
+        if self.fade_matters() { CURSOR_FADE.0 } else { CURSOR_FADE_IDLE }
+    }
+
+    /// Whether the fade can show: it is the blink's, and a cursor that never blinks has none.
+    fn fade_matters(&self) -> bool {
+        self.config.terminal.cursor_blink != config::CursorBlink::Off
+    }
+
+    /// What the cursor rows say, for tests and scripts: what is chosen, and whether the fade row has the look of what does nothing.
+    pub(super) fn describe_cursor(&self) -> String {
+        let terminal = &self.config.terminal;
+        format!(
+            "  cursor: shape {}, blink {}, fade {}{}\n",
+            terminal.cursor_shape.word(),
+            terminal.cursor_blink.word(),
+            if terminal.cursor_fade { "on" } else { "off" },
+            if self.fade_matters() { "" } else { " (dimmed: the blink is off)" },
+        )
     }
 
     /// The installed families, as the system lists them (asked once).

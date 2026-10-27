@@ -1212,6 +1212,7 @@ impl SettingsView {
             + &self.tools_describe()
             + &self.login_item_describe()
             + &self.describe_keyboard()
+            + &self.describe_cursor()
     }
 
     /// What the font section says, for tests: what is chosen, and what that comes to.
@@ -3475,6 +3476,9 @@ impl SettingsView {
                     None,
                 ),
                 ("Font preview", String::new(), "font preview sample terminal", None),
+                ("Shape", terminal_page::CURSOR_SHAPE.0.to_string(), terminal_page::CURSOR_SHAPE.1, None),
+                ("Blink", terminal_page::CURSOR_BLINK.0.to_string(), terminal_page::CURSOR_BLINK.1, None),
+                ("Fade", self.fade_words().to_string(), terminal_page::CURSOR_FADE.1, None),
                 (
                     "Keep each pane\u{2019}s history on disk",
                     "Restores the last 5,000 lines after a restart; off deletes them".to_string(),

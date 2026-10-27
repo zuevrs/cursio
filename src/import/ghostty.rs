@@ -3,6 +3,7 @@
 //! is laid over it.
 
 use super::{Colours, Imported, MOST_LINE, MOST_LINES, Source, colour};
+use crate::config::{CursorBlink, CursorShapeSetting};
 use std::path::{Path, PathBuf};
 
 /// The folders a theme is looked for in, the person's own first.
@@ -143,7 +144,24 @@ pub fn parse(text: &str, theme: &dyn Fn(&str) -> Option<String>) -> Imported {
                 "false" => out.copy_on_select = Some(false),
                 _ => {}
             },
-            "cursor-style" => out.cursor_style = Some(value).filter(|style| !style.is_empty()),
+            // The three shapes that Cursio has the same of; `block_hollow` is an outline that Cursio draws only for a pane without the keyboard, and
+            // no setting says it, so it (and a word that is not Ghostty's) stays as a cursor style that is skipped, with its reason.
+            "cursor-style" => match value.to_ascii_lowercase().as_str() {
+                "block" => out.cursor_shape = Some(CursorShapeSetting::Block),
+                "bar" => out.cursor_shape = Some(CursorShapeSetting::Bar),
+                "underline" => out.cursor_shape = Some(CursorShapeSetting::Underline),
+                _ => out.cursor_style = Some(value).filter(|style| !style.is_empty()),
+            },
+            // `false` is a cursor that does not blink unless a program asks it to, as Cursio's `auto` with nothing asked. `true` is one that blinks
+            // unless a program asks it not to, and Cursio has no blink that starts on and that a program may turn off.
+            "cursor-style-blink" => match value.to_ascii_lowercase().as_str() {
+                "false" => out.cursor_blink = Some(CursorBlink::Auto),
+                "true" => out.skip(
+                    "cursor blink (true)",
+                    "Cursio has no blink that starts on and that a program may turn off: Settings, Terminal, Cursor, Blink has Off, On and Auto",
+                ),
+                _ => {}
+            },
             "command" => out.shell = Some(value).filter(|command| !command.is_empty()),
             "working-directory" => out.working_dir = Some(value).filter(|dir| !dir.is_empty()),
             "background-opacity" => out.opacity = value.parse::<f32>().ok().filter(|opacity| opacity.is_finite()),
@@ -252,7 +270,11 @@ shell-integration = zsh
         assert_eq!(imported.keybinds_note.len(), 1);
         assert!(imported.keybinds_note[0].starts_with("2 key bindings"));
         let skipped: Vec<&str> = imported.skipped.iter().map(|skipped| skipped.what.as_str()).collect();
-        assert!(skipped.iter().any(|what| what.starts_with("cursor style")), "{skipped:?}");
+        // The cursor's shape is not skipped any more (it was, before `cursor_kit`: "cursor style (bar)"): `bar` comes as Cursio's `bar`, and the
+        // note says that the shape stays where a program asks for another.
+        assert_eq!(imported.cursor_shape, Some(CursorShapeSetting::Bar));
+        assert!(!skipped.iter().any(|what| what.starts_with("cursor style")), "{skipped:?}");
+        assert!(imported.notes.iter().any(|note| note.contains("shape stays as it is set")), "{:?}", imported.notes);
         assert!(skipped.iter().any(|what| what.starts_with("window opacity")), "{skipped:?}");
         assert!(skipped.iter().any(|what| what.starts_with("1 more font families")), "{skipped:?}");
         assert!(skipped.iter().any(|what| what.starts_with("2 other settings")), "{skipped:?}");

@@ -2,6 +2,7 @@
 //! plain values), and the colour files that either of them `import`s.
 
 use super::{Colours, Imported, MOST_LINE, MOST_LINES, Source, colour};
+use crate::config::{CursorBlink, CursorShapeSetting};
 use std::path::Path;
 
 /// The text of a colour file that a config names (`import = ["~/.config/alacritty/themes/nord.toml"]`): only a file under
@@ -44,6 +45,29 @@ fn colours_of(root: &toml::Table, colours: &mut Colours) {
     colours.selection_fg = text(table.get("selection"), "text").or(colours.selection_fg);
     eight(table.get("normal"), 0, colours);
     eight(table.get("bright"), 8, colours);
+}
+
+/// What `cursor.style` says of the cursor: its `shape` (`Block`, `Underline` or `Beam`, which is Cursio's `bar`) and its `blinking` (`Never`, `Off`,
+/// `On` or `Always`), as far as Cursio has the same. `Never` and `Always` are a cursor that never or always blinks, whatever a program asks, as
+/// Cursio's `off` and `on`; `Off` is one that does not blink until a program asks it to, as `auto` with nothing asked; `On` is one that blinks until
+/// a program asks it not to, which Cursio has no word for, so it is skipped with its reason, as is a shape that is none of the three.
+fn set_cursor(out: &mut Imported, shape: Option<&str>, blinking: Option<&str>) {
+    match shape.map(str::to_ascii_lowercase).as_deref() {
+        Some("block") => out.cursor_shape = Some(CursorShapeSetting::Block),
+        Some("underline") => out.cursor_shape = Some(CursorShapeSetting::Underline),
+        Some("beam") => out.cursor_shape = Some(CursorShapeSetting::Bar),
+        _ => out.cursor_style = shape.map(str::to_string),
+    }
+    match blinking.map(str::to_ascii_lowercase).as_deref() {
+        Some("never") => out.cursor_blink = Some(CursorBlink::Off),
+        Some("off") => out.cursor_blink = Some(CursorBlink::Auto),
+        Some("always") => out.cursor_blink = Some(CursorBlink::On),
+        Some("on") => out.skip(
+            "cursor blink (On)",
+            "Cursio has no blink that starts on and that a program may turn off: Settings, Terminal, Cursor, Blink has Off, On and Auto",
+        ),
+        _ => {}
+    }
 }
 
 /// `alacritty.toml`, with the colour files that it imports read by `read_import` (the first of them is under the others).
@@ -99,11 +123,10 @@ pub fn parse_toml(text: &str, read_import: &dyn Fn(&str) -> Option<String>) -> I
     if let Some(save) = section("selection").and_then(|selection| selection.get("save_to_clipboard")).and_then(toml::Value::as_bool) {
         out.copy_on_select = Some(save);
     }
-    out.cursor_style = section("cursor")
-        .and_then(|cursor| cursor.get("style"))
-        .and_then(|style| style.as_table().and_then(|table| table.get("shape")).or(Some(style)))
-        .and_then(toml::Value::as_str)
-        .map(str::to_string);
+    let style = section("cursor").and_then(|cursor| cursor.get("style"));
+    let shape = style.and_then(|style| style.as_table().and_then(|table| table.get("shape")).or(Some(style))).and_then(toml::Value::as_str);
+    let blinking = style.and_then(toml::Value::as_table).and_then(|table| table.get("blinking")).and_then(toml::Value::as_str);
+    set_cursor(&mut out, shape, blinking);
     let program = section("terminal").and_then(|terminal| terminal.get("shell")).or_else(|| section("shell").map(|_| &root["shell"]));
     out.shell = program
         .and_then(|shell| shell.as_table().and_then(|table| table.get("program")).or(Some(shell)))
@@ -195,6 +218,9 @@ pub fn parse_yaml(text: &str) -> Imported {
         _ => None,
     };
     out.copy_on_select = get("selection.save_to_clipboard").map(|word| word == "true");
+    // The older file says `cursor: style: Beam`, the newer one has `shape:` and `blinking:` under `style:` (an inline `{ ... }` is a value that this
+    // small reader of YAML does not follow, and is said as it stands).
+    set_cursor(&mut out, get("cursor.style.shape").or_else(|| get("cursor.style")), get("cursor.style.blinking"));
     out.shell = get("shell.program").or_else(|| get("shell")).map(str::to_string);
     for what in unread {
         out.skip(what, "it is written in a form that this small reader of YAML does not follow");
@@ -266,7 +292,12 @@ action = "CreateNewWindow"
         assert_eq!(palette.ansi[15], [0xec, 0xef, 0xf4]);
         assert_eq!(imported.keybinds_note.len(), 1);
         let skipped: Vec<&str> = imported.skipped.iter().map(|skipped| skipped.what.as_str()).collect();
-        assert!(skipped.iter().any(|what| what.starts_with("cursor style (Beam)")), "{skipped:?}");
+        // The cursor's shape is not skipped any more (it was, before `cursor_kit`: "cursor style (Beam)"): Beam comes as Cursio's `bar`. Its
+        // blinking = "On" has no twin (a cursor that blinks until a program asks it not to), and is the one thing of the cursor that is skipped.
+        assert_eq!(imported.cursor_shape, Some(CursorShapeSetting::Bar));
+        assert!(!skipped.iter().any(|what| what.starts_with("cursor style")), "{skipped:?}");
+        assert!(skipped.iter().any(|what| what.starts_with("cursor blink (On)")), "{skipped:?}");
+        assert_eq!(imported.cursor_blink, None);
         assert!(skipped.iter().any(|what| what.starts_with("shell (/bin/zsh)")), "{skipped:?}");
         assert!(skipped.iter().any(|what| what.starts_with("window opacity")), "{skipped:?}");
         assert!(imported.notes.iter().any(|note| note.contains("only one Option key")));

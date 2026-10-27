@@ -296,6 +296,12 @@ pub enum Pick {
     /// Whether Cursio asks GitHub and the places of the installed agents, once a day when it starts, which versions are the newest
     /// (`check_updates`: on unless the file says not).
     CheckUpdates(bool),
+    /// The shape of the cursor of a pane: what the program asks for, or one that stays whatever it asks (`terminal.cursor_shape`).
+    CursorShape(config::CursorShapeSetting),
+    /// Whether the cursor of a pane blinks: never, always, or when the program asks (`terminal.cursor_blink`).
+    CursorBlink(config::CursorBlink),
+    /// Whether a blinking cursor fades and does not switch (`terminal.cursor_fade`).
+    CursorFade(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -527,6 +533,9 @@ impl Pick {
             Pick::ShowThoughts(on) => one("", "show_thoughts", Setting::Bool(*on)),
             Pick::NewPage(on) => one("", "new_page", Setting::Bool(*on)),
             Pick::CheckUpdates(on) => one("", "check_updates", Setting::Bool(*on)),
+            Pick::CursorShape(shape) => one("terminal", "cursor_shape", Setting::Text(shape.word().to_string())),
+            Pick::CursorBlink(blink) => one("terminal", "cursor_blink", Setting::Text(blink.word().to_string())),
+            Pick::CursorFade(on) => one("terminal", "cursor_fade", Setting::Bool(*on)),
         }
     }
 }
