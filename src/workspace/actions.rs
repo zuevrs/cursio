@@ -145,6 +145,13 @@ impl Workspace {
                     view.update(cx, |view, cx| view.block_command(command, cx));
                 }
             }
+            // The fold of a long output: the pane in front does it, and the window says so when the pane has none.
+            Command::FoldLongOutput => {
+                let folded = self.focused_pane().map(|pane| pane.view.clone()).is_some_and(|view| view.update(cx, |view, cx| view.fold_long_output(cx)));
+                if !folded {
+                    self.say_here("No long output here".to_string(), false, cx);
+                }
+            }
             Command::ReportProblem => self.report_problem(cx),
             Command::ForwardPort => self.computer_do(crate::settings_ui::Computing::Forward, cx),
             Command::UpdateThere => self.computer_do(crate::settings_ui::Computing::Update, cx),

@@ -160,6 +160,9 @@ pub enum Command {
     CopyLastOutput,
     /// What the command under the pointer printed, selected.
     SelectBlockOutput,
+    /// The output of a command that printed more than two screens, folded to its first and last rows, or shown whole again: of the command
+    /// under the pointer, or of the last one that has such an output.
+    FoldLongOutput,
     /// A file for the person who looks after Cursio to read, made here and sent nowhere: what runs, with the secrets taken out.
     ReportProblem,
     /// The tab in front kept among the tabs of its project, whatever its shell does.
@@ -354,6 +357,7 @@ impl Command {
         Command::SelectLastOutput,
         Command::CopyLastOutput,
         Command::SelectBlockOutput,
+        Command::FoldLongOutput,
         Command::ReportProblem,
         Command::ForwardPort,
         Command::UpdateThere,
@@ -478,6 +482,7 @@ impl Command {
             Command::SelectLastOutput => "Select the output of the last command",
             Command::CopyLastOutput => "Copy the output of the last command",
             Command::SelectBlockOutput => "Select the output of the command under the pointer",
+            Command::FoldLongOutput => "Fold or unfold long output",
             Command::ReportProblem => "Report a problem...",
             Command::ForwardPort => "Forward a port...",
             Command::UpdateThere => "Update Cursio there",
@@ -652,6 +657,7 @@ impl Command {
             | Command::OpenGuide
             | Command::ToggleSecureKeyboardEntry
             | Command::ReleaseNotes
+            | Command::FoldLongOutput
             | Command::PointAtScreen => return None,
             Command::ZoomPane | Command::UnzoomPane => "⇧⌘↩",
             Command::Quit => "⌘Q",
@@ -765,6 +771,7 @@ impl Command {
             Command::SelectLastOutput => "command block result printed text shell mark highlight iterm",
             Command::CopyLastOutput => "command block result printed text shell mark clipboard iterm",
             Command::SelectBlockOutput => "command block result printed text shell mark highlight mouse hover click",
+            Command::FoldLongOutput => "collapse expand hide show fold unfold long output command block result printed lines flood scroll screens more shell mark",
             Command::ReportProblem => "report problem bug issue feedback support help diagnostics doctor logs zip file send broken crash",
             Command::ForwardPort => "port forward tunnel ssh localhost dev server web remote computer machine open browser preview",
             Command::UpdateThere => "update upgrade install put copy cursio remote computer machine build version different roll back",
@@ -3423,6 +3430,19 @@ mod tests {
         // The price is on the row, so that it is not found out afterwards.
         let row = Entry::command(Command::RailOverFullScreen);
         assert!(row.detail.as_deref().is_some_and(|detail| detail.contains("Dock icon")), "{:?}", row.detail);
+    }
+
+    #[test]
+    fn folding_a_long_output_is_found_by_the_words_for_it_and_sits_with_the_other_commands_of_a_block_with_no_key() {
+        assert_eq!(Command::FoldLongOutput.title(), "Fold or unfold long output");
+        let at = |wanted: Command| Command::ALL.iter().position(|command| *command == wanted);
+        assert_eq!(at(Command::FoldLongOutput), at(Command::SelectBlockOutput).map(|at| at + 1), "next to the command that selects the output under the pointer");
+        assert_eq!(Command::ALL.iter().filter(|command| **command == Command::FoldLongOutput).count(), 1);
+        assert!(Command::FoldLongOutput.shortcut().is_none() && !Command::FoldLongOutput.opens_a_list());
+        let entries: Vec<Entry> = Command::ALL.iter().copied().map(Entry::command).collect();
+        for query in ["fold or unfold long output", "fold long", "long output", "collapse", "flood"] {
+            assert!(scheme_titles(&entries, query).iter().any(|title| title == "Fold or unfold long output"), "{query}");
+        }
     }
 
     #[test]

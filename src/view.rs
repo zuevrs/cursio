@@ -2831,6 +2831,25 @@ impl TerminalView {
         self.select_output_at_pointer(cx);
     }
 
+    /// The palette's `Fold or unfold long output`: the block the pointer is on, when that block has the fold, else the last finished block of
+    /// the pane that has it (`long_fold::pick`), folded, or shown whole when it is folded now. Whether there was one, so that the window can
+    /// say so when there was none. It reads every block of the pane and not the ones in view: the last long output is likely far above.
+    pub fn fold_long_output(&mut self, cx: &mut Context<Self>) -> bool {
+        let at = self.pointer.map(|position| self.grid_point(position, cx).0.line);
+        let key = {
+            let terminal = self.terminal.read(cx);
+            let term = terminal.term.lock();
+            long_fold::pick(&cmdblocks::ticks(&term, term.topmost_line(), term.bottommost_line()), at)
+        };
+        match key {
+            Some(key) => {
+                self.set_fold(key, None, cx);
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Renders inline terminal images (Kitty graphics `ESC _ G` and iTerm2 `OSC 1337`) anchored to their grid cells.
     fn images_view(&self, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         probe::forget_named("term-image-");
@@ -3525,8 +3544,6 @@ mod jump_button_window_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(all(test, feature = "offscreen"))]
-<<<<<<< HEAD
 mod wheel_window_tests;
-=======
+#[cfg(all(test, feature = "offscreen"))]
 mod long_fold_window_tests;
->>>>>>> e25dcf82 (l1: Fold Long Output, a lens for a finished block of more than two screens that shows its first and last eight rows and one row that says how many are left out)

@@ -80,6 +80,21 @@ impl Pane {
         cx.update(|cx| self.view.read(cx).fold.clone())
     }
 
+    /// What the palette's command does in this pane: whether there was an output to fold or to show.
+    fn ask_to_fold(&self, cx: &mut TestAppContext) -> bool {
+        cx.update(|cx| self.view.update(cx, |view, cx| view.fold_long_output(cx)))
+    }
+
+    /// The pointer is on this row of the pane, near its left edge.
+    fn point_at_row(&self, cx: &mut TestAppContext, row: usize) {
+        cx.update(|cx| {
+            self.view.update(cx, |view, _| {
+                let at = view.geometry;
+                view.pointer = Some(point(at.bounds.origin.x + px(4.0), at.bounds.origin.y + at.cell.height * (row as f32 + 0.5)));
+            })
+        });
+    }
+
     /// The left button, pressed and let go at this point of the window.
     fn press(&self, cx: &mut TestAppContext, (x, y): (f32, f32)) {
         cx.update_window(self.handle, |_, window, cx| {
@@ -149,29 +164,69 @@ fn a_folded_block_is_its_ends_and_one_row_that_a_press_shows_the_rest_of(cx: &mu
 }
 
 #[gpui_kit::test]
-fn the_wheel_goes_past_a_fold_as_past_one_row(cx: &mut TestAppContext) {
+fn the_wheel_goes_past_a_fold_as_past_one_row_and_stops_where_the_history_does(cx: &mut TestAppContext) {
     let _guard = crate::probe::lock_window();
     let mut pane = Pane::open(cx);
     pane.count(cx, 3_000, 9_100_001);
+    // Rows below the fold, more than a pane of the test window is tall once the fold has made the long output a few rows: the pane is
+    // at the foot of them, and has the fold far above.
+    pane.count(cx, 90, 9_100_101);
+    pane.count(cx, 90, 9_100_201);
     pane.fold(cx, 9_100_001, true);
     pane.draw(cx);
     let rows_of = |cx: &mut TestAppContext| cx.update(|cx| pane.terminal.read(cx).fold_screen()).expect("a fold").rows;
-    // One row up, again and again: what was the row above the last one is the last one, whether it is a line, or the fold, or the
-    // line beyond it, and the pane never gets stuck on the same rows while the fold goes by.
-    let mut seen_the_fold_last = false;
-    for _ in 0..40 {
+    let top = cx.update(|cx| pane.terminal.read(cx).term.lock().grid().topmost_line().0);
+    // One row up, again and again: every row of the pane moves down by one, whether the row that comes in at the top is a line or the
+    // fold or a line beyond it, until the first row of the pane is the first of the history, and there the wheel stops.
+    let (mut ups, mut seen_the_fold) = (0, false);
+    loop {
         let before = rows_of(cx);
         cx.update(|cx| pane.terminal.read(cx).scroll_rows(1));
         let after = rows_of(cx);
-        let wanted = before[before.len() - 2];
-        assert_eq!(after.last(), Some(&wanted), "one row up");
-        seen_the_fold_last |= matches!(wanted, long_fold::Shown::More(_));
+        if after == before {
+            break;
+        }
+        assert_eq!(after[1..], before[..before.len() - 1], "one row up, the {ups}th time");
+        seen_the_fold |= after.iter().any(|shown| matches!(shown, long_fold::Shown::More(_)));
+        ups += 1;
+        assert!(ups < 1_000, "the pane goes on for ever");
     }
-    assert!(seen_the_fold_last, "the fold went by as a row of its own");
-    // And back down by as many.
-    for _ in 0..40 {
+    assert!(ups > 20 && seen_the_fold, "the fold went by as a row of its own, in {ups} rows");
+    assert_eq!(rows_of(cx)[0], long_fold::Shown::Line(top), "the pane stopped with the first line of the history on its first row");
+    // The wheel that is turned on at the top does not run ahead of the pane: the same number of rows down is where the pane began.
+    for _ in 0..20 {
+        cx.update(|cx| pane.terminal.read(cx).scroll_rows(1));
+    }
+    for _ in 0..ups {
         cx.update(|cx| pane.terminal.read(cx).scroll_rows(-1));
     }
     let live = cx.update(|cx| pane.terminal.read(cx).term.lock().grid().display_offset());
     assert_eq!(live, 0, "the same number of rows down is where the pane began");
+}
+
+#[gpui_kit::test]
+fn the_palette_command_folds_the_block_under_the_pointer_and_else_the_last_long_one_and_says_when_there_is_none(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
+    let mut pane = Pane::open(cx);
+    pane.draw(cx);
+    assert!(!pane.ask_to_fold(cx), "a pane that has printed nothing has no output to fold");
+
+    // Two long outputs with a short one between them, each far over two screens of the pane.
+    pane.count(cx, 400, 9_200_001);
+    pane.count(cx, 3, 9_200_101);
+    pane.count(cx, 400, 9_200_201);
+    pane.draw(cx);
+    assert!(pane.ask_to_fold(cx), "with the pointer nowhere the last long output is the one");
+    assert!(pane.is_folded(cx, 9_200_201) && !pane.is_folded(cx, 9_200_001));
+    assert!(pane.ask_to_fold(cx), "the same command shows it whole again");
+    assert!(!pane.is_folded(cx, 9_200_201) && !pane.is_folded(cx, 9_200_001));
+
+    // The pane is at the top of its history, where the first block begins, and the pointer is on a row of it.
+    cx.update(|cx| pane.terminal.read(cx).term.lock().scroll_display(Scroll::Top));
+    pane.draw(cx);
+    pane.point_at_row(cx, 3);
+    assert!(pane.ask_to_fold(cx));
+    assert!(pane.is_folded(cx, 9_200_001) && !pane.is_folded(cx, 9_200_201), "the block under the pointer, and not the last");
+    assert!(pane.ask_to_fold(cx));
+    assert!(!pane.is_folded(cx, 9_200_001), "and the same block is shown whole by the same command");
 }
