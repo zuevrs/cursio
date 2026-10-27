@@ -1451,7 +1451,7 @@ impl SettingsView {
                 self.stop_recording(cx);
                 self.pick(Pick::Shortcut(which, None), cx);
             }
-            key => match hotkey::spec_for(key, held.control, held.alt, held.shift, held.platform) {
+            key => match hotkey::spec_for_pressed(key, held.control, held.alt, held.shift, held.platform) {
                 Err(why) => {
                     self.refused = Some(why);
                     cx.notify();
