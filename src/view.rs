@@ -329,6 +329,8 @@ pub struct TerminalView {
     /// Lines of eased steps that have not moved yet (positive is up into the history) and the timer that moves them.
     eased: i32,
     easing: Option<Task<()>>,
+    /// When the selection was last copied: its cells flash for a moment (`copy_flash`).
+    pub(crate) copy_flash: crate::copy_flash::Flash,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -426,6 +428,7 @@ impl TerminalView {
             smooth_scroll: false,
             eased: 0,
             easing: None,
+            copy_flash: crate::copy_flash::Flash::default(),
             _subscriptions: subscriptions,
         }
     }
@@ -1875,8 +1878,18 @@ impl TerminalView {
         };
         let chars = text.chars().count();
         cx.write_to_clipboard(ClipboardItem::new_string(text));
-        cx.emit(TerminalViewEvent::Copied(chars));
+        self.copied(chars, cx);
         true
+    }
+
+    /// What was selected went to the clipboard: the cells that were copied flash, where motion is wanted (`copy_flash`), and whoever holds
+    /// the view says `Copied`. A second copy begins the flash again.
+    fn copied(&mut self, chars: usize, cx: &mut Context<Self>) {
+        if crate::widgets::moves() {
+            self.copy_flash.start(crate::widgets::now());
+        }
+        cx.emit(TerminalViewEvent::Copied(chars));
+        cx.notify();
     }
 
     fn paste(&mut self, _: &PasteClipboard, _window: &mut Window, cx: &mut Context<Self>) {
@@ -2652,7 +2665,7 @@ impl TerminalView {
         if let Some(text) = text {
             let chars = text.chars().count();
             cx.write_to_clipboard(ClipboardItem::new_string(text));
-            cx.emit(TerminalViewEvent::Copied(chars));
+            self.copied(chars, cx);
         }
         if selected {
             cx.notify();
@@ -3354,6 +3367,8 @@ mod tests {
 
 #[cfg(all(test, feature = "offscreen"))]
 mod hint_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod copy_flash_window_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(all(test, feature = "offscreen"))]

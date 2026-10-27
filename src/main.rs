@@ -146,6 +146,8 @@ mod compose;
 #[cfg(feature = "gui")]
 mod controls;
 #[cfg(feature = "gui")]
+mod copy_flash;
+#[cfg(feature = "gui")]
 mod tsp_view;
 #[cfg(feature = "gui")]
 mod design;

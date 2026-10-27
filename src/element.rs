@@ -64,6 +64,8 @@ pub struct Layout {
     rects: Vec<(Bounds<Pixels>, Hsla)>,
     selection: Vec<Bounds<Pixels>>,
     selection_color: Hsla,
+    /// What is left of the flash of a copy (1 to 0), and the colour laid over the selection at its start (`copy_flash`).
+    flash: (f32, Hsla),
     /// Where text found by the find bar is, and whether it is the current one.
     found: Vec<(Bounds<Pixels>, bool)>,
     found_colors: (Hsla, Hsla),
@@ -992,18 +994,27 @@ impl Element for TerminalElement {
 
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
 
+        // The cells of a copy flash while they are selected: `copy_flash` says how much is left, and has nothing for a pane that was
+        // not copied from.
+        // accent: press — the colour of a link in the terminal's text, and of the flash of the cells that were copied (a cue of a moment)
+        let accent = theme.accent;
+        let flash = match selection_rects.is_empty() {
+            true => 0.0,
+            false => self.view.read(cx).copy_flash.strength(crate::widgets::now()),
+        };
+
         Layout {
             cell_h: px(cell_h),
             hitbox,
             reporting_mouse: mode.intersects(TermMode::MOUSE_MODE),
             rects,
+            flash: (flash, if flash > 0.0 { crate::copy_flash::peak(&palette, accent) } else { palette.selection }),
             selection: selection_rects,
             selection_color: palette.selection,
             found,
             found_colors: (theme.find_match, theme.find_current),
             link,
-            // accent: press — the colour of a link in the terminal's text
-            link_color: theme.accent,
+            link_color: accent,
             lines,
             underlines: underlines_out,
             fitted,
@@ -1073,6 +1084,17 @@ impl Element for TerminalElement {
             }
             for rect in &layout.selection {
                 window.paint_quad(fill(*rect, layout.selection_color));
+            }
+            // The cells that were just copied light up over the selection and fade, in the same layer, under the text. Where the clock is
+            // stepped by hand (`CURSIO_MOTION=step`) the next frame is the script's, and nothing asks for one.
+            let (left, flash) = layout.flash;
+            if left > 0.0 {
+                for rect in &layout.selection {
+                    window.paint_quad(fill(*rect, flash.opacity(left)));
+                }
+                if !crate::widgets::step_mode() {
+                    window.request_animation_frame();
+                }
             }
 
             // A block cursor goes under the text, which is redrawn in the
