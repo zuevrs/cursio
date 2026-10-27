@@ -260,6 +260,8 @@ mod watch;
 #[cfg(feature = "gui")]
 mod welcome_ui;
 #[cfg(feature = "gui")]
+mod wheel;
+#[cfg(feature = "gui")]
 mod widgets;
 #[cfg(feature = "gui")]
 mod workspace;

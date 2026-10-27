@@ -88,7 +88,7 @@ The rest are in tables of their own; a table is a section of the file (`[font]`)
 | Section | Keys | What it is for |
 | --- | --- | --- |
 | `[font]` | `family`, `size`, `fallback`, `ligatures`, `line_height`, `weight` | The font of the panes |
-| `[terminal]` | `scrollback`, `option_as_meta`, `visual_bell`, `copy_on_select`, `terminal_min_contrast`, `paste_confirm`, `history_at_once`, `history_file`, `suggest`, `tab_menu`, `shell_integration`, `command_blocks`, `transient_prompts`, `notify_commands`, `scrollback_saved` | What a pane does: its history, the Option key, the bell, copy on select, zsh's history, suggestions, the Tab menu, shell integration, command blocks |
+| `[terminal]` | `scrollback`, `option_as_meta`, `visual_bell`, `copy_on_select`, `terminal_min_contrast`, `paste_confirm`, `history_at_once`, `history_file`, `suggest`, `tab_menu`, `shell_integration`, `command_blocks`, `transient_prompts`, `notify_commands`, `scrollback_saved`, `scroll_speed`, `smooth_scroll` | What a pane does: its history, the Option key, the bell, copy on select, zsh's history, suggestions, the Tab menu, shell integration, command blocks, and the wheel: `scroll_speed` is how far a turn of it scrolls as a factor (1 as it always was, from 0.25 to 5; Option held makes it five times as far again), `smooth_scroll` eases the steps of a wheel that has notches (a trackpad is always direct, and with less motion asked for in the system the steps are whole) |
 | `[window]` | `width`, `height` | The size the window opens at |
 | `[hotkey]` | `enabled`, `key`, `style`, `height`, `hide_on_blur`, `over_fullscreen` | A key that shows Cursio from anywhere, and hides it again |
 | `[menubar]` | `icon` | An icon in the menu bar |
