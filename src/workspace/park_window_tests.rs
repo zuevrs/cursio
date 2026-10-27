@@ -155,8 +155,8 @@ fn parking_does_not_fall_over_in_the_odd_places(cx: &mut TestAppContext) {
         ws.open_hand(window, cx);
         assert!(ws.park.hand.is_some());
         let before = ws.parked_panes.len();
-        assert!(ws.park_pane(4, window, cx) || ws.tabs.is_empty() == false);
-        assert!(ws.parked_panes.len() >= before);
+        assert!(ws.park_pane(4, window, cx));
+        assert_eq!(ws.parked_panes.len(), before + 1);
         if let Some(hand) = &ws.park.hand {
             assert!(hand.picked < ws.parked_panes.len());
         }
@@ -384,7 +384,7 @@ fn parking_is_not_a_closing_and_touches_nothing_of_the_pane(cx: &mut TestAppCont
         let ws = view.read(cx);
         assert!(ws.closed.is_empty(), "the one-pane tab is not in the list of the tabs that can be reopened");
         assert_eq!(ws.panes[&1].mark, crate::mark::Mark::parse("coral:rocket"));
-        assert!(!ws.panes[&1].terminal.read(cx).exited.is_some());
+        assert!(ws.panes[&1].terminal.read(cx).exited.is_none());
     });
 }
 
