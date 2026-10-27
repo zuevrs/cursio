@@ -248,7 +248,7 @@ fn rest_el(verb: &str, rest: &str) -> Div {
 fn line_el(shown: &Shown, theme: Theme) -> AnyElement {
     let line = &shown.line;
     let verb: AnyElement = if widgets::moves() {
-        ShimmerText::new(line.verb.clone()).id("chat-live-shimmer").duration(widgets::Dur::SHIMMER).spread(widgets::SHIMMER_SPREAD).into_any_element()
+        widgets::Shimmer::new(line.verb.clone()).id("chat-live-shimmer").into_any_element()
     } else {
         SharedString::from(line.verb.clone()).into_any_element()
     };

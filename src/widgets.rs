@@ -277,8 +277,8 @@ pub fn parse_motion_mode(var: Option<&str>) -> MotionMode {
 
 /// Takes what the system says of motion, which the library has read into the app: at the start, and each time the
 /// window is brought up, since macOS tells no one when it is switched. In `CURSIO_MOTION=step`, `cx.reduce_motion()`
-/// is turned on so GPUI's own `with_animation` and `ShimmerText` render their steady end state rather than sampling
-/// wall-clock `Instant::now()`, while `ASKED_FOR_LESS` stays false so `moves()` and `Eased` step with `widgets::now()`.
+/// is turned on so GPUI's own `with_animation` renders its steady end state rather than sampling wall-clock `Instant::now()`,
+/// while `ASKED_FOR_LESS` stays false so `moves()`, `Eased` and `Shimmer` step with `widgets::now()`.
 pub fn follow_the_system(cx: &mut App) {
     if step_mode() {
         cx.set_reduce_motion(true);
@@ -1644,9 +1644,14 @@ pub fn spinner(size: f32, color: gpui_kit::Hsla, id: impl Into<ElementId>) -> An
 /// The highlight half-width of the text shimmer as a fraction of the label's width (`0.4` gives a full band of `0.8` of the label).
 pub const SHIMMER_SPREAD: f32 = 0.4;
 
+// The word that shimmers while an agent works, and the pace that asks for its frames (`src/widgets/shimmer.rs`, fix104 g1): the library's
+// `ShimmerText` asked for one at every refresh of the display, this asks for `SHIMMER_FPS` of the second.
+mod shimmer;
+pub use shimmer::{Shimmer, pace as shimmer_pace};
+
 /// Where the shimmer band is along its sweep (`0.0..=1.0`) at `elapsed` into a repeating `Dur::SHIMMER` (1000 ms) cycle:
 /// a linear sweep over the first 0.9 of the period (900 ms), followed by a 0.1 rest (100 ms) at `1.0`.
-/// (`ShimmerText` in `gpui-component` runs a continuous linear sweep without a rest hook, leaving the 0.1 rest out.)
+/// (`ShimmerText` in `gpui-component` runs a continuous linear sweep without a rest hook, leaving the 0.1 rest out; `Shimmer` is read from this.)
 pub fn shimmer_phase(elapsed: Duration) -> f32 {
     let period_ns = Dur::SHIMMER.as_nanos();
     if period_ns == 0 {
@@ -3172,5 +3177,7 @@ mod tip_tests;
 mod hostile_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod idle_frames_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod shimmer_window_tests;
 #[cfg(test)]
 mod initials_tests;

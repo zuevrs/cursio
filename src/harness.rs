@@ -158,10 +158,10 @@
 //! ```
 //!
 //! In `CURSIO_MOTION=step`, `wait` is wall time (use `wait_for` for agent/PTY readiness) and only `tick`, `motionstrip`,
-//! and `track` advance `widgets::now()`. GPUI's `with_animation` and `ShimmerText` render their steady end state
+//! and `track` advance `widgets::now()`. GPUI's `with_animation` renders its steady end state
 //! (`cx.reduce_motion() == true` is set by `follow_the_system` in `step` mode so GPUI never samples wall-clock
-//! `Instant::now()`), while Cursio's `Eased`, `Rolling`, `MotionReveal`, and workspace transitions step deterministically
-//! with `widgets::now()`.
+//! `Instant::now()`), while Cursio's `Eased`, `Rolling`, `MotionReveal`, `Shimmer` (the band is where the stepped clock says), and
+//! workspace transitions step deterministically with `widgets::now()`.
 
 use crate::config::SummonStyle;
 use crate::shell::Shell;

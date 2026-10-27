@@ -22,7 +22,7 @@ use gpui_kit::component::{Disableable as _, Sizable as _, Size};
 use gpui_kit::prelude::FluentBuilder as _;
 use crate::scale::px;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Context, Div, Entity, EventEmitter, FocusHandle, FontWeight, InteractiveElement,
+    AnimationExt as _, AnyElement, App, ClickEvent, Context, Div, Entity, EventEmitter, FocusHandle, FontWeight, InteractiveElement,
     IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div,
 };
 
@@ -685,6 +685,18 @@ fn skeleton(theme: Theme, phase: Option<f32>) -> Div {
     )
 }
 
+/// The skeleton as the wait for a session draws it. Where its band moves, the frames are asked for by a timer at the pace of the word's
+/// shimmer (`widgets::shimmer_pace`, 24 a second) and the bars are laid out again for where the band is each time (it is read from the one
+/// clock of the window's motion, as the word's is); it asked the display for every frame before, 60 or 120 a second, to move a band that
+/// changes its place 22 times in 900 ms (fix104 g1). Where motion is not wanted the bars are plain, and in a run that steps the clock by hand
+/// they are where the clock says and nothing is asked for: the script draws its own frames.
+pub(crate) fn paced_skeleton(theme: Theme) -> AnyElement {
+    if !widgets::moves() || widgets::step_mode() {
+        return skeleton(theme, skeleton_phase()).into_any_element();
+    }
+    div().with_animation("chat-state-skeleton-pace", widgets::shimmer_pace(), move |_, _| skeleton(theme, skeleton_phase())).into_any_element()
+}
+
 impl States {
     pub fn new(terminal: Entity<Terminal>, look: Look, mono: SharedString, local: bool, cx: &mut Context<Self>) -> States {
         let subscriptions = vec![cx.observe(&terminal, |this, _, cx| {
@@ -1006,7 +1018,7 @@ impl States {
         }
         // The lines to come, under the words. They are drawn only here, and when the first row is there the list is drawn and this
         // is not: they are gone in that frame, and nothing fades.
-        room.child(skeleton(self.look.theme, skeleton_phase())).into_any_element()
+        room.child(paced_skeleton(self.look.theme)).into_any_element()
     }
 
     /// The card of a Thread that did not open, or whose program is not installed: the one thing in the room. It says so, says why in
@@ -1632,16 +1644,11 @@ pub fn stopped_line_words(raw_words: &str) -> String {
 }
 
 impl Render for States {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The controls of a state that was left are not there any more.
         forget_named("chat-state-");
         forget_named("chat-ended-install");
         let state = self.state(cx);
-        // The shimmer of the skeleton asks for the next frame as long as the state lasts. A run that steps the clock by hand draws
-        // its own frames; where motion is not wanted nothing passes over the bars.
-        if has_skeleton(&state) && widgets::moves() && !widgets::step_mode() {
-            window.request_animation_frame();
-        }
         let (who, cwd, commands, loaded, total) = {
             let terminal = self.terminal.read(cx);
             let (who, cwd, commands, loaded, total) = terminal

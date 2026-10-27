@@ -363,7 +363,7 @@ pub(super) fn verb_el(verb: String, state: ToolState, ix: usize, theme: Theme) -
     let ink = if running && !moves { theme.text } else { dim(theme) };
     let word = div().flex_none().text_size(px(THREAD_ROW)).text_color(ink);
     if running && moves {
-        word.child(ShimmerText::new(verb).id(("tool-shimmer", ix)).duration(widgets::Dur::SHIMMER).spread(widgets::SHIMMER_SPREAD)).into_any_element()
+        word.child(widgets::Shimmer::new(verb).id(("tool-shimmer", ix))).into_any_element()
     } else {
         word.child(SharedString::from(verb)).into_any_element()
     }
