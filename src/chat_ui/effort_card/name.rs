@@ -41,6 +41,15 @@ fn smooth(x: f32) -> f32 {
     u * u * (3.0 - 2.0 * u)
 }
 
+/// How near to a stop the handle has to be, as a share of the way between two stops, for the name to be the stop's: the name is of the stop that the
+/// handle has come to (`build73_effort_signatures`, t3: in the video's drag the new word is at its widest blur 17 ms after the handle lands).
+pub const NEAR: f32 = 0.2;
+
+/// Whether the handle, `place` along the track, has come to the stop at `stop` (the stops are `spacing` apart).
+pub fn comes_to(place: f32, stop: f32, spacing: f32) -> bool {
+    (place - stop).abs() <= NEAR * spacing.abs()
+}
+
 /// The blur of the new word by the seconds since the name changed, as the video's frames give it (measure.tsv, "label blur": 2.5 pt, 1.5, 1.0,
 /// 0.37 and 0.12 at 0, 33, 67, 100 and 133 ms), joined by straight lines and gone at `COMES`: a curve of one power was too slow at the end.
 const SHARPENS: [(f32, f32); 6] = [(0.0, SIGMA_MOST), (0.033, 1.5), (0.067, 1.0), (0.100, 0.37), (0.133, 0.12), (COMES, 0.0)];
@@ -175,6 +184,16 @@ pub fn gone(label: &str, ink: Ink, blur: Blur) -> Div {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_name_is_of_the_stop_that_the_handle_has_come_to_and_not_of_the_one_it_is_half_way_to() {
+        // Five stops, a quarter of the track apart: the handle is within a fifth of that (5 hundredths) of the top stop, and not before.
+        let spacing = 0.25;
+        assert!(!comes_to(0.875, 1.0, spacing), "half way between two stops it has come to neither");
+        assert!(!comes_to(0.93, 1.0, spacing), "seven hundredths short of it is still on the way");
+        assert!(comes_to(0.96, 1.0, spacing) && comes_to(1.0, 1.0, spacing), "four hundredths short and on it");
+        assert!(comes_to(0.71, 0.75, spacing) && !comes_to(0.65, 0.75, spacing), "the same on the way down: the stop's side does not matter");
+    }
 
     #[test]
     fn the_new_word_comes_out_of_the_widest_blur_to_a_sharp_whole_word_in_the_videos_time() {

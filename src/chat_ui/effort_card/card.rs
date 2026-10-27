@@ -457,6 +457,9 @@ impl Render for EffortCard {
         // 17 ms after the handle lands, it does not change at the press). Under the hand the name follows the stop under it, as before.
         let name_at = match self.name_stop {
             Some(was) if !held && self.glide.is_some() => was.min(stops.top()),
+            // Under the hand the name follows the stop that the handle has COME TO: it changes once the handle is within a fifth of the way between two
+            // stops of the new one, and not at the middle of the way (in a drag of 800 points a second that was 50 ms before the handle landed).
+            Some(was) if held && was != shown && !name::comes_to(place, stops.place(shown), stops.place(1) - stops.place(0)) => was.min(stops.top()),
             _ => shown,
         };
         let stop = &stops.stops[name_at];
