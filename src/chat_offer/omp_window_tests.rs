@@ -30,6 +30,30 @@ fn typed_resume_in_a_thread_of_omp_is_its_window_with_the_words_after_it() {
 }
 
 #[test]
+fn typed_settings_in_a_thread_of_omp_is_the_sheet_of_its_settings_in_any_case_and_with_words_after_it() {
+    let talk = thread_of("omp", &["compact"]);
+    assert_eq!(said(&talk, &[], "/settings"), Said::Sheet(Sheet::Settings, String::new()));
+    assert_eq!(said(&talk, &[], "/Settings"), Said::Sheet(Sheet::Settings, String::new()));
+    assert_eq!(said(&talk, &[], "  /settings   theme "), Said::Sheet(Sheet::Settings, "theme".to_string()));
+    assert_eq!(said(&talk, &[], "/settingsx"), Said::Agent);
+    assert_eq!(said(&talk, &[], "/settings\nand then"), Said::Agent);
+    // The `/` menu lists it once, as its own row (`with_settings`): it is not among the windows that the menu lists as rows.
+    assert!(!Sheet::ALL.contains(&Sheet::Settings));
+    assert_eq!(Sheet::listed(&talk, "settings"), None);
+    assert_eq!(Sheet::named(&talk, "settings"), Some(Sheet::Settings));
+    let raw = offers(&talk, &[], "settings", 8);
+    assert!(raw.iter().all(|row| !matches!(row, Offer::Window(_))), "{raw:?}");
+    // What the agent says it has under that name is the agent's, as for every window.
+    assert_eq!(said(&thread_of("omp", &["settings"]), &[], "/settings"), Said::Agent);
+    assert_eq!(tier3_action(Some(Product::Omp), "settings"), Tier3Action::OpenTerminal, "the row of the screen's commands still goes to the screen");
+    // Another agent keeps the way it had.
+    for who in ["Claude Code", "Codex", "Gemini", "Cursor Agent", "OpenCode", "pi", "dsh"] {
+        assert!(!matches!(said(&thread_of(who, &[]), &[], "/settings"), Said::Sheet(..)), "{who}");
+        assert_eq!(Sheet::named(&thread_of(who, &[]), "settings"), None, "{who}");
+    }
+}
+
+#[test]
 fn a_thread_that_is_not_omps_keeps_the_way_to_the_terminal_it_had() {
     for who in ["Claude Code", "Codex", "Gemini", "Cursor Agent", "OpenCode", "pi"] {
         let talk = thread_of(who, &[]);

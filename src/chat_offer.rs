@@ -459,24 +459,36 @@ pub struct Away {
 pub enum Sheet {
     /// `/resume`: the sessions of the agent, to go back to one.
     Resume,
+    /// `/settings`: omp's settings, which are a sheet of this window already (`omp_settings`, b289). It is not in `ALL`: the `/` menu has a row of
+    /// its own for it (`with_settings`), and a typed `/settings` is the same sheet.
+    Settings,
 }
 
 impl Sheet {
     /// Every window there is.
     pub const ALL: [Sheet; 1] = [Sheet::Resume];
 
-    /// The window that `name` opens in this thread, where its agent has one.
-    pub fn named(talk: &Talk, name: &str) -> Option<Sheet> {
+    /// The window that `name` opens in this thread, where its agent has one, among those that the `/` menu lists as rows of their own.
+    pub fn listed(talk: &Talk, name: &str) -> Option<Sheet> {
         if talk.terminal() != Some(Product::Omp) {
             return None;
         }
         Sheet::ALL.into_iter().find(|sheet| sheet.name().eq_ignore_ascii_case(name))
     }
 
+    /// The window that a typed command opens in this thread: those of `listed`, and omp's settings.
+    pub fn named(talk: &Talk, name: &str) -> Option<Sheet> {
+        Sheet::listed(talk, name).or_else(|| {
+            let is_omp = talk.terminal() == Some(Product::Omp);
+            (is_omp && Sheet::Settings.name().eq_ignore_ascii_case(name)).then_some(Sheet::Settings)
+        })
+    }
+
     /// The command that opens it, as it is typed after the slash.
     pub fn name(self) -> &'static str {
         match self {
             Sheet::Resume => "resume",
+            Sheet::Settings => "settings",
         }
     }
 
@@ -484,6 +496,7 @@ impl Sheet {
     pub fn about(self) -> &'static str {
         match self {
             Sheet::Resume => "Look through the sessions and go back to one",
+            Sheet::Settings => "Open omp's settings",
         }
     }
 }
@@ -673,7 +686,7 @@ pub fn offers(talk: &Talk, skills: &[Skill], typed: &str, most: usize) -> Vec<Of
         let terminal = talk.screen;
         rows.extend(
             screen_only(talk)
-                .filter(|name| name.starts_with(typed.as_str()) && !taken(name) && !talk.has(skills, name) && Sheet::named(talk, name).is_none())
+                .filter(|name| name.starts_with(typed.as_str()) && !taken(name) && !talk.has(skills, name) && Sheet::listed(talk, name).is_none())
                 .map(|name| Offer::TerminalOnly(Away { name, terminal })),
         );
     }
@@ -1620,7 +1633,8 @@ mod tests {
 
     #[test]
     fn a_command_of_the_agents_screen_that_is_typed_is_never_said_to_the_model() {
-        assert_eq!(said(&omp(), &[], "/settings"), Said::Away("settings"));
+        // `/settings` was a command of this kind until omp's settings became a sheet of the window (b289, build66 o6): it opens that sheet now.
+        assert_eq!(said(&omp(), &[], "/settings"), Said::Sheet(Sheet::Settings, String::new()));
         assert_eq!(said(&omp(), &[], "/Login now"), Said::Away("login"));
         assert_eq!(said(&dsh(), &[], "/theme"), Said::Away("theme"));
         // What the agent says it has is its own, and so is a skill of that name: it is the user's.

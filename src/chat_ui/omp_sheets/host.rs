@@ -47,6 +47,17 @@ impl ChatView {
     pub(in crate::chat_ui) fn open_sheet(&mut self, sheet: crate::chat_offer::Sheet, words: &str, window: &mut Window, cx: &mut Context<Self>) {
         match sheet {
             crate::chat_offer::Sheet::Resume => self.open_resume_sheet(words, window, cx),
+            crate::chat_offer::Sheet::Settings => self.open_settings_by_command(window, cx),
+        }
+    }
+
+    /// `/settings` typed in the Thread of omp: the sheet of its settings, which the gear of the footer and the row of the `/` menu open too. A Thread
+    /// that has no such sheet says where the command is, as it did before the sheet.
+    fn open_settings_by_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.settings_door(cx).is_some() {
+            self.toggle_settings(window, cx);
+        } else if let Some(talk) = self.talk(cx) {
+            self.quiet(&crate::chat_offer::away_words(&talk.who, "settings", talk.screen), cx);
         }
     }
 
