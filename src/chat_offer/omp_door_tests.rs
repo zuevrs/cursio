@@ -1,0 +1,57 @@
+//! What the row of a command of omp's screen says that choosing it does (b298). Choosing it sends the pane to omp's Terminal and types
+//! nothing there (`run_away`), so a row that said "Open in Terminal" read as a command that is run in the Terminal and answered in the Thread.
+//! Until a command has a window of its own over the Thread (`Sheet`), the row of omp names the Terminal that it opens.
+
+use super::*;
+
+fn thread_of(who: &str, screen: bool) -> Talk {
+    let mut log = ChatLog { who: who.into(), ready: true, ..ChatLog::default() };
+    log.items = vec![Item::User { text: "hello".into(), queued: false, files: Vec::new() }];
+    Talk { screen, ..Talk::of(&log, true) }
+}
+
+fn badges(talk: &Talk, typed: &str) -> Vec<(String, Option<String>)> {
+    offers(talk, &[], typed, 40)
+        .iter()
+        .filter(|row| matches!(row, Offer::TerminalOnly(_)))
+        .map(|row| (row.title(), row.badge().map(str::to_string)))
+        .collect()
+}
+
+#[test]
+fn every_row_of_omps_screen_says_that_it_opens_omps_terminal() {
+    let talk = thread_of("omp", true);
+    // The common list (`login`, `logout`, `setup`) and omp's own (`btw`, `copy`, `loop`): all of them go to the same place.
+    for typed in ["log", "set", "btw", "copy", "loop", "hotkeys"] {
+        let rows = badges(&talk, typed);
+        assert!(!rows.is_empty(), "/{typed} is a command of omp's screen");
+        for (title, badge) in rows {
+            assert_eq!(badge.as_deref(), Some("Open omp's Terminal"), "{title}");
+        }
+    }
+}
+
+#[test]
+fn the_other_agents_rows_say_what_they_said_and_a_row_with_nowhere_to_go_has_no_door() {
+    for who in ["Claude Code", "Codex", "Cursor Agent", "OpenCode", "pi", "Gemini CLI"] {
+        let rows = badges(&thread_of(who, true), "set");
+        assert!(!rows.is_empty() && rows.iter().all(|(_, badge)| badge.as_deref() == Some("Open in Terminal")), "{who}: {rows:?}");
+    }
+    // Omp on another computer: its screen cannot be gone to from here, and the row says so, with no door and no name of one.
+    let far = thread_of("omp", false);
+    let rows = offers(&far, &[], "btw", 40);
+    let [Offer::TerminalOnly(away)] = rows.as_slice() else { panic!("one row of omp's screen: {rows:?}") };
+    assert_eq!((rows[0].badge(), rows[0].note().as_str()), (None, "Not available in a Thread"));
+    assert!(!away.terminal);
+}
+
+#[test]
+fn the_quiet_note_and_the_row_point_to_the_same_place() {
+    // The note that a typed command gets sends the person to the `/` menu, and the row there says where it goes.
+    let talk = thread_of("omp", true);
+    assert_eq!(away_words(&talk.who, "btw", talk.screen), "/btw is a screen of omp's terminal. Choose it from the / menu to open it.");
+    let rows = offers(&talk, &[], "btw", 40);
+    assert_eq!(rows.iter().map(|row| row.badge()).collect::<Vec<_>>(), [Some("Open omp's Terminal")]);
+    // The two words of the label are the name that the card gives the agent and what the pane goes to.
+    assert!(OPEN_OMP_TERMINAL.contains(Product::Omp.spec().display_name) && OPEN_OMP_TERMINAL.ends_with("Terminal"));
+}

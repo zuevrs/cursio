@@ -24,6 +24,8 @@ fn screen_rows(talk: &Talk, typed: &str) -> Vec<(Option<String>, String)> {
 }
 
 const DOOR: &str = "Open in Terminal";
+/// omp's row names the Terminal it goes to (b298, `omp_door_tests`): a pin that the label of its row broke, mended to the new fact.
+const OMP_DOOR: &str = "Open omp's Terminal";
 const NOWHERE: &str = "Not available in a Thread";
 
 #[test]
@@ -79,7 +81,8 @@ fn the_other_agents_have_the_door_they_had_wherever_dsh_is_and_an_unknown_one_ha
                 let talk = Talk::of(&log_of(who), local);
                 assert!(talk.screen, "{who} local {local}");
                 let rows = screen_rows(&talk, "set");
-                assert!(!rows.is_empty() && rows.iter().all(|(badge, _)| badge.as_deref() == Some(DOOR)), "{who} local {local}: {rows:?}");
+                let door = if who == "omp" { OMP_DOOR } else { DOOR };
+                assert!(!rows.is_empty() && rows.iter().all(|(badge, _)| badge.as_deref() == Some(door)), "{who} local {local}: {rows:?}");
             }
         }
         let helper = Talk::of(&log_of("Helper"), true);
