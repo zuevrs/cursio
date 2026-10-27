@@ -1,0 +1,11 @@
+//! The windows that omp opens on its own screen and that this window draws over the Thread (`build66_omp_overlays`): ONE sheet for every
+//! list that has rows to choose from, a search, a scope and buttons. What a sheet lists is plain data (`picker::Props`, shaped on the SDK's
+//! `PickerProps`), made by a function of its own for each window (`resume`) and handed to the sheet by the Thread (`host`), which is where
+//! the files are read, off the window's thread. The sheet (`view`) draws and takes keys and clicks, and knows no file and no agent.
+
+mod host;
+mod picker;
+mod resume;
+mod view;
+
+pub(super) use view::Open;

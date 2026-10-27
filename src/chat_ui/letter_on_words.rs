@@ -84,7 +84,7 @@ impl ChatView {
     /// find is not open and the box that edits an earlier message is not (those take the keyboard for themselves).
     fn field_takes_letters(&self, cx: &App) -> bool {
         let usable = self.terminal.read(cx).chat().is_some_and(|log| (log.ready || self.restarting) && !log.over);
-        usable && self.agent_sheet.is_none() && self.omp_sheet.is_none() && !self.find.is_open() && self.editing.is_none()
+        usable && self.agent_sheet.is_none() && self.omp_sheet.is_none() && self.picker_sheet.is_none() && !self.find.is_open() && self.editing.is_none()
     }
 
     /// The keyboard is on the words of message `ix`: on its stop, or on the text that a press on the words focused inside it (`TextView`), and on

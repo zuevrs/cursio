@@ -1,0 +1,437 @@
+//! The sessions of omp to go back to, as the picker lists them (`/resume`): the rows made of what `sessions` reads of omp's own folder, in the
+//! groups of the day (Today, Yesterday, This week, Earlier), and the preview that goes at the side of the lit one (what was asked first and
+//! how it ended, read from the file and never more than `PREVIEW_CHARS` of each). Nothing here draws or asks omp anything. The file is
+//! omp's: it is read and never written, and a session is never deleted from here (his answer to the question of deleting).
+
+use super::picker::{Action, Badge, Do, Glance, Group, Item, Layout, Mood, Props, Size};
+use crate::assets;
+use crate::elapsed;
+use crate::sessions::{self, Past, Product, Reach};
+use std::path::Path;
+use std::time::SystemTime;
+
+/// Which sessions are listed: those of the Thread's folder, or those of every folder omp has kept any in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Scope {
+    Folder,
+    All,
+}
+
+impl Scope {
+    pub(super) fn other(self) -> Scope {
+        match self {
+            Scope::Folder => Scope::All,
+            Scope::All => Scope::Folder,
+        }
+    }
+
+    /// What a report says of it.
+    pub(super) fn word(self) -> &'static str {
+        match self {
+            Scope::Folder => "folder",
+            Scope::All => "all",
+        }
+    }
+
+    pub(super) fn folder_label(self) -> &'static str {
+        "This folder"
+    }
+
+    pub(super) fn all_label(self) -> &'static str {
+        "All projects"
+    }
+}
+
+/// How many sessions are listed at most: the newest. A list is not a transcript: more than this is a search away.
+pub(super) const MOST_SESSIONS: usize = 200;
+
+/// How many characters of what was asked and what was answered the preview shows, each.
+pub(super) const PREVIEW_CHARS: usize = 1200;
+
+/// The groups of the list, by the day a session was last written to.
+pub(super) const DAYS: [&str; 4] = ["Today", "Yesterday", "This week", "Earlier"];
+
+/// Which of `DAYS` a session of `at` is in, by the calendar days of the person's clock (`offset` is seconds east of UTC): the same day is
+/// Today, the one before Yesterday, the five before that This week, and anything older Earlier. A time that is ahead of this clock (two
+/// clocks that differ) is Today.
+pub(super) fn day_of(now: SystemTime, at: SystemTime, offset: i64) -> usize {
+    let day = |time: SystemTime| -> i64 {
+        let secs = match time.duration_since(SystemTime::UNIX_EPOCH) {
+            Ok(since) => since.as_secs() as i64,
+            Err(before) => -(before.duration().as_secs() as i64),
+        };
+        (secs + offset).div_euclid(86_400)
+    };
+    match day(now) - day(at) {
+        ..=0 => 0,
+        1 => 1,
+        2..=6 => 2,
+        _ => 3,
+    }
+}
+
+/// The folder as a person reads it: the home folder is `~`.
+pub(super) fn folder_words(folder: &Path, home: Option<&Path>) -> String {
+    if let Some(rest) = home.and_then(|home| folder.strip_prefix(home).ok()) {
+        return if rest.as_os_str().is_empty() { "~".to_string() } else { format!("~/{}", rest.display()) };
+    }
+    folder.display().to_string()
+}
+
+/// One row of the list. `current` is the id of the session that this Thread is in now.
+fn row(past: &Past, scope: Scope, current: Option<&str>, now: SystemTime, offset: i64, home: Option<&Path>) -> Item {
+    let size = past.file.as_ref().and_then(|file| std::fs::metadata(file).ok()).map(|meta| meta.len());
+    let is_current = current == Some(past.id.as_str());
+    let folder = folder_words(&past.cwd, home);
+    let mut badges = Vec::new();
+    if is_current {
+        badges.push(Badge::new("current", Mood::Good, "This Thread is in this session"));
+    }
+    Item {
+        id: id_of(past),
+        label: past.title.clone(),
+        detail: if scope == Scope::All { folder.clone() } else { String::new() },
+        facts: vec![
+            elapsed::span(now.duration_since(past.at).map_or(0, |gone| gone.as_secs())),
+            size.map(|bytes| crate::chat_tools::size_words(bytes as usize)).unwrap_or_default(),
+        ],
+        badges,
+        group: day_of(now, past.at, offset),
+        tip: format!("{} \u{b7} {folder}", elapsed::ago_at(now, past.at)),
+        current: is_current,
+        also: format!("{folder} {}", past.id),
+        ..Item::default()
+    }
+}
+
+/// The picker of the sessions: `sessions` is the newest first, as `sessions::earlier` lists them. A session is never listed twice (omp
+/// writes one file for a session, but a folder that is a link to another is read twice), the first of its id is the one.
+pub(super) fn props(sessions: &[Past], scope: Scope, current: Option<&str>, now: SystemTime, home: Option<&Path>, folder: &str) -> Props {
+    props_with(sessions, scope, current, now, sessions::utc_offset(now), home, folder)
+}
+
+/// `props` on a clock that is `offset` seconds east of UTC (a test says which, so that its days do not depend on where it runs).
+pub(super) fn props_with(sessions: &[Past], scope: Scope, current: Option<&str>, now: SystemTime, offset: i64, home: Option<&Path>, folder: &str) -> Props {
+    let mut seen: Vec<&str> = Vec::new();
+    let items: Vec<Item> = sessions
+        .iter()
+        .filter(|past| {
+            let fresh = !seen.contains(&past.id.as_str());
+            seen.push(&past.id);
+            fresh
+        })
+        .take(MOST_SESSIONS)
+        .map(|past| row(past, scope, current, now, offset, home))
+        .collect();
+    let placeholder = match scope {
+        Scope::Folder => format!("Search sessions in {folder}\u{2026}"),
+        Scope::All => "Search all sessions\u{2026}".to_string(),
+    };
+    Props {
+        title: "Resume a session".to_string(),
+        subtitle: match scope {
+            Scope::Folder => "Sessions of omp in this folder".to_string(),
+            Scope::All => "Sessions of omp in every folder".to_string(),
+        },
+        placeholder,
+        icon: assets::HISTORY,
+        noun: "sessions",
+        size: Size::Lg,
+        layout: Layout::Cards,
+        columns: Vec::new(),
+        groups: DAYS.iter().map(|day| Group { label: (*day).to_string() }).collect(),
+        items,
+        actions: actions(scope),
+        empty: match scope {
+            Scope::Folder => "No sessions in this folder yet".to_string(),
+            Scope::All => "No sessions yet".to_string(),
+        },
+    }
+}
+
+/// What is given back for a session: its file, which is what omp opens a session by; its id stands in for one that has no file here.
+pub(super) fn id_of(past: &Past) -> String {
+    past.file.as_ref().map_or_else(|| past.id.clone(), |file| file.to_string_lossy().into_owned())
+}
+
+/// The buttons of the foot: the scope, Close, and Resume, the main one, last. A session is gone back to in a new tab, which is what the
+/// Sessions panel does for a row of it.
+pub(super) fn actions(scope: Scope) -> Vec<Action> {
+    let _ = scope;
+    vec![
+        Action { what: Do::Scope, label: "Scope".to_string(), key: "Tab", primary: false, left: true },
+        Action { what: Do::Close, label: "Close".to_string(), key: "Esc", primary: false, left: false },
+        Action { what: Do::Pick, label: "Resume".to_string(), key: "\u{21b5}", primary: true, left: false },
+    ]
+}
+
+/// The sessions of omp to list for `scope`, newest first. Reads files: it is called off the window's thread. A Thread's own session is among
+/// them (it is being written to), marked as the one this Thread is in.
+pub(super) fn list(folder: &Path, home: Option<&Path>, scope: Scope, now: SystemTime) -> Result<Vec<Past>, String> {
+    let Some(home) = home else { return Err("omp keeps its sessions in a folder that could not be found".to_string()) };
+    if !home.join("sessions").is_dir() {
+        return Ok(Vec::new());
+    }
+    let mut found = match scope {
+        Scope::Folder => {
+            let mut roots = vec![folder.to_path_buf()];
+            if let Ok(real) = folder.canonicalize()
+                && real != folder
+            {
+                roots.push(real);
+            }
+            crate::vendors::omp::omp_sessions(Product::Omp, &roots, home, now, true, Reach::ALL)
+        }
+        Scope::All => crate::vendors::omp::omp_every_session(Product::Omp, home, now, true, Reach::ALL, MOST_SESSIONS + 100),
+    };
+    found.sort_by_key(|past| std::cmp::Reverse(past.at));
+    Ok(found)
+}
+
+/// What is read of a session's file for the pane at the side of the list.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Preview {
+    /// What the person asked first.
+    pub first: String,
+    /// What was said last, by the agent.
+    pub last: String,
+    /// Whether the file could not be read (it was moved, or it is not a session of omp).
+    pub unreadable: bool,
+}
+
+/// How far from the start and from the end of a file the preview reads: a session is as long as its work was, and the preview is two
+/// pieces of it, so a file of a hundred megabytes costs what one of a few kilobytes does.
+const READ_AT_MOST: u64 = 96 * 1024;
+
+/// The first thing asked and the last thing said of the session in `file`, each cut at `PREVIEW_CHARS` characters whole.
+pub(super) fn preview_of(file: &Path) -> Preview {
+    let Some(head) = sessions::head_lines(file, READ_AT_MOST) else {
+        return Preview { unreadable: true, ..Preview::default() };
+    };
+    let mut first = String::new();
+    for line in &head {
+        let Ok(record) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+        let Some(message) = record.get("message").filter(|_| record.get("type").and_then(|kind| kind.as_str()) == Some("message")) else { continue };
+        if message.get("role").and_then(|role| role.as_str()) == Some("user")
+            && let Some(asked) = message.get("content").and_then(sessions::asked)
+        {
+            first = asked;
+            break;
+        }
+    }
+    let last = tail_lines(file, READ_AT_MOST)
+        .iter()
+        .rev()
+        .find_map(|line| {
+            let record = serde_json::from_str::<serde_json::Value>(line).ok()?;
+            let message = record.get("message").filter(|_| record.get("type").and_then(|kind| kind.as_str()) == Some("message"))?;
+            match message.get("role").and_then(|role| role.as_str()) {
+                Some("assistant") => message.get("content").and_then(sessions::last_words),
+                _ => None,
+            }
+        })
+        .unwrap_or_default();
+    Preview { first: cut(&first), last: cut(&last), unreadable: false }
+}
+
+/// A piece of what was said, at most `PREVIEW_CHARS` characters, never in the middle of a letter with its accents or a family of emoji, and
+/// with an ellipsis where it was cut.
+pub(super) fn cut(words: &str) -> String {
+    let words = words.trim();
+    if words.chars().count() <= PREVIEW_CHARS {
+        return words.to_string();
+    }
+    format!("{}\u{2026}", crate::graphemes::head(words, PREVIEW_CHARS))
+}
+
+/// The whole lines among the last `limit` bytes of a file: the first of them is dropped when the read began in the middle of one.
+fn tail_lines(path: &Path, limit: u64) -> Vec<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut file) = std::fs::File::open(path) else { return Vec::new() };
+    let Ok(length) = file.metadata().map(|meta| meta.len()) else { return Vec::new() };
+    let start = length.saturating_sub(limit);
+    if file.seek(SeekFrom::Start(start)).is_err() {
+        return Vec::new();
+    }
+    let mut bytes = Vec::new();
+    if file.take(limit).read_to_end(&mut bytes).is_err() {
+        return Vec::new();
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    let mut lines = text.lines();
+    if start > 0 {
+        lines.next();
+    }
+    lines.map(str::to_string).collect()
+}
+
+/// The pane at the side of the list for a session: its title, where and when and how big, and what was asked first and said last. Reads the
+/// file: it is called off the window's thread.
+pub(super) fn glance_of(past: &Past, now: SystemTime, home: Option<&Path>) -> Glance {
+    let size = past.file.as_ref().and_then(|file| std::fs::metadata(file).ok()).map(|meta| meta.len());
+    let preview = past.file.as_deref().map(preview_of).unwrap_or_default();
+    glance_from(past, &preview, size, now, home)
+}
+
+/// `glance_of` with the file read already: what the pane says, as data.
+pub(super) fn glance_from(past: &Past, preview: &Preview, size: Option<u64>, now: SystemTime, home: Option<&Path>) -> Glance {
+    let mut facts = vec![
+        ("Folder".to_string(), folder_words(&past.cwd, home)),
+        ("Last used".to_string(), elapsed::ago_at(now, past.at)),
+    ];
+    if let Some(bytes) = size {
+        facts.push(("Size".to_string(), crate::chat_tools::size_words(bytes as usize)));
+    }
+    facts.push(("Session".to_string(), past.id.chars().take(8).collect()));
+    let mut turns = Vec::new();
+    if preview.unreadable {
+        turns.push(("".to_string(), "This session's file could not be read.".to_string()));
+    } else {
+        if !preview.first.is_empty() {
+            turns.push(("You asked".to_string(), preview.first.clone()));
+        }
+        if !preview.last.is_empty() {
+            turns.push(("omp said last".to_string(), preview.last.clone()));
+        }
+    }
+    Glance { title: past.title.clone(), facts, turns, chips: Vec::new(), warn: String::new() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sessions::Product;
+    use std::path::PathBuf;
+    use std::time::Duration;
+
+    /// Noon on the 27th of October 2026 in UTC.
+    fn noon() -> SystemTime {
+        SystemTime::UNIX_EPOCH + Duration::from_secs(1_793_102_400)
+    }
+
+    fn ago(secs: u64) -> SystemTime {
+        noon() - Duration::from_secs(secs)
+    }
+
+    fn past(id: &str, title: &str, at: SystemTime, cwd: &str) -> Past {
+        Past { product: Product::Omp, id: id.into(), title: title.into(), cwd: PathBuf::from(cwd), at, file: None, archived: false, named: false }
+    }
+
+    #[test]
+    fn a_session_is_in_the_group_of_the_day_it_was_written_to_by_the_persons_own_clock() {
+        // Noon: three hours ago is today, half past midnight is today, a quarter to midnight before is yesterday.
+        assert_eq!(day_of(noon(), ago(3 * 3600), 0), 0);
+        assert_eq!(day_of(noon(), ago(11 * 3600 + 30 * 60), 0), 0, "half past midnight");
+        assert_eq!(day_of(noon(), ago(12 * 3600 + 15 * 60), 0), 1, "a quarter to midnight before");
+        assert_eq!(day_of(noon(), ago(2 * 86_400), 0), 2);
+        assert_eq!(day_of(noon(), ago(6 * 86_400), 0), 2, "the six days before are the week");
+        assert_eq!(day_of(noon(), ago(7 * 86_400), 0), 3);
+        assert_eq!(day_of(noon(), ago(400 * 86_400), 0), 3);
+        // A time in the future (two clocks) is today.
+        assert_eq!(day_of(noon(), noon() + Duration::from_secs(5 * 3600), 0), 0);
+        // The same instants on a clock three hours east: 3 am the next morning, the day turns at 21:00 UTC.
+        assert_eq!(day_of(noon(), ago(14 * 3600), 3 * 3600), 0, "22:00 UTC the day before is 01:00 here: today");
+        assert_eq!(day_of(noon(), ago(16 * 3600), 3 * 3600), 1, "20:00 UTC the day before is 23:00 here: yesterday");
+    }
+
+    #[test]
+    fn the_rows_are_the_sessions_in_the_order_given_each_once_with_the_time_and_the_group() {
+        let sessions = [
+            past("a", "Fix the build", ago(3 * 3600), "/w/cursio"),
+            past("b", "Add a flag", ago(30 * 3600), "/w/cursio"),
+            past("a", "Fix the build", ago(3 * 3600), "/w/cursio"),
+            past("c", "Old idea", ago(30 * 86_400), "/w/other"),
+        ];
+        let p = props_with(&sessions, Scope::Folder, None, noon(), 0, Some(Path::new("/w")), "cursio");
+        let rows: Vec<(&str, &str, usize)> = p.items.iter().map(|item| (item.label.as_str(), item.facts[0].as_str(), item.group)).collect();
+        assert_eq!(rows, [("Fix the build", "3h", 0), ("Add a flag", "1d", 1), ("Old idea", "4w", 3)], "a session listed twice is one row");
+        assert_eq!(p.groups.iter().map(|group| group.label.as_str()).collect::<Vec<_>>(), DAYS);
+        assert!(p.items.iter().all(|item| item.detail.is_empty()), "in the folder's own view the row does not say the folder");
+        assert_eq!(p.items[0].tip, "3h ago \u{b7} ~/cursio");
+    }
+
+    #[test]
+    fn the_view_of_all_projects_says_the_folder_of_each_row_and_searches_it() {
+        let sessions = [past("a", "Fix the build", ago(3600), "/w/cursio"), past("b", "Fix the build", ago(7200), "/w/other")];
+        let p = props_with(&sessions, Scope::All, None, noon(), 0, Some(Path::new("/w")), "cursio");
+        assert_eq!(p.items.iter().map(|item| item.detail.as_str()).collect::<Vec<_>>(), ["~/cursio", "~/other"]);
+        assert_eq!(p.placeholder, "Search all sessions\u{2026}");
+        let found = super::super::picker::shown(&p, "other");
+        assert_eq!(found.items().collect::<Vec<_>>(), [1], "the folder is a word of the search");
+    }
+
+    #[test]
+    fn the_session_that_this_thread_is_in_is_marked_and_the_buttons_name_where_they_go() {
+        let sessions = [past("a", "Fix the build", ago(3600), "/w/cursio")];
+        let p = props_with(&sessions, Scope::Folder, Some("a"), noon(), 0, None, "cursio");
+        assert!(p.items[0].current && p.items[0].badges.iter().any(|badge| badge.text == "current"));
+        assert_eq!(p.action(Do::Scope).map(|action| (action.label.as_str(), action.key)), Some(("Scope", "Tab")), "Tab swaps the two views, whichever is shown");
+        assert_eq!(props_with(&sessions, Scope::All, None, noon(), 0, None, "cursio").action(Do::Scope).map(|action| action.label.as_str()), Some("Scope"));
+        assert_eq!(p.action(Do::Pick).map(|action| (action.label.as_str(), action.primary)), Some(("Resume", true)));
+        assert!(p.actions.last().is_some_and(|action| action.primary), "the main button is the last");
+        assert_eq!(Scope::Folder.other(), Scope::All);
+        assert_eq!(Scope::All.other(), Scope::Folder);
+    }
+
+    #[test]
+    fn the_list_has_the_newest_two_hundred_and_says_what_an_empty_one_means() {
+        let sessions: Vec<Past> = (0..MOST_SESSIONS + 20).map(|n| past(&n.to_string(), "A session", ago(60 * n as u64 + 60), "/w")).collect();
+        assert_eq!(props_with(&sessions, Scope::Folder, None, noon(), 0, None, "w").items.len(), MOST_SESSIONS);
+        let empty = props_with(&[], Scope::Folder, None, noon(), 0, None, "cursio");
+        assert_eq!(empty.empty, "No sessions in this folder yet");
+        assert_eq!(props_with(&[], Scope::All, None, noon(), 0, None, "cursio").empty, "No sessions yet");
+    }
+
+    #[test]
+    fn the_folder_is_said_the_way_a_person_says_it() {
+        assert_eq!(folder_words(Path::new("/Users/me/cursio"), Some(Path::new("/Users/me"))), "~/cursio");
+        assert_eq!(folder_words(Path::new("/Users/me"), Some(Path::new("/Users/me"))), "~");
+        assert_eq!(folder_words(Path::new("/opt/x"), Some(Path::new("/Users/me"))), "/opt/x");
+        assert_eq!(folder_words(Path::new("/opt/x"), None), "/opt/x");
+    }
+
+    fn session_file(lines: &[&str]) -> (PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("cursio-resume-preview-{}-{}", std::process::id(), lines.len()));
+        let _ = std::fs::create_dir_all(&dir);
+        let file = dir.join("2026-10-27T10-00-00-000Z_abc.jsonl");
+        std::fs::write(&file, lines.join("\n") + "\n").unwrap();
+        (dir, file)
+    }
+
+    #[test]
+    fn the_preview_is_what_was_asked_first_and_what_was_said_last() {
+        let (dir, file) = session_file(&[
+            r#"{"type":"title","title":"Fix"}"#,
+            r#"{"type":"session","id":"abc","cwd":"/w"}"#,
+            r#"{"type":"message","message":{"role":"user","content":"Fix the flaky build"}}"#,
+            r#"{"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"Looking at it."}]}}"#,
+            r#"{"type":"message","message":{"role":"user","content":"And the tests?"}}"#,
+            r#"{"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"All green now."},{"type":"toolCall","name":"bash"}]}}"#,
+        ]);
+        let preview = preview_of(&file);
+        assert_eq!((preview.first.as_str(), preview.last.as_str(), preview.unreadable), ("Fix the flaky build", "All green now.", false));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_file_that_is_not_there_is_unreadable_and_a_long_message_is_cut_whole() {
+        assert!(preview_of(Path::new("/nonexistent/session.jsonl")).unreadable);
+        let long = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467} ".repeat(PREVIEW_CHARS);
+        let cut = cut(&long);
+        assert!(cut.chars().count() <= PREVIEW_CHARS + 1 && cut.ends_with('\u{2026}'), "{}", cut.chars().count());
+        assert!(!cut.trim_end_matches('\u{2026}').ends_with('\u{200d}'), "never in the middle of a family");
+        assert_eq!(super::cut("  short  "), "short");
+    }
+
+    #[test]
+    fn the_end_of_a_big_file_is_read_without_its_partial_first_line() {
+        let big = "x".repeat(200_000);
+        let line = format!(r#"{{"type":"message","message":{{"role":"user","content":"{big}"}}}}"#);
+        let last = r#"{"type":"message","message":{"role":"assistant","content":"The end."}}"#;
+        let (dir, file) = session_file(&[&line, last, last]);
+        let tail = tail_lines(&file, 4096);
+        assert_eq!(tail, [last, last], "the line that the read began in the middle of is dropped");
+        assert_eq!(preview_of(&file).last, "The end.");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

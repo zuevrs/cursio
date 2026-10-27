@@ -95,6 +95,11 @@ impl Workspace {
                     this.note_focus(id, cx);
                     this.run_plugin_command_in(plugin, action, Some(id));
                 }
+                // A session chosen in the window of omp's sessions: a tab in the folder it was in, going back to it, as its row in Sessions does.
+                ChatEvent::ResumeOmp(past) => {
+                    this.note_focus(id, cx);
+                    this.resume_session(past, true, window, cx);
+                }
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);

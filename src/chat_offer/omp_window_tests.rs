@@ -1,0 +1,83 @@
+//! The window that omp's `/resume` has in a Thread of omp (`Sheet`, `build66_omp_overlays` o2): typed, chosen in the `/` menu, and what it
+//! leaves alone. The agent's screen opens a window for the command; the Thread draws the same window instead of sending the person to the
+//! terminal, and never says the command to the model as words.
+
+use super::*;
+
+fn thread_of(who: &str, commands: &[&str]) -> Talk {
+    let mut log = ChatLog { who: who.into(), ready: true, ..ChatLog::default() };
+    log.items = vec![Item::User { text: "hello".into(), queued: false, files: Vec::new() }];
+    log.commands = commands.iter().map(|name| Command { name: (*name).into(), about: String::new(), hint: None }).collect();
+    Talk::of(&log, true)
+}
+
+fn skill(name: &str) -> Skill {
+    Skill { name: name.into(), about: String::new(), badge: "omp".into(), path: PathBuf::new(), foreign: false }
+}
+
+#[test]
+fn typed_resume_in_a_thread_of_omp_is_its_window_with_the_words_after_it() {
+    let talk = thread_of("omp", &["compact"]);
+    assert_eq!(said(&talk, &[], "/resume"), Said::Sheet(Sheet::Resume, String::new()));
+    assert_eq!(said(&talk, &[], "  /resume   fix the build  "), Said::Sheet(Sheet::Resume, "fix the build".to_string()));
+    assert_eq!(said(&talk, &[], "/RESUME"), Said::Sheet(Sheet::Resume, String::new()), "a command is no matter of case");
+    // A path or words that only begin like it are not the command.
+    assert_eq!(said(&talk, &[], "/resumes"), Said::Agent);
+    assert_eq!(said(&talk, &[], "/resume/now"), Said::Agent);
+    assert_eq!(said(&talk, &[], "look at /resume please"), Said::Agent);
+    // Words on more than one line are a message for the agent that happens to begin with a slash.
+    assert_eq!(said(&talk, &[], "/resume\nand then"), Said::Agent);
+}
+
+#[test]
+fn a_thread_that_is_not_omps_keeps_the_way_to_the_terminal_it_had() {
+    for who in ["Claude Code", "Codex", "Gemini", "Cursor Agent", "OpenCode", "pi"] {
+        let talk = thread_of(who, &[]);
+        assert!(!matches!(said(&talk, &[], "/resume"), Said::Sheet(..)), "{who}");
+        assert_eq!(Sheet::named(&talk, "resume"), None, "{who}");
+    }
+    assert_eq!(said(&thread_of("Claude Code", &[]), &[], "/resume"), Said::Away("resume"));
+}
+
+#[test]
+fn a_resume_that_the_agent_or_a_skill_advertises_is_theirs_as_every_screen_name_is() {
+    assert_eq!(said(&thread_of("omp", &["resume"]), &[], "/resume"), Said::Agent, "omp says it has one");
+    assert_eq!(said(&thread_of("omp", &[]), &[skill("resume")], "/resume"), Said::Agent, "a skill of that name");
+}
+
+#[test]
+fn the_row_of_the_menu_is_the_window_and_stands_with_the_commands_of_the_thread() {
+    let talk = thread_of("omp", &["compact"]);
+    for typed in ["res", "resume", "RES", "sum"] {
+        let rows = offers(&talk, &[], typed, 80);
+        let window: Vec<&Offer> = rows.iter().filter(|row| matches!(row, Offer::Window(_))).collect();
+        assert_eq!(window.len(), 1, "/{typed}: {rows:?}");
+        assert!(
+            !rows.iter().any(|row| matches!(row, Offer::TerminalOnly(away) if away.name == "resume")),
+            "/{typed}: the way to the terminal is not offered beside the window: {rows:?}"
+        );
+        let row = window[0];
+        assert_eq!((row.title().as_str(), row.text().as_str()), ("/resume", "/resume "));
+        assert_eq!(row.note(), "Look through the sessions and go back to one");
+        assert_eq!(row.badge(), None, "it opens no terminal");
+        assert_eq!(row.section(), Some(Section::Thread));
+    }
+    // Nothing is listed for a bare slash (the commands of the screen are listed once something is typed), nor for words that do not go with it.
+    assert!(offers(&talk, &[], "", 80).iter().all(|row| !matches!(row, Offer::Window(_))));
+    assert!(offers(&talk, &[], "zzz", 80).iter().all(|row| !matches!(row, Offer::Window(_))));
+    // The agent's own command of that name wins, and so does a thread of another agent: its row says it is a screen of the terminal.
+    assert!(offers(&thread_of("omp", &["resume"]), &[], "res", 80).iter().all(|row| !matches!(row, Offer::Window(_))));
+    let claude = offers(&thread_of("Claude Code", &[]), &[], "res", 80);
+    assert!(claude.iter().any(|row| matches!(row, Offer::TerminalOnly(away) if away.name == "resume")), "{claude:?}");
+}
+
+#[test]
+fn choosing_the_row_runs_the_window_and_what_is_typed_is_never_all_there_is_to_complete() {
+    let window = Offer::Window(Sheet::Resume);
+    assert!(!is_all_typed(&[window.clone()], "/resume"), "Enter on it chooses it: it is not sent");
+    assert_eq!(tier3_action(Some(Product::Omp), "resume"), Tier3Action::Sheet(Sheet::Resume));
+    assert_eq!(tier3_action(Some(Product::Omp), "RESUME"), Tier3Action::Sheet(Sheet::Resume));
+    assert_eq!(tier3_action(Some(Product::Omp), "tree"), Tier3Action::OpenTerminal, "the others of omp's screen are as they were");
+    assert_eq!(tier3_action(Some(Product::Claude), "resume"), Tier3Action::OpenTerminal);
+    assert_eq!(tier3_action(None, "resume"), Tier3Action::OpenTerminal);
+}

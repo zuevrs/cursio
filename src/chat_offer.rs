@@ -134,6 +134,8 @@ pub enum Offer {
     Pick(Pick),
     /// A command of the agent's own screen that a thread cannot run (tier 3).
     TerminalOnly(Away),
+    /// A command of the agent's own screen that has a window of its own here (`Sheet`): chosen, it opens that window over the Thread.
+    Window(Sheet),
 }
 
 /// A path as a mention: `@name` ends at a space, so a path that has one is put in quotes after the `@`.
@@ -157,6 +159,7 @@ impl Offer {
             Offer::Builtin(own) => format!("/{} ", own.name),
             Offer::Pick(pick) => format!("{} ", pick.value),
             Offer::TerminalOnly(away) => format!("/{} ", away.name),
+            Offer::Window(sheet) => format!("/{} ", sheet.name()),
         }
     }
 
@@ -175,6 +178,7 @@ impl Offer {
             Offer::Builtin(own) => format!("/{}", own.name),
             Offer::Pick(pick) => pick.title.clone(),
             Offer::TerminalOnly(away) => format!("/{}", away.name),
+            Offer::Window(sheet) => format!("/{}", sheet.name()),
         }
     }
 
@@ -200,6 +204,7 @@ impl Offer {
             Offer::Pick(pick) => pick.note.clone(),
             Offer::TerminalOnly(away) if away.terminal => String::new(),
             Offer::TerminalOnly(_) => "Not available in a Thread".to_string(),
+            Offer::Window(sheet) => sheet.about().to_string(),
         }
     }
 
@@ -217,7 +222,7 @@ impl Offer {
     /// The part of the `/` menu that the row belongs to, for the quiet heads between the parts: none for what is not a command.
     pub fn section(&self) -> Option<Section> {
         match self {
-            Offer::Builtin(_) => Some(Section::Thread),
+            Offer::Builtin(_) | Offer::Window(_) => Some(Section::Thread),
             Offer::Command(_) | Offer::Skill(_) => Some(Section::Agent),
             Offer::TerminalOnly(_) => Some(Section::Terminal),
             _ => None,
@@ -448,6 +453,41 @@ pub struct Away {
     pub terminal: bool,
 }
 
+/// A window of the agent's own screen that this Thread draws itself (`chat_ui::omp_sheets`): where omp opens a window for a command in its
+/// terminal, the same window comes over the Thread, and the command is not a way to the terminal nor words for the model.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sheet {
+    /// `/resume`: the sessions of the agent, to go back to one.
+    Resume,
+}
+
+impl Sheet {
+    /// Every window there is.
+    pub const ALL: [Sheet; 1] = [Sheet::Resume];
+
+    /// The window that `name` opens in this thread, where its agent has one.
+    pub fn named(talk: &Talk, name: &str) -> Option<Sheet> {
+        if talk.terminal() != Some(Product::Omp) {
+            return None;
+        }
+        Sheet::ALL.into_iter().find(|sheet| sheet.name().eq_ignore_ascii_case(name))
+    }
+
+    /// The command that opens it, as it is typed after the slash.
+    pub fn name(self) -> &'static str {
+        match self {
+            Sheet::Resume => "resume",
+        }
+    }
+
+    /// What the row of the `/` menu says of it.
+    pub fn about(self) -> &'static str {
+        match self {
+            Sheet::Resume => "Look through the sessions and go back to one",
+        }
+    }
+}
+
 /// What the offers and what Enter does need of a thread: a copy of the parts of its log that they read, so that they are made, and tested, with no window.
 #[derive(Clone, Debug, Default)]
 pub struct Talk {
@@ -619,12 +659,21 @@ pub fn offers(talk: &Talk, skills: &[Skill], typed: &str, most: usize) -> Vec<Of
     let kept: Vec<Skill> = skills.iter().filter(|skill| !taken(&skill.name)).cloned().collect();
     let mut rows: Vec<Offer> = first.into_iter().map(|(_, _, offer)| offer).collect();
     say_once(&mut rows);
+    // The windows that this Thread draws for the agent's screen come with the window's own commands, once something is typed that they begin with.
+    if !typed.is_empty() {
+        rows.extend(
+            Sheet::ALL
+                .into_iter()
+                .filter(|sheet| Sheet::named(talk, sheet.name()) == Some(*sheet) && !talk.has(skills, sheet.name()) && rank_of(&typed, sheet.name(), "").is_some())
+                .map(Offer::Window),
+        );
+    }
     rows.extend(slash(&theirs, &kept, &typed, usize::MAX));
     if !typed.is_empty() {
         let terminal = talk.screen;
         rows.extend(
             screen_only(talk)
-                .filter(|name| name.starts_with(typed.as_str()) && !taken(name) && !talk.has(skills, name))
+                .filter(|name| name.starts_with(typed.as_str()) && !taken(name) && !talk.has(skills, name) && Sheet::named(talk, name).is_none())
                 .map(|name| Offer::TerminalOnly(Away { name, terminal })),
         );
     }
@@ -646,6 +695,8 @@ pub enum Said {
     /// A command of omp's own screen that the Thread has no answer for (`OMP_SCREEN_ONLY`): it is said where it is, and the person's words
     /// stay in the field, since nothing was done with them (`Away` takes them out of the field, as a message that was sent).
     Held(&'static str),
+    /// A command of the agent's own screen that has a window of its own here (`Sheet`), with the words after its name.
+    Sheet(Sheet, String),
 }
 
 /// What `text` is, said in this thread. Whatever the agent says it has under a name is the agent's, but where the window has a command of
@@ -674,6 +725,9 @@ pub fn said(talk: &Talk, skills: &[Skill], text: &str) -> Said {
     }
     if talk.has(skills, name) {
         return Said::Agent;
+    }
+    if let Some(sheet) = Sheet::named(talk, name) {
+        return Said::Sheet(sheet, words.to_string());
     }
     if let Some(away) = TERMINAL_ONLY.iter().find(|away| away.eq_ignore_ascii_case(name)) {
         return Said::Away(away);
@@ -841,9 +895,16 @@ pub fn fast_switch(footer: &Footer) -> Option<FastSwitch> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tier3Action {
     OpenTerminal,
+    /// The window of its own that the command has in this Thread (`Sheet`): omp's `/resume`.
+    Sheet(Sheet),
 }
 
-pub fn tier3_action(_product: Option<Product>, _name: &str) -> Tier3Action {
+pub fn tier3_action(product: Option<Product>, name: &str) -> Tier3Action {
+    if product == Some(Product::Omp)
+        && let Some(sheet) = Sheet::ALL.into_iter().find(|sheet| sheet.name().eq_ignore_ascii_case(name))
+    {
+        return Tier3Action::Sheet(sheet);
+    }
     Tier3Action::OpenTerminal
 }
 
@@ -1011,6 +1072,8 @@ mod dsh_screen_tests;
 mod hostile_tests;
 #[cfg(test)]
 mod omp_screen_tests;
+#[cfg(test)]
+mod omp_window_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

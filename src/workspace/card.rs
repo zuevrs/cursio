@@ -1576,7 +1576,7 @@ impl Workspace {
 
     /// Goes back to a session that an agent had: a tab in the folder it was
     /// in, which says to the agent to carry on from it.
-    fn resume_session(&mut self, past: &sessions::Past, as_chat: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn resume_session(&mut self, past: &sessions::Past, as_chat: bool, window: &mut Window, cx: &mut Context<Self>) {
         // As a chat: the agent is run by `cursio acp`, which shows what was said in the session as a conversation. The pane is in
         // that session from the start (`pane_resumes`), whatever the agent says of it.
         let local = self.machine.is_none();

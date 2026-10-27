@@ -379,7 +379,7 @@ impl ChatView {
             Offer::Url(url) => self.read_context(context::Want::Url(url.clone()), cx),
             Offer::Symbol(symbol) => self.read_context(context::Want::Symbol(symbol.clone()), cx),
             Offer::Skill(skill) if skill.foreign => self.attach(std::slice::from_ref(&skill.path), cx),
-            Offer::Skill(_) | Offer::Command(_) | Offer::Hint(_) | Offer::Builtin(_) | Offer::Pick(_) | Offer::TerminalOnly(_) => {}
+            Offer::Skill(_) | Offer::Command(_) | Offer::Hint(_) | Offer::Builtin(_) | Offer::Pick(_) | Offer::TerminalOnly(_) | Offer::Window(_) => {}
             Offer::Settings(_) => self.open_settings(window, cx),
         }
         cx.notify();
