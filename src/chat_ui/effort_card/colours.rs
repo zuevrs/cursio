@@ -149,8 +149,9 @@ pub fn colours(theme: &Theme, look: &EffortLook, place: f32) -> Colours {
     let mark_on_ground = theme::readable(if dark { base } else { theme::mix(base, black, 0.35) }, show_ground, SEEN + SEEN_SLACK + 0.5);
     // The light round the mark and the hot cells is DARKER than the mark on a dark scheme (the video's halo is a dark orange round a bright
     // creature, so the creature stands out of it: a halo as bright as the mark made its thin strokes disappear) and, on a light scheme, a
-    // coloured shadow, not a white one.
-    let bloom = if dark { theme::mix(base, show_ground, 0.35) } else { theme::mix(glow, base, 0.40) };
+    // coloured shadow, not a white one, and a soft one: half as strong, so that the deep mark stands out of it (the first light strips had a
+    // heavy dark-red disc that swallowed the mark).
+    let bloom = if dark { theme::mix(base, show_ground, 0.35) } else { Hsla { a: 0.5, ..theme::mix(glow, base, 0.40) } };
 
     let name = theme::readable(theme::mix(base, glow, 0.35 + 0.55 * lift), card, WORDS);
     // A stop's dot on the well is the theme's own text, as firm as it takes to read 3 : 1 there; on the fill it is white or a deep ink, whichever reads
