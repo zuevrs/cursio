@@ -93,11 +93,18 @@ pub fn shape_to_paint(asked: CursorShape, setting: CursorShapeSetting, focused: 
 /// How thick a bar and an underline are, in points: what the panes have always drawn, and what Tern draws.
 pub const THIN: f32 = 2.0;
 
+/// The most of the cell's width that a corner of the soft block takes (b331): a fifth. Two corners then take two fifths of the top edge and
+/// the other three fifths stay straight, so the block is a block with soft corners. Tern's own are wider (0.4 of the width across), but a
+/// quad of ours has ONE radius for a corner, and the radius that has Tern's area is 3.7 points on a cell of 8 by 17: nearly half the
+/// width, where the two corners meet and the block is a capsule.
+pub const CORNER_MOST: f32 = 0.2;
+
 /// The corners of the soft block, in points, for a cell of `cell_w` by `cell_h`. Tern rounds its block `40% / 25%`: a corner 0.4 of the width
 /// across and a quarter of the height down. A quad of ours has one radius for a corner, so it takes the one that has the same area in the corner
-/// as those two (their geometric mean), which for a cell of 8 by 17 is 3.7 against Tern's 3.2 by 4.3, and never more than half the width.
+/// as those two (their geometric mean), which for a cell of 8 by 17 is 3.7 against Tern's 3.2 by 4.3, and never more than `CORNER_MOST` of the
+/// width (1.6 on that cell): past it the sides of a cell that is narrow beside its height are two arcs and the block reads as a capsule.
 pub fn soft_radius(cell_w: f32, cell_h: f32) -> f32 {
-    (0.4 * cell_w * 0.25 * cell_h).sqrt().min(cell_w / 2.0)
+    (0.4 * cell_w * 0.25 * cell_h).sqrt().min(cell_w * CORNER_MOST)
 }
 
 /// The part of `cell` that a form covers.
@@ -384,3 +391,5 @@ impl Cursor {
 mod tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
+#[cfg(test)]
+mod capsule_tests;
