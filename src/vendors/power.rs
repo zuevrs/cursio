@@ -147,8 +147,9 @@ pub fn mode_row(card: &VendorSpec, id: &str) -> Option<&'static ModePower> {
     card.power.mode_power.iter().find(|row| row.id == id)
 }
 
-/// What a card says the agent may do in the mode `id`: the level of its row, `Unknown` where no row names the mode (never guessed).
-// Same as `mode_row` (r110 mend): read by build76's second commit, not landed yet.
+/// What a card says the agent may do in the mode `id`: the level of its row, `Unknown` where no row names the mode (never guessed). Only the tests
+/// of the table ask it: `reading_of` takes the row itself, because it also says which row decided (a tree must build with no warning of its own, so
+/// a lookup that no code of the program uses is a test's).
 #[cfg(test)]
 pub fn mode_level(card: &VendorSpec, id: &str) -> Level {
     mode_row(card, id).map_or(Level::Unknown, |row| row.level)
