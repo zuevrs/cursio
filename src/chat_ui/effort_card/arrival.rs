@@ -5,8 +5,8 @@
 //! The landing, in the video's order: the handle goes white-hot at once and holds it a tenth of a second (`heat`), the light round it swells
 //! while it cools and keeps a smaller glow (`swell`), the fill of the track fades and the dark well of the show takes its place (`ground_in`),
 //! the grid is swept in from the handle to the other end of the track behind a soft front (`cover_in`), ONE thin ring leaves the handle and thins
-//! as it goes (`ring`), and a burst of little sparkles twinkles out over about a second, after which one or two at a time keep
-//! coming for as long as the show runs (`sparkles`). The same sweep, run backwards, takes the grid out as the handle leaves (`cover_out`) and the
+//! as it goes (`ring`). The little icons that twinkle out round the handle and the dotted rays are `sparkles` (`build73_effort_signatures`, t1), the
+//! same kind of arithmetic of the seconds since. The same sweep, run backwards, takes the grid out as the handle leaves (`cover_out`) and the
 //! fill returns as the last of it folds back (`ground_out`).
 //!
 //! Each curve is a pure function of the seconds since the handle came, so a test pins it and a frame at any moment draws it; none asks for a
@@ -14,7 +14,7 @@
 //! (`widgets::moves` is false: reduced motion, a script that does not step time) or the window is not in front none of this is drawn: the grid
 //! is simply there at the top stop and not elsewhere, as it was before.
 
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::TAU;
 
 /// How long the sweep that brings the grid in takes from the handle to the far end of the track, and the one that takes it out. The video's front
 /// runs at a steady 550 points a second over the 264 of the track, which is 0.45 s, and its last cells are in by 0.40 s: the front of a sweep that
@@ -45,19 +45,9 @@ pub const RING_LIFE: f32 = 0.48;
 pub const RING_PEAK_AT: f32 = 0.15;
 pub const RING_PEAK: f32 = 0.27;
 pub const RING_STROKE: f32 = 2.0;
-/// The burst: how many sparkles there are, and in how long after the landing they are all born. Each lives from a third of a second to four
-/// fifths, so that a handful are alight at 0.2 s, fewer at 0.6 s and none after 0.95 s, as in the video (whose blobs, counted by a program, are
-/// about twenty at 0.2 s because a star of it is several blobs: to the eye it is six to ten sparkles).
-pub const BURST: usize = 10;
-pub const BURST_SPREAD: f32 = 0.15;
-/// The sparkles that go on after the burst: how many slots of them there are (one or two are alight at a time) and when the first begins.
-pub const STREAM: usize = 3;
-pub const STREAM_FROM: f32 = 0.25;
-/// How far from the middle of the handle a sparkle is born, and how far further it drifts: the video's sit 15 to 25 points out.
-pub const SPARK_FIRST: f32 = 15.0;
-pub const SPARK_DRIFT: f32 = 12.0;
-/// The longest of the effects of an arrival that are drawn from the time since it (the heat, the swell, the ring, the fade of the fill and the
-/// burst): after this long they are no more and the card asks for no frame for them at a stop below the top.
+/// The longest of the effects of an arrival that are drawn from the time since it (the heat, the swell, the ring and the fade of the fill; the
+/// icons of `sparkles` outlast it and are drawn from the show's clock): after this long they are no more and the card asks for no frame for them
+/// at a stop below the top.
 pub const LONGEST: f32 = 1.0;
 
 /// 0 below `from`, 1 above `to`, an even S between them.
@@ -154,83 +144,6 @@ pub fn ring(since: f32) -> Option<Ring> {
     Some(Ring { radius: RING_FIRST + RING_SPEED * since, alpha: RING_PEAK * comes * goes, stroke: RING_STROKE * (1.0 - 0.35 * since / RING_LIFE) })
 }
 
-/// What a sparkle is drawn as: a plus, a star of eight points, or a cross.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Glint {
-    Plus,
-    Star,
-    Cross,
-}
-
-/// A sparkle: where it is from the middle of the handle in points, how big, how strong and what shape.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Sparkle {
-    pub dx: f32,
-    pub dy: f32,
-    pub size: f32,
-    pub alpha: f32,
-    pub kind: Glint,
-}
-
-/// A number from a seed and two words, evenly 0 to 1.
-fn unit(seed: u64, a: u64, b: u64) -> f32 {
-    let mut x = seed ^ a.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ b.wrapping_mul(0xC2B2_AE3D_27D4_EB4F).rotate_left(21);
-    x ^= x >> 33;
-    x = x.wrapping_mul(0xFF51_AFD7_ED55_8CCD);
-    x ^= x >> 33;
-    x = x.wrapping_mul(0xC4CE_B9FE_1A85_EC53);
-    x ^= x >> 33;
-    (x >> 40) as f32 / (1u64 << 24) as f32
-}
-
-/// One sparkle `age` seconds after it was born, of a life of `life`: it drifts out from the handle on a slowing curve, comes up and goes down
-/// again, and twinkles a little on the way. None before it is born and after it is gone.
-fn glint(seed: u64, slot: u64, cycle: u64, age: f32, life: f32) -> Option<Sparkle> {
-    if !(0.0..life).contains(&age) {
-        return None;
-    }
-    let along = age / life;
-    let angle = TAU * unit(seed, 82 + slot, cycle);
-    let out = 1.0 - (1.0 - along) * (1.0 - along);
-    let radius = SPARK_FIRST + SPARK_DRIFT * (0.5 + 0.5 * unit(seed, 83, slot * 31 + cycle)) * out;
-    let lit = (PI * along).sin().powf(0.6);
-    let twinkle = 0.78 + 0.22 * (TAU * (age * 5.0 + unit(seed, 84, slot * 31 + cycle))).sin();
-    let kind = match (slot * 7 + cycle) % 3 {
-        0 => Glint::Plus,
-        1 => Glint::Star,
-        _ => Glint::Cross,
-    };
-    let big = 4.0 + 2.0 * unit(seed, 85, slot * 31 + cycle);
-    Some(Sparkle { dx: radius * angle.cos(), dy: radius * angle.sin(), size: big * (0.55 + 0.45 * lit), alpha: (0.85 * lit * twinkle).clamp(0.0, 1.0), kind })
-}
-
-/// The sparkles at the time `t` of the show for a pane's `seed` (so that two panes do not twinkle alike): the burst of `BURST` that a landing
-/// throws, while `landed` (the handle came by a move that was seen), and the one or two at a time that go on after `STREAM_FROM`, each in a slot
-/// that begins again as it ends. At most `BURST + STREAM` at any time, and none before the show began.
-pub fn sparkles(seed: u64, t: f32, landed: bool) -> Vec<Sparkle> {
-    let mut out = Vec::new();
-    if t < 0.0 {
-        return out;
-    }
-    if landed {
-        for i in 0..BURST as u64 {
-            let born = BURST_SPREAD * unit(seed, 80, i);
-            out.extend(glint(seed, i, 0, t - born, 0.35 + 0.45 * unit(seed, 81, i)));
-        }
-    }
-    for j in 0..STREAM as u64 {
-        let period = 0.9 + 0.4 * unit(seed, 86, j);
-        let phase = period * unit(seed, 87, j);
-        let since = t - STREAM_FROM - phase;
-        if since < 0.0 {
-            continue;
-        }
-        let cycle = (since / period).floor();
-        out.extend(glint(seed, 40 + j, cycle as u64, since - cycle * period, 0.8));
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -277,10 +190,7 @@ mod tests {
             assert!(heat(since) == 0.0 && swell(since) == 0.0 && ring(since).is_none(), "at {since}");
             assert_eq!(ground_in(since), 1.0);
         }
-        // The burst's last sparkle goes out before `LONGEST` too, so that a still frame after it is the stream's alone.
-        for seed in [1_u64, 2, 99] {
-            let burst_only = |t: f32| sparkles(seed, t, true).len() - sparkles(seed, t, false).len();
-            assert_eq!(burst_only(LONGEST), 0, "seed {seed}: a burst sparkle is still alight at {LONGEST} s");
-        }
+        // MENDED for build73 (t1): the icons are no longer a burst that is over by `LONGEST`. They are `sparkles`, drawn from the show's clock, and a
+        // wave of them stands round the handle for 1.2 s; their own pins are in `tests/sparkles.rs`.
     }
 }
