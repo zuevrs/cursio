@@ -3495,6 +3495,7 @@ mod tests {
                     tab_gap: None,
                     parked_panes: Vec::new(),
                     park: Default::default(),
+                    empty_focus: cx.focus_handle(),
                     _subscriptions: Vec::new(),
                     plugins: Vec::new(),
                     plugin_state: super::plugins::State::default(),

@@ -71,6 +71,7 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/workspace/card/session_rows.rs", "dot 1", "the dot of a pile of rows"),
     ("src/workspace/card/usage_card.rs", "dot 2", "the 5 point dots of the usage card"),
     ("src/workspace/card/usage_foot.rs", "bar 2", "the usage bar and its fill"),
+    ("src/workspace/empty_window.rs", "disc 2", "the ring about the terminal mark of the window with no tab, and the ripple that goes out of it"),
     ("src/workspace/file_beside.rs", "dot 1", "a hairline to resize by, 1 point"),
     ("src/workspace/files_view.rs", "dot 1", "a hairline to resize by, 1 point"),
     ("src/workspace/overview.rs", "state 1, icon 1", "the chip that says a card's state, and the round close face with an icon only"),
