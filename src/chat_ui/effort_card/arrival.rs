@@ -26,12 +26,16 @@ pub const SWEEP_OUT: f32 = 0.25;
 pub const HEAT_RISE: f32 = 0.02;
 pub const HEAT_HOLD: f32 = 0.12;
 pub const HEAT_END: f32 = 0.30;
-/// The light round the handle swells to its most at `SWELL_PEAK` and is back to what it keeps by `SWELL_END` (the video's halo is 15 px wider than
-/// its rest at 0.13 s and 1 px by 0.40 s).
-pub const SWELL_PEAK: f32 = 0.13;
-pub const SWELL_END: f32 = 0.40;
-/// How long the fill takes to fade as the dark well of the show takes its place.
-pub const FILL_FADE: f32 = 0.20;
+/// The light round the handle swells to its most at `SWELL_PEAK` and is back to what it keeps by `SWELL_END`. The video's light OUTSIDE the
+/// white-hot creature, read as a profile over the radius (`tools/prof.py` of the task's run folder), is small at the landing (8 over the card at
+/// 38 px from the middle at 0.05 s), widest at 0.2 s (86 and 64 at 26 and 32 px, against 35 and 27 at rest) and at rest by 0.3 s; the first
+/// strips had it widest at 0.13 s and showed a big peach disc from the first frame where the video has a small hot one.
+pub const SWELL_PEAK: f32 = 0.20;
+pub const SWELL_END: f32 = 0.45;
+/// How long the fill takes to fade as the dark well of the show takes its place. The video's fill (a bar as bright as the look at its head) is
+/// gone to the dim ground between two frames of the recording (-0.017 s and +0.017 s of the landing: 149 to 45 in luminance, 33 ms apart) and the
+/// last brown of it 0.05 s later, so it is not a slow fade: the first lab strips (0.2 s, the task's guess) showed a bright slab the video has not.
+pub const FILL_FADE: f32 = 0.06;
 /// The ring: where it begins (its radius from the middle of the handle, a little outside the handle), how fast it spreads, how long it lasts, how
 /// white it is at the most, and how thick it is at first. The video's ring, measured over its whole life, is 37 px from the middle of the handle at
 /// its first frame and goes out at 175 px a second (87 points), with a half width of 3 to 5 px, is whitest at 0.15 s and is gone at 0.48 s.

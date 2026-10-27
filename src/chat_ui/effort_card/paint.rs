@@ -354,8 +354,8 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
     let body = boxed(origin, handle_x - HANDLE * grown / 2.0, middle - HANDLE * grown / 2.0, HANDLE * grown, HANDLE * grown);
     let heat = landing.map_or(0.0, arrival::heat);
     let swell = landing.map_or(0.0, arrival::swell);
-    let gain = if at_top { 0.80 * arrival::breathe(t) * (1.0 + 1.4 * swell) } else { 0.18 };
-    let grow = 1.0 + 0.45 * swell;
+    let gain = if at_top { 0.80 * arrival::breathe(t) * (1.0 + 1.0 * swell) } else { 0.18 };
+    let grow = 1.0 + 0.30 * swell;
     let lights = [
         cast(faded(c.bloom, 0.66 * gain), 0.0, 3.5 * grow, 0.0),
         cast(faded(c.bloom, 0.44 * gain), 0.0, 9.4 * grow, 1.2 * grow),
@@ -364,7 +364,7 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
     let used = if at_top { &lights[..] } else { &lights[..2] };
     window.paint_drop_shadows(body, Corners::all(round(HANDLE)), used);
     if heat > 0.0 {
-        window.paint_drop_shadows(body, Corners::all(round(HANDLE)), &[cast(faded(c.cell_hot, 0.45 * heat), 0.0, 8.0, 2.0)]);
+        window.paint_drop_shadows(body, Corners::all(round(HANDLE)), &[cast(faded(c.cell_hot, 0.55 * heat), 0.0, 4.0, 1.0)]);
     }
     if let (Some(show), true) = (track.show, at_top) {
         let list = rays::rays(show.kind, show.seed, show.t, landing);
