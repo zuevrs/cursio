@@ -21,7 +21,7 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::fd::{FromRawFd, RawFd};
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -2301,9 +2301,7 @@ fn serve(profile: &str, headed: bool, idle: Duration) -> Result<(), String> {
     }
 
     let path = socket_for(profile);
-    let _ = std::fs::remove_file(&path);
-    let listener = UnixListener::bind(&path).map_err(|error| format!("{}: {}", path.display(), crate::io_words::why(&error)))?;
-    let _ = std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600));
+    let listener = crate::peer::bind_private(&path).map_err(|error| format!("{}: {}", path.display(), crate::io_words::why(&error)))?;
     listener.set_nonblocking(true).map_err(|error| error.to_string())?;
 
     host.touch();
@@ -2327,6 +2325,10 @@ fn serve(profile: &str, headed: bool, idle: Duration) -> Result<(), String> {
         }
         match listener.accept() {
             Ok((stream, _)) => {
+                // Only a program of this user's: what is told here is done in a browser that is logged in to the sites of the person.
+                if !crate::peer::same_user(&stream) {
+                    continue;
+                }
                 // Each on a thread of its own: a view stays as long as its window does, and a wait of the agent is not to hold up
                 // what a person does.
                 host.touch();

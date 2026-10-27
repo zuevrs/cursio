@@ -9,7 +9,7 @@
 use crate::railplan::{PanelPlan, Policy, behaviour_words, level_words};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -180,37 +180,6 @@ pub fn answer(question: &str, facts: impl FnOnce() -> Facts) -> String {
     }
 }
 
-/// Only the user who runs the window may ask it anything: a socket is a door.
-#[cfg(not(target_os = "linux"))]
-fn same_user(stream: &UnixStream) -> bool {
-    use std::os::fd::AsRawFd;
-    let (mut uid, mut gid) = (0, 0);
-    // SAFETY: out-pointers are valid for the call.
-    let status = unsafe { libc::getpeereid(stream.as_raw_fd(), &mut uid, &mut gid) };
-    // SAFETY: getuid cannot fail.
-    status == 0 && uid == unsafe { libc::getuid() }
-}
-
-/// Only the user who runs the window may ask it anything: a socket is a door.
-#[cfg(target_os = "linux")]
-fn same_user(stream: &UnixStream) -> bool {
-    use std::os::fd::AsRawFd;
-    // SAFETY: a zeroed credentials struct is a valid value, and the kernel fills it in through pointers that are valid
-    // for the call.
-    unsafe {
-        let mut credentials: libc::ucred = std::mem::zeroed();
-        let mut size = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
-        let status = libc::getsockopt(
-            stream.as_raw_fd(),
-            libc::SOL_SOCKET,
-            libc::SO_PEERCRED,
-            (&raw mut credentials).cast(),
-            &mut size,
-        );
-        status == 0 && credentials.uid == libc::getuid()
-    }
-}
-
 /// The window begins to listen, on a thread of its own. `reply` is given each question (a line, without its end) and
 /// says what to answer; it runs on the thread of the one who asks, so it must not wait for long.
 pub fn serve(reply: impl Fn(&str) -> String + Send + 'static) -> std::io::Result<()> {
@@ -218,7 +187,7 @@ pub fn serve(reply: impl Fn(&str) -> String + Send + 'static) -> std::io::Result
 }
 
 fn serve_at(path: &Path, reply: impl Fn(&str) -> String + Send + 'static) -> std::io::Result<()> {
-    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    use std::os::unix::fs::DirBuilderExt;
     if let Some(dir) = path.parent() {
         std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
     }
@@ -226,15 +195,14 @@ fn serve_at(path: &Path, reply: impl Fn(&str) -> String + Send + 'static) -> std
     if UnixStream::connect(path).is_ok() {
         return Ok(());
     }
-    let _ = std::fs::remove_file(path);
-    let listener = UnixListener::bind(path)?;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    let listener = crate::peer::bind_private(path)?;
     std::thread::Builder::new().name("window answers".into()).spawn(move || {
         for stream in listener.incoming() {
             let Ok(stream) = stream else {
                 continue;
             };
-            if !same_user(&stream) {
+            // Only the user who runs the window may ask it anything: a socket is a door.
+            if !crate::peer::same_user(&stream) {
                 continue;
             }
             // A question is a line and an answer is a page; they are taken one at a time.

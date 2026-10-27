@@ -65,8 +65,7 @@ pub(super) fn claim_within(path: &Path, wait: Duration) -> std::io::Result<Claim
     if UnixStream::connect(path).is_ok() {
         return Ok(Claim::Theirs);
     }
-    let _ = std::fs::remove_file(path);
-    let listener = UnixListener::bind(path)?;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    // What stood there is taken away (a link too, which is never followed) and the file is shut the moment it is made (`peer::bind_private`).
+    let listener = crate::peer::bind_private(path)?;
     Ok(Claim::Mine { listener, _turn: turn })
 }
