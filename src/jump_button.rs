@@ -27,10 +27,6 @@ const ARROW: &str = "icons/arrow-down.svg";
 /// button in it (`controls::ICON`).
 pub const SIZE: f32 = 26.0;
 
-/// The edge of the round, as the Thread's pill has it (`border_color` the fill's own): the box that a script and the tests read is the one
-/// inside it, `SIZE` less this on each side.
-pub const BORDER: f32 = 1.0;
-
 /// How far from the foot of the text it stands, and how far from the scroll lane at the right. The lane that the kit lays over the text is
 /// 16 points wide (`gpui_base::Scrollbar::width`) and its thumb, at its widest, is 8 wide and 4 from the edge: the button stands `EDGE`
 /// clear of the lane, so that it is never under the thumb nor against it.

@@ -98,6 +98,9 @@ impl Pane {
     }
 }
 
+/// The edge of the round (`border_1`, in the fill's own colour, as the Thread's pill has it): the box that the probe reads is the one inside it.
+const BORDER: f32 = 1.0;
+
 /// What a program that counts prints: more rows than a screen holds, so that there is a history to look into.
 fn counting(to: usize) -> Vec<u8> {
     (1..=to).map(|n| format!("row {n}\r\n")).collect::<String>().into_bytes()
@@ -126,7 +129,7 @@ fn a_pane_that_looks_into_its_history_has_the_button_at_its_corner_clear_of_the_
     crate::widgets::advance_clock(jump_button::ARRIVE.time);
     pane.draw(cx);
     let [x, y, w, h, clear] = pane.button().expect("the button is still there");
-    let (edge, inside) = (jump_button::BORDER, jump_button::SIZE - 2.0 * jump_button::BORDER);
+    let (edge, inside) = (BORDER, jump_button::SIZE - 2.0 * BORDER);
     assert_eq!((w, h, clear), (inside, inside, 1.0), "whole, in its size, at the end of its time");
     let (right, foot) = (text[0] + text[2], text[1] + text[3]);
     assert!((foot - jump_button::BOTTOM - (y + h + edge)).abs() < 0.5, "{} points over the foot: top {y}, foot {foot}", jump_button::BOTTOM);
