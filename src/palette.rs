@@ -260,6 +260,11 @@ pub enum Command {
     /// Asks which folder, in the system's own dialog, and opens a new tab in it: a folder is a project whether it has git or not, and the
     /// one that was opened is remembered as one (`Workspace::open_folder_chosen`).
     OpenFolder,
+    /// What the Terminal in front shows, with what has scrolled off above it, as text in a file of the temporary folder, opened in the
+    /// chosen editor at its last line (`Workspace::open_scrollback_in_editor`).
+    OpenScrollbackInEditor,
+    /// The guide (`docs/GUIDE.md`): the file where the app carries its docs, else its page on the web, opened as a link is (`guide::open`).
+    OpenGuide,
 }
 
 impl Command {
@@ -377,6 +382,8 @@ impl Command {
         Command::HandOffIssue,
         Command::HandOffIssueHere,
         Command::OpenFolder,
+        Command::OpenScrollbackInEditor,
+        Command::OpenGuide,
     ];
 
     pub fn title(self) -> &'static str {
@@ -494,6 +501,8 @@ impl Command {
             Command::HandOffIssue => "Hand an issue or pull request to an agent...",
             Command::HandOffIssueHere => "Hand an issue or pull request to the agent in this pane...",
             Command::OpenFolder => "Open folder...",
+            Command::OpenScrollbackInEditor => "Open scrollback in editor",
+            Command::OpenGuide => "Open the guide",
         }
     }
 
@@ -611,6 +620,8 @@ impl Command {
             | Command::HandOffIssue
             | Command::HandOffIssueHere
             | Command::OpenFolder
+            | Command::OpenScrollbackInEditor
+            | Command::OpenGuide
             | Command::PointAtScreen => return None,
             Command::ZoomPane | Command::UnzoomPane => "⇧⌘↩",
             Command::Quit => "⌘Q",
@@ -767,6 +778,8 @@ impl Command {
             Command::HandOffIssue => "github issue pr pull request number url link give send agent task new work on gh ticket",
             Command::HandOffIssueHere => "github issue pr pull request number url link give send agent line pane here gh ticket words",
             Command::OpenFolder => "folder directory project add choose browse pick dialog finder new tab plain notes dir",
+            Command::OpenScrollbackInEditor => "scrollback history output log terminal pane screen text file read search editor save export open",
+            Command::OpenGuide => "guide help docs documentation manual readme how to learn tutorial open",
         }
     }
 }
