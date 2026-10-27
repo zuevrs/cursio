@@ -596,6 +596,12 @@ impl Workspace {
         }));
     }
 
+    /// The percent that a program of the tab says it has got (`OSC 9;4`): the pane that speaks for the tab first, then the others. None where
+    /// no program of it says a number.
+    fn tab_percent(&self, leaves: &[PaneId], lead: Option<PaneId>, cx: &gpui_kit::App) -> Option<u8> {
+        lead.into_iter().chain(leaves.iter().copied()).find_map(|id| self.panes.get(&id)?.terminal.read(cx).progress()?.0.number())
+    }
+
     /// The tabs as the rows of the sidebar: what each says, as the strip knows it.
     pub(super) fn sidebar_rows(&self, cx: &gpui_kit::App) -> Vec<Row> {
         let agents = self.agents(cx);
@@ -623,6 +629,11 @@ impl Workspace {
                         model::second_line(look, &line, agent.task.as_deref())
                     }
                     None => tabs::first_non_empty([folder.as_deref()], &title),
+                };
+                // A program that says how far it has got has the number before the words: it is what the row is looked at for.
+                let second = match self.tab_percent(&leaves, lead.map(|badge| badge.pane), cx) {
+                    Some(percent) => format!("{percent}% \u{b7} {second}"),
+                    None => second,
                 };
                 Row {
                     tab: tab.id,

@@ -91,6 +91,9 @@ pub enum Incoming {
     TspEvent { line: i32, event: crate::tsp::Event },
     /// What became of the document the program describes (`tsp::Native`), for a window that draws it.
     Surface(crate::tsp::Native),
+    /// How far the program says it has got (`OSC 9;4`, `progress.rs`). The window hears it in the output it reads, as it hears a
+    /// notification, so no message of the server carries it.
+    Progress(crate::progress::Progress),
 }
 
 /// What the window is told that is about no pane it shows.
@@ -340,6 +343,7 @@ impl Sink {
             for heard in lock(&self.scanner).hear(bytes) {
                 match heard {
                     Heard::Notice(notice) => self.proxy.send(Incoming::Notice(notice)),
+                    Heard::Progress(progress) => self.proxy.send(Incoming::Progress(progress)),
                     Heard::Chat(frame) => self.hear_chat(&frame),
                     // What an agent reports is the server's to hear.
                     Heard::Report(_) => {}

@@ -60,6 +60,9 @@ pub enum TerminalEvent {
     Asked,
     /// The program opened its first surface, or closed its last: the pane shows the document the window draws, or its screen.
     Surface,
+    /// How far the program says it has got (`OSC 9;4`, `progress.rs`) is another, or is no more: the bar of the pane's head and the rows that
+    /// say how a tab stands are drawn again.
+    Progress,
 }
 
 /// How long a command has to run to be news when it is over, until the window says otherwise (it gives the number of the
@@ -234,6 +237,11 @@ pub struct Terminal {
     /// The document the program describes over that protocol, as the server told it (`Incoming::Surface`), for the view that
     /// draws it. Empty when the program has none open, and for a window that did not ask for it (`tsp_native`).
     pub tsp_doc: crate::tsp::Doc,
+    /// How far the program says it has got (`OSC 9;4`, `progress.rs`): its last word, until it takes it back, it ends, or it has said nothing
+    /// for `progress::STALE`. Nothing for a program that never says it.
+    progress: crate::progress::Held,
+    /// What looks at the pane again while something is held, though the program says nothing (`keep_progress_time`).
+    progress_time: Option<Task<()>>,
     pub palette: TermPalette,
 
     /// Set by the program with an escape sequence.
@@ -453,6 +461,8 @@ impl Terminal {
             revive: None,
             ask: None,
             tsp_doc: crate::tsp::Doc::default(),
+            progress: crate::progress::Held::default(),
+            progress_time: None,
             palette,
             title: None,
             process: None,
@@ -572,6 +582,7 @@ impl Terminal {
                 Incoming::Exited(code) => {
                     self.exited = Some(code);
                     self.ask = None;
+                    self.end_progress(cx);
                     let was = self.tsp_doc.is_open();
                     self.tsp_doc.clear();
                     self.tsp_session.clear();
@@ -609,6 +620,7 @@ impl Terminal {
                     self.lost = true;
                 }
                 Incoming::SyncUntil(until) => self.hold_until(until, cx),
+                Incoming::Progress(said) => self.hear_progress(said, cx),
             }
         }
         cx.notify();
@@ -1196,6 +1208,8 @@ impl Terminal {
             // back in front, whatever it said is out of date. So is a
             // conversation that was shown for it.
             if finished.is_some() {
+                // What the program said of how far it had got ended with it.
+                self.end_progress(cx);
                 if self.agent_session.is_none()
                     && let Some((agent_label, session)) = self.carry_on_pending.take()
                 {
@@ -1241,9 +1255,75 @@ impl Terminal {
         }
     }
 
+    /// How far the program in the pane says it has got (`OSC 9;4`, `progress.rs`) as it is shown now, and for how long it has stood in that
+    /// state: nothing for a program that says nothing, that took it back, that ended, or that has not said it again for thirty seconds (a
+    /// killed program leaves no bar). The head of the pane and the rows that say how a tab stands read it each time they are drawn.
+    pub fn progress(&self) -> Option<(crate::progress::Shown, Duration)> {
+        self.progress.look(crate::widgets::now())
+    }
+
+    /// The program said how far it has got. The window is told when what is shown is another (a program that says the same ten times a
+    /// second costs it nothing), and a look is kept for the time when nothing is said.
+    fn hear_progress(&mut self, said: crate::progress::Progress, cx: &mut Context<Self>) {
+        let now = crate::widgets::now();
+        let state_of = |held: &crate::progress::Held| held.look(now).map(|(shown, _)| shown.state);
+        let before = state_of(&self.progress);
+        if self.progress.hear(said, now) {
+            cx.emit(TerminalEvent::Progress);
+        }
+        match state_of(&self.progress) {
+            None => self.progress_time = None,
+            // The look that waits reads what is held each time it wakes: a new one is for another state (the bar that goes round steps, a
+            // bar with a number only waits for its end), or for when there is none.
+            state if state != before || self.progress_time.is_none() => self.keep_progress_time(cx),
+            Some(_) => {}
+        }
+    }
+
+    /// The program ended, or the shell said its command is over: what it said of its progress goes with it.
+    fn end_progress(&mut self, cx: &mut Context<Self>) {
+        if self.progress.clear() {
+            cx.emit(TerminalEvent::Progress);
+        }
+        self.progress_time = None;
+    }
+
+    /// Looks at the pane again when it has to be while something is held, though the program says nothing: when what is held goes stale
+    /// (and is let go of), and at each step of the bar that goes round. A word said again in between only moves the time of the end.
+    fn keep_progress_time(&mut self, cx: &mut Context<Self>) {
+        self.progress_time = Some(cx.spawn(async move |this, cx| {
+            loop {
+                let Ok(wait) = this.update(cx, |this, _| this.progress.wake_in(crate::widgets::now(), crate::widgets::moves())) else { break };
+                let Some(wait) = wait else { break };
+                cx.background_executor().timer(wait).await;
+                let Ok(more) = this.update(cx, |this, cx| {
+                    let now = crate::widgets::now();
+                    let stale = this.progress.look(now).is_none();
+                    if stale {
+                        this.progress.clear();
+                    }
+                    // The end of what was held, and a step of the bar that goes round, are news for the window; the time that passes for a
+                    // bar with a number that has not run out is not.
+                    let steps = crate::widgets::moves()
+                        && this.progress.look(now).is_some_and(|(shown, _)| shown.state == crate::progress::State::Indeterminate);
+                    if stale || steps {
+                        cx.emit(TerminalEvent::Progress);
+                    }
+                    !stale
+                }) else {
+                    break;
+                };
+                if !more {
+                    break;
+                }
+            }
+        }));
+    }
+
     /// The shell said a command is over. A command that ran longer than `told_after` is news when the person
     /// asked for that, once: the shell says each command's end once, and `osc` lets only the first of two through.
     fn command_done(&mut self, done: Finished, cx: &mut Context<Self>) {
+        self.end_progress(cx);
         if !self.tsp {
             self.tsp_session.finish_shell_command();
             if self.ask.as_ref().is_some_and(|a| a.id.is_some()) {
@@ -1969,6 +2049,10 @@ mod size_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "term_hostile_title_tests.rs"]
 mod term_hostile_title_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "terminal_progress_tests.rs"]
+mod progress_tests;
 
 #[cfg(test)]
 mod tests {

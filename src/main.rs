@@ -77,6 +77,7 @@ mod plugin_proto;
 mod plugin_scaffold;
 mod plugins;
 mod procinfo;
+mod progress;
 mod project;
 mod projects;
 mod pty;
@@ -211,6 +212,8 @@ mod pricing;
 mod panel;
 #[cfg(feature = "gui")]
 mod probe;
+#[cfg(feature = "gui")]
+mod progress_bar;
 #[cfg(feature = "gui")]
 mod quick_entry;
 #[cfg(feature = "gui")]

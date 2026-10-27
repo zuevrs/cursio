@@ -77,6 +77,7 @@ fn the_scanner_of_output_is_given_what_a_stranger_might_print() {
                     }
                     // A command that is not UTF-8 is read as text with a replacement for each byte, which is three bytes.
                     Heard::Report(text) | Heard::Chat(text) => assert!(text.len() <= 3 * limit, "{} bytes", text.len()),
+                    Heard::Progress(progress) => assert!(progress.percent.is_none_or(|percent| percent <= 100), "{progress:?}"),
                 }
             }
         }

@@ -567,6 +567,8 @@ impl Workspace {
                     }
                     // The pane shows the document the window draws, or its screen again.
                     TerminalEvent::Surface => cx.notify(),
+                    // How far the program says it has got is another: the bar of the head and the rows that say it are drawn again.
+                    TerminalEvent::Progress => cx.notify(),
                 }
             }),
             cx.subscribe_in(&view, window, move |this, _, event: &TerminalViewEvent, window, cx| {
