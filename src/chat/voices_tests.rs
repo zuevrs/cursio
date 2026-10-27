@@ -100,14 +100,40 @@ fn rows_the_window_puts_by_an_agent_before_the_thread_went_on_are_that_agents_an
     log.put_by(Item::Said("beta's own".into()), "Beta");
     said(&mut log, "put with no author");
     assert_eq!(authors(&log), ["Gamma", "Alpha", "Alpha", "Beta", "Beta"], "{:?}", log.voices);
-    assert_eq!(log.voices, [(1, "Gamma".to_string()), (3, "Alpha".to_string())], "one run for each voice, and none for the Thread's own");
-    assert_eq!(log.voice_starts(), [0, 1, 3]);
+    // Mended to the new fact (u1, the way back to a first agent): the Thread's own agent has a run of its own when it was put by name, but no
+    // head is wanted where the voice after a run is the same one.
+    assert_eq!(log.voices, [(1, "Gamma".to_string()), (3, "Alpha".to_string()), (4, "Beta".to_string())], "one run for each voice");
+    assert_eq!(log.voice_starts(), [0, 1, 3], "and no head where Beta's own rows begin: they are the Thread's agent's, who goes on");
 
     let mut log = ChatLog { who: "Beta".into(), ..ChatLog::default() };
     log.put_by(Item::Said("same".into()), "Beta");
     log.put_by(Item::Said("no name".into()), "");
     log.put_by(Item::Said("spaces".into()), "  Beta ");
-    assert!(log.voices.is_empty(), "the Thread's own agent, by its name or by none, is no earlier voice: {:?}", log.voices);
+    assert_eq!(authors(&log), ["Beta", "Beta", "Beta"]);
+    assert_eq!(log.voice_starts(), [0], "the Thread's own agent, by its name or by none, is no earlier voice: {:?}", log.voices);
+}
+
+#[test]
+fn a_thread_that_went_back_to_its_first_agent_has_the_second_ones_turns_between_under_the_second_ones_name() {
+    // What `replace_chat_in_pane` does for Alpha, then Beta, then Alpha again: the Thread is with Alpha now, and what it is given to begin with is
+    // Alpha's first turn and Beta's whole turn, in that order. Alpha's rows are the Thread's own agent's, and still a voice of their own: Beta's
+    // rows come after them and must keep Beta's name.
+    let mut log = ChatLog { who: "Alpha".into(), ..ChatLog::default() };
+    for (item, by) in [
+        (Item::User { text: "one".into(), queued: false, files: Vec::new() }, "Alpha"),
+        (Item::Said("alpha's first".into()), "Alpha"),
+        (Item::Footer { how: How::Fine, words: "done".into(), secs: 1 }, "Alpha"),
+        (Item::User { text: "pointer".into(), queued: false, files: Vec::new() }, "Beta"),
+        (Item::Said("beta's".into()), "Beta"),
+        (Item::Footer { how: How::Fine, words: "done".into(), secs: 1 }, "Beta"),
+    ] {
+        log.put_by(item, by);
+    }
+    log.put(Item::Note { text: "Continued with Alpha".into(), bad: false });
+    log.put(Item::User { text: "pointer again".into(), queued: false, files: Vec::new() });
+    said(&mut log, "alpha's second");
+    assert_eq!(authors(&log), ["Alpha", "Alpha", "Alpha", "Beta", "Beta", "Beta", "Alpha", "Alpha", "Alpha"], "{:?}", log.voices);
+    assert_eq!(log.voice_starts(), [0, 3, 6], "a head is wanted at the first turn, where Beta begins and where Alpha comes back; not where the same voice goes on");
 }
 
 #[test]
@@ -161,7 +187,8 @@ fn a_hostile_name_is_kept_whole_and_never_cut() {
         log.put_by(Item::Said("words".into()), &text);
         said(&mut log, "mine");
         if text.trim().is_empty() || text.trim() == "Beta" {
-            assert!(log.voices.is_empty(), "{name}: {:?}", log.voices);
+            assert_eq!(log.voice_starts(), [0], "{name}: {:?}", log.voices);
+            assert_eq!(log.author_of(0), "Beta", "{name}");
         } else {
             assert_eq!(log.author_of(0), text.trim(), "{name}: the name is the one that was given, whole");
             assert_eq!(log.author_of(1), "Beta", "{name}");

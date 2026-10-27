@@ -1118,7 +1118,8 @@ pub struct ChatLog {
     /// own pane with another agent keeps what the first one said (`workspace::agent_switch`), and an agent that came up under another name
     /// in a log that had things in it (`Event::Hello`) left them under its own. One entry for each run of items of one voice, from the first
     /// item on: `(end, name)` says that the items from the end of the run before to `end` were said by `name`. What comes after the last run
-    /// is `who`'s, so a Thread with one agent has none; see `author_of`.
+    /// is `who`'s, so a Thread that never went on with another agent has none; see `author_of`. A run of `who`'s own words can stand in the
+    /// table too (a Thread that went back to its first agent), and a head is wanted only where the voice changes (`voice_starts`).
     pub voices: Vec<(usize, String)>,
     /// The Thread has no agent yet: it was opened (the plus, New Tab) where no agent was found, or none was chosen, and the room says so
     /// and offers the list of agents (`workspace::agent_switch`). The window made this log; no program tells it, and a pick of an agent
@@ -1438,7 +1439,7 @@ impl ChatLog {
                     self.clip_voices();
                 }
                 // An agent that comes up under another name over what the one before said leaves that under the name of the one before.
-                if !who.is_empty() && !self.who.is_empty() && self.who != who && !self.items.is_empty() {
+                if !who.trim().is_empty() && !self.who.trim().is_empty() && self.who.trim() != who.trim() && !self.items.is_empty() {
                     self.close_voice();
                 }
                 self.who = who;
@@ -1807,19 +1808,17 @@ impl ChatLog {
     }
 
     /// `put`, for a row that `author` said before this Thread went on with the agent it is with (`who`): the log keeps whose it was. The table
-    /// of earlier voices (`voices`) is a prefix of the items, so a row has a place in it only where it stands right after the last run (or
-    /// first of all); the agent the Thread is with, by name or by none, is no earlier voice.
+    /// of voices (`voices`) is a prefix of the items, so a row has a place in it only where it stands right after the last run (or first of all).
+    /// The Thread's own agent has runs too: a Thread that went back to its first agent (Alpha, then Beta, then Alpha) is given Alpha's first turn
+    /// and Beta's, and Beta's must be told from the rows after them.
     pub fn put_by(&mut self, item: Item, author: &str) {
         let at = self.tail();
         self.put(item);
         let author = author.trim();
-        if author.is_empty() || author == self.who.trim() || at != self.voices.last().map_or(0, |(end, _)| *end) {
+        if author.is_empty() || at != self.voices.last().map_or(0, |(end, _)| *end) {
             return;
         }
-        match self.voices.last_mut() {
-            Some((end, last)) if last == author => *end = at + 1,
-            _ => self.voices.push((at + 1, author.to_string())),
-        }
+        self.note_run(at + 1, author);
     }
 
     /// The agent that said the item at `ix`: the one of its run in `voices`, or the agent the Thread is with, whose is everything after them.
@@ -1828,12 +1827,29 @@ impl ChatLog {
     }
 
     /// The places from which the head of an agent's turn is wanted: the first item, and each place from which another agent speaks (the end of
-    /// each run of `voices`). None for a log with nothing in it.
+    /// each run of `voices` that the voice after it is not the same as; the voice after the last run is the Thread's own agent's). None for a
+    /// log with nothing in it.
     pub fn voice_starts(&self) -> Vec<usize> {
         if self.items.is_empty() {
             return Vec::new();
         }
-        std::iter::once(0).chain(self.voices.iter().map(|(end, _)| *end)).collect()
+        let own = self.who.trim();
+        let mut starts = vec![0];
+        for (at, (end, name)) in self.voices.iter().enumerate() {
+            let next = self.voices.get(at + 1).map_or(own, |(_, next)| next.as_str());
+            if next != name {
+                starts.push(*end);
+            }
+        }
+        starts
+    }
+
+    /// The items up to `end` were said by `name`, from where the last run ends: a run of the same voice goes on, any other begins.
+    fn note_run(&mut self, end: usize, name: &str) {
+        match self.voices.last_mut() {
+            Some((last_end, last)) if last == name => *last_end = end,
+            _ => self.voices.push((end, name.to_string())),
+        }
     }
 
     /// The Thread's own agent is another one now: what is in the log so far, but for the messages that wait at its end, was said by the one that
@@ -1841,7 +1857,8 @@ impl ChatLog {
     fn close_voice(&mut self) {
         let end = self.tail();
         if end > self.voices.last().map_or(0, |(end, _)| *end) {
-            self.voices.push((end, self.who.clone()));
+            let name = self.who.trim().to_string();
+            self.note_run(end, &name);
         }
     }
 
