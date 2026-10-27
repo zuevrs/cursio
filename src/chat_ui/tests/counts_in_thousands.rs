@@ -64,3 +64,13 @@ fn what_a_search_a_hunk_a_table_and_a_helper_say_of_their_numbers_has_commas() {
     assert_eq!((rich::results_words(0).as_str(), rich::results_words(1).as_str()), ("No results", "1 result"));
     assert_eq!(visual::about_words(1, false, 1), "1 row \u{b7} 1 column");
 }
+
+#[test]
+fn the_pill_of_a_patch_that_is_attached_has_its_commas() {
+    for (count, said) in [(1_234_usize, "1,234"), (12_345, "12,345")] {
+        assert_eq!(context::diff_label(count, count * 2, count * 3, false), format!("{said} files +{} -{}", crate::diff::thousands(count * 2), crate::diff::thousands(count * 3)));
+    }
+    assert_eq!(context::diff_label(1_234, 0, 12_345, true), "Branch: 1,234 files +0 -12,345");
+    // One file is said as one, and a small count as it was.
+    assert_eq!(context::diff_label(1, 999, 1, false), "1 file +999 -1");
+}
