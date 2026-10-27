@@ -273,6 +273,7 @@ mod timeline;
 mod loadmeter;
 mod update_version;
 mod update_check;
+mod lineage;
 
 use wire::Request;
 
