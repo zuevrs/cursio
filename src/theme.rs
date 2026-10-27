@@ -843,6 +843,21 @@ pub fn sync_scrollbar_motion(cx: &mut gpui_kit::App) {
     theme.scrollbar = theme.scrollbar.clone().with_motion(scrollbar_motion(mode, reduce_motion));
 }
 
+/// The caret that the library's fields paint in a picture that must not depend on the time (a golden or ui-kit render). There the library's blink
+/// (`BlinkCursor`: 500 ms, no setting to stop it, and it does not read Reduce Motion) decided by the clock whether a picture held a caret, which made
+/// four of the Quick Entry's pictures differ by about 20 pixels at every golden check (fix96, p3, b315). Its alpha is not nothing: the library reads a
+/// colour with none as "unset" and paints the text's colour in its place (`InputEditorStyle::resolved`), which is what `transparent_black()` was
+/// here, so the caret was never hidden and only changed colour. At this alpha no pixel of an 8-bit picture changes (`caret_tests`); the baselines
+/// hold no caret.
+const UNSEEN_CARET: Hsla = Hsla { h: 0.0, s: 0.0, l: 0.0, a: 1.0 / 65536.0 };
+
+/// The colour of the caret of the library's fields: the text's own, and the unseen one where the picture must not depend on the time (`hidden`).
+/// A person's own window is never `hidden`: a person with Reduce Motion still has the library's blink, which only a change of the library can
+/// make solid, and a field with no caret at all is not one that can be typed in.
+fn caret_ink(text: Hsla, hidden: bool) -> Hsla {
+    if hidden { UNSEEN_CARET } else { text }
+}
+
 /// What the library paints with, said in the colours of Cursio's theme: the text and its dimmer kinds, the tones of the Calm
 /// design (`design.rs`: a well, a pane, what floats), the accent for what is the one thing to do. The library draws no stroke of
 /// its own here (`border` is nothing); the ring that says where the keyboard is stays.
@@ -868,11 +883,12 @@ fn paint_component_theme(theme: &mut gpui_kit::component::Theme, ours: &Theme) {
     colors.input = ours.sunken;
     // Where the keyboard is, in every widget of the library that draws it: the text's own colour, not the accent (`Theme::focus`).
     colors.ring = ours.focus;
+    // A picture that must not depend on the time has no caret to blink (`caret_ink`).
     #[cfg(feature = "offscreen")]
-    let caret = if crate::widgets::deterministic_clock() { transparent_black() } else { ours.text };
+    let hidden = crate::widgets::deterministic_clock();
     #[cfg(not(feature = "offscreen"))]
-    let caret = ours.text;
-    colors.caret = caret;
+    let hidden = false;
+    colors.caret = caret_ink(ours.text, hidden);
     colors.selection = ours.term.selection;
     colors.link = ours.accent;
     colors.link_hover = ours.accent;
@@ -1102,6 +1118,10 @@ mod outline_tests;
 // `scheme_contrast`: the table of the pairs the window draws, in every scheme.
 #[cfg(test)]
 mod contrast_tests;
+
+// `caret_ink`: the caret of the library's fields in a picture that must not depend on the time (fix96, p3).
+#[cfg(test)]
+mod caret_tests;
 
 #[cfg(test)]
 mod tests {
