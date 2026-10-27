@@ -124,7 +124,10 @@ fn the_project_tools_take_what_they_list_and_nothing_else() {
             assert!(!properties.contains_key(never), "{} takes {never}", tool.name);
         }
         let wrong = tool.take(&json!({ "bogus": 1 })).err().expect("an argument that is not listed is refused");
-        assert!(wrong.contains("is not an argument of this tool") && wrong.contains("project, machine"), "{}: {wrong}", tool.name);
+        // `checks` lists `wait` and `timeout` between the two (build63, `cursio git checks --wait`: a deliberate change of this pin, mended to the
+        // new fact at the round r104 and not loosened); every other tool names just these two.
+        let takes = if tool.name == "checks" { "project, wait, timeout, machine" } else { "project, machine" };
+        assert!(wrong.contains("is not an argument of this tool") && wrong.contains(takes), "{}: {wrong}", tool.name);
         // And what it needs is needed.
         for needed in listed["inputSchema"]["required"].as_array().into_iter().flatten() {
             let missing = tool.take(&json!({})).err().expect("a needed argument is needed");
