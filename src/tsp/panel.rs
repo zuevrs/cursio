@@ -62,7 +62,7 @@ pub fn news(doc: &Value) -> Result<Native, Refused> {
     if text > PANEL_TEXT {
         return Err(Refused::Budget(format!("{} KiB of text, and a panel may have {} KiB", text.div_ceil(1024), PANEL_TEXT / 1024)));
     }
-    let opened = Opened { id: surface.id.clone(), mode: surface.mode.name().into(), listen, ops: surface.rebuild() };
+    let opened = Opened { id: surface.id.clone(), mode: surface.mode.name().into(), listen, applies: Vec::new(), ops: surface.rebuild() };
     Ok(Native::Snapshot { structured: true, surfaces: vec![opened] })
 }
 
@@ -298,6 +298,7 @@ mod tests {
                 id: "panel".into(),
                 mode: "inline".into(),
                 listen: true,
+                applies: Vec::new(),
                 ops: vec![
                     json!(["add", "main", "panel", null, { "id": "main", "k": "col" }]),
                     json!(["add", "head", "main", null, { "id": "head", "k": "text", "p": { "text": "Open PRs" } }]),

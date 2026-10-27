@@ -377,6 +377,7 @@ mod tests {
                 id: "panel".into(),
                 mode: "inline".into(),
                 listen: true,
+                applies: Vec::new(),
                 ops: vec![json!(["add", "main", "panel", null, { "id": "main", "k": "col", "c": [
                     { "id": "b", "k": "button", "p": { "label": "Go" } },
                     { "id": "t", "k": "table", "p": { "cols": ["a"], "rows": [["1"]] } },
