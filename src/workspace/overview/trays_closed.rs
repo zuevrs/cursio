@@ -156,6 +156,19 @@ fn carried_by(ix: usize, laid: &Laid) -> Option<usize> {
     (last == ix).then_some(head)
 }
 
+/// What the Managers of one tab were told, as one list: the helpers that are over, the one that ended the least time ago first, each ONCE.
+/// An agent that is resumed in a second pane of the tab is the Manager in both and is told the same helpers in both, and one helper is
+/// one row; the pane that comes first in the tab is the one a press goes by.
+fn newest_first(told: Vec<(PaneId, Vec<Closed>)>) -> Vec<(PaneId, Closed)> {
+    let mut seen = std::collections::HashSet::new();
+    let mut gone: Vec<(PaneId, Closed)> = Vec::new();
+    for (pane, rows) in told {
+        gone.extend(rows.into_iter().filter(|closed| seen.insert(closed.id)).map(|closed| (pane, closed)));
+    }
+    gone.sort_by_key(|(_, closed)| closed.ago());
+    gone
+}
+
 /// What the presses of Bring back wait for and what the server refused them with: kept with the Board and gone with it.
 #[derive(Default)]
 pub(in crate::workspace::overview) struct Backs {
@@ -204,13 +217,8 @@ impl Workspace {
         let panes = self.tabs.get(head)?.root.leaves();
         let now = Instant::now();
         let backs = self.overview.as_ref().map(|overview| &overview.board.backs);
-        let mut gone: Vec<(PaneId, Closed)> = Vec::new();
-        for pane in panes.into_iter().filter(|&pane| self.session.is_manager(pane)) {
-            gone.extend(self.session.closed_helpers(pane).into_iter().map(|closed| (pane, closed)));
-        }
-        // The newest end first: the one that ended the least time ago.
-        gone.sort_by_key(|(_, closed)| closed.ago());
-        let rows = gone
+        let told = panes.into_iter().filter(|&pane| self.session.is_manager(pane)).map(|pane| (pane, self.session.closed_helpers(pane))).collect();
+        let rows = newest_first(told)
             .iter()
             .map(|(manager, closed)| {
                 let note = backs.and_then(|backs| backs.note(*manager, closed.id, now)).map(str::to_string);
