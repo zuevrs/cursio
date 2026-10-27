@@ -225,6 +225,12 @@ struct PaneInner {
     done_held: Option<Said>,
     /// The helpers of this pane, a Manager, that are over, as the windows were last told them (`Reply::Info::closed`, `server_lineage`).
     closed: Vec<wire::Closed>,
+    /// When the line that starts an agent was typed into the shell of this pane (`start_with_caps`), and `None` for a pane that was started
+    /// with none. Beside `shell_in_front_at` it tells an agent that ended before it ever spoke from one that is still starting (`agent_state`).
+    start_typed_at: Option<Instant>,
+    /// When `watch_panes` last found the shell in front of the pane with nothing else running in it, and `None` when its last look found a
+    /// program there instead.
+    shell_in_front_at: Option<Instant>,
     #[cfg(test)]
     stop_clock: Option<Arc<Mutex<Instant>>>,
 }
@@ -238,11 +244,24 @@ impl PaneInner {
 
     /// What the pane's agent last said it was doing, for the cap on helpers (`Relation::state`). An agent that has said nothing yet is `None`:
     /// it is still starting. One that spoke and has left the shell in front is `Done`, though its status is gone: `watch_panes` forgets the
-    /// status then, and keeps the time of the last word, which is what tells an agent that ended from one that is yet to begin.
+    /// status then, and keeps the time of the last word, which is what tells an agent that ended from one that is yet to begin. One that never
+    /// spoke and is gone is `Done` too (fix94, t1): its line was typed and the shell was found in front `START_GRACE` or more after it, so the
+    /// program of the line has ended, and the pane has not (its shell is there, `exited` has nothing to say), so nothing else would ever tell.
     fn agent_state(&self) -> Option<AgentState> {
         match &self.status {
             Some(status) => Some(status.state),
-            None => self.last_status_at.map(|_| AgentState::Done),
+            None if self.last_status_at.is_some() || self.start_line_is_over() => Some(AgentState::Done),
+            None => None,
+        }
+    }
+
+    /// Whether the program that the start line of the pane ran is over: the shell was found in front at least `START_GRACE` after the line was
+    /// typed. A look sooner than that proves nothing, for the shell is in front for the moment between the line arriving and the program
+    /// being started, and in front the whole time that it still reads its own startup files.
+    fn start_line_is_over(&self) -> bool {
+        match (self.start_typed_at, self.shell_in_front_at) {
+            (Some(typed), Some(seen)) => seen.saturating_duration_since(typed) >= START_GRACE,
+            _ => false,
         }
     }
 
@@ -361,6 +380,12 @@ pub(crate) fn is_agent_pane(facts: AgentFacts, process: &str, config: &config::C
         || (facts.any_program && !procinfo::is_shell(process) && process != "tmux")
 }
 
+/// How long after the line that starts an agent was typed the shell must be found in front before the agent that never spoke counts as ended
+/// (`PaneInner::start_line_is_over`, fix94, t1). The pane's shell is in front of a program that is only being started and while it reads its own
+/// startup files, which a look cannot tell from a program that has ended; a few seconds later it can. A helper that crashed at once takes its place
+/// of `max_children` for this long, and no longer.
+const START_GRACE: Duration = Duration::from_secs(5);
+
 /// A pane's place in the family, for counting subagent depth and live children without a pty.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Relation {
@@ -368,7 +393,8 @@ pub(crate) struct Relation {
     pub parent: Option<u32>,
     pub is_agent: bool,
     /// What the agent in the pane last said it was doing (`PaneInner::agent_state` for the server, the pane's status for the command line).
-    /// `None` is an agent that has said nothing yet, one that is still starting.
+    /// `None` is an agent that has said nothing yet and is still starting; the server says `Done` for one that never spoke and whose program
+    /// has ended (`START_GRACE`), and the command line, which sees no such word, reads a shell in front as no agent at all.
     pub state: Option<AgentState>,
     pub exited: Option<i32>,
 }
@@ -2076,6 +2102,8 @@ impl Server {
                 quiet: quiet::Quiet::default(),
                 done_held: None,
                 closed: Vec::new(),
+                start_typed_at: None,
+                shell_in_front_at: None,
                 stop_clock: None,
             }),
             master: File::open("/dev/null").unwrap(),
@@ -2387,6 +2415,8 @@ impl Server {
                 quiet: quiet::Quiet::default(),
                 done_held: None,
                 closed: Vec::new(),
+                start_typed_at: None,
+                shell_in_front_at: None,
                 #[cfg(test)]
                 stop_clock: None,
             }),
@@ -2440,6 +2470,8 @@ impl Server {
                     let text = typed_to_start(text);
                     pty::wait_for_prompt(&target.master, Duration::from_millis(2500));
                     target.write(text.into_bytes());
+                    // From here on a shell that is found in front for `START_GRACE` means that the program of the line is over (`agent_state`).
+                    lock(&target.inner).start_typed_at = Some(Instant::now());
                 })
                 .map_err(|e| e.to_string())?;
         }
@@ -5277,6 +5309,8 @@ fn watch_panes(watching: std::sync::Weak<Server>) {
             // it is gone.
             let at_the_prompt = procinfo::foreground_group(fd) == Some(pane.pid as i32);
             let mut inner = lock(&pane.inner);
+            // When the shell was last found in front, for an agent that ended without a word (`PaneInner::agent_state`).
+            inner.shell_in_front_at = at_the_prompt.then_some(now);
             // A program that described its screen and was killed never closed it: with the shell back, it is gone.
             if at_the_prompt && inner.tsp.as_ref().is_some_and(|tsp| tsp.is_live()) {
                 if let Some(tsp) = inner.tsp.as_mut() {
@@ -5652,6 +5686,10 @@ mod held_input_tests;
 #[cfg(test)]
 #[path = "server_idem_pane_tests.rs"]
 mod idem_pane_tests;
+/// A helper whose program ended before it ever said a word takes no place of `max_children`, and one that still runs does (fix94, t1).
+#[cfg(test)]
+#[path = "server_ended_unheard_tests.rs"]
+mod ended_unheard_tests;
 
 /// What the server keeps of who started whom (`lineage.json`, build62): a helper that starts, speaks and ends, the Manager's mark known again by its
 /// agent's session, and the helpers that are over, told to the windows of their Manager.
@@ -7411,6 +7449,8 @@ sleep 6
                 quiet: quiet::Quiet::default(),
                 done_held: None,
                 closed: Vec::new(),
+                start_typed_at: None,
+                shell_in_front_at: None,
                 stop_clock: None,
             }),
             master: File::open("/dev/null").unwrap(),
