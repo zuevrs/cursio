@@ -134,7 +134,7 @@ fn the_show_goes_on_calmly_after_the_first_second() {
 #[test]
 fn a_landing_has_things_of_its_own_and_a_reopened_menu_does_not_replay_them() {
     // A card that opens with its handle at the top has only the steady pieces, already under way. What a seen landing adds, by the table: critters 4
-    // hop (the first at 0.10 s, a new one each 0.14 s), pulse a ring of 7 bubbles, bars 6 squares (a new one each 0.07 s from 0.05 s), scan a spray
+    // hop (the first at 0.10 s, a new one each 0.14 s), pulse a column of 7 bubbles, bars 6 squares (a new one each 0.07 s from 0.05 s), scan a spray
     // of 6 from the handle, glyphs the pi (at 0.15 s), starfall flares its hairline cross.
     for seed in SEEDS {
         let at = |show: Show, t: f32, landed: bool| of(show, seed, t, landed);
@@ -225,12 +225,15 @@ fn orbit_has_a_tilted_ring_with_a_small_body_on_it_and_cells_pulled_in() {
 }
 
 #[test]
-fn pulse_opens_a_ring_of_bubbles_at_a_landing_and_then_bubbles_rise() {
-    let ring = pieces(&of(Show::Pulse, 7, 0.40, true), Piece::Bubble);
-    assert!(ring.len() >= 7);
-    // The ring spreads from 12 points to 36 and rises a little.
-    let far = |t: f32| pieces(&of(Show::Pulse, 7, t, true), Piece::Bubble).iter().map(|one| (one.x * one.x + (one.y + 6.0).powi(2)).sqrt()).fold(0.0, f32::max);
-    assert!(far(0.6) > far(0.2) + 4.0);
+fn pulse_lets_a_column_of_bubbles_rise_from_the_top_of_the_handle_at_a_landing_and_then_bubbles_rise() {
+    let column = pieces(&of(Show::Pulse, 7, 0.30, true), Piece::Bubble);
+    assert!(column.len() >= 7);
+    // The column stands over the handle (in a stack of 12 points across or so, the video's flask lets its bubbles out upwards) and its head rises
+    // by 90 points a second at first, slower as it goes.
+    assert!(column.iter().all(|one| one.x.abs() < 9.0 && one.y < -9.0), "the bubbles stand in a stack over the handle");
+    let top = |t: f32| pieces(&of(Show::Pulse, 7, t, true), Piece::Bubble).iter().map(|one| one.y).fold(f32::MAX, f32::min);
+    assert!(top(0.6) < top(0.3) - 15.0 && top(0.9) < top(0.6) - 8.0, "the head rises: {} {} {}", top(0.3), top(0.6), top(0.9));
+    assert!(top(0.9) > -75.0, "and stays inside the room the painter gives the show");
     // The bubbles that go on: they rise (y falls), one after another, and they are above the handle's own top.
     for seed in SEEDS {
         let seen: Vec<Thing> = (0..200).flat_map(|k| pieces(&of(Show::Pulse, seed, 2.0 + k as f32 * 0.02, true), Piece::Bubble)).collect();

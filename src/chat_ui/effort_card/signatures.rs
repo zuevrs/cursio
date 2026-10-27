@@ -178,18 +178,19 @@ fn orbit(seed: u64, t: f32, landed: bool, out: &mut Vec<Thing>) {
     out.push(thing(Piece::Dot, x * tilt.cos() - y * tilt.sin(), x * tilt.sin() + y * tilt.cos(), 2.4, 0.9 * come, 0.0, Tone::Hot));
 }
 
-/// Pulse: a ring of seven small bubbles opens from the handle at a landing and rises as it spreads, and then bubbles rise from the top of the handle
-/// one after another, growing a little as they go.
+/// Pulse: a column of seven small bubbles leaves the top of the handle at a landing, one after another, each rising a little slower as it goes and
+/// growing (the video's flask lets its bubbles out upwards, in a stack above it, and not all round), and then bubbles rise from the top of the handle one
+/// at a time.
 fn pulse(seed: u64, t: f32, landed: bool, out: &mut Vec<Thing>) {
+    const COLUMN_LIFE: f32 = 1.0;
     if landed {
         for i in 0..7_u64 {
-            let age = t - (0.02 + 0.03 * i as f32);
-            if !(0.0..1.0).contains(&age) {
+            let age = t - (0.02 + 0.04 * i as f32);
+            if !(0.0..COLUMN_LIFE).contains(&age) {
                 continue;
             }
-            let a = TAU * i as f32 / 7.0 + TAU * unit(seed, 231, 0, 0);
-            let out_to = 12.0 + 24.0 * (1.0 - (1.0 - age / 0.9).clamp(0.0, 1.0).powi(2));
-            out.push(thing(Piece::Bubble, out_to * a.cos(), out_to * a.sin() - 6.0 * age, 3.2 + 2.0 * age, 0.75 * env(age, 1.0, 0.1, 0.3), 0.0, Tone::Hot));
+            let x = 12.0 * (unit(seed, 231, i, 0) - 0.5) + 2.0 * (4.0 * age + TAU * unit(seed, 235, i, 0)).sin();
+            out.push(thing(Piece::Bubble, x, -11.0 - 90.0 * age * (1.0 - 0.35 * age), 3.0 + 2.0 * age, 0.8 * env(age, COLUMN_LIFE, 0.08, 0.45), 0.0, Tone::Hot));
         }
     }
     for slot in 0..4_u64 {
