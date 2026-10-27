@@ -203,7 +203,7 @@ impl Workspace {
     pub(super) fn open_hand_off_door(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         if !self.has_door(id, cx) {
             let words = if self.door_product(id, cx).is_some() { "There is no other agent here to hand this session to" } else { "No agent session here to hand off" };
-            self.say(id, words.to_string(), true, cx);
+            self.say_why(id, words.to_string(), true, cx);
             return;
         }
         self.note_focus(id, cx);

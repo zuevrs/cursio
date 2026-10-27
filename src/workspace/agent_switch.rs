@@ -296,6 +296,13 @@ impl Workspace {
         }
     }
 
+    /// Says, in the corner of the pane, why a choice of agent or a hand-off did not go on. The line is a sentence of a dozen words and not a quick note
+    /// (`NOTED`, a second, which is for "Copied"): it stays as long as any trouble of the window does (`say_here`), or as long as a settled note when it is
+    /// not a trouble, so that it can be read before it goes.
+    pub(super) fn say_why(&mut self, pane: PaneId, text: String, bad: bool, cx: &mut Context<Self>) {
+        self.say_for(pane, text, bad, if bad { TROUBLED } else { SETTLED }, cx);
+    }
+
     /// A row of the list of agents was chosen for the Thread in `pane`. Where the agent is not here, its install line is copied and said (nothing is
     /// run). A Manager and a Thread at work are refused in a plain line. A Thread that has said nothing goes on with the agent at once, in the same
     /// pane; one that has said something goes on with it in the same pane too, with a brief of what was said (`continue_in_place`), or in a new tab
@@ -319,19 +326,19 @@ impl Workspace {
             match entry.how_to_install.first() {
                 Some(hint) => {
                     cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(hint.command.clone()));
-                    self.say(pane, format!("{} is not installed. The line that installs it is copied: {}", entry.name, hint.command), false, cx);
+                    self.say_why(pane, format!("{} is not installed. The line that installs it is copied: {}", entry.name, hint.command), false, cx);
                 }
-                None => self.say(pane, format!("{} is not installed, and Cursio does not know a line that installs it", entry.name), true, cx),
+                None => self.say_why(pane, format!("{} is not installed, and Cursio does not know a line that installs it", entry.name), true, cx),
             }
             return;
         }
         if self.session.is_manager(pane) {
-            self.say(pane, MANAGER_LINE.to_string(), true, cx);
+            self.say_why(pane, MANAGER_LINE.to_string(), true, cx);
             return;
         }
         if working {
             let at_work = if who.trim().is_empty() { "This agent".to_string() } else { who.trim().to_string() };
-            self.say(pane, format!("{at_work} is at work: wait for the turn to end, or stop it first"), true, cx);
+            self.say_why(pane, format!("{at_work} is at work: wait for the turn to end, or stop it first"), true, cx);
             return;
         }
         if !said {
@@ -418,7 +425,7 @@ impl Workspace {
         match self.panes.get(&pane).and_then(|held| held.terminal.read(cx).chat()) {
             None => return,
             Some(log) if chat_is_working(log) => {
-                self.say(pane, format!("{from_name} is at work: wait for the turn to end, or stop it first"), true, cx);
+                self.say_why(pane, format!("{from_name} is at work: wait for the turn to end, or stop it first"), true, cx);
                 return;
             }
             Some(_) => {}
