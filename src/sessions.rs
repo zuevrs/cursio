@@ -45,6 +45,11 @@ pub(crate) use live::homes_for_test;
 mod everywhere;
 #[cfg(feature = "gui")]
 pub use everywhere::earlier_everywhere;
+// What a person typed in omp's sessions, for the history window of a Thread (`ctrl+r`).
+#[cfg(feature = "gui")]
+mod prompts;
+#[cfg(feature = "gui")]
+pub use prompts::{MOST_PROMPTS, Prompt, omp_prompts};
 
 pub use cli::command;
 

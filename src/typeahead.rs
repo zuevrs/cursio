@@ -27,6 +27,9 @@ pub mod words;
 pub use log::{Log, Run, Sent, FILE};
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use rank::{pick, Evidence, Hint, Why};
+// The one rule of what looks like a secret: the history window of a Thread leaves out what the shell's hints do (`sessions::omp_prompts`).
+#[cfg_attr(not(feature = "gui"), allow(unused_imports))]
+pub use secret::looks_secret;
 
 #[cfg(test)]
 mod tests;

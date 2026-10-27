@@ -462,11 +462,13 @@ pub enum Sheet {
     /// `/settings`: omp's settings, which are a sheet of this window already (`omp_settings`, b289). It is not in `ALL`: the `/` menu has a row of
     /// its own for it (`with_settings`), and a typed `/settings` is the same sheet.
     Settings,
+    /// `/history` (omp's `ctrl+r`): every prompt typed in any of its sessions, to put one in the field (`build72_omp_windows_2` q2).
+    History,
 }
 
 impl Sheet {
     /// Every window there is.
-    pub const ALL: [Sheet; 1] = [Sheet::Resume];
+    pub const ALL: [Sheet; 2] = [Sheet::Resume, Sheet::History];
 
     /// The window that `name` opens in this thread, where its agent has one, among those that the `/` menu lists as rows of their own.
     pub fn listed(talk: &Talk, name: &str) -> Option<Sheet> {
@@ -489,6 +491,7 @@ impl Sheet {
         match self {
             Sheet::Resume => "resume",
             Sheet::Settings => "settings",
+            Sheet::History => "history",
         }
     }
 
@@ -497,6 +500,7 @@ impl Sheet {
         match self {
             Sheet::Resume => "Look through the sessions and go back to one",
             Sheet::Settings => "Open omp's settings",
+            Sheet::History => "Look through your past prompts and put one in the field",
         }
     }
 }

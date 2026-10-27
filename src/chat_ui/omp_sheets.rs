@@ -3,11 +3,13 @@
 //! `PickerProps`), made by a function of its own for each window (`resume`) and handed to the sheet by the Thread (`host`), which is where
 //! the files are read, off the window's thread. The sheet (`view`) draws and takes keys and clicks, and knows no file and no agent.
 
+mod history;
 mod host;
 mod models;
 mod picker;
 mod resume;
 mod view;
+mod windows;
 
 pub(super) use view::Open;
 #[cfg(test)]

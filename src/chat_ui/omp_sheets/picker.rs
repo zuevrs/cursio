@@ -69,6 +69,10 @@ pub(super) struct Item {
     pub role: bool,
     /// Words that the search reads besides the label and the detail, and that are not drawn.
     pub also: String,
+    /// How far in the row stands in a tree (the turns of a session that forked): it is drawn that many steps to the right.
+    pub depth: usize,
+    /// The row is drawn quiet: a turn that was dropped is there to be read, not to be gone to.
+    pub faint: bool,
 }
 
 /// What the pane of the preview says of the lit row: a title, facts that have a name, what was said (a session's first and last words), the
@@ -106,6 +110,9 @@ pub(super) enum Do {
     Scope,
     /// Clear the search, and then close (Esc).
     Close,
+    /// Put what `Props::copies` holds at this place on the clipboard (the session's id, its file).
+    #[allow(dead_code)] // The windows that tell (`/session`) make the buttons that use it; the sheet draws it already.
+    Copy(usize),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -122,17 +129,24 @@ pub(super) struct Action {
     pub off: Option<&'static str>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Layout {
     /// A card for each row, a preview at the side (sessions).
+    #[default]
     Cards,
     /// A line for each row, the facts in columns, a preview under the list (models).
     Rows,
+    /// A line for each row, the facts in columns, no preview (the prompts of the history, the turns of a session).
+    Plain,
+    /// A short table that only tells: a name and what it is on each line, no row to pick and no search (the small windows of omp's information).
+    Info,
 }
 
+
 /// The sizes of Tern's `md` and `lg` sheets, in points: how wide and how high at most, and the margin kept round them in a small pane.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Size {
+    #[default]
     Md,
     Lg,
 }
@@ -154,7 +168,7 @@ impl Size {
 }
 
 /// Everything the sheet draws: what it is called, what it lists, and what its foot offers.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Props {
     pub title: String,
     pub subtitle: String,
@@ -171,6 +185,14 @@ pub(super) struct Props {
     pub actions: Vec<Action>,
     /// What an empty list says.
     pub empty: String,
+    /// What the list says when words were typed and no row has them; none: `No {noun} match "{words}"`.
+    pub no_match: &'static str,
+    /// A line of plain words under the head: what the window cannot show, or where to look for it.
+    pub note: String,
+    /// What the buttons of `Do::Copy(n)` put on the clipboard, at the place `n`.
+    pub copies: Vec<String>,
+    /// The head has no search: a window that only tells has nothing to look through.
+    pub no_search: bool,
 }
 
 impl Props {
@@ -366,6 +388,7 @@ mod tests {
             items,
             actions: Vec::new(),
             empty: "No sessions yet".into(),
+            ..Props::default()
         }
     }
 

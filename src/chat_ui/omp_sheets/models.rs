@@ -284,6 +284,7 @@ pub(super) fn props(facts: &[ModelFact], current: &str, roles: &[Role], used: Op
         items,
         actions: actions(),
         empty: "No models to list".to_string(),
+        ..Props::default()
     }
 }
 

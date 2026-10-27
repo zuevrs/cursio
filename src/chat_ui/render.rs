@@ -362,6 +362,11 @@ impl Render for ChatView {
             .on_action(cx.listener(|this, _: &OfferDown, _, cx| this.offer_step(1, cx)))
             .on_action(cx.listener(|this, _: &OfferAccept, window, cx| this.offer_accept(None, window, cx)))
             .on_action(cx.listener(|this, _: &OfferClose, _, cx| this.offer_close(cx)))
+            .on_action(cx.listener(|this, _: &crate::actions::OpenPromptHistory, window, cx| {
+                if !this.open_history_by_key(window, cx) {
+                    cx.propagate();
+                }
+            }))
             // The keys that bring back what was sent, and the paste of a picture, are asked before the
             // field is: it would move its caret, or take the paste for words, once they got to it.
             .capture_action(cx.listener(|this, _: &MoveUp, window, cx| {

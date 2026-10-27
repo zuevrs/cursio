@@ -105,3 +105,30 @@ fn choosing_the_row_runs_the_window_and_what_is_typed_is_never_all_there_is_to_c
     assert_eq!(tier3_action(Some(Product::Claude), "resume"), Tier3Action::OpenTerminal);
     assert_eq!(tier3_action(None, "resume"), Tier3Action::OpenTerminal);
 }
+
+#[test]
+fn typed_history_in_a_thread_of_omp_is_the_window_of_its_prompts_and_another_agents_thread_sends_it_on() {
+    let talk = thread_of("omp", &["compact"]);
+    assert_eq!(said(&talk, &[], "/history"), Said::Sheet(Sheet::History, String::new()));
+    assert_eq!(said(&talk, &[], "  /History  flaky build "), Said::Sheet(Sheet::History, "flaky build".to_string()));
+    assert_eq!(said(&talk, &[], "/historyx"), Said::Agent);
+    assert_eq!(said(&talk, &[], "/history\nand then"), Said::Agent);
+    // What the agent says it has under that name is the agent's, as for every window.
+    assert_eq!(said(&thread_of("omp", &["history"]), &[], "/history"), Said::Agent);
+    assert_eq!(said(&thread_of("omp", &[]), &[skill("history")], "/history"), Said::Agent);
+    // The window is omp's: another agent's Thread keeps what it did (the words go on to the agent).
+    for who in ["Claude Code", "Codex", "Gemini", "Cursor Agent", "OpenCode", "pi", "dsh"] {
+        assert_eq!(said(&thread_of(who, &[]), &[], "/history"), Said::Agent, "{who}");
+        assert_eq!(Sheet::named(&thread_of(who, &[]), "history"), None, "{who}");
+    }
+    // The `/` menu lists it once something is typed that it begins with, with the words that say what it is; the other windows are as they were.
+    let rows = offers(&talk, &[], "hist", 80);
+    let window: Vec<&Offer> = rows.iter().filter(|row| matches!(row, Offer::Window(Sheet::History))).collect();
+    assert_eq!(window.len(), 1, "{rows:?}");
+    assert_eq!((window[0].title().as_str(), window[0].text().as_str()), ("/history", "/history "));
+    assert_eq!(window[0].note(), "Look through your past prompts and put one in the field");
+    assert!(offers(&talk, &[], "", 80).iter().all(|row| !matches!(row, Offer::Window(_))), "nothing for a bare slash");
+    assert_eq!(tier3_action(Some(Product::Omp), "history"), Tier3Action::Sheet(Sheet::History));
+    assert_eq!(tier3_action(Some(Product::Codex), "history"), Tier3Action::OpenTerminal);
+    assert_eq!(Sheet::ALL, [Sheet::Resume, Sheet::History]);
+}
