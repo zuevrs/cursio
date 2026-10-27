@@ -204,6 +204,8 @@ mod empty_note_tests;
 mod agent_door_tip_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_list_fit_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod agent_switch_refusals_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

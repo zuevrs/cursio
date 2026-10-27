@@ -87,7 +87,7 @@ pub(super) fn agent_for_new_thread<'a>(
 }
 
 /// What a Thread that is a Manager says when it is asked to go on with another agent: its helpers were started from it and report to it.
-const MANAGER_LINE: &str = "This Thread is a Manager and stays with its agent: its helpers report to it. Open a new Thread to work with another agent";
+pub(super) const MANAGER_LINE: &str = "This Thread is a Manager and stays with its agent: its helpers report to it. Open a new Thread to work with another agent";
 
 /// Whether something was said in a conversation: a message of the person's or of the agent's, or something the agent did. A Thread that has only
 /// its notes is empty, and a switch of the agent in it needs no brief.
