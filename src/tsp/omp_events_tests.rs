@@ -87,11 +87,108 @@ fn a_click_on_a_button_of_omps_dialog_is_the_action_that_the_button_names() {
 }
 
 #[test]
-fn the_acts_that_the_protocol_names_are_not_told_as_actions_and_a_node_that_is_gone_is_told_to_nobody() {
+fn what_the_terminal_does_itself_is_never_told_as_an_action_and_a_node_that_is_gone_is_told_to_nobody() {
     let tsp = with_dialog(ask_in_dock("0", "option:0"));
     let surface = tsp.doc.live().expect("a surface");
-    for act in ["toggle", "copy", "open", "zoom", "select", "activate"] {
-        assert_eq!(events::pointer(surface, "ask/hide", act), None, "`{act}` is the terminal's or has an event of its own");
+    for act in ["copy", "open", "zoom"] {
+        assert_eq!(events::pointer(surface, "ask/hide", act), None, "`{act}` is the terminal's own");
+    }
+    // `toggle` has an event of its own and is not the program's `action` either. `select` and `activate` are the events of a row of a
+    // list, so a button that names them is no row and says nothing: the rows of a list are told by their own clicks (`row_clicked`).
+    assert_eq!(told(events::pointer(surface, "ask/hide", "toggle"))["ev"], "toggle", "`toggle` is told as the event of its own");
+    for act in ["select", "activate"] {
+        assert_eq!(events::pointer(surface, "ask/hide", act), None, "`{act}` of a node that is no row of a list has no list to say it for");
     }
     assert_eq!(events::pointer(surface, "ask/gone", "hide"), None, "a node that is not in the document");
+}
+
+#[test]
+fn a_click_on_an_answer_row_or_a_tab_of_omps_dialog_is_the_select_of_that_row_or_tab() {
+    let tsp = with_dialog(ask_in_dock("0", "option:0"));
+    let surface = tsp.doc.live().expect("a surface");
+    assert_eq!(told(events::row_clicked(surface, "ask/q0", "ask/q0/option:1")), json!({ "ev": "select", "sf": "s:1", "id": "ask/q0", "item": "option:1" }));
+    assert_eq!(told(events::row_clicked(surface, "ask/q0", "ask/q0/other"))["item"], "other", "the row of the free answer has the key omp gives it");
+    assert_eq!(told(events::tab_clicked(surface, "ask/tabs", "submit")), json!({ "ev": "select", "sf": "s:1", "id": "ask/tabs", "item": "submit" }));
+    assert_eq!(told(events::tab_clicked(surface, "ask/tabs", "1"))["item"], "1", "a tab is named by its own id");
+    assert_eq!(events::row_clicked(surface, "ask/q9", "ask/q0/option:1"), None, "a list that is not in the document");
+}
+
+#[test]
+fn a_strip_or_a_list_that_names_activate_is_told_as_activate_and_a_rows_own_key_names_it() {
+    let mut tsp = Tsp::new(SIZE, true);
+    omp_query(&mut tsp);
+    open_regions(&mut tsp);
+    let strip = json!({ "id": "strip", "k": "tabs", "p": { "active": "0", "actions": { "click": "activate" }, "items": [{ "id": "0", "label": "One" }, { "id": "1", "label": "Two" }] } });
+    let roles = json!({ "id": "roles", "k": "list", "p": { "selected": null, "actions": { "click": "activate" } }, "c": [
+        { "id": "roles/a", "k": "item", "p": { "label": "A" } },
+        { "id": "roles/b", "k": "item", "p": { "label": "B", "key": "k-b" } }] });
+    let pick = json!({ "id": "pick", "k": "list", "p": { "selected": "c" }, "c": [
+        { "id": "pick.c", "k": "item", "p": { "label": "C" } },
+        { "id": "z9", "k": "item", "p": { "label": "Z" } }] });
+    for (at, node) in [strip, roles, pick].into_iter().enumerate() {
+        add_to(&mut tsp, "main", node, 2 + at as u64);
+    }
+    let surface = tsp.doc.live().expect("a surface");
+    assert_eq!(told(events::tab_clicked(surface, "strip", "1")), json!({ "ev": "activate", "sf": "s:1", "id": "strip", "item": "1" }));
+    assert_eq!(told(events::row_clicked(surface, "roles", "roles/a")), json!({ "ev": "activate", "sf": "s:1", "id": "roles", "item": "a" }));
+    assert_eq!(told(events::row_clicked(surface, "roles", "roles/b"))["item"], "k-b", "the row's own key wins over the end of its id");
+    // A list that names nothing is a select, whichever mark ends the id of a row, and a row that is not named under its list by its whole id.
+    assert_eq!(told(events::row_clicked(surface, "pick", "pick.c")), json!({ "ev": "select", "sf": "s:1", "id": "pick", "item": "c" }));
+    assert_eq!(told(events::row_clicked(surface, "pick", "z9"))["item"], "z9");
+}
+
+#[test]
+fn what_folds_is_told_with_what_it_becomes_and_a_row_that_names_select_is_told_for_its_list() {
+    let mut tsp = with_dialog(ask_in_dock("0", "option:0"));
+    let folds = |collapsed: bool| json!({ "id": format!("tool{collapsed}"), "k": "card", "p": { "collapsed": collapsed, "actions": { "click": "toggle" } } });
+    add_to(&mut tsp, "main", folds(false), 3);
+    add_to(&mut tsp, "main", folds(true), 4);
+    let surface = tsp.doc.live().expect("a surface");
+    assert_eq!(told(events::pointer(surface, "toolfalse", "toggle")), json!({ "ev": "toggle", "sf": "s:1", "id": "toolfalse", "collapsed": true }));
+    assert_eq!(told(events::pointer(surface, "tooltrue", "toggle"))["collapsed"], false);
+    assert_eq!(told(events::pointer(surface, "ask/q0/option:2", "select")), json!({ "ev": "select", "sf": "s:1", "id": "ask/q0", "item": "option:2" }));
+    assert_eq!(told(events::pointer(surface, "ask/q0/option:2", "activate"))["ev"], "activate");
+    assert_eq!(events::pointer(surface, "main", "select"), None, "a node that is under the surface itself is no row of a list");
+}
+
+/// A node that names `select` or `activate` and is no row of a list (a strip, the list itself, an item that stands alone) is wrapped in
+/// a clickable element like any node that names a click (`pointing`) and has no choice to tell: told as a row of whatever holds it, it
+/// would be a `select` in a place that is no list.
+#[test]
+fn the_click_on_the_whole_of_a_strip_or_a_list_that_names_select_says_nothing_for_its_rows_were_told() {
+    let mut tsp = with_dialog(ask_in_dock("0", "option:0"));
+    let lone = json!({ "id": "lone", "k": "item", "p": { "label": "A row on its own", "actions": { "click": "select" } } });
+    add_to(&mut tsp, "main", lone, 3);
+    let surface = tsp.doc.live().expect("a surface");
+    assert_eq!(events::pointer(surface, "ask/tabs", "select"), None, "a strip is no row");
+    assert_eq!(events::pointer(surface, "ask/q0", "activate"), None, "nor is the list that the rows are in");
+    assert_eq!(events::pointer(surface, "lone", "select"), None, "a row that is in no list is chosen from no list");
+    assert!(events::pointer(surface, "ask/q0/option:1", "select").is_some(), "a row of the list still is");
+}
+
+#[test]
+fn a_focus_a_prompt_and_an_edit_are_the_messages_the_protocol_has_for_them() {
+    assert_eq!(said(&events::focus("s:1", "composer")), [json!({ "ev": "focus", "sf": "s:1", "id": "composer" })]);
+    assert_eq!(said(&events::send("s:1", "composer", "hello\nworld")), [json!({ "ev": "send", "sf": "s:1", "id": "composer", "text": "hello\nworld" })]);
+    let edit = Input::Edit { id: "composer".into(), at: 2, removed: 1, inserted: "xy".into(), text: "abxyd".into(), cursor: 4, anchor: 4 };
+    let sent = events::edit("s:1", &edit, 5).expect("an edit is told");
+    assert_eq!(said(&sent), [json!({ "ev": "edit", "sf": "s:1", "id": "composer", "from": 2, "to": 3, "text": "xy", "cursor": 4, "len": 5 })]);
+    // Nothing but an edit is one.
+    assert_eq!(events::edit("s:1", &Input::Key { key: "a".into(), mods: Vec::new(), text: None }, 0), None);
+}
+
+#[test]
+fn only_a_program_that_listed_a_feature_and_reads_what_is_said_is_told_that_kind_of_event() {
+    let applies = |features: Value, listen: bool| {
+        let mut tsp = Tsp::new(SIZE, true);
+        feed(&mut tsp, 'q', json!({ "q": "hello", "v": [1], "features": features }));
+        feed(&mut tsp, 'o', json!({ "id": "s:1", "mode": "inline", "listen": listen }));
+        let window = window_of(&[tsp.snapshot()]);
+        (window.applies("edit"), window.applies("undo"), window.applies("send"))
+    };
+    assert_eq!(applies(json!(["edit", "undo", "send"]), true), (true, true, true));
+    assert_eq!(applies(json!(["send"]), true), (false, false, true));
+    assert_eq!(applies(json!([]), true), (false, false, false));
+    assert_eq!(applies(json!(["edit", "undo", "send"]), false), (false, false, false), "it reads nothing that is said to it");
+    assert!(!Doc::default().applies("edit"), "a window with no surface says no");
 }
