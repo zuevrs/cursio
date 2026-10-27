@@ -821,10 +821,15 @@ pub fn active_dir(product: Product) -> Option<PathBuf> {
 }
 
 /// Returns the environment variable override `(ENV_VAR, dir)` for `product`'s active profile, if one is set.
-pub fn active_env_in(base: &Path, product: Product, now: i64) -> Option<(&'static str, PathBuf)> {
+///
+/// It reads the store and nothing else: the folder is the profile's name under `base`, so the limits of the profile (which
+/// `active_profile_in` looks for in its files, and for Codex in every session it has) are not needed, and an agent that begins a turn
+/// asks this each time (`acp::Engine::account_moved`). `_now` stays for the callers that pass it.
+pub fn active_env_in(base: &Path, product: Product, _now: i64) -> Option<(&'static str, PathBuf)> {
     let var = env_var(product)?;
-    let info = active_profile_in(base, product, now)?;
-    Some((var, profile_dir_in(base, product, &info.profile)))
+    let store = load_store(base);
+    let active = store.products.get(product_slug(product)).and_then(|ps| ps.active.as_deref())?;
+    Some((var, profile_dir_in(base, product, active)))
 }
 
 /// Returns the environment variable override `(ENV_VAR, dir)` for `product`'s active profile in `accounts_dir()`.

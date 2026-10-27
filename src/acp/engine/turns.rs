@@ -71,6 +71,11 @@ impl Engine {
     /// `echo`: the prompt is written on the screen (it was not typed there).
     /// `announce`: a window is told what was said (it was not, as it was said).
     fn begin_turn(&mut self, prompt: Saying, echo: bool, announce: bool, out: &mut Vec<Out>) {
+        self.start_turn(prompt, echo, announce, out);
+    }
+
+    /// Begins the turn, on the agent that runs: the same flags as `begin_turn`, which looks at the account first.
+    pub(super) fn start_turn(&mut self, prompt: Saying, echo: bool, announce: bool, out: &mut Vec<Out>) {
         let Some(session) = self.session.clone() else {
             return;
         };

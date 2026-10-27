@@ -254,16 +254,18 @@ fn is_cursio_file(exe: &Path) -> bool {
     crate::remote_update::is_cursio_path(exe)
 }
 
-#[cfg(test)]
-fn account_env_in(
-    base: &Path,
-    command: &[String],
-    set: impl Fn(&str) -> bool,
-    now: i64,
-) -> Option<(&'static str, PathBuf)> {
+/// The agent that a command runs, for its account: one that has a folder for it (`accounts::env_var`) and whose variable the person has not
+/// set in the environment this runs in (`own` says whether they have): what they set is theirs, and a profile never replaces it. An agent
+/// that is none of this has no account to look at, and is never begun again for one.
+pub(super) fn account_product(command: &[String], own: &dyn Fn(&str) -> bool) -> Option<crate::sessions::Product> {
     let product = crate::accounts::product_for_command(command, "")?;
-    let (var, dir) = crate::accounts::active_env_in(base, product, now)?;
-    (!set(var)).then_some((var, dir))
+    let var = crate::accounts::env_var(product)?;
+    (!own(var)).then_some(product)
+}
+
+/// What the environment of an agent is given for its account: the variable, and the folder of the profile in use under `base`.
+fn account_env_in(base: &Path, command: &[String], own: &dyn Fn(&str) -> bool) -> Option<(&'static str, PathBuf)> {
+    crate::accounts::active_env_in(base, account_product(command, own)?, 0)
 }
 
 /// `cursio acp`.
@@ -338,7 +340,7 @@ impl Outbox {
 
 /// Says a line to the agent; the engine is told when it was not written (the agent does not read), to answer whoever it was for.
 /// Nothing waits here: what the engine says is never held up by an agent.
-fn say(to: &Outbox, line: String, tx: &mpsc::Sender<Ev>) {
+pub(super) fn say(to: &Outbox, line: String, tx: &mpsc::Sender<Ev>) {
     if let Err(unsaid) = to.send(line) {
         let _ = tx.send(Ev::NotRead(unsaid));
     }
@@ -352,6 +354,9 @@ pub(super) struct Agent {
     pub(super) to: Outbox,
     /// Set when it is let go of: what it says after is not heard, and that it ended is no event.
     retired: Arc<AtomicBool>,
+    /// The folder of the account that its environment was given (`account_env_in`), none when it was given none: what the engine compares
+    /// the account in use with when a turn begins (`Engine::watch_account`).
+    pub(super) account: Option<PathBuf>,
 }
 
 impl Agent {
@@ -391,6 +396,25 @@ pub(super) fn start_agent_mode(
     backlog: &Arc<Backlog>,
     omp_rpc: bool,
 ) -> std::io::Result<Agent> {
+    let accounts = crate::accounts::accounts_dir();
+    let start = Start { command, cwd, omp_rpc, accounts: &accounts, own: &|name| std::env::var_os(name).is_some() };
+    start_agent_in(&start, tx, backlog)
+}
+
+/// What it takes to run the agent's program: `run` runs it at the start and again when the account in use is another (`restart_agent`).
+#[derive(Clone, Copy)]
+pub(super) struct Start<'a> {
+    pub(super) command: &'a [String],
+    pub(super) cwd: &'a Path,
+    pub(super) omp_rpc: bool,
+    /// Where the account profiles are (`accounts::accounts_dir`; a test names a folder of its own).
+    pub(super) accounts: &'a Path,
+    /// Whether the person set a variable in the environment of their own (a test says none is set).
+    pub(super) own: &'a dyn Fn(&str) -> bool,
+}
+
+pub(super) fn start_agent_in(start: &Start, tx: &mpsc::Sender<Ev>, backlog: &Arc<Backlog>) -> std::io::Result<Agent> {
+    let Start { command, cwd, omp_rpc, accounts, own } = *start;
     let mut cmd = Command::new(&command[0]);
     cmd.args(&command[1..])
         .envs(agent_env(&command[0], |name| std::env::var_os(name).is_some()))
@@ -401,12 +425,12 @@ pub(super) fn start_agent_mode(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .process_group(0);
-    if let Some(product) = crate::accounts::product_for_command(command, "")
-        && let Some((var, dir)) = crate::accounts::active_env(product)
-        && std::env::var_os(var).is_none()
-    {
-        cmd.env(var, dir);
-    }
+    // The account in use is put in the environment of the agent, once, here: what the person set in theirs is theirs. What was put is kept for
+    // the engine, which looks at the store when a turn begins and begins the agent again when the account in use is not this one.
+    let account = account_env_in(accounts, command, own).map(|(var, dir)| {
+        cmd.env(var, &dir);
+        dir
+    });
     if let Some((tools_word, mcp_args)) = tools::last_thread_tools_env() {
         cmd.env("CURSIO_TOOLS", &tools_word);
         cmd.env("CURSIO_MCP_ARGS", &mcp_args);
@@ -562,7 +586,38 @@ pub(super) fn start_agent_mode(
             let _ = end_tx.send(Ev::Gone(code));
         }
     });
-    Ok(Agent { pid, to, retired })
+    Ok(Agent { pid, to, retired, account })
+}
+
+/// Begins the agent again, for the engine that asked it (`Out::Restart`): the new one is run, the old one is let go of, and the event that
+/// tells the engine how it went is given back. What the old one said and the ticks that went by are not for the new one; what a person
+/// typed, the size of the terminal and the end of the keys are, and are said again. Where the new one cannot be run the old one is as it
+/// was: the engine ends the conversation, which lets go of it.
+pub(super) fn restart_agent(
+    agent: &mut Agent,
+    start: &Start,
+    tx: &mpsc::Sender<Ev>,
+    rx: &mpsc::Receiver<Ev>,
+    backlog: &Arc<Backlog>,
+) -> Ev {
+    match start_agent_in(start, tx, backlog) {
+        Ok(fresh) => {
+            let account = fresh.account.clone();
+            std::mem::replace(agent, fresh).retire();
+            let mut kept = Vec::new();
+            while let Ok(ev) = rx.try_recv() {
+                backlog.taken(&ev);
+                if matches!(ev, Ev::Key(_) | Ev::Said(_) | Ev::Resize(_) | Ev::InputEnd) {
+                    kept.push(ev);
+                }
+            }
+            for ev in kept {
+                let _ = tx.send(ev);
+            }
+            Ev::Restarted(Ok(account))
+        }
+        Err(error) => Ev::Restarted(Err(format!("cannot run {}: {}", start.command[0], crate::io_words::why(&error)))),
+    }
 }
 
 /// Ends what the agent started: it is asked to end, a second is given for it to say it is gone, and what is left of its group after
@@ -865,10 +920,17 @@ fn run(mut options: Options) -> i32 {
     }
     let started = Instant::now();
     let mut engine = Engine::new(options);
+    // An agent that has profiles: the engine is told what this one was begun with, and looks at the store when a turn begins.
+    let accounts = crate::accounts::accounts_dir();
+    let own_env = |name: &str| std::env::var_os(name).is_some();
+    if let Some(product) = account_product(&configured, &own_env) {
+        engine.watch_account(accounts.clone(), product, agent.account.clone());
+    }
     let mut outs = engine.on(Ev::Start, started.elapsed());
     let mut out_buf = Vec::with_capacity(64 * 1024);
     let code = 'talk: loop {
         let mut login = None;
+        let mut restart = false;
         for out in outs.drain(..) {
             match out {
                 Out::Screen(text) => {
@@ -900,12 +962,22 @@ fn run(mut options: Options) -> i32 {
                 }
                 // The last of what is said at a time: all of it before is written by now.
                 Out::Login { args, env } => login = Some((args, env)),
+                Out::Restart => restart = true,
             }
         }
         if !out_buf.is_empty() {
             let _ = stdout.write_all(&out_buf);
             let _ = stdout.flush();
             out_buf.clear();
+        }
+        if restart {
+            // A new session, so the agent as it was configured, not the one that goes back to a session (`wrap`): the account in use is read
+            // anew by the start itself.
+            let start = Start { command: &configured, cwd: &cwd, omp_rpc, accounts: &accounts, own: &own_env };
+            let told = restart_agent(&mut agent, &start, &tx, &rx, &backlog);
+            AGENT.store(agent.pid, Ordering::Relaxed);
+            outs = engine.on(told, started.elapsed());
+            continue;
         }
         if let Some((args, env)) = login {
             // The terminal is the sign-in's while it goes on: in the mode it was before this program made the keys raw, with
@@ -928,6 +1000,7 @@ fn run(mut options: Options) -> i32 {
                         // The new one is what ends with this program before the old one is let go of.
                         let old = std::mem::replace(&mut agent, fresh);
                         AGENT.store(agent.pid, Ordering::Relaxed);
+                        engine.began_with(agent.account.clone());
                         old.retire();
                         // What the old one said, and the ticks that went by, are not for what begins now; the size of the
                         // terminal and the end of the keys are, and are said again.
@@ -969,6 +1042,7 @@ fn run(mut options: Options) -> i32 {
             configured = acp_cmd.clone();
             let old = std::mem::replace(&mut agent, fresh);
             AGENT.store(agent.pid, Ordering::Relaxed);
+            engine.began_with(agent.account.clone());
             old.retire();
             let mut kept = Vec::new();
             while let Ok(pending_ev) = rx.try_recv() {
@@ -1521,19 +1595,20 @@ mod tests {
         crate::accounts::add_in(&base, crate::sessions::Product::Claude, "work", now).unwrap();
         crate::accounts::add_in(&base, crate::sessions::Product::Omp, "team", now).unwrap();
 
+        // b79: the test calls the function that `start_agent_in` calls (it was a copy of its lines, and `now` is not asked of the store any more).
         let claude_cmd = words(&["claude-agent-acp"]);
         assert_eq!(
-            account_env_in(&base, &claude_cmd, |_| false, now),
+            account_env_in(&base, &claude_cmd, &|_| false),
             Some(("CLAUDE_CONFIG_DIR", base.join("claude").join("work")))
         );
         assert_eq!(
-            account_env_in(&base, &claude_cmd, |name| name == "CLAUDE_CONFIG_DIR", now),
+            account_env_in(&base, &claude_cmd, &|name| name == "CLAUDE_CONFIG_DIR"),
             None
         );
 
         let omp_cmd = words(&["omp", "--mode", "rpc"]);
         assert_eq!(
-            account_env_in(&base, &omp_cmd, |_| false, now),
+            account_env_in(&base, &omp_cmd, &|_| false),
             Some(("PI_CODING_AGENT_DIR", base.join("omp").join("team")))
         );
 

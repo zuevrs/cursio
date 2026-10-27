@@ -46,7 +46,7 @@ impl Engine {
     }
 
     /// Says who this is and what it can do for the agent, to a connection that is new.
-    fn initialize(&mut self, out: &mut Vec<Out>) {
+    pub(super) fn initialize(&mut self, out: &mut Vec<Out>) {
         let id = self.next_id();
         self.enter(Phase::Init(id));
         // A connection that is new has not been said not to read yet.
