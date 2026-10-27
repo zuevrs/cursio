@@ -80,7 +80,8 @@ fn the_blink_of_ghostty_comes_where_a_word_of_cursio_says_the_same_and_is_skippe
 #[test]
 fn alacritty_says_its_shape_and_its_blinking_in_a_table_or_a_bare_word_and_each_comes_where_cursio_has_the_same() {
     // The shape of the style, the blinking of it, what comes, and what is skipped.
-    let table: [(&str, Option<CursorShapeSetting>, Option<CursorBlink>, &[&str]); 9] = [
+    type Case<'a> = (&'a str, Option<CursorShapeSetting>, Option<CursorBlink>, &'a [&'a str]);
+    let table: [Case; 9] = [
         ("{ shape = \"Beam\", blinking = \"Never\" }", Some(CursorShapeSetting::Bar), Some(CursorBlink::Off), &[]),
         ("{ shape = \"Block\", blinking = \"Off\" }", Some(CursorShapeSetting::Block), Some(CursorBlink::Auto), &[]),
         ("{ shape = \"Underline\", blinking = \"Always\" }", Some(CursorShapeSetting::Underline), Some(CursorBlink::On), &[]),

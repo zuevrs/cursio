@@ -413,7 +413,8 @@ fn a_blinking_cursor_is_lit_for_a_period_and_then_goes_dark_and_lit_by_halves_wi
 #[gpui_kit::test]
 fn a_key_a_paste_or_a_move_of_the_cursor_makes_a_dark_cursor_solid_for_another_period(cx: &mut TestAppContext) {
     let _guard = crate::probe::lock_window();
-    let things: [(&str, &dyn Fn(&Pane, &mut TestAppContext)); 3] = [
+    type Make<'a> = (&'a str, &'a dyn Fn(&Pane, &mut TestAppContext));
+    let things: [Make; 3] = [
         ("a key", &|pane, cx| pane.press(cx, "a")),
         ("a paste", &|pane, cx| pane.paste(cx, "pasted")),
         ("a move of the cursor", &|pane, cx| pane.feed(cx, "d")),
