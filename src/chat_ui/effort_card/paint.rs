@@ -156,16 +156,16 @@ fn reveal(x: f32, front: f32) -> f32 {
 /// How much of its light a cell at the far end of the track keeps against one at the handle, for the kinds that the video does not show (see `grid`).
 const FALL_FAR: f32 = 0.70;
 
-/// The same for each kind that the video shows. Its grids are lit by the near third of the track 1.66 times as much as by the far third (Ultrathink), 2.16
-/// (Comet), 1.02 (Starfall) and 1.03 (Eureka) (`measure2.tsv` of `build73_effort_signatures`, the mean light of a third of the crop at 1.1 s), while the
-/// engines' own grids fall off by 1.02 to 1.25 each; so each is given the gain that brings its near-to-far light to the video's. Above 1 the far end
-/// is lit more than the near one: Starfall's and Eureka's grids are as bright all along the track as they are at the handle.
+/// The same for the kinds whose video windows fall off to the left: Ultrathink's near third of the track is lit 1.66 times as much as its far third and Comet's
+/// 2.16 times (`measure2.tsv` of `build73_effort_signatures`, the mean light of a third of the crop at 1.1 s), so the creatures of Critters and Comet's grid
+/// keep less of their light at the far end. What the lab measures moves by less than the gain does (Claude 1.18 to 1.32, dsh 1.32 to 1.41): the still frame's
+/// light is mostly the handle's glow and the ground, and which cells are lit is the engine's. Starfall's and Eureka's windows are flat (1.02, 1.03), so
+/// they have no fall-off (a gain of 1); the five kinds without a window take `FALL_FAR`.
 fn fall_far(kind: Show) -> f32 {
     match kind {
         Show::Critters => 0.47,
         Show::Comet => 0.33,
-        Show::Starfall => 1.17,
-        Show::Pulse => 1.34,
+        Show::Starfall | Show::Pulse => 1.0,
         _ => FALL_FAR,
     }
 }
