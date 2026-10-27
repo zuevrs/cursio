@@ -713,18 +713,11 @@ impl Workspace {
         }
     }
 
-    /// New Thread: a thread in a tab with the agent that is the default (the one the config names, else the first that is ready,
-    /// else the first that is here). Nothing is asked of any agent for this: what Check learned is used where there is any.
+    /// New Thread: a thread in a tab with the agent that a new Thread takes (the one used last in the project, else the one the config
+    /// names, else the first that is ready, else the first that is here: `agent_switch::agent_for_new_thread`). Nothing is asked of any
+    /// agent for this: what Check learned is used where there is any. Where no agent is found nothing opens and a line says so.
     pub(super) fn new_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let merged = catalogue::merged(&self.config);
-        let dirs = agents::search_dirs();
-        let state_of = |entry: &catalogue::Entry| catalogue::standing(entry, &dirs, &self.found);
-        let Some(entry) = catalogue::default_of(&merged.entries, &self.config, &state_of) else {
-            self.say_here(no_agent_found_line(AgentKind::Thread, Host::ThisMac), true, cx);
-            return;
-        };
-        let (cwd, line) = (self.current_directory(cx), entry.start_line());
-        self.open_tab(cwd, Some(format!("{line}\r")), window, cx);
+        self.open_thread_tab(false, window, cx);
     }
 
     /// New Thread with...: the agents that a thread can be started with, as a list of the palette, the default first and then the ones
@@ -774,7 +767,7 @@ fn thread_row(entry: &catalogue::Entry, state: &catalogue::State, default: bool,
 /// The second line of that row: how ready the agent is (and that it is the default), how much of its plan is left when it has told, and the
 /// command that starts it. The number stands before the command and not after it: where the card is narrow the palette cuts a line at its
 /// end, and the command of an agent that runs through `npx` is long enough to leave no room for what comes after it.
-fn thread_row_detail(state: &str, default: bool, left: Option<&str>, command: &str) -> String {
+pub(super) fn thread_row_detail(state: &str, default: bool, left: Option<&str>, command: &str) -> String {
     let ready = format!("{state}{}", if default { ", the default" } else { "" });
     match left {
         Some(left) => format!("{ready} \u{b7} {left} \u{b7} {command}"),

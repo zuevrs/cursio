@@ -357,6 +357,9 @@ pub(crate) fn bind_keys(cx: &mut gpui_kit::App) {
         // Tabs and panes.
         KeyBinding::new("cmd-t", NewTab, Some("Workspace")),
         KeyBinding::new("cmd-alt-n", NewThread, Some("Workspace")),
+        // A plain shell, whatever `new_tab` says that New Tab opens (the order of 2026-10-27 asked for Shift-Command-T, which Reopen Closed Tab
+        // has held since the browser's own key was taken: Option and Command is its pair with New Thread's Option and Command and N).
+        KeyBinding::new("cmd-alt-t", NewTerminal, Some("Workspace")),
         KeyBinding::new("cmd-w", ClosePane, Some("Workspace")),
         KeyBinding::new("cmd-w", ClosePane, Some("Settings")),
         KeyBinding::new("cmd-w", ClosePane, Some("Welcome")),
@@ -458,7 +461,7 @@ pub(crate) fn bind_keys(cx: &mut gpui_kit::App) {
         "cmd--", "cmd-0", "cmd-alt-=", "cmd-alt-+", "cmd-alt--", "cmd-alt-0",
         "cmd-shift-l", "cmd-,", "tab", "shift-tab", "cmd-1", "cmd-2", "cmd-3", "cmd-4", "cmd-5",
         "cmd-6", "cmd-7", "cmd-8", "cmd-9", "cmd-f", "cmd-g", "cmd-shift-g", "cmd-b", "cmd-shift-b",
-        "cmd-shift-a", "cmd-shift-\\", "cmd-shift-t", "cmd-alt-p", "cmd-shift-enter",
+        "cmd-shift-a", "cmd-shift-\\", "cmd-shift-t", "cmd-alt-t", "cmd-alt-p", "cmd-shift-enter",
         "cmd-alt-s", "cmd-alt-f", "cmd-alt-c", "shift-f10", "menu",
         "cmd-ctrl-left", "cmd-ctrl-right", "cmd-ctrl-up", "cmd-ctrl-down", "ctrl-shift-down", "ctrl-shift-up", "cmd-shift-r", "ctrl-shift-,", "ctrl-shift-.",
         "cmd-alt-shift-left", "cmd-alt-shift-right", "cmd-alt-shift-up", "cmd-alt-shift-down",
@@ -579,6 +582,7 @@ pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
         Menu::new("Shell").items([
             MenuItem::action("New Tab", NewTab),
             MenuItem::action("New Thread", NewThread),
+            MenuItem::action("New Terminal", NewTerminal),
             MenuItem::action("Split Right", SplitRight),
             MenuItem::action("Split Down", SplitDown),
             MenuItem::action("Zoom Pane", ZoomPane),

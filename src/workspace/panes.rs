@@ -141,7 +141,11 @@ impl Workspace {
             },
             sidebar: sidebar::SidebarState::new(state.sidebar_width, persist && state.sidebar_activity)
                 .with_split(state.sidebar_split),
-            projects: Projects { recents: Recents::new(&state.projects), ..Projects::default() },
+            projects: Projects {
+                recents: Recents::new(&state.projects),
+                agents: agent_switch::LastAgents::from_saved(&state.project_agents),
+                ..Projects::default()
+            },
             facts: Default::default(),
             files_menu: None,
             files_menu_focus: None,

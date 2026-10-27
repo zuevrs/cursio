@@ -627,8 +627,11 @@ impl Render for ChatView {
         if !hanging && !states_in_list {
             forget_named("chat-state-");
         }
+        let agentless = self.terminal.read(cx).chat().is_some_and(|log| log.agentless);
         let hang = if hanging {
             Some(self.states.clone().into_any_element())
+        } else if agentless {
+            (starting && !covered && middle).then(|| cards::agentless_view(self.machine.as_deref(), theme))
         } else {
             (starting && !covered && middle).then(|| starting_view(&who, self.terminal.read(cx).chat_command(), self.local, theme))
         };

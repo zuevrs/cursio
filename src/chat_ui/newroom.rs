@@ -130,6 +130,8 @@ pub(super) fn folder_of(path: &str) -> String {
 /// What the quiet row says of this Thread.
 pub(super) struct Facts {
     pub(super) who: String,
+    /// The Thread has no agent yet (`ChatLog::agentless`): the row asks for one to be chosen.
+    pub(super) agentless: bool,
     /// The name of the folder the Thread works in.
     pub(super) folder: String,
     pub(super) branch: Option<String>,
@@ -290,6 +292,7 @@ impl ChatView {
     /// What the row says of this Thread.
     pub(super) fn room_facts(&self, cx: &App) -> Facts {
         let terminal = self.terminal.read(cx);
+        let agentless = terminal.chat().is_some_and(|log| log.agentless);
         let (said, said_cwd) = terminal.chat().map(|log| (log.who.trim().to_string(), log.cwd.clone())).unwrap_or_default();
         let who = if said.is_empty() { terminal.chat_command().and_then(chat_states::who_of_command).unwrap_or_default() } else { said };
         let home = std::env::var("HOME").ok();
@@ -297,15 +300,21 @@ impl ChatView {
         let path = shown_path(&full, home.as_deref());
         // The branch is read once for each folder by `surroundings`, which the footer of this frame has asked already.
         let branch = self.cached_branch.as_ref().and_then(|(cwd, branch)| (self.local && *cwd == full).then(|| branch.clone()).flatten());
-        Facts { who: if who.is_empty() { "The agent".to_string() } else { who }, folder: folder_of(&path), branch, computer: self.machine.clone() }
+        let who = if agentless { "Choose an agent".to_string() } else if who.is_empty() { "The agent".to_string() } else { who };
+        Facts { who, agentless, folder: folder_of(&path), branch, computer: self.machine.clone() }
     }
 
     /// The agent in the row: its mark and its name, and where the pane's head has a door for it, the door itself (a caret, a tip, a stop of
     /// the Tab key with its ring, and a press that asks the window for the same door at this place: `ChatEvent::HandOff`).
-    fn agent_door(&self, who: &str, cx: &mut Context<Self>) -> AnyElement {
-        let theme = self.theme;
+    fn agent_door(&self, facts: &Facts, cx: &mut Context<Self>) -> AnyElement {
+        let (who, theme) = (facts.who.as_str(), self.theme);
         let ink = dim(theme);
-        let mark = widgets::disc(16.0, crate::mark::auto_rgb(who), agent_face(who), None, theme).into_any_element();
+        // A Thread with no agent has none to show: a plain mark of an agent stands for the one that is to be chosen.
+        let mark = if facts.agentless {
+            glyph(assets::BOT, crate::controls::ICON_SMALL, ink).into_any_element()
+        } else {
+            widgets::disc(16.0, crate::mark::auto_rgb(who), agent_face(who), None, theme).into_any_element()
+        };
         let name = div().min_w_0().truncate().child(SharedString::from(who.to_string())).into_any_element();
         let door = self.placing.door.as_ref().is_some_and(|door| door(cx));
         if !door {
@@ -370,7 +379,7 @@ impl ChatView {
                 .pb(px(S2))
                 .child(plain_words("chat-new-folder", folder, ink))
                 .child(plain_words("chat-new-where", place, ink))
-                .child(self.agent_door(&facts.who, cx)),
+                .child(self.agent_door(&facts, cx)),
         )
         .flex_none()
         .px(px(S4))

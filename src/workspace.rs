@@ -2,6 +2,7 @@
 //! panes of the current tab as cards on the glass.
 
 mod actions;
+mod agent_switch;
 mod attention;
 mod bar;
 mod bar_menu;
@@ -668,6 +669,8 @@ pub struct Extras {
 #[derive(Default)]
 struct Projects {
     recents: Recents,
+    /// The agent that a Thread was last started or switched to in each project: a new Thread takes it (`agent_switch.rs`).
+    agents: agent_switch::LastAgents,
     /// The folder of the pane in front, as it was last looked at.
     front: Option<PathBuf>,
     /// When the folders of the panes were last looked at; nothing when they
@@ -1538,6 +1541,7 @@ impl Render for Workspace {
                 this.carry_over(event.event.position, cx);
             }))
             .on_action(cx.listener(Self::on_new_tab))
+            .on_action(cx.listener(Self::on_new_terminal))
             .on_action(cx.listener(Self::on_close_tab))
             .on_action(cx.listener(Self::on_rename_tab))
             .on_action(cx.listener(Self::on_close_pane))

@@ -1451,10 +1451,8 @@ impl Workspace {
                 .when(self.sidebar.menu.is_none() && self.mark_menu.is_none(), |btn| {
                     btn.tooltip(widgets::tip("New tab", Some("Right click: closed tabs"), Some("\u{2318}T".to_string()), theme))
                 })
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                    let cwd = this.current_directory(cx);
-                    this.open_tab(cwd, None, window, cx);
-                }))
+                // A Thread, or a plain shell where `new_tab` says so (`agent_switch.rs`): what the key of New Tab does.
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_new_tab(window, cx)))
                 // The way back for a tab that was closed, with the mouse: the list of them, to pick one from.
                 .on_mouse_down(
                     MouseButton::Right,
@@ -1677,13 +1675,21 @@ impl Workspace {
         let home = crate::procinfo::home();
         let lines: Vec<(String, String)> = self.closed.iter().map(|closed| tabs::closed_line(closed, home.as_deref())).collect();
         let (theme, this) = (self.theme, cx.entity().downgrade());
+        // The kind of tab that the plus does NOT open stands at the foot, under a hairline: the Terminal where a new tab is a Thread, and
+        // the Thread where `new_tab` says `terminal` (the closed tabs stay first, so that Return still brings the latest back).
+        let thread_first = self.config.new_tab() == crate::config::NewTabOpens::Thread;
+        let (other, other_icon, other_keys, other_name) = if thread_first {
+            ("New Terminal", assets::TERMINAL, "\u{2325}\u{2318}T", "closed-menu-terminal")
+        } else {
+            ("New Thread", assets::CHAT, "\u{2325}\u{2318}N", "closed-menu-thread")
+        };
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(236.0)).max_h(px(340.0)).scrollable(true);
             if lines.is_empty() {
                 let none = PopupMenuItem::element(move |_, _| {
                     probe::named(controls::menu_line(NONE_CLOSED, controls::MenuLook::default(), false, theme), || "closed-menu-none".to_string())
                 });
-                return menu.item(none.disabled(true));
+                menu = menu.item(none.disabled(true));
             }
             for (index, (title, detail)) in lines.iter().cloned().enumerate() {
                 let this = this.clone();
@@ -1694,9 +1700,29 @@ impl Workspace {
                         }),
                 );
             }
-            menu
+            let this = this.clone();
+            menu.separator().item(
+                PopupMenuItem::element(move |_, _| {
+                    let look = controls::MenuLook { icon: Some(other_icon), keys: Some(other_keys.into()), ..Default::default() };
+                    probe::named(controls::menu_line(other, look, true, theme), move || other_name.to_string())
+                })
+                .on_click(move |_, window, cx| {
+                    this.update(cx, |this, cx| this.closed_menu_other(window, cx)).ok();
+                }),
+            )
         });
         self.show_tab_menu("closed-menu", None, at, popup, window, cx);
+    }
+
+    /// The line at the foot of the menu of the plus was picked: the menu goes, and the kind of tab that the plus does not open opens.
+    fn closed_menu_other(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sidebar.menu = None;
+        self.focus_current(window, cx);
+        match self.config.new_tab() {
+            crate::config::NewTabOpens::Thread => self.new_terminal_tab(window, cx),
+            crate::config::NewTabOpens::Terminal => self.new_chat(window, cx),
+        }
+        cx.notify();
     }
 
     /// Puts a menu that was made in the place of the menu of a tab: the keyboard goes to it, to be given back when it is closed, and

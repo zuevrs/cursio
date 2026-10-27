@@ -72,6 +72,23 @@ pub(super) fn starting_view(who: &str, command: Option<&str>, local: bool, theme
     Starting { who: who.to_string(), command: command.map(str::to_string), local, theme }.into_any_element()
 }
 
+/// What stands under the field of a Thread that has no agent (`ChatLog::agentless`): the one sentence that says none was found and where to
+/// get one, as quiet as the line of the start is and with no spinner, for nothing is starting. `machine` is the Computer the Thread is on.
+pub(super) fn agentless_view(machine: Option<&str>, theme: Theme) -> AnyElement {
+    let on = match machine {
+        Some(name) => crate::controls::Host::Computer(name),
+        None => crate::controls::Host::ThisMac,
+    };
+    named(
+        div()
+            .text_size(px(THREAD_ROW))
+            .text_color(dim(theme))
+            .child(SharedString::from(crate::controls::no_agent_found_line(crate::controls::AgentKind::Thread, on))),
+        || "chat-agentless".to_string(),
+    )
+    .into_any_element()
+}
+
 /// The words of the line that says the agent is starting, wherever a Thread draws it: the empty room under a field that stands in the middle
 /// (`Starting`), and the pill over a field that stands at the foot (`ChatView::edge`, b50). One place for them, so that the line is the same.
 pub(super) fn starting_words(who: &str) -> String {

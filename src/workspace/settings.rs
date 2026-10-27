@@ -62,6 +62,7 @@ impl Workspace {
             viewer_width: self.files.viewer_width,
             files_view: self.files.card.right_saved(),
             projects: self.projects.recents.list().to_vec(),
+            project_agents: self.projects.agents.saved(),
             goto_recent: self.goto.recent.list().to_vec(),
             session_names: self.files.card.names.clone(),
             usage_month: self.files.card.usage_saved(),
@@ -408,6 +409,17 @@ impl Workspace {
     pub fn open_fresh_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let cwd = start_directory();
         self.open_tab(cwd, None, window, cx);
+    }
+
+    /// The menu bar's New Tab, with the window brought forward: a tab of the kind that `new_tab` says (a Thread, unless it says `terminal`),
+    /// in the start folder. The fresh shell that a window keeps for the next time (`open_fresh_tab`) stays a shell: nobody asked for an agent.
+    pub fn open_new_tab_at_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.config.new_tab() {
+            crate::config::NewTabOpens::Thread => {
+                self.open_thread_tab_in(start_directory(), true, window, cx);
+            }
+            crate::config::NewTabOpens::Terminal => self.open_fresh_tab(window, cx),
+        }
     }
 
     /// Opens the palette at the machines.

@@ -111,6 +111,8 @@ actions!(
         ToggleSecureKeyboardEntry,
         // The Help menu's Release Notes: the page of the version that runs.
         ReleaseNotes,
+        // The Shell menu's New Terminal: a tab with a plain shell, whatever `new_tab` says New Tab opens.
+        NewTerminal,
     ]
 );
 

@@ -1098,6 +1098,27 @@ impl ChatTools {
     }
 }
 
+/// What the plus of the bar, the New Tab key and the first button of the window with no tab open (`new_tab`): a Thread, where a person
+/// talks with an agent and chooses which, or a Terminal, a plain shell. The other one has a key of its own either way (Option-Command-N for
+/// a Thread, Option-Command-T for a Terminal).
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum NewTabOpens {
+    #[default]
+    Thread,
+    Terminal,
+}
+
+impl NewTabOpens {
+    /// What a new tab opens when the config does not say: a Thread, except in a window that a script drives (`CURSIO_SCRIPT`), where it
+    /// is a Terminal, as it was before a Thread came first, so that the scripts and scenes that press the plus or New Tab and expect a
+    /// shell stay as they are. `scripted` is whether a script drives the window; the one place that asks the environment is `Config::new_tab`.
+    /// A person's window never has that variable (only the harness sets it), and a person's own `new_tab` is read first in either case.
+    pub fn unsaid(scripted: bool) -> NewTabOpens {
+        if scripted { NewTabOpens::Terminal } else { NewTabOpens::Thread }
+    }
+}
+
 /// What a program in a pane may do with the clipboard, by the escape sequence OSC 52. Reading it is never allowed: a
 /// program that asks is told it is empty.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -1588,6 +1609,10 @@ pub struct Config {
     /// `all`. Not said, it follows the Tools page (`ChatTools::of(self.tools.set)`: `panes` by default). A thread
     /// that is running keeps what it began with. Read it through `chat_tools`.
     pub chat_tools: Option<ChatTools>,
+    /// What the plus of the bar, the New Tab key and the first button of the window with no tab open: `thread` (a new tab is a Thread, and the
+    /// agent is chosen in it) or `terminal` (a new tab is a plain shell). The other kind has its own key either way. Not said, `thread`
+    /// (and `terminal` in a window that a script drives). Read it through `new_tab`.
+    pub new_tab: Option<NewTabOpens>,
     /// Whether the files of a project are kept as a checkpoint at the start and at the end of every turn of an agent in a pane
     /// (`cursio checkpoint`), so that what a turn did can be seen apart from what the person did, and taken back. Not said, a chat
     /// keeps them (within the limits below) and the hooks of an agent in a terminal do not: a hook reads the whole project while the agent
@@ -1765,6 +1790,7 @@ impl Default for Config {
             acp_agents: Vec::new(),
             own_screen_agents: Vec::new(),
             chat_tools: None,
+            new_tab: None,
             checkpoints: None,
             checkpoints_max_files: None,
             checkpoints_max_mib: None,
@@ -1817,6 +1843,13 @@ impl Config {
     /// and otherwise the level that goes with the Tools page (`ChatTools::of(self.tools.set)`).
     pub fn chat_tools(&self) -> ChatTools {
         self.chat_tools.unwrap_or_else(|| ChatTools::of(self.tools.set))
+    }
+
+    /// What a new tab opens (`new_tab`): what the config says, else a Thread, and in a window that a script drives (the harness sets
+    /// `CURSIO_SCRIPT`; a person's window has no such variable) and in a unit test a Terminal, so that the scripts, the scenes and the tests that
+    /// open a tab keep a shell. This is the one place that decides it.
+    pub fn new_tab(&self) -> NewTabOpens {
+        self.new_tab.unwrap_or_else(|| NewTabOpens::unsaid(cfg!(test) || std::env::var_os("CURSIO_SCRIPT").is_some()))
     }
 
     /// Whether a chat keeps a checkpoint of the project at each turn, within the limits: unless the config says no.
@@ -2379,6 +2412,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # at only. "panes": the panes and the browser. "all": those and the screen. A thread
 # that is running keeps what it began with. (The settings, Tools, switch it on or off.)
 # chat_tools = "panes"
+# What the plus of the bar, the New Tab key (Cmd-T) and the first button of the window with no tab open
+# start: "thread" (the default; a Thread, with the agent that you used last in the project, and the agent
+# is chosen in the Thread) or "terminal" (a plain shell, as before). The other one has its own key and its
+# own line in the menus: New Terminal is Option-Cmd-T, New Thread is Option-Cmd-N.
+# new_tab = "thread"
 # Whether a thread shows what the agent thought, folded in a line (`Thought 4s`, and `Thinking`
 # while it is written). false shows none of it: the thoughts are kept in the session, and true
 # shows them again. (The settings, Agents, switch it on or off.)
@@ -2915,6 +2953,10 @@ pub struct State {
     /// The tabs that were closed lately, the latest first: "Reopen Closed Tab" brings the first back.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub closed_tabs: Vec<ClosedTab>,
+    /// The agent that a Thread was last started or switched to in each project, the latest first, as `(the project's root folder, the
+    /// agent's id)` (`workspace::agent_switch::LastAgents`): a new Thread in a project takes the agent that was used there last.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub project_agents: Vec<(String, String)>,
     /// The share of the sidebar's column that the list of the tabs was given when the divider under it was dragged (the Sessions
     /// section has the rest). A share and not a number of points, so that a window of another height keeps the proportion.
     /// Not written while it is the automatic one (the tabs take what they need): a double click on the divider puts it back.
@@ -4364,6 +4406,7 @@ mod tests {
             viewer_width: Some(512.0),
             files_view: Some("changes".into()),
             projects: vec!["/Users/me/code/app".into(), "/Users/me/code/other".into()],
+            project_agents: vec![("/Users/me/code/app".into(), "codex".into())],
             session_names: [("claude:5f2c".to_string(), "the parser rewrite".to_string())].into(),
             session_all: true,
             session_chips: vec!["claude".into(), "omp".into()],
@@ -4933,3 +4976,6 @@ mod helper_words_tests;
 
 #[cfg(test)]
 mod project_lock_state_tests;
+
+#[cfg(test)]
+mod new_tab_tests;
