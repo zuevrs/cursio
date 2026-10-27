@@ -729,6 +729,9 @@ fn a_make_over_an_agent_with_all_its_agents_marks_nothing_and_says_where_the_set
     cx.update(|cx| {
         let ws = world.workspace().read(cx);
         ws.session.set_parent_for_test(world.shell, Some(world.plain));
+        // Mended to the new fact (fix94, t2: the cap counts the helpers AT WORK, in the window as at the server): the one pane under `plain` was
+        // a plain shell, which counted as a live child and no longer takes a place. It is an agent that has said nothing yet now, which does.
+        ws.panes[&world.shell].terminal.clone().update(cx, |terminal, _| terminal.process = Some("claude".to_string()));
     });
     cx.update_window(world.handle(), |_, _, cx| world.workspace().update(cx, |ws, _| ws.config.orchestration.max_children = 1)).unwrap();
     drop_on(cx, &world, 1, 2, 0.5, true);
@@ -737,6 +740,11 @@ fn a_make_over_an_agent_with_all_its_agents_marks_nothing_and_says_where_the_set
     let said = note(cx, &world).expect("the foot says why");
     assert!(said.contains("1 agent already") && said.contains("Settings"), "{said}");
 }
+
+// The cap as the window counts it before a drop (fix94, t2): the window's tests of each side, a Manager full of helpers at work and one full of
+// helpers that are done, in a file of their own.
+#[path = "tab_hook_caps_tests.rs"]
+mod caps;
 
 #[gpui_kit::test]
 fn a_manager_that_leads_agents_is_not_added_under_another_and_the_note_says_the_levels(cx: &mut TestAppContext) {
