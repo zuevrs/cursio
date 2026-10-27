@@ -914,12 +914,29 @@ pub(super) fn value_item(view: &WeakEntity<ChatView>, id: &str, value: &str, tit
 /// line. The row is as high as every row of a menu is, whatever is said of it. Named `chat-setting-{id}-{value}`, and its parts
 /// `chat-menu-{id}-{value}-title` and `-brain` (forgotten with the menu: see `mode_item`), for a script to choose it by. It is drawn in
 /// `live` on every frame.
+#[cfg(test)]
 pub(super) fn choice_row_element(
     id: &str,
     value: &str,
     title: &str,
     tip: Option<&str>,
     thinks: bool,
+    live: LiveTheme,
+) -> impl Fn(&mut Window, &mut App) -> gpui::Stateful<Div> + 'static {
+    choice_row_marked(id, value, title, tip, thinks, model_marks::Lead::Nothing, live)
+}
+
+/// The same row with the mark of the company that made the model (`model_marks`) before its name, where there is one: a logo of the one-colour
+/// set, drawn in the dim ink of the window so that it follows the theme as a glyph does, and named `chat-menu-{id}-{value}-mark-{company}` (and
+/// `chat-model-mark-{company}` for a script that only wants to know the company is there). A row of a list that has marks and has none of its own
+/// keeps the empty place of one, so that the names stand in one column; a row of a list with no marks is the row as it was.
+pub(super) fn choice_row_marked(
+    id: &str,
+    value: &str,
+    title: &str,
+    tip: Option<&str>,
+    thinks: bool,
+    lead: model_marks::Lead,
     live: LiveTheme,
 ) -> impl Fn(&mut Window, &mut App) -> gpui::Stateful<Div> + 'static {
     let slug = crate::probe::slug(value, || "value".to_string());
@@ -929,6 +946,22 @@ pub(super) fn choice_row_element(
     let (title, tip) = (SharedString::from(title.to_string()), tip.map(str::to_string));
     move |_, _| {
         let theme = live.get();
+        let lead = match lead {
+            model_marks::Lead::Mark(provider, logo) => {
+                let (stem, company) = (stem.clone(), provider.key());
+                // The mark of the company is a picture beside words: the small size of the ladder.
+                let drawn = div()
+                    .flex_none()
+                    .size(px(crate::controls::ICON_SMALL))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(glyph(logo, crate::controls::ICON_SMALL, theme.text_dim));
+                Some(named(named(drawn, move || format!("{stem}-mark-{company}")), move || format!("chat-model-mark-{company}")).into_any_element())
+            }
+            model_marks::Lead::Place => Some(div().flex_none().size(px(crate::controls::ICON_SMALL)).into_any_element()),
+            model_marks::Lead::Nothing => None,
+        };
         let words = named(div().min_w_0().text_size(px(MENU_WORDS)).text_color(theme.text).truncate().child(title.clone()), {
             let stem = stem.clone();
             move || format!("{stem}-title")
@@ -945,6 +978,7 @@ pub(super) fn choice_row_element(
             .items_center()
             .gap(px(S2 - 2.0))
             .text_color(theme.text)
+            .children(lead)
             .child(words)
             .when(thinks, |this| this.child(brain))
             .when_some(tip.clone(), |this, tip| this.tooltip(widgets::tip_of(tip, None, theme)));

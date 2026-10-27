@@ -84,6 +84,8 @@ mod mermaid;
 pub(crate) mod agent_list;
 // The first message of a Thread that went on with another agent in its own pane, as a small folded card instead of a box of words.
 pub(crate) mod carried;
+// Which company made the model of a row, for the mark beside its name in the list of models (`build77_thread_first`).
+pub(crate) mod model_marks;
 mod model_menu;
 mod model_search;
 mod motion;

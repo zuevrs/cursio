@@ -284,10 +284,16 @@ fn a_group_of_models_is_told_once_by_a_quiet_label_before_its_first_row_and_a_me
         let order = || format!("{:?}", [("deepseek", top("chat-model-group-deepseek")), ("v3", top(v3)), ("r1", top(r1)), ("anthropic", top("chat-model-group-anthropic")), ("sonnet", top(sonnet))]);
         assert!(top("chat-model-group-deepseek") < top(v3) && top(v3) < top(r1), "{agent}: the label is above the first row of its group: {}", order());
         assert!(top(r1) < top("chat-model-group-anthropic") && top("chat-model-group-anthropic") < top(sonnet), "{agent}: and the next label is between the groups: {}", order());
-        // A label is a line of its own, no taller than a row, and its words begin where the names of the rows do.
+        // A label is a line of its own, no taller than a row, and its words begin where the rows do. Since `build77_thread_first` the rows of dsh, which
+        // lists models of two companies, begin with the mark of the company and the names stand one place to the right of it: the label stands over
+        // the marks (it was pinned over the names, which were where the rows began).
         let (label, title) = (boxes["chat-model-group-deepseek"], boxes["chat-menu-model-deepseek-deepseek-chat-title"]);
+        let mark = *boxes.get("chat-menu-model-deepseek-deepseek-chat-mark-deepseek").unwrap_or_else(|| panic!("{agent}: a model of two companies' list has its mark: {boxes:?}"));
         assert!(label.3 <= LINE_ROW + 0.5, "{agent}: a label is a line: {label:?}");
-        assert!((label.0 - title.0).abs() <= 0.5, "{agent}: a label begins where the names do: {label:?} {title:?}");
+        assert!((label.0 - mark.0).abs() <= 0.5, "{agent}: a label begins where the rows do, at their marks: {label:?} {mark:?}");
+        assert!(title.0 >= mark.0 + mark.2, "{agent}: the name is after the mark: {title:?} {mark:?}");
+        let sonnet_title = boxes["chat-menu-model-anthropic-claude-sonnet-4-5-title"];
+        assert!((sonnet_title.0 - title.0).abs() <= 0.5, "{agent}: the names of both groups stand in one column: {title:?} {sonnet_title:?}");
     }
     cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
 }
