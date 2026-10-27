@@ -918,7 +918,9 @@ pub struct OrchestrationConfig {
     pub enabled: bool,
     /// How deep a chain of subagents may go from a root agent (1 allows a root agent and its direct subagents).
     pub max_depth: u32,
-    /// How many live child panes one parent pane may have at once.
+    /// How many helpers one Manager may have at work at once: agents that are starting, working or waiting for the person. A helper that is done or
+    /// has failed takes no place, nor does a shell or a pane that has ended; every pane it keeps open, those too, is held to four times this number
+    /// and to 64 at most (`server::open_ceiling`).
     pub max_children: u32,
     /// How many panes one `cursio tab new` / `tab_open` call may open in a tab.
     #[serde(default = "default_max_tab_panes")]
@@ -2436,10 +2438,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # env = ["MY_AGENT_API_KEY"]
 # cwd = "~/work"
 
-# Subagent orchestration: how far an agent in a pane may go when it starts other
-# panes or agents (`cursio agent start`, `cursio spawn`). A `max_depth` of 1 lets a
-# root agent start direct subagents, and refuses grandchildren; a `max_children` of 6
-# limits how many live child panes one parent pane may have at once.
+# Helpers: how far an agent in a pane may go when it starts other panes or agents
+# (`cursio agent start`, `cursio spawn`). A `max_depth` of 1 lets a Manager start
+# helpers, and refuses helpers of helpers; a `max_children` of 6 limits how many
+# helpers one Manager may have at work at once (an agent that is starting, working
+# or waiting for you counts; one that is done or has failed does not). The panes it
+# keeps open, finished ones too, are held to four times that many, and to 64 at most.
 # [orchestration]
 # enabled = true
 # max_depth = 1
@@ -4735,3 +4739,6 @@ mod access_tests;
 
 #[cfg(test)]
 mod reference_tests;
+
+#[cfg(test)]
+mod cap_words_tests;
