@@ -84,14 +84,17 @@ fn only_a_filled_block_or_a_filled_rounded_one_takes_the_glyph_into_its_ink() {
 }
 
 #[test]
-fn the_soft_corner_is_the_mean_of_terns_two_radii_and_never_more_than_half_the_cell() {
-    // Tern: a corner 40% of the width across and 25% of the height down. For a cell of 8 by 17: 3.2 across, 4.25 down.
+fn the_soft_corner_is_the_mean_of_terns_two_radii_and_never_more_than_a_fifth_of_the_cell() {
+    // Tern: a corner 40% of the width across and 25% of the height down. For a cell of 8 by 17: 3.2 across, 4.25 down, a mean of 3.688, which
+    // is nearly half the cell's width and was a capsule (b331): the corner is held to a fifth of the width, 1.6 points on that cell.
     let radius = soft_radius(8.0, 17.0);
-    assert!((radius - 3.688).abs() < 0.001, "{radius}");
-    assert!(radius > 3.2 && radius < 4.25, "between the two radii of Tern: {radius}");
-    assert_eq!(soft_radius(4.0, 100.0), 2.0, "half the width at most");
+    assert!((radius - 1.6).abs() < 0.001, "{radius}");
+    assert_eq!(soft_radius(4.0, 100.0), 0.8, "a fifth of the width at most, however tall the cell is");
     assert_eq!(soft_radius(0.0, 17.0), 0.0);
     assert!(soft_radius(10.0, 20.0) > radius, "a bigger cell has a bigger corner");
+    // A cell that is wide for its height keeps Tern's mean while that is under a fifth of the width.
+    let wide = soft_radius(20.0, 4.0);
+    assert!((wide - (0.4f32 * 20.0 * 0.25 * 4.0).sqrt()).abs() < 0.001 && wide < 20.0 * CORNER_MOST, "{wide}");
 }
 
 #[test]
