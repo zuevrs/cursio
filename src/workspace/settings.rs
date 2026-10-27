@@ -243,6 +243,16 @@ impl Workspace {
                 });
             }
         }
+        if crate::cursor_kit::Keys::of(&new.terminal) != crate::cursor_kit::Keys::of(&old.terminal) {
+            // The cursor of every pane is drawn in what the settings say now, with no restart.
+            let keys = crate::cursor_kit::Keys::of(&new.terminal);
+            for pane in self.panes.values() {
+                pane.view.update(cx, |view, cx| {
+                    view.cursor.keys = keys;
+                    cx.notify();
+                });
+            }
+        }
         if new.project_roots != old.project_roots {
             // What is looked for in is what the config says now.
             self.projects.scanning = None;

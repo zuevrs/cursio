@@ -254,6 +254,8 @@ pub struct TerminalView {
     pub copy_on_select: bool,
     /// Whether text whose colour is too close to its background is lifted to a gentle contrast floor.
     pub min_contrast: bool,
+    /// What the pane keeps for its cursor: the keys of `[terminal]` that are about it (`cursor_shape`, and the blink's).
+    pub(crate) cursor: crate::cursor_kit::Cursor,
     /// Whether pasting two or more lines when bracketed paste is off asks for confirmation first.
     pub paste_confirm: bool,
     /// Multi-line text waiting for confirmation before being pasted into a shell without bracketed paste.
@@ -369,6 +371,7 @@ impl TerminalView {
             option_as_meta: std::env::var("CURSIO_OPTION_AS_META").as_deref() != Ok("0"),
             copy_on_select: false,
             min_contrast: true,
+            cursor: crate::cursor_kit::Cursor::default(),
             paste_confirm: true,
             pending_paste: None,
             suggest: true,

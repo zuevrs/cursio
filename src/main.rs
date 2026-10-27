@@ -282,6 +282,8 @@ mod loadmeter;
 mod update_version;
 mod update_check;
 mod lineage;
+#[cfg(feature = "gui")]
+mod cursor_kit;
 
 use wire::Request;
 
