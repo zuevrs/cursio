@@ -247,6 +247,43 @@ pub struct Shown {
     pub clicked: Clicked,
     /// The right button was pressed on a file or a folder.
     pub menu: Menu,
+    /// How wide the panel is, in design points; a name wider than its row has its middle taken out (`shown_name`). Nothing (0) cuts nothing.
+    pub width: f32,
+}
+
+/// What the box of the tree leaves at each side of a row (`px(6.0)` in `render_files`).
+const BOX_SIDE: f32 = 6.0;
+
+/// What is taken off the room that `name_room` works out, so that a name is cut a little early and never left a little too wide for the end of
+/// the row to clip: the row's own `truncate` stays under the cut for what the sum gets wrong.
+const ROOM_MARGIN: f32 = 4.0;
+
+/// How big the letters of a name are, in design points.
+const NAME_SIZE: f32 = 13.0;
+
+/// How wide the name of a changed file may be in the list of the changes before its folders (the name's own `max_w` in `row`).
+const LISTED_NAME_MOST: f32 = 150.0;
+
+/// How many points of a row are for the words of its name, where the panel is `panel` points wide, the row is `depth` folders deep and `after`
+/// points stand after the name (git's letter or its dot, and the gap before it): what is left of the width when the box of the tree, the
+/// row's own padding, the arrow, the icon and their gaps have taken theirs. In design points, as the panel's width is.
+fn name_room(panel: f32, depth: usize, after: f32) -> f32 {
+    let before = design::SM + depth as f32 * 14.0 + crate::controls::ICON_SMALL + design::XS + crate::controls::ICON + design::XS;
+    (panel - 2.0 * BOX_SIDE - before - design::SM - after - ROOM_MARGIN).max(0.0)
+}
+
+/// How wide `text` is when it is set on one line as a name is, in the real points it is drawn at.
+fn name_width(window: &Window, text: &str) -> f32 {
+    let run = window.text_style().to_run(text.len());
+    f32::from(window.text_system().shape_line(SharedString::from(text.to_string()), px(NAME_SIZE), &[run], None).width)
+}
+
+/// The name of a row as it is drawn: the whole name where it is no wider than `room` design points, else its middle taken out and its
+/// extension kept (`graphemes::middle_to_fit`), so that `report-final-version-2.pdf` shows what it is and what it ends in. The room is
+/// compared with the width of the text as it is set (a wide letter is wide, `i` is narrow), at the size that the interface is drawn at now.
+fn shown_name(window: &Window, name: &str, room: f32) -> String {
+    let room = crate::scale::lens(room);
+    crate::graphemes::middle_to_fit(name, |text| name_width(window, text) <= room + 0.5)
 }
 
 /// The tree to put in the files' panel: the library's rows (its list of what is in sight, with its scrollbar), drawn as the
@@ -260,8 +297,8 @@ pub fn view(state: &Entity<TreeState>, shown: Shown, cx: &App) -> impl IntoEleme
         .size_full()
         .child(
             Rows::new(state)
-                .item(move |ix, entry, picked, _window, _cx| {
-                    row(ix, entry, picked.is_selected(), picked.is_right_clicked(), &shown)
+                .item(move |ix, entry, picked, window, _cx| {
+                    row(ix, entry, picked.is_selected(), picked.is_right_clicked(), &shown, window)
                         .disabled(entry.is_disabled())
                         .selected(picked.is_selected())
                         .into_any_element()
@@ -281,7 +318,7 @@ pub fn row_height() -> f32 {
 
 /// One line of the files: a folder, which opens and closes, or a file. It is a tone and its words: the pointer lights it, the pick
 /// (and the file that was pressed with the right button) is a step lighter, and no line is drawn round it or between it and the next.
-fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown) -> ListItem {
+fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown, window: &Window) -> ListItem {
     let theme = shown.theme;
     let id = entry.item().id.clone();
     let indent = design::SM + entry.depth() as f32 * 14.0;
@@ -330,6 +367,14 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown)
     } else {
         (String::new(), label.clone())
     };
+    // A name that is wider than its row has its middle taken out, so that its extension is seen and the end of it is not clipped.
+    let name = if shown.width > 0.0 {
+        let after = if mark.is_some() { design::XS + 14.0 } else if below > 0 { 2.0 * design::XS + 6.0 } else { 0.0 };
+        let room = if listed { LISTED_NAME_MOST } else { name_room(shown.width, entry.depth(), after) };
+        shown_name(window, &name, room)
+    } else {
+        name
+    };
     let content = div()
         .relative()
         .w_full()
@@ -366,8 +411,8 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown)
             div()
                 .min_w_0()
                 .truncate()
-                .text_size(px(13.0))
-                .when(listed, |this| this.flex_none().max_w(px(150.0)))
+                .text_size(px(NAME_SIZE))
+                .when(listed, |this| this.flex_none().max_w(px(LISTED_NAME_MOST)))
                 .when(!listed, |this| this.flex_1())
                 .text_color(match tint {
                     // A changed file is told by its letter (and, in the Changes view, by its place in the list); its name is only
@@ -424,6 +469,9 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown)
     };
     probe::named(line, || format!("file-{}", probe::slug(&relative, || ix.to_string())))
 }
+
+#[cfg(all(test, feature = "offscreen"))]
+mod name_tests;
 
 #[cfg(test)]
 mod tests {
@@ -572,6 +620,7 @@ mod tests {
                 menu_open: false,
                 clicked: Rc::new(move |path, click, _, _| clicks.borrow_mut().push((path.to_path_buf(), click))),
                 menu: Rc::new(|_, _, _, _, _| {}),
+                width: 0.0,
             };
             view(&self.state, shown, cx)
         }

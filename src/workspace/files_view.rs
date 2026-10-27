@@ -444,6 +444,7 @@ impl Workspace {
                         menu: Rc::new(move |path, dir, at, window, cx| {
                             this.update(cx, |this, cx| this.open_files_menu(path, dir, at, window, cx));
                         }),
+                        width: rect.w,
                     };
                     let tree_box = div()
                         .id("files-tree-stop")
