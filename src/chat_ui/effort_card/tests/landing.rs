@@ -1,6 +1,7 @@
 //! The curves of a landing (`arrival`, `build64_effort_show_details`, s1 and s2), each pinned at its peak, its half time and its end to the numbers
 //! that the post's video gives (`measure.tsv` in that task's run folder, quoted over each pin). A curve is a pure function of the seconds since the
-//! handle came, so a pin here is the whole fact: nothing of a window is needed.
+//! handle came, so a pin here is the whole fact: nothing of a window is needed. (The icons and the dotted rays of a landing are pinned in `sparkles.rs`
+//! of this folder: build73 took them out of `arrival` and replaced the old burst of ten with the video's own counts.)
 
 use super::super::arrival::*;
 
@@ -66,43 +67,6 @@ fn the_ring_leaves_just_outside_the_handle_at_the_videos_pace_and_is_gone_when_i
         let now = ring(k as f32 / 1000.0).unwrap();
         assert!((1.0..=2.1).contains(&now.stroke), "{now:?}");
     }
-}
-
-#[test]
-fn the_sparkles_are_a_burst_and_then_one_or_two_at_a_time_and_always_within_bounds() {
-    // measure.tsv, "sparkles": about 20 alight at 0.2 s, 11 at 0.6 s and none at 1.0 s, then 3 to 4 at a time; 3 pt across; 15 to 25 pt from the
-    // middle of the handle. MENDED for build64: the burst was 12 and lived 0.45 to 0.65 s; the first strips showed none (they were drawn on the
-    // handle) and then too many, so it is 10 (the task said 8 to 12; the video's 20 blobs are 6 to 10 stars), each alight 0.35 to 0.8 s.
-    for seed in [1_u64, 7, 0xcbf2_9ce4_8422_2325] {
-        assert!(sparkles(seed, -0.1, true).is_empty());
-        let mut most_burst = 0;
-        for k in 0..1200 {
-            let t = k as f32 / 1000.0;
-            let all = sparkles(seed, t, true);
-            most_burst = most_burst.max(all.len());
-            assert!(all.len() <= BURST + STREAM, "seed {seed} at {t} s: {} at once", all.len());
-            for s in &all {
-                let far = s.dx.hypot(s.dy);
-                assert!((SPARK_FIRST - 0.01..=SPARK_FIRST + SPARK_DRIFT + 0.01).contains(&far), "{s:?} at {t} s is {far} from the handle");
-                assert!((0.0..=1.0).contains(&s.alpha) && (2.0..=6.5).contains(&s.size), "{s:?}");
-            }
-            assert_eq!(all, sparkles(seed, t, true), "the same seed at the same time is the same sparkles");
-        }
-        assert!((8..=BURST + STREAM).contains(&most_burst), "seed {seed}: the burst is {most_burst} at its most");
-        // At 0.1 s most of the burst is alight, and by `LONGEST` none of it is.
-        assert!(sparkles(seed, 0.2, true).len() >= 8, "seed {seed}: {} at 0.2 s", sparkles(seed, 0.2, true).len());
-        // After the burst: one or two (at most three) at a time, and one at least at most moments.
-        let mut at_least_one = 0;
-        for k in 0..400 {
-            let t = 2.0 + k as f32 * 0.037;
-            let n = sparkles(seed, t, false).len();
-            assert!(n <= STREAM, "seed {seed} at {t} s: {n}");
-            assert_eq!(n, sparkles(seed, t, true).len(), "the burst is over, so landed or not it is the same");
-            at_least_one += usize::from(n >= 1);
-        }
-        assert!(at_least_one >= 360, "seed {seed}: some sparkle is alight at {at_least_one} of 400 moments");
-    }
-    assert_ne!(sparkles(3, 0.2, true), sparkles(4, 0.2, true), "two panes do not twinkle alike");
 }
 
 #[test]

@@ -1,7 +1,8 @@
 //! The thin rays that stand round the handle of a show that has them (`build64_effort_show_details`, s1 and s6, from the post's video): Starfall's
-//! landing throws a starburst of them that settles in half a second and then stays faint, twinkling, for as long as the show runs; Comet has eight
-//! faint ones round its head at all times. They are arithmetic of a seed and a time as the figures are, and the painter draws each as a thin
-//! tapered triangle from the handle's edge outwards.
+//! landing throws a starburst of them that settles in half a second and then stays faint, twinkling, for as long as the show runs. They are
+//! arithmetic of a seed and a time as the figures are, and the painter draws each as a thin tapered triangle from the handle's edge outwards.
+//! Comet's eight faint rays are no triangles: in the video they are rows of tiny dots that stand out at the peaks of the head's glow
+//! (`build73_effort_signatures`, t2), so they are `sparkles::comet_dots` and Comet has none of these.
 
 use super::engine::unit;
 use crate::vendors::effort_look::Show;
@@ -11,7 +12,6 @@ use std::f32::consts::TAU;
 pub fn count(show: Show) -> usize {
     match show {
         Show::Starfall => 14,
-        Show::Comet => 8,
         _ => 0,
     }
 }
@@ -77,11 +77,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_starfall_and_comet_have_rays_and_each_has_its_count() {
+    fn only_starfall_has_rays_and_has_its_count() {
+        // MENDED for build73 (t2): Comet's eight faint rays are the video's rows of tiny dots now (`sparkles::comet_dots`), not tapered triangles.
         for show in Show::ALL {
             let expect = match show {
                 Show::Starfall => 14,
-                Show::Comet => 8,
                 _ => 0,
             };
             assert_eq!(rays(show, 3, 1.0, Some(0.1)).len(), expect, "{show:?}");
@@ -106,7 +106,7 @@ mod tests {
 
     #[test]
     fn a_ray_is_bounded_and_deterministic_at_every_moment() {
-        for show in [Show::Starfall, Show::Comet] {
+        for show in [Show::Starfall] {
             for k in 0..200 {
                 let t = k as f32 * 0.071;
                 let a = rays(show, 9, t, Some(t));
@@ -119,9 +119,9 @@ mod tests {
     }
 
     #[test]
-    fn comet_has_no_burst_of_its_own() {
-        let a = rays(Show::Comet, 4, 0.04, Some(0.04));
-        let b = rays(Show::Comet, 4, 0.04, None);
-        assert_eq!(a, b, "a landing changes nothing for Comet's faint rays");
+    fn comet_has_no_tapered_rays_and_no_burst_of_its_own() {
+        // MENDED for build73 (t2): the faint rays of Comet are dotted and are pinned in `tests/sparkles.rs`.
+        assert!(rays(Show::Comet, 4, 0.04, Some(0.04)).is_empty());
+        assert!(rays(Show::Comet, 4, 0.04, None).is_empty());
     }
 }
