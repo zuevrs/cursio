@@ -29,6 +29,10 @@
 //! ctlm overview-card-2   and with the middle one
 //! ctldrag tab-0 tab-3   take one control to another by hand (from the middle of the first to the middle of the second)
 //! ctlscroll body -5   the wheel on a control, as `scroll` is at a point
+//! controls /tmp/c.txt [fresh]   the controls that were drawn, each with where it was LAST drawn. A control that is gone (the rows of a list that was put
+//!                     away, a card that was closed) stays in the file until a frame draws its name again: the registry is told what is drawn and
+//!                     never what is gone, and a script that wants to know that something is NOT there asks with `fresh`, which forgets what the
+//!                     registry knew and draws a few frames first, so that the file is only what the window draws now
 //! keyboard /tmp/k.txt    where the Tab key has the keyboard: the name of the control that holds it (the name `controls` lists), or `none`,
 //!                     and a line of the key contexts along the focused path
 //! opened /tmp/o.txt   what `open` was asked to do with a file (an offscreen build opens nothing)
@@ -978,7 +982,12 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 }
                 #[cfg(feature = "offscreen")]
                 "controls" => {
-                    let _ = std::fs::write(rest.trim(), crate::probe::all());
+                    let (path, fresh) = controls_request(rest);
+                    if fresh {
+                        crate::probe::forget();
+                        settle(&window, cx).await;
+                    }
+                    let _ = std::fs::write(path, crate::probe::all());
                 }
                 // Where the Tab key has the keyboard: the name of the stop that holds it, or `none` (a field, the terminal, a menu).
                 // The line after it names the key contexts along the focused path, from the window down, for reading what has the keys.
@@ -3002,6 +3011,15 @@ fn stitch_motionstrip(frames: &[image::RgbaImage]) -> Option<image::RgbaImage> {
     Some(strip)
 }
 
+/// What a `controls` step asks for: the file to write the dump to, and whether it is `fresh`, which is a dump of what the window draws now
+/// (the registry forgets what it knew and a few frames are drawn first). Without the word the dump is what the registry has: it is told what a
+/// frame draws and never what is gone, so the names of a list that was put away stay in it until the same names are drawn again.
+#[cfg(any(feature = "offscreen", test))]
+fn controls_request(rest: &str) -> (&str, bool) {
+    let mut words = rest.split_whitespace();
+    (words.next().unwrap_or(""), words.next() == Some("fresh"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3167,3 +3185,5 @@ mod tests {
 mod waits_tests;
 
 mod strict;
+#[cfg(test)]
+mod controls_tests;
