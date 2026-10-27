@@ -15,7 +15,7 @@ use crate::probe;
 use crate::scale::px;
 use crate::terminal::Terminal;
 use crate::theme::{Theme, mix, to_hsla};
-use crate::tsp::{self, Ask, Input, blocks};
+use crate::tsp::{self, Ask, Hears, Input, blocks};
 use crate::view::TerminalView;
 use crate::{assets, controls, highlight, widgets};
 use gpui_kit::component::Disableable as _;
@@ -1798,21 +1798,38 @@ impl TspView {
         }
     }
 
-    /// The surface the program's words are about, and whether it hears a pointer, a key and an edit as such. A plugin always does.
-    fn speaking(&self, cx: &App) -> Option<(String, bool)> {
+    /// The surface the program's words are about, and how the program is told what a person does there: a plugin's panel always hears
+    /// a pointer, a key and an edit as such, and a program in a pane as it said (`Doc::hears`).
+    fn speaking(&self, cx: &App) -> Option<(String, Hears)> {
         let doc = self.doc(cx);
-        doc.live().map(|surface| (surface.id.clone(), matches!(self.source, Source::Plugin { .. }) || doc.structured()))
+        let hears = if matches!(self.source, Source::Plugin { .. }) { Hears::Native } else { doc.hears() };
+        doc.live().map(|surface| (surface.id.clone(), hears))
     }
 
-    /// Says what the person did: to the program as the message it reads, or to the window, for a plugin. Whether anyone heard.
+    /// Whether the program hears this build's own messages (`NATIVE`) for a pointer, a key and an edit, which a plugin's panel always does.
+    fn hears_native(&self, cx: &App) -> bool {
+        matches!(self.speaking(cx), Some((_, Hears::Native)))
+    }
+
+    /// Says what the person did: to the program as the message it reads, or to the window, for a plugin. Whether anyone heard. A program
+    /// that applies the protocol's own events is told those (`tsp::events`) where the person's act is one, and one that hears only keys
+    /// is told nothing here.
     fn say(&self, input: &Input, cx: &mut Context<Self>) -> bool {
-        let Some((sf, true)) = self.speaking(cx) else { return false };
-        match &self.source {
-            Source::Terminal { terminal, .. } => terminal.read(cx).write(tsp::input_wire(&sf, input)),
-            Source::Plugin { .. } => {
+        let Some((sf, hears)) = self.speaking(cx) else { return false };
+        match (&self.source, hears) {
+            (Source::Plugin { .. }, _) => {
                 cx.emit(TspEvent::Said(input.clone()));
                 true
             }
+            (Source::Terminal { terminal, .. }, Hears::Native) => terminal.read(cx).write(tsp::input_wire(&sf, input)),
+            (Source::Terminal { terminal, .. }, Hears::Protocol) => {
+                let told = match input {
+                    Input::Pointer { id, act: Some(act), .. } => self.doc(cx).live().and_then(|surface| tsp::events::pointer(surface, id, act)),
+                    _ => None,
+                };
+                told.is_some_and(|bytes| terminal.read(cx).write(bytes))
+            }
+            (Source::Terminal { .. }, Hears::Keys) => false,
         }
     }
 
@@ -1837,7 +1854,8 @@ impl TspView {
         self.press(keys, cx);
     }
 
-    /// A node that says what a click on it does was clicked: a program that takes pointer events is told. A program that hears only keys
+    /// A node that says what a click on it does was clicked: a program that takes pointer events is told, and one that applies the
+    /// protocol's own events is told the `action` the node names (omp's Hide, Note, Skip and Submit). A program that hears only keys
     /// has no way to be told this (the protocol says nothing of a click on what is not a row or a tab), and nothing is sent.
     pub fn node_clicked(&mut self, node: &str, at: (f32, f32), cx: &mut Context<Self>) {
         self.pointer(node, at, cx);
@@ -1945,7 +1963,7 @@ impl TspView {
             if editing.held.0 == text {
                 return;
             }
-            (editing.held.clone(), self.speaking(cx).is_some_and(|(_, structured)| structured))
+            (editing.held.clone(), self.hears_native(cx))
         };
         if structured {
             let (at, removed, inserted) = difference(&held.0, &text);
@@ -1968,8 +1986,7 @@ impl TspView {
 
     /// Return in a field: the program is told, and the keyboard goes back to the pane.
     fn field_entered(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let structured = self.speaking(cx).is_some_and(|(_, structured)| structured);
-        if structured {
+        if self.hears_native(cx) {
             self.say(&Input::Key { key: "enter".into(), mods: Vec::new(), text: None }, cx);
         } else {
             self.press(vec![Press::Enter], cx);
@@ -2372,7 +2389,7 @@ mod tests {
     /// A document as a window is told it: one screen surface that the operations build.
     fn doc_of(ops: Vec<Value>) -> tsp::Doc {
         let mut doc = tsp::Doc::default();
-        let opened = tsp::Opened { id: "s".into(), mode: "screen".into(), listen: true, ops };
+        let opened = tsp::Opened { id: "s".into(), mode: "screen".into(), listen: true, applies: Vec::new(), ops };
         doc.apply_native(&tsp::Native::Snapshot { structured: false, surfaces: vec![opened] });
         doc
     }

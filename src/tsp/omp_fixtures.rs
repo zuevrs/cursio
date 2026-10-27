@@ -12,6 +12,32 @@ pub(super) fn feed(tsp: &mut Tsp, verb: char, body: Value) -> Fed {
     tsp.feed(format!("\x1b_tsp;{verb};{body}\x1b\\").as_bytes())
 }
 
+/// The messages that bytes written to a program hold, read back: what the host replied, or what a window said.
+pub(super) fn said(bytes: &[u8]) -> Vec<Value> {
+    String::from_utf8_lossy(bytes)
+        .split("\x1b\\")
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let body = part.strip_prefix("\x1b_tsp;").expect("every message is one");
+            serde_json::from_str(&body[2..]).expect("with a body in JSON")
+        })
+        .collect()
+}
+
+/// What a window that was told these pieces of news holds.
+pub(super) fn window_of(news: &[Native]) -> Doc {
+    let mut window = Doc::default();
+    for one in news {
+        window.apply_native(one);
+    }
+    window
+}
+
+/// Omp's query, which lists what it applies for a terminal that edits: `edit`, `undo` and `send`.
+pub(super) fn omp_query(tsp: &mut Tsp) -> Fed {
+    feed(tsp, 'q', json!({ "q": "hello", "v": [1], "features": ["edit", "undo", "send"] }))
+}
+
 /// A surface with the three regions that omp fills, as it opens one.
 pub(super) fn open_regions(tsp: &mut Tsp) {
     feed(tsp, 'o', json!({ "id": "s:1", "mode": "inline", "title": "omp", "role": "omp.session" }));

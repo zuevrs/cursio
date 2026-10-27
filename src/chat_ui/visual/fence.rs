@@ -247,7 +247,7 @@ mod tests {
 
     fn a_drawing() -> Native {
         let ops: Vec<Value> = vec![json!(["add", "t", "s", null, { "id": "t", "k": "text", "p": { "text": "hello" } }])];
-        Native::Snapshot { structured: true, surfaces: vec![crate::tsp::Opened { id: "s".into(), mode: "screen".into(), listen: true, ops }] }
+        Native::Snapshot { structured: true, surfaces: vec![crate::tsp::Opened { id: "s".into(), mode: "screen".into(), listen: true, applies: Vec::new(), ops }] }
     }
 
     #[test]

@@ -22,7 +22,10 @@ use std::collections::{HashMap, HashSet};
 use unicode_width::UnicodeWidthChar as _;
 
 pub mod blocks;
+pub mod events;
 pub mod panel;
+
+pub use events::Hears;
 
 const ESC: u8 = 0x1b;
 const BEL: u8 = 0x07;
@@ -427,6 +430,9 @@ pub(crate) struct Surface {
     pub(crate) mode: Mode,
     /// Whether the program reads what is said to it. One that does not gets no acknowledgements.
     pub(crate) listen: bool,
+    /// Which of the features that only a program applying the protocol's own events lists (`events::APPLIES`) the program listed in its
+    /// query before it opened this surface.
+    pub(crate) applies: Vec<String>,
     pub(crate) nodes: HashMap<String, SurfaceNode>,
     /// Counts the operations that were done (one for each), for `SurfaceNode::rev`.
     clock: u64,
@@ -435,7 +441,7 @@ pub(crate) struct Surface {
 impl Surface {
     fn new(id: &str, mode: Mode, listen: bool) -> Surface {
         let root = SurfaceNode { kind: "surface".into(), props: Map::new(), children: Vec::new(), parent: None, rev: 0 };
-        Surface { id: id.to_string(), mode, listen, nodes: HashMap::from([(id.to_string(), root)]), clock: 0 }
+        Surface { id: id.to_string(), mode, listen, applies: Vec::new(), nodes: HashMap::from([(id.to_string(), root)]), clock: 0 }
     }
 
     /// Says that a node, and so everything it is under, changed just now.
@@ -658,10 +664,12 @@ impl Doc {
         !self.surfaces.is_empty()
     }
 
-    fn open(&mut self, id: &str, mode: Mode, listen: bool) {
+    fn open(&mut self, id: &str, mode: Mode, listen: bool, applies: Vec<String>) {
         // A new surface of a mode takes the place of the one of that mode that was open.
         self.surfaces.retain(|surface| surface.mode != mode && surface.id != id);
-        self.surfaces.push(Surface::new(id, mode, listen));
+        let mut surface = Surface::new(id, mode, listen);
+        surface.applies = applies;
+        self.surfaces.push(surface);
     }
 
     fn close(&mut self, id: &str) {
@@ -682,6 +690,10 @@ pub struct Opened {
     pub id: String,
     pub mode: String,
     pub listen: bool,
+    /// What the program said it applies of the protocol's own events (`events::APPLIES`), for the window to tell it what was done in
+    /// those events. A window of an older build reads none of it, and a server of an older build says none: it is then told as before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub applies: Vec<String>,
     pub ops: Vec<Value>,
 }
 
@@ -727,7 +739,13 @@ impl Doc {
     pub fn snapshot(&self) -> Vec<Opened> {
         self.surfaces
             .iter()
-            .map(|surface| Opened { id: surface.id.clone(), mode: surface.mode.name().into(), listen: surface.listen, ops: surface.rebuild() })
+            .map(|surface| Opened {
+                id: surface.id.clone(),
+                mode: surface.mode.name().into(),
+                listen: surface.listen,
+                applies: surface.applies.clone(),
+                ops: surface.rebuild(),
+            })
             .collect()
     }
 
@@ -757,7 +775,7 @@ impl Doc {
 
     fn restore(&mut self, opened: &Opened) {
         let Some(mode) = Mode::of(&opened.mode) else { return };
-        self.open(&opened.id, mode, opened.listen);
+        self.open(&opened.id, mode, opened.listen, opened.applies.clone());
         if let Some(surface) = self.surface_mut(&opened.id) {
             for op in &opened.ops {
                 let _ = surface.apply(op);
@@ -775,9 +793,23 @@ impl Doc {
         self.rev
     }
 
-    /// Whether the program hears what the window says back, and not only keys.
+    /// Whether the program hears `NATIVE`'s messages; the window asks `hears`, which says the rest, so only a test reads this.
+    #[cfg(test)]
     pub fn structured(&self) -> bool {
         self.structured
+    }
+
+    /// How the program of the surface that is shown is told what the person does there: as `NATIVE`'s messages when it listed that, as
+    /// the protocol's own events (`events`) when it says it applies those, and else as the keys of its own screen. A plugin's panel is
+    /// always told as `NATIVE` (the window decides that, for it has no program in a pane).
+    pub fn hears(&self) -> Hears {
+        if self.structured {
+            Hears::Native
+        } else if self.live().is_some_and(Surface::hears_events) {
+            Hears::Protocol
+        } else {
+            Hears::Keys
+        }
     }
 }
 
@@ -893,6 +925,8 @@ pub struct Tsp {
     dirty: bool,
     /// Whether the program listed `NATIVE` among its features: its hello then says that a window may be told.
     structured: bool,
+    /// Which of the features that only a program applying the protocol's own events lists the program's query listed (`events::APPLIES`).
+    applies: Vec<String>,
 }
 
 impl Tsp {
@@ -907,6 +941,7 @@ impl Tsp {
             painted: false,
             dirty: false,
             structured: false,
+            applies: Vec::new(),
         }
     }
 
@@ -1019,6 +1054,8 @@ impl Tsp {
             self.structured = structured;
             news.push(Native::Structured(structured));
         }
+        // What a surface opened from now on is told its person did (`events`): the protocol's own events, for a program that lists them.
+        self.applies = events::applies_of(body.get("features"));
         reply.extend(wire('r', &hello(self.size, self.dark, structured)));
     }
 
@@ -1044,9 +1081,9 @@ impl Tsp {
             }
             return;
         }
-        self.doc.open(id, mode, listen);
+        self.doc.open(id, mode, listen, self.applies.clone());
         self.dirty = true;
-        news.push(Native::Open(Opened { id: id.to_string(), mode: mode.name().into(), listen, ops: Vec::new() }));
+        news.push(Native::Open(Opened { id: id.to_string(), mode: mode.name().into(), listen, applies: self.applies.clone(), ops: Vec::new() }));
     }
 
     fn frame(&mut self, body: &Value, reply: &mut Vec<u8>, applied: &mut Vec<(String, u64)>, news: &mut Vec<Native>) {
@@ -2204,6 +2241,8 @@ mod omp_fixtures;
 #[cfg(test)]
 mod ask_roles_tests;
 #[cfg(test)]
+mod omp_events_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -2395,7 +2434,7 @@ mod tests {
         drawn(&mut tsp);
         // A window that was there before the connection broke holds something older, and something that is gone now.
         let mut back = Doc::default();
-        back.apply_native(&Native::Open(Opened { id: "old".into(), mode: "inline".into(), listen: true, ops: Vec::new() }));
+        back.apply_native(&Native::Open(Opened { id: "old".into(), mode: "inline".into(), listen: true, applies: Vec::new(), ops: Vec::new() }));
         back.apply_native(&Native::Frame { sf: "old".into(), ops: vec![json!(["add", "x", "old", null, { "id": "x", "k": "text", "p": { "text": "stale" } }])] });
         back.apply_native(&tsp.snapshot());
         assert_eq!(back.snapshot(), tsp.doc.snapshot());
@@ -2409,7 +2448,7 @@ mod tests {
         tsp.reset();
         let mut window = window_of(&[tsp.snapshot()]);
         assert!(!window.is_open());
-        window.apply_native(&Native::Open(Opened { id: "z".into(), mode: "flow".into(), listen: false, ops: Vec::new() }));
+        window.apply_native(&Native::Open(Opened { id: "z".into(), mode: "flow".into(), listen: false, applies: Vec::new(), ops: Vec::new() }));
         window.clear();
         assert!(!window.is_open());
     }
