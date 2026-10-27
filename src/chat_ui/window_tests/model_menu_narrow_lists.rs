@@ -74,7 +74,8 @@ fn cases() -> Vec<Case> {
         Case { what: "Model (3)", who: "Claude", items: every_row(), row: "model", least: 260.0 },
         Case { what: "Mode", who: "Claude", items: every_row(), row: "mode", least: 260.0 },
         Case { what: "Effort (7 levels)", who: "Claude", items: seven_levels(), row: "effort", least: 180.0 },
-        Case { what: "Model (30)", who: "omp", items: gateway(), row: "model", least: 340.0 },
+        // MENDED for `build72_omp_windows_2` q1: the gateway is OpenCode's, since omp's Model row opens its window and no list.
+        Case { what: "Model (30)", who: "OpenCode", items: gateway(), row: "model", least: 340.0 },
     ]
 }
 
@@ -330,9 +331,12 @@ fn in_a_pane_from_300_to_690_no_list_covers_its_row_in_an_empty_thread_and_each_
 // With a turn in it the field is at the foot and the menu is over the chip, so the lists of the lower rows have little room under them: in a pane of 760 (the
 // window's least of 804 less its bar) a list of the levels or of thirty models cannot go under its row and goes over it; 560 is a pane that is too short for the
 // tallest list at either side of a row, which only a window that is made smaller by hand than the app's own least has.
+// MENDED for `build72_omp_windows_2` q1: the list of thirty models was omp's and in a pane of 560 it was the one that stood where there is no room at either
+// side (`Neither`); OpenCode's list, which stands for it now, has 1.5 points to spare above its row there and is `Above`. A pane of 540, made smaller by hand
+// as 560 is, is looked at too, where that list has no room at either side.
 #[gpui_kit::test]
 fn in_a_pane_from_300_to_690_no_list_covers_its_row_in_a_thread_with_a_turn_in_it_and_each_stands_inside_the_pane(cx: &mut TestAppContext) {
-    let (wrong, met) = table(cx, a_turn(), &[760.0, 560.0], (0.0, 0.0));
+    let (wrong, met) = table(cx, a_turn(), &[760.0, 560.0, 540.0], (0.0, 0.0));
     assert!(wrong.is_empty(), "{} faults:\n{}", wrong.len(), wrong.join("\n"));
     for stand in [Stand::Beside, Stand::Below, Stand::Above, Stand::Neither] {
         assert!(met.contains(&stand), "a list was in the place {stand:?}, so that the rule for it is read: {met:?}");

@@ -78,6 +78,10 @@ impl ChatView {
             crate::chat_offer::Sheet::History => self.open_history_sheet(words, window, cx),
             crate::chat_offer::Sheet::Tree => self.open_tree_sheet(false, words, window, cx),
             crate::chat_offer::Sheet::Branch => self.open_tree_sheet(true, words, window, cx),
+            crate::chat_offer::Sheet::Session => self.open_info_sheet(super::info::Kind::Session, window, cx),
+            crate::chat_offer::Sheet::Usage => self.open_info_sheet(super::info::Kind::Usage, window, cx),
+            crate::chat_offer::Sheet::Jobs => self.open_info_sheet(super::info::Kind::Jobs, window, cx),
+            crate::chat_offer::Sheet::Hotkeys => self.open_info_sheet(super::info::Kind::Hotkeys, window, cx),
         }
     }
 
@@ -255,6 +259,7 @@ impl ChatView {
             }
             SheetEvent::Glance(id) => self.read_glance(id.clone(), cx),
             SheetEvent::Pick(id, how) => self.picker_pick(id.clone(), *how, window, cx),
+            SheetEvent::Ask => self.ask_for_own_words(window, cx),
         }
     }
 

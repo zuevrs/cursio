@@ -57,6 +57,8 @@ pub(super) enum SheetEvent {
     Scope(Scope),
     /// The row that is lit has no preview yet: it is to be read.
     Glance(String),
+    /// The window that only tells asks for the agent's own words on the same thing (`Do::Ask`).
+    Ask,
 }
 
 /// What the list is doing: reading, or has what it lists, or could not.
@@ -107,6 +109,15 @@ pub(in crate::chat_ui) struct Open {
     pub(in crate::chat_ui) roles: Vec<super::models::Role>,
     /// What the window of the tree of the session keeps (see `TreeOpen`); nothing for the others.
     pub(in crate::chat_ui) tree: TreeOpen,
+    /// What the windows that only tell keep (see `InfoOpen`).
+    pub(in crate::chat_ui) info: InfoOpen,
+}
+
+/// What the Thread keeps of an open window that only tells.
+#[derive(Default)]
+pub(in crate::chat_ui) struct InfoOpen {
+    /// What the window of the session knows of the file of the session.
+    pub(in crate::chat_ui) file: super::info::FileFact,
 }
 
 /// What the Thread keeps of an open window of the tree of the session.
@@ -127,7 +138,7 @@ pub(in crate::chat_ui) struct TreeOpen {
 impl Open {
     /// A sheet that has just been opened: nothing is read for it yet.
     pub(in crate::chat_ui) fn new(sheet: Entity<PickerSheet>, events: Subscription, home: Option<std::path::PathBuf>) -> Self {
-        Open { sheet, _events: events, reading: None, glancing: None, pasts: Vec::new(), home, roles: Vec::new(), tree: TreeOpen::default() }
+        Open { sheet, _events: events, reading: None, glancing: None, pasts: Vec::new(), home, roles: Vec::new(), tree: TreeOpen::default(), info: InfoOpen::default() }
     }
 }
 
@@ -986,6 +997,7 @@ impl PickerSheet {
             Do::Scope => "scope-button".to_string(),
             Do::Close => "close-button".to_string(),
             Do::Copy(at) => format!("copy-{at}"),
+            Do::Ask => "ask".to_string(),
         };
         let name = self.name_of(&part);
         let off = action.off.is_some() || matches!(what, Do::Pick | Do::PickOther) && (self.lit.is_none() || self.load != Load::Ready);
@@ -1007,6 +1019,7 @@ impl PickerSheet {
                         Do::Scope => this.other_scope(cx),
                         Do::Close => cx.emit(SheetEvent::Close),
                         Do::Copy(at) => this.copy(at, cx),
+                        Do::Ask => cx.emit(SheetEvent::Ask),
                     }
                 },
             )),

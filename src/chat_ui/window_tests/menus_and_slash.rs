@@ -227,8 +227,16 @@ fn every_model_in_the_menu_is_one_line_with_a_brain_after_the_name_of_each_that_
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     for ((agent, who, items), thinking) in the_seven().into_iter().zip(thinking) {
         let control = crate::chat_options::footer(who, &items).model.expect("every agent has the chip of the model");
-        let boxes = menu_boxes(cx, handle, &terminal, &view, who, &items, chip_of(&items, &control.id));
         assert!(!control.rows.is_empty(), "{agent}: it has models to choose among");
+        // MENDED for `build72_omp_windows_2` q1: the row Model of an omp Thread's menu opens omp's window of models and no list, so there are no
+        // rows of omp's in the menu to look at (the window is pinned in `omp_model_sheet.rs`); what a model says of itself, the data, is still pinned here.
+        if who == "omp" {
+            for row in &control.rows {
+                assert_eq!(row.thinks, thinking.contains(&row.value.as_str()), "{agent}: {}: the model of it says whether it thinks", row.value);
+            }
+            continue;
+        }
+        let boxes = menu_boxes(cx, handle, &terminal, &view, who, &items, chip_of(&items, &control.id));
         for row in &control.rows {
             let slug = crate::probe::slug(&row.value, || "value".to_string());
             let name = format!("chat-setting-{}-{slug}", control.id);
@@ -258,6 +266,10 @@ fn every_model_in_the_menu_is_one_line_with_a_brain_after_the_name_of_each_that_
 fn a_group_of_models_is_told_once_by_a_quiet_label_before_its_first_row_and_a_menu_without_groups_has_no_label(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     for (agent, who, items) in the_seven() {
+        // MENDED for `build72_omp_windows_2` q1: omp's Model row opens its window and no list, so omp has no label of a group to look for here.
+        if who == "omp" {
+            continue;
+        }
         let id = crate::chat_options::footer(who, &items).model.expect("a model").id;
         let boxes = menu_boxes(cx, handle, &terminal, &view, who, &items, chip_of(&items, &id));
         let labels = names_with(&boxes, "chat-model-group-");
@@ -431,10 +443,12 @@ fn the_search_is_there_with_thirty_models_and_not_with_three_and_the_rest_of_the
     let three = fixtures::learned(&fixtures::omp_non_reasoning());
     let items = vec![thirty_models(), levels_of("medium")];
     // Three: omp's own list. No field.
-    let few = menu_boxes(cx, handle, &terminal, &view, "omp", &three, chip_of(&three, "model"));
+    // MENDED for `build72_omp_windows_2` q1: omp's Model row opens its window and no list, so the lists of three and of thirty are the lists of
+    // OpenCode, the agent of the gateways (what the list does does not depend on the name of the agent that has it; omp's rows are the fixture's).
+    let few = menu_boxes(cx, handle, &terminal, &view, "OpenCode", &three, chip_of(&three, "model"));
     assert!(!few.contains_key("chat-model-search"), "three models are no list to search: {few:?}");
     // Thirty: the same menu with a field at its head.
-    let many = menu_boxes(cx, handle, &terminal, &view, "omp", &items, chip_of(&items, "model"));
+    let many = menu_boxes(cx, handle, &terminal, &view, "OpenCode", &items, chip_of(&items, "model"));
     let field = *many.get("chat-model-search").unwrap_or_else(|| panic!("thirty models have a field to search in: {many:?}"));
     let first = "chat-model-group-anthropic";
     assert!(field.1 + field.3 <= many[first].1 + 1.0, "the field is at the head, above the first label: {field:?} {:?}", many[first]);
@@ -512,7 +526,8 @@ fn in_the_search_the_arrows_move_over_the_rows_and_not_the_labels_enter_chooses_
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
         window.bounds_changed(cx);
-        open_menu(window, cx, &terminal, &view, "omp", &items, at);
+        // MENDED for `build72_omp_windows_2` q1: OpenCode, since omp's Model row opens its window and no list.
+        open_menu(window, cx, &terminal, &view, "OpenCode", &items, at);
     })
     .unwrap();
     cx.update_window(handle, |_, window, cx| {
@@ -556,7 +571,7 @@ fn in_the_search_the_arrows_move_over_the_rows_and_not_the_labels_enter_chooses_
         window.render_frame(cx);
     })
     .unwrap();
-    let again = menu_boxes(cx, handle, &terminal, &view, "omp", &items, at);
+    let again = menu_boxes(cx, handle, &terminal, &view, "OpenCode", &items, at);
     assert!(again.contains_key("chat-model-menu"), "the menu is open again: {:?}", names_with(&again, "chat-"));
     assert_eq!(names_with(&again, "chat-setting-model-").len(), 30, "the list is open again, with every model: {again:?}");
     cx.update_window(handle, |_, window, cx| window.input("grok", cx)).unwrap();
@@ -585,7 +600,8 @@ fn what_a_script_types_is_for_the_search_while_the_menu_has_the_keyboard_and_for
     // is the field of its search, and the message that is being written is not where the words go; and once the menu is shut, they are.
     let items = vec![thirty_models(), levels_of("medium")];
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
-    menu_boxes(cx, handle, &terminal, &view, "omp", &items, chip_of(&items, "model"));
+    // MENDED for `build72_omp_windows_2` q1: OpenCode, since omp's Model row opens its window and no list.
+    menu_boxes(cx, handle, &terminal, &view, "OpenCode", &items, chip_of(&items, "model"));
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.type_text("flash", window, cx))).unwrap();
     let narrowed = cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap();
     assert_eq!(names_with(&narrowed, "chat-setting-model-").len(), 3, "the words went into the search: {narrowed:?}");

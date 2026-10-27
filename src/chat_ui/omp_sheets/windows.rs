@@ -4,10 +4,11 @@
 
 use super::history;
 use super::host::{HISTORY, TREE};
+use super::info::{self, FileFact};
 use super::picker::Props;
 use super::resume::Scope;
 use super::tree;
-use super::view::{Load, Open, PickerSheet, SheetEvent, TreeOpen};
+use super::view::{InfoOpen, Load, Open, PickerSheet, SheetEvent, TreeOpen};
 use crate::chat;
 use crate::chat_ui::{ChatView, end_of};
 use crate::sessions::{self, Prompt};
@@ -238,6 +239,119 @@ impl ChatView {
                     sheet.update(cx, |sheet, cx| sheet.set_props(props, Scope::Folder, cx));
                 }
             }
+        }
+    }
+
+    /// Opens one of the small windows that only tell (`/session`, `/usage`, `/jobs`, `/hotkeys`), at once, from what the Thread knows. The window of the
+    /// session looks for its file off the window's thread and says so while it does. A window that is open is shut by the same command, as the others are.
+    pub(in crate::chat_ui) fn open_info_sheet(&mut self, kind: info::Kind, window: &mut Window, cx: &mut Context<Self>) {
+        if self.picker_sheet.is_some() {
+            self.close_picker_sheet(window, cx);
+            return;
+        }
+        if !self.is_omp_thread(cx) {
+            return;
+        }
+        self.close_settings(window, cx);
+        self.offering = None;
+        let file = match (kind, self.local) {
+            (info::Kind::Session, true) => FileFact::Looking,
+            (info::Kind::Session, false) => FileFact::Elsewhere,
+            _ => FileFact::Missing,
+        };
+        let props = self.info_props(kind, &file, cx);
+        let (theme, mono) = (self.theme, self.mono.clone());
+        let sheet = cx.new(|cx| PickerSheet::new(theme, mono, kind.name(), props, Load::Ready, Scope::Folder, "", window, cx));
+        let events = cx.subscribe_in(&sheet, window, |this, _, event: &SheetEvent, window, cx| this.picker_event(event, window, cx));
+        // The window has no search: the keyboard is in the sheet itself, so that Escape and the buttons' keys are its.
+        let focus = sheet.read(cx).search_focus(cx);
+        window.focus(&focus, cx);
+        let mut open = Open::new(sheet, events, self.omp_home());
+        open.info = InfoOpen { file: file.clone() };
+        self.picker_sheet = Some(open);
+        if file == FileFact::Looking {
+            self.look_for_the_file(cx);
+        }
+        cx.notify();
+    }
+
+    /// What the table of a small window says now, of what the Thread knows: the session's id and counts, the context, the jobs.
+    fn info_props(&self, kind: info::Kind, file: &FileFact, cx: &App) -> Props {
+        let log = self.terminal.read(cx).chat();
+        match kind {
+            info::Kind::Session => {
+                let (mut you, mut answers, mut tools) = (0, 0, 0);
+                for item in log.map_or(&[][..], |log| log.items.as_slice()) {
+                    match item {
+                        chat::Item::User { queued: false, .. } => you += 1,
+                        chat::Item::Said(_) => answers += 1,
+                        chat::Item::Tool(_) => tools += 1,
+                        _ => {}
+                    }
+                }
+                let folder = log.map(|log| log.cwd.clone()).filter(|cwd| !cwd.is_empty()).or_else(|| self.thread_folder(cx).map(|folder| folder.display().to_string())).unwrap_or_default();
+                let facts = info::SessionFacts {
+                    id: log.and_then(|log| log.session.as_deref()),
+                    title: log.and_then(|log| log.title.as_deref()),
+                    folder: &folder,
+                    file,
+                    you,
+                    answers,
+                    tools,
+                };
+                info::session_props(&facts, sessions::wall_now())
+            }
+            info::Kind::Usage => info::usage_props(log.and_then(|log| log.usage.as_ref())),
+            info::Kind::Jobs => info::jobs_props(log.map_or(&[][..], |log| log.subagents.as_slice())),
+            info::Kind::Hotkeys => info::hotkeys_props(),
+        }
+    }
+
+    /// Looks for the file of the session in omp's folder of sessions, off the window's thread.
+    fn look_for_the_file(&mut self, cx: &mut Context<Self>) {
+        let id = self.terminal.read(cx).chat().and_then(|log| log.session.clone());
+        let home = self.picker_sheet.as_ref().and_then(|open| open.home.clone());
+        let (Some(id), Some(home)) = (id, home) else {
+            self.file_found(FileFact::Missing, cx);
+            return;
+        };
+        let task = cx.spawn(async move |this, cx| {
+            let found = cx.background_executor().spawn(async move { info::find_file(&home, &id) }).await;
+            this.update(cx, |this, cx| this.file_found(found, cx)).ok();
+        });
+        if let Some(open) = &mut self.picker_sheet {
+            open.reading = Some(task);
+        }
+    }
+
+    fn file_found(&mut self, found: FileFact, cx: &mut Context<Self>) {
+        let Some(open) = self.picker_sheet.as_mut().filter(|open| open.sheet.read(cx).name() == info::SESSION) else { return };
+        open.info.file = found;
+        self.info_sheet_follows(cx);
+    }
+
+    /// The Thread knows more than the window that only tells shows (a job came, the context grew): its table is made again, and only when it differs.
+    pub(in crate::chat_ui) fn info_sheet_follows(&mut self, cx: &mut Context<Self>) {
+        let Some(open) = self.picker_sheet.as_ref() else { return };
+        let Some(kind) = info::Kind::of(open.sheet.read(cx).name()) else { return };
+        let props = self.info_props(kind, &open.info.file, cx);
+        let sheet = open.sheet.clone();
+        if sheet.read(cx).props() != &props {
+            sheet.update(cx, |sheet, cx| sheet.set_props(props, Scope::Folder, cx));
+        }
+    }
+
+    /// The button `Ask omp` of a window that only tells: the window goes away and the command is said to omp as it was typed, so that omp's own words
+    /// come into the Thread as a note, as they did before the window.
+    pub(in crate::chat_ui) fn ask_for_own_words(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(kind) = self.picker_sheet.as_ref().and_then(|open| info::Kind::of(open.sheet.read(cx).name())) else { return };
+        if !kind.has_own_words() {
+            return;
+        }
+        self.close_picker_sheet(window, cx);
+        if self.tell(&chat::Input::Say { text: format!("/{}", kind.command()), files: Vec::new() }, cx) {
+            self.spoke = true;
+            cx.notify();
         }
     }
 
