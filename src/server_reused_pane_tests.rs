@@ -92,25 +92,26 @@ fn a_second_agent_that_speaks_is_what_it_says_and_a_pane_that_left_again_is_done
 #[test]
 fn what_the_cap_reads_of_an_agent_that_said_nothing_is_what_it_left_in_the_pane() {
     use AgentState::{Done, Waiting, Working};
-    // (said, spoke before, shell in front, line over) and what the cap reads.
-    let table: [((Option<AgentState>, bool, bool, bool), Option<AgentState>); 9] = [
+    // (said, spoke before, shell in front, line over, what the cap reads).
+    type Row = (Option<AgentState>, bool, bool, bool, Option<AgentState>);
+    let table: [Row; 9] = [
         // What an agent said is what it is, whatever the shell was found to do.
-        ((Some(Working), false, false, false), Some(Working)),
-        ((Some(Working), true, true, true), Some(Working)),
-        ((Some(Waiting), true, true, false), Some(Waiting)),
+        (Some(Working), false, false, false, Some(Working)),
+        (Some(Working), true, true, true, Some(Working)),
+        (Some(Waiting), true, true, false, Some(Waiting)),
         // Nothing said, nothing left: starting. A plain shell in front, with no line that is over, is not a program that ended either.
-        ((None, false, false, false), None),
-        ((None, false, true, false), None),
+        (None, false, false, false, None),
+        (None, false, true, false, None),
         // Never spoke and its line is over (fix94): gone.
-        ((None, false, true, true), Some(Done)),
+        (None, false, true, true, Some(Done)),
         // Spoke earlier and the shell is in front: gone.
-        ((None, true, true, false), Some(Done)),
+        (None, true, true, false, Some(Done)),
         // Spoke earlier and a program is in front: the next agent of a pane that is used again. At work until it speaks (b319; this was Done).
-        ((None, true, false, false), None),
+        (None, true, false, false, None),
         // Spoke earlier, the shell is in front and its line is over too: still gone.
-        ((None, true, true, true), Some(Done)),
+        (None, true, true, true, Some(Done)),
     ];
-    for ((said, spoke_before, shell_in_front, line_over), expected) in table {
+    for (said, spoke_before, shell_in_front, line_over, expected) in table {
         assert_eq!(
             state_for_cap(said, spoke_before, shell_in_front, line_over),
             expected,
