@@ -1306,7 +1306,7 @@ pub(crate) fn drag_window(event: &MouseDownEvent, window: &mut Window, _: &mut g
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The last tab closed leaves the window as it is, with nothing to start from but one button (`empty_window.rs`).
-        if self.tabs.is_empty() {
+        if self.is_empty_window() {
             return self.render_empty(cx);
         }
         // The strip of tabs is laid out by the room the last frame found for it, and

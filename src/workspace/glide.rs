@@ -33,14 +33,9 @@ pub(super) const POCKET: Move = Move { time: ms(220), curve: OUT };
 pub(super) const POCKET_GROWS_TO: f32 = 1.45;
 /// A card of the hand goes to its place (`left`, `top` and `transform`, .3 s `--out`).
 pub(super) const HAND_GLIDE: Move = Move { time: ms(300), curve: OUT };
-/// A card of the hand under the pointer rises 8 points, the one that is chosen 16 (.18 s `--ease`).
-pub(super) const HAND_RISE: Move = Move { time: ms(180), curve: EASE };
+/// A card of the hand under the pointer rises 8 points, the one that is chosen 16 (Tern takes .18 s `--ease` over it; here the rise is at once).
 pub(super) const HAND_RISE_POINTED: f32 = 8.0;
 pub(super) const HAND_RISE_CHOSEN: f32 = 16.0;
-/// A card of the pile under the pointer rises by itself (`.pk-rise`, .18 s `--ease`).
-pub(super) const CARD_RISE: Move = Move { time: ms(180), curve: EASE };
-/// What colours a card (idle, at work, asking) fades over when its state changes (.45 s `--ease`).
-pub(super) const CARD_COLOUR: Move = Move { time: ms(450), curve: EASE };
 /// The pile steps back to this clearness while it lies over the line that is being typed (`.pk-pile.dodge`), and comes back on the pointer.
 pub(super) const PILE_DODGE_OPACITY: f32 = 0.28;
 /// The pile fades in and out over .25 s `--ease`.
@@ -51,8 +46,6 @@ pub(super) const FOCUS_STRIPE: Move = Move { time: ms(260), curve: OUT };
 pub(super) const BELL: Duration = ms(500);
 /// A tab that is at work breathes: its tile pulses as a wave that runs along the row (`tab_pulse`), this far apart from tab to tab.
 pub(super) const PULSE_STEP: Duration = ms(200);
-/// A swatch of the tab's colour row grows a little under the pointer (.12 s `--ease`).
-pub(super) const SWATCH_HOVER: Move = Move { time: ms(120), curve: EASE };
 
 /// How far along its way a move is when `elapsed` of it has gone by: 0 at the start and exactly 1 at the end.
 pub(super) fn along(motion: Move, elapsed: Duration) -> f32 {
