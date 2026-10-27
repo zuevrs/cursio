@@ -1,10 +1,14 @@
 //! The Thread's side of the picker sheet: it opens it (`/resume`, `/model`, the rows of the `/` menu), reads what the sheet lists off the
 //! window's thread and hands it in, and does what a pick asks. The sheet itself (`view.rs`) draws and knows no file and no agent.
 
-use super::picker::{Do, Glance};
+use super::models;
+use super::picker::{Do, Glance, Props};
 use super::resume::{self, Scope};
 use super::view::{Load, Open, PickerSheet, SheetEvent};
 use crate::chat;
+use crate::acp::omp_rpc::OmpModelConfig;
+use crate::chat::ModelFact;
+use crate::chat_offer::Talk;
 use crate::chat_ui::{ChatEvent, ChatView};
 use crate::sessions::{self, Past};
 use gpui_kit::{App, AppContext as _, Context, Window};
@@ -12,6 +16,7 @@ use std::path::PathBuf;
 
 /// What a sheet is of: the names of its controls begin with it.
 pub(in crate::chat_ui) const RESUME: &str = "omp-resume";
+pub(in crate::chat_ui) const MODELS: &str = "omp-models";
 
 impl ChatView {
     /// What the sheet says, for a test: nothing while it is shut.
@@ -74,6 +79,67 @@ impl ChatView {
         self.picker_sheet = Some(Open { sheet, _events: events, reading: None, glancing: None, pasts: Vec::new(), home: self.omp_home() });
         self.read_sessions(Scope::Folder, cx);
         cx.notify();
+    }
+
+    /// Opens the window of omp's models over the Thread, at once: the models that the menu has, each with what omp's catalog says of it. The
+    /// roles are read from the config in the background and come in as chips. `words` go into the search.
+    pub(in crate::chat_ui) fn open_model_sheet(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.picker_sheet.is_some() {
+            self.close_picker_sheet(window, cx);
+            return;
+        }
+        if !self.is_omp_thread(cx) {
+            return;
+        }
+        let Some(props) = self.model_props(&[], cx) else {
+            self.quiet("This Thread has no model to switch.", cx);
+            return;
+        };
+        self.close_settings(window, cx);
+        self.offering = None;
+        let (theme, mono) = (self.theme, self.mono.clone());
+        let words = words.to_string();
+        let sheet = cx.new(|cx| PickerSheet::new(theme, mono, MODELS, props, Load::Ready, Scope::Folder, &words, window, cx));
+        let events = cx.subscribe_in(&sheet, window, |this, _, event: &SheetEvent, window, cx| this.picker_event(event, window, cx));
+        let focus = sheet.read(cx).search_focus(cx);
+        window.focus(&focus, cx);
+        self.picker_sheet = Some(Open { sheet, _events: events, reading: None, glancing: None, pasts: Vec::new(), home: self.omp_home() });
+        self.read_roles(cx);
+        cx.notify();
+    }
+
+    /// The rows of the window of models: the models of the Thread's model setting, in the order of its menu, each with the facts omp told of it.
+    fn model_props(&self, roles: &[models::Role], cx: &App) -> Option<Props> {
+        let log = self.terminal.read(cx).chat()?;
+        let talk = Talk::of(log, self.local);
+        let footer = talk.footer();
+        let control = footer.model.as_ref().filter(|control| !control.rows.is_empty())?;
+        let list: Vec<ModelFact> = control.rows.iter().map(|row| models::fact_for(&row.value, &row.title, &log.model_facts)).collect();
+        let current = control.rows.iter().find(|row| row.current).map(|row| row.value.as_str()).unwrap_or_default();
+        let used = log.usage.as_ref().map(|usage| usage.used).filter(|used| *used > 0);
+        Some(models::props(&list, current, roles, used))
+    }
+
+    /// Reads the roles of omp's config (`default`, `smol` ...) off the window's thread: the chips of the rows that they are set to.
+    fn read_roles(&mut self, cx: &mut Context<Self>) {
+        let Some(home) = self.picker_sheet.as_ref().and_then(|open| open.home.clone()) else { return };
+        let task = cx.spawn(async move |this, cx| {
+            let config = cx.background_executor().spawn(async move { OmpModelConfig::load_from_dir(&home) }).await;
+            let roles = models::roles_of(&config.roles);
+            this.update(cx, |this, cx| this.roles_read(roles, cx)).ok();
+        });
+        if let Some(open) = &mut self.picker_sheet {
+            open.reading = Some(task);
+        }
+    }
+
+    /// The roles came: the rows have their chips, and the light stays where it was.
+    fn roles_read(&mut self, roles: Vec<models::Role>, cx: &mut Context<Self>) {
+        let Some(open) = self.picker_sheet.as_ref().filter(|open| open.sheet.read(cx).name() == MODELS) else { return };
+        let sheet = open.sheet.clone();
+        if let Some(props) = self.model_props(&roles, cx) {
+            sheet.update(cx, |sheet, cx| sheet.set_props(props, Scope::Folder, cx));
+        }
     }
 
     /// Reads the list of the sessions for `scope`, off the window's thread, and hands it to the sheet.
@@ -157,7 +223,24 @@ impl ChatView {
                     self.resume_here(&past, cx);
                 }
             }
+            Some(MODELS) => self.use_model(&id, window, cx),
             _ => {}
+        }
+    }
+
+    /// `Use for session`: the model is set for this session as the menu of the chip sets it. The roles of omp's config stay as they are.
+    fn use_model(&mut self, value: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(talk) = self.terminal.read(cx).chat().map(|log| Talk::of(log, self.local)) else { return };
+        let footer = talk.footer();
+        let Some(control) = footer.model.as_ref() else { return };
+        let Some(row) = control.rows.iter().find(|row| row.value == value) else { return };
+        let (setting, title, current) = (control.id.clone(), row.title.clone(), row.current);
+        self.close_picker_sheet(window, cx);
+        if current {
+            return;
+        }
+        if self.tell(&chat::Input::Set { id: setting, value: value.to_string() }, cx) {
+            self.quiet(&format!("Model set to {title} for this session."), cx);
         }
     }
 

@@ -192,7 +192,7 @@ impl PickerSheet {
         let query = self.query(cx);
         self.shown = picker::shown(&self.props, &query);
         let before = if first { None } else { self.lit };
-        self.lit = picker::keep_lit(&self.shown, before).or_else(|| self.props.items.iter().position(|item| item.current).filter(|_| false));
+        self.lit = picker::keep_lit(&self.shown, before);
         if first {
             // A list that opens on the one in use has it lit: the person is more often on its neighbours than anywhere else.
             if let Some(current) = self.props.items.iter().position(|item| item.current).filter(|at| self.shown.items().any(|shown| shown == *at)) {
@@ -843,9 +843,13 @@ impl PickerSheet {
             Do::Close => "close-button",
         };
         let name = self.name_of(part);
-        let off = matches!(what, Do::Pick | Do::PickOther) && (self.lit.is_none() || self.load != Load::Ready);
+        let off = action.off.is_some() || matches!(what, Do::Pick | Do::PickOther) && (self.lit.is_none() || self.load != Load::Ready);
+        let reason = action.off;
         named(
-            widgets::button(SharedString::from(name.clone()), SharedString::from(action.label.clone()), kind, theme).disabled(off).on_click(cx.listener(
+            widgets::button(SharedString::from(name.clone()), SharedString::from(action.label.clone()), kind, theme)
+                .disabled(off)
+                .when_some(reason, |button, why| button.tooltip(why))
+                .on_click(cx.listener(
                 move |this, _: &ClickEvent, window, cx| {
                     let focus = this.search.read(cx).focus.clone();
                     window.focus(&focus, cx);
