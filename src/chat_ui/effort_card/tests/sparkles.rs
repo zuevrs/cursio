@@ -217,7 +217,7 @@ fn a_landing_throws_the_dotted_rays_of_its_window_and_they_are_gone_in_a_second_
                     assert!((LONG_DOTS.0..=LONG_DOTS.1).contains(&ray.dots) && (0.0..=RAY_PEAK).contains(&ray.alpha), "{ray:?}");
                     assert!((LONG_FROM.0..=LONG_FROM.1).contains(&ray.from) && (ray.pitch - RAY_PITCH).abs() < 1e-6, "{ray:?}");
                     let reach = ray.from + ray.pitch * (ray.dots - 1) as f32;
-                    assert!((21.0..=32.5).contains(&reach), "{ray:?}: the last dot stands {reach} points out");
+                    assert!((25.5..=35.0).contains(&reach), "{ray:?}: the last dot stands {reach} points out");
                 }
             }
             for ray in dotted_rays(seed, Some(k as f32 * 0.01), ULTRATHINK) {
