@@ -536,6 +536,8 @@ pub struct TerminalConfig {
     pub cursor_shape: CursorShapeSetting,
     /// Whether the cursor of a pane blinks: never (`off`), always (`on`), or when the program asks for it (`auto`).
     pub cursor_blink: CursorBlink,
+    /// Whether a cursor that blinks fades (in over 100 ms, out over 250 ms) and does not switch. It does nothing where the cursor does not blink.
+    pub cursor_fade: bool,
 }
 
 /// The least and the most that `scroll_speed` may be: a quarter of what the wheel scrolls, to five times as much (Tern's 25 to 500 per cent).
@@ -570,6 +572,7 @@ impl Default for TerminalConfig {
             swap_ctrl_cmd: false,
             cursor_shape: CursorShapeSetting::Auto,
             cursor_blink: CursorBlink::Off,
+            cursor_fade: true,
         }
     }
 }
@@ -2199,6 +2202,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # does). It blinks only in the pane that has the keyboard while the window is in front, is solid for a moment after a key, a
 # paste or a move of the cursor, and does not blink at all where the system is asked for less motion.
 # cursor_blink = "off"
+# Whether a cursor that blinks fades, in over a tenth of a second and out over a quarter, and does not switch. It does nothing while
+# cursor_blink is "off".
+# cursor_fade = true
 
 # [window]
 # width = 1180
