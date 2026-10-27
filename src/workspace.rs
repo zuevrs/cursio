@@ -148,6 +148,8 @@ mod tab_gap_tests;
 mod park_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod park_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_color_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

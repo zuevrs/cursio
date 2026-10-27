@@ -227,6 +227,66 @@ fn tab_menu_look(what: TabDo) -> controls::MenuLook {
     }
 }
 
+/// The swatch of the row of colours: the dot, and the box about it (the ring of the chosen one and of the one pointed at stands in the box).
+/// Nine of them and the label fit the 236 points of the menu.
+const SWATCH: f32 = 12.0;
+const SWATCH_BOX: f32 = 18.0;
+
+/// The row of Color in the menu of a tab: the eight colours of the mark menu and none. `tint` is the colour that the tab's agent has now (an
+/// index into `mark::TINTS`), the chosen one wears a ring; a swatch answers a click by writing the colour to the mark of the tab's pane and
+/// closing the menu, and the colour that is clicked again is the agent's own. The row takes no click of its own (it is a disabled line of the
+/// menu, so the keyboard walks past it): Mark agent is the way to a colour from the keys.
+fn tab_color_row(tint: Option<usize>, tab: u64, this: gpui_kit::WeakEntity<Workspace>, theme: Theme) -> gpui_kit::AnyElement {
+    let swatch = |ix: Option<usize>, this: gpui_kit::WeakEntity<Workspace>| {
+        let chosen = tint == ix;
+        let (name, fill) = match ix {
+            Some(ix) => (mark::TINTS[ix].0, Some(Hsla::from(gpui_kit::rgb(mark::TINTS[ix].1)))),
+            None => ("none", None),
+        };
+        probe::named(
+            div()
+                .id(("tab-menu-color", ix.map_or(0, |ix| ix + 1)))
+                .size(px(SWATCH_BOX))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .cursor_pointer()
+                .border_1()
+                .border_color(if chosen { theme.text } else { gpui_kit::transparent_black() })
+                .when(!chosen, |swatch| swatch.hover(|style| style.border_color(theme.text_faint)))
+                .child(match fill {
+                    Some(colour) => div().size(px(SWATCH)).rounded_full().bg(colour),
+                    // None is an empty ring: the colour is the agent's own.
+                    None => div().size(px(SWATCH)).rounded_full().border_1().border_color(theme.text_faint),
+                })
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    this.update(cx, |this, cx| this.set_tab_color(tab, ix, window, cx)).ok();
+                }),
+            move || format!("tab-menu-color-{name}"),
+        )
+    };
+    div()
+        .w_full()
+        .h(px(controls::MENU_ROW))
+        .flex()
+        .items_center()
+        .justify_between()
+        .text_size(px(12.5))
+        .text_color(theme.text)
+        .child("Color")
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .children((0..mark::TINTS.len()).map(|ix| swatch(Some(ix), this.clone())))
+                .child(swatch(None, this)),
+        )
+        .into_any_element()
+}
+
 /// The lines of the menu of a tab. `pinned` is a tab pinned to the start of the row; `kept` one that is kept with a
 /// project (which it can be let go of even when its shell is in none); `in_project` one that has a project to be
 /// kept with; `vertical` says which way "after" goes.
@@ -1585,6 +1645,9 @@ impl Workspace {
             tab_menu_items(tab_now.pinned, tab_now.kept_with.is_some(), self.tab_group(tab_now).is_some(), self.vertical()),
             self.hook_line_ok(tab_now.focused, cx),
         );
+        // The colour of the tab is the mark of the pane in front of it: what is chosen now, and the line that the row of colours follows.
+        let tint = self.panes.get(&tab_now.focused).and_then(|pane| pane.mark.tint);
+        let colour_after = if items.iter().any(|(_, _, what)| *what == TabDo::Hook) { TabDo::Hook } else { TabDo::Mark };
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(236.0));
@@ -1592,15 +1655,19 @@ impl Workspace {
                 if what == TabDo::Close {
                     menu = menu.separator();
                 }
-                let this = this.clone();
+                let line_this = this.clone();
                 menu = menu.item(
                     PopupMenuItem::element(move |_, _| {
                         probe::named(controls::menu_line(label, tab_menu_look(what), true, theme), move || format!("tab-menu-{key}"))
                     })
                     .on_click(move |_, window, cx| {
-                        this.update(cx, |this, cx| this.tab_menu_do(what, tab, window, cx)).ok();
+                        line_this.update(cx, |this, cx| this.tab_menu_do(what, tab, window, cx)).ok();
                     }),
                 );
+                if what == colour_after {
+                    let this = this.clone();
+                    menu = menu.item(PopupMenuItem::element(move |_, _| tab_color_row(tint, tab, this.clone(), theme)).disabled(true));
+                }
             }
             menu
         });
@@ -1672,6 +1739,20 @@ impl Workspace {
             self.restore_menu_return_focus(window, cx);
             cx.notify();
         }
+    }
+
+    /// A colour was picked in the menu of a tab (`None` is the swatch of none): the pane in front of the tab is marked with it, as the mark menu
+    /// does, and the menu closes. The colour that is picked again is the agent's own.
+    pub(super) fn set_tab_color(&mut self, tab: u64, tint: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+        self.sidebar.menu = None;
+        self.focus_current(window, cx);
+        let Some(pane) = self.tabs.iter().find(|candidate| candidate.id == tab).map(|tab| tab.focused) else {
+            return;
+        };
+        let now = self.panes.get(&pane).map(|pane| pane.mark).unwrap_or_default();
+        let tint = if tint.is_some() && now.tint == tint { None } else { tint };
+        self.set_mark(pane, now.with_tint(tint), cx);
+        cx.notify();
     }
 
     /// Does what was picked in the menu of a tab, and closes the menu.
