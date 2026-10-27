@@ -153,6 +153,8 @@ mod park_window_tests;
 mod empty_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_color_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod bell_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -489,8 +491,8 @@ const STANDING_EVERY: Duration = Duration::from_secs(4);
 /// The same, for another computer, which is asked over ssh.
 const STANDING_THERE_EVERY: Duration = Duration::from_secs(20);
 
-/// How long the pane flashes when the bell rings.
-const FLASH: Duration = widgets::Motion::SLOW;
+/// How long the pane flashes when the bell rings: half a second, as Tern's (`glide::BELL`; it was `Motion::SLOW`, 300 ms).
+const FLASH: Duration = glide::BELL;
 
 /// How long a pane says that something was copied, or done.
 const NOTED: Duration = Duration::from_millis(1100);
