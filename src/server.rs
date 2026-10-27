@@ -628,6 +628,13 @@ pub(crate) fn check_adoption(config: &config::OrchestrationConfig, relations: &[
             config.max_depth
         ));
     }
+    adoption_room(config, relations, this, parent)
+}
+
+/// The last question of `check_adoption`, on its own: whether `this` may go under `parent` as far as the number of panes goes, by the two ceilings
+/// of the cap on helpers (fix94, t2). A window that has only some of the panes asks it before a tab is dropped on a Manager
+/// (`workspace/tab_hook.rs`), over the relations it can build, so that it counts as the server does and never refuses what the server allows.
+pub(crate) fn adoption_room(config: &config::OrchestrationConfig, relations: &[Relation], this: &Relation, parent: u32) -> Result<(), String> {
     // A pane that has ended is not a live child, and takes no room. One that is not at work (a shell, a helper that is done) takes no place of
     // `max_children`, only of the second ceiling, as it does when it is started.
     if this.exited.is_none() {
@@ -641,6 +648,14 @@ pub(crate) fn check_adoption(config: &config::OrchestrationConfig, relations: &[
         }
     }
     Ok(())
+}
+
+/// The number that a refusal of the caps names (`pane 7 already started 6 agents ...`): how many helpers stood in the way. Both refusals, of the
+/// helpers at work and of the panes kept open, say it in this shape (`family::refusal_note` reads it too), so a window that asked `adoption_room`
+/// can say the very words that the server would.
+pub(crate) fn refusal_count(said: &str) -> Option<u32> {
+    let after = said.split("already started ").nth(1)?;
+    after.split(|letter: char| !letter.is_ascii_digit()).next()?.parse().ok()
 }
 
 /// Maximum character length of a child's answer, ask, or error reason in a parent report.
@@ -5690,6 +5705,10 @@ mod idem_pane_tests;
 #[cfg(test)]
 #[path = "server_ended_unheard_tests.rs"]
 mod ended_unheard_tests;
+/// The two ceilings of the cap on helpers asked on their own, as a window asks them before a drop, and the number that their refusal names (fix94, t2).
+#[cfg(test)]
+#[path = "server_adoption_room_tests.rs"]
+mod adoption_room_tests;
 
 /// What the server keeps of who started whom (`lineage.json`, build62): a helper that starts, speaks and ends, the Manager's mark known again by its
 /// agent's session, and the helpers that are over, told to the windows of their Manager.

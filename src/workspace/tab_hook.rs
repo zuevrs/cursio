@@ -79,7 +79,8 @@ pub(super) enum Why {
     Circle { lead: SharedString, child: SharedString },
     /// A level too many for the settings: the carried agent leads agents of its own (`carried_leads`), or the Manager is under another one.
     TooDeep { lead: SharedString, levels: u32, carried_leads: bool },
-    /// The row's Manager has as many live agents as the settings allow.
+    /// The row's Manager has as many helpers at work as the settings allow, or keeps open as many panes as they allow (`hook_full`: the number is
+    /// the one that the server's own refusal would name).
     Full { lead: SharedString, count: u32 },
     /// The connection to the computer is being mended: nothing is asked of it now.
     Down,
@@ -440,12 +441,40 @@ impl Workspace {
         if self.levels_above(target) + below > orchestration.max_depth {
             return Some(Why::TooDeep { lead, levels: orchestration.max_depth, carried_leads: below > 0 });
         }
-        let live = |pane: &PaneId| self.panes.get(pane).is_some_and(|pane| pane.terminal.read(cx).exited.is_none());
-        let count = self.session.children_of(target).iter().filter(|pane| live(pane)).count() as u32;
-        if live(&child) && count >= orchestration.max_children {
+        if let Some(count) = self.hook_full(child, target, cx) {
             return Some(Why::Full { lead, count });
         }
         None
+    }
+
+    /// How many helpers stand in the way of `child` going under `target` when the caps on helpers are met, and none when they are not (fix94, t2).
+    /// It is the server's own rule (`server::adoption_room`) over the panes that this window knows, so that the window counts as the server does:
+    /// a Manager full of helpers that are done takes one more, and a shell or a pane that has ended takes no place. A pane that this window does
+    /// not hold is not counted (the server, which knows it, judges all the same and says so in its words, `adoption_refused`), and an agent that
+    /// has said nothing yet counts as at work, as it does there. Neither ceiling can be met by fewer panes than the smaller of `max_children`
+    /// and the second ceiling, so a Manager with fewer than that costs this one count and nothing of the rail.
+    fn hook_full(&self, child: PaneId, target: PaneId, cx: &gpui_kit::App) -> Option<u32> {
+        let orchestration = &self.config.orchestration;
+        let kids = self.session.children_of(target);
+        if (kids.len() as u32) < orchestration.max_children.min(crate::server::open_ceiling(orchestration.max_children)) {
+            return None;
+        }
+        let agents = self.agents(cx);
+        let relation = |id: PaneId| {
+            let terminal = self.panes.get(&id)?.terminal.read(cx);
+            let key = (self.machine.clone(), id);
+            Some(crate::server::Relation {
+                id,
+                parent: self.session.parent_pane(id),
+                is_agent: agents.iter().any(|agent| agent.key == key),
+                state: terminal.status.as_ref().map(|status| status.state),
+                exited: terminal.exited,
+            })
+        };
+        let carried = relation(child)?;
+        let family: Vec<crate::server::Relation> =
+            kids.into_iter().filter(|kid| *kid != child).filter_map(relation).chain(std::iter::once(carried.clone())).collect();
+        crate::server::adoption_room(orchestration, &family, &carried, target).err().and_then(|said| crate::server::refusal_count(&said))
     }
 
     /// What a drop on the row at `at` would meet, for the tab with the id `carried`: the facts that `hook_of` is given.
