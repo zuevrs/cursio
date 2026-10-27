@@ -41,10 +41,11 @@ pub const RING_LIFE: f32 = 0.48;
 pub const RING_PEAK_AT: f32 = 0.15;
 pub const RING_PEAK: f32 = 0.27;
 pub const RING_STROKE: f32 = 2.0;
-/// The burst: how many sparkles there are, and in how long after the landing they are all born. Each lives from three tenths of a second to
-/// nine tenths, so that the number alight falls the way the video's does: about twenty at 0.2 s, eleven at 0.6 s and none at 1.0 s.
-pub const BURST: usize = 20;
-pub const BURST_SPREAD: f32 = 0.12;
+/// The burst: how many sparkles there are, and in how long after the landing they are all born. Each lives from a third of a second to four
+/// fifths, so that a handful are alight at 0.2 s, fewer at 0.6 s and none after 0.95 s, as in the video (whose blobs, counted by a program, are
+/// about twenty at 0.2 s because a star of it is several blobs: to the eye it is six to ten sparkles).
+pub const BURST: usize = 10;
+pub const BURST_SPREAD: f32 = 0.15;
 /// The sparkles that go on after the burst: how many slots of them there are (one or two are alight at a time) and when the first begins.
 pub const STREAM: usize = 3;
 pub const STREAM_FROM: f32 = 0.25;
@@ -53,7 +54,7 @@ pub const SPARK_FIRST: f32 = 15.0;
 pub const SPARK_DRIFT: f32 = 12.0;
 /// The longest of the effects of an arrival that are drawn from the time since it (the heat, the swell, the ring, the fade of the fill and the
 /// burst): after this long they are no more and the card asks for no frame for them at a stop below the top.
-pub const LONGEST: f32 = 1.10;
+pub const LONGEST: f32 = 1.0;
 
 /// 0 below `from`, 1 above `to`, an even S between them.
 fn smooth(x: f32) -> f32 {
@@ -195,8 +196,8 @@ fn glint(seed: u64, slot: u64, cycle: u64, age: f32, life: f32) -> Option<Sparkl
         1 => Glint::Star,
         _ => Glint::Cross,
     };
-    let big = 5.0 + 3.0 * unit(seed, 85, slot * 31 + cycle);
-    Some(Sparkle { dx: radius * angle.cos(), dy: radius * angle.sin(), size: big * (0.55 + 0.45 * lit), alpha: (lit * twinkle).clamp(0.0, 1.0), kind })
+    let big = 4.0 + 2.0 * unit(seed, 85, slot * 31 + cycle);
+    Some(Sparkle { dx: radius * angle.cos(), dy: radius * angle.sin(), size: big * (0.55 + 0.45 * lit), alpha: (0.85 * lit * twinkle).clamp(0.0, 1.0), kind })
 }
 
 /// The sparkles at the time `t` of the show for a pane's `seed` (so that two panes do not twinkle alike): the burst of `BURST` that a landing
@@ -210,11 +211,11 @@ pub fn sparkles(seed: u64, t: f32, landed: bool) -> Vec<Sparkle> {
     if landed {
         for i in 0..BURST as u64 {
             let born = BURST_SPREAD * unit(seed, 80, i);
-            out.extend(glint(seed, i, 0, t - born, 0.30 + 0.62 * unit(seed, 81, i)));
+            out.extend(glint(seed, i, 0, t - born, 0.35 + 0.45 * unit(seed, 81, i)));
         }
     }
     for j in 0..STREAM as u64 {
-        let period = 1.0 + 0.4 * unit(seed, 86, j);
+        let period = 0.9 + 0.4 * unit(seed, 86, j);
         let phase = period * unit(seed, 87, j);
         let since = t - STREAM_FROM - phase;
         if since < 0.0 {

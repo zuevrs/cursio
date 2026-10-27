@@ -212,7 +212,7 @@ const FADE_LEN: f32 = 130.0;
 fn sparkle(window: &mut Window, handle: Point<Pixels>, spark: &Sparkle, ink: Hsla) {
     let at = |dx: f32, dy: f32| point(handle.x + px(spark.dx + dx), handle.y + px(spark.dy + dy));
     let ink = faded(ink, spark.alpha);
-    let (long, thin) = (spark.size, (spark.size * 0.17).max(0.9));
+    let (long, thin) = (spark.size, (spark.size * 0.15).max(0.8));
     let dot = |window: &mut Window, dx: f32, dy: f32, edge: f32| {
         window.paint_quad(fill(Bounds::new(at(dx - edge / 2.0, dy - edge / 2.0), size(px(edge), px(edge))), ink).corner_radii(px(edge / 2.0)));
     };
@@ -327,7 +327,7 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
             };
             let reached = if x < handle_x { ((handle_x - x) / 14.0).clamp(0.0, 1.0) } else { 0.0 };
             let ink = Hsla { a: ink.a + (1.0 - ink.a) * reached * reached * (3.0 - 2.0 * reached), ..ink };
-            let (w, h) = if track.default == Some(index) { (2.0, height - 6.0) } else { (2.5, 2.5) };
+            let (w, h) = if track.default == Some(index) { (2.0, height - 6.0) } else { (2.9, 2.9) };
             window.paint_quad(fill(boxed(origin, x - w / 2.0, middle - h / 2.0, w, h), faded(ink, fill_left * (1.0 - gone))).corner_radii(px(1.0)));
         }
     }
@@ -354,17 +354,17 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
     let body = boxed(origin, handle_x - HANDLE * grown / 2.0, middle - HANDLE * grown / 2.0, HANDLE * grown, HANDLE * grown);
     let heat = landing.map_or(0.0, arrival::heat);
     let swell = landing.map_or(0.0, arrival::swell);
-    let gain = if at_top { 0.85 * arrival::breathe(t) * (1.0 + 1.4 * swell) } else { 0.35 };
+    let gain = if at_top { 0.80 * arrival::breathe(t) * (1.0 + 1.4 * swell) } else { 0.35 };
     let grow = 1.0 + 0.45 * swell;
     let lights = [
-        cast(faded(c.bloom, 0.66 * gain), 0.0, 4.7 * grow, 0.0),
-        cast(faded(c.bloom, 0.44 * gain), 0.0, 12.5 * grow, 1.6 * grow),
-        cast(faded(c.bloom, 0.24 * gain), 0.0, 26.5 * grow, 4.7 * grow),
+        cast(faded(c.bloom, 0.66 * gain), 0.0, 3.5 * grow, 0.0),
+        cast(faded(c.bloom, 0.44 * gain), 0.0, 9.4 * grow, 1.2 * grow),
+        cast(faded(c.bloom, 0.24 * gain), 0.0, 19.9 * grow, 3.5 * grow),
     ];
     let used = if at_top { &lights[..] } else { &lights[..2] };
     window.paint_drop_shadows(body, Corners::all(round(HANDLE)), used);
     if heat > 0.0 {
-        window.paint_drop_shadows(body, Corners::all(round(HANDLE)), &[cast(faded(c.cell_hot, 0.55 * heat), 0.0, 8.0, 2.0)]);
+        window.paint_drop_shadows(body, Corners::all(round(HANDLE)), &[cast(faded(c.cell_hot, 0.45 * heat), 0.0, 8.0, 2.0)]);
     }
     if let (Some(show), true) = (track.show, at_top) {
         let list = rays::rays(show.kind, show.seed, show.t, landing);
@@ -402,7 +402,7 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
     match track.logo {
         Some(path) => {
             // A soft halo of the mark itself: the mark again, bigger and faint, so that its own outline glows and not only the box it stands in.
-            for (scale, alpha) in [(1.6_f32, 0.07_f32), (1.3, 0.12)] {
+            for (scale, alpha) in [(1.6_f32, 0.04_f32), (1.3, 0.08)] {
                 let _ = window.paint_svg(mark(scale), SharedString::from(path), None, TransformationMatrix::unit(), faded(ink, alpha * (0.6 + 0.4 * gain.min(1.5))), cx);
             }
             // A mark that cannot be drawn (an asset that is not there) leaves the light and the halo, which say nothing wrong.
@@ -423,7 +423,7 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
     }
     if let (Some(show), true) = (track.show.filter(|show| show.alive), at_top) {
         let centre = at(origin, handle_x, middle);
-        let ink = theme::mix(c.cell_on, c.cell_hot, 0.5);
+        let ink = theme::mix(c.cell_on, c.cell_hot, 0.25);
         for spark in arrival::sparkles(show.seed, show.t, landing.is_some()) {
             sparkle(window, centre, &spark, ink);
         }

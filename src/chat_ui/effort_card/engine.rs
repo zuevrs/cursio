@@ -143,7 +143,7 @@ fn ground(cells: &mut Cells, seed: u64, t: f32, dust: f32) {
         let towards = ramp(col, cols);
         for row in 0..ROWS {
             let (c, r) = (col as u64, row as u64);
-            let mut light = 0.05 + 0.17 * towards * towards;
+            let mut light = 0.04 + 0.12 * towards * towards;
             if unit(seed, 60, c, r) < 0.22 {
                 let rate = 0.30 + 0.50 * unit(seed, 61, c, r);
                 let wake = 0.5 + 0.5 * (TAU * (t * rate + unit(seed, 62, c, r))).sin();
@@ -158,7 +158,7 @@ fn ground(cells: &mut Cells, seed: u64, t: f32, dust: f32) {
 /// not be taken for specks (the strokes, the bars, the scan).
 fn dust_of(show: Show) -> f32 {
     match show {
-        Show::Starfall => 0.34,
+        Show::Starfall => 0.26,
         Show::Comet | Show::Critters | Show::Orbit => 0.16,
         Show::Wave | Show::Glyphs | Show::Pulse | Show::Scan | Show::Bars => 0.0,
     }

@@ -60,7 +60,8 @@ fn the_ring_leaves_just_outside_the_handle_at_the_videos_pace_and_is_gone_when_i
     assert!((0.36..=0.42).contains(&half), "the ring is half as white at {half} s");
     let last = ring(RING_LIFE - 0.002).unwrap();
     assert!(last.alpha < 0.004 && last.radius > 59.0 && last.radius < 62.0, "{last:?}");
-    for k in 0..500 {
+    // MENDED for build64: only while the ring lasts (it was 0 to 500 ms and the ring is gone at 480).
+    for k in 0..480 {
         let now = ring(k as f32 / 1000.0).unwrap();
         assert!((1.0..=2.1).contains(&now.stroke), "{now:?}");
     }
@@ -69,8 +70,8 @@ fn the_ring_leaves_just_outside_the_handle_at_the_videos_pace_and_is_gone_when_i
 #[test]
 fn the_sparkles_are_a_burst_and_then_one_or_two_at_a_time_and_always_within_bounds() {
     // measure.tsv, "sparkles": about 20 alight at 0.2 s, 11 at 0.6 s and none at 1.0 s, then 3 to 4 at a time; 3 pt across; 15 to 25 pt from the
-    // middle of the handle. MENDED for build64: the burst was 12 and lived 0.45 to 0.65 s (the task said 8 to 12); the first strips showed none and
-    // the video's number falls to nothing over a second, so it is 20, each alight 0.3 to 0.9 s.
+    // middle of the handle. MENDED for build64: the burst was 12 and lived 0.45 to 0.65 s; the first strips showed none (they were drawn on the
+    // handle) and then too many, so it is 10 (the task said 8 to 12; the video's 20 blobs are 6 to 10 stars), each alight 0.35 to 0.8 s.
     for seed in [1_u64, 7, 0xcbf2_9ce4_8422_2325] {
         assert!(sparkles(seed, -0.1, true).is_empty());
         let mut most_burst = 0;
@@ -82,7 +83,7 @@ fn the_sparkles_are_a_burst_and_then_one_or_two_at_a_time_and_always_within_boun
             for s in &all {
                 let far = s.dx.hypot(s.dy);
                 assert!((SPARK_FIRST - 0.01..=SPARK_FIRST + SPARK_DRIFT + 0.01).contains(&far), "{s:?} at {t} s is {far} from the handle");
-                assert!((0.0..=1.0).contains(&s.alpha) && (2.5..=8.5).contains(&s.size), "{s:?}");
+                assert!((0.0..=1.0).contains(&s.alpha) && (2.0..=6.5).contains(&s.size), "{s:?}");
             }
             assert_eq!(all, sparkles(seed, t, true), "the same seed at the same time is the same sparkles");
         }
@@ -127,9 +128,11 @@ fn the_fill_gives_way_to_the_ground_in_the_time_it_says_and_comes_back_as_the_gr
 fn the_light_of_the_head_breathes_a_tenth_either_way_eight_times_in_ten_seconds() {
     let (mut lo, mut hi) = (f32::MAX, f32::MIN);
     let mut crossings = 0;
-    let mut last = breathe(0.0) - 1.0;
+    // MENDED for build64: the samples fall a little off the whole thousandths, where the breath is exactly at rest (see `drag.rs`: a sample AT a
+    // crossing has no sign, and the test counted 8 crossings of 16).
+    let mut last = breathe(0.37 / 1000.0) - 1.0;
     for k in 1..=10_000 {
-        let now = breathe(k as f32 / 1000.0);
+        let now = breathe((k as f32 + 0.37) / 1000.0);
         lo = lo.min(now);
         hi = hi.max(now);
         if (now - 1.0) * last < 0.0 {
