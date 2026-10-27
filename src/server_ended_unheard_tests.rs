@@ -4,7 +4,8 @@
 //! there was no word whose time could tell the end of a program from the start of one (`PaneInner::agent_state`).
 //!
 //! These panes are real: the server opens a pseudo-terminal for each and types the line of the helper into its shell, the stand-ins are `sh -c ...`,
-//! and the loop that looks at the panes (`watch_panes`) runs, since it is what finds the shell in front. They are in `.par/pty-tests.txt`.
+//! and the loop that looks at the panes (`watch_panes`) runs, since it is what finds the shell in front. The last test, which opens them, belongs in
+//! `.par/pty-tests.txt`, which a Mac that cannot open a pseudo-terminal in a test skips; the other two seat panes by hand and run everywhere.
 
 use super::*;
 
