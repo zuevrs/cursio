@@ -17,12 +17,15 @@ fn omp_thread(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<
     (guard, handle, terminal, view)
 }
 
+/// One session file to write: the name of its folder, of its file, the folder it was in, and its prompts (the words and how many seconds ago).
+type SessionFile = (&'static str, &'static str, &'static str, &'static [(&'static str, u64)]);
+
 /// An omp home with the prompts of two folders: what was typed, and how long ago. Two of the prompts are not the person's words and one is a secret.
 fn history_home(name: &str) -> PathBuf {
     let home = crate::testkit::scratch::fresh(&format!("omp-history-{name}"));
     let now = SystemTime::now();
     let millis = |age: u64| (now - Duration::from_secs(age)).duration_since(UNIX_EPOCH).unwrap().as_millis() as u64;
-    let files: [(&str, &str, &str, &[(&str, u64)]); 2] = [
+    let files: [SessionFile; 2] = [
         (
             "--w--",
             "2026-10-27T09-00-00-000Z_aaaa1111",
