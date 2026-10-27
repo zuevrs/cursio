@@ -116,6 +116,34 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             why: "not raised: the fixture of chat_options.rs words the mode \"Prompts for approval\", which is what the floor says already",
         },
     ],
+    // What each mode of a Gemini CLI Thread means (build76): the ids are the CLI's own as its ACP mode says them (`autoEdit`, where the flag
+    // above spells `auto_edit`), the words are in `chat_options.rs` fixture `gemini` (`acpUtils.ts` `buildAvailableModes`).
+    mode_power: &[
+        super::power::ModePower {
+            id: "default",
+            name: "default",
+            level: super::power::Level::Safe,
+            why: "the agent words it \"Prompts for approval\" (chat_options.rs fixture `gemini`), which is what the floor says",
+        },
+        super::power::ModePower {
+            id: "autoEdit",
+            name: "auto edit",
+            level: super::power::Level::Edits,
+            why: "the agent words it \"Auto-approves edit tools\" (chat_options.rs fixture `gemini`): files change without asking, commands still ask",
+        },
+        super::power::ModePower {
+            id: "yolo",
+            name: "yolo",
+            level: super::power::Level::Full,
+            why: "the agent words it \"Auto-approves all tools\" (chat_options.rs fixture `gemini`), and `--yolo` above is Full on the same words",
+        },
+        super::power::ModePower {
+            id: "plan",
+            name: "plan",
+            level: super::power::Level::Safe,
+            why: "the agent words it \"Read-only mode\" (chat_options.rs fixture `gemini`)",
+        },
+    ],
 };
 
 /// What the settings sheet says of Gemini CLI (`agent_sheet`). NOT SEEN on a real file (Gemini CLI is not on the Mac this was built on):

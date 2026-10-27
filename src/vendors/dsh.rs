@@ -72,8 +72,27 @@ pub const SPEC: VendorSpec = VendorSpec {
         light: Hue { base: 0x2144D0, glow: 0x5B7CF8 },
     },
     // `unknown`: it stops for an approval (its `waiting` event) and its `agent` mode is worded "Default coding agent" and no more
-    // (`chat_options.rs` fixture `dsh`); our code names no start word of dsh that changes what it may do without asking.
-    power: super::power::NO_POWER,
+    // (`chat_options.rs` fixture `dsh`); our code names no start word of dsh that changes what it may do without asking. No floor and no word,
+    // as `NO_POWER` says; the one thing it knows (build76) is its read-only `plan` mode, so a dsh Manager that the person put in plan mode is `Safe`
+    // and refuses a wider helper, and in any other mode it is `unknown` as before.
+    power: super::power::PowerTable {
+        floor: super::power::Level::Unknown,
+        words: &[],
+        mode_power: &[
+            super::power::ModePower {
+                id: "agent",
+                name: "agent",
+                level: super::power::Level::Unknown,
+                why: "no statement: \"Default coding agent\" (chat_options.rs fixture `dsh`) says nothing of whether it asks first, so the start words decide, which are unknown",
+            },
+            super::power::ModePower {
+                id: "plan",
+                name: "plan",
+                level: super::power::Level::Safe,
+                why: "the agent words it \"Read-only planning mode\" (chat_options.rs fixture `dsh`)",
+            },
+        ],
+    },
     // No feed: nobody has looked at where dsh tells its newest version.
     update_feed: super::update_feed::Feed::None,
     // None: no line was verified.

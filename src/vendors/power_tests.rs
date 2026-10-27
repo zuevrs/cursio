@@ -32,7 +32,14 @@ fn every_vendor_has_a_power_table_even_one_that_says_unknown() {
     for vendor in VendorId::ALL {
         let table = vendor.spec().power;
         if !table.is_known() {
-            assert_eq!(table, NO_POWER, "{}: an agent of which nothing is known has the card that says so", vendor.spec().key);
+            // Mended to the NEW fact (b198): dsh has two rows of `mode_power` (its read-only `plan` and the `agent` that says nothing), so its card
+            // is no longer `NO_POWER` whole. It still has no floor and no word, which is what "nothing is known" of its START WORDS means here.
+            assert_eq!(
+                (table.floor, table.words),
+                (NO_POWER.floor, NO_POWER.words),
+                "{}: an agent of which nothing is known has the card that says so",
+                vendor.spec().key
+            );
         }
     }
 }

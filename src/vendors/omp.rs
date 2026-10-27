@@ -133,6 +133,24 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             why: "not raised: `--plan=<value>` names a MODEL for planning (`omp --help`, read on 2026-10-25), not a read-only mode, whatever value it is given",
         },
     ],
+    // What each mode of an omp Thread means (build76): the two that omp's own ACP says (`acp-agent.ts` `#getAvailableModes`, and the same words in
+    // `chat_options.rs` fixtures `omp_reasoning` and `omp_non_reasoning`; Cursio's own RPC way of running omp offers the same two,
+    // `build_config_options_with_mode`). Plan is the read-only mode. The default mode says nothing of approvals, which `--approval-mode` sets
+    // above, so it is no statement and the start words decide.
+    mode_power: &[
+        super::power::ModePower {
+            id: "default",
+            name: "default",
+            level: super::power::Level::Unknown,
+            why: "no statement: \"Standard ACP headless mode\" (omp's own acp-agent.ts, and chat_options.rs fixture `omp_reasoning`) says nothing of approvals, which `--approval-mode` sets, so the start words decide",
+        },
+        super::power::ModePower {
+            id: "plan",
+            name: "plan",
+            level: super::power::Level::Safe,
+            why: "omp words it \"Read-only planning mode that drafts a plan to a markdown file before any code changes\" (omp's own acp-agent.ts, and chat_options.rs fixture `omp_reasoning`)",
+        },
+    ],
 };
 
 impl VendorSessionStore for OmpSessions {

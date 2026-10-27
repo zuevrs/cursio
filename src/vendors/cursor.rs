@@ -146,6 +146,29 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             why: "not raised: it trusts the workspace and raises nothing for what the tools may do without asking (`cursor-agent --help`, read on 2026-10-25)",
         },
     ],
+    // What each mode of a Cursor Agent Thread means (build76): the three modes of its ACP, in its own words (`chat_options.rs` fixture
+    // `cursor_select`; `cursor_boolean` offers the same three). Plan and Ask are read only. Agent is wide and says nothing of asking, so it is
+    // no statement, and the start words (`--force`) decide, as they did before there were rows.
+    mode_power: &[
+        super::power::ModePower {
+            id: "agent",
+            name: "agent",
+            level: super::power::Level::Unknown,
+            why: "no statement: \"Full agent capabilities with tool access\" (chat_options.rs fixture `cursor_select`) says what it can use and not whether it asks first, so the start words decide",
+        },
+        super::power::ModePower {
+            id: "plan",
+            name: "plan",
+            level: super::power::Level::Safe,
+            why: "the agent words it \"Read-only mode for planning and designing before implementation\" (chat_options.rs fixture `cursor_select`)",
+        },
+        super::power::ModePower {
+            id: "ask",
+            name: "ask",
+            level: super::power::Level::Safe,
+            why: "the agent words it \"Q&A mode - no edits or command execution\" (chat_options.rs fixture `cursor_select`)",
+        },
+    ],
 };
 
 /// What the settings sheet says of Cursor Agent (`agent_sheet`). `approvalMode`, `editor.vimMode` and `permissions` are the keys of its own

@@ -146,6 +146,47 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             why: "not raised: `codex --help` (read on 2026-10-25) says it is about the trust of hooks, and raises nothing for what the tools may do without asking",
         },
     ],
+    // What each mode of a Codex Thread means (build76): the `Approval Preset` of the two adapters we have frames of (`chat_options.rs` fixtures `codex`
+    // and `codex_new`; the second names the same presets with new ids, and keeps `plan` in a SEPARATE setting, `collaboration_mode`, which is no
+    // mode of power and is not read). Each level is the one that the start word of the same preset has above.
+    mode_power: &[
+        super::power::ModePower {
+            id: "read-only",
+            name: "read only",
+            level: super::power::Level::Safe,
+            why: "\"Codex can read files, but asks before edits or commands\" (chat_options.rs fixture `codex`), and \"Requires approval to edit files and access the internet.\" (fixture `codex_new`)",
+        },
+        super::power::ModePower {
+            id: "auto",
+            name: "default",
+            level: super::power::Level::Edits,
+            why: "\"Codex can read and edit files and run commands in the workspace\" (chat_options.rs fixture `codex`, where the agent calls it Default): as far as `--full-auto` above, which is the same sandbox",
+        },
+        super::power::ModePower {
+            id: "full-access",
+            name: "full access",
+            level: super::power::Level::Full,
+            why: "\"Codex can edit files and run commands without asking\" (chat_options.rs fixture `codex`)",
+        },
+        super::power::ModePower {
+            id: "workspace-write",
+            name: "workspace access",
+            level: super::power::Level::Edits,
+            why: "\"Edit workspace files; ask before writing outside the workspace or accessing the network.\" (chat_options.rs fixture `codex_new`): the sandbox that `-s workspace-write` above is",
+        },
+        super::power::ModePower {
+            id: "agent",
+            name: "auto review",
+            level: super::power::Level::Edits,
+            why: "\"Only ask for actions detected as potentially unsafe\" (chat_options.rs fixture `codex_new`, where it is the mode a Thread begins in): the automatic review that `--approve-for-me` above is, as far as the workspace-write sandbox",
+        },
+        super::power::ModePower {
+            id: "agent-full-access",
+            name: "full access",
+            level: super::power::Level::Full,
+            why: "\"Unrestricted access to the internet and any file on your computer\" (chat_options.rs fixture `codex_new`): the sandbox that `-s danger-full-access` above is",
+        },
+    ],
 };
 
 /// What the settings sheet says of Codex (`agent_sheet`). `model` and `model_reasoning_effort` were seen on a real `~/.codex/config.toml`;

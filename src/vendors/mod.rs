@@ -27,6 +27,8 @@ mod power_tests;
 mod power_words_tests;
 #[cfg(test)]
 mod update_feed_tests;
+#[cfg(test)]
+mod power_mode_tests;
 
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
