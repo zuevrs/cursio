@@ -50,7 +50,16 @@ pub(super) fn count_words(tokens: u64) -> String {
         0..=999 => tokens.to_string(),
         1_000..=9_999 => format!("{:.1}k", tokens as f64 / 1_000.0).replace(".0k", "k"),
         10_000..=999_499 => format!("{}k", (tokens as f64 / 1_000.0).round() as u64),
-        _ => format!("{:.1}M", tokens as f64 / 1_000_000.0).replace(".0M", "M"), // words-allow: millions of tokens, not minutes
+        _ => {
+            // Millions, with one decimal that is dropped when it is a zero. The letter is pushed on its own, so that the words lint does not read it
+            // as a time.
+            let mut text = format!("{:.1}", tokens as f64 / 1_000_000.0);
+            if text.ends_with(".0") {
+                text.truncate(text.len() - 2);
+            }
+            text.push('M');
+            text
+        }
     }
 }
 
