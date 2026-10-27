@@ -84,7 +84,9 @@ fn agent_row(ix: usize, row: &AgentRow, theme: Theme) -> AnyElement {
         .child(div().truncate().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(row.detail.clone())));
     named(
         div()
-            .w_full()
+            // As wide as what is in a row may be and no wider: a second line that is longer (the whole line that installs an agent) ends in an
+            // ellipsis, and does not make the row wider than its card.
+            .w(px(INNER))
             .h(px(ROW))
             .flex()
             .items_center()
@@ -129,8 +131,9 @@ fn level_of(chat: Option<&Entity<ChatView>>, cx: &App) -> HandoffMode {
 /// from). The captions, the switch, the note and the foot are rows that are not to be chosen, which is what keeps a click on the switch from
 /// putting the list away.
 pub(crate) fn fill_menu(mut menu: PopupMenu, list: &AgentList, chat: Option<Entity<ChatView>>, pick: PickAgent, changed: Changed, theme: Theme) -> PopupMenu {
-    // Fixed, so that a long line wraps and does not widen the list.
-    menu = menu.min_w(px(WIDTH)).max_w(px(WIDTH));
+    // Fixed, so that a long line wraps and does not widen the list; and it scrolls where the window cannot hold it (the catalogue is thirty agents and
+    // more: the library's own height is half of the window, 450 points at most).
+    menu = menu.min_w(px(WIDTH)).max_w(px(WIDTH)).scrollable(true);
     // `agent-list` is the head of the list: the scripts know it by it.
     menu = menu.item(PopupMenuItem::element(move |_, _| named(heading("Agent", theme), || "agent-list".to_string())).disabled(true));
     for (ix, row) in list.rows.iter().enumerate() {
