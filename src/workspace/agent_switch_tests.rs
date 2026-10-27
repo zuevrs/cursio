@@ -9,7 +9,7 @@ use super::handoff_door::Door;
 use super::*;
 use crate::agent_sheet::test_home::TestHome;
 use crate::catalogue::{Entry, InstallHint, Kind as EntryKind, State};
-use crate::chat::Event as Said;
+use crate::chat::{Event as Said, How};
 use crate::config::AcpAgentConfig;
 use crate::testkit::hostile;
 use gpui_kit::TestAppContext;
@@ -154,6 +154,31 @@ fn the_name_in_the_head_of_a_thread_is_the_door_of_the_list_of_agents_and_a_shel
         assert!(said.contains("Delta [not installed"), "the one that is not here says so: {said}");
         assert!(!said.contains("goes along"), "a Thread that has said nothing has no switch of what goes along: {said}");
     });
+}
+
+#[gpui_kit::test]
+fn a_thread_that_has_said_something_has_what_goes_along_in_its_list(cx: &mut TestAppContext) {
+    let home = TestHome::new("switch-carries");
+    let (_guard, _handle, ws) = window_of(cx, &home, &[(THREAD, "claude")], false);
+    cx.update(|cx| ws.update(cx, |ws, _| own_catalogue(ws)));
+    begins_a_thread(&ws, THREAD, "Alpha", &home, cx);
+    let carries = |cx: &mut TestAppContext| cx.update(|cx| ws.read(cx).agent_list_for(THREAD, cx).map(|list| list.carries));
+    assert_eq!(carries(cx), Some(false), "an empty Thread carries nothing");
+    cx.update(|cx| {
+        let terminal = ws.read(cx).panes[&THREAD].terminal.clone();
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(
+                &[
+                    Said::User { text: "Refactor the parser".to_string(), queued: false, files: Vec::new() },
+                    Said::Said { text: "Done.".to_string(), fresh: true },
+                    Said::Done { how: How::Fine, words: "Done".to_string(), secs: 3 },
+                ],
+                cx,
+            );
+        });
+    });
+    cx.run_until_parked();
+    assert_eq!(carries(cx), Some(true), "a Thread with messages has what goes along under its list");
 }
 
 #[gpui_kit::test]

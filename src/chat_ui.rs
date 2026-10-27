@@ -82,6 +82,8 @@ mod mermaid;
 // The list of agents that a Thread is switched with: one list, three ways in (the row `Agent` of the model's menu, the name in the pane's head, the
 // row over the field of an empty Thread), `build77_thread_first`.
 pub(crate) mod agent_list;
+// The first message of a Thread that went on with another agent in its own pane, as a small folded card instead of a box of words.
+pub(crate) mod carried;
 mod model_menu;
 mod model_search;
 mod motion;

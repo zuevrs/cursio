@@ -197,6 +197,10 @@ impl Find {
         pairs: &super::govern::PermissionPairs,
         needle: &str,
     ) -> bool {
+        // The first message of a Thread that went on with another agent is a card of the window's, not words of the person's.
+        if matches!(item, Item::User { .. }) && super::carried::is_card(items, at) {
+            return false;
+        }
         if self.skip_thoughts && matches!(item, Item::Thought(_)) {
             return false;
         }

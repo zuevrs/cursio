@@ -6,13 +6,15 @@
 //! (`Terminal::seed_chat_meta`) in the same turn that makes it, so that the window never shows the pane's shell, or the start line typed in
 //! it, for a frame. Where no agent is found the Thread opens with no agent (`ChatLog::agentless`) and its room says so.
 
-use super::handoff::chat_is_working;
+use super::handoff::{chat_is_working, unsent_brief_words};
 use super::*;
 use crate::catalogue::{self, Kind as EntryKind};
 use crate::chat;
 use crate::chat_ui::agent_list::{self, AgentList, AgentRow, Changed, PickAgent};
+use crate::chat_ui::carried::CONTINUED;
 use crate::config::NewTabOpens;
 use crate::controls::{no_agent_found_line, AgentKind, Host};
+use crate::handoff::{self, Brief, HandoffMode, Origin, Where};
 use crate::sessions::Product;
 
 /// How many projects the memory of the last agent keeps.
@@ -252,7 +254,9 @@ impl Workspace {
         let dirs = agents::search_dirs();
         let state_of = |entry: &catalogue::Entry| catalogue::standing(entry, &dirs, &self.found);
         let left_of = |entry: &catalogue::Entry| crate::limits::said_for(&entry.name).as_ref().and_then(crate::limits::left_words);
-        Some(agent_rows(&merged.entries, &self.config, &log.who, &state_of, &left_of))
+        let mut list = agent_rows(&merged.entries, &self.config, &log.who, &state_of, &left_of);
+        list.carries = said_something(log);
+        Some(list)
     }
 
     /// The list of agents as a popover, to stand in the slot of the pane's menu (`Door::Agents`): a row is a choice (`pick_agent`, which puts the
@@ -294,8 +298,9 @@ impl Workspace {
 
     /// A row of the list of agents was chosen for the Thread in `pane`. Where the agent is not here, its install line is copied and said (nothing is
     /// run). A Manager and a Thread at work are refused in a plain line. A Thread that has said nothing goes on with the agent at once, in the same
-    /// pane; one that has said something is handed to a new tab, as the door of the head always did.
-    pub(super) fn pick_agent(&mut self, pane: PaneId, agent: &str, _alt: bool, window: &mut Window, cx: &mut Context<Self>) {
+    /// pane; one that has said something goes on with it in the same pane too, with a brief of what was said (`continue_in_place`), or in a new tab
+    /// as a hand-off always did where `alt` says so.
+    pub(super) fn pick_agent(&mut self, pane: PaneId, agent: &str, alt: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some((who, working, said, cwd)) = self.panes.get(&pane).and_then(|held| {
             let terminal = held.terminal.read(cx);
             let log = terminal.chat()?;
@@ -334,12 +339,98 @@ impl Workspace {
             self.replace_chat_in_pane(pane, &entry.start_line(), cwd, entry.name.clone(), &[], String::new(), None, None, window, cx);
             return;
         }
-        // A Thread that has said something is handed to the other agent in a new tab, as the door of the head always did; going on in this pane is the
-        // next item's.
-        match Product::named(&entry.name) {
-            Some(to) if self.source_of_pane(pane, cx).is_some() => self.hand_off_pane(pane, to, window, cx),
-            _ => self.say(pane, format!("{} cannot take the messages of this Thread from here", entry.name), true, cx),
+        // The alt key asks for a new tab, as the hand-off door always did: where that cannot be done (an agent that has no session of its own read here)
+        // the work goes on in this pane.
+        if alt && let Some(to) = Product::named(&entry.name) && self.source_of_pane(pane, cx).is_some() {
+            self.hand_off_pane(pane, to, window, cx);
+            return;
         }
+        self.continue_in_place(pane, entry, cwd, window, cx);
+    }
+
+    /// The Thread in `pane`, which has said something, goes on with `entry` in the same pane: the session of the old agent ends (its file is left
+    /// as it is, and it stays in the list of sessions), the new agent starts in the same folder, the old messages stay above a quiet note
+    /// (`Continued with Codex \u{b7} Summary`), and the new agent's first message is the pointer to the brief that a hand-off writes, exactly as it
+    /// writes it (`handoff::first_prompt`), which the Thread shows as a small folded card. The brief is made from what the switch of what goes along says.
+    fn continue_in_place(&mut self, pane: PaneId, entry: catalogue::Entry, cwd: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.folder_is_there(cwd.as_deref(), cx) {
+            return;
+        }
+        let Some((items, who, session)) = self.panes.get(&pane).and_then(|held| {
+            let log = held.terminal.read(cx).chat()?;
+            Some((log.items.clone(), log.who.clone(), log.session.clone()))
+        }) else {
+            return;
+        };
+        let from_name = self
+            .source_of_pane(pane, cx)
+            .map(|source| source.product.name().to_string())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| if who.trim().is_empty() { "This agent".to_string() } else { who.trim().to_string() });
+        let folder = cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
+        let (mode, extras) = self.handoff_choice(pane, cx);
+        let mut brief = Brief::from(&handoff::View {
+            origin: Origin { product: from_name.clone(), session, folder: folder.clone(), branch: None },
+            items: &items,
+            changed: &[],
+        });
+        let kept = crate::chat_restart::seed(&items, items.len()).items;
+        // Nothing was asked that a brief could carry (only a thing the agent did): the old messages stay and the new agent starts with nothing to read.
+        if brief.asks == 0 && brief.last.is_empty() {
+            self.note_agent_used(cwd.as_deref(), &entry.id, cx);
+            self.replace_chat_in_pane(pane, &entry.start_line(), cwd, entry.name.clone(), &kept, String::new(), None, None, window, cx);
+            return;
+        }
+        let (branch_dir, handoffs_dir, to_name, from_for_file) = (cwd.clone(), crate::config::data_dir().join("handoffs"), entry.name.clone(), from_name.clone());
+        cx.spawn_in(window, async move |this, cx| {
+            let (markdown, saved) = cx
+                .background_executor()
+                .spawn(async move {
+                    brief.origin.branch = branch_dir.as_deref().and_then(handoff::branch_of);
+                    let markdown = brief.to_markdown_for(mode, &extras, handoff::DEFAULT_LIMIT);
+                    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_secs()).unwrap_or(0);
+                    let saved = handoff::save(&handoffs_dir, &from_for_file, &to_name, &markdown, now).ok();
+                    (markdown, saved)
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| this.finish_continue(pane, entry, cwd, kept, mode, (from_name, folder), markdown, saved, window, cx));
+        })
+        .detach();
+    }
+
+    /// The brief is there: the pane is given the new agent, the old messages and the note, and the pointer to the brief is said to the agent once it is up.
+    #[allow(clippy::too_many_arguments)]
+    fn finish_continue(
+        &mut self,
+        pane: PaneId,
+        entry: catalogue::Entry,
+        cwd: Option<PathBuf>,
+        kept: Vec<chat::Item>,
+        mode: HandoffMode,
+        (from_name, folder): (String, String),
+        markdown: String,
+        saved: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // The pane may have been closed while the brief was made, and a turn may have begun in it: a pane that is gone is not switched, and a turn
+        // that is at work is not cut.
+        match self.panes.get(&pane).and_then(|held| held.terminal.read(cx).chat()) {
+            None => return,
+            Some(log) if chat_is_working(log) => {
+                self.say(pane, format!("{from_name} is at work: wait for the turn to end, or stop it first"), true, cx);
+                return;
+            }
+            Some(_) => {}
+        }
+        let prompt = match &saved {
+            Some(path) => handoff::first_prompt(&from_name, &folder, Where::File(path)),
+            None => handoff::first_prompt(&from_name, &folder, Where::Inline(&markdown)),
+        };
+        let note = format!("{CONTINUED}{} \u{b7} {}", entry.name, mode.word());
+        self.note_agent_used(cwd.as_deref(), &entry.id, cx);
+        let unsent = unsent_brief_words(saved.as_deref());
+        self.replace_chat_in_pane(pane, &entry.start_line(), cwd, entry.name.clone(), &kept, note, None, Some((prompt, Vec::new(), unsent)), window, cx);
     }
 }
 

@@ -441,7 +441,14 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
     let group: SharedString = format!("msg-{ix}").into();
     let own = |cx: &mut App| -> AnyElement {
         match item {
-            Item::User { text, files, .. } => user_row(text, files, ix, item, theme, view, group.clone(), cx),
+            Item::User { text, files, .. } => {
+                // The first message of a Thread that went on in its own pane with another agent is a small card, not a box of the person's words.
+                let carried = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().and_then(|log| carried::facts_of(&log.items, ix))).ok().flatten();
+                match carried {
+                    Some(facts) => carried::card(&facts, text, ix, theme, view, cx),
+                    None => user_row(text, files, ix, item, theme, view, group.clone(), cx),
+                }
+            }
             Item::Said(text) => {
                 // What the agent is saying now, as the last thing of a turn that goes on, may end in a block that is not closed: it is shown as written.
                 let writing = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() && ix + 1 == log.items.len())).unwrap_or(false);
