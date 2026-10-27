@@ -242,6 +242,8 @@ mod speech;
 #[cfg(feature = "gui")]
 mod summon;
 #[cfg(feature = "gui")]
+mod swap_keys;
+#[cfg(feature = "gui")]
 mod tabs;
 #[cfg(feature = "gui")]
 mod terminal;

@@ -66,8 +66,11 @@ fn config_stamp() -> Option<Stamp> {
 
 /// What is set in the file that a running window cannot take up: it is for
 /// the next time Cursio opens.
-fn for_next_time(old: &Config, new: &Config) -> Vec<&'static str> {
+pub(crate) fn for_next_time(old: &Config, new: &Config) -> Vec<&'static str> {
     let mut later = Vec::new();
+    if old.terminal.swap_ctrl_cmd != new.terminal.swap_ctrl_cmd {
+        later.push("the swap of Control and Command");
+    }
     if old.font.family != new.font.family {
         later.push("the font");
     }

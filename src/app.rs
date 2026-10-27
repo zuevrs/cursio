@@ -7,7 +7,7 @@ use crate::macos;
 use crate::session::Session;
 use crate::shell::Shell;
 use crate::theme::{self, Appearance};
-use crate::{assets, controls, harness, rail_ui, summon, widgets};
+use crate::{assets, controls, harness, rail_ui, summon, swap_keys, widgets};
 use futures::StreamExt as _;
 use gpui_kit::{
     AppContext as _, Bounds, KeyBinding, Menu, MenuItem, OsAction, SystemMenuType, TitlebarOptions,
@@ -127,7 +127,14 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             crate::macos::show_about();
         });
+        // `[terminal] swap_ctrl_cmd`: said once, here, before the shortcuts are bound; what the component library bound in
+        // `gpui_kit::init` is its own text fields' and is left as the system sends it, and Cursio's own are turned over.
+        swap_keys::set(config.terminal.swap_ctrl_cmd);
+        let library_keys = cx.key_bindings().borrow().bindings().len();
         bind_keys(cx);
+        if swap_keys::on() {
+            swap_keys::swap_bindings(cx, library_keys);
+        }
         set_menus(cx);
         cx.on_window_closed(|cx, _| {
             // The rail's windows are not what keeps Cursio going.
