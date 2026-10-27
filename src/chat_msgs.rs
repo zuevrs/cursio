@@ -257,9 +257,11 @@ fn inline_into(out: &mut String, text: &str) {
     // The emphasis marks that were taken off and are waited for: the mark and how long its run is.
     let mut open: Vec<(char, usize)> = Vec::new();
     // What is looked for ahead is found once for as many marks as come before it, so that a long line is read in a time that grows
-    // with it: the next `]` and `)` (`Ahead`), and where the last run that could shut an emphasis is (`last_closing`).
+    // with it: the next `]` and `)` (`Ahead`), where the last run that could shut an emphasis is (`last_closing`), and the runs of ticks that
+    // could shut a piece of code (`Ticks`, made when the first tick comes).
     let (mut brackets, mut parens) = (Ahead::new(']'), Ahead::new(')'));
     let mut closings: [Option<Option<usize>>; 7] = [None; 7];
+    let mut ticks: Option<Ticks> = None;
     let mut at = 0;
     while at < chars.len() {
         let c = chars[at];
@@ -270,8 +272,8 @@ fn inline_into(out: &mut String, text: &str) {
             }
             '`' => {
                 let run = run_of(&chars, at);
-                // Code is its own words, up to the next run of as many ticks.
-                match (at + run..chars.len()).find(|&from| chars[from] == '`' && chars[from..].iter().take_while(|next| **next == '`').count() == run) {
+                // Code is its own words, up to the next run of as many ticks (or the last ones of a longer run: `Ticks::shut`).
+                match ticks.get_or_insert_with(|| Ticks::of(&chars)).shut(at + run, run) {
                     Some(close) => {
                         out.extend(&chars[at + run..close]);
                         at = close + run;
@@ -357,6 +359,51 @@ fn inline_into(out: &mut String, text: &str) {
 /// How long the run of `chars[at]` is that begins at `at`.
 fn run_of(chars: &[char], at: usize) -> usize {
     chars[at..].iter().take_while(|next| **next == chars[at]).count()
+}
+
+/// The runs of ticks of a line: where each begins and how long it is, and the longest of the runs from each one to the end. What is asked of them is
+/// the place where a piece of code is shut, which is in the first run after the opening one that has as many ticks, and the answer is found in a step
+/// that does not grow with the line: a run that has no later run as long is told at once (b312: the scan that looked at every place after it, and
+/// counted the ticks after each, was the square of the length for runs that fall in length).
+struct Ticks {
+    runs: Vec<(usize, usize)>,
+    /// `longest[i]` is the most ticks in any of `runs[i..]`.
+    longest: Vec<usize>,
+}
+
+impl Ticks {
+    fn of(chars: &[char]) -> Ticks {
+        let mut runs = Vec::new();
+        let mut at = 0;
+        while at < chars.len() {
+            if chars[at] == '`' {
+                let run = run_of(chars, at);
+                runs.push((at, run));
+                at += run;
+            } else {
+                at += 1;
+            }
+        }
+        let mut longest = vec![0; runs.len()];
+        let mut most = 0;
+        for (slot, (_, run)) in longest.iter_mut().zip(&runs).rev() {
+            most = most.max(*run);
+            *slot = most;
+        }
+        Ticks { runs, longest }
+    }
+
+    /// Where the ticks that shut a piece of code begin, when `size` ticks that end at `from` opened it: the last `size` ticks of the first run after
+    /// `from` that has `size` or more (what comes before them in a longer run is the code's), or none when no run after it is long enough. A piece of
+    /// code that is shut is read to its end, so the runs that it passes are not asked about again; one that is not shut costs a search, and no more.
+    fn shut(&self, from: usize, size: usize) -> Option<usize> {
+        let first = self.runs.partition_point(|&(begin, _)| begin < from);
+        if self.longest.get(first).is_none_or(|&longest| longest < size) {
+            return None;
+        }
+        let &(begin, run) = self.runs[first..].iter().find(|&&(_, run)| run >= size)?;
+        Some(begin + run - size)
+    }
 }
 
 /// Where the last run of exactly `size` of `mark` begins that has something other than a space before it: what shuts an emphasis. An
@@ -495,6 +542,9 @@ pub fn row_after(row: usize, old_from: usize, new_from: usize) -> usize {
     let (before, after) = (usize::from(old_from > 0), usize::from(new_from > 0));
     row.saturating_sub(before) + old_from.saturating_sub(new_from) + after
 }
+
+#[cfg(test)]
+mod plain_scan_tests;
 
 #[cfg(test)]
 mod tests {
