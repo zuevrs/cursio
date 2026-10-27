@@ -964,7 +964,8 @@ pub fn pane_tools() -> Vec<Tool> {
             "Start a pane",
             "Start a new pane for a shell or a program that is not an agent, in `cwd` if named, running `run` if given; to start a coding agent (claude, codex, opencode, pi, omp, cursor), use `agent_start` instead. A `run` that starts a helper with more power than its Manager has is refused whole: exit 5, words that begin `refused:`, no pane made; the Manager's person can start it by hand.",
             Group::Panes,
-            Effect::Acts,
+            // A `run` is any command line, so it is code that runs: `Does`, as `pane_send` and `agent_start` are (fix102 s2).
+            Effect::Does,
             vec![
                 text("name", "A name for the pane, to find it by."),
                 text("cwd", "The folder to start in."),
@@ -1133,7 +1134,8 @@ pub fn pane_tools() -> Vec<Tool> {
              has is refused whole, with its tab: exit 5, words that begin `refused:`, nothing opens; the Manager's person can start it \
              by hand.",
             Group::Panes,
-            Effect::Acts,
+            // Each of `commands` is run in a pane of its own: `Does` (fix102 s2).
+            Effect::Does,
             vec![
                 list("commands", "The commands to run, one per pane; an empty string is a plain shell."),
                 text("name", "A name for the tab."),
@@ -3224,6 +3226,9 @@ impl Runner for NoRunner {
 mod hostile_tests;
 #[cfg(test)]
 mod fuzz;
+/// The tools that a program in a pane can call, read for what a hostile caller gets (s2).
+#[cfg(test)]
+mod doors_tests;
 
 #[cfg(test)]
 mod tests {
@@ -3441,6 +3446,10 @@ mod tests {
         };
         let does = named(Effect::Does);
         for tool in [
+            // `pane_spawn` and `tab_open` run a command line, so they are here since fix102 s2 (the old pin had `tab_open` as
+            // `Acts`, which told a client that lets a tool through unasked that starting a program is a small thing).
+            "pane_spawn",
+            "tab_open",
             "pane_send",
             "pane_keys",
             "pane_close",
@@ -3457,7 +3466,7 @@ mod tests {
         ] {
             assert!(does.contains(&tool), "{tool}");
         }
-        assert!(named(Effect::Acts).contains(&"tab_open"));
+        assert!(named(Effect::Acts).contains(&"pane_name"));
         // And what only looks says so, for a client that lets those through unasked.
         let looks = named(Effect::Reads);
         assert!(looks.contains(&"pane_list") && looks.contains(&"pane_read") && looks.contains(&"pane_wait") && looks.contains(&"tab_list"));
