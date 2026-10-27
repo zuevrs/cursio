@@ -433,7 +433,7 @@ fn set_cursor(out: &mut Imported, style: Option<&str>, rate: Option<f64>) {
         }
     }
     match rate {
-        Some(rate) if rate == 0.0 => out.cursor_blink = Some(CursorBlink::Off),
+        Some(0.0) => out.cursor_blink = Some(CursorBlink::Off),
         other => {
             if let Some((blinks, word)) = blinking {
                 out.set_blinks(blinks, word);
