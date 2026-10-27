@@ -9,8 +9,8 @@
 //! the person something. The page is a link and nothing is fetched: no release body is read or shown in the window.
 //!
 //! The window of another computer has nothing of it (the app is on this Mac), and a build with no repository told (`update_check::release_repo`:
-//! every build a developer makes) has no page to send anyone to, so it has no card and writes nothing. `Release Notes`, in the palette and in
-//! the Help menu, opens the page of the version that runs, with no card and no file.
+//! every build a developer makes) has no page to send anyone to, so it has no card and writes nothing. `Release notes` in the palette and
+//! `Release Notes` in the Help menu open the page of the version that runs, with no card and no file.
 
 use super::update_notice;
 use super::*;
