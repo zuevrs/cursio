@@ -730,7 +730,8 @@ struct Ctx<'a> {
 impl Ctx<'_> {
     fn node(&self, id: &str, on: Tone) -> Option<AnyElement> {
         let node = self.surface.nodes.get(id)?;
-        if node.hidden() {
+        // The Ask dialog is the window's card (`ask_card`), whichever of its two shapes it is and wherever the program puts it.
+        if node.hidden() || tsp::is_ask_root(node) {
             return None;
         }
         let theme = self.theme;
@@ -2270,7 +2271,7 @@ impl Render for TspView {
             let dock: Vec<AnyElement> = region(surface, "dock").into_iter().filter_map(|id| ctx.node(id, Tone::Ground)).collect();
             let layer: Vec<AnyElement> = region(surface, "layer")
                 .into_iter()
-                .filter(|id| surface.nodes.get(*id).is_some_and(|node| node.kind != "toast" && !(node.kind == "overlay" && node.role() == Some(tsp::ASK_ROLE))))
+                .filter(|id| surface.nodes.get(*id).is_some_and(|node| node.kind != "toast"))
                 .filter_map(|id| ctx.node(id, Tone::Floating))
                 .collect();
             let toast: Vec<AnyElement> = region(surface, "layer")

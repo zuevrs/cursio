@@ -52,8 +52,18 @@ const MAX_NODES: usize = 200_000;
 const MAX_TEXT: usize = 8 << 20;
 pub(crate) const MAX_DEPTH: usize = 64;
 
-/// The role of the overlay that is omp's Ask dialog.
+/// The role of the overlay that is omp's Ask dialog in omp 18.6, in the layer.
 pub const ASK_ROLE: &str = "omp.overlay.ask";
+/// The role of the Ask dialog in omp 18.13.0: a `col` in the composer's place (the `dock`), with no overlay. The same dialog hidden is
+/// `omp.editor.ask.hidden` (one row, Skip and Show) and the one that asks about a tool is `omp.editor.ask.approval` (other content): their
+/// roles are not this one, and neither is the card.
+pub(crate) const ASK_DOCK_ROLE: &str = "omp.editor.ask";
+
+/// Whether `node` is the root of omp's Ask dialog, in either shape it has had. The window draws the dialog as a card, and the text
+/// painter and the window's own dock and layer leave it out.
+pub(crate) fn is_ask_root(node: &SurfaceNode) -> bool {
+    matches!((node.kind.as_str(), node.role()), ("overlay", Some(ASK_ROLE)) | ("col", Some(ASK_DOCK_ROLE)))
+}
 
 /// What is said to the program is the kinds that `lines` can write, and no other: the program then describes what it
 /// has that is richer (a model picker, a tool call, a settings page) with these, as it does for a terminal of less.
@@ -1422,11 +1432,22 @@ fn some_text(text: String) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
+/// The root of the Ask dialog that the surface holds, where omp puts it: in the layer (omp 18.6) or in the dock (18.13.0). The transcript
+/// is not looked through: a line of it that names the role is the program's words and no dialog, and it is the longest part of a surface.
+fn ask_root(surface: &Surface) -> Option<&str> {
+    ["layer", "dock"].into_iter().find_map(|region| {
+        let mut found = None;
+        surface.walk(region, &mut |id, node| {
+            if found.is_none() && is_ask_root(node) && !node.hidden() {
+                found = Some(id);
+            }
+        });
+        found
+    })
+}
+
 fn ask_of(surface: &Surface) -> Option<Ask> {
-    let layer = surface.nodes.get("layer")?;
-    let overlay = layer.children.iter().find(|id| {
-        surface.nodes.get(*id).is_some_and(|node| node.kind == "overlay" && node.role() == Some(ASK_ROLE))
-    })?;
+    let overlay = ask_root(surface)?;
     let mut ask = Ask::default();
     let mut selected: Option<String> = None;
     let mut rows: Vec<&str> = Vec::new();
@@ -1449,16 +1470,16 @@ fn ask_of(surface: &Surface) -> Option<Ask> {
             }
             (Some("omp.ask.question"), _) => ask.question = plain(p.get("text")),
             (Some("omp.ask.options"), _) => selected = p.get("selected").and_then(Value::as_str).map(str::to_string),
-            (Some("omp.ask.option" | "omp.ask.check" | "omp.ask.other"), _) => {
+            (Some("omp.ask.option" | "omp.ask.check" | "omp.ask.other" | "omp.ask.other.check"), _) => {
                 let role = node.role();
-                ask.multi |= role == Some("omp.ask.check");
+                ask.multi |= matches!(role, Some("omp.ask.check" | "omp.ask.other.check"));
                 rows.push(id);
                 ask.options.push(AskOption {
                     label: plain(p.get("label")),
                     detail: some_text(plain(p.get("detail"))),
                     mark: some_text(plain(p.get("value"))),
                     checked: p.get("icon").and_then(Value::as_str) == Some("check"),
-                    other: role == Some("omp.ask.other"),
+                    other: matches!(role, Some("omp.ask.other" | "omp.ask.other.check")),
                     value: None,
                 });
             }
@@ -1480,12 +1501,14 @@ fn ask_of(surface: &Surface) -> Option<Ask> {
                 let act = p.get("actions").and_then(|a| a.get("click")).and_then(Value::as_str).unwrap_or("");
                 ask.actions.push(AskAction { label, act: act.to_string(), keys });
             }
-            (None, "kv") => {
+            // The review page: what is unanswered (18.13.0 gives it a role, 18.6 left it bare) and each answer as a pair.
+            (None | Some("omp.ask.answers"), "kv") => {
                 for item in p.get("items").and_then(Value::as_array).into_iter().flatten() {
                     ask.review.push((plain(item.get("k")), plain(item.get("v"))));
                 }
             }
-            (None, "md") => ask.preview = some_text(plain(p.get("text"))),
+            (None | Some("omp.ask.preview"), "md") => ask.preview = some_text(plain(p.get("text"))),
+            (Some("omp.ask.notice"), _) => ask.warning = some_text(plain(p.get("text").or(p.get("spans")))),
             (None, "text") if ask.question.is_empty() => ask.warning = some_text(plain(p.get("text").or(p.get("spans")))),
             (None, "meter") => ask.countdown = some_text(plain(p.get("label"))),
             (None, "elapsed") => {
@@ -1832,8 +1855,8 @@ impl Layout<'_> {
         }
         let p = &node.props;
         match node.kind.as_str() {
-            // The Ask dialog is drawn by the window.
-            "overlay" if node.role() == Some(ASK_ROLE) => {}
+            // The Ask dialog is drawn by the window, whichever of its two shapes the program describes.
+            _ if is_ask_root(node) => {}
             "text" | "badge" | "kbd" | "spinner" | "elapsed" | "progress" | "seg" | "toast" | "row" | "status" | "tabs" | "button"
             | "switch" | "select" => self.put(&self.inline(id), out),
             "table" => self.table(node, out),
@@ -2176,6 +2199,10 @@ impl SessionEvent {
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod omp_fixtures;
+#[cfg(test)]
+mod ask_roles_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
