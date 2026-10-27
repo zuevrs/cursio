@@ -4,6 +4,7 @@
 //! left, and listed with the reason.
 
 use super::{Colours, Imported, Source, colour};
+use crate::config::{CursorBlink, CursorShapeSetting};
 
 /// The most tokens read, and the deepest a table goes.
 const MOST_TOKENS: usize = 200_000;
@@ -409,6 +410,41 @@ fn family_of(value: &Value) -> Option<String> {
     }
 }
 
+/// What `default_cursor_style` and `cursor_blink_rate` say of the cursor (b330). The style is one of WezTerm's six words, `Steady` or `Blinking` and then
+/// `Block`, `Underline` or `Bar`; a program may change it (vim does), so a steady one is Cursio's `auto` with nothing asked, and a blinking one has no twin
+/// (`Imported::set_blinks`). A rate of 0 turns the blink off whatever a program asks, which is Cursio's `off`; any other rate is said as skipped, for Cursio's
+/// cursor blinks at one rate. A word that is none of the six stays as a cursor style that is skipped, with its reason.
+fn set_cursor(out: &mut Imported, style: Option<&str>, rate: Option<f64>) {
+    let mut blinking = None;
+    if let Some(word) = style {
+        let (blinks, shape) = match (word.strip_prefix("Steady"), word.strip_prefix("Blinking")) {
+            (Some(shape), _) => (false, shape),
+            (_, Some(shape)) => (true, shape),
+            _ => (false, ""),
+        };
+        match shape {
+            "Block" => out.cursor_shape = Some(CursorShapeSetting::Block),
+            "Underline" => out.cursor_shape = Some(CursorShapeSetting::Underline),
+            "Bar" => out.cursor_shape = Some(CursorShapeSetting::Bar),
+            _ => out.cursor_style = Some(word.to_string()).filter(|word| !word.is_empty()),
+        }
+        if out.cursor_shape.is_some() {
+            blinking = Some((blinks, word));
+        }
+    }
+    match rate {
+        Some(rate) if rate == 0.0 => out.cursor_blink = Some(CursorBlink::Off),
+        other => {
+            if let Some((blinks, word)) = blinking {
+                out.set_blinks(blinks, word);
+            }
+            if let Some(rate) = other.filter(|rate| (*rate - 800.0).abs() > f64::EPSILON) {
+                out.skip_blink_timing("blink rate", &format!("{} ms", rate as u64));
+            }
+        }
+    }
+}
+
 /// The colours of a table in WezTerm's own words: `foreground`, `background`, `cursor_bg`, `selection_bg`, `ansi`, `brights`.
 fn colours_of(entries: &[(Option<String>, Value)], colours: &mut Colours) {
     let shade = |key: &str| entry(entries, key).and_then(text_of).and_then(colour);
@@ -438,6 +474,8 @@ const READ: &[&str] = &[
     "scrollback_lines",
     "window_background_opacity",
     "default_prog",
+    "default_cursor_style",
+    "cursor_blink_rate",
     "default_cwd",
     "send_composed_key_when_left_alt_is_pressed",
 ];
@@ -455,6 +493,8 @@ pub fn parse(text: &str) -> Imported {
     let mut own = Colours::default();
     let mut others: Vec<String> = Vec::new();
     let mut computed: Vec<String> = Vec::new();
+    let mut cursor_style: Option<String> = None;
+    let mut blink_rate: Option<f64> = None;
     for assignment in scan(&tokens) {
         let Assignment { key, value, inside } = assignment;
         if inside {
@@ -491,6 +531,8 @@ pub fn parse(text: &str) -> Imported {
             ("window_background_opacity", Value::Num(number)) if number.is_finite() => out.opacity = Some(*number as f32),
             ("default_prog", Value::Table(entries)) => out.shell = entries.first().and_then(|(_, value)| text_of(value)).map(str::to_string),
             ("default_cwd", Value::Str(dir)) => out.working_dir = Some(dir.clone()),
+            ("default_cursor_style", Value::Str(word)) => cursor_style = Some(word.clone()),
+            ("cursor_blink_rate", Value::Num(number)) if number.is_finite() && *number >= 0.0 => blink_rate = Some(*number),
             // On the Mac the left Option key either composes (accents) or is a Meta key.
             ("send_composed_key_when_left_alt_is_pressed", Value::Bool(composes)) => out.option_as_meta = Some(!composes),
             ("keys" | "key_tables" | "mouse_bindings", Value::Table(entries)) => {
@@ -526,6 +568,7 @@ pub fn parse(text: &str) -> Imported {
         }
     }
     out.set_colours(own);
+    set_cursor(&mut out, cursor_style.as_deref(), blink_rate);
     for what in computed {
         out.skip(what, "left as it is");
     }
