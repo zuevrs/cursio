@@ -152,6 +152,12 @@ pub enum News {
     /// A program asked every window to look at a tab (`Reply::TabShown`, from `cursio tab go`): the window goes to the tab that has
     /// these panes when its person allowed that, and otherwise says that the tab is there. Not kept for a window that is not listening.
     TabShown { tab: u32, panes: Vec<u32> },
+    /// The helpers that the Manager in a pane began and that are over changed (`Reply::Info::closed`): the block under its card on the Board is
+    /// drawn again.
+    Closed(u32),
+    /// The server did not bring a helper back (`Session::bring_back`): its words, for the row of the Board that asked. `id` is the helper's
+    /// entry in the Manager's memory (`wire::Closed::id`).
+    BackFailed { manager: u32, id: u64, message: String },
 }
 
 /// Whether an error from the server is about a plugin: the host starts its errors with a small word that says why, and the rest
@@ -610,6 +616,9 @@ struct Shared {
     wake: Mutex<Option<crate::wake::WakeInfo>>,
     /// Tab groups told before anything listened (`Reply::TabOpened`).
     tabs_opened: Mutex<Vec<News>>,
+    /// The presses of Bring back that the server has not answered, oldest first, each with the Manager, the helper's entry and when it was
+    /// sent: the server answers a start in the order of the starts, and a window starts nothing else with `Launch`.
+    backs: Mutex<std::collections::VecDeque<(u32, u64, Instant)>>,
 }
 
 /// A connection that has been greeted.
@@ -804,6 +813,7 @@ impl Session {
             machine: Mutex::new(None),
             wake: Mutex::new(open.wake),
             tabs_opened: Mutex::new(Vec::new()),
+            backs: Mutex::new(std::collections::VecDeque::new()),
         });
         Session::listen(&shared, open.reader)?;
         // The managers and any parent with children that were there already: what their panes did is asked for, and told as it goes on.
@@ -1017,6 +1027,7 @@ impl Session {
                 machine: Mutex::new(None),
                 wake: Mutex::new(None),
                 tabs_opened: Mutex::new(Vec::new()),
+                backs: Mutex::new(std::collections::VecDeque::new()),
             }),
         }
     }
@@ -1043,6 +1054,30 @@ impl Session {
         let Some((rows, told)) = guard.get(&pane) else { return Vec::new() };
         let passed = told.elapsed().as_secs();
         rows.iter().map(|row| crate::wire::Closed { told_at: row.told_at.saturating_add(passed), ..row.clone() }).collect()
+    }
+
+    /// Starts the helper that `closed` says is over again under the Manager in `manager`, in the session it was in: ONE launch, with the line
+    /// that the server gave for it (`Closed::way`), from the folder it worked in and under the name it had. Whether it was sent; a helper with
+    /// no way back sends nothing. What comes of it is the helper appearing (`News::Appeared`, and then the server tells the row away) or the
+    /// server's words for a refusal (`News::BackFailed`: the caps, the power rule, a name that is taken, a folder that is gone).
+    pub fn bring_back(&self, manager: u32, closed: &crate::wire::Closed) -> bool {
+        let Some(line) = closed.way.clone() else { return false };
+        let name = closed.name.trim();
+        let request = Request::Launch(wire::Launch {
+            cwd: closed.folder.clone(),
+            name: (!name.is_empty()).then(|| name.to_string()),
+            input: Some(line),
+            parent_pane: Some(manager),
+            // The same entry asked for twice is one helper: the server answers the second with the pane of the first.
+            idem: Some(format!("bring-back-{}", closed.id)),
+        });
+        // The press is waiting before it is sent, so that an answer that comes at once finds it.
+        lock(&self.shared.backs).push_back((manager, closed.id, Instant::now()));
+        if self.send(wire::control(&request), Fate::Drop) {
+            return true;
+        }
+        lock(&self.shared.backs).retain(|&(held, id, _)| (held, id) != (manager, closed.id));
+        false
     }
 
     /// Says what the server told of the helpers of `pane` that are over, as its `Info` does.
@@ -1696,6 +1731,13 @@ fn bring_news(shared: &Shared, news: News) {
     }
 }
 
+/// Whether a press of Bring back waits for the server's answer. One that no answer came for in a minute is forgotten: the link broke.
+fn presses_wait(shared: &Shared) -> bool {
+    let mut held = lock(&shared.backs);
+    held.retain(|&(_, _, sent)| sent.elapsed() < Duration::from_secs(60));
+    !held.is_empty()
+}
+
 /// Reads from the server until the conversation breaks.
 fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
     let sink = |pane: u32| lock(&shared.sinks).get(&pane).cloned();
@@ -1722,10 +1764,21 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                     Some(same) => lock(&shared.same_file_panes).insert(pane, same),
                     None => lock(&shared.same_file_panes).remove(&pane),
                 };
-                if closed.is_empty() {
-                    lock(&shared.closed_panes).remove(&pane);
-                } else {
-                    lock(&shared.closed_panes).insert(pane, (closed, Instant::now()));
+                // The window is told when the list changes. The time it was told at is not a difference: the same list said again is no news.
+                let changed = {
+                    let mut held = lock(&shared.closed_panes);
+                    let same = held.get(&pane).map_or(closed.is_empty(), |(was, _)| {
+                        was.len() == closed.len() && was.iter().zip(&closed).all(|(was, now)| wire::Closed { told_at: now.told_at, ..was.clone() } == *now)
+                    });
+                    if closed.is_empty() {
+                        held.remove(&pane);
+                    } else {
+                        held.insert(pane, (closed, Instant::now()));
+                    }
+                    !same
+                };
+                if changed {
+                    bring_news(shared, News::Closed(pane));
                 }
                 match quiet {
                     Some(minutes) => lock(&shared.quiet_panes).insert(pane, minutes),
@@ -1912,6 +1965,20 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                     if info.id >= wire::LAUNCHED_FROM && info.tab.is_none() {
                         bring_news(shared, News::Appeared(Box::new(info)));
                     }
+                }
+            }
+            // The answer to a press of the Board's Bring back (`Session::bring_back`): the oldest press that waits is the one that was answered.
+            Outgoing::Reply(Reply::Launched { .. }) => {
+                lock(&shared.backs).pop_front();
+            }
+            // What the server refused such a start with is for the row that asked, in the server's words. A plugin's error is its own, except
+            // that `refused` is the word that the caps use too.
+            Outgoing::Reply(Reply::Error { pane: None, message })
+                if (!is_plugin_error(&message) || message.starts_with("refused:")) && presses_wait(shared) =>
+            {
+                let press = lock(&shared.backs).pop_front();
+                if let Some((manager, id, _)) = press {
+                    bring_news(shared, News::BackFailed { manager, id, message });
                 }
             }
             // What went wrong with a plugin's command is for the window to word: it names whose it is.
@@ -3120,6 +3187,100 @@ sleep 30
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(session.closed_helpers(31).is_empty());
+    }
+
+    /// What the server tells of a helper that is over, for the tests of what the window does with it.
+    fn closed_row(id: u64, told_at: u64) -> crate::wire::Closed {
+        crate::wire::Closed {
+            id,
+            name: "builder".into(),
+            agent: Some("Claude Code".into()),
+            how: crate::lineage::End::Done,
+            at: 100,
+            told_at,
+            said: None,
+            folder: Some("/work/app/wt".into()),
+            way: Some(format!("claude --resume sess-{id}\r")),
+            no_way: None,
+        }
+    }
+
+    /// The word of a Manager's pane, with the helpers of it that are over.
+    fn manager_says(pane: u32, closed: Vec<crate::wire::Closed>) -> Reply {
+        Reply::Info { pane, process: "claude".into(), cwd: None, status: None, ports: Vec::new(), chat: None, pid: None, parent: None, quiet: None, same_file: None, closed }
+    }
+
+    #[test]
+    fn bring_back_is_one_launch_under_the_manager_with_the_line_the_server_gave_and_a_row_with_no_way_sends_nothing() {
+        let server = fake(60);
+        let session = server.session(Duration::from_secs(2));
+        let none = crate::wire::Closed { id: 7, way: None, no_way: Some(crate::lineage::NoWay::Session), ..closed_row(7, 200) };
+        assert!(!session.bring_back(31, &none), "a helper with no way back is not asked for");
+        assert!(session.bring_back(31, &closed_row(6, 200)));
+        // A helper that had no name is started with none: the server names it.
+        assert!(session.bring_back(31, &crate::wire::Closed { name: "  ".into(), ..closed_row(8, 200) }));
+        let heard = server.heard_within(Duration::from_millis(500));
+        let launches: Vec<&Heard> = heard.iter().filter(|one| matches!(one, Heard::Request(_, Request::Launch(_)))).collect();
+        let launch = |name: Option<&str>, session: &str, idem: &str| {
+            Heard::Request(
+                0,
+                Request::Launch(wire::Launch {
+                    cwd: Some("/work/app/wt".into()),
+                    name: name.map(str::to_string),
+                    input: Some(format!("claude --resume {session}\r")),
+                    parent_pane: Some(31),
+                    idem: Some(idem.into()),
+                }),
+            )
+        };
+        let wanted = [launch(Some("builder"), "sess-6", "bring-back-6"), launch(None, "sess-8", "bring-back-8")];
+        assert_eq!(launches, wanted.iter().collect::<Vec<_>>(), "{heard:?}");
+    }
+
+    #[test]
+    fn the_answer_to_a_bring_back_goes_to_the_oldest_press_and_a_refusal_is_news_of_its_row_only_while_a_press_waits() {
+        let server = fake(61);
+        let session = server.session(Duration::from_secs(2));
+        let mut news = session.news();
+        assert!(session.bring_back(31, &closed_row(6, 200)));
+        assert!(session.bring_back(31, &closed_row(7, 200)));
+        // The server answers in the order of the presses: the first started, the second was refused (the cap's word is also a plugin's).
+        server.say(&Reply::Launched { pane: 40 });
+        let cap = "refused: pane 31 already started 6 agents; raise `orchestration.max_children`";
+        server.say(&Reply::Error { pane: None, message: cap.into() });
+        assert_eq!(news_within(&mut news, 1), vec![News::BackFailed { manager: 31, id: 7, message: cap.into() }]);
+        // A word that is no cap's is the row's too while a press waits.
+        assert!(session.bring_back(31, &closed_row(8, 200)));
+        server.say(&Reply::Error { pane: None, message: "no such folder: /work/app/wt".into() });
+        assert_eq!(news_within(&mut news, 1), vec![News::BackFailed { manager: 31, id: 8, message: "no such folder: /work/app/wt".into() }]);
+        // With no press waiting the same words are the plugins' as ever, and nobody's row is told.
+        server.say(&Reply::Error { pane: None, message: "refused: no plugin was asked".into() });
+        server.say(&Reply::Manager { pane: 9, on: true });
+        assert_eq!(
+            news_within(&mut news, 2),
+            vec![News::PluginProblem("refused: no plugin was asked".into()), News::Manager { pane: 9, on: true }]
+        );
+    }
+
+    #[test]
+    fn the_window_is_told_when_the_helpers_that_are_over_change_and_not_when_the_server_says_the_same_again() {
+        let server = fake(62);
+        let session = server.session(Duration::from_secs(2));
+        let mut news = session.news();
+        let (_manager, mut manager_rx) = looked_at(&session, 31);
+        server.say(&manager_says(31, vec![closed_row(7, 1_000)]));
+        until_told(&mut manager_rx);
+        // The same list said again a minute later: only the time that it was told at moves, and that is no news.
+        server.say(&manager_says(31, vec![closed_row(7, 1_060)]));
+        until_told(&mut manager_rx);
+        server.say(&Reply::Manager { pane: 9, on: true });
+        assert_eq!(news_within(&mut news, 2), vec![News::Closed(31), News::Manager { pane: 9, on: true }], "told once, and the repeat is no news");
+        // The list going is news, and so is a list that has another helper in it.
+        server.say(&manager_says(31, Vec::new()));
+        until_told(&mut manager_rx);
+        server.say(&manager_says(31, vec![closed_row(8, 1_100)]));
+        until_told(&mut manager_rx);
+        assert_eq!(news_within(&mut news, 2), vec![News::Closed(31), News::Closed(31)]);
     }
 
     #[test]

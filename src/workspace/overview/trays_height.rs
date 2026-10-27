@@ -84,15 +84,17 @@ impl Workspace {
     }
 
     /// How high the card of the tab at `ix` is at rest, in a lane whose cards are `tray_w` wide: that of a closed card, except for a card
-    /// that asks with something to press, which is open (`asks` are what `board_asks` read).
+    /// that asks with something to press, which is open (`asks` are what `board_asks` read), and with the block of the helpers that are
+    /// over when it is the last card of a family that has one (`closed_height`).
     pub(super) fn card_rest_h(&self, ix: usize, laid: &Laid, asks: &HashMap<usize, Asked>, tray_w: f32, cx: &gpui_kit::App) -> f32 {
         let kid = laid.under[ix].is_some();
-        match asks.get(&ix) {
+        let own = match asks.get(&ix) {
             Some(asked) => {
                 Build { kid, steps: self.card_steps(ix, cx).len(), outcome: false, asked: Some(asked), buttons: false, inner_w: card_inner_w(tray_w, kid) }.rest()
             }
             None if kid => KID_REST_H,
             None => REST_H,
-        }
+        };
+        own + self.closed_height(ix, laid)
     }
 }

@@ -108,6 +108,8 @@ The rest are in tables of their own; a table is a section of the file (`[font]`)
 | `[[forward]]` | `machine`, `local`, `remote`, `label` | A port of that computer made a port of this one (over its own ssh, which is ended with the computer's tab), so that http://localhost:3000 here is what listens on 3000 there |
 | `[[schedule]]` | `name`, `when`, `tz`, `agent`, `command`, `project`, `prompt`, `on_overlap`, `max_minutes`, `enabled`, `machine` | Automations: an agent or a command that starts by itself, on a time or on an event |
 
+The session server keeps one more file, `lineage.json`, in its own folder (`~/Library/Application Support/Cursio` on a Mac; `CURSIO_HOME` moves it), beside its socket and the saved layout: who started whom, with each helper's name, its agent, its folder and the agent's own session id, how and when it ended and its last words (cut to 160 letters), for at most 200 helpers and 30 days. The Board lists a Manager's helpers that are over from it and starts one again in its session. There is no setting to turn it off; deleting the file starts it empty.
+
 ## Shortcuts
 
 **Windows and tabs**

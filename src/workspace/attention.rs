@@ -334,6 +334,10 @@ impl Workspace {
             }
             // A line came into the feed of a manager: the Sessions row and the strip over its chat are drawn again.
             News::Feed(_) => cx.notify(),
+            // The helpers of a manager that are over changed: the block under its card on the Board is drawn again.
+            News::Closed(_) => cx.notify(),
+            // The server did not bring a helper back: its words stand on the row that asked.
+            News::BackFailed { manager, id, message } => self.board_bring_back_refused(manager, id, &message, cx),
             // Who started a pane is what the family is drawn from (the roster, the rows under a manager, the Board): drawn again. A pane
             // that this window asked to put under a manager is said to be, where the person is looking.
             News::Parent(pane) => {
