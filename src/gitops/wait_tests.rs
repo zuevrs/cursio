@@ -3,7 +3,7 @@
 //! one ask and the next it changes what `gh` will say, so that no test sleeps.
 
 use super::tests::Place;
-use super::wait::{Clock, Ended, Waited, tell_time, timeout_of, wait};
+use super::wait::{Clock, Early, Ended, Waited, tell_time, timeout_of, wait};
 use super::*;
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
@@ -150,29 +150,101 @@ fn a_wait_asks_again_while_a_check_is_pending_and_returns_when_none_is_with_how_
 }
 
 #[test]
-fn a_check_that_failed_does_not_end_the_wait_while_another_still_runs_and_the_end_names_what_failed() {
+fn a_check_that_failed_ends_the_wait_at_once_while_another_still_runs_and_the_words_say_which_failed_first_and_what_ran_on() {
     let Some((place, repo)) = project("waitfail") else { return };
-    let answers = vec![
-        view("OPEN", &[("build", "run"), ("test", "run")]),
-        view("OPEN", &[("build", "fail"), ("test", "run")]),
-        view("OPEN", &[("build", "fail"), ("test", "pass")]),
-    ];
-    let ((code, out, err), slept) = waits(&place, &repo, answers, None, &["checks", "--wait"]);
-    assert_eq!((code, err.as_str()), (3, ""));
-    assert_eq!(out, "the checks have ended after 30 s: 1 failed (build)\n1 check failing\n  FAILED    build\n  passed    test\n");
-    assert_eq!((place.gh_args().len(), slept.len()), (3, 2), "the test that was still running was waited for");
+    // Mended to the new fact (g4, b286). This pinned that the wait went on until the test that was still running had ended
+    // too (three asks, "1 failed (build)" after 30 s). A failure ends it at the ask that sees it, and says what it left.
+    let answers = || {
+        vec![
+            view("OPEN", &[("build", "run"), ("test", "run")]),
+            view("OPEN", &[("build", "fail"), ("test", "run")]),
+            view("OPEN", &[("build", "fail"), ("test", "pass")]),
+        ]
+    };
+    let ((code, out, err), slept) = waits(&place, &repo, answers(), None, &["checks", "--wait"]);
+    assert_eq!((code, err.as_str()), (3, ""), "the status of a failure is what it was");
+    assert_eq!(
+        out,
+        "build failed first after 15 s; 1 check was still running and was not waited for (test)\n1 check failing\n  FAILED    build\n  pending   test\n"
+    );
+    assert_eq!((place.gh_args().len(), slept.len()), (2, 1), "the test that was still running was not waited for");
 
+    // As JSON: the fields of today as they were and where they were, and the new fact at the END.
+    place.gh_forget();
+    let ((code, out, _), _) = waits(&place, &repo, answers(), None, &["--json", "checks", "--wait"]);
+    let said = one_json(&out);
+    assert_eq!((code, said["ended"].clone(), said["waited"].clone()), (3, "failed".into(), 15.into()));
+    assert_eq!(keys(&said), ["ok", "checks", "waited", "ended", "stopped_early"]);
+    assert_eq!(said["stopped_early"], json!({"failed_first": "build", "still_running": ["test"]}));
+    assert_eq!(said["checks"]["summary"], json!({"state": "failing", "count": 1}));
+    assert_eq!(said["checks"]["items"][1]["state"], "pending", "`checks` says what the last ask found: the test was not done");
+
+    // Checks that had all ended when the failure was seen are no early end: the words and the fields are those of today.
     place.gh_forget();
     let answers = vec![view("OPEN", &[("a", "run"), ("c", "run")]), view("OPEN", &[("a", "fail"), ("c", "fail")])];
     let ((code, out, _), _) = waits(&place, &repo, answers, None, &["--json", "checks", "--wait"]);
     let said = one_json(&out);
     assert_eq!((code, said["ended"].clone(), said["waited"].clone()), (3, "failed".into(), 15.into()));
     assert_eq!(said["checks"]["summary"], json!({"state": "failing", "count": 2}));
+    assert_eq!(keys(&said), ["ok", "checks", "waited", "ended"], "no `stopped_early` where nothing was left running");
     place.gh_forget();
     let answers = vec![view("OPEN", &[("a\u{1b}[31mb", "fail"), ("c", "fail"), ("d", "fail"), ("e", "fail"), ("f", "fail")])];
     let ((_, out, _), _) = waits(&place, &repo, answers, None, &["checks", "--wait"]);
     let lead = out.lines().next().unwrap();
     assert_eq!(lead, "the checks have ended: 5 failed (ab, c, d, and 2 more)", "a stranger's words are made safe, three are named");
+}
+
+#[test]
+fn a_failure_seen_at_the_first_ask_ends_the_wait_with_no_sleep_and_the_words_leave_the_time_out() {
+    let Some((place, repo)) = project("waitfirst") else { return };
+    let answers = || vec![view("OPEN", &[("build", "fail"), ("test", "run"), ("lint", "run")])];
+    let ((code, out, err), slept) = waits(&place, &repo, answers(), None, &["checks", "--wait", "--timeout", "600"]);
+    assert_eq!((code, err.as_str(), slept.len(), place.gh_args().len()), (3, "", 0, 1), "one ask, and no second for the two that run");
+    assert_eq!(
+        out,
+        "build failed first; 2 checks were still running and were not waited for (test, lint)\n1 check failing\n  FAILED    build\n  pending   test\n  pending   lint\n"
+    );
+
+    place.gh_forget();
+    let ((code, out, _), slept) = waits(&place, &repo, answers(), None, &["--json", "checks", "--wait"]);
+    let said = one_json(&out);
+    assert_eq!((code, said["waited"].clone(), slept.len()), (3, 0.into(), 0));
+    assert_eq!(said["stopped_early"], json!({"failed_first": "build", "still_running": ["test", "lint"]}));
+}
+
+#[test]
+fn several_that_failed_and_several_that_ran_on_are_named_three_at_a_time_in_words_that_are_made_safe() {
+    let Some((place, repo)) = project("waitmany") else { return };
+    let checks = [
+        ("a\u{1b}[31mb", "fail"),
+        ("c", "fail"),
+        ("d", "fail"),
+        ("e", "fail"),
+        ("f", "fail"),
+        ("p\nx", "run"),
+        ("q", "run"),
+        ("r", "run"),
+        ("s", "run"),
+        ("t", "run"),
+    ];
+    let ((code, out, _), _) = waits(&place, &repo, vec![view("OPEN", &checks)], None, &["checks", "--wait"]);
+    assert_eq!(code, 3);
+    assert_eq!(
+        out.lines().next().unwrap(),
+        "ab failed first, and 4 more with it (c, d, e, and 1 more); 5 checks were still running and were not waited for (p x, q, r, and 2 more)",
+        "a stranger's words are made safe, and three of each kind are named"
+    );
+    // The list under the line is made safe too (it was not: `check_line` printed a name as GitHub gave it, and this found the escape).
+    assert!(!out.contains('\u{1b}'), "no escape reaches a terminal: {out:?}");
+    assert!(out.contains("\n  FAILED    ab\n") && out.contains("\n  pending   p x\n"), "{out:?}");
+
+    // The JSON is for a program: every name, as GitHub gave it, and only the two fields.
+    place.gh_forget();
+    let ((_, out, _), _) = waits(&place, &repo, vec![view("OPEN", &checks)], None, &["--json", "checks", "--wait"]);
+    let early = one_json(&out)["stopped_early"].clone();
+    assert_eq!(early["failed_first"], "a\u{1b}[31mb");
+    assert_eq!(early["still_running"], json!(["p\nx", "q", "r", "s", "t"]));
+    assert_eq!(early.as_object().unwrap().len(), 2, "who failed with the first is `checks`'s to say: {early}");
 }
 
 #[test]
@@ -406,6 +478,56 @@ fn a_failure_of_an_ask_ends_the_wait_with_its_own_error_and_no_sleep_follows() {
     let (waited, slept) = waited_for(secs(120), None, |_| Err(Error::NoGithubRemote));
     assert!(matches!(waited, Err(Error::NoGithubRemote)), "{waited:?}");
     assert!(slept.is_empty());
+}
+
+#[test]
+fn the_wait_ends_at_the_first_ask_that_sees_a_failed_or_cancelled_check_whatever_else_is_pending_and_a_closed_pull_request_outranks_it() {
+    let at_once = |state: PrState, checks: &[(&str, CheckState)]| {
+        let (waited, slept) = waited_for(secs(120), None, |_| Ok(Some(pr_with(state, checks))));
+        (waited.unwrap(), slept)
+    };
+    for bad in [CheckState::Failed, CheckState::Cancelled] {
+        let (waited, slept) = at_once(PrState::Open, &[("lint", CheckState::Passed), ("build", bad), ("test", CheckState::Pending)]);
+        assert_eq!((waited.ended, waited.seconds, slept.len()), (Ended::Failed, 0, 0), "{bad:?}");
+        let early = waited.early().expect("a check was still running");
+        assert_eq!((early.failed_first.as_str(), early.failed_with.len(), early.still_running), ("build", 0, vec!["test".to_string()]), "{bad:?}");
+    }
+    // The ones that failed with the first are told in the order that GitHub lists the checks, and so are the ones that run on.
+    let (waited, _) = at_once(
+        PrState::Open,
+        &[("c", CheckState::Failed), ("a", CheckState::Pending), ("b", CheckState::Cancelled), ("d", CheckState::Pending), ("e", CheckState::Passed)],
+    );
+    let early = waited.early().unwrap();
+    assert_eq!((early.failed_first.as_str(), early.failed_with, early.still_running), ("c", vec!["b".to_string()], vec!["a".to_string(), "d".to_string()]));
+    // Nothing pending: the end of all of them, which is no early end to tell.
+    let (waited, _) = at_once(PrState::Open, &[("build", CheckState::Failed), ("test", CheckState::Passed), ("lint", CheckState::Skipped)]);
+    assert_eq!((waited.ended, waited.early()), (Ended::Failed, None));
+    // A pull request that is closed or merged is told as that, whatever its checks say.
+    for state in [PrState::Closed, PrState::Merged] {
+        let (waited, _) = at_once(state, &[("build", CheckState::Failed), ("test", CheckState::Pending)]);
+        assert_eq!((waited.ended, waited.early()), (Ended::Closed, None), "{state:?}");
+    }
+    // A check that was skipped or that GitHub did not word is no failure: the wait goes on for the one that is pending.
+    for odd in [CheckState::Skipped, CheckState::Unknown] {
+        let (waited, slept) = waited_for(secs(30), None, |_| Ok(Some(pr_with(PrState::Open, &[("lint", odd), ("test", CheckState::Pending)]))));
+        let waited = waited.unwrap();
+        assert_eq!((waited.ended, waited.early(), slept.len()), (Ended::Timeout, None, 2), "{odd:?}");
+    }
+}
+
+#[test]
+fn only_a_wait_that_ended_on_a_failure_with_a_pull_request_has_an_early_end_and_the_json_has_two_of_its_fields() {
+    // A failure that has no pull request to read it from (it never comes from `wait`) is no early end, and no panic.
+    for ended in [Ended::Passed, Ended::Closed, Ended::Nothing, Ended::Timeout, Ended::Failed] {
+        assert_eq!(Waited { ended, seconds: 3, pr: None }.early(), None, "{ended:?}");
+    }
+    let running = pr_with(PrState::Open, &[("build", CheckState::Pending), ("test", CheckState::Passed)]);
+    for ended in [Ended::Passed, Ended::Closed, Ended::Nothing, Ended::Timeout] {
+        assert_eq!(Waited { ended, seconds: 3, pr: Some(running.clone()) }.early(), None, "{ended:?}: only a failure is early");
+    }
+    // Who failed with the first one is the words' to say: `checks` of the same answer already says every state.
+    let early = Early { failed_first: "a".into(), failed_with: vec!["b".into()], still_running: vec!["c".into()] };
+    assert_eq!(serde_json::to_value(early).unwrap(), json!({"failed_first": "a", "still_running": ["c"]}));
 }
 
 #[test]

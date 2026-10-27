@@ -116,7 +116,10 @@ fn the_tool_says_what_a_wait_is_and_takes_the_time_as_a_number_and_nothing_else_
     let properties = &listed["inputSchema"]["properties"];
     assert_eq!(properties["timeout"]["description"], "Seconds to wait at most, with wait (120 when left out).");
     assert_eq!((properties["timeout"]["type"].clone(), properties["wait"]["type"].clone()), ("number".into(), "boolean".into()));
-    assert!(properties["wait"]["description"].as_str().unwrap().contains("Wait until no check is pending"));
+    // Mended to the new fact (g4, b286): a failed check ends the wait, so it no longer says "until no check is pending".
+    assert!(properties["wait"]["description"].as_str().unwrap().contains("Wait until the checks end or one fails"));
+    assert!(tool.about.contains("or one of them fails (the others may still be running)"), "{}", tool.about);
+    assert!(tool.about.contains("which failed first and which were still running"), "{}", tool.about);
     assert!(
         properties["timeout"]["description"].as_str().unwrap().contains(&format!("({CHECKS_WAIT} when left out)")),
         "the words say the number that the tool takes"
@@ -139,6 +142,10 @@ fn the_skill_and_the_brief_of_a_manager_each_have_one_line_for_checks_with_wait_
         "the tool `checks` with `wait` and `timeout`",
         "exit `0` all passed",
         "`3` one failed",
+        // Added with g4 (b286): a failed check ends the wait at once, and the words and the JSON say what it left running.
+        "or at once when one fails",
+        "which failed first and which were still running",
+        "`stopped_early`",
         "`4` the pull request is closed or merged, or there is none or it has no checks",
         "`124` still pending when the time was out",
         "120 seconds if `--timeout` is not said, 1800 at most",
