@@ -317,9 +317,22 @@ pub fn focus_ring(theme: &Theme) -> Vec<BoxShadow> {
     }]
 }
 
-/// The colour of a divider on a tone: 6 per cent of the text's colour, the most a line may be.
+/// The colour of a divider on a tone: 6 per cent of the text's colour, the most a line may be, until the system asks for more contrast
+/// (`LINE_STEP_FIRM`, read once at the start: `access::increase_contrast`).
 pub fn line(theme: &Theme, on: Tone) -> Hsla {
-    lit(theme, on, 0.06)
+    lit(theme, on, line_step(crate::access::increase_contrast()))
+}
+
+/// How much of the text's colour a divider is: 6 per cent.
+pub const LINE_STEP: f32 = 0.06;
+
+/// The same for a person whose system asks for Increase contrast: 20 per cent of the text, a divider that the eye finds on any scheme
+/// where 6 per cent is the least a line may be (it stays one step under the firm edge below).
+pub const LINE_STEP_FIRM: f32 = 0.20;
+
+/// The step of a divider, plain or firm.
+pub fn line_step(firm: bool) -> f32 {
+    if firm { LINE_STEP_FIRM } else { LINE_STEP }
 }
 
 /// A divider between two groups of one surface when space cannot do it: one point of `line`.
@@ -332,6 +345,15 @@ pub fn divider(theme: &Theme, on: Tone) -> Div {
 /// tone the eye can hardly find (a card is 1.14 : 1 over its sheet), so its line is the least that the eye does find without taking
 /// it for a frame: about 1.13 to 1.18 : 1 over the box's own fill on the two schemes of Cursio, where Cursor's own line reads 1.17 to 1.19.
 pub const EDGE_STEP: f32 = 0.07;
+
+/// The step of an edge for a person whose system asks for Increase contrast: 30 per cent of the text, a line that stands out where
+/// 7 per cent only tells a box from what it stands on. Still one solid colour mixed into the box's own fill, never an opacity.
+pub const EDGE_STEP_FIRM: f32 = 0.30;
+
+/// The step of an edge, plain or firm.
+pub fn edge_step(firm: bool) -> f32 {
+    if firm { EDGE_STEP_FIRM } else { EDGE_STEP }
+}
 
 /// How wide the edge is, in points: one.
 pub const EDGE_WIDTH: f32 = 1.0;
@@ -346,7 +368,7 @@ pub fn edge_ring(color: Hsla) -> BoxShadow {
 /// For a place that has no `Theme` but the colours of the component library's (a menu of `PopupMenu`); everything else calls
 /// `edge` or `edge_on`.
 pub fn edge_of(surface: Hsla, text: Hsla) -> Hsla {
-    mix(Hsla { a: 1.0, ..surface }, Hsla { a: 1.0, ..text }, EDGE_STEP)
+    mix(Hsla { a: 1.0, ..surface }, Hsla { a: 1.0, ..text }, edge_step(crate::access::increase_contrast()))
 }
 
 /// The colour of the edge of a box that is filled with `fill`. Law 1 (no stroke on a surface) is amended by the owner of 2026-10-18:

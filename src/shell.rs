@@ -71,6 +71,8 @@ pub(crate) fn for_next_time(old: &Config, new: &Config) -> Vec<&'static str> {
     if old.terminal.swap_ctrl_cmd != new.terminal.swap_ctrl_cmd {
         later.push("the swap of Control and Command");
     }
+    // The system's Reduce transparency and Increase contrast are read once, at the start, and the glass and the edges follow them
+    // then; `reduce_motion` is applied at once (`apply_config`).
     if old.font.family != new.font.family {
         later.push("the font");
     }
@@ -1290,6 +1292,14 @@ impl Shell {
                     workspace.update(cx, |workspace, cx| workspace.set_glass(new.glass, window, cx));
                 }
             }
+        }
+        // `reduce_motion` is the file's word over the system's: said again at once, in the two steps that are taken when the window is
+        // brought up (the system is read, then the file's word is put over it).
+        if new.reduce_motion != old.reduce_motion && !self.scripted {
+            crate::access::set_motion(new.reduce_motion);
+            gpui_kit::base::apply_system_reduce_motion(cx);
+            widgets::follow_the_system(cx);
+            cx.notify();
         }
         if new.rail.show != old.rail.show {
             self.rail.undismiss();

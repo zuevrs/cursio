@@ -52,7 +52,8 @@ The window's settings are on `⌘,` and write `~/.config/cursio/config.toml`, ke
 | Key | Default | What it does |
 | --- | --- | --- |
 | `theme` | `"auto"` | "auto" follows the system; "light" and "dark" fix it; or the id of a named look (Change Theme, in the palette, lists them); a look that came from another terminal is `imported-` and its name |
-| `glass` | `false` | Whether the desktop shows faintly through the window, blurred (macOS) |
+| `glass` | `false` | Whether the desktop shows faintly through the window, blurred (macOS). It is off while System Settings asks for Reduce transparency, and the edges of boxes and the dividers are firmer while it asks for Increase contrast (both are read when Cursio starts, so a switch turned later is taken up the next time) |
+| `reduce_motion` | `"auto"` | Whether the window moves less: `auto` follows System Settings (Accessibility, Display, Reduce motion), `on` and `off` are Cursio's own word over it. Read when Cursio starts, and again when the file changes |
 | `tabs` | `"horizontal"` | `horizontal` is a strip of tabs along the top, `vertical` the sidebar |
 | `agent_icons` | `"plain"` | How an agent's mark is drawn: `plain`, `brand` or `colour` |
 | `tab_facts` | branch and last message | What a tab says of itself under its name: any of `branch`, `ports`, `pr` and `last` |

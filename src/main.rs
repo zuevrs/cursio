@@ -124,6 +124,8 @@ mod atomic_file;
 
 // The window.
 #[cfg(feature = "gui")]
+mod access;
+#[cfg(feature = "gui")]
 mod actions;
 #[cfg(feature = "gui")]
 mod app;

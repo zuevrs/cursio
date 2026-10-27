@@ -7,7 +7,7 @@ use crate::macos;
 use crate::session::Session;
 use crate::shell::Shell;
 use crate::theme::{self, Appearance};
-use crate::{assets, controls, harness, rail_ui, summon, swap_keys, widgets};
+use crate::{access, assets, controls, harness, rail_ui, summon, swap_keys, widgets};
 use futures::StreamExt as _;
 use gpui_kit::{
     AppContext as _, Bounds, KeyBinding, Menu, MenuItem, OsAction, SystemMenuType, TitlebarOptions,
@@ -95,6 +95,8 @@ pub fn run() {
     application.on_reopen(|_| summon::send(summon::Command::Show));
     application.run(move |cx| {
         gpui_kit::init(cx);
+        // What the system says of contrast and transparency is read now, once; the file's word for motion is taken (`access.rs`).
+        access::start(config.reduce_motion);
         // What the system says of motion has been read into the app by now.
         widgets::follow_the_system(cx);
         // A scripted run takes its pictures a moment after, and wants them of how things end up: what glides in the
@@ -157,7 +159,7 @@ pub fn run() {
             .or_else(|| picked(state.appearance.clone().filter(|_| session.persistent())))
             .unwrap_or(config.theme)
             .scheme(system);
-        let glass = config.glass && theme::glass_supported();
+        let glass = access::glass_on(config.glass);
         let look = theme::Theme::from_scheme(scheme);
         theme::apply_component_theme(&if glass { look.glassy() } else { look }, cx);
         controls::tune(cx);

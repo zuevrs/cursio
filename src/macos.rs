@@ -308,6 +308,14 @@ fn own_pid() -> i32 {
     i32::try_from(std::process::id()).unwrap_or(-1)
 }
 
+/// What System Settings (Accessibility, Display) says now of Increase contrast and of Reduce transparency, in that order. Offscreen
+/// builds never ask, so that a picture does not depend on the settings of the Mac it was drawn on (`access::read`).
+#[cfg(not(feature = "offscreen"))]
+pub fn display_options() -> (bool, bool) {
+    let workspace = NSWorkspace::sharedWorkspace();
+    (workspace.accessibilityDisplayShouldIncreaseContrast(), workspace.accessibilityDisplayShouldReduceTransparency())
+}
+
 /// Takes the window off the screen again if it is on it, and leaves the app
 /// and the keyboard as they are. A window ordered in while the app is hidden
 /// brings back with it everything that hiding took away.
