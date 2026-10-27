@@ -10,8 +10,9 @@
 use super::*;
 use crate::handoff;
 
-/// The words that the quiet note ahead of the card begins with: `Continued with Codex · Summary`.
-pub(crate) const CONTINUED: &str = "Continued with ";
+/// The words that the quiet note ahead of the card begins with: `Continued with Codex · Summary` (they are `handoff`'s, which a seed of the
+/// conversation keeps the notes by: this file is only window).
+pub(crate) use crate::handoff::CONTINUED;
 
 /// How far ahead of the card the note may stand: the new session puts a few notes of its own between the two.
 const NEAR: usize = 24;

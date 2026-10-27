@@ -32,13 +32,19 @@ impl Seed {
     }
 }
 
-/// Builds the seed for a conversation cut at `keep` (`items[..keep]`).
+/// Builds the seed for a conversation cut at `keep` (`items[..keep]`). The notes of the window are not kept (they belong to the pane they were said
+/// in), except the divider of a switch of agent: the first message after it reads as a card only with it above, and a Thread that goes on a second
+/// time must not lose the line between the first two agents.
 pub fn seed(items: &[Item], keep: usize) -> Seed {
     let slice = &items[..keep.min(items.len())];
     let (from, kept) = slice
         .iter()
         .enumerate()
-        .filter(|(_, item)| matches!(item, Item::User { queued: false, .. } | Item::Said(_) | Item::Footer { .. }))
+        .filter(|(_, item)| match item {
+            Item::User { queued: false, .. } | Item::Said(_) | Item::Footer { .. } => true,
+            Item::Note { text, bad: false } => text.starts_with(crate::handoff::CONTINUED),
+            _ => false,
+        })
         .map(|(at, item)| (at, item.clone()))
         .unzip();
     let brief = Brief::from(&View { origin: Origin::default(), items: slice, changed: &[] });
@@ -186,3 +192,6 @@ mod tests {
         assert_eq!(second, "third question");
     }
 }
+
+#[cfg(test)]
+mod continued_tests;

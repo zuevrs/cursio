@@ -266,6 +266,10 @@ impl Builder {
     /// One thing of a conversation.
     pub fn push(&mut self, item: &Item) {
         match item {
+            // The pointer that opens a Thread that was continued is what the window told the agent, not what the person asked: where the work
+            // before it is in the rows it stands for those asks, and counting it too would make a third agent read it as one (and a Thread that
+            // went on twice lists the first pointer among its last asks). With nothing asked above it, it is all there is of where the work came from.
+            Item::User { text, queued: false, .. } if self.first.is_some() && carried_from(text).is_some() => {}
             Item::User { text, queued: false, .. } => self.asked(text),
             Item::Said(text) => self.said(text),
             Item::Plan(steps) => self.planned(steps),
@@ -670,6 +674,11 @@ pub struct Carried {
     pub folder: String,
     pub file: Option<PathBuf>,
 }
+
+/// The words that the quiet note of a switch begins with, `Continued with Codex · Summary`: the divider that a Thread that went on with another
+/// agent in its own pane has between the old messages and the new, and that the card of the pointer after it is told by (`chat_ui::carried`). A
+/// conversation that is seeded again (a third agent, a rewind) keeps the notes that begin so (`chat_restart::seed`).
+pub const CONTINUED: &str = "Continued with ";
 
 /// How `first_prompt` begins, and the words that stand round the path of the file in its first form and after the folder in its second.
 const CARRIED_LEAD: &str = "You are continuing work that was started in ";
@@ -1514,3 +1523,6 @@ mod cluster_cut_tests;
 
 #[cfg(test)]
 mod carried_tests;
+
+#[cfg(test)]
+mod pointer_asks_tests;
