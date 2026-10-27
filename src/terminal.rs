@@ -4,6 +4,7 @@
 
 use crate::chat::{self, ChatLog};
 use crate::chat_states::Ended;
+use crate::cmdblocks::long_fold::{self, Shown};
 use crate::cmdblocks::{Blocks, Part};
 use crate::config::ClipboardOsc52;
 use crate::marks;
@@ -104,6 +105,10 @@ fn selected_text<T: alacritty_terminal::event::EventListener>(term: &Term<T>) ->
 
 /// How many rows a selection may take up for `selected_rows` to read its text.
 const GLANCE_ROWS: usize = 40;
+
+/// How many blocks stay folded at once (`Terminal::folds`). A person folds the one in front of him and not a hundred, and each fold is
+/// looked for in the history on every frame that has one.
+const MOST_FOLDS: usize = 32;
 
 /// How many rows the selection takes up, or nothing when none is selected or it holds only blanks. The window asks it with every
 /// frame to put the buttons over a selection, and the text of a selection that is the whole history is megabytes, built while
@@ -225,6 +230,10 @@ pub struct Terminal {
     /// The shell has said a command was over: what it said is then the word on how long a command took, and the foreground
     /// program's change that says the same is not told again.
     commands_heard: bool,
+    /// The blocks that are folded to their first and last rows (`cmdblocks::OutputLens::Long`), each as `Block::started`, which
+    /// outlasts a scroll, a reflow and the history being let go of. Only what the person asked to fold is in it, and the oldest goes
+    /// when there are more than `MOST_FOLDS`. The grid keeps every row of a folded block: a fold changes which rows the pane shows.
+    folds: Vec<u64>,
     /// Whether the program is started as a terminal that speaks the Tern Surface Protocol (see `tsp`), which the server
     /// answers for it.
     pub tsp: bool,
@@ -461,6 +470,7 @@ impl Terminal {
             notify_commands: false,
             told_after: Some(COMMAND_TOLD_AFTER),
             commands_heard: false,
+            folds: Vec::new(),
             tsp: false,
             tsp_cards: true,
             tsp_session: crate::tsp::Session::default(),
@@ -1343,6 +1353,9 @@ impl Terminal {
     /// asked for that, once: the shell says each command's end once, and `osc` lets only the first of two through.
     fn command_done(&mut self, done: Finished, cx: &mut Context<Self>) {
         self.end_progress(cx);
+        // The pane is this tall as the output ends, which is what "longer than two screens" is said of (`OutputLens::Long`), whatever
+        // the pane is made later.
+        crate::cmdblocks::note_block_ended(done.started, done.ended, done.exit, usize::from(self.rows));
         if !self.tsp {
             self.tsp_session.finish_shell_command();
             if self.ask.as_ref().is_some_and(|a| a.id.is_some()) {
@@ -1854,6 +1867,57 @@ impl Terminal {
         Some(crate::blocks::apply_lens(&output, lens))
     }
 
+    /// Whether the block that began at `key` is folded to its first and last rows (`OutputLens::Long`).
+    pub fn is_folded(&self, key: u64) -> bool {
+        self.folds.contains(&key)
+    }
+
+    /// Folds the block that began at `key`, or shows it whole again. The grid is not touched: the pane shows other rows.
+    pub fn set_folded(&mut self, key: u64, folded: bool) {
+        self.folds.retain(|&at| at != key);
+        if folded {
+            self.folds.push(key);
+            if self.folds.len() > MOST_FOLDS {
+                self.folds.remove(0);
+            }
+        }
+    }
+
+    /// The folds that the pane draws: none while a picture stands in it, whose place is told in lines of the grid and which a fold would
+    /// leave in the wrong row. The folds are kept, and are drawn again when the pictures are gone.
+    pub fn shown_folds(&self) -> &[u64] {
+        if self.folds.is_empty() || self.images.lock().is_ok_and(|store| !store.placements().is_empty()) {
+            return &[];
+        }
+        &self.folds
+    }
+
+    /// What the pane shows when some blocks are folded: which row of the grid is on each row of the pane, and which rows stand for
+    /// the ones that are left out. Nothing when no block is folded, or the program has a screen of its own.
+    pub fn fold_screen(&self) -> Option<long_fold::Screen> {
+        let keys = self.shown_folds();
+        if keys.is_empty() {
+            return None;
+        }
+        long_fold::screen_of(&self.term.lock(), keys)
+    }
+
+    /// Scrolls the pane by `rows` of what it shows (up into the history when positive): a row that stands for a fold is one row, however
+    /// many lines of the grid it leaves out, so that the pane goes past it as past any other.
+    pub fn scroll_rows(&self, rows: i32) {
+        let keys = self.shown_folds();
+        let mut term = self.term.lock();
+        let lines = match long_fold::screen_of(&term, keys) {
+            Some(screen) => {
+                let grid = term.grid();
+                let anchor = term.screen_lines() as i32 - 1 - grid.display_offset() as i32;
+                long_fold::lines_for(&screen.hidden, grid.topmost_line().0, grid.bottommost_line().0, anchor, rows)
+            }
+            None => rows,
+        };
+        term.scroll_display(Scroll::Delta(lines));
+    }
+
     ///Builds a collapsed single-line `TransientPrompt` header for `tick` when `transient_prompts` is enabled
     /// and the prompt is a collapsible historical prompt.
     pub fn transient_prompt_for_tick(&self, tick: &crate::cmdblocks::Tick) -> Option<crate::cmdblocks::TransientPrompt> {
@@ -1873,14 +1937,34 @@ impl Terminal {
         Some(crate::cmdblocks::transient_tick_header(&term, tick, fallback_cwd.as_deref()))
     }
 
-    /// The visible screen as plain text, for tests and for "copy screen".
+    /// The visible screen as plain text, for tests and for "copy screen". A folded block is what the pane shows of it: its first and
+    /// last rows and the row that says how many are left out.
     pub fn screen_text(&self) -> String {
         let term = self.term.lock();
         let grid = term.grid();
         let offset = grid.display_offset() as i32;
+        let folded = (!self.folds.is_empty()).then(|| long_fold::screen_of(&term, &self.folds)).flatten();
+        // What each row of the pane is: a line of the grid, or the words of the row that stands for a fold (a row past the end of
+        // what a fold leaves is blank).
+        let shown: Vec<Option<Shown>> = match &folded {
+            Some(screen) => (0..grid.screen_lines()).map(|row| screen.rows.get(row).copied()).collect(),
+            None => (0..grid.screen_lines() as i32).map(|line| Some(Shown::Line(line - offset))).collect(),
+        };
         let mut out = String::new();
-        for line in 0..grid.screen_lines() as i32 {
-            let row = &grid[Line(line - offset)];
+        for shown in shown {
+            let line = match shown {
+                Some(Shown::Line(line)) => line,
+                Some(Shown::More(index)) => {
+                    out.push_str(&long_fold::more_text(folded.as_ref().map_or(0, |screen| screen.hidden[index].count())));
+                    out.push('\n');
+                    continue;
+                }
+                None => {
+                    out.push('\n');
+                    continue;
+                }
+            };
+            let row = &grid[Line(line)];
             let mut text = String::new();
             for column in 0..grid.columns() {
                 let cell = &row[Column(column)];

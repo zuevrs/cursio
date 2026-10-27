@@ -6,13 +6,15 @@
 //! what keeps a proportional text engine on a strict grid.
 
 use crate::blocks;
+use crate::cmdblocks::long_fold::{self, Screen, Shown};
 use crate::compose;
 use crate::cursor_kit;
 use crate::theme::to_hsla;
 use crate::view::{Geometry, TerminalView};
-use alacritty_terminal::index::Line;
+use alacritty_terminal::grid::{Dimensions, Grid, Indexed};
+use alacritty_terminal::index::{Column, Line, Point as GridPoint};
 use alacritty_terminal::term::TermMode;
-use alacritty_terminal::term::cell::Flags;
+use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor};
 use crate::termfont::{self, Look};
 use gpui_kit::{
@@ -22,6 +24,35 @@ use gpui_kit::{
     ShapedLine, SharedString, StrikethroughStyle, Style, TextAlign, TextRun, UnderlineStyle,
     Window, fill, font, point, px, quad, relative, size, BorderStyle,
 };
+
+/// The row of the pane that shows this line of the grid: by how far the pane is scrolled back, or, when blocks are folded, where the
+/// folds put it (`long_fold`). None for a line that a fold leaves out.
+fn row_on_pane(fold: Option<&Screen>, offset: i32, line: i32) -> Option<i32> {
+    match fold {
+        Some(screen) => screen.row_of(line).map(|row| row as i32),
+        None => Some(line + offset),
+    }
+}
+
+/// The cells of the rows that a fold leaves in the pane, each with the row it is drawn on. The emulator's own iterator reads the lines
+/// of the screen one for one, and cannot read the history that a fold pulls into the pane.
+fn folded_cells<'a>(grid: &'a Grid<Cell>, screen: &'a Screen) -> impl Iterator<Item = (i32, Indexed<&'a Cell>)> + 'a {
+    let columns = grid.columns();
+    screen
+        .rows
+        .iter()
+        .enumerate()
+        .filter_map(|(row, shown)| match shown {
+            Shown::Line(line) => Some((row as i32, *line)),
+            Shown::More(_) => None,
+        })
+        .flat_map(move |(row, line)| {
+            (0..columns).map(move |column| {
+                let point = GridPoint::new(Line(line), Column(column));
+                (row, Indexed { point, cell: &grid[point] })
+            })
+        })
+}
 
 /// What a cell is drawn as. A tab that was moved over is kept in the first cell
 /// of its gap, to be copied as a tab; it has no glyph, and a line shaped with
@@ -499,6 +530,9 @@ impl Element for TerminalElement {
 
         // Everything that needs the terminal's lock happens here, quickly.
         let term_arc = terminal.read(cx).term.clone();
+        // The blocks that are folded: the rows of the pane are then not the lines of the grid one for one (`long_fold`).
+        let fold_keys: Vec<u64> = terminal.read(cx).shown_folds().to_vec();
+        let fold: Option<Screen>;
         let mut builds: Vec<RowBuild> = (0..rows).map(|_| RowBuild::new(cols)).collect();
         let mut blocks_out = Vec::new();
         let mut underlines_out = Vec::new();
@@ -511,6 +545,7 @@ impl Element for TerminalElement {
         let shown_offset;
         {
             let term = term_arc.lock();
+            fold = long_fold::screen_of(&term, &fold_keys);
             let content = term.renderable_content();
             let display_offset = content.display_offset as i32;
             shown_offset = display_offset;
@@ -521,20 +556,24 @@ impl Element for TerminalElement {
             // Text being composed begins where the program's next character would go (see `compose`).
             if marked_text.as_ref().is_some_and(|text| !text.is_empty()) {
                 let grid = term.grid();
-                let line = grid.cursor.point.line.0 + display_offset;
+                let line = row_on_pane(fold.as_ref(), display_offset, grid.cursor.point.line.0).unwrap_or(0);
                 marked_from = Some(compose::begins_at((line.max(0) as usize, grid.cursor.point.column.0), grid.cursor.input_needs_wrap));
             }
 
             // Where a ligature is broken, so that what is edited there is seen as the letters it is.
             let cursor_cell = (ligatures && mode.contains(TermMode::SHOW_CURSOR) && cursor.shape != CursorShape::Hidden)
-                .then(|| (cursor.point.line.0 + display_offset, cursor.point.column.0));
+                .then(|| (row_on_pane(fold.as_ref(), display_offset, cursor.point.line.0).unwrap_or(-1), cursor.point.column.0));
 
             let mut last_fg: Option<(Color, Hsla)> = None;
             let default_bg = to_hsla(palette.bg);
             let mut last_contrast: Option<(Hsla, Hsla, Hsla)> = None;
             let mut last_custom_ul: Option<(usize, usize, usize, UnderlineKind, Hsla)> = None;
-            for indexed in content.display_iter {
-                let row_signed = indexed.point.line.0 + display_offset;
+            // Each cell with the row it is drawn on: the lines of the screen one for one, or the rows that the folds leave.
+            let cells: Box<dyn Iterator<Item = (i32, Indexed<&Cell>)> + '_> = match &fold {
+                Some(screen) => Box::new(folded_cells(term.grid(), screen)),
+                None => Box::new(content.display_iter.map(move |indexed| (indexed.point.line.0 + display_offset, indexed))),
+            };
+            for (row_signed, indexed) in cells {
                 let col = indexed.point.column.0;
                 if row_signed < 0 || row_signed as usize >= rows || col >= cols {
                     continue;
@@ -683,7 +722,7 @@ impl Element for TerminalElement {
             }
 
             if mode.contains(TermMode::SHOW_CURSOR) && cursor.shape != CursorShape::Hidden {
-                let row = cursor.point.line.0 + display_offset;
+                let row = row_on_pane(fold.as_ref(), display_offset, cursor.point.line.0).unwrap_or(-1);
                 if row >= 0 && (row as usize) < rows && cursor.point.column.0 < cols {
                     let cell = &term.grid()[cursor.point];
                     let wide = cell.flags.contains(Flags::WIDE_CHAR);
@@ -729,9 +768,12 @@ impl Element for TerminalElement {
             });
         }
 
+        // What a click, the wheel and a drag are told in is what this frame draws.
+        let drawn_fold = fold.clone();
+        self.view.update(cx, |view, _| view.fold = drawn_fold);
+
         // Text found by the find bar.
-        let top_line = -shown_offset;
-        let bottom_line = rows as i32 - 1 - shown_offset;
+        let (top_line, bottom_line) = fold.as_ref().and_then(Screen::lines).unwrap_or((-shown_offset, rows as i32 - 1 - shown_offset));
         let mut found = Vec::new();
         let find = self.view.read(cx).find.clone();
         if let Some(find) = find {
@@ -746,7 +788,10 @@ impl Element for TerminalElement {
                 let to = hit.end.line.0.min(bottom_line);
                 for line in from..=to {
                     if let Some(span) = hit.columns_on(Line(line), cols) {
-                        let row = (line + shown_offset) as usize;
+                        let Some(row) = row_on_pane(fold.as_ref(), shown_offset, line).filter(|row| *row >= 0 && (*row as usize) < rows) else {
+                            continue;
+                        };
+                        let row = row as usize;
                         found.push((
                             Bounds::new(
                                 cell_at(row, span.start),
@@ -766,7 +811,10 @@ impl Element for TerminalElement {
             let to = hovered.span.end.line.0.min(bottom_line);
             for line in from..=to {
                 if let Some(span) = hovered.span.columns_on(Line(line), cols) {
-                    let row = (line + shown_offset) as usize;
+                    let Some(row) = row_on_pane(fold.as_ref(), shown_offset, line).filter(|row| *row >= 0 && (*row as usize) < rows) else {
+                        continue;
+                    };
+                    let row = row as usize;
                     let at = cell_at(row, span.start);
                     link.push(Bounds::new(
                         point(at.x, at.y + px(cell_h - 2.0)),
@@ -887,7 +935,7 @@ impl Element for TerminalElement {
         let mut hint_cap = None;
         let mut hint_area = None;
         if let Some(found) = suggestion {
-            let row = (found.at.line.0 + shown_offset).max(0) as usize;
+            let row = row_on_pane(fold.as_ref(), shown_offset, found.at.line.0).unwrap_or(0).max(0) as usize;
             let col = found.at.column.0;
             let under_block = cursor.as_ref().is_some_and(|cursor| cursor.drawn.paint.fills_cell());
             let mut piece = |text: &str, color: Hsla, at: usize| {

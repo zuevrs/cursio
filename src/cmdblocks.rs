@@ -22,6 +22,8 @@ use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::{Term, TermMode};
 use std::time::Duration;
 
+pub mod long_fold;
+
 /// What the rows of a terminal say of themselves, which is all the shape of a block asks of them. The grid is one; a test
 /// that wants ten thousand blocks without drawing them is another.
 pub trait Rows {
@@ -348,7 +350,7 @@ pub enum Action {
     CopyCommand,
     CopyOutput,
     SelectOutput,
-    /// The block's lens (formatted JSON, folded frames), on or off: which one is `Tick::lens`.
+    /// The block's lens (formatted JSON, folded frames, folded long output), on or off: which one is `Tick::lens`.
     Lens,
 }
 
@@ -529,7 +531,7 @@ pub struct Tick {
     pub duration: Option<Duration>,
     /// Output row range `(first, last)` when the command printed output.
     pub output_range: Option<(Line, Line)>,
-    /// Smart output lens detected on the block's output (`Json` or `Stacktrace`).
+    /// Smart output lens detected on the block's output (`Json`, `Stacktrace`, or `Long` for a finished one that is over two screens).
     pub lens: Option<OutputLens>,
 }
 
@@ -641,6 +643,9 @@ pub enum OutputLens {
     Json,
     /// Rust, Python, or JavaScript/TypeScript stacktrace with foldable runtime/library frames.
     Stacktrace,
+    /// Output of a finished command that is longer than two screens (of the pane it ended in), which folds to its first and last
+    /// rows and one row that says how many are left out (`long_fold`). The others read the text; this one is told by its size.
+    Long,
 }
 
 impl OutputLens {
@@ -650,6 +655,8 @@ impl OutputLens {
             (OutputLens::Json, true) => "Raw JSON",
             (OutputLens::Stacktrace, false) => "Fold Frames",
             (OutputLens::Stacktrace, true) => "Unfold Frames",
+            (OutputLens::Long, false) => "Fold Long Output",
+            (OutputLens::Long, true) => "Unfold Long Output",
         }
     }
 
@@ -657,6 +664,7 @@ impl OutputLens {
         match self {
             OutputLens::Json => "block-lens-json-",
             OutputLens::Stacktrace => "block-lens-fold-",
+            OutputLens::Long => "block-lens-long-",
         }
     }
 }
@@ -679,6 +687,9 @@ struct LensCacheKey {
     column: u16,
     span_rows: i32,
     edge_hash: u64,
+    /// How tall the pane was when the block ended (`frozen_screen_rows`): "longer than two screens" is said of that, so a pane
+    /// that is resized later keeps the verdict, and a reflow, which changes `span_rows`, asks again.
+    screen_rows: usize,
 }
 
 #[derive(Default)]
@@ -712,6 +723,7 @@ fn cached_block_lens<T: EventListener>(
     first_out: Line,
     last_out: Line,
 ) -> Option<OutputLens> {
+    let screen_rows = frozen_screen_rows(mark, term.screen_lines());
     let key = LensCacheKey {
         started: mark.started,
         ended: mark.ended,
@@ -719,6 +731,7 @@ fn cached_block_lens<T: EventListener>(
         column: mark.column,
         span_rows: last_out.0 - first_out.0,
         edge_hash: hash_row_edges(term, first_out, last_out),
+        screen_rows,
     };
     if let Ok(mut cache) = LENS_CACHE.lock()
         && let Some(&cached) = cache.entries.get(&key)
@@ -728,7 +741,8 @@ fn cached_block_lens<T: EventListener>(
     }
     let sample_end = Line(last_out.0.min(first_out.0 + 200));
     let text = term.bounds_to_string(Point::new(first_out, Column(0)), Point::new(sample_end, term.last_column()));
-    let detected = detect_lens(&text);
+    // What the text says wins: a long JSON document or stacktrace keeps its own lens.
+    let detected = detect_lens(&text).or_else(|| long_lens(mark, first_out, last_out, screen_rows));
     if let Ok(mut cache) = LENS_CACHE.lock() {
         cache.misses += 1;
         if !cache.entries.contains_key(&key) {
@@ -749,6 +763,46 @@ fn cached_block_lens<T: EventListener>(
 #[cfg(test)]
 fn lens_cache_stats() -> (usize, usize) {
     LENS_CACHE.lock().map(|c| (c.hits, c.misses)).unwrap_or((0, 0))
+}
+
+/// How tall the pane was for each block that has been looked at once it had ended: the pane that the output ended in, which a
+/// later resize does not change (`long_fold::Seen`).
+static LONG_SEEN: std::sync::LazyLock<std::sync::Mutex<long_fold::Seen>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(long_fold::Seen::default()));
+
+fn long_id(started: Option<u64>, ended: Option<u64>, exit: Option<i32>) -> long_fold::BlockId {
+    long_fold::BlockId { started, ended, exit }
+}
+
+/// The shell said a command is over, in a pane of `rows` rows: that is the screen its output is measured against, whenever the
+/// block is looked at (a block that is looked at first much later, after its pane was resized, is measured against the pane as it is
+/// then, `frozen_screen_rows`).
+pub fn note_block_ended(started: Option<u64>, ended: u64, exit: Option<i32>, rows: usize) {
+    // A block that has no start has no lens of this kind to measure.
+    if started.is_none() {
+        return;
+    }
+    if let Ok(mut seen) = LONG_SEEN.lock() {
+        seen.screen_rows(long_id(started, Some(ended), exit), rows.max(1));
+    }
+}
+
+/// The height of the pane that this finished block is measured against: the one `note_block_ended` was told, or the pane's own
+/// height now, which is then kept.
+fn frozen_screen_rows(mark: &Mark, now: usize) -> usize {
+    let now = now.max(1);
+    match LONG_SEEN.lock() {
+        Ok(mut seen) => seen.screen_rows(long_id(mark.started, mark.ended, mark.exit), now),
+        Err(_) => now,
+    }
+}
+
+/// The lens of a block whose output is more than two screens of the pane it ended in, where no other lens reads it. A block the
+/// shell did not say when its output began has no name that a fold can be kept under, so it has none.
+fn long_lens(mark: &Mark, first_out: Line, last_out: Line, screen_rows: usize) -> Option<OutputLens> {
+    mark.started?;
+    let rows = usize::try_from(last_out.0 - first_out.0 + 1).ok()?;
+    long_fold::fold_plan(rows, screen_rows).map(|_| OutputLens::Long)
 }
 
 fn longest_backtick_run(text: &str) -> usize {
@@ -873,11 +927,13 @@ pub fn detect_lens(output: &str) -> Option<OutputLens> {
     None
 }
 
-/// Applies `lens` to `output`, returning either pretty-printed JSON or a stacktrace with folded library frames.
+/// Applies `lens` to `output`, returning pretty-printed JSON, a stacktrace with folded library frames, or long output with its
+/// middle left out.
 pub fn apply_lens(output: &str, lens: OutputLens) -> String {
     match lens {
         OutputLens::Json => format_json_lens(output).unwrap_or_else(|| output.trim().to_string()),
         OutputLens::Stacktrace => fold_stacktrace_frames(output),
+        OutputLens::Long => long_fold::folded_text(output),
     }
 }
 
@@ -1266,6 +1322,8 @@ fn is_plausible_branch_token(s: &str) -> bool {
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod long_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1945,6 +2003,8 @@ mod tests {
             column: 2,
             span_rows: 0,
             edge_hash: hash_row_edges(&shell.term, Line(1), Line(1)),
+            // The pane's own height, which is what is kept when nobody said how tall it was as the block ended.
+            screen_rows: shell.term.screen_lines(),
         };
         let (hits_before, misses_before) = lens_cache_stats();
         let first = ticks(&shell.term, Line(-200), Line(39));
