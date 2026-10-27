@@ -1,8 +1,9 @@
 //! Tests of the effort card, by topic, one file for each so that a worker who adds to one never collides with another: `stops` (which agents
 //! get a card, in what order, with which default), `geometry` (where the zones, the stops and the handle stand, and what a drag gives),
 //! `engine_time` (the show in time: pure, continuous, bounded, and each figure its own), `names` (the name of the lit level, cut whole) and `palette`
-//! (the colours of a cell of the show on every scheme and for every look), `landing` (the curves of an arrival: the heat, the swell, the ring and the sparkles),
-//! `rainbow` (Claude's moving rainbow: the word and the grid, on every scheme), `figures` (what a figure of the show does in time, as the video's does)
+//! (the colours of a cell of the show on every scheme and for every look), `landing` (the curves of an arrival: the heat, the swell, the ring and the fill), `sparkles` (the icons and the dotted rays that a landing throws, and the trickle after it),
+//! `rainbow` (Claude's moving rainbow: the word and the grid, on every scheme), `figures` (what a figure of the show does in time, as the video's does),
+//! `signatures` (the small things of each kind that leave the handle: how many, when, how far, and that none is the same as another kind's)
 //! and `resting_mark` (the agent's mark at the first stop, on the bare well).
 
 mod engine_time;
@@ -12,5 +13,7 @@ mod landing;
 mod names;
 mod palette;
 mod rainbow;
-mod stops;
 mod resting_mark;
+mod signatures;
+mod sparkles;
+mod stops;

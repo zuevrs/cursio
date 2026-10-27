@@ -8,15 +8,18 @@
 //! The canvas itself is `ROOM` points bigger than the track on every side, so that the ring of a landing is drawn over the rows of the card
 //! round the track (`build64_effort_show_details`, s1) and is not cut at the track's edge; nothing in it is pressed, and it is not in the layout.
 
-use super::arrival::{self, Glint, Sparkle};
+use super::arrival;
 use super::colours::{self, Colours};
 use super::drag;
 use super::name;
 use super::engine::{self, ROWS};
 use super::rays::{self, Ray};
+use super::signatures::{self, Piece, Thing, Tone};
+use super::sparkles::{self, DottedRay, Glyph, Twinkler};
 use crate::design;
 use crate::theme;
 use crate::vendors::effort_look::{Handle, Show};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
 use gpui_kit::{
     App, Bounds, BorderStyle, BoxShadow, ContentMask, Corners, Hsla, IntoElement, PathBuilder, Pixels, Point, SharedString, Styled, TransformationMatrix, Window, canvas,
     fill, hsla, linear_color_stop, linear_gradient, point, px, quad, size,
@@ -46,8 +49,9 @@ const SOFT: f32 = 26.0;
 pub const TOP_FROM: f32 = 0.999;
 /// How far behind the front of a sweep the glow of it trails over the grid.
 const TRAIL: f32 = 22.0;
-/// How far round the track on every side the canvas reaches: the ring of a landing is 64 points from the middle of the handle at its end, and
-/// the sparkles stay within 30, so this is the room of the rows round the track that they are drawn over.
+/// How far round the track on every side the canvas reaches: the ring of a landing is 64 points from the middle of the handle at its end, the
+/// icons of `sparkles` are born up to 21.5 points out and drift at most 7 points a second for under two seconds, and the things of `signatures`
+/// are pinned to stay inside it (`tests/signatures.rs`), so this is the room of the rows round the track that they are drawn over.
 pub const ROOM: f32 = 72.0;
 /// How big the agent's mark is on the handle, in points: the video's creature is about as wide as the handle, and the marks are drawn in a box
 /// of their own that has some air round the figure.
@@ -74,6 +78,9 @@ pub struct ShowFrame {
     pub ground: f32,
     /// Whether the show moves (motion is wanted, the window is in front): the sparkles are drawn only for one that does.
     pub alive: bool,
+    /// Whether the handle came to the top stop by a move that was seen and is still there: the first wave of icons and the dotted rays are a
+    /// landing's, so a card opened at the top stop, or a menu opened there again, has only the trickle of icons that goes on (`sparkles`).
+    pub landed: bool,
     /// Whether the grid is a rainbow, a hue for each column that turns with `t` (Claude's `Ultrathink`).
     pub rainbow: bool,
 }
@@ -205,39 +212,154 @@ fn front_of_sweep(c: &Colours, bounds: Bounds<Pixels>, cover: f32, window: &mut 
 /// How far behind the handle the fill fades from full to its thin end, in points: the video's fill is bright at the handle and nearly clear about
 /// this far back (measured at its lower stops, where the same fade is seen over a track not yet full).
 const FADE_LEN: f32 = 130.0;
+/// How the fill's share of its head's colour rises from the thin end to the handle, as a power of the way along (`build73_effort_signatures`, t3):
+/// the video's is 0.12 at the left end and 0.61 at the middle of the track with the handle three quarters along, a straight rise has 0.43 there.
+/// The places along the fade where the three straight pieces of it meet (`FILL_PIECES`, 0 the thin end, 1 the handle).
+const FILL_CURVE: f32 = 0.55;
+const FILL_PIECES: [f32; 4] = [0.0, 0.15, 0.40, 1.0];
+/// How strong the dot of a stop that the fill has passed is at the most, 0 to 1 (the video's reads about half as bright above the fill as a dot of
+/// ours that came to full: 90 in luminance over the fill against 183).
+const PASSED_DOT: f32 = 0.5;
 
-/// One sparkle, `handle` the middle of the handle it stands off from by its own `dx` and `dy`: a plus of two thin bars, a star (the plus and four
-/// dots between its arms) or a cross (a row of small squares on each diagonal). They are quads and not paths, so that a frame with a dozen of
-/// them costs no more than a dozen small cells.
-fn sparkle(window: &mut Window, handle: Point<Pixels>, spark: &Sparkle, ink: Hsla) {
-    let at = |dx: f32, dy: f32| point(handle.x + px(spark.dx + dx), handle.y + px(spark.dy + dy));
-    let ink = faded(ink, spark.alpha);
-    let (long, thin) = (spark.size, (spark.size * 0.15).max(0.8));
-    let dot = |window: &mut Window, dx: f32, dy: f32, edge: f32| {
-        window.paint_quad(fill(Bounds::new(at(dx - edge / 2.0, dy - edge / 2.0), size(px(edge), px(edge))), ink).corner_radii(px(edge / 2.0)));
+/// The fill `along` the fade (0 the thin end, 1 the handle): its colour and its strength on the curve, `left` of them while the dark ground of the
+/// show has not taken the place of the fill.
+fn fill_at(c: &Colours, along: f32, left: f32) -> Hsla {
+    let shaped = along.clamp(0.0, 1.0).powf(FILL_CURVE);
+    faded(theme::mix(c.fill_from, c.fill_to, shaped), (colours::FILL_LEFT + (1.0 - colours::FILL_LEFT) * shaped) * left)
+}
+
+/// One icon of `sparkles`, `centre` the middle of the handle it stands off from by its own `dx` and `dy`: the strokes of an asterisk, a plus or a
+/// cross as ONE thin path (the window's own stroke of a line, which is smooth at any turn where a quad is a staircase), a lone dot as a small disc.
+fn twinkler(window: &mut Window, centre: Point<Pixels>, icon: &Twinkler, ink: Hsla) {
+    let ink = faded(ink, icon.alpha);
+    if icon.glyph == Glyph::Dot {
+        let edge = sparkles::DOT;
+        window.paint_quad(fill(Bounds::new(at(centre, icon.dx - edge / 2.0, icon.dy - edge / 2.0), size(px(edge), px(edge))), ink).corner_radii(px(edge / 2.0)));
+        return;
+    }
+    let mut path = PathBuilder::stroke(px(sparkles::STROKE));
+    for (from, to) in sparkles::strokes(icon.glyph, icon.size, icon.turn) {
+        path.move_to(at(centre, icon.dx + from.0, icon.dy + from.1));
+        path.line_to(at(centre, icon.dx + to.0, icon.dy + to.1));
+    }
+    if let Ok(built) = path.build() {
+        window.paint_path(built, ink);
+    }
+}
+
+/// The dotted rays of a landing, each a row of tiny discs from `from` points out of the middle of the handle, three points apart, the outer ones
+/// stronger (the video's rows end in their brightest dot).
+fn paint_dotted(window: &mut Window, centre: Point<Pixels>, list: &[DottedRay], ink: Hsla) {
+    let edge = sparkles::RAY_DOT;
+    for ray in list {
+        let (sin, cos) = ray.angle.sin_cos();
+        for i in 0..ray.dots {
+            let reach = ray.from + sparkles::RAY_PITCH * i as f32;
+            let along = if ray.dots > 1 { i as f32 / (ray.dots - 1) as f32 } else { 1.0 };
+            window.paint_quad(fill(Bounds::new(at(centre, cos * reach - edge / 2.0, sin * reach - edge / 2.0), size(px(edge), px(edge))), faded(ink, ray.alpha * (0.45 + 0.55 * along))).corner_radii(px(edge / 2.0)));
+        }
+    }
+}
+
+/// One piece of `signatures`, `centre` the middle of the handle it stands off from by its own `x` and `y`: filled squares and dots, thin rings, a
+/// star as one small filled path, strokes as ONE thin path, a hairline as two gradients that fade as they go out, and the agent's own mark again.
+fn paint_thing(window: &mut Window, centre: Point<Pixels>, piece: &Thing, ink: Hsla, logo: Option<&'static str>, cx: &mut App) {
+    let (x, y, edge) = (piece.x, piece.y, piece.size);
+    let ink = faded(ink, piece.alpha);
+    let square = |across: f32| Bounds::new(at(centre, x - across / 2.0, y - across / 2.0), size(px(across), px(across)));
+    let strokes = |window: &mut Window, width: f32, ends: &[((f32, f32), (f32, f32))]| {
+        let mut path = PathBuilder::stroke(px(width));
+        for (from, to) in ends {
+            path.move_to(at(centre, x + from.0, y + from.1));
+            path.line_to(at(centre, x + to.0, y + to.1));
+        }
+        if let Ok(built) = path.build() {
+            window.paint_path(built, ink);
+        }
     };
-    let bars = |window: &mut Window| {
-        window.paint_quad(fill(Bounds::new(at(-long / 2.0, -thin / 2.0), size(px(long), px(thin))), ink).corner_radii(px(thin / 2.0)));
-        window.paint_quad(fill(Bounds::new(at(-thin / 2.0, -long / 2.0), size(px(thin), px(long))), ink).corner_radii(px(thin / 2.0)));
-    };
-    match spark.kind {
-        Glint::Plus => bars(window),
-        Glint::Star => {
-            bars(window);
-            for (sx, sy) in [(-1.0_f32, -1.0_f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-                dot(window, sx * long * 0.27, sy * long * 0.27, thin * 1.3);
+    match piece.piece {
+        Piece::Square => window.paint_quad(fill(square(edge), ink).corner_radii(px(0.4))),
+        Piece::Dot => window.paint_quad(fill(square(edge), ink).corner_radii(px(edge / 2.0))),
+        Piece::Bubble => {
+            window.paint_quad(quad(square(edge), px(edge / 2.0), Hsla { a: 0.0, ..ink }, 1.0, ink, BorderStyle::Solid));
+            let glint = 0.9;
+            let at_glint = Bounds::new(at(centre, x - edge * 0.2 - glint / 2.0, y - edge * 0.2 - glint / 2.0), size(px(glint), px(glint)));
+            window.paint_quad(fill(at_glint, ink).corner_radii(px(glint / 2.0)));
+        }
+        Piece::Ellipse => {
+            let (long, short) = (edge, edge * 0.32);
+            let (sin, cos) = piece.turn.sin_cos();
+            let mut path = PathBuilder::stroke(px(0.8));
+            for i in 0..=ELLIPSE_STEPS {
+                let a = TAU * i as f32 / ELLIPSE_STEPS as f32;
+                let (ex, ey) = (long * a.cos(), short * a.sin());
+                let here = at(centre, x + ex * cos - ey * sin, y + ex * sin + ey * cos);
+                if i == 0 {
+                    path.move_to(here);
+                } else {
+                    path.line_to(here);
+                }
+            }
+            if let Ok(built) = path.build() {
+                window.paint_path(built, ink);
             }
         }
-        Glint::Cross => {
-            dot(window, 0.0, 0.0, thin * 1.5);
-            for step in [0.17_f32, 0.36] {
-                for (sx, sy) in [(-1.0_f32, -1.0_f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-                    dot(window, sx * long * step, sy * long * step, thin * 1.2);
+        Piece::Star => {
+            let mut path = PathBuilder::fill();
+            for i in 0..8 {
+                let (sin, cos) = (i as f32 * FRAC_PI_4 - FRAC_PI_2).sin_cos();
+                let reach = if i % 2 == 0 { edge / 2.0 } else { edge * 0.14 };
+                let here = at(centre, x + cos * reach, y + sin * reach);
+                if i == 0 {
+                    path.move_to(here);
+                } else {
+                    path.line_to(here);
                 }
+            }
+            path.close();
+            if let Ok(built) = path.build() {
+                window.paint_path(built, ink);
+            }
+        }
+        Piece::Plus => strokes(window, 0.8, &sparkles::strokes(Glyph::Plus, edge, 0.0)),
+        Piece::Stroke => {
+            let (sin, cos) = piece.turn.sin_cos();
+            strokes(window, 0.8, &[((-cos * edge / 2.0, -sin * edge / 2.0), (cos * edge / 2.0, sin * edge / 2.0))]);
+        }
+        Piece::Pi => strokes(window, 0.9, &signatures::pi_strokes(edge)),
+        Piece::Hair => {
+            let (root, dim) = (HANDLE / 2.0 + 1.0, Hsla { a: 0.0, ..ink });
+            let along_x = piece.turn == 0.0;
+            for way in [-1.0_f32, 1.0] {
+                let (near, far) = (way * root, way * (root + edge));
+                let (low, high) = (near.min(far), near.max(far));
+                // The gradient runs the way of the page (left to right, top to bottom): the strong end is the one at the handle.
+                let (first, second) = if way > 0.0 { (ink, dim) } else { (dim, ink) };
+                let (angle, bounds) = if along_x {
+                    (90.0, Bounds::new(at(centre, low, -HAIR / 2.0), size(px(high - low), px(HAIR))))
+                } else {
+                    (180.0, Bounds::new(at(centre, -HAIR / 2.0, low), size(px(HAIR), px(high - low))))
+                };
+                window.paint_quad(fill(bounds, linear_gradient(angle, linear_color_stop(first, 0.0), linear_color_stop(second, 1.0))));
+            }
+        }
+        Piece::Mark => {
+            // The mark is drawn in a box that has air round the figure, so the box is bigger than the figure's height that `size` says.
+            let across = edge * MARK_BOX;
+            match logo {
+                Some(path) => {
+                    let _ = window.paint_svg(square(across), SharedString::from(path), None, TransformationMatrix::unit(), ink, cx);
+                }
+                None => window.paint_quad(fill(square(edge * 0.6), ink).corner_radii(px(edge / 4.0))),
             }
         }
     }
 }
+
+/// How many segments the tilted ring of an orbit has, how thick a hairline is, and how much bigger than the figure the box of a mark is.
+const ELLIPSE_STEPS: usize = 36;
+const HAIR: f32 = 0.7;
+const MARK_BOX: f32 = 1.35;
 
 /// The rays of the show, each a thin tapered triangle that leaves the edge of the handle, `centre` its middle, and points where the ray says: a
 /// path is a few triangles of the window's own tessellation, which for fourteen of them costs less than the cells do.
@@ -294,17 +416,27 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
             let blend = FADE_LEN.min(reach);
             let rest = reach - blend;
             let from = faded(c.fill_from, colours::FILL_LEFT * fill_left);
-            let to = faded(c.fill_to, fill_left);
             if rest > 0.0 {
                 let far_end = Corners { top_left: radius, top_right: px(0.0), bottom_right: px(0.0), bottom_left: radius };
                 window.paint_quad(fill(boxed(origin, 0.0, 0.0, rest, height), from).corner_radii(far_end));
             }
-            // The end at the handle is a full round cap, the video's: the fill grows as a bar with a round head.
+            // The fade is concave, as the video's is (at the middle of the track it has 0.61 of the colour of its head and 0.12 at the left end, where a
+            // straight fade has 0.43): it is drawn as three straight pieces whose ends are on the curve `along^FILL_CURVE`, the one that is at the handle
+            // ending in a full round cap, the video's: the fill grows as a bar with a round head.
             let cap = px(height / 2.0);
             let far = if rest > 0.0 { px(0.0) } else { radius };
-            let round_head = Corners { top_left: far, top_right: cap, bottom_right: cap, bottom_left: far };
-            let gradient = linear_gradient(90.0, linear_color_stop(from, 0.0), linear_color_stop(to, 1.0));
-            window.paint_quad(fill(boxed(origin, rest, 0.0, blend, height), gradient).corner_radii(round_head));
+            let last = FILL_PIECES.len() - 2;
+            for piece in 0..=last {
+                let (a, b) = (FILL_PIECES[piece], FILL_PIECES[piece + 1]);
+                let corners = Corners {
+                    top_left: if piece == 0 { far } else { px(0.0) },
+                    bottom_left: if piece == 0 { far } else { px(0.0) },
+                    top_right: if piece == last { cap } else { px(0.0) },
+                    bottom_right: if piece == last { cap } else { px(0.0) },
+                };
+                let gradient = linear_gradient(90.0, linear_color_stop(fill_at(c, a, fill_left), 0.0), linear_color_stop(fill_at(c, b, fill_left), 1.0));
+                window.paint_quad(fill(boxed(origin, rest + a * blend, 0.0, (b - a) * blend, height), gradient).corner_radii(corners));
+            }
         }
         // The stops: a dot for each, a tick for the agent's own default. The one under the handle is not drawn, nor one that the grid has reached.
         for index in 0..track.stops {
@@ -319,14 +451,14 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
             let ink = if x < handle_x {
                 let reach = (handle_x + HANDLE / 2.0 + GAP / 2.0).min(width);
                 let blend = FADE_LEN.min(reach);
-                let along = ((x - (reach - blend)) / blend).clamp(0.0, 1.0);
+                let along = ((x - (reach - blend)) / blend).clamp(0.0, 1.0).powf(FILL_CURVE);
                 let ground = theme::over(Hsla { a: colours::FILL_LEFT + (1.0 - colours::FILL_LEFT) * along, ..theme::mix(c.fill_from, c.fill_to, along) }, c.well);
                 c.dot_over(ground)
             } else {
                 c.dot_on_well
             };
             let reached = if x < handle_x { ((handle_x - x) / 14.0).clamp(0.0, 1.0) } else { 0.0 };
-            let ink = Hsla { a: ink.a + (1.0 - ink.a) * reached * reached * (3.0 - 2.0 * reached), ..ink };
+            let ink = Hsla { a: ink.a + (ink.a.max(PASSED_DOT) - ink.a) * reached * reached * (3.0 - 2.0 * reached), ..ink };
             let (w, h) = if track.default == Some(index) { (2.0, height - 6.0) } else { (2.9, 2.9) };
             window.paint_quad(fill(boxed(origin, x - w / 2.0, middle - h / 2.0, w, h), faded(ink, fill_left * (1.0 - gone))).corner_radii(px(1.0)));
         }
@@ -429,11 +561,43 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
         let edge = boxed(origin, handle_x - ring.radius, middle - ring.radius, across, across);
         window.paint_quad(quad(edge, px(ring.radius), Hsla { a: 0.0, ..c.glow }, ring.stroke, faded(c.cell_hot, ring.alpha), BorderStyle::Solid));
     }
-    if let (Some(show), true) = (track.show.filter(|show| show.alive), at_top) {
+    // The icons and the kind's own things stand round the handle while the show runs at the top stop. As the handle leaves it they FALL IN, the
+    // reverse of what a landing throws (`build73_effort_signatures`, t4): the grid folds back, and they are drawn from the clock as it was, closer to
+    // the handle and fainter the less of the grid is left (`pull`, 1 at the top stop and 0 when the grid is gone).
+    let standing = match track.show {
+        Some(show) if show.alive && at_top => Some((show, 1.0_f32)),
+        Some(show) if !show.alive && !at_top && show.cover > 0.0 && show.cover < 1.0 => Some((show, show.cover)),
+        _ => None,
+    };
+    if let Some((show, pull)) = standing {
+        let (reach, strength) = (pull, pull * pull);
         let centre = at(origin, handle_x, middle);
-        let ink = theme::mix(c.cell_on, c.cell_hot, 0.25);
-        for spark in arrival::sparkles(show.seed, show.t, landing.is_some()) {
-            sparkle(window, centre, &spark, ink);
+        let grammar = sparkles::flavour(show.kind);
+        // The icons are the handle's own colour, lightened on a dark scheme (the video's are its peach drawn paler), and cream as they are born.
+        let tint = if c.dark { theme::mix(c.mark_on_ground, hsla(0.0, 0.0, 1.0, 1.0), 0.45) } else { c.mark_on_ground };
+        let mut dotted = sparkles::dotted_rays(show.seed, show.landed.then_some(show.t), grammar);
+        if show.kind == Show::Comet {
+            dotted.extend(sparkles::comet_dots(show.seed, show.t));
+        }
+        for ray in &mut dotted {
+            (ray.from, ray.alpha) = (ray.from * reach, ray.alpha * strength);
+        }
+        paint_dotted(window, centre, &dotted, tint);
+        for icon in sparkles::twinklers(show.seed, show.t, show.landed, grammar) {
+            let icon = Twinkler { dx: icon.dx * reach, dy: icon.dy * reach, alpha: icon.alpha * strength, ..icon };
+            twinkler(window, centre, &icon, theme::mix(tint, c.cell_hot, 0.5 * icon.warm));
+        }
+        // The kind's own small things (`signatures`) are over the icons: the tint of the icons, the look's hot colour, or white on a dark scheme and
+        // the look's hot colour on a light one (white would not be seen there).
+        let white = if c.dark { hsla(0.0, 0.0, 1.0, 1.0) } else { c.cell_hot };
+        for piece in signatures::things(show.kind, show.seed, show.t, show.landed, width, engine::columns_for(width, PITCH)) {
+            let ink = match piece.tone {
+                Tone::Tint => tint,
+                Tone::Hot => c.cell_hot,
+                Tone::White => white,
+            };
+            let piece = Thing { x: piece.x * reach, y: piece.y * reach, alpha: piece.alpha * strength, ..piece };
+            paint_thing(window, centre, &piece, ink, track.logo, cx);
         }
     }
     if track.halo > 0.0 {
