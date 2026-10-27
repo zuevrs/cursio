@@ -12,7 +12,7 @@ impl ChatView {
     }
 
     /// A word of the window's own in the thread: in the tone of a note, which is quiet, and not of an error, which is red.
-    fn quiet(&mut self, words: &str, cx: &mut Context<Self>) {
+    pub(super) fn quiet(&mut self, words: &str, cx: &mut Context<Self>) {
         self.terminal.update(cx, |terminal, cx| terminal.chat_put(Item::Note { text: words.to_string(), bad: false }, cx));
         self.sync(cx);
         self.list.update(cx, |list, cx| list.scroll_to_end(cx));
@@ -55,12 +55,19 @@ impl ChatView {
                 self.say_where_it_is(name, &talk, cx);
                 true
             }
+            // A window of the agent's own screen that the Thread draws itself: it comes over the Thread, and the words after its name are what it is
+            // searched for.
+            Said::Sheet(sheet, words) => {
+                self.spent(text, window, cx);
+                self.open_sheet(sheet, &words, window, cx);
+                true
+            }
         }
     }
 
     /// A command of the agent's own screen that is typed with files in the message: the files are no reason for the model to be told it in
     /// words. The Thread says where it is, and the field keeps the words and the files, which nothing was done with. Whether it was one.
-    pub(super) fn hold_screen_command(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
+    pub(super) fn hold_screen_command(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !text.starts_with('/') {
             return false;
         }
@@ -69,6 +76,11 @@ impl ChatView {
         match chat_offer::said(&talk, &skills, text) {
             Said::Away(name) | Said::Held(name) => {
                 self.say_where_it_is(name, &talk, cx);
+                true
+            }
+            // The window opens over the Thread, and the words and the files stay in the field, which nothing was done with.
+            Said::Sheet(sheet, words) => {
+                self.open_sheet(sheet, &words, window, cx);
                 true
             }
             _ => false,
@@ -104,6 +116,11 @@ impl ChatView {
                 if let Some(talk) = self.talk(cx) {
                     self.run_away(away, &text, &talk, window, cx);
                 }
+                true
+            }
+            Offer::Window(sheet) => {
+                self.spent(&text, window, cx);
+                self.open_sheet(*sheet, "", window, cx);
                 true
             }
             _ => false,
@@ -227,6 +244,7 @@ impl ChatView {
         match chat_offer::tier3_action(talk.terminal(), away.name) {
             Tier3Action::OpenTerminal if away.terminal => cx.emit(ChatEvent::OpenTerminal),
             Tier3Action::OpenTerminal => self.quiet(&chat_offer::away_words(&talk.who, away.name, false), cx),
+            Tier3Action::Sheet(sheet) => self.open_sheet(sheet, "", window, cx),
         }
     }
 }

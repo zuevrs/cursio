@@ -191,6 +191,10 @@ impl ChatView {
     pub(crate) fn find_by_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(open) = &self.omp_sheet {
             open.sheet.update(cx, |sheet, cx| sheet.look(window, cx));
+        } else if let Some(open) = &self.picker_sheet {
+            // The picker has a search of its own: the key takes the keyboard to it, and the find of the Thread behind it is not for the person.
+            let focus = open.sheet.read(cx).search_focus(cx);
+            window.focus(&focus, cx);
         } else if self.agent_sheet.is_none() {
             self.open_find(window, cx);
         }

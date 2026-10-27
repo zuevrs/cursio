@@ -92,6 +92,8 @@ mod omp_settings;
 pub(crate) use omp_settings::Door as OmpDoor;
 #[cfg(test)]
 pub(crate) use omp_settings::stand_in_for_omp;
+// The windows that omp opens on its own screen (its sessions to go back to, its models), drawn over the Thread as ONE sheet (`build66_omp_overlays`).
+mod omp_sheets;
 mod page;
 // A long text that is pasted into the field is one chip over it (`build15_paste_chip`), and not a page of words in it.
 mod paste_chip;
@@ -491,6 +493,7 @@ fn offer_icon(offer: &Offer) -> &'static str {
         },
         Offer::Builtin(_) | Offer::Pick(_) => assets::COMMAND,
         Offer::TerminalOnly(_) => assets::PROMPT,
+        Offer::Window(_) => assets::HISTORY,
     }
 }
 
@@ -705,6 +708,8 @@ pub enum ChatEvent {
     /// An offer of the ask of a pane of that roster was pressed (`family_bar`): the window presses it as the Board's card presses the same
     /// offer (`Workspace::family_choose`), and nothing is typed into the pane.
     FamilyChoose(u32, crate::family::Press),
+    /// A session of omp was chosen in the window of its sessions (`omp_sheets`): the window goes back to it, in a new tab.
+    ResumeOmp(Box<crate::sessions::Past>),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -845,6 +850,8 @@ pub struct ChatView {
     omp_sheet: Option<omp_settings::Open>,
     /// The settings sheet of another agent (not omp) over this Thread, while it is open (see `agent_sheet`).
     agent_sheet: Option<agent_sheet::Open>,
+    /// The picker over this Thread (omp's sessions, its models), while it is open (see `omp_sheets`).
+    picker_sheet: Option<omp_sheets::Open>,
     /// Pictures that were not attached because the agent takes none (see `Event::Takes`): each is offered as a path instead, as a pill
     /// over the field, until it is taken, or the message is sent.
     path_offers: Vec<String>,
@@ -1354,6 +1361,7 @@ impl ChatView {
             offering: None,
             omp_sheet: None,
             agent_sheet: None,
+            picker_sheet: None,
             path_offers: Vec::new(),
             states,
             index: None,

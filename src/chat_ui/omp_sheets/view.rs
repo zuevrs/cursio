@@ -1,0 +1,946 @@
+//! The window of the picker sheet: a layer over the Thread that `ChatView` holds while it is open, the one drawing of omp's `picker` for the
+//! sessions to resume and the models to switch to. It is drawn from `Props` (`picker.rs`: the rows, their groups, the facts in columns, the
+//! actions of the foot) and from what the person has typed; it reads no file and asks omp nothing: what is to be read is asked of the
+//! Thread through `SheetEvent`, and what comes back is handed in (`set_props`, `set_glance`, `fail`).
+
+use super::picker::{self, Action, Badge, Chip, Do, Glance, Item, Layout, Line, Means, Mood, Props, Shown};
+use super::resume::Scope;
+use crate::assets;
+use crate::controls::{self, FieldState};
+use crate::design::card as anatomy;
+use crate::design::{self, Surface as _, Tone};
+use crate::field::{Field, FieldEvent};
+use crate::probe::{forget_named, named};
+use crate::scale::{self, px};
+use crate::theme::Theme;
+use crate::widgets;
+use crate::workspace::glyph;
+use gpui_kit::component::Disableable as _;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, AppContext as _, ClickEvent, Context, Div, Entity, EventEmitter, FocusHandle, FontWeight, Hsla, InteractiveElement, IntoElement, KeyDownEvent,
+    MouseButton, MouseDownEvent, ParentElement, Render, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Subscription, Task, Window, canvas, div,
+};
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::time::Duration;
+
+/// How far the sheet keeps from the edges of a small pane, in design points.
+const MARGIN: f32 = controls::LG;
+/// How tall a card of the list is, with one line and with two; a line of a list of facts.
+const CARD_ONE: f32 = 40.0;
+const CARD_TWO: f32 = 54.0;
+const LINE: f32 = 32.0;
+/// The room a group's heading takes.
+const HEAD_ROOM: f32 = 28.0;
+/// The preview at the side is this wide at most, and a sheet narrower than `SIDE_FROM` has none (the list takes the width).
+const SIDE_WIDTH: f32 = 420.0;
+const SIDE_FROM: f32 = 760.0;
+/// How long the lit row rests before its preview is asked for: an arrow held down passes many rows and reads none of them.
+const REST: Duration = Duration::from_millis(60);
+/// How many rows an arrow of a page moves.
+const PAGE: isize = 8;
+
+pub(super) enum SheetEvent {
+    /// The sheet is over: Esc with no words in the search, the button, a click beside the card.
+    Close,
+    /// A row was picked, the way the foot's main button picks it (`Do::Pick`) or the other one (`Do::PickOther`).
+    Pick(String, Do),
+    /// The other view of the list was asked for.
+    Scope(Scope),
+    /// The row that is lit has no preview yet: it is to be read.
+    Glance(String),
+}
+
+/// What the list is doing: reading, or has what it lists, or could not.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Load {
+    Reading,
+    Ready,
+    Failed(String),
+}
+
+pub(in crate::chat_ui) struct PickerSheet {
+    theme: Theme,
+    mono: SharedString,
+    /// The beginning of the names this sheet gives its controls: `omp-resume`, `omp-models`.
+    name: &'static str,
+    props: Props,
+    load: Load,
+    scope: Scope,
+    search: Entity<Field>,
+    shown: Shown,
+    /// The row that is lit, as an index in `props.items`.
+    lit: Option<usize>,
+    /// What the pane of the preview says of rows, by their ids.
+    glances: HashMap<String, Glance>,
+    resting: Option<Task<()>>,
+    pub(in crate::chat_ui) focus: FocusHandle,
+    scroll: ScrollHandle,
+    room: Rc<Cell<(f32, f32)>>,
+    _search_changes: Subscription,
+}
+
+impl EventEmitter<SheetEvent> for PickerSheet {}
+
+pub(in crate::chat_ui) struct Open {
+    pub(in crate::chat_ui) sheet: Entity<PickerSheet>,
+    pub(in crate::chat_ui) _events: Subscription,
+    /// What the Thread is reading for the sheet (the list, a preview): let go of with it.
+    pub(in crate::chat_ui) reading: Option<Task<()>>,
+    pub(in crate::chat_ui) glancing: Option<Task<()>>,
+    /// What the list holds, as the sessions it was made of: a pick gives one back by its id.
+    pub(in crate::chat_ui) pasts: Vec<crate::sessions::Past>,
+    /// Where omp keeps its sessions, as it was when the sheet opened: the list is read from it again for the other scope.
+    pub(in crate::chat_ui) home: Option<std::path::PathBuf>,
+}
+
+impl PickerSheet {
+    pub(super) fn new(theme: Theme, mono: SharedString, name: &'static str, props: Props, load: Load, scope: Scope, query: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let search = cx.new(|cx| Field::new(props.placeholder.clone(), theme, 13.0, window, cx));
+        if !query.is_empty() {
+            search.update(cx, |field, cx| field.preset(query, window, cx));
+        }
+        let changes = cx.subscribe_in(&search, window, |this, _, _: &FieldEvent, _, cx| this.searched(cx));
+        let mut sheet = PickerSheet {
+            theme,
+            mono,
+            name,
+            props,
+            load,
+            scope,
+            search,
+            shown: Shown::default(),
+            lit: None,
+            glances: HashMap::new(),
+            resting: None,
+            focus: cx.focus_handle(),
+            scroll: ScrollHandle::new(),
+            room: Rc::new(Cell::new((0.0, 0.0))),
+            _search_changes: changes,
+        };
+        sheet.reshow(true, cx);
+        sheet
+    }
+
+    /// Types, as the input method would: into the search.
+    pub(in crate::chat_ui) fn type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.search.update(cx, |field, cx| field.type_text(text, window, cx));
+    }
+
+    /// What this sheet is of (`omp-resume`, `omp-models`).
+    pub(super) fn name(&self) -> &'static str {
+        self.name
+    }
+
+    pub(in crate::chat_ui) fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
+        self.theme = theme;
+        self.search.update(cx, |field, cx| field.set_theme(theme, cx));
+        cx.notify();
+    }
+
+    /// Where the keyboard goes when the sheet opens: the search, so that the first letter typed is a word of it.
+    pub(in crate::chat_ui) fn search_focus(&self, cx: &gpui_kit::App) -> FocusHandle {
+        self.search.read(cx).focus.clone()
+    }
+
+    /// The list that was read for `scope` is handed in: it is what is listed, and the row that was lit stays lit where it is still there.
+    pub(super) fn set_props(&mut self, props: Props, scope: Scope, cx: &mut Context<Self>) {
+        self.props = props;
+        self.scope = scope;
+        self.load = Load::Ready;
+        self.glances.clear();
+        self.reshow(false, cx);
+    }
+
+    /// The list could not be read: the sheet says why, in the place of the list.
+    pub(super) fn fail(&mut self, why: String, cx: &mut Context<Self>) {
+        self.load = Load::Failed(why);
+        self.shown = Shown::default();
+        self.lit = None;
+        cx.notify();
+    }
+
+    /// The list is being read again (the other scope was asked for).
+    pub(super) fn reading(&mut self, scope: Scope, cx: &mut Context<Self>) {
+        self.scope = scope;
+        self.load = Load::Reading;
+        self.shown = Shown::default();
+        self.lit = None;
+        cx.notify();
+    }
+
+    /// What the preview says of the row `id` was read.
+    pub(super) fn set_glance(&mut self, id: String, glance: Glance, cx: &mut Context<Self>) {
+        self.glances.insert(id, glance);
+        cx.notify();
+    }
+
+    /// What `lit` is, as the id of its row.
+    pub(super) fn lit_id(&self) -> Option<&str> {
+        self.lit.and_then(|at| self.props.items.get(at)).map(|item| item.id.as_str())
+    }
+
+    fn query(&self, cx: &gpui_kit::App) -> String {
+        self.search.read(cx).text().to_string()
+    }
+
+    /// The list is drawn again from `props` and the words in the search; the light stays on its row where the row is still there, else it
+    /// goes to the first (`first`: whatever it was, as on opening).
+    fn reshow(&mut self, first: bool, cx: &mut Context<Self>) {
+        let query = self.query(cx);
+        self.shown = picker::shown(&self.props, &query);
+        let before = if first { None } else { self.lit };
+        self.lit = picker::keep_lit(&self.shown, before).or_else(|| self.props.items.iter().position(|item| item.current).filter(|_| false));
+        if first {
+            // A list that opens on the one in use has it lit: the person is more often on its neighbours than anywhere else.
+            if let Some(current) = self.props.items.iter().position(|item| item.current).filter(|at| self.shown.items().any(|shown| shown == *at)) {
+                self.lit = Some(current);
+            }
+        }
+        self.lit_moved(true, cx);
+        cx.notify();
+    }
+
+    fn searched(&mut self, cx: &mut Context<Self>) {
+        self.reshow(false, cx);
+        self.scroll.scroll_to_item(0);
+    }
+
+    /// The light is on another row: it is shown (the list scrolls to it), and its preview is asked for after a short rest.
+    fn lit_moved(&mut self, scroll: bool, cx: &mut Context<Self>) {
+        if scroll && let Some(lit) = self.lit {
+            if let Some(line) = self.shown.lines.iter().position(|line| *line == Line::Item(lit)) {
+                self.scroll.scroll_to_item(line);
+            }
+        }
+        self.resting = None;
+        let Some(item) = self.lit.and_then(|at| self.props.items.get(at)) else { return };
+        if item.glance.is_some() || self.glances.contains_key(&item.id) {
+            return;
+        }
+        let id = item.id.clone();
+        self.resting = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(REST).await;
+            this.update(cx, |this, cx| {
+                if this.lit_id() == Some(id.as_str()) && !this.glances.contains_key(&id) {
+                    cx.emit(SheetEvent::Glance(id));
+                }
+            })
+            .ok();
+        }));
+    }
+
+    /// The glance of the lit row: the one its row carries, or the one that was read for it.
+    fn glance(&self) -> Option<&Glance> {
+        let item = self.lit.and_then(|at| self.props.items.get(at))?;
+        item.glance.as_ref().or_else(|| self.glances.get(&item.id))
+    }
+
+    // ---- the keyboard and the mouse ----------------------------------------------------------------------------------------
+
+    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let keys = &event.keystroke;
+        let searching = !self.query(cx).is_empty();
+        let means = picker::means(keys.key.as_str(), keys.modifiers.shift, keys.modifiers.control, keys.modifiers.platform, keys.modifiers.alt, searching);
+        if means == Means::Pass {
+            return;
+        }
+        self.mean(means, window, cx);
+        cx.stop_propagation();
+    }
+
+    /// What a key that means something to the sheet does. Public to the Thread for a script that presses a button by name.
+    pub(super) fn mean(&mut self, means: Means, window: &mut Window, cx: &mut Context<Self>) {
+        match means {
+            Means::Up | Means::Down | Means::PageUp | Means::PageDown | Means::First | Means::Last => {
+                let by = match means {
+                    Means::Up => -1,
+                    Means::Down => 1,
+                    Means::PageUp => -PAGE,
+                    Means::PageDown => PAGE,
+                    Means::First => isize::MIN / 2,
+                    _ => isize::MAX / 2,
+                };
+                self.lit = picker::step(&self.shown, self.lit, by);
+                self.lit_moved(true, cx);
+                cx.notify();
+            }
+            Means::Pick => self.pick(Do::Pick, cx),
+            Means::PickOther => self.pick(Do::PickOther, cx),
+            Means::ClearSearch => self.search.update(cx, |field, cx| field.clear(window, cx)),
+            Means::Close => cx.emit(SheetEvent::Close),
+            Means::Scope => self.other_scope(cx),
+            Means::Pass => {}
+        }
+    }
+
+    fn pick(&mut self, how: Do, cx: &mut Context<Self>) {
+        if self.props.action(how).is_none() || self.load != Load::Ready {
+            return;
+        }
+        let Some(item) = self.lit.and_then(|at| self.props.items.get(at)) else { return };
+        cx.emit(SheetEvent::Pick(item.id.clone(), how));
+    }
+
+    fn other_scope(&mut self, cx: &mut Context<Self>) {
+        if self.props.action(Do::Scope).is_some() {
+            cx.emit(SheetEvent::Scope(self.scope.other()));
+        }
+    }
+
+    fn click_row(&mut self, at: usize, clicks: usize, cx: &mut Context<Self>) {
+        self.lit = Some(at);
+        self.lit_moved(false, cx);
+        cx.notify();
+        if clicks >= 2 {
+            self.pick(Do::Pick, cx);
+        }
+    }
+
+    /// What the sheet says, for a test: its title, how many rows it lists, which is lit, and what stands in the place of a list.
+    pub(super) fn report(&self, cx: &gpui_kit::App) -> String {
+        let rows: Vec<String> = self
+            .shown
+            .items()
+            .filter_map(|at| self.props.items.get(at))
+            .map(|item| format!("{}{}", if item.current { "*" } else { "" }, item.label))
+            .collect();
+        let lit = self.lit.and_then(|at| self.props.items.get(at)).map_or("none".to_string(), |item| item.label.clone());
+        let state = match &self.load {
+            Load::Reading => "reading".to_string(),
+            Load::Failed(why) => format!("failed: {why}"),
+            Load::Ready if rows.is_empty() => format!("empty: {}", self.empty_words(&self.query(cx))),
+            Load::Ready => "ready".to_string(),
+        };
+        let glance = self.glance().map_or("none".to_string(), |glance| glance.title.clone());
+        let buttons: Vec<String> = self.props.actions.iter().map(|action| action.label.clone()).collect();
+        format!(
+            "picker {}: {} | {} | scope {} | search \"{}\" | {} {} | lit {} | glance {} | buttons [{}] | rows [{}]",
+            self.name,
+            self.props.title,
+            state,
+            self.scope.word(),
+            self.query(cx),
+            self.shown.count,
+            self.props.noun,
+            lit,
+            glance,
+            buttons.join(", "),
+            rows.join(" | ")
+        )
+    }
+
+    /// What stands where a list with no row would be: what the list says of itself, or that the words found none.
+    fn empty_words(&self, query: &str) -> String {
+        if query.trim().is_empty() { self.props.empty.clone() } else { format!("No {} match \"{}\"", self.props.noun, query.trim()) }
+    }
+}
+
+// ---- drawing ------------------------------------------------------------------------------------------------------------------------
+
+impl Render for PickerSheet {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let prefix: &'static str = self.name;
+        forget_named(prefix);
+        let theme = self.theme;
+        let (room_width, room_height) = match self.room.get() {
+            (width, height) if width > 0.0 && height > 0.0 => (width, height),
+            _ => {
+                let seen = scale::viewport(window);
+                (f32::from(seen.width), f32::from(seen.height))
+            }
+        };
+        let width = (room_width - 2.0 * MARGIN).clamp(280.0, self.props.size.width());
+        let height = (room_height - 2.0 * MARGIN).clamp(240.0, self.props.size.height());
+        let measure = {
+            let room = self.room.clone();
+            canvas(
+                move |bounds, _, _| room.set((scale::design(f32::from(bounds.size.width)), scale::design(f32::from(bounds.size.height)))),
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+        };
+        let side = self.props.layout == Layout::Cards && width >= SIDE_FROM;
+        let head = self.head(width, window, cx);
+        let body = self.body(side, width, cx);
+        let foot = self.foot(width, cx);
+        let card = anatomy::frame(&theme, Tone::Floating)
+            .w(px(width))
+            .h(px(height))
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            // A click inside is not a click on the scrim; it takes the keyboard back to the search.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                    let focus = this.search.read(cx).focus.clone();
+                    window.focus(&focus, cx);
+                    cx.stop_propagation();
+                }),
+            )
+            .child(head)
+            .child(body)
+            .child(foot);
+        let sheet_name = format!("{prefix}-sheet");
+        named(
+            div()
+                .id(SharedString::from(sheet_name.clone()))
+                .key_context("PickerSheet")
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .occlude()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(theme.scrim)
+                .track_focus(&self.focus)
+                .on_key_down(cx.listener(Self::key_down))
+                .on_mouse_down(MouseButton::Left, cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(SheetEvent::Close)))
+                .child(measure)
+                .child(controls::arrive(card, "omp-picker-arrive")),
+            move || sheet_name.clone(),
+        )
+    }
+}
+
+impl PickerSheet {
+    fn name_of(&self, part: &str) -> String {
+        format!("{}-{part}", self.name)
+    }
+
+    /// The head: what the sheet is, the search, how many rows are left, and the way to close.
+    fn head(&self, width: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let wide = width >= 560.0;
+        let focused = self.search.read(cx).focus.is_focused(window);
+        let searching = !self.search.read(cx).text().is_empty();
+        let focus = self.search.read(cx).focus.clone();
+        let state = if focused { FieldState::Focused } else { FieldState::Rest };
+        let clear_name = self.name_of("search-clear");
+        let well_name = self.name_of("search");
+        let well = named(
+            controls::field_well(&theme, state)
+                .id(SharedString::from(self.name_of("search-well")))
+                .flex_1()
+                .min_w_0()
+                .cursor_text()
+                .on_mouse_down(MouseButton::Left, move |_: &MouseDownEvent, window, cx| {
+                    window.focus(&focus, cx);
+                    cx.stop_propagation();
+                })
+                .child(glyph(assets::SEARCH, controls::ICON, theme.text_dim))
+                .child(div().flex_1().min_w_0().child(self.search.clone()))
+                .when(searching, |well| {
+                    let clear = clear_name.clone();
+                    well.child(named(
+                        controls::small_button(SharedString::from(clear_name.clone()), assets::CLOSE, theme).on(Tone::Sunken).on_click(cx.listener(
+                            |this, _: &ClickEvent, window, cx| {
+                                this.search.update(cx, |field, cx| field.clear(window, cx));
+                            },
+                        )),
+                        move || clear.clone(),
+                    ))
+                }),
+            move || well_name.clone(),
+        );
+        let close_name = self.name_of("close");
+        let close = named(
+            controls::icon_button(SharedString::from(close_name.clone()), assets::CLOSE, theme)
+                .on(Tone::Floating)
+                .tip("Close", Some("Esc"))
+                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SheetEvent::Close))),
+            move || close_name.clone(),
+        );
+        let count = SharedString::from(match &self.load {
+            Load::Ready => format!("{}", self.shown.count),
+            _ => String::new(),
+        });
+        let title_name = self.name_of("title");
+        let title = named(
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(controls::SM))
+                .child(glyph(self.props.icon, controls::ICON, theme.text_dim))
+                .child(div().text_size(px(14.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(self.props.title.clone())))
+                .when(wide && !self.props.subtitle.is_empty(), |title| {
+                    title.child(div().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(self.props.subtitle.clone())))
+                }),
+            move || title_name.clone(),
+        );
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(controls::MD))
+            .px(px(controls::LG))
+            .h(px(52.0))
+            .child(title)
+            .child(well)
+            .child(div().flex_none().min_w(px(16.0)).text_size(px(12.0)).text_color(theme.text_faint).child(count))
+            .child(close)
+    }
+
+    /// What is between the head and the foot: the list, and beside it (or under it) what is said of the row that is lit.
+    fn body(&mut self, side: bool, width: f32, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let list = self.list(cx);
+        let rule = design::edge(&theme, Tone::Floating);
+        let mut body = div().flex_1().min_h_0().flex().border_t_1().border_color(rule);
+        match self.props.layout {
+            Layout::Cards => {
+                let glance = self.glance_view(width);
+                body = body.child(div().flex_1().min_w_0().min_h_0().flex().flex_col().child(list));
+                if side {
+                    body = body.child(
+                        div()
+                            .w(px((width * 0.4).min(SIDE_WIDTH)))
+                            .flex_none()
+                            .min_h_0()
+                            .border_l_1()
+                            .border_color(rule)
+                            .overflow_hidden()
+                            .child(glance),
+                    );
+                }
+            }
+            Layout::Rows => {
+                let glance = self.glance_view(width);
+                body = body.flex_col().child(self.column_head()).child(div().flex_1().min_h_0().flex().flex_col().child(list)).child(
+                    div().flex_none().border_t_1().border_color(rule).child(glance),
+                );
+            }
+        }
+        body
+    }
+
+    /// The names of the columns, over the list of a layout of rows, at the places the facts of a row stand.
+    fn column_head(&self) -> Div {
+        let theme = self.theme;
+        let mut head = div().flex_none().flex().items_center().gap(px(controls::MD)).h(px(26.0)).px(px(controls::LG)).text_size(px(11.5)).text_color(theme.text_faint);
+        head = head.child(div().flex_1().min_w_0());
+        for column in &self.props.columns {
+            head = head.child(div().w(px(column.width)).flex_none().flex().justify_end().child(column.head));
+        }
+        // The place of the mark of the row in use.
+        head.child(div().w(px(controls::ICON)).flex_none())
+    }
+
+    fn list(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        match &self.load {
+            Load::Reading => return self.skeleton(),
+            Load::Failed(why) => {
+                let name = self.name_of("failed");
+                return named(self.centered(why.clone(), theme.danger), move || name.clone()).into_any_element();
+            }
+            Load::Ready => {}
+        }
+        if self.shown.lines.is_empty() {
+            let query = self.query(cx);
+            let words = self.empty_words(&query);
+            let name = self.name_of("empty");
+            return named(self.centered(words, theme.text_dim), move || name.clone()).into_any_element();
+        }
+        let lines = self.shown.lines.clone();
+        let mut rows: Vec<AnyElement> = Vec::with_capacity(lines.len());
+        let mut n = 0;
+        for line in lines {
+            match line {
+                Line::Head(group) => {
+                    let label = self.props.groups.get(group).map(|group| group.label.clone()).unwrap_or_default();
+                    rows.push(
+                        div()
+                            .flex_none()
+                            .h(px(HEAD_ROOM))
+                            .px(px(controls::LG))
+                            .flex()
+                            .items_end()
+                            .pb(px(controls::XS))
+                            .text_size(px(11.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme.text_faint)
+                            .child(SharedString::from(label))
+                            .into_any_element(),
+                    );
+                }
+                Line::Item(at) => {
+                    rows.push(self.row(at, n, cx));
+                    n += 1;
+                }
+            }
+        }
+        let name = self.name_of("list");
+        named(
+            div()
+                .id(SharedString::from(self.name_of("scroll")))
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .overflow_y_scroll()
+                .track_scroll(&self.scroll)
+                .px(px(controls::SM))
+                .pb(px(controls::SM))
+                .flex()
+                .flex_col()
+                .children(rows),
+            move || name.clone(),
+        )
+        .into_any_element()
+    }
+
+    /// Words in the middle of the place of the list, in the ink given.
+    fn centered(&self, words: String, ink: Hsla) -> Div {
+        div().flex_1().min_h_0().flex().items_center().justify_center().px(px(controls::XL)).text_size(px(13.0)).text_color(ink).child(SharedString::from(words))
+    }
+
+    /// The list while it is read: bars where the rows will be, still (a bar that pulses asks for frames, and only a window that moves has it).
+    fn skeleton(&self) -> AnyElement {
+        let theme = self.theme;
+        let bar = |width: f32, height: f32| div().h(px(height)).w(px(width)).rounded(px(design::R_SMALL)).bg(design::fill(&theme, Tone::Sunken));
+        let rows = (0..6).map(|ix| {
+            div()
+                .flex_none()
+                .h(px(CARD_TWO))
+                .px(px(controls::MD))
+                .flex()
+                .flex_col()
+                .justify_center()
+                .gap(px(controls::SM))
+                .child(bar(180.0 + 40.0 * ((ix * 3) % 4) as f32, 10.0))
+                .child(bar(110.0 + 30.0 * ((ix * 5) % 3) as f32, 8.0))
+        });
+        let name = self.name_of("loading");
+        named(div().flex_1().min_h_0().w_full().p(px(controls::SM)).flex().flex_col().overflow_hidden().children(rows), move || name.clone()).into_any_element()
+    }
+
+    /// One row of the list, as a card (a session) or as a line of facts (a model). `at` is its place among `props.items`, `n` its number among
+    /// the rows that are shown.
+    fn row(&self, at: usize, n: usize, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let Some(item) = self.props.items.get(at) else { return div().into_any_element() };
+        let lit = self.lit == Some(at);
+        let places = self.shown.places(at).to_vec();
+        let label = label_of(item, &places, &theme);
+        let tall = !item.detail.is_empty();
+        let name = self.name_of(&format!("row-{n}"));
+        let frame = div()
+            .id(("omp-picker-row", n))
+            .flex_none()
+            .w_full()
+            .flex()
+            .items_center()
+            .gap(px(controls::MD))
+            .px(px(controls::MD))
+            .rounded(px(design::R_CONTROL))
+            .cursor_pointer()
+            .when(self.props.layout == Layout::Cards, |row| row.h(px(if tall { CARD_TWO } else { CARD_ONE })))
+            .when(self.props.layout == Layout::Rows, |row| row.h(px(LINE)))
+            .when(lit, |row| row.bg(design::selected(&theme, Tone::Floating)))
+            .when(!lit, |row| row.hover_tone(&theme, Tone::Floating))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    this.click_row(at, event.click_count, cx);
+                    cx.stop_propagation();
+                }),
+            );
+        let body = match self.props.layout {
+            Layout::Cards => self.card_row(frame, item, label, &theme),
+            Layout::Rows => self.line_row(frame, item, label, &theme),
+        };
+        named(body, move || name.clone()).into_any_element()
+    }
+
+    fn card_row(&self, frame: gpui_kit::Stateful<Div>, item: &Item, label: Div, theme: &Theme) -> gpui_kit::Stateful<Div> {
+        let theme = *theme;
+        let first = div()
+            .flex()
+            .items_center()
+            .gap(px(controls::SM))
+            .min_w_0()
+            .child(label.min_w_0().overflow_hidden().text_size(px(13.5)).font_weight(FontWeight::MEDIUM).text_color(theme.text))
+            .children(item.badges.iter().map(|badge| tag(badge, &theme)));
+        let text = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .child(first)
+            .when(!item.detail.is_empty(), |text| {
+                text.child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(item.detail.clone())))
+            });
+        frame.child(text).child(
+            div()
+                .flex_none()
+                .flex()
+                .flex_col()
+                .items_end()
+                .gap(px(2.0))
+                .text_size(px(12.0))
+                .text_color(theme.text_dim)
+                .children(item.facts.iter().filter(|fact| !fact.is_empty()).map(|fact| div().child(SharedString::from(fact.clone())))),
+        )
+    }
+
+    fn line_row(&self, frame: gpui_kit::Stateful<Div>, item: &Item, label: Div, theme: &Theme) -> gpui_kit::Stateful<Div> {
+        let theme = *theme;
+        let mark = item.mark.as_ref().map(|mark| mark_view(mark, &theme));
+        let first = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(controls::SM))
+            .children(mark)
+            .child(label.min_w_0().overflow_hidden().whitespace_nowrap().font_family(self.mono.clone()).text_size(px(12.5)).text_color(theme.text))
+            .children(item.chips.iter().map(|chip| chip_view(chip, &theme)))
+            .children(item.badges.iter().map(|badge| tag(badge, &theme)));
+        let mut row = frame.child(first);
+        for (ix, column) in self.props.columns.iter().enumerate() {
+            let fact = item.facts.get(ix).cloned().unwrap_or_default();
+            row = row.child(
+                div()
+                    .w(px(column.width))
+                    .flex_none()
+                    .flex()
+                    .justify_end()
+                    .font_family(self.mono.clone())
+                    .text_size(px(12.0))
+                    .text_color(if fact == "free" { theme.ok } else { theme.text_dim })
+                    .child(SharedString::from(fact)),
+            );
+        }
+        // The mark of the one in use, at the end of its row, where the eye reads down.
+        row.child(div().w(px(controls::ICON)).flex_none().when(item.current, |slot| slot.child(glyph(assets::CHECK, controls::ICON, theme.ok))))
+    }
+
+    /// What is said of the row that is lit: at the side of the list (a session), or under it (a model). It says that it is reading while the
+    /// glance is not there yet, and is empty when no row is lit.
+    fn glance_view(&self, width: f32) -> AnyElement {
+        let theme = self.theme;
+        let name = self.name_of("glance");
+        let Some(item) = self.lit.and_then(|at| self.props.items.get(at)) else {
+            return named(div().p(px(controls::LG)), move || name.clone()).into_any_element();
+        };
+        let Some(glance) = self.glance() else {
+            let bar = |width: f32| div().h(px(8.0)).w(px(width)).rounded(px(design::R_SMALL)).bg(design::fill(&theme, Tone::Sunken));
+            return named(
+                div().p(px(controls::LG)).flex().flex_col().gap(px(controls::SM)).child(bar(160.0)).child(bar(240.0)).child(bar(120.0)),
+                move || name.clone(),
+            )
+            .into_any_element();
+        };
+        let _ = (item, width);
+        let rows = self.props.layout == Layout::Rows;
+        let facts = div().flex().flex_col().gap(px(controls::XS)).children(glance.facts.iter().map(|(what, value)| {
+            div()
+                .flex()
+                .gap(px(controls::SM))
+                .text_size(px(12.0))
+                .child(div().w(px(72.0)).flex_none().text_color(theme.text_faint).child(SharedString::from(what.clone())))
+                .child(div().flex_1().min_w_0().text_color(theme.text_dim).child(SharedString::from(value.clone())))
+        }));
+        let turns = div().flex().flex_col().gap(px(controls::SM)).children(glance.turns.iter().map(|(who, said)| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .child(div().text_size(px(11.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text_faint).child(SharedString::from(who.clone())))
+                .child(div().text_size(px(12.5)).line_height(px(18.0)).text_color(theme.text).child(SharedString::from(said.clone())))
+        }));
+        let chips = div().flex().flex_wrap().gap(px(controls::XS)).children(glance.chips.iter().map(|chip| chip_view(chip, &theme)));
+        let warn = (!glance.warn.is_empty()).then(|| div().text_size(px(12.0)).text_color(theme.warn).child(SharedString::from(glance.warn.clone())));
+        named(
+            div()
+                .p(px(controls::LG))
+                .flex()
+                .flex_col()
+                .gap(px(controls::MD))
+                .when(!rows, |glance_view| {
+                    glance_view.child(div().text_size(px(14.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(glance.title.clone())))
+                })
+                .child(facts)
+                .when(!glance.turns.is_empty(), |glance_view| glance_view.child(turns))
+                .when(!glance.chips.is_empty(), |glance_view| glance_view.child(chips))
+                .children(warn),
+            move || name.clone(),
+        )
+        .into_any_element()
+    }
+
+    /// The foot: the scope at the left, the keys that work in the middle, and the buttons at the right with the main one last.
+    fn foot(&self, width: f32, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let wide = width >= 640.0;
+        let scope = self.props.action(Do::Scope).map(|_| {
+            let name = self.name_of("scope");
+            let (folder, all) = (self.scope == Scope::Folder, self.scope == Scope::All);
+            named(
+                controls::segmented(theme)
+                    .child(controls::segment(SharedString::from(self.name_of("scope-folder")), self.scope.folder_label(), folder, theme).on_click(cx.listener(
+                        |this, _: &ClickEvent, _, cx| {
+                            if this.scope != Scope::Folder {
+                                cx.emit(SheetEvent::Scope(Scope::Folder));
+                            }
+                        },
+                    )))
+                    .child(controls::segment(SharedString::from(self.name_of("scope-all")), self.scope.all_label(), all, theme).on_click(cx.listener(
+                        |this, _: &ClickEvent, _, cx| {
+                            if this.scope != Scope::All {
+                                cx.emit(SheetEvent::Scope(Scope::All));
+                            }
+                        },
+                    ))),
+                move || name.clone(),
+            )
+        });
+        let hints = div().flex_1().min_w_0().flex().justify_end().text_size(px(11.5)).text_color(theme.text_faint).when(wide, |hints| hints.child(SharedString::from(self.hints())));
+        let buttons = self.props.actions.iter().filter(|action| action.what != Do::Scope).map(|action| self.button(action, cx));
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(controls::MD))
+            .px(px(controls::LG))
+            .h(px(56.0))
+            .border_t_1()
+            .border_color(design::edge(&theme, Tone::Floating))
+            .children(scope)
+            .child(hints)
+            .child(div().flex().items_center().gap(px(controls::SM)).children(buttons))
+    }
+
+    /// The keys that work, for the middle of the foot.
+    fn hints(&self) -> String {
+        let mut parts = vec!["Up Down move".to_string()];
+        for action in &self.props.actions {
+            if !action.key.is_empty() {
+                parts.push(format!("{} {}", action.key, action.label.to_lowercase()));
+            }
+        }
+        parts.join("   ")
+    }
+
+    fn button(&self, action: &Action, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let kind = if action.primary { widgets::Kind::Primary } else if action.what == Do::Close { widgets::Kind::Quiet } else { widgets::Kind::Secondary };
+        let what = action.what;
+        let part = match what {
+            Do::Pick => "pick",
+            Do::PickOther => "other",
+            Do::Scope => "scope-button",
+            Do::Close => "close-button",
+        };
+        let name = self.name_of(part);
+        let off = matches!(what, Do::Pick | Do::PickOther) && (self.lit.is_none() || self.load != Load::Ready);
+        named(
+            widgets::button(SharedString::from(name.clone()), SharedString::from(action.label.clone()), kind, theme).disabled(off).on_click(cx.listener(
+                move |this, _: &ClickEvent, window, cx| {
+                    let focus = this.search.read(cx).focus.clone();
+                    window.focus(&focus, cx);
+                    match what {
+                        Do::Pick | Do::PickOther => this.pick(what, cx),
+                        Do::Scope => this.other_scope(cx),
+                        Do::Close => cx.emit(SheetEvent::Close),
+                    }
+                },
+            )),
+            move || name.clone(),
+        )
+        .into_any_element()
+    }
+}
+
+/// The label of a row with the letters that the search matched in bold, and the part of it that is the provider's dim.
+fn label_of(item: &Item, places: &[usize], theme: &Theme) -> Div {
+    let mut label = div().flex().items_center().whitespace_nowrap();
+    let mut run = String::new();
+    let mut bold = false;
+    let mut dim = false;
+    let flush = |label: Div, run: &mut String, bold: bool, dim: bool| -> Div {
+        if run.is_empty() {
+            return label;
+        }
+        let text = SharedString::from(std::mem::take(run));
+        label.child(div().when(bold, |part| part.font_weight(FontWeight::BOLD)).text_color(if dim { theme.text_dim } else { theme.text }).child(text))
+    };
+    for (ix, ch) in item.label.chars().enumerate() {
+        let (now_bold, now_dim) = (places.contains(&ix), ix < item.dim_to);
+        if (now_bold != bold || now_dim != dim) && !run.is_empty() {
+            label = flush(label, &mut run, bold, dim);
+        }
+        (bold, dim) = (now_bold, now_dim);
+        run.push(ch);
+    }
+    flush(label, &mut run, bold, dim)
+}
+
+/// A small word in a box: a badge of a row (`new`, `free`, `ctx>200k`).
+fn tag(badge: &Badge, theme: &Theme) -> AnyElement {
+    let ink = match badge.mood {
+        Mood::Plain => theme.text_dim,
+        Mood::New => theme.text,
+        Mood::Warn => theme.warn,
+        Mood::Good => theme.ok,
+    };
+    div()
+        .flex_none()
+        .px(px(5.0))
+        .py(px(1.0))
+        .rounded(px(design::R_SMALL))
+        .border_1()
+        .border_color(Hsla { a: 0.45, ..ink })
+        .text_size(px(10.5))
+        .text_color(ink)
+        .child(SharedString::from(badge.text.clone()))
+        .into_any_element()
+}
+
+/// A role that a model is set for: a box with a solid outline when the person set it, a dashed one when omp chose it.
+fn chip_view(chip: &Chip, theme: &Theme) -> AnyElement {
+    let ink = if chip.text == "current" { theme.ok } else { theme.text_dim };
+    div()
+        .flex_none()
+        .px(px(5.0))
+        .py(px(1.0))
+        .rounded(px(design::R_SMALL))
+        .border_1()
+        .when(!chip.by_hand, |chip| chip.border_dashed())
+        .border_color(Hsla { a: 0.6, ..ink })
+        .text_size(px(10.5))
+        .text_color(ink)
+        .child(SharedString::from(chip.text.clone()))
+        .into_any_element()
+}
+
+/// The provider's mark: its initials in a small square of a tint that its name gives.
+fn mark_view(mark: &picker::Mark, theme: &Theme) -> AnyElement {
+    let seed = mark.seed.bytes().fold(7u32, |sum, byte| sum.wrapping_mul(31).wrapping_add(u32::from(byte)));
+    let tint = Hsla { h: (seed % 360) as f32 / 360.0, s: 0.45, l: 0.4, a: 1.0 };
+    let _ = theme;
+    div()
+        .w(px(controls::ICON_LARGE))
+        .h(px(controls::ICON_LARGE))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(design::R_SMALL))
+        .bg(tint)
+        .text_size(px(9.5))
+        .font_weight(FontWeight::BOLD)
+        .text_color(Hsla { h: 0.0, s: 0.0, l: 1.0, a: 1.0 })
+        .child(SharedString::from(mark.text.clone()))
+        .into_any_element()
+}

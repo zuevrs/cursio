@@ -438,6 +438,11 @@ pub(crate) fn bind_keys(cx: &mut gpui_kit::App) {
     for keys in ["tab", "shift-tab"] {
         bindings.push(KeyBinding::new(keys, gpui_kit::NoAction, Some("UsageCard")));
     }
+    // The picker over a Thread (omp's sessions and models) keeps Tab for the other view of its list; the root would take the keyboard out of
+    // its search with it (`chat_ui/omp_sheets/view.rs`).
+    for keys in ["tab", "shift-tab"] {
+        bindings.push(KeyBinding::new(keys, gpui_kit::NoAction, Some("PickerSheet")));
+    }
     bindings.extend(field_keys());
     cx.bind_keys(bindings);
 }

@@ -296,6 +296,41 @@ pub fn project_folder(root: &Path) -> String {
     format!("--{path}--")
 }
 
+/// The newest sessions of omp, or of pi, in EVERY folder of `home/sessions` (the list of all projects, `/resume` in omp's own screen),
+/// at most `most` of them, newest first. The folders are only listed and the files' times read: a head is read for the `most` newest.
+pub(crate) fn omp_every_session(product: Product, home: &Path, now: SystemTime, going: bool, reach: Reach<'_>, most: usize) -> Vec<Past> {
+    let Ok(folders) = std::fs::read_dir(home.join("sessions")) else {
+        return Vec::new();
+    };
+    let mut files: Vec<(SystemTime, PathBuf)> = Vec::new();
+    for folder in folders.flatten().filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir())) {
+        let Ok(inside) = std::fs::read_dir(folder.path()) else { continue };
+        files.extend(
+            inside
+                .flatten()
+                .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+                .filter(|entry| entry.path().extension().and_then(|ext| ext.to_str()) == Some("jsonl"))
+                .filter(|entry| entry.path().file_stem().and_then(|stem| stem.to_str()).is_some_and(|stem| reach.names(stem, &['_'])))
+                .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path()))),
+        );
+    }
+    files.sort_by_key(|file| std::cmp::Reverse(file.0));
+    let mut found = Vec::new();
+    for (at, path) in files.into_iter().take_while(|(at, _)| reach.takes(*at)) {
+        if found.len() >= most {
+            break;
+        }
+        // Being written to: that session is going on.
+        if !going && now.duration_since(at).is_ok_and(|ago| ago < LIVE) {
+            continue;
+        }
+        let Some(head) = omp_head_to(&path, product, reach.head()) else { continue };
+        let (Some(id), Some(cwd), Some(title)) = (head.id, head.cwd, head.title) else { continue };
+        found.push(Past { product, id, title, cwd, at, file: Some(path), archived: false, named: false });
+    }
+    found
+}
+
 /// The sessions of omp, or of pi, of a project that are not being written to. Both keep
 /// each one as `<time>_<id>.jsonl` in `sessions/<project_folder>/` (verified in Pi 0.73.1:
 /// `2026-10-18T17-06-02-445Z_01a14ffa-3e4a-75ce-9d6b-8ee87c471914.jsonl`). omp writes its

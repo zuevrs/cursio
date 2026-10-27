@@ -67,6 +67,9 @@ impl ChatView {
         if let Some(open) = &self.agent_sheet {
             open.sheet.update(cx, |sheet, cx| sheet.set_theme(theme, cx));
         }
+        if let Some(open) = &self.picker_sheet {
+            open.sheet.update(cx, |sheet, cx| sheet.set_theme(theme, cx));
+        }
         cx.notify();
     }
 
@@ -128,6 +131,11 @@ impl ChatView {
         }
         // The settings sheet of another agent is over the Thread and has no field: what is typed is not for the field behind it.
         if self.agent_sheet.is_some() {
+            return;
+        }
+        // The picker (omp's sessions, its models) is over the Thread: what is typed is for its search.
+        if let Some(open) = &self.picker_sheet {
+            open.sheet.update(cx, |sheet, cx| sheet.type_text(text, window, cx));
             return;
         }
         // The sheet of omp's settings is over the thread: what is typed is for its search, or for the field that it has open.
@@ -804,7 +812,7 @@ impl ChatView {
             return;
         }
         // A command of the agent's screen with files in the message is not words for the model either (`hold_screen_command`).
-        if ready && !self.files.is_empty() && self.hold_screen_command(&text, cx) {
+        if ready && !self.files.is_empty() && self.hold_screen_command(&text, window, cx) {
             return;
         }
         // What is written leaves the field only once it was sent: while the link to the session server is down or being mended it
