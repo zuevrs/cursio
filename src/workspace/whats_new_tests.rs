@@ -112,7 +112,7 @@ fn asks() -> PaneStatus {
 
 #[gpui_kit::test]
 fn the_first_start_of_a_newer_version_draws_the_card_where_the_update_card_is_and_tells_the_file_once_it_is_drawn(cx: &mut TestAppContext) {
-    let (_guard, handle, _workspace, path) = open(cx, 1440.0, "card", File::Ran(BEFORE), Way::default());
+    let (_guard, handle, workspace, path) = open(cx, 1440.0, "card", File::Ran(BEFORE), Way::default());
     let all = boxes(cx, handle);
     let (card, close, open) = (all["whats-new-card"], all["whats-new-close"], all["whats-new-open"]);
     // The place and the frame of the update card: under the bar, one step of room from it, at the right, one margin from the edge, 320 wide.
@@ -124,6 +124,8 @@ fn the_first_start_of_a_newer_version_draws_the_card_where_the_update_card_is_an
     assert!(open[0] + open[2] <= card[0] + card[2] && open[1] + open[3] <= card[1] + card[3], "inside the card: {open:?} {card:?}");
     assert_eq!(Record::load(&path).last_run_version, RUNNING, "the first frame that drew it told the file, so a restart does not bring it again");
     assert!(boxes(cx, handle).contains_key("whats-new-card"), "and a later frame is the same card");
+    let told = cx.update(|cx| workspace.read(cx).describe_whats_new(cx));
+    assert_eq!(told.as_deref(), Some("whats new: Cursio updated to 0.1.0-alpha.2 (card up)\n"), "a script waits for this line");
 }
 
 #[gpui_kit::test]
@@ -217,6 +219,8 @@ fn a_sheet_of_the_shell_keeps_the_card_back_and_it_comes_when_the_sheet_is_gone(
     let (_guard, handle, workspace, path) = open(cx, 1440.0, "sheet", File::Ran(BEFORE), Way { covered: true, ..Way::default() });
     assert!(!boxes(cx, handle).contains_key("whats-new-card"), "under a sheet it is not drawn");
     assert_eq!(Record::load(&path).last_run_version, BEFORE, "and what was not drawn is not told to the file");
+    let told = cx.update(|cx| workspace.read(cx).describe_whats_new(cx));
+    assert_eq!(told.as_deref(), Some("whats new: Cursio updated to 0.1.0-alpha.2 (card waits)\n"), "a script is told that it waits");
     workspace.update(cx, |ws, cx| ws.set_update_covered(false, cx));
     assert!(boxes(cx, handle).contains_key("whats-new-card"), "the sheet is gone: the card comes");
     assert_eq!(Record::load(&path).last_run_version, RUNNING);
