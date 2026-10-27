@@ -112,7 +112,7 @@ fn the_window_lists_the_sessions_of_the_folder_newest_first_and_marks_none_curre
     assert!(said.contains("| 3 sessions |"), "three sessions are in /w: {said}");
     assert!(said.contains("rows [Fix the flaky build | Add a retry flag | Old idea]"), "newest first, the other folder's one left out: {said}");
     assert!(said.contains("lit Fix the flaky build"), "the newest is lit: {said}");
-    assert!(said.contains("buttons [Scope, Close, Resume]"), "{said}");
+    assert!(said.contains("buttons [Scope, Close, New tab, Resume]"), "{said}");
 }
 
 #[gpui_kit::test]
