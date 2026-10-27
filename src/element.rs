@@ -501,6 +501,8 @@ impl Element for TerminalElement {
         let mut blocks_out = Vec::new();
         let mut underlines_out = Vec::new();
         let mut cursor_info = None;
+        // Whether the program asked for a blinking cursor (DECSCUSR 1, 3 or 5, or the mode that a program sets for it).
+        let mut cursor_asked_blinking = false;
         let mut marked_from = None;
         let suggestion;
         let mode;
@@ -683,6 +685,7 @@ impl Element for TerminalElement {
                 if row >= 0 && (row as usize) < rows && cursor.point.column.0 < cols {
                     let cell = &term.grid()[cursor.point];
                     let wide = cell.flags.contains(Flags::WIDE_CHAR);
+                    cursor_asked_blinking = term.cursor_style().blinking;
                     cursor_info = Some((
                         row as usize,
                         cursor.point.column.0,
@@ -831,19 +834,35 @@ impl Element for TerminalElement {
             lines.push((cell_at(row, 0), shaped));
         }
 
-        // Cursor.
-        let cursor = cursor_info.and_then(|(row, col, asked, cluster, wide, is_bold)| {
-            let paint = cursor_kit::shape_to_paint(asked, cursor_keys.shape, focused)?;
+        // Cursor. How much of it is drawn is the blink's (`cursor_kit`): all of it unless it blinks and is at its dark.
+        let cursor_paint = cursor_info.as_ref().and_then(|info| cursor_kit::shape_to_paint(info.2, cursor_keys.shape, focused));
+        let cursor_alpha = match (&cursor_info, cursor_paint) {
+            (Some(info), Some(paint)) => {
+                let facts = cursor_kit::Facts {
+                    cell: (info.0, info.1),
+                    asked_blinking: cursor_asked_blinking,
+                    hollow: paint.hollow,
+                    keyboard_here: focused,
+                    in_front: crate::notify::window_active(window),
+                };
+                self.view.update(cx, |view, cx| view.cursor.frame(facts, cx))
+            }
+            _ => {
+                self.view.update(cx, |view, _| view.cursor.idle());
+                1.0
+            }
+        };
+        let cursor = cursor_info.zip(cursor_paint).map(|((row, col, _, cluster, wide, is_bold), paint)| {
             let width = if wide { 2.0 * cell_w } else { cell_w };
             let cursor_bounds = Bounds::new(cell_at(row, col), size(px(width), px(cell_h)));
             // The block of the pane that has the keyboard is the accent; the outline of one that has lost it is the text's own colour, quiet.
-            let color = if paint.hollow { palette.hollow_cursor() } else { to_hsla(palette.cursor) };
+            let color = if paint.hollow { palette.hollow_cursor() } else { to_hsla(palette.cursor) }.opacity(cursor_alpha);
             let radius = if paint.form == cursor_kit::Form::Rounded { cursor_kit::soft_radius(cell_w, cell_h) } else { 0.0 };
-            let glyph = paint.fills_cell().then_some(cluster).flatten().map(|text| {
+            let glyph = (paint.fills_cell() && cursor_alpha > 0.0).then_some(cluster).flatten().map(|text| {
                 let run = TextRun {
                     len: text.len(),
                     font: if is_bold { bold.clone() } else { regular.clone() },
-                    color: to_hsla(palette.cursor_text),
+                    color: to_hsla(palette.cursor_text).opacity(cursor_alpha),
                     background_color: None,
                     underline: None,
                     strikethrough: None,
@@ -856,7 +875,7 @@ impl Element for TerminalElement {
                 );
                 (cell_at(row, col), line)
             });
-            Some(CursorPaint { drawn: cursor_kit::Drawn { paint, cell: cursor_bounds, radius: px(radius), color }, glyph })
+            CursorPaint { drawn: cursor_kit::Drawn { paint, cell: cursor_bounds, radius: px(radius), color }, glyph }
         });
 
         // The rest of a command, in grey, from the cursor on. Under a block
@@ -889,7 +908,9 @@ impl Element for TerminalElement {
             match found.text.chars().next() {
                 Some(first) if under_block => {
                     let (head, rest) = found.text.split_at(first.len_utf8());
-                    piece(head, to_hsla(palette.cursor_text), col);
+                    // The first letter is the cursor's text while the block is there, and the hint's grey while the block is dark.
+                    let ink = to_hsla(palette.cursor_text);
+                    piece(head, if cursor_alpha >= 1.0 { ink } else { crate::theme::mix(grey, ink, cursor_alpha) }, col);
                     piece(rest, grey, col + crate::suggest::width(first));
                 }
                 _ => piece(&found.text, grey, col),

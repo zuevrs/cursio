@@ -4,28 +4,31 @@
 //!
 //! Three keys of `[terminal]` are behind it: `cursor_shape` (what is drawn: what the program asks for, or one shape that stays), `cursor_blink`
 //! and `cursor_fade`. A trail, a glide and a pulse are not in the kit (the study's way B).
+//!
+//! The blink asks for a frame the way the creature of an empty Thread does (`chat_ui/mascot/rhythm.rs`): ONE task sleeps until the cursor's
+//! next change and asks for the frame that draws it, and the frame sets the next task. While the cursor does not blink (the setting says no, the
+//! pane has not the keyboard, the window is not in front, motion is off, the cursor is hidden or drawn as an outline) no task is asleep and
+//! nothing asks for anything.
 
-use crate::config::{CursorShapeSetting, TerminalConfig};
+use crate::config::{CursorBlink, CursorShapeSetting, TerminalConfig};
+use crate::view::TerminalView;
+use crate::widgets;
 use alacritty_terminal::vte::ansi::CursorShape;
-use gpui_kit::{BorderStyle, Bounds, Hsla, Pixels, Window, fill, outline, point, px, quad, size};
+use gpui_kit::{App, BorderStyle, Bounds, Context, Hsla, Pixels, Task, Window, fill, outline, point, px, quad, size};
+use std::time::{Duration, Instant};
 
 /// The keys of `[terminal]` that are about the cursor, as the window hands them to each pane.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Keys {
     pub shape: CursorShapeSetting,
+    pub blink: CursorBlink,
 }
 
 impl Keys {
     /// What the config says.
     pub fn of(config: &TerminalConfig) -> Keys {
-        Keys { shape: config.cursor_shape }
+        Keys { shape: config.cursor_shape, blink: config.cursor_blink }
     }
-}
-
-/// What a pane keeps for its cursor.
-#[derive(Debug, Default)]
-pub struct Cursor {
-    pub keys: Keys,
 }
 
 /// The forms that the cursor is drawn in.
@@ -104,13 +107,14 @@ pub struct Drawn {
     pub cell: Bounds<Pixels>,
     /// The corner of a soft block; nothing for the other forms.
     pub radius: Pixels,
+    /// The ink, with the opacity of this moment of the blink in it: none at all while the cursor is dark.
     pub color: Hsla,
 }
 
 impl Drawn {
     /// A filled block goes under the text, which is drawn again over it in the colour of the cursor's text.
     pub fn paint_under(&self, window: &mut Window) {
-        if self.paint.fills_cell() {
+        if self.paint.fills_cell() && !self.is_dark() {
             window.paint_quad(match self.paint.form {
                 Form::Rounded => quad(self.cell, self.radius, self.color, 0.0, gpui_kit::transparent_black(), BorderStyle::Solid),
                 _ => fill(self.cell, self.color),
@@ -120,6 +124,9 @@ impl Drawn {
 
     /// The rest goes over the text: an outline, a bar, an underline. (The glyph of a filled block is the caller's, and goes after this.)
     pub fn paint_over(&self, window: &mut Window) {
+        if self.is_dark() {
+            return;
+        }
         let area = covers(self.paint.form, self.cell);
         if self.paint.hollow {
             // A plain outline is the quad that `outline` draws; a soft one keeps the corner.
@@ -130,6 +137,183 @@ impl Drawn {
         } else if !self.paint.fills_cell() {
             window.paint_quad(fill(area, self.color));
         }
+    }
+
+    /// Whether the blink is at its dark: there is nothing of the cursor to draw (the text under a block is the text's own).
+    fn is_dark(&self) -> bool {
+        self.color.a <= 0.0
+    }
+}
+
+/// The whole period of the blink, there and back: a second and 60 thousandths, the caret of Tern's editor (`sf-blink 1.06s`). A cursor is lit
+/// for half of it and dark for the other half. It is one number so that the pane's blink and the schedule that the tests pin cannot differ.
+pub const PERIOD: Duration = Duration::from_millis(1060);
+
+/// Half a period: how long the cursor is dark, and how long it is lit again, once it blinks.
+pub const HALF: Duration = Duration::from_millis(530);
+
+/// Whether a cursor of the setting `setting` blinks when the program asks for a blinking one (`asked`) or a steady one.
+pub fn blinks(setting: CursorBlink, asked: bool) -> bool {
+    match setting {
+        CursorBlink::Off => false,
+        CursorBlink::On => true,
+        CursorBlink::Auto => asked,
+    }
+}
+
+/// Whether a cursor that blinks is lit `since` the moment it was last made solid (a key, a paste, a move of the cursor, or the blink's own
+/// beginning). It is solid for a whole period first, so that a person who types never sees it go while the keys come; then it goes dark for half a
+/// period, is lit for half, and so on.
+pub fn is_lit(since: Duration) -> bool {
+    match since.checked_sub(PERIOD) {
+        None => true,
+        Some(after) => (after.as_nanos() / HALF.as_nanos()) % 2 == 1,
+    }
+}
+
+/// How long it is from `since` to the next time that `is_lit` changes: the time that the next frame is asked for.
+pub fn next_edge(since: Duration) -> Duration {
+    match since.checked_sub(PERIOD) {
+        None => PERIOD - since,
+        Some(after) => HALF - Duration::from_nanos((after.as_nanos() % HALF.as_nanos()) as u64),
+    }
+}
+
+/// What a frame of the blink draws, and what asks for the next one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Beat {
+    /// How much of the cursor is drawn: all of it, or none.
+    pub alpha: f32,
+    pub next: Next,
+}
+
+/// What asks for the frame after this one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Next {
+    /// A frame this long from now.
+    After(Duration),
+    /// Nothing: the cursor does not blink now, and what lets it blink again is a frame of the window's own, which asks again.
+    Nothing,
+}
+
+/// The beat `since` the cursor was last made solid, when it may blink (`blinking`).
+pub fn beat(blinking: bool, since: Duration) -> Beat {
+    if !blinking {
+        return Beat { alpha: 1.0, next: Next::Nothing };
+    }
+    Beat { alpha: if is_lit(since) { 1.0 } else { 0.0 }, next: Next::After(next_edge(since)) }
+}
+
+/// What time it is for the blink: the executor's clock, the one that the task's timer sleeps by, so that a frame that a task asked for never reads
+/// a time before the one it was set for (two clocks, one for the sleep and one for the reading, would make a task wake a hair early and ask again).
+/// In a test it is the executor's virtual clock, which a test steps by hand. In a scripted run that steps motion by hand (`CURSIO_MOTION=step`)
+/// it is the motion clock that `tick` steps (`widgets::now`) and no task is made: each `tick` draws a frame.
+pub fn clock(cx: &App) -> Instant {
+    if widgets::step_mode() { widgets::now() } else { cx.background_executor().now() }
+}
+
+/// What a frame of the pane knows that the blink needs.
+#[derive(Clone, Copy, Debug)]
+pub struct Facts {
+    /// The cell of the screen that the cursor is on.
+    pub cell: (usize, usize),
+    /// Whether the program asked for a blinking cursor.
+    pub asked_blinking: bool,
+    /// Whether the cursor is drawn as an outline (the pane has not the keyboard): an outline stands still.
+    pub hollow: bool,
+    /// Whether this pane has the keyboard, and whether the window is the one in front.
+    pub keyboard_here: bool,
+    pub in_front: bool,
+}
+
+/// What a pane keeps for its cursor: the keys of the config, and the blink's life.
+#[derive(Default)]
+pub struct Cursor {
+    pub keys: Keys,
+    /// When the cursor was last made solid, which is where the blink counts from; none until the first frame that has a cursor.
+    anchor: Option<Instant>,
+    /// The cell that the last frame drew the cursor on: a cursor that is on another cell has moved, and is solid again.
+    cell: Option<(usize, usize)>,
+    /// Whether the last frame blinked: a blink that begins is solid for a period.
+    running: bool,
+    /// The time of the clock that the task is asleep until, and the task: dropping it is how it is called off.
+    asleep: Option<(Instant, Task<()>)>,
+    /// How many times a task has woken to ask for a frame, for the tests that say that nothing else did.
+    #[cfg(test)]
+    wakes: u32,
+}
+
+impl Cursor {
+    /// A key, or a paste, was heard at `now`: the cursor is solid for another period.
+    pub fn touch(&mut self, now: Instant) {
+        self.anchor = Some(now);
+    }
+
+    /// The cursor is not drawn in this frame (the program hid it, or it is scrolled out of view): nothing blinks and no task sleeps.
+    pub fn idle(&mut self) {
+        self.cell = None;
+        self.running = false;
+        self.asleep = None;
+    }
+
+    /// How much of the cursor to draw in this frame, and (as a side effect) the one task that will ask for the next frame.
+    pub fn frame(&mut self, facts: Facts, cx: &mut Context<TerminalView>) -> f32 {
+        let now = clock(cx);
+        let blinking = widgets::moves() && facts.keyboard_here && facts.in_front && !facts.hollow && blinks(self.keys.blink, facts.asked_blinking);
+        let moved = self.cell.replace(facts.cell) != Some(facts.cell);
+        if moved || (blinking && !self.running) || self.anchor.is_none() {
+            self.anchor = Some(now);
+        }
+        self.running = blinking;
+        let since = now.saturating_duration_since(self.anchor.unwrap_or(now));
+        let beat = beat(blinking, since);
+        match beat.next {
+            Next::After(wait) => {
+                let due = now + wait;
+                if self.asleep.as_ref().map(|(at, _)| *at) != Some(due) {
+                    self.sleep_until(due, wait, cx);
+                }
+            }
+            Next::Nothing => self.asleep = None,
+        }
+        beat.alpha
+    }
+
+    /// Sets the one task: it sleeps `wait`, and then asks for a frame.
+    fn sleep_until(&mut self, due: Instant, wait: Duration, cx: &mut Context<TerminalView>) {
+        // A run that steps motion by hand draws a frame at each step, and a timer of the wall clock would be nobody's time there.
+        if widgets::step_mode() {
+            return;
+        }
+        let task = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            let _ = this.update(cx, |this, cx| this.cursor.woke(cx));
+        });
+        self.asleep = Some((due, task));
+    }
+
+    /// The task's time has come. It is spent, and the frame it asks for sets the next one; a pane that is not drawn asks for nothing more, and the
+    /// first frame of it that is drawn sets the task again.
+    fn woke(&mut self, cx: &mut Context<TerminalView>) {
+        self.asleep = None;
+        #[cfg(test)]
+        {
+            self.wakes += 1;
+        }
+        cx.notify();
+    }
+
+    /// Whether a task is asleep: the proof that a cursor that must not blink has made no timer.
+    #[cfg(test)]
+    pub(crate) fn is_asleep(&self) -> bool {
+        self.asleep.is_some()
+    }
+
+    /// How many frames the blink has asked for: the pane is told to draw for other reasons too (a scrollbar that fades, the terminal's own
+    /// events), so a test that says what the blink asks for counts its own.
+    #[cfg(test)]
+    pub(crate) fn wakes(&self) -> u32 {
+        self.wakes
     }
 }
 

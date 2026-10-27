@@ -356,6 +356,21 @@ impl TerminalView {
                 this.marked_text = None;
                 cx.notify();
             }),
+            // A key makes a blinking cursor solid again (every key of the window is heard, one that runs an action too); the window coming to
+            // the front or going away starts or ends the blink, and a frame of the pane says it.
+            cx.observe_keystrokes(|this, _, window, cx| {
+                if this.focus.is_focused(window) {
+                    this.cursor.touch(crate::cursor_kit::clock(cx));
+                    if this.cursor.keys.blink != crate::config::CursorBlink::Off {
+                        cx.notify();
+                    }
+                }
+            }),
+            cx.observe_window_activation(window, |this, _, cx| {
+                if this.cursor.keys.blink != crate::config::CursorBlink::Off {
+                    cx.notify();
+                }
+            }),
         ];
         let bar = HistoryBar::new(terminal.read(cx).term.clone());
         TerminalView {
@@ -1878,6 +1893,7 @@ impl TerminalView {
         if text.is_empty() {
             return;
         }
+        self.cursor.touch(crate::cursor_kit::clock(cx));
         let bracketed = self.mode(cx).contains(TermMode::BRACKETED_PASTE);
         if needs_paste_confirm(text, bracketed, self.paste_confirm).is_some() {
             self.pending_paste = Some(text.to_string());
