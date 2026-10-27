@@ -79,8 +79,12 @@ fn a_word_is_told_once_however_often_it_is_said_and_a_remove_takes_it_away(cx: &
 fn the_bytes_of_a_program_reach_its_pane_as_progress_cut_anywhere_and_a_program_that_never_says_it_shows_nothing(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let (_session, terminal, told) = pane(62, cx);
+    // The pane's own pump waits a moment to fold a burst into one redraw, and a test of this kind does not wait: it takes what came in.
     let feed = |cx: &mut TestAppContext, bytes: &[u8]| {
-        cx.update(|cx| terminal.read(cx).sink.feed(bytes));
+        cx.update(|cx| {
+            terminal.read(cx).sink.feed(bytes);
+            terminal.update(cx, |terminal, cx| terminal.flush_incoming(cx));
+        });
         cx.run_until_parked();
     };
 
