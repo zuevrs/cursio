@@ -275,6 +275,8 @@ pub enum Command {
     /// Secure Keyboard Entry on or off (the key `secure_keyboard_entry`), as the item of the Cursio menu does: while it is on, other programs
     /// on this Mac cannot read what is typed into Cursio.
     ToggleSecureKeyboardEntry,
+    /// The notes of the version that runs, on its page in the browser (nothing is fetched).
+    ReleaseNotes,
 }
 
 impl Command {
@@ -399,6 +401,7 @@ impl Command {
         Command::MoveTabLeft,
         Command::MoveTabRight,
         Command::ToggleSecureKeyboardEntry,
+        Command::ReleaseNotes,
     ];
 
     pub fn title(self) -> &'static str {
@@ -522,7 +525,8 @@ impl Command {
             Command::ParkedPanes => "Parked panes",
             Command::MoveTabLeft => "Move tab left",
             Command::MoveTabRight => "Move tab right",
-            Command::ToggleSecureKeyboardEntry => "Toggle Secure Keyboard Entry",
+            Command::ToggleSecureKeyboardEntry => "Toggle secure keyboard entry",
+            Command::ReleaseNotes => "Release notes",
         }
     }
 
@@ -647,6 +651,7 @@ impl Command {
             | Command::OpenScrollbackInEditor
             | Command::OpenGuide
             | Command::ToggleSecureKeyboardEntry
+            | Command::ReleaseNotes
             | Command::PointAtScreen => return None,
             Command::ZoomPane | Command::UnzoomPane => "⇧⌘↩",
             Command::Quit => "⌘Q",
@@ -810,6 +815,7 @@ impl Command {
             Command::MoveTabLeft => "move tab left earlier before reorder shift order strip",
             Command::MoveTabRight => "move tab right later after reorder shift order strip",
             Command::ToggleSecureKeyboardEntry => "secure keyboard entry input event tap password privacy keylogger protect typing keys lock",
+            Command::ReleaseNotes => "release notes what is new whats new changelog changes version updated github page tag",
         }
     }
 }

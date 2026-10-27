@@ -119,6 +119,12 @@ pub fn is_newer(installed: &str, newest: &str) -> bool {
     }
 }
 
+/// The tag that a release of this version is published under: `v` and the version (`0.1.0-alpha.2` is `v0.1.0-alpha.2`). The one place that
+/// builds a tag from a version; `from_tag` is the way back.
+pub fn tag_of(version: &str) -> String {
+    format!("v{}", version.trim().trim_start_matches(['v', 'V']))
+}
+
 /// The version that a release's tag names: the tag without what stands before its first digit when that is only words and dashes
 /// (`v0.1.0-alpha.2` is `0.1.0-alpha.2`, `rust-v0.164.0` is `0.164.0`). A tag that does not read as a version after that is
 /// nothing: `latest`, `nightly`, a tag that has a path in it.

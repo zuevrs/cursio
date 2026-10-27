@@ -871,6 +871,7 @@ const CARD_FILES: &[(&str, usize, usize, &str)] = &[
     ("src/workspace/overview/trays.rs", 0, 0, "the cards of the Board have the ring and the tone of their lane, the open part has no line across it, and its quiet acts keep the faint box of the picture he chose"),
     ("src/workspace/card/branch_block.rs", 1, 0, "the one border is the two point ring of the verdict's wait mark, a round thing and not the card's edge, which is the frame's alone"),
     ("src/workspace/update_notice.rs", 0, 0, "the card and the list are the frame, the head and the foot of the anatomy with the buttons of the library, and nothing is drawn round or beside them"),
+    ("src/workspace/whats_new.rs", 0, 0, "the card that says Cursio was updated is the update card's frame, head and foot of the anatomy with the buttons of the library, and nothing is drawn round or beside it"),
 ];
 
 /// The files of the cards that are still to be turned to the calm way, and the slice of the order that does each. When it has, the file's

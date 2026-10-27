@@ -33,7 +33,7 @@ use crate::widgets::TipBeside as _;
 use std::ffi::OsString;
 
 /// How wide the card is, and the list; each is kept inside the window by the room of its right margin.
-const CARD_WIDTH: f32 = 320.0;
+pub(super) const CARD_WIDTH: f32 = 320.0;
 const LIST_WIDTH: f32 = 344.0;
 /// What the mark takes of the bar, with the gap that follows it: the dot alone is a button of the bar's own size; the dot with its word
 /// is the dot (6), the room between (`XS`), the word `Update` at 12.5 points (41) and the room of its own on both sides (`SM`).
@@ -51,6 +51,7 @@ pub(super) fn forget_names() {
     probe::forget_named("update-card");
     probe::forget_named("update-list");
     probe::forget_exact("update-mark");
+    probe::forget_named("whats-new");
 }
 
 /// Whether the mark is its dot alone in a window of this width: under the width at which the strip has the layout button
@@ -235,6 +236,8 @@ pub(super) struct Notice {
     /// Whether a sheet of the shell (Settings, the Welcome, the import) is over the window: the card and the list wait under it, as a
     /// card beside a sheet would show half hidden and dimmed, and are there again when it is gone.
     pub(super) covered: bool,
+    /// The card that says Cursio was updated (`whats_new.rs`), while it is up: none when no card is due or it was put away.
+    pub(super) whats_new: Option<super::whats_new::WhatsNew>,
 }
 
 impl Default for Notice {
@@ -252,6 +255,7 @@ impl Default for Notice {
             task: None,
             waiting: false,
             covered: false,
+            whats_new: None,
         }
     }
 }
@@ -265,6 +269,11 @@ impl Notice {
         }
         if !self.record.agents_shown.is_empty() {
             record.agents_shown = std::mem::take(&mut self.record.agents_shown);
+        }
+        // The version that ran last is told to the file only forward, by this window: a record that was cloned before it was told and comes
+        // back from an ask must not take it back, or the card would come again at the next start.
+        if !self.record.last_run_version.is_empty() {
+            record.last_run_version = self.record.last_run_version.clone();
         }
         // The last look of either part: a window whose repository is not open has only the agents'.
         self.looked = [record.answered, record.agents_answered].into_iter().filter(|at| *at != 0).max();
@@ -366,6 +375,7 @@ impl Workspace {
         if crate::widgets::deterministic_clock() {
             let kept = Record::load(&path);
             self.update_learn(kept.clone(), false, cx);
+            self.whats_new_learn(cx);
             let asked = update_check::check(&program, &repo, kept, update_check::now());
             let asked = update_check::agents::check(&program, &agent_dirs, asked, update_check::now(), std::time::Duration::ZERO);
             self.update_learn(asked, true, cx);
@@ -381,7 +391,8 @@ impl Workspace {
             let started = this.update(cx, |this, cx| {
                 let now = update_check::now();
                 this.update.waiting = this.config.check_updates() && (update_check::due(&kept, now) || update_check::agents::due(&kept, now));
-                this.update_learn(kept, false, cx)
+                this.update_learn(kept, false, cx);
+                this.whats_new_learn(cx);
             });
             if started.is_err() {
                 return;
@@ -758,6 +769,11 @@ impl Workspace {
                     .child(controls::mount(probe::named(list, || "update-list".to_string()), "update-list"))
                     .into_any_element(),
             );
+        }
+        // What is new comes before a newer version: it is about what just happened, and the update card is not drawn (and not kept as shown)
+        // while it is up.
+        if self.update.whats_new.is_some() {
+            return self.render_whats_new(size, window, cx);
         }
         let card = self.update_card_now(cx)?;
         // The card is drawn for the first time now: what it speaks of is kept as shown once the frame is done.
