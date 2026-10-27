@@ -9,6 +9,11 @@
 //! warp events, and TSP): 45 full, 1 none (goals), 9 partial, 8 n.a. in a window
 //! (`bash`/`abort_bash`, `predict_word*`, `live_*` audio capture, unsafe host writes,
 //! TUI-only `ExtensionUIContext` hooks, and internal `_omp/*` ACP methods stay out).
+//!
+//! Omp 18.13.0 added seven commands (`btw`, `btw_cancel`, `get_btw_history`, `get_logout_accounts`, `logout`, `set_slow_mode`,
+//! `abort_and_restore_queue`) and the frames `btw_delta` and `btw_record`. The wire layer below knows them, so a line of a window that names
+//! one reaches omp, and a side question's frames are told to the window as updates of their own. No window sends them yet: the panel of a
+//! side question and the picker of the accounts of `/logout` are screens, which are asked for before they are made.
 
 use super::*;
 use serde::{Deserialize, Serialize};
@@ -317,6 +322,41 @@ pub enum RpcCommand {
     SetHostTools {
         tools: Vec<RpcHostToolDef>,
     },
+    // The commands that omp 18.13.0 added (`rpc-types.ts`), after the 18.6.1 that the audit above was made on. A window sends them as a
+    // line of its own (`from_engine`), and what comes back is a `response` frame and, for a side question, the frames `btw_delta` and
+    // `btw_record` (`RpcEvent`).
+    /// `btw`: a side question, answered apart from the session's turns. `record_id` names the topic that it goes on, when it goes on one.
+    Btw {
+        question: String,
+        #[serde(rename = "recordId", default, skip_serializing_if = "Option::is_none")]
+        record_id: Option<String>,
+    },
+    /// `btw_cancel`: stops the side question that runs, or the one that `record_id` names.
+    BtwCancel {
+        #[serde(rename = "recordId", default, skip_serializing_if = "Option::is_none")]
+        record_id: Option<String>,
+    },
+    /// `get_btw_history`: the side topics of the session, as `btw_record` frames carry them.
+    GetBtwHistory,
+    /// `get_logout_accounts`: the accounts that are signed in for one provider, of which `logout` takes one.
+    GetLogoutAccounts {
+        #[serde(rename = "providerId")]
+        provider_id: String,
+    },
+    /// `logout`: signs one account out, by the id that `get_logout_accounts` gave it.
+    Logout {
+        #[serde(rename = "providerId")]
+        provider_id: String,
+        #[serde(rename = "credentialId")]
+        credential_id: u64,
+    },
+    /// `set_slow_mode`: the other way of `set_fast_mode`, for the `/slow` of omp's own screen.
+    SetSlowMode {
+        enabled: bool,
+    },
+    /// `abort_and_restore_queue`: stops the turn and gives back what was queued behind it, oldest first, so that a window can put it in the
+    /// draft again.
+    AbortAndRestoreQueue,
 }
 
 impl RpcCommand {
@@ -362,6 +402,13 @@ impl RpcCommand {
             RpcCommand::GetSubagents { .. } => "get_subagents",
             RpcCommand::SetAskDialog { .. } => "set_ask_dialog",
             RpcCommand::SetHostTools { .. } => "set_host_tools",
+            RpcCommand::Btw { .. } => "btw",
+            RpcCommand::BtwCancel { .. } => "btw_cancel",
+            RpcCommand::GetBtwHistory => "get_btw_history",
+            RpcCommand::GetLogoutAccounts { .. } => "get_logout_accounts",
+            RpcCommand::Logout { .. } => "logout",
+            RpcCommand::SetSlowMode { .. } => "set_slow_mode",
+            RpcCommand::AbortAndRestoreQueue => "abort_and_restore_queue",
         }
     }
 
@@ -946,6 +993,20 @@ pub enum RpcEvent {
         message: String,
         #[serde(default)]
         source: Option<String>,
+    },
+    /// Text that is added to the answer of the side question `record_id` (omp 18.13.0).
+    #[serde(rename = "btw_delta")]
+    BtwDelta {
+        #[serde(rename = "recordId", default)]
+        record_id: String,
+        #[serde(default)]
+        delta: String,
+    },
+    /// The side topic as it is, on every change of its life: begun, answered, cancelled, failed (omp 18.13.0).
+    #[serde(rename = "btw_record")]
+    BtwRecord {
+        #[serde(default)]
+        record: Value,
     },
 }
 
@@ -1783,6 +1844,13 @@ pub fn translate_event_to_acp(session_id: &str, event: &RpcEvent, elicit_id: u64
                 vec![session_update_notice(session_id, update)]
             }
         }
+        // A side question is told to the window as its own kinds of update, which the engine leaves alone until a panel reads them: its
+        // answer is not the agent's words, and the Thread must not take it for them.
+        RpcEvent::BtwDelta { record_id, delta } => vec![session_update_notice(
+            session_id,
+            json!({"sessionUpdate": "btw_delta", "recordId": record_id, "delta": delta}),
+        )],
+        RpcEvent::BtwRecord { record } => vec![session_update_notice(session_id, json!({"sessionUpdate": "btw_record", "record": record}))],
         RpcEvent::ConfigUpdate { .. }
         | RpcEvent::ModelChanged { .. }
         | RpcEvent::ThinkingLevelChanged { .. } => Vec::new(),
@@ -2195,7 +2263,9 @@ pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event
         RpcEvent::ConfigUpdate { .. }
         | RpcEvent::ModelChanged { .. }
         | RpcEvent::ThinkingLevelChanged { .. }
-        | RpcEvent::SessionInfoUpdate { .. } => Vec::new(),
+        | RpcEvent::SessionInfoUpdate { .. }
+        | RpcEvent::BtwDelta { .. }
+        | RpcEvent::BtwRecord { .. } => Vec::new(),
     }
 }
 
@@ -3012,7 +3082,7 @@ impl OmpRpcBridge {
     }
 
     fn send_cmd(&mut self, cmd: RpcCommand, out_rpc: &mut Vec<String>) -> String {
-        if matches!(cmd, RpcCommand::Abort | RpcCommand::AbortAndPrompt { .. }) {
+        if matches!(cmd, RpcCommand::Abort | RpcCommand::AbortAndPrompt { .. } | RpcCommand::AbortAndRestoreQueue) {
             self.cancel_all_host_tools();
         }
         let id = self.alloc_rpc_id(cmd.kind_name());
