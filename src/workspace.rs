@@ -61,6 +61,7 @@ mod proc_card;
 mod kids_beside;
 mod file_beside;
 mod update_notice;
+mod pane_keys;
 #[cfg(all(test, feature = "offscreen"))]
 mod kids_beside_omp_tests;
 #[cfg(test)]
@@ -127,6 +128,10 @@ mod update_rows_tests;
 mod start_in_folder_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod hidden_tab_place_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod header_split_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod pane_keys_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1468,6 +1473,14 @@ impl Render for Workspace {
                 this.move_focus(Direction::Down, window, cx)
             }))
             .on_action(cx.listener(Self::on_equalize))
+            .on_action(cx.listener(|this, _: &ResizePaneLeft, _, cx| this.resize_by_key(Direction::Left, cx)))
+            .on_action(cx.listener(|this, _: &ResizePaneRight, _, cx| this.resize_by_key(Direction::Right, cx)))
+            .on_action(cx.listener(|this, _: &ResizePaneUp, _, cx| this.resize_by_key(Direction::Up, cx)))
+            .on_action(cx.listener(|this, _: &ResizePaneDown, _, cx| this.resize_by_key(Direction::Down, cx)))
+            .on_action(cx.listener(|this, _: &MovePaneLeft, window, cx| this.move_by_key(Direction::Left, window, cx)))
+            .on_action(cx.listener(|this, _: &MovePaneRight, window, cx| this.move_by_key(Direction::Right, window, cx)))
+            .on_action(cx.listener(|this, _: &MovePaneUp, window, cx| this.move_by_key(Direction::Up, window, cx)))
+            .on_action(cx.listener(|this, _: &MovePaneDown, window, cx| this.move_by_key(Direction::Down, window, cx)))
             .on_action(cx.listener(Self::on_zoom_pane))
             .on_action(cx.listener(Self::on_toggle_appearance))
             .on_action(cx.listener(Self::on_bigger))

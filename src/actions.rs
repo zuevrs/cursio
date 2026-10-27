@@ -89,6 +89,16 @@ actions!(
         ContextMenu,
         // The paste of the Thread's field that is never a chip: Shift and Command and V.
         PasteAsText,
+        // The divider of the pane that has the keyboard, a step the way of the arrow (`⌃⌘`), and the pane itself against the one that lies
+        // that way (`⌥⇧⌘`): `workspace/pane_keys.rs`.
+        ResizePaneLeft,
+        ResizePaneRight,
+        ResizePaneUp,
+        ResizePaneDown,
+        MovePaneLeft,
+        MovePaneRight,
+        MovePaneUp,
+        MovePaneDown,
     ]
 );
 

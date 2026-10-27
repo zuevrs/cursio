@@ -369,6 +369,15 @@ pub(crate) fn bind_keys(cx: &mut gpui_kit::App) {
         KeyBinding::new("cmd-alt-up", FocusPaneUp, Some("Workspace")),
         KeyBinding::new("cmd-alt-down", FocusPaneDown, Some("Workspace")),
         KeyBinding::new("cmd-ctrl-=", EqualizePanes, Some("Workspace")),
+        // The divider of the pane with the keyboard a step the way of the arrow, and the pane itself against its neighbour (`pane_keys.rs`).
+        KeyBinding::new("cmd-ctrl-left", ResizePaneLeft, Some("Workspace")),
+        KeyBinding::new("cmd-ctrl-right", ResizePaneRight, Some("Workspace")),
+        KeyBinding::new("cmd-ctrl-up", ResizePaneUp, Some("Workspace")),
+        KeyBinding::new("cmd-ctrl-down", ResizePaneDown, Some("Workspace")),
+        KeyBinding::new("cmd-alt-shift-left", MovePaneLeft, Some("Workspace")),
+        KeyBinding::new("cmd-alt-shift-right", MovePaneRight, Some("Workspace")),
+        KeyBinding::new("cmd-alt-shift-up", MovePaneUp, Some("Workspace")),
+        KeyBinding::new("cmd-alt-shift-down", MovePaneDown, Some("Workspace")),
         // GPUI names the Return key "enter"; the task's "cmd-shift-return" is this one.
         KeyBinding::new("cmd-shift-enter", ZoomPane, Some("Workspace")),
         KeyBinding::new("cmd-j", NextAttention, Some("Workspace")),
@@ -431,6 +440,8 @@ pub(crate) fn bind_keys(cx: &mut gpui_kit::App) {
         "cmd-6", "cmd-7", "cmd-8", "cmd-9", "cmd-f", "cmd-g", "cmd-shift-g", "cmd-b", "cmd-shift-b",
         "cmd-shift-a", "cmd-shift-\\", "cmd-shift-t", "cmd-alt-p", "cmd-shift-enter",
         "cmd-alt-s", "cmd-alt-f", "cmd-alt-c", "shift-f10", "menu",
+        "cmd-ctrl-left", "cmd-ctrl-right", "cmd-ctrl-up", "cmd-ctrl-down",
+        "cmd-alt-shift-left", "cmd-alt-shift-right", "cmd-alt-shift-up", "cmd-alt-shift-down",
     ] {
         bindings.push(KeyBinding::new(keys, gpui_kit::NoAction, Some("Palette")));
     }

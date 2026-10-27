@@ -52,6 +52,9 @@ pub(super) fn sidebar_rows_drawn(vertical: bool, overview_open: bool, covered: b
 pub(super) struct Keeps {
     /// The project's chip: the panes' own heads and the Sessions panel say where a tab is, and the palette goes to another project.
     pub(super) project: bool,
+    /// The two buttons that split the pane that has the keyboard (`t1`): ⌘D and ⇧⌘D, the palette and the pane's own head do the same. They are
+    /// drawn only where the layout button is (`layout_button_drawn`), whatever room says.
+    pub(super) splits: bool,
     /// A new task and the door to the agents' overview: the palette, their keys and `Show All Tabs` reach them.
     pub(super) tasks: bool,
     /// The button of the panel of files and changes: its key (⌘B) and the palette open it.
@@ -60,22 +63,26 @@ pub(super) struct Keeps {
 
 /// What the bar's right side needs, a part at a time, in points: the search, the gap between the two groups, the one menu and the bar's
 /// right margin always; then the files' button and its gap; then a new task and the door (each a button and a gap, with the room of
-/// the number the door says); then the project's chip, with its gap: 94 and 8 for `alpha main`, with a little over (the real least window,
-/// 560 points with the tabs in the column, has the bar 296 points of room, and keeps the project in it).
+/// the number the door says); then the two split buttons (each a button and a gap); then the project's chip, with its gap: 94 and 8 for
+/// `alpha main`, with a little over. The real least window, 560 points with the tabs in the column, has the bar 296 points of room: it
+/// keeps the buttons and no longer the project's chip (the pane's head and the Sessions panel say the project), since the buttons
+/// came (`t1`); before them it kept the chip.
 const KEEPS_TAIL: f32 = controls::ICON_BUTTON + controls::MD + controls::ICON_BUTTON + INSET;
 const KEEPS_FILES: f32 = controls::ICON_BUTTON + controls::XS;
 const KEEPS_TASKS: f32 = 2.0 * (controls::ICON_BUTTON + controls::XS) + 16.0;
+const KEEPS_SPLITS: f32 = 2.0 * (controls::ICON_BUTTON + controls::XS);
 const KEEPS_PROJECT: f32 = 110.0;
 
 /// What the right side of the bar keeps when `room` points are left for it (the bar's width less the traffic lights' room, the sessions'
-/// toggle, and the tabs' least: the list of them and the plus). The project goes first, then the new task and the door, then the
-/// files; the search and the one menu are never taken away. A button that did not fit was cut off at the window's edge, under the
+/// toggle, and the tabs' least: the list of them and the plus). The project goes first, then the two split buttons, then the new task and
+/// the door, then the files; the search and the one menu are never taken away. A button that did not fit was cut off at the window's edge, under the
 /// pointer's reach, and was said by nothing.
 pub(super) fn bar_keeps(room: f32) -> Keeps {
     Keeps {
         files: room >= KEEPS_TAIL + KEEPS_FILES,
         tasks: room >= KEEPS_TAIL + KEEPS_FILES + KEEPS_TASKS,
-        project: room >= KEEPS_TAIL + KEEPS_FILES + KEEPS_TASKS + KEEPS_PROJECT,
+        splits: room >= KEEPS_TAIL + KEEPS_FILES + KEEPS_TASKS + KEEPS_SPLITS,
+        project: room >= KEEPS_TAIL + KEEPS_FILES + KEEPS_TASKS + KEEPS_SPLITS + KEEPS_PROJECT,
     }
 }
 
@@ -676,6 +683,8 @@ impl Workspace {
             + update_notice::mark_room(self.update_mark_count(), window_width)
             + controls::SM;
         let keeps = bar_keeps(window_width - left - taken);
+        // The split buttons stand where the layout button does, and under 480 points not at all.
+        let splits = keeps.splits && layout_button_drawn(window_width);
         div()
             .absolute()
             .top_0()
@@ -863,6 +872,9 @@ impl Workspace {
                             .flex()
                             .items_center()
                             .gap(px(controls::XS))
+                            .when(splits, |this| {
+                                this.child(self.split_button(Axis::Columns, cx)).child(self.split_button(Axis::Rows, cx))
+                            })
                             .child(probe::named(
                                 controls::icon_button("palette", assets::SEARCH, theme)
                                     .on(Tone::Ground)
@@ -908,6 +920,24 @@ impl Workspace {
                             ),
                     ),
             )
+    }
+
+    /// One of the two buttons before the search that split the pane that has the keyboard: the icons and the words of the pane's own head
+    /// (`pane-split-right`), and the command that ⌘D and ⇧⌘D are (`run_command`), so that there is one way to split.
+    fn split_button(&self, axis: Axis, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let (name, picture, words, key, command) = match axis {
+            Axis::Columns => ("bar-split-right", assets::SPLIT_RIGHT, "Split right", "\u{2318}D", Command::SplitRight),
+            Axis::Rows => ("bar-split-down", assets::SPLIT_DOWN, "Split down", "\u{21e7}\u{2318}D", Command::SplitDown),
+        };
+        probe::named(
+            controls::icon_button(name, picture, theme)
+                .on(Tone::Ground)
+                .tooltip(widgets::tip(words, None, Some(key.to_string()), theme))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.run_command(command, window, cx))),
+            move || name.to_string(),
+        )
+        .into_any_element()
     }
 
     /// What the bar keeps for the person's own flows, next to the search: a new task (a worktree of its own, and an agent started in

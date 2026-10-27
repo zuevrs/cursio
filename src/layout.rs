@@ -298,7 +298,6 @@ impl Node {
     }
 
     /// Reads the current ratio of the split at `path`, if a split exists there.
-    #[cfg(test)]
     pub fn ratio_at(&self, path: &[bool]) -> Option<f32> {
         match (self, path.split_first()) {
             (Node::Split { ratio, .. }, None) => Some(*ratio),
@@ -401,6 +400,46 @@ pub fn neighbour(layout: &Layout, from: PaneId, direction: Direction) -> Option<
 
 fn overlap(a0: f32, a1: f32, b0: f32, b1: f32) -> f32 {
     a1.min(b1) - a0.max(b0)
+}
+
+// ---- a divider moved by a key -------------------------------------------------------------------------------------
+
+/// How far one press of the key that moves a divider moves it, in points of the room the split divides (`⌃⌘` and an arrow).
+pub const RESIZE_STEP: f32 = 24.0;
+
+/// Whether two edges are the same line, to the half of a point that the layout's own rounding allows.
+fn same_line(a: f32, b: f32) -> bool {
+    (a - b).abs() < 0.5
+}
+
+/// The divider that lies along the edge of the pane `id` that faces `toward`, if the pane has a neighbour that way: it lies in the gap that
+/// the pane's edge and its neighbours' edge leave between them, and shares some of the length of that edge.
+pub fn divider_beside(layout: &Layout, id: PaneId, toward: Direction) -> Option<&Divider> {
+    let pane = layout.rect_of(id)?;
+    layout.dividers.iter().find(|divider| {
+        let rect = divider.rect;
+        match toward {
+            Direction::Right => divider.axis == Axis::Columns && same_line(rect.x, pane.right()) && overlap(pane.y, pane.bottom(), rect.y, rect.bottom()) > 0.0,
+            Direction::Left => divider.axis == Axis::Columns && same_line(rect.right(), pane.x) && overlap(pane.y, pane.bottom(), rect.y, rect.bottom()) > 0.0,
+            Direction::Down => divider.axis == Axis::Rows && same_line(rect.y, pane.bottom()) && overlap(pane.x, pane.right(), rect.x, rect.right()) > 0.0,
+            Direction::Up => divider.axis == Axis::Rows && same_line(rect.bottom(), pane.y) && overlap(pane.x, pane.right(), rect.x, rect.right()) > 0.0,
+        }
+    })
+}
+
+/// The divider that the key for `toward` moves for the pane `id`, and whether it moves toward the SECOND child of its split (to the right
+/// or down) and not the first. The divider moves the way of the arrow: the one along the edge that faces that way when the pane has a
+/// neighbour there, else the one along the opposite edge (a pane at the window's edge has no divider that way, so the arrow pushes the
+/// divider on its other side, and the pane gets smaller, as tmux's `resize-pane` does).
+pub fn resize_divider(layout: &Layout, id: PaneId, toward: Direction) -> Option<(&Divider, bool)> {
+    let opposite = match toward {
+        Direction::Left => Direction::Right,
+        Direction::Right => Direction::Left,
+        Direction::Up => Direction::Down,
+        Direction::Down => Direction::Up,
+    };
+    let divider = divider_beside(layout, id, toward).or_else(|| divider_beside(layout, id, opposite))?;
+    Some((divider, matches!(toward, Direction::Right | Direction::Down)))
 }
 
 // ---- one pane zoomed, and a pane moved --------------------------------------------------------------------------
@@ -631,6 +670,10 @@ pub fn preset_panes(kind: &str, panes: &[PaneId], ratio: Option<f32>) -> Option<
     let ratio = ratio.unwrap_or_else(|| default_ratio(kind, panes.len()));
     Some(preset_ids(kind, panes, ratio))
 }
+
+#[cfg(test)]
+#[path = "layout_keys_tests.rs"]
+mod keys_tests;
 
 #[cfg(test)]
 mod tests {
