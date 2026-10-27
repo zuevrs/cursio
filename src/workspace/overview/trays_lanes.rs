@@ -119,6 +119,9 @@ impl Workspace {
         // state are in it too.
         let face = self.inbox_face(ix, laid, agents, &[], self.overview.as_ref()?, false, cx);
         let open = face.build(card_inner_w(tray_w, laid.under[ix].is_some())).open();
-        Some((slot, top, top + open, lane_content_h(&heights[slot]) - heights[slot][at] + open))
+        // The block of the helpers that are over under the last card of a family is not the card: it is in the lane's length whatever the
+        // card's height is, and what the keys bring into sight is the card.
+        let block = self.closed_height(ix, laid);
+        Some((slot, top, top + open, lane_content_h(&heights[slot]) - heights[slot][at] + open + block))
     }
 }

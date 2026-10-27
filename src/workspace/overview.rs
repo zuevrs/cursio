@@ -1900,6 +1900,14 @@ impl Workspace {
                     if let Some(same) = self.session.same_file(self.tabs[ix].focused) {
                         out.push_str(&format!("      detail: {}\n", steps::same_file_detail(&same.path)));
                     }
+                    // The helpers of the Manager that are over, when this card is the last of its family and carries their block.
+                    if overview.mode == ViewMode::Board
+                        && let Some(block) = self.closed_block(ix, laid)
+                    {
+                        for line in block.describe() {
+                            out.push_str(&format!("      {line}\n"));
+                        }
+                    }
                 }
             }
         }

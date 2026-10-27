@@ -48,6 +48,9 @@ pub(in crate::workspace) enum Act {
     Stop,
     /// Ask to merge the pull request of the task on GitHub: the sheet that comes first is the one place it is done (`merge.rs`).
     Merge,
+    /// Start a helper that is over again, in the session it was in (`trays_closed.rs`): the button of a row under a Manager's card. No card
+    /// of the Board offers it.
+    BringBack,
 }
 
 impl Act {
@@ -62,6 +65,7 @@ impl Act {
             Act::FixReview => "Fix review",
             Act::Stop => "Stop",
             Act::Merge => "Merge",
+            Act::BringBack => "Bring back",
         }
     }
 
@@ -71,6 +75,7 @@ impl Act {
         match self {
             Act::FixCi | Act::FixReview => "Reading\u{2026}",
             Act::Stop => stop::STOPPING,
+            Act::BringBack => "Bringing back\u{2026}",
             other => other.label(),
         }
     }
@@ -94,6 +99,7 @@ impl Act {
             Act::FixReview => "board-fix-review",
             Act::Stop => "board-stop",
             Act::Merge => "board-merge",
+            Act::BringBack => "board-bring-back",
         }
     }
 }
@@ -707,6 +713,8 @@ pub(super) struct Board {
     notes: Vec<Note>,
     /// The cards that were sent Stop and wait for their agents, or say that one did not stop.
     pub(super) stops: stop::Stops,
+    /// The presses of Bring back that wait for the server, and the words it refused them with (`trays_closed.rs`).
+    pub(super) backs: trays::Backs,
 }
 
 impl Board {
@@ -1012,6 +1020,8 @@ impl Workspace {
                 self.board_go(ix, window, cx);
                 self.open_merge_task(window, cx);
             }
+            // Pressed in the rows of the block under a Manager's card, which name the helper (`board_bring_back`): no card offers it.
+            Act::BringBack => {}
         }
     }
 
@@ -1268,7 +1278,7 @@ mod tests {
     #[test]
     fn the_buttons_are_named_for_a_script_by_what_they_do_and_the_card_they_are_on() {
         let names: Vec<(&str, &str)> =
-            [Act::Answer, Act::Diff, Act::Ship, Act::FixCi, Act::Archive, Act::Resume, Act::FixReview, Act::Stop, Act::Merge]
+            [Act::Answer, Act::Diff, Act::Ship, Act::FixCi, Act::Archive, Act::Resume, Act::FixReview, Act::Stop, Act::Merge, Act::BringBack]
                 .into_iter()
                 .map(|act| (act.slug(), act.label()))
                 .collect();
@@ -1284,8 +1294,10 @@ mod tests {
                 ("board-fix-review", "Fix review"),
                 ("board-stop", "Stop"),
                 ("board-merge", "Merge"),
+                ("board-bring-back", "Bring back"),
             ]
         );
+        assert_eq!(Act::BringBack.reading(), "Bringing back\u{2026}", "a Bring back that waits for the server says so");
         assert_eq!(Act::FixCi.reading(), "Reading\u{2026}");
         assert_eq!(Act::Stop.reading(), "Stopping\u{2026}", "a Stop that waits for its agent says so");
         assert_eq!(Act::Answer.reading(), "Answer", "only the buttons that wait for something say another word");

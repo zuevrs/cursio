@@ -37,6 +37,10 @@ use lanes::{EMPTY_LINE_H, board_row};
 pub(super) use lanes::{LANES, lane_cap, lane_column, lane_content_h, lane_count, lanes_of, most_sideways, seen_in_lane, seen_with_tray};
 use says::{Asked, Counts, card_counts};
 pub(in crate::workspace::overview) use list::{list_reveal, list_view_h};
+/// The helpers that a Manager began and that are over: a block under the last card of its family, with the way back (build62).
+#[path = "trays_closed.rs"]
+mod closed;
+pub(in crate::workspace::overview) use closed::Backs;
 
 // ---- the sizes ----------------------------------------------------------------------------------------------------------
 
@@ -567,6 +571,8 @@ struct Face {
     /// What an agent that finished said last, in its own lines, for the open card to say whole; none for any other card, and none where it
     /// is only what the card says already.
     outcome: Vec<String>,
+    /// The helpers of the Manager that are over, when this is the last card of its family: the block that stands under the card.
+    closed: Option<closed::Block>,
 }
 
 impl Workspace {
@@ -714,6 +720,7 @@ impl Workspace {
             asked,
             counts,
             outcome,
+            closed: self.closed_block(ix, laid),
         }
     }
 
@@ -1025,6 +1032,11 @@ impl Workspace {
         let card = probe::named(card, move || format!("overview-tab-{ix}")).into_any_element();
         // A card under a head stands in a step.
         let card = if kid { div().w_full().flex_none().pl(px(KID_INDENT)).child(card).into_any_element() } else { card };
+        // The helpers of the Manager that are over stand under the last card of its family, and fly with it.
+        let card = match face.closed.as_ref() {
+            Some(block) => div().w_full().flex_none().flex().flex_col().child(card).child(self.closed_element(block, cx)).into_any_element(),
+            None => card,
+        };
         if fly == (0.0, 0.0) {
             return card;
         }
