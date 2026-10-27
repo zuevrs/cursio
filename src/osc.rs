@@ -570,6 +570,10 @@ pub fn advance<L: EventListener>(
             Tap::CommandEnd { exit } => {
                 if parser.sync_bytes_count() == 0 {
                     same_screen(term, taps);
+                    // The program that ran is gone, and one that was killed or crashed never turned off what it asked the keyboard for: left on,
+                    // the shell would be told Control-C as `CSI 99 ; 5 u` and type it out. Here, in the order of the bytes, nothing of a program
+                    // that starts next has been read yet, and a shell that asks for flags of its own does so after this mark.
+                    alacritty_terminal::vte::ansi::Handler::pop_keyboard_modes(term, u16::MAX);
                     let ended = taps.stamp();
                     let started = match taps.marking {
                         Marking::Done => None,
@@ -988,6 +992,8 @@ fn clean(text: &str, limit: usize) -> String {
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod keyboard_flags_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
