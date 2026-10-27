@@ -22,6 +22,8 @@ mod area;
 mod element_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod navigation_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod field_scheme_tests;
 use area::Pick;
 
 /// How good the pictures are (JPEG quality): a page is read at this, and a frame is a few tens of kilobytes.
@@ -1480,6 +1482,13 @@ impl Workspace {
         let field = cx.new(|cx| Field::new("Type an address", theme, 12.5, window, cx));
         self.browser.field = Some(field.clone());
         field
+    }
+
+    /// The address field, once it was made, is told of a new scheme: it is kept for the life of the window (b304).
+    pub(super) fn browser_dress(&self, theme: Theme, cx: &mut Context<Self>) {
+        if let Some(field) = &self.browser.field {
+            field.update(cx, |field, cx| field.set_theme(theme, cx));
+        }
     }
 
     /// The keyboard goes to the address bar, with the page's address in it, all of it chosen.

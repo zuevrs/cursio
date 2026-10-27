@@ -2415,6 +2415,8 @@ pub(super) fn failure_message(check: &Check, log: &Result<String, gitops::Error>
 #[cfg(test)]
 #[path = "ship_conflict_tests.rs"]
 mod conflict_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod field_dress_tests;
 
 #[cfg(test)]
 mod tests {

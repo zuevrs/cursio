@@ -118,6 +118,7 @@ impl Workspace {
         }
         self.task_dress(cx);
         self.plugin_dress(cx);
+        self.fields_dress(theme, cx);
         theme::apply_component_theme(&theme, cx);
         crate::controls::tune(cx);
         theme::sync_scrollbar_motion(cx);
@@ -127,6 +128,28 @@ impl Workspace {
         let _ = window;
         cx.notify();
         self.look.took = began.elapsed();
+    }
+
+    /// The fields that something keeps while it is open are told of the new scheme: the name of a tab (in the strip, in the menu of marks and
+    /// in the Sessions card), the name of a new file, the title of a pull request, the query that picks a branch and the address of the browser.
+    /// Each was made in the scheme of its moment and told of nothing, so a window that went from light to dark with one of them open drew its ink
+    /// in the old scheme (b304).
+    fn fields_dress(&self, theme: Theme, cx: &mut Context<Self>) {
+        let ship = &self.files.card.ship;
+        let naming = self.files.card.naming_field_here();
+        let fields = self
+            .renaming
+            .iter()
+            .map(|renaming| &renaming.field)
+            .chain(self.mark_menu.iter().map(|menu| &menu.name))
+            .chain(naming.iter())
+            .chain(self.files.card.new_entry.iter().map(|entry| &entry.field))
+            .chain(ship.sheet.iter().map(|sheet| &sheet.title))
+            .chain(ship.branch_menu.iter().map(|menu| &menu.query));
+        for field in fields {
+            field.update(cx, |field, cx| field.set_theme(theme, cx));
+        }
+        self.browser_dress(theme, cx);
     }
 
     /// A scheme was chosen: it is kept, and the other machines and the file follow.

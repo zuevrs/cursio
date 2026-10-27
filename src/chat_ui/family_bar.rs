@@ -66,6 +66,19 @@ impl ChatView {
         self.family.fields.values().find(|field| field.read(cx).focus.is_focused(window)).cloned()
     }
 
+    /// The places to answer a pane that asks in words are told of a new scheme, as the other fields of the Thread are (`set_theme`).
+    pub(super) fn family_dress(&self, theme: Theme, cx: &mut Context<Self>) {
+        for field in self.family.fields.values() {
+            field.update(cx, |field, cx| field.set_theme(theme, cx));
+        }
+    }
+
+    /// The places to answer, one for each pane that asks in words, for a test that asks whether they follow the scheme (b304).
+    #[cfg(test)]
+    pub(super) fn family_fields(&self) -> Vec<Entity<Field>> {
+        self.family.fields.values().cloned().collect()
+    }
+
     fn toggle_family(&mut self, cx: &mut Context<Self>) {
         self.family.shut = !self.family.shut;
         cx.notify();
