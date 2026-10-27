@@ -12,21 +12,28 @@ use super::*;
 use gpui_kit::{KeyContext, Keystroke, Modifiers, TestAppContext};
 
 /// The keys of the row of digits, from 1 to 9, as `(without Shift, with Shift)`.
-type Row = [(&'static str, &'static str); 9];
+pub(super) type Row = [(&'static str, &'static str); 9];
 
-const US: Row = [("1", "!"), ("2", "@"), ("3", "#"), ("4", "$"), ("5", "%"), ("6", "^"), ("7", "&"), ("8", "*"), ("9", "(")];
-const TURKISH: Row = [("1", "!"), ("2", "'"), ("3", "^"), ("4", "+"), ("5", "%"), ("6", "&"), ("7", "/"), ("8", "("), ("9", ")")];
-const GERMAN: Row = [("1", "!"), ("2", "\""), ("3", "§"), ("4", "$"), ("5", "%"), ("6", "&"), ("7", "/"), ("8", "("), ("9", ")")];
-const FRENCH: Row = [("&", "1"), ("é", "2"), ("\"", "3"), ("'", "4"), ("(", "5"), ("§", "6"), ("è", "7"), ("!", "8"), ("ç", "9")];
+pub(super) const US: Row = [("1", "!"), ("2", "@"), ("3", "#"), ("4", "$"), ("5", "%"), ("6", "^"), ("7", "&"), ("8", "*"), ("9", "(")];
+pub(super) const TURKISH: Row = [("1", "!"), ("2", "'"), ("3", "^"), ("4", "+"), ("5", "%"), ("6", "&"), ("7", "/"), ("8", "("), ("9", ")")];
+pub(super) const GERMAN: Row = [("1", "!"), ("2", "\""), ("3", "§"), ("4", "$"), ("5", "%"), ("6", "&"), ("7", "/"), ("8", "("), ("9", ")")];
+pub(super) const FRENCH: Row = [("&", "1"), ("é", "2"), ("\"", "3"), ("'", "4"), ("(", "5"), ("§", "6"), ("è", "7"), ("!", "8"), ("ç", "9")];
+
+/// What the French keyboard types under Command for a digit: the plain character of that key, which is what Apple's table of moved shortcuts
+/// (`get_key_equivalents` of the layout, kept by GPUI) says for `1` to `9` on AZERTY.
+pub(super) fn french(digit: char) -> Option<char> {
+    let at = (digit as usize).checked_sub('1' as usize)?;
+    FRENCH.get(at)?.0.chars().next()
+}
 
 /// What the system tells of Command and a key of the row, with Shift held or not: the character of the key with Shift or without it, and no
 /// Shift (it is taken away when it made another character).
-fn delivered((plain, shifted): (&str, &str), shift: bool) -> Keystroke {
+pub(super) fn delivered((plain, shifted): (&str, &str), shift: bool) -> Keystroke {
     Keystroke { modifiers: Modifiers::command(), key: if shift { shifted } else { plain }.into(), key_char: None }
 }
 
 /// The tab that the window's keys select for this press, in the context that the window has.
-fn tab_selected(cx: &mut TestAppContext, press: &Keystroke) -> Option<usize> {
+pub(super) fn tab_selected(cx: &mut TestAppContext, press: &Keystroke) -> Option<usize> {
     cx.update(|cx| {
         let mut context = KeyContext::default();
         context.add("Workspace");
@@ -58,14 +65,18 @@ fn command_shift_and_a_digit_of_those_layouts_is_a_symbol_and_selects_nothing(cx
 }
 
 #[gpui_kit::test]
-fn on_a_french_keyboard_the_key_of_a_digit_selects_the_tab_only_with_shift_held(cx: &mut TestAppContext) {
+fn on_a_french_keyboard_the_key_of_a_digit_selects_the_tab_with_shift_held_and_without_it_once_the_moved_keys_are_bound(cx: &mut TestAppContext) {
+    // `bind_keys` alone knows the digits, as it always did (NOT DONE in fix93, t5): the key types `&` under Command, which is the shortcut that the
+    // system's own menus give to `cmd-1` on this layout, and the digit comes with Shift. MENDED (b314): `layout_keys` binds the moved key beside the
+    // digit from the table of the layout in use, so that the key selects the tab with Shift held and without it (`layout_digits_tests.rs` has the rest).
     cx.update(bind_keys);
     for (index, keys) in FRENCH.iter().enumerate() {
-        // NOT DONE (fix93, t5), as it is: the key types `&` under Command, which is the shortcut that the system's own menus give to `cmd-1` on this
-        // layout, and no key of the window's knows it; the digit comes with Shift. What mends it is to bind these nine through GPUI's
-        // `use_key_equivalents` and `cx.keyboard_mapper()` (and again when `cx.on_keyboard_layout_change` says the layout is another), which only
-        // a keyboard of this layout can show to be right. When that is done this line says `Some(index)`, as the line of the US layout does.
-        assert_eq!(tab_selected(cx, &delivered(*keys, false)), None, "French: Command and {}", keys.0);
+        assert_eq!(tab_selected(cx, &delivered(*keys, false)), None, "French, the digits alone: Command and {}", keys.0);
         assert_eq!(tab_selected(cx, &delivered(*keys, true)), Some(index), "French: Command, Shift and {}", keys.0);
+    }
+    cx.update(|cx| super::layout_keys::bind(cx, super::layout_keys::moved(french, "cmd")));
+    for (index, keys) in FRENCH.iter().enumerate() {
+        assert_eq!(tab_selected(cx, &delivered(*keys, false)), Some(index), "French, the moved keys bound: Command and {}", keys.0);
+        assert_eq!(tab_selected(cx, &delivered(*keys, true)), Some(index), "French, the moved keys bound: Command, Shift and {}", keys.0);
     }
 }

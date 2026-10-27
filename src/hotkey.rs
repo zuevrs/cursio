@@ -246,6 +246,11 @@ pub fn spec_for(key: &str, ctrl: bool, alt: bool, shift: bool, cmd: bool) -> Res
     let Some(name) = key_name(key) else {
         return Err("That key cannot be a shortcut".to_string());
     };
+    spec_named(&name, ctrl, alt, shift, cmd)
+}
+
+/// The shortcut that a key by its name and the modifiers held make, written for the config, or why it cannot be one.
+fn spec_named(name: &str, ctrl: bool, alt: bool, shift: bool, cmd: bool) -> Result<String, String> {
     let mut spec = String::new();
     for (held, word) in [(ctrl, "ctrl"), (alt, "alt"), (shift, "shift"), (cmd, "cmd")] {
         if held {
@@ -253,10 +258,74 @@ pub fn spec_for(key: &str, ctrl: bool, alt: bool, shift: bool, cmd: bool) -> Res
             spec.push('-');
         }
     }
-    spec.push_str(&name);
+    spec.push_str(name);
     match parse(&spec) {
         Ok(_) => Ok(spec),
         Err(_) => Err("Hold \u{2303} or \u{2318} with the key, so that typing is left alone".to_string()),
+    }
+}
+
+/// A key press as the keyboard sent it: where the key sits (the system's key code, which is what a shortcut here is) and the modifiers that
+/// were held, and nothing of the character the key made under the layout in use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Press {
+    /// The system's virtual key code.
+    pub code: u32,
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub cmd: bool,
+}
+
+/// `spec_for` for a key that is told by where it sits and not by the character it made (b314). A character names the key only on the layout it
+/// was typed on: Ctrl+Shift+2 on a Turkish keyboard is told by GPUI as `ctrl-'`, which is the key of the quote, and the key of `w` on a Dvorak
+/// keyboard types a comma. The key code is the same under every layout, and it is what the system is asked to listen for.
+pub fn spec_for_press(press: Press) -> Result<String, String> {
+    let Some(&(name, ..)) = KEYS.iter().find(|(_, code, _)| *code == press.code) else {
+        return Err("That key cannot be a shortcut".to_string());
+    };
+    spec_named(name, press.ctrl, press.alt, press.shift, press.cmd)
+}
+
+/// The key press that the app is handling now, by where the key sits and the modifiers that are held. `None` where there is none to ask
+/// (off the main thread, a test, a press that came from a script, an event in hand that is not a key going down), and the caller goes by
+/// the character then.
+#[cfg(target_os = "macos")]
+pub fn press_in_hand() -> Option<Press> {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSApplication, NSEventModifierFlags, NSEventType};
+    let mtm = MainThreadMarker::new()?;
+    let event = NSApplication::sharedApplication(mtm).currentEvent()?;
+    if event.r#type() != NSEventType::KeyDown {
+        return None;
+    }
+    let flags = event.modifierFlags();
+    Some(Press {
+        code: u32::from(event.keyCode()),
+        ctrl: flags.contains(NSEventModifierFlags::Control),
+        alt: flags.contains(NSEventModifierFlags::Option),
+        shift: flags.contains(NSEventModifierFlags::Shift),
+        cmd: flags.contains(NSEventModifierFlags::Command),
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn press_in_hand() -> Option<Press> {
+    None
+}
+
+/// What the recorder of a shortcut writes for the key that was pressed: by where the key sits when the system says so (`press_in_hand`), else by
+/// the character GPUI told (`spec_for`).
+pub fn spec_for_pressed(key: &str, ctrl: bool, alt: bool, shift: bool, cmd: bool) -> Result<String, String> {
+    spec_from(press_in_hand(), key, ctrl, alt, shift, cmd)
+}
+
+/// The press the system gave when its key has a place in the table; the character otherwise. A key of the keypad has no code in the table and is
+/// told by its character, as it always was, so that nothing is refused that was taken before.
+fn spec_from(press: Option<Press>, key: &str, ctrl: bool, alt: bool, shift: bool, cmd: bool) -> Result<String, String> {
+    match press {
+        Some(press) if KEYS.iter().any(|(_, code, _)| *code == press.code) => spec_for_press(press),
+        _ => spec_for(key, ctrl, alt, shift, cmd),
     }
 }
 
@@ -642,3 +711,6 @@ mod system {
         drop((again, second));
     }
 }
+
+#[cfg(test)]
+mod press_tests;

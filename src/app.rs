@@ -137,6 +137,9 @@ pub fn run() {
         if swap_keys::on() {
             swap_keys::swap_bindings(cx, library_keys);
         }
+        // The keys that a layout moves the digits to (the French `&` for `1`), after the swap: they are written for it, and bound again
+        // each time the keyboard layout changes (`app/layout_keys.rs`).
+        layout_keys::follow(cx);
         set_menus(cx);
         cx.on_window_closed(|cx, _| {
             // The rail's windows are not what keeps Cursio going.
@@ -675,11 +678,16 @@ fn env_pair(name: &str) -> Option<(f32, f32)> {
     pair_of(&std::env::var(name).ok()?)
 }
 
+mod layout_keys;
+
 #[cfg(test)]
 mod env_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod layout_keys_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+mod layout_digits_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod tests {
