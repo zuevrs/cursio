@@ -226,7 +226,8 @@ struct PaneInner {
     /// The helpers of this pane, a Manager, that are over, as the windows were last told them (`Reply::Info::closed`, `server_lineage`).
     closed: Vec<wire::Closed>,
     /// When the line that starts an agent was typed into the shell of this pane (`start_with_caps`), and `None` for a pane that was started
-    /// with none. Beside `shell_in_front_at` it tells an agent that ended before it ever spoke from one that is still starting (`agent_state`).
+    /// with none. Beside `shell_in_front_at` and `shell_idle_at` it tells an agent that ended before it ever spoke from one that is still starting
+    /// (`agent_state`).
     start_typed_at: Option<Instant>,
     /// When `watch_panes` last found the shell in front of the pane with nothing else running in it, and `None` when its last look found a
     /// program there instead.
@@ -234,6 +235,10 @@ struct PaneInner {
     /// Whether the program in the foreground waits for a password (`pty::waits_for_a_password`), as `watch_panes` last found it and told the
     /// windows (`Reply::Info::password`).
     password: bool,
+    /// When `watch_panes` last found the shell in front AND its terminal at rest for input (`terminal_is_at_rest`: the echo off, which a shell
+    /// that edits its own line turns off when it is ready for a command), and `None` when its last look found a program in front, or a shell
+    /// that is still reading its startup files, whose terminal is as the system made it (fix96, p1).
+    shell_idle_at: Option<Instant>,
     #[cfg(test)]
     stop_clock: Option<Arc<Mutex<Instant>>>,
 }
@@ -248,8 +253,9 @@ impl PaneInner {
     /// What the pane's agent last said it was doing, for the cap on helpers (`Relation::state`). An agent that has said nothing yet is `None`:
     /// it is still starting. One that spoke and has left the shell in front is `Done`, though its status is gone: `watch_panes` forgets the
     /// status then, and keeps the time of the last word, which is what tells an agent that ended from one that is yet to begin. One that never
-    /// spoke and is gone is `Done` too (fix94, t1): its line was typed and the shell was found in front `START_GRACE` or more after it, so the
-    /// program of the line has ended, and the pane has not (its shell is there, `exited` has nothing to say), so nothing else would ever tell.
+    /// spoke and is gone is `Done` too (fix94, t1): its line was typed and the shell was found idle at its prompt `START_GRACE` or more after it
+    /// (`line_is_over`), so the program of the line has ended, and the pane has not (its shell is there, `exited` has nothing to say), so nothing
+    /// else would ever tell.
     fn agent_state(&self) -> Option<AgentState> {
         match &self.status {
             Some(status) => Some(status.state),
@@ -258,14 +264,10 @@ impl PaneInner {
         }
     }
 
-    /// Whether the program that the start line of the pane ran is over: the shell was found in front at least `START_GRACE` after the line was
-    /// typed. A look sooner than that proves nothing, for the shell is in front for the moment between the line arriving and the program
-    /// being started, and in front the whole time that it still reads its own startup files.
+    /// Whether the program that the start line of the pane ran is over (`line_is_over`, over the three times that `watch_panes` and the input
+    /// thread stamped).
     fn start_line_is_over(&self) -> bool {
-        match (self.start_typed_at, self.shell_in_front_at) {
-            (Some(typed), Some(seen)) => seen.saturating_duration_since(typed) >= START_GRACE,
-            _ => false,
-        }
+        line_is_over(self.start_typed_at, self.shell_in_front_at, self.shell_idle_at)
     }
 
     fn stop_now(&self, wall: Instant) -> Instant {
@@ -385,11 +387,46 @@ pub(crate) fn is_agent_pane(facts: AgentFacts, process: &str, config: &config::C
         || (facts.any_program && !procinfo::is_shell(process) && process != "tmux")
 }
 
-/// How long after the line that starts an agent was typed the shell must be found in front before the agent that never spoke counts as ended
-/// (`PaneInner::start_line_is_over`, fix94, t1). The pane's shell is in front of a program that is only being started and while it reads its own
-/// startup files, which a look cannot tell from a program that has ended; a few seconds later it can. A helper that crashed at once takes its place
-/// of `max_children` for this long, and no longer.
+/// How long after the line that starts an agent was typed the shell must be found idle at its prompt before the agent that never spoke counts as
+/// ended (`line_is_over`, `PaneInner::start_line_is_over`, fix94, t1). The pane's shell is idle for the moment between the line arriving and the
+/// program being started, which a look cannot tell from a program that has ended; a few seconds later it can. A helper that crashed at once takes
+/// its place of `max_children` for this long, and no longer.
 const START_GRACE: Duration = Duration::from_secs(5);
+
+/// How long after the line was typed a shell that is only found in front, and never found idle at a prompt, counts as the line's program being over
+/// (`line_is_over`, fix96, p1). A shell that has no line editor never turns its terminal's echo off, so it is never found idle; and a shell
+/// whose startup files never end has not read the line. Both are told from a program that is merely slow by waiting this long, which is longer
+/// than any startup that a person puts up with, and a line that fails at once is not in either case.
+const START_LIMIT: Duration = Duration::from_secs(60);
+
+/// Whether the program that the line typed at `typed` started in a pane's shell is over, from when the shell was last found in front
+/// (`in_front`, a look that found a program there leaves it `None`) and when it was last found idle at its prompt (`idle`, fix96, p1, b320).
+///
+/// A shell found idle at least `START_GRACE` after the line was typed has run the line and finished with it: it had the line to read the
+/// moment that it was ready for one, so a prompt that is idle again is the program's end, whether the program ran for a minute or ended
+/// between two looks of `watch_panes` (a look is every 700 ms and a line that fails at once is over in milliseconds, so no look need ever find
+/// the program running, which is the case that fix94's rule was made for). A look sooner than that proves nothing, for the shell is idle for
+/// the moment between the line arriving and the program being started.
+///
+/// A shell that is merely in front proves nothing, and that is the mend: a shell is in front the whole time that it reads its own startup files
+/// (5 to 10 seconds for a person with nvm, conda or a prompt framework), before it has read the line at all, and its terminal is then as the
+/// system made it, echo on. It counts only after `START_LIMIT`, for a shell that never turns its echo off or never finishes starting.
+fn line_is_over(typed: Option<Instant>, in_front: Option<Instant>, idle: Option<Instant>) -> bool {
+    let Some(typed) = typed else { return false };
+    let after = |seen: Option<Instant>, wait: Duration| seen.is_some_and(|seen| seen.saturating_duration_since(typed) >= wait);
+    after(idle, START_GRACE) || after(in_front, START_LIMIT)
+}
+
+/// Whether the terminal of a pane is at rest for input: its echo is off, as a shell that edits its own line turns it when it is ready for a
+/// command (`pty::wait_for_prompt` waits for the same sign). A shell that is still reading its startup files has not done it yet, and a failed
+/// read says no.
+fn terminal_is_at_rest(fd: i32) -> bool {
+    // SAFETY: reads the settings of a descriptor the caller keeps open into a value we own; a failure is a no.
+    unsafe {
+        let mut settings: libc::termios = std::mem::zeroed();
+        libc::tcgetattr(fd, &mut settings) == 0 && settings.c_lflag & libc::ECHO == 0
+    }
+}
 
 /// A pane's place in the family, for counting subagent depth and live children without a pty.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2128,6 +2165,7 @@ impl Server {
                 start_typed_at: None,
                 shell_in_front_at: None,
                 password: false,
+                shell_idle_at: None,
                 stop_clock: None,
             }),
             master: File::open("/dev/null").unwrap(),
@@ -2386,7 +2424,7 @@ impl Server {
         // A server inside a window has no socket to be reached by: it is
         // not to be mistaken for the one that has.
         let (chat, extra) = pane_chat_and_env(spec, self.standalone);
-        let spawned = pty::spawn(cwd.as_deref(), size, &extra, spec.history_at_once, spec.shell_integration).map_err(|error| error.to_string())?;
+        let spawned = spawn_the_shell(cwd.as_deref(), size, &extra, spec).map_err(|error| error.to_string())?;
         let pid = spawned.child.id();
 
         let events = Events::default();
@@ -2443,6 +2481,7 @@ impl Server {
                 start_typed_at: None,
                 shell_in_front_at: None,
                 password: false,
+                shell_idle_at: None,
                 #[cfg(test)]
                 stop_clock: None,
             }),
@@ -2496,7 +2535,7 @@ impl Server {
                     let text = typed_to_start(text);
                     pty::wait_for_prompt(&target.master, Duration::from_millis(2500));
                     target.write(text.into_bytes());
-                    // From here on a shell that is found in front for `START_GRACE` means that the program of the line is over (`agent_state`).
+                    // From here on a shell that is found idle at its prompt `START_GRACE` later means that the program of the line is over (`line_is_over`).
                     lock(&target.inner).start_typed_at = Some(Instant::now());
                 })
                 .map_err(|e| e.to_string())?;
@@ -5294,6 +5333,23 @@ fn start_saving(server: &Arc<Server>) {
         .ok();
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The shell that a pane started on this thread is given in place of the user's, for a test that needs one that is slow to start
+    /// (`server_slow_shell_tests`). A thread's own, so that no other test of the binary meets it: `launch` starts the pane on the
+    /// thread that asked.
+    static TEST_SHELL: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Starts the shell of a pane: the user's (`pty::spawn`), or in a test the stand-in that this thread was given.
+fn spawn_the_shell(cwd: Option<&std::path::Path>, size: Size, extra: &[(&str, String)], spec: &Spawn) -> std::io::Result<pty::Spawned> {
+    #[cfg(test)]
+    if let Some(shell) = TEST_SHELL.with(|shell| shell.borrow().clone()) {
+        return pty::spawn_shell(&shell, cwd, size, extra, spec.history_at_once, &crate::shellint::Plan::default());
+    }
+    pty::spawn(cwd, size, extra, spec.history_at_once, spec.shell_integration)
+}
+
 /// When the ports of a pane were last looked for, and what its program was then: the look is due again when the
 /// program is another one (see `facts::ports_due`).
 #[derive(Default)]
@@ -5354,9 +5410,13 @@ fn watch_panes(watching: std::sync::Weak<Server>) {
             let at_the_prompt = procinfo::foreground_group(fd) == Some(pane.pid as i32);
             // Whether the program waits for a password: its echo is off while the line is read. One read of the pty's settings, with no lock.
             let password = pty::waits_for_a_password(&pane.master);
+            // In front is not enough: a shell that still reads its startup files is in front too, with the terminal as the system made it
+            // (`line_is_over`), so it is told from one at its prompt by the echo, read before the lock is taken.
+            let idle = at_the_prompt && terminal_is_at_rest(fd);
             let mut inner = lock(&pane.inner);
-            // When the shell was last found in front, for an agent that ended without a word (`PaneInner::agent_state`).
+            // When the shell was last found in front, and idle there, for an agent that ended without a word (`PaneInner::agent_state`).
             inner.shell_in_front_at = at_the_prompt.then_some(now);
+            inner.shell_idle_at = idle.then_some(now);
             // A program that described its screen and was killed never closed it: with the shell back, it is gone.
             if at_the_prompt && inner.tsp.as_ref().is_some_and(|tsp| tsp.is_live()) {
                 if let Some(tsp) = inner.tsp.as_mut() {
@@ -5765,6 +5825,10 @@ mod server_lineage_tests;
 #[cfg(test)]
 #[path = "server_password_tests.rs"]
 mod password_tests;
+/// A helper whose shell is slow to start is at work until its line has run, and one whose line fails at once is let go of when its shell is idle (fix96, p1).
+#[cfg(test)]
+#[path = "server_slow_shell_tests.rs"]
+mod slow_shell_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
@@ -7519,6 +7583,7 @@ sleep 6
                 start_typed_at: None,
                 shell_in_front_at: None,
                 password: false,
+                shell_idle_at: None,
                 stop_clock: None,
             }),
             master: File::open("/dev/null").unwrap(),
