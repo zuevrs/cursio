@@ -24,7 +24,8 @@ enum Helper {
     Starting,
     /// An agent that said this.
     Says(AgentState),
-    /// An agent that said it was working and has left its shell in front: `watch_panes` forgot its status and kept the time of its last word.
+    /// An agent that said it was working and has left its shell in front: `watch_panes` forgot its status, kept the time of its last word and
+    /// stamped the look that found the shell in front (`shell_in_front_at`).
     LeftTheShell,
     /// A plain shell that the Manager opened: no agent is in it.
     Shell,
@@ -56,10 +57,13 @@ fn family(kinds: &[Helper]) -> (Arc<Server>, Vec<mpsc::Receiver<Vec<u8>>>) {
         let pane = server.pane(helper).expect("the helper that was just seated");
         let mut inner = lock(&pane.inner);
         match kind {
-            // What `watch_panes` does when the shell is back in the foreground: the status goes, the time of the last word stays.
+            // What `watch_panes` does when the shell is back in the foreground: the status goes, the time of the last word stays, and the look
+            // that found the shell in front is stamped. Mended in fix96 (p2): `agent_state` reads Done from that look, no longer from the time of
+            // the last word alone (a program in front again, a second agent that has not spoken, is at work), so the fixture must say it.
             Helper::LeftTheShell => {
                 inner.status = None;
                 inner.own_state = None;
+                inner.shell_in_front_at = Some(Instant::now());
             }
             Helper::Ended => inner.exited = Some(0),
             _ => {}
