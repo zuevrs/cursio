@@ -5,7 +5,7 @@
 
 use crate::palette::fuzzy;
 
-/// How a badge is toned: plain words, the new one (accent), a warning (beta, over the window of the model) and good news (free).
+/// How a badge is toned: quiet words (recommended), the new one (the text colour), a warning (beta, over the window of the model) and good news (free).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Mood {
     Plain,
