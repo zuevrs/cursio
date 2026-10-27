@@ -764,40 +764,22 @@ impl Workspace {
                 }))
                 .child(field)
                 .into_any_element(),
-            None => div()
-                .flex()
-                .items_baseline()
-                .gap(px(controls::SM))
-                .min_w_0()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .child(
-                    div()
-                        .min_w_0()
-                        .flex_shrink(1.0)
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .text_size(px(13.0))
-                        .font_weight(if picked { gpui_kit::FontWeight::MEDIUM } else { gpui_kit::FontWeight::NORMAL })
-                        // What is in front, and what asks for a look, is read; the rest is a little further back.
-                        .text_color(if picked || status.is_some() { theme.text } else { theme.text_dim })
-                        .child(SharedString::from(row.title.clone())),
-                )
-                // Only where another tab has the same name: which of them this is. Not the name over again: a shell is named after
-                // its folder, and the project of that folder is the same word.
-                .when_some(after, |this, place| {
-                    this.child(
-                        div()
-                            .min_w_0()
-                            .flex_shrink(2.0)
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .text_size(px(11.5))
-                            .text_color(theme.text_faint)
-                            .child(SharedString::from(place.to_string())),
-                    )
-                })
-                .into_any_element(),
+            // The name and, only where another tab has the same name, which of them this is: one line in one size (`name_and_rest`),
+            // the place was 11.5 points beside a name of 13 and stood half a point off it. Not the name over again: a shell is named
+            // after its folder, and the project of that folder is the same word.
+            None => super::name_and_rest::name_and_rest(
+                13.0,
+                controls::SM,
+                (
+                    SharedString::from(row.title.clone()),
+                    // What is in front, and what asks for a look, is read; the rest is a little further back.
+                    if picked || status.is_some() { theme.text } else { theme.text_dim },
+                    if picked { gpui_kit::FontWeight::MEDIUM } else { gpui_kit::FontWeight::NORMAL },
+                ),
+                after.map(|place| (SharedString::from(place.to_string()), theme.text_faint)),
+                ("side-title", ix),
+            )
+            .into_any_element(),
         };
         // The pin, where it can be seen without resting on the row.
         let pin = row.pinned.then(|| {
@@ -1614,38 +1596,14 @@ impl Workspace {
                     // Empty parts of the bar drag the window; so does the name of the tab.
                     .on_mouse_down(MouseButton::Left, drag_window)
                     .child(self.side_face_small(row))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .flex()
-                            .items_baseline()
-                            .gap(px(8.0))
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .child(
-                        div()
-                            .min_w_0()
-                            .flex_shrink(1.0)
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .text_size(px(12.5))
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
-                            .text_color(theme.text)
-                            .child(SharedString::from(row.title.clone())),
-                    )
-                            .when_some(row.folder.clone(), |this, folder| {
-                                this.child(
-                                    div()
-                                        .min_w_0()
-                                        .flex_shrink(2.0)
-                                        .overflow_hidden()
-                                        .text_ellipsis()
-                                        .text_size(px(11.5))
-                                        .text_color(theme.text_faint)
-                                        .child(SharedString::from(folder)),
-                                )
-                            }),
-                    ),
+                    // The name and its folder are one line in one size (`name_and_rest`): the folder was 11.5 points beside a name of 12.5.
+                    .child(super::name_and_rest::name_and_rest(
+                        12.5,
+                        8.0,
+                        (SharedString::from(row.title.clone()), theme.text, gpui_kit::FontWeight::MEDIUM),
+                        row.folder.clone().map(|folder| (SharedString::from(folder), theme.text_faint)),
+                        ("side-front", 0),
+                    )),
             )
             .when(with_list, |this| {
                 this.child(probe::named(

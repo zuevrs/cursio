@@ -1054,24 +1054,14 @@ impl Workspace {
             .items_center()
             .gap(px(10.0))
             .child(glyph(assets::FILE_TEXT, controls::ICON, theme.text_dim))
-            .child(
-                div()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .flex()
-                    .items_baseline()
-                    .gap(px(6.0))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(px(13.5))
-                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                            .text_color(theme.text)
-                            .child(SharedString::from(name.clone())),
-                    )
-                    .child(div().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(folders))),
-            )
+            // The file and the folders before it are one line in one size (`name_and_rest`): the folders were 12 points beside a name of 13.5.
+            .child(crate::workspace::name_and_rest::name_and_rest(
+                13.5,
+                6.0,
+                (SharedString::from(name.clone()), theme.text, gpui_kit::FontWeight::SEMIBOLD),
+                Some(folders).filter(|folders| !folders.is_empty()).map(|folders| (SharedString::from(folders), theme.text_faint)),
+                ("preview-title", 0),
+            ))
             .child(div().flex_1())
             .children(details.filter(|_| !compact).map(|details| {
                 div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(details))

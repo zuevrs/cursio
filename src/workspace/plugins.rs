@@ -1057,26 +1057,16 @@ impl Workspace {
                         .flex_col()
                         .min_w_0()
                         .child(
+                            // The plugin's name and the title are one line in one size: the name was 11.5 points beside a title of 12.5 and
+                            // stood half a point off it; its quiet ink tells it from the title.
                             div()
                                 .flex()
-                                .items_baseline()
+                                .items_center()
                                 .gap(px(8.0))
-                                .child(
-                                    div()
-                                        .flex_none()
-                                        .text_size(px(11.5))
-                                        .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                        .text_color(theme.text_faint)
-                                        .child(SharedString::from(toast.name.clone())),
-                                )
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .text_size(px(12.5))
-                                        .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                        .text_color(theme.text)
-                                        .child(SharedString::from(toast.title.clone())),
-                                ),
+                                .text_size(px(12.5))
+                                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                .child(div().flex_none().text_color(theme.text_faint).child(SharedString::from(toast.name.clone())))
+                                .child(div().min_w_0().text_color(theme.text).child(SharedString::from(toast.title.clone()))),
                         )
                         .children(toast.sub.clone().map(|sub| {
                             div().min_w_0().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(sub))

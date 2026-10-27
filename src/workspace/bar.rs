@@ -490,38 +490,17 @@ impl Workspace {
                             }))
                             .child(field)
                             .into_any_element(),
-                        None => div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .items_baseline()
-                            .gap(px(6.0))
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_size(px(13.0))
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .flex_shrink(1.0)
-                                    .overflow_hidden()
-                                    .text_ellipsis()
-                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                    .text_color(if active { theme.text } else { theme.text_dim })
-                                    .child(SharedString::from(name)),
-                            )
-                            .when_some(suffix, |this, folder| {
-                                this.child(
-                                    div()
-                                        .min_w_0()
-                                        .flex_shrink(2.0)
-                                        .overflow_hidden()
-                                        .text_ellipsis()
-                                        .text_size(px(11.5))
-                                        .text_color(theme.text_faint)
-                                        .child(SharedString::from(folder)),
-                                )
-                            })
-                            .into_any_element(),
+                        // The name and the folder after it are one line in one size (`name_and_rest`): the folder was 11.5 points beside a
+                        // name of 13 and stood half a point off it.
+                        None => super::name_and_rest::name_and_rest(
+                            13.0,
+                            6.0,
+                            (SharedString::from(name), if active { theme.text } else { theme.text_dim }, gpui_kit::FontWeight::MEDIUM),
+                            suffix.map(|folder| (SharedString::from(folder), theme.text_faint)),
+                            ("tabs-title", ix),
+                        )
+                        .flex_1()
+                        .into_any_element(),
                     }))
                     // The close shows on the tab that is pointed at, in the room the padding leaves it; a pinned tab has none.
                     .when(!renaming && !tab.pinned, |this| {
