@@ -212,6 +212,29 @@ impl Imported {
         self.skipped.push(Skipped { what: what.into(), why: why.into() });
     }
 
+    /// A cursor that blinks, or does not, as another terminal says it (`said` is that terminal's own word for it, shown with the skipped line). One
+    /// that does not blink is Cursio's `auto`: it blinks only where a program asks it to. One that does blink has no twin, because Cursio has no blink
+    /// that starts on and that a program may turn off, so it is skipped with the way to the three words that Cursio has (b330).
+    pub(crate) fn set_blinks(&mut self, blinks: bool, said: &str) {
+        if blinks {
+            self.skip(
+                format!("cursor blink ({said})"),
+                "Cursio has no blink that starts on and that a program may turn off: Settings, Terminal, Cursor, Blink has Off, On and Auto",
+            );
+        } else {
+            self.cursor_blink = Some(CursorBlink::Auto);
+        }
+    }
+
+    /// How fast the cursor blinks, in the other terminal's own word for it (`WezTerm: blink rate`, `Alacritty: blink interval`) and number: Cursio's
+    /// cursor blinks at one rate and no setting changes it, so the number is said as skipped and not dropped without a word (b330).
+    pub(crate) fn skip_blink_timing(&mut self, word: &str, said: &str) {
+        self.skip(
+            format!("cursor {word} ({said})"),
+            "Cursio's cursor blinks at one rate, a beat of a little over a second, and no setting changes it",
+        );
+    }
+
     /// A name for the font that is safe to put in a file: no control characters, not empty, not long.
     pub(crate) fn set_font(&mut self, family: &str, size: Option<f32>) {
         let family: String = family.chars().filter(|ch| !ch.is_control()).collect();
@@ -1473,3 +1496,5 @@ mod scheme_id_tests;
 mod name_cut_tests;
 #[cfg(test)]
 mod cursor_tests;
+#[cfg(test)]
+mod own_files_tests;

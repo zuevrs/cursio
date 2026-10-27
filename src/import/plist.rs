@@ -3,6 +3,7 @@
 //! is also how the colours and the font that Terminal.app archives in a profile (an NSKeyedArchiver blob) are read.
 
 use super::{Colours, Imported, MOST_BYTES, Source, from_fractions};
+use crate::config::CursorShapeSetting;
 use std::path::Path;
 
 const MOST_DEPTH: usize = 64;
@@ -390,11 +391,16 @@ fn iterm_profile(profile: &Plist, out: &mut Imported, spaces: &mut Vec<String>) 
     if let Some(sends) = get("Option Key Sends").and_then(Plist::whole) {
         out.option_as_meta = Some(sends != 0);
     }
-    out.cursor_style = get("Cursor Type").and_then(Plist::whole).map(|kind| match kind {
-        0 => "underline".to_string(),
-        1 => "vertical bar".to_string(),
-        _ => "box".to_string(),
+    // iTerm2's own `CURSOR_UNDERLINE` (0), `CURSOR_VERTICAL` (1) and `CURSOR_BOX` (2): the three shapes that Cursio has a setting for. It was said as
+    // skipped before `cursor_kit` and was never brought, the way Ghostty's and Alacritty's are (b330).
+    out.cursor_shape = get("Cursor Type").and_then(Plist::whole).map(|kind| match kind {
+        0 => CursorShapeSetting::Underline,
+        1 => CursorShapeSetting::Bar,
+        _ => CursorShapeSetting::Block,
     });
+    if let Some(blinks) = get("Blinking Cursor").and_then(Plist::flag) {
+        out.set_blinks(blinks, "on");
+    }
     if let Some(transparency) = get("Transparency").and_then(Plist::number).filter(|transparency| *transparency > 0.0) {
         out.opacity = Some((1.0 - transparency) as f32);
     }
@@ -552,6 +558,18 @@ pub fn parse_terminal(xml: &str, decode: &dyn Fn(&[u8]) -> Option<String>) -> Re
     }
     if let Some(on) = profile.get("useOptionAsMetaKey").and_then(Plist::flag) {
         out.option_as_meta = Some(on);
+    }
+    // The profiles that Terminal.app ships say it: `CursorType` is 0 for a block (Homebrew, Grass) and 1 for an underline (Red Sands), 2 is the vertical
+    // bar of Settings, Text, Cursor; `CursorBlink` is a flag that only Homebrew has (b330). A number that is none of the three stays as it stands.
+    match profile.get("CursorType").and_then(Plist::whole) {
+        Some(0) => out.cursor_shape = Some(CursorShapeSetting::Block),
+        Some(1) => out.cursor_shape = Some(CursorShapeSetting::Underline),
+        Some(2) => out.cursor_shape = Some(CursorShapeSetting::Bar),
+        Some(other) => out.cursor_style = Some(format!("CursorType {other}")),
+        None => {}
+    }
+    if let Some(blinks) = profile.get("CursorBlink").and_then(Plist::flag) {
+        out.set_blinks(blinks, "on");
     }
     if profile.get("shouldLimitScrollback").and_then(Plist::flag) == Some(false) {
         out.set_scrollback(usize::MAX);
