@@ -3,6 +3,7 @@
 //! way (a window with nothing in front used to be a frame that was asked for only a moment before the app ended) do not panic.
 
 use super::door_tests::{quiet_workspace, tab_of};
+use super::empty_window::{ripple_pace, RIPPLE, RIPPLE_REACH};
 use super::popover_kit::{click, drawn, window};
 use super::*;
 use gpui_kit::test::TestWindowExt as _;
@@ -122,4 +123,40 @@ fn a_ripple_goes_out_from_the_ring_fades_as_it_goes_and_the_second_is_half_a_cyc
     // The second ripple is half a cycle behind: where the first has gone half way, the second begins.
     assert_eq!(ripple(0.5, 0.5).0, 0.0);
     assert_eq!(ripple(0.0, 0.5).0, 0.5);
+}
+
+/// The ripples of the ring go out for as long as the window has no tab (`render_empty`). A window of 120 hertz was redrawn 120 times a second for
+/// them, in a window where nothing else happens (fix104 g2): they are asked for by a timer, at the pace of the pulse, as every other loop is.
+#[gpui_kit::test]
+fn a_window_with_no_tab_asks_for_the_frames_of_its_ripples_by_a_timer_and_not_at_every_refresh(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = window(cx, |window, cx| quiet_workspace(window, cx));
+    cx.update(|cx| {
+        cx.set_reduce_motion(false);
+        crate::widgets::follow_the_system(cx);
+    });
+    if !crate::widgets::moves() || crate::widgets::step_mode() {
+        eprintln!("empty window: this run does not show motion (a scripted run, or one that steps it by hand); nothing is counted");
+        return;
+    }
+    assert!(cx.update(|cx| view.read(cx).is_empty_window()), "no tab: the window is the empty one");
+    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+    // The card rises in 400 ms when the window comes to this (`RISE`), a one-shot animation of its own that asks at every refresh while it
+    // goes: it is over before the count begins, as it is for a person who looks at a window that has been empty for a while.
+    settle(cx, handle);
+    for hz in [60_u32, 120] {
+        let asked = crate::widgets::idle_frames_tests::watch(cx, &view);
+        let seen = crate::widgets::idle_frames_tests::frames_drawn(cx, handle, &asked, hz, 2);
+        eprintln!("empty window: {hz:>3} Hz  {seen:>5.1} frames a second");
+        assert!((15.0..=30.0).contains(&seen), "a window with no tab on a display of {hz} Hz asks for {seen} frames a second, and 24 are meant");
+    }
+}
+
+#[test]
+fn the_ripples_are_one_cycle_that_repeats_asked_for_by_a_timer_at_the_pace_of_the_pulse() {
+    let pace = ripple_pace();
+    assert_eq!(pace.duration, RIPPLE);
+    assert!(!pace.oneshot, "it repeats");
+    assert_eq!(pace.max_fps, Some(crate::widgets::Motion::PULSE_FPS), "a timer asks, not the display");
+    // A frame of 24 a second moves the ring by less than half a point where it goes 28 in 3 seconds: the pace cannot be seen as steps.
+    assert!(RIPPLE_REACH / RIPPLE.as_secs_f32() / crate::widgets::Motion::PULSE_FPS < 0.5);
 }

@@ -1,0 +1,433 @@
+//! Every ask for a frame has a row (fix104 g2). A window is drawn when something asks for it, and what asks at every refresh of the display
+//! is a redraw of a whole view 60 or 120 times a second: the word that shimmered while an agent worked did, the skeleton of a loading
+//! Thread did, and nobody had a list of what else does (g1 found them one at a time). This is the list: one row for each group of calls
+//! of `request_animation_frame`, `with_max_fps`, `.repeat()` / `.repeat_synced()` (GPUI's animation that never ends) and `on_next_frame`
+//! in the program, with the file, how many calls, what moves, WHEN it asks (only while something is on its way, for as long as the thing
+//! is on the screen, or once for a change) and HOW OFTEN (at every refresh, by a timer at so many a second, once), and why that is right.
+//!
+//! The test reads the sources, as `look_rules` does, and fails for a call that has no row (a new one) and for a row that says more calls than
+//! its file has (the table only gets shorter: a call that went takes its row's count with it). It holds rules over the rows, which are
+//! the rule of g1 written down: what asks for as long as a thing is on the screen (a loop, `When::Seen`) asks by a TIMER and never at the rate
+//! of the display, and at no more than `MOST_FOR_A_LOOP` a second; and a loop that is at the rate of the display is only one that is in
+//! `LOOPS_AT_THE_DISPLAY_RATE`, which only gets shorter. What asks while something moves (a tween, a fade, a glide) asks at every refresh
+//! on purpose: it ends by itself, and a motion that is drawn at 24 a second would be a step that the eye sees.
+//!
+//! What the patterns do not see, and why it needs no row: a one-shot `with_animation` (it ends by itself, and GPUI asks at every refresh only
+//! while it runs), and a timer of `cx.spawn` that notifies once (the mascot's rhythm, the Roll's wake: one notify for each wait, named by the
+//! code beside it). A loop is only ever `.repeat()` or `.repeat_synced()`, and those the patterns see.
+//!
+//! `cargo test frame_asks -- --nocapture` prints the table with the frames a second that each row asks for on a display of 60 and of 120 hertz;
+//! `idle_frames_tests` measures the loops on a window of GPUI's test platform and holds them to those numbers.
+
+use super::{Motion, shimmer::SHIMMER_FPS};
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+/// When a call asks for its frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum When {
+    /// Only while something is on its way (a tween, a fade, a glide, a flash, a wait that has an end): the asking ends by itself, in at most a
+    /// few hundred milliseconds, and nothing asks while the thing is at rest.
+    Moving,
+    /// For as long as the thing is on the screen, with nothing on its way (a loop): the dot that breathes, the word that shimmers. It ends when
+    /// the thing leaves the screen, and no sooner.
+    Seen,
+    /// Once, when something changed, and again only when it changes again.
+    Change,
+}
+
+/// How often a call asks while it asks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Rate {
+    /// At every refresh of the display: 60 a second on a display of 60 hertz, 120 on one of 120.
+    Refresh,
+    /// By a timer (`with_max_fps`) at this many a second, whatever the display does.
+    Timer(f32),
+    /// At the first refresh that comes at least this long after the one that asked last (`on_next_frame`).
+    Gap(Duration),
+    /// One frame.
+    Once,
+}
+
+impl Rate {
+    /// The frames a second that it asks for on a display of `hz` hertz, while it asks.
+    fn at(self, hz: f32) -> f32 {
+        match self {
+            Rate::Refresh => hz,
+            Rate::Timer(per_second) => per_second.min(hz),
+            // A refresh is never a part of a refresh: the first one that is `gap` after the last is whole refreshes after it.
+            Rate::Gap(gap) => hz / (hz * gap.as_secs_f32()).ceil().max(1.0),
+            Rate::Once => 1.0,
+        }
+    }
+}
+
+/// A group of calls: where, how many, what moves, when it asks, how often, and why that is right.
+struct Row {
+    file: &'static str,
+    calls: usize,
+    what: &'static str,
+    when: When,
+    rate: Rate,
+    reason: &'static str,
+}
+
+/// What a loop (`When::Seen`) may ask for at the most: the pace of film is 24 and the grid of dots is 12; far under a display's 60.
+const MOST_FOR_A_LOOP: f32 = 30.0;
+
+/// The files whose loops are at the rate of the display (60 or 120 a second where the display has them): the table only gets shorter. The one that is
+/// in it is the show of the effort slider, which is his and which is LISTED, not mended: slowing it would change what he sees.
+const LOOPS_AT_THE_DISPLAY_RATE: &[&str] = &["src/chat_ui/effort_card/rhythm.rs"];
+
+/// The patterns that ask for a frame, as they are written in code.
+const PATTERNS: &[&str] = &["request_animation_frame(", ".with_max_fps(", ".repeat()", ".repeat_synced()", ".on_next_frame("];
+
+/// The rows: one for each group of calls that asks for the same thing in the same way. The three marks of a row are WHEN it asks (`Moving`: only
+/// while something is on its way; `Seen`: for as long as it is on the screen; `Change`: once for a change), HOW OFTEN (`Refresh`: at every
+/// refresh of the display; `Timer`: by a timer at so many a second; `Gap`: at the first refresh that is so long after the last; `Once`) and why.
+const ROWS: &[Row] = &[
+    // The loops: they ask for as long as they are seen, and they are all by a timer.
+    Row {
+        file: "src/widgets.rs",
+        calls: 2,
+        what: "the pulse: a dot that breathes and a spinner that turns while something goes on",
+        when: When::Seen,
+        rate: Rate::Timer(Motion::PULSE_FPS),
+        reason: "a breath is slow, and the pace of film shows no step in it; GPUI's `repeat` alone would redraw the view at every refresh",
+    },
+    Row {
+        file: "src/widgets.rs",
+        calls: 2,
+        what: "the grid of dots that turns while something loads",
+        when: When::Seen,
+        rate: Rate::Timer(Motion::DOT_FPS),
+        reason: "the grid changes one dot at a time and 12 a second is how it is meant to look; a faster timer would only redraw the same grid",
+    },
+    Row {
+        file: "src/widgets/shimmer.rs",
+        calls: 2,
+        what: "the word that shimmers while an agent works, and the skeleton of a loading Thread (they take the one `pace`)",
+        when: When::Seen,
+        rate: Rate::Timer(SHIMMER_FPS),
+        reason: "g1: the band moves over 900 ms of a 1 s cycle and 24 a second is a step of about a point; it was at every refresh before",
+    },
+    Row {
+        file: "src/workspace/empty_window.rs",
+        calls: 2,
+        what: "the ripples of the ring in a window with no tab",
+        when: When::Seen,
+        rate: Rate::Timer(Motion::PULSE_FPS),
+        reason: "g2: a ripple goes 28 points in 3 s, so 24 a second is under half a point a step; it was at every refresh of the display",
+    },
+    Row {
+        file: "src/chat_ui/effort_card/rhythm.rs",
+        calls: 1,
+        what: "the show of the effort slider at its top stop (Ultrathink and the like)",
+        when: When::Seen,
+        rate: Rate::Gap(Duration::from_millis(12)),
+        reason: "LISTED, not mended: his show, at 60 a second on 60 and on 120 hertz (`rhythm::GAP`, 12 ms); only while the menu is open, the handle is \
+                 at the top stop, motion is wanted and the window is in front. Slowing it changes what he sees, and that is his word",
+    },
+    // What asks while something moves: at every refresh, and it ends by itself.
+    Row {
+        file: "src/widgets.rs",
+        calls: 1,
+        what: "`eased`: an element that fades or glides in once (the empty window's card, a wash over a row)",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "one tween of a few hundred milliseconds; the frame is not asked for after `done` reaches 1, nor where the clock is stepped by hand",
+    },
+    Row {
+        file: "src/widgets.rs",
+        calls: 2,
+        what: "a tooltip: the wait for its delay, and its fade in",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "the wait has an end (the tip's delay) and the fade is `TIP_IN` long; a tip that is shown and still asks nothing",
+    },
+    Row {
+        file: "src/element.rs",
+        calls: 1,
+        what: "the flash of the cells that were just copied",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "the flash fades in a fraction of a second; `left` is 0 after that and nothing asks while the selection only stays",
+    },
+    Row {
+        file: "src/chat_ui/glide.rs",
+        calls: 1,
+        what: "the end of the Thread glides while the reader follows it",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "asks while `height.see` says the move is not over; at rest it says it is, and a stepped clock asks for nothing",
+    },
+    Row {
+        file: "src/chat_ui/history_rail.rs",
+        calls: 1,
+        what: "the wash over the row that a press on the history rail went to",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`FLASH` (700 ms) after the press; `wash` clears the flash and asks nothing when `done` reaches 1 or motion is not wanted",
+    },
+    Row {
+        file: "src/chat_ui/motion.rs",
+        calls: 2,
+        what: "a line that rolls to its next words, and a body that opens or closes",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`Frame::Rolling` and `Stage::is_moving` are false at rest; a roll ends in `Tempo::ROLL` and a stage in its own time",
+    },
+    Row {
+        file: "src/chat_ui/newroom/slide.rs",
+        calls: 1,
+        what: "the card of a new Thread slides to where the field is",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`state.moving()` is true only while the card is on its way to its place and false when it stands there",
+    },
+    Row {
+        file: "src/chat_ui/render.rs",
+        calls: 1,
+        what: "the live line comes, changes its words or moves its room",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`laid.frames` is true for 300 ms of a coming or a change and while the room moves; the line itself stands without a frame",
+    },
+    Row {
+        file: "src/chat_ui/rest.rs",
+        calls: 2,
+        what: "the room at the end of the Thread, and the page that waits for the rows of a fold to stand still",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`room.moving(now)` and `page.folding()` are false when the room is where it should be and the rows stand still",
+    },
+    Row {
+        file: "src/chat_ui/rows.rs",
+        calls: 1,
+        what: "a body that shrinks: one more frame when its own height is not the one that was kept",
+        when: When::Change,
+        rate: Rate::Once,
+        reason: "`remember` is true once for a change of the height and false at the frame after, so a body that stands asks nothing",
+    },
+    Row {
+        file: "src/workspace/card/usage_foot.rs",
+        calls: 1,
+        what: "the foot of the usage card was put somewhere else, or at another width",
+        when: When::Change,
+        rate: Rate::Once,
+        reason: "one more frame when the place or the width changed by more than half a point, so that the height is the window's new one",
+    },
+    Row {
+        file: "src/workspace/drop_preview.rs",
+        calls: 1,
+        what: "the box over the panes that says where a carried pane would land: it glides, fades in, and a body dims",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`drop_look.moving(now)` is false when the box stands and when nothing is carried, and it is not asked for with a stepped clock",
+    },
+    Row {
+        file: "src/workspace/overview.rs",
+        calls: 3,
+        what: "the overview opens, closes, or a card of the Board grows or flies",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`EXIT` (fast) after the close; `is_moving` and `inbox.moving` are false when the cards stand; the Grid at rest asks nothing",
+    },
+    Row {
+        file: "src/workspace/overview/timeline.rs",
+        calls: 1,
+        what: "the Timeline's state blend, chip fade or card's arrival",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "a canvas that asks is only drawn while `moving` is true (and not where motion is not wanted); at rest it is not in the page",
+    },
+    Row {
+        file: "src/workspace/pane_ring.rs",
+        calls: 1,
+        what: "the ring of a pane whose agent finished out of sight (it comes, holds and goes)",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`animating` is false when no ring is on its way, and a ring that holds still asks nothing; not with a stepped clock",
+    },
+    Row {
+        file: "src/workspace/park/pile.rs",
+        calls: 1,
+        what: "the pocket at the foot of the panes that rises and swells while a pane is carried",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "only for `glide::POCKET` after the pocket changed; a pocket that stands and no pocket ask nothing",
+    },
+    Row {
+        file: "src/workspace/split_motion.rs",
+        calls: 1,
+        what: "the panes slide when a split is made or a pane closed (about 0.2 s)",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`asks_for_frame` is false when no slide is on its way and with a stepped clock; a window with panes that stand asks nothing",
+    },
+];
+
+/// The calls in the text of a file. A comment may name a call (the doc of `widgets/shimmer.rs` does); only a line of code asks.
+fn count_calls(text: &str) -> usize {
+    text.lines()
+        .map(str::trim_start)
+        .filter(|line| !line.starts_with("//"))
+        .map(|line| {
+            let code = line.split(" // ").next().unwrap_or(line);
+            PATTERNS.iter().map(|pattern| code.matches(pattern).count()).sum::<usize>()
+        })
+        .sum()
+}
+
+/// The calls of each file of the program, by file.
+fn calls() -> BTreeMap<String, usize> {
+    let mut found = BTreeMap::new();
+    for (path, text) in crate::look_rules::programs() {
+        let count = count_calls(&text);
+        if count > 0 {
+            found.insert(path, count);
+        }
+    }
+    found
+}
+
+/// What is wrong between the calls that were `found` and the `rows` that say them, one line for each fault; empty when they agree.
+fn misses(found: &BTreeMap<String, usize>, rows: &[Row]) -> String {
+    let mut said: BTreeMap<&str, usize> = BTreeMap::new();
+    for row in rows {
+        *said.entry(row.file).or_default() += row.calls;
+    }
+    let mut misses = String::new();
+    for (path, count) in found {
+        match said.get(path.as_str()) {
+            None => misses.push_str(&format!(
+                "{path} asks for a frame {count} time(s) and has no row: say what moves, when it asks and how often \
+                 (a loop asks by a timer, `with_max_fps`, and never at every refresh)\n"
+            )),
+            Some(rows) if rows < count => {
+                misses.push_str(&format!("{path} asks for a frame {count} time(s) and its rows say {rows}: a call needs a row\n"))
+            }
+            Some(rows) if rows > count => {
+                misses.push_str(&format!("{path} asks for a frame {count} time(s) and its rows say {rows}: the table only gets shorter, mend the row\n"))
+            }
+            Some(_) => {}
+        }
+    }
+    for (path, rows) in &said {
+        if !found.contains_key(*path) {
+            misses.push_str(&format!("{path} has {rows} call(s) in the table and none in the program: the table only gets shorter, take the row away\n"));
+        }
+    }
+    misses
+}
+
+#[test]
+fn every_call_that_asks_for_a_frame_has_a_row_and_no_row_says_more_calls_than_its_file_has() {
+    let misses = misses(&calls(), ROWS);
+    assert!(misses.is_empty(), "\n{misses}");
+}
+
+#[test]
+fn the_lint_stops_a_new_call_and_a_row_that_says_too_much_and_a_row_of_a_call_that_is_gone() {
+    let mut found = calls();
+    assert_eq!(misses(&found, ROWS), "", "the table agrees with the program, or the other cases here prove nothing");
+    // A new call in a file that has none, and one more in a file that has rows.
+    found.insert("src/a_new_file.rs".to_string(), 1);
+    *found.get_mut("src/widgets.rs").expect("widgets.rs asks") += 1;
+    let said = misses(&found, ROWS);
+    assert!(said.contains("src/a_new_file.rs asks for a frame 1 time(s) and has no row"), "{said}");
+    assert!(said.contains("src/widgets.rs asks for a frame 8 time(s) and its rows say 7: a call needs a row"), "{said}");
+    // A call that went: the file is not in the program any more, or has fewer calls than its rows say.
+    let mut found = calls();
+    found.remove("src/element.rs");
+    *found.get_mut("src/workspace/overview.rs").expect("overview.rs asks") -= 1;
+    let said = misses(&found, ROWS);
+    assert!(said.contains("src/element.rs has 1 call(s) in the table and none in the program"), "{said}");
+    assert!(said.contains("src/workspace/overview.rs asks for a frame 2 time(s) and its rows say 3: the table only gets shorter"), "{said}");
+}
+
+#[test]
+fn a_call_is_counted_in_code_and_not_in_a_comment_or_a_word_that_is_like_it() {
+    assert_eq!(count_calls("window.request_animation_frame();"), 1);
+    assert_eq!(count_calls("    x.repeat().with_max_fps(24.0) // asks by a timer"), 2, "two patterns of one animation are two calls");
+    assert_eq!(count_calls("window.on_next_frame(move |window, cx| {})"), 1);
+    assert_eq!(count_calls("    // window.request_animation_frame();"), 0, "a comment");
+    assert_eq!(count_calls("    /// asks with `request_animation_frame()` when it moves"), 0, "a doc comment");
+    assert_eq!(count_calls("let line = \"ab\".repeat(3);"), 0, "`str::repeat` takes a number, the animation's takes none");
+    assert_eq!(count_calls("let at = frame(); // a note about .repeat()"), 0, "a note at the end of a line");
+}
+
+#[test]
+fn what_asks_for_as_long_as_it_is_on_the_screen_asks_by_a_timer_and_at_a_few_a_second() {
+    for row in ROWS.iter().filter(|row| row.when == When::Seen) {
+        match row.rate {
+            Rate::Timer(per_second) => {
+                assert!(per_second <= MOST_FOR_A_LOOP, "{}: {} asks {per_second} a second for as long as it is seen, and {MOST_FOR_A_LOOP} is the most", row.file, row.what)
+            }
+            _ => assert!(
+                LOOPS_AT_THE_DISPLAY_RATE.contains(&row.file),
+                "{}: {} asks {:?} for as long as it is seen: a loop asks by a timer (`with_max_fps`)",
+                row.file,
+                row.what,
+                row.rate
+            ),
+        }
+    }
+    for file in LOOPS_AT_THE_DISPLAY_RATE {
+        assert!(
+            ROWS.iter().any(|row| row.file == *file && row.when == When::Seen && !matches!(row.rate, Rate::Timer(_))),
+            "{file} is said to be a loop at the display's rate and has no such row: the table only gets shorter"
+        );
+    }
+}
+
+#[test]
+fn what_asks_while_it_moves_or_for_a_change_does_not_say_that_it_asks_for_ever() {
+    for row in ROWS.iter().filter(|row| row.when != When::Seen) {
+        assert!(
+            !matches!(row.rate, Rate::Timer(per_second) if per_second > 120.0),
+            "{}: {} is a timer faster than any display",
+            row.file,
+            row.what
+        );
+        if row.when == When::Change {
+            assert_eq!(row.rate, Rate::Once, "{}: {} asks for a change once", row.file, row.what);
+        }
+    }
+}
+
+#[test]
+fn every_row_says_what_it_is_and_why_that_is_right() {
+    for row in ROWS {
+        assert!(row.calls > 0, "{}: a row says how many calls", row.file);
+        assert!(row.what.len() > 8 && row.reason.len() > 40, "{}: a row says what moves, and why the asking is right ({})", row.file, row.what);
+    }
+}
+
+#[test]
+fn the_rows_of_the_timers_are_the_numbers_of_the_code() {
+    let asked = |file: &str, what: &str| ROWS.iter().find(|row| row.file == file && row.what.starts_with(what)).map(|row| row.rate);
+    assert_eq!(asked("src/widgets.rs", "the pulse"), Some(Rate::Timer(Motion::PULSE_FPS)));
+    assert_eq!(asked("src/widgets.rs", "the grid of dots"), Some(Rate::Timer(Motion::DOT_FPS)));
+    assert_eq!(asked("src/widgets/shimmer.rs", "the word that shimmers"), Some(Rate::Timer(SHIMMER_FPS)));
+    // The ripples of the window with no tab are pinned beside their own code (`empty_window_tests`): the pace of the pulse.
+    assert_eq!(asked("src/workspace/empty_window.rs", "the ripples"), Some(Rate::Timer(Motion::PULSE_FPS)));
+}
+
+#[test]
+fn the_table_of_asks_is_printed() {
+    eprintln!("frame_asks (calls of the program that ask for a frame; frames a second asked on a display of 60 and of 120 hertz, while they ask):");
+    for row in ROWS {
+        eprintln!(
+            "frame_asks: {:<46} {:>2}  {:>6?}  {:>5.1} {:>5.1}  {}",
+            row.file,
+            row.calls,
+            row.when,
+            row.rate.at(60.0),
+            row.rate.at(120.0),
+            row.what
+        );
+    }
+    let found = calls();
+    eprintln!("frame_asks: {} calls in {} files", found.values().sum::<usize>(), found.len());
+}
