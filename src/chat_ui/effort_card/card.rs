@@ -452,18 +452,25 @@ impl Render for EffortCard {
         let since_of = |at: Option<Instant>| at.map(|at| now.saturating_duration_since(at).as_secs_f32());
         let (held_for, let_go_ago) = (since_of(self.held_at), since_of(self.let_go_at));
         let top = place >= paint::TOP_FROM;
-        let stop = &stops.stops[shown];
-        let said = match (shown == stops.top(), look.word) {
+        // The name is the one of the stop that the handle has COME TO, not of the one it was sent to: a press starts a glide of a seventh of a second and
+        // the word changes where the glide ends, at the moment the show begins (`build73_effort_signatures`, t3: in the video the new word is blurred
+        // 17 ms after the handle lands, it does not change at the press). Under the hand the name follows the stop under it, as before.
+        let name_at = match self.name_stop {
+            Some(was) if !held && self.glide.is_some() => was.min(stops.top()),
+            _ => shown,
+        };
+        let stop = &stops.stops[name_at];
+        let said = match (name_at == stops.top(), look.word) {
             (true, Some(word)) => word.to_string(),
             _ => stop.label.clone(),
         };
         // What is drawn is the cut name, and what is said to a screen reader (and to a script) is the whole one.
         let label = shown_name(&said);
-        let named_now = Named { label: label.clone(), rainbow: look.rainbow && shown == stops.top() && look.word.is_some(), flat: colours::colours(&theme, &look, stops.place(shown)).name };
-        if self.name_stop != Some(shown) {
+        let named_now = Named { label: label.clone(), rainbow: look.rainbow && name_at == stops.top() && look.word.is_some(), flat: colours::colours(&theme, &look, stops.place(name_at)).name };
+        if self.name_stop != Some(name_at) {
             self.name_gone = if motion { self.name_was.take() } else { None };
             self.name_since = (motion && self.name_stop.is_some()).then_some(now);
-            self.name_stop = Some(shown);
+            self.name_stop = Some(name_at);
         }
         self.name_was = Some(named_now.clone());
         // How long ago the name changed, in seconds, while the word is still coming out of its blur (and the old one is still going into it).
@@ -575,7 +582,7 @@ impl Render for EffortCard {
             stops: count,
             default: stops.default,
             place,
-            show: (top || cover > 0.0).then_some(ShowFrame { kind: look.show, seed: seed_of(&who), t: if top { beat.t } else { self.frozen }, cover, arrival, ground, alive: running, rainbow: look.rainbow }),
+            show: (top || cover > 0.0).then_some(ShowFrame { kind: look.show, seed: seed_of(&who), t: if top { beat.t } else { self.frozen }, cover, arrival, ground, alive: running, landed: self.arrived && top && motion, rainbow: look.rainbow }),
             shape: look.handle,
             logo: logo_of(&who),
             speed: if motion { self.speed } else { 0.0 },
