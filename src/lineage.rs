@@ -439,16 +439,24 @@ impl Lineage {
     /// row that stayed would show one helper twice. Gives how many entries it took out.
     pub fn supersede(&mut self, pane: u32) -> usize {
         let run = self.run;
-        let Some((id, agent, session)) = self
+        let Some((agent, session)) = self
             .kin
             .iter()
             .find(|kin| kin.run == run && kin.pane == pane && kin.ended.is_none())
-            .and_then(|kin| Some((kin.id, kin.agent.clone()?, kin.session.clone()?)))
+            .and_then(|kin| Some((kin.agent.clone()?, kin.session.clone()?)))
         else {
             return 0;
         };
+        self.supersede_session(&agent, &session)
+    }
+
+    /// The same for an agent in a pane that has no entry: a tab that a window resumed on a new server may not be under its Manager when it says
+    /// who it is, and a line typed by hand never is. Whoever works in the session of entries that are over, of the same agent, is that helper
+    /// back, and a row that stayed would start it a second time on the same session. Gives how many entries it took out.
+    pub fn supersede_session(&mut self, agent: &str, session: &str) -> usize {
+        let (Some(agent), Some(session)) = (agent_of(agent), session_of(session)) else { return 0 };
         let before = self.kin.len();
-        self.kin.retain(|other| other.id == id || other.ended.is_none() || other.agent.as_ref() != Some(&agent) || other.session.as_ref() != Some(&session));
+        self.kin.retain(|other| other.ended.is_none() || other.agent.as_ref() != Some(&agent) || other.session.as_ref() != Some(&session));
         before - self.kin.len()
     }
 

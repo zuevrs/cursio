@@ -631,6 +631,30 @@ fn a_helper_that_is_back_in_a_session_takes_the_entry_that_ended_in_it_away_and_
 }
 
 #[test]
+fn an_agent_in_a_pane_with_no_entry_takes_away_the_entries_that_ended_in_the_session_it_works_in_and_nothing_else() {
+    let mut lineage = fresh();
+    let over = lineage.begin(5, lead(1, "mgr-1"), who("fix-ci"), NOW);
+    let other = lineage.begin(6, lead(1, "mgr-1"), Who { session: Some("22222222-bbbb"), ..who("docs") }, NOW);
+    let codex = lineage.begin(7, lead(1, "mgr-1"), Who { agent: Some("Codex"), ..who("same-id-other-agent") }, NOW);
+    let working = lineage.begin(8, lead(1, "mgr-1"), Who { session: Some("33333333-cccc"), ..who("works-on") }, NOW);
+    for pane in [5, 6, 7] {
+        assert!(lineage.end(pane, true, None, NOW + 60));
+    }
+    // The agent is called by its name as a hook says it, the entry has the key of its card: they are the same agent.
+    assert!(!lineage.knows(30));
+    assert_eq!(lineage.supersede_session("Claude Code", "11111111-aaaa"), 1, "the one entry of that agent that ended in that session");
+    let ids: Vec<u64> = lineage.kin().iter().map(|kin| kin.id).collect();
+    assert!(!ids.contains(&over) && ids.contains(&other) && ids.contains(&codex) && ids.contains(&working), "{ids:?}");
+    assert_eq!(lineage.supersede_session("claude", "11111111-aaaa"), 0, "nothing more to take");
+    // One that works is not taken, however its session is said; a word that is no session takes nothing.
+    assert_eq!(lineage.supersede_session("claude", "33333333-cccc"), 0);
+    for bad in ["", "a b", "x;rm -rf /"] {
+        assert_eq!(lineage.supersede_session("claude", bad), 0, "{bad:?}");
+    }
+    assert_eq!(lineage.kin().len(), 3);
+}
+
+#[test]
 fn a_session_id_is_kept_when_it_can_be_typed_after_resume_and_is_no_longer_than_agents_write_them() {
     for good in ["11111111-aaaa", "ses_2b7c0d5e1ffeY7", "a"] {
         assert!(keeps_session(good), "{good}");

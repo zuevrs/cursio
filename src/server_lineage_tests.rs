@@ -305,6 +305,66 @@ fn only_a_manager_is_told_and_only_its_own_helpers_and_at_most_fifty() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn an_agent_that_is_the_manager_in_two_panes_has_both_told_when_a_helper_ends_and_when_one_is_back() {
+    let dir = scratch::fresh("lineage-two-panes");
+    let server = server_in(&dir);
+    manager(&server, 1, Some("mgr-0001"));
+    helper(&server, 2, 1, "builder", "claude --resume aaaa-1111\r");
+    helper(&server, 4, 1, "tester", "codex resume bbbb-2222\r");
+    // The same session is resumed in a second pane: the agent is the Manager there too, and its helpers are found by the session.
+    manager(&server, 3, Some("mgr-0001"));
+    server.lineage_ended(2, true, None);
+    assert_eq!(names(&server.closed_told(1)), vec!["builder"]);
+    assert_eq!(names(&server.closed_told(3)), vec!["builder"], "the second pane is told when the first is, not when it next speaks");
+    // The line that Bring back sends from one of the two takes the row from both.
+    server.lineage_took_way(Some(1), Some("claude --resume aaaa-1111\r"));
+    assert!(server.closed_told(1).is_empty() && server.closed_told(3).is_empty());
+    // A helper that is heard of again in the session of one that was over: the same.
+    server.lineage_ended(4, true, None);
+    assert_eq!((names(&server.closed_told(1)), names(&server.closed_told(3))), (vec!["tester"], vec!["tester"]));
+    helper(&server, 8, 1, "tester", "codex resume bbbb-2222\r");
+    assert!(server.closed_told(1).is_empty() && server.closed_told(3).is_empty());
+    // A pane under them is no Manager and is told none.
+    assert!(server.closed_told(8).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_agent_that_works_in_the_session_of_a_helper_that_is_over_takes_its_row_away_whatever_pane_it_is_in() {
+    let dir = scratch::fresh("lineage-session-back");
+    let server = server_in(&dir);
+    manager(&server, 1, Some("mgr-0001"));
+    helper(&server, 2, 1, "builder", "claude --resume aaaa-1111\r");
+    helper(&server, 3, 1, "tester", "codex resume bbbb-2222\r");
+    server.lineage_ended(2, true, None);
+    server.lineage_ended(3, true, None);
+    assert_eq!(names(&server.closed_told(1)), vec!["tester", "builder"]);
+    // A tab that a window resumed on a new server and could not put under the Manager: a pane with no parent that is no Manager, whose
+    // agent says its session. Another agent's session, or another one of the same agent, is not it.
+    let alone = |id: u32| {
+        let rx = server.add_test_pane(id, None, "claude", None);
+        server.pane(id).expect("the pane").manager.store(false, Ordering::Release);
+        rx
+    };
+    let _nine = alone(9);
+    hear(&server, 9, said(AgentState::Working, "Claude Code", Some("bbbb-2222"), None));
+    hear(&server, 9, said(AgentState::Working, "Claude Code", Some("someone-else"), None));
+    assert_eq!(names(&server.closed_told(1)), vec!["tester", "builder"], "the codex helper's session is not Claude Code's");
+    let _ten = alone(10);
+    hear(&server, 10, said(AgentState::Working, "Claude Code", Some("aaaa-1111"), None));
+    assert_eq!(names(&server.closed_told(1)), vec!["tester"], "the helper is back in the session it was in: its row goes from its Manager's windows");
+    assert!(!has_entry(&server, 10), "it is no helper of the Manager: nothing is kept of the pane");
+    // Told again by every word it says, it takes nothing more; the entry that stays is read back by the next server.
+    hear(&server, 10, said(AgentState::Done, "Claude Code", Some("aaaa-1111"), Some("done")));
+    assert_eq!(names(&server.closed_told(1)), vec!["tester"]);
+    server.lineage_flush().expect("written");
+    let read = Server::new_test_server();
+    read.remember_in(&dir);
+    assert_eq!(read.lineage_snapshot().kin().iter().map(|kin| kin.name.as_str()).collect::<Vec<_>>(), vec!["tester"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 // ---- a restart ---------------------------------------------------------------------------------------------------------------
 
 #[test]
