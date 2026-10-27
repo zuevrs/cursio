@@ -8,7 +8,7 @@
 //! itself does is read here as a person meets it: a click on the chip, and the controls that the next frame drew.
 
 use super::*;
-use crate::gitops::{Check, Checks, Mergeable, Pr, PrState};
+use crate::gitops::{Check, Checks, Mergeable, Pr, PrState, Review};
 use crate::theme::schemes;
 use crate::workspace::card::usage_card_tests::settle;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
@@ -62,8 +62,10 @@ fn the_dot_of_the_chip_of_a_pull_request_that_conflicts_is_the_amber_of_checks_t
 /// One dot for one state (b116): where the Branch view has no plan the chip paints the pull request's own light, and where it has one the tone
 /// of the whole state (`branch_dot`, which also paints the chip over the field of a Thread). For every state that the two ways both read the
 /// same way the dot is the same colour, whichever way the window happens to have: a person whose Thread is shown beside the panel and one whose
-/// is not look at one pull request. (The states that the two ways read differently, a merged pull request and the ones held by a draft or a
-/// review, are not here: that is a choice of what the dot says and not of what it is painted with.)
+/// is not look at one pull request. Since b206 (`pr_dot_colour`) there is ONE rule for what the dot says (`branch_view::pr_tone`, which
+/// `ship::light_of` reads), so the states that the two ways used to read differently (a merged pull request, one with no checks or with a
+/// check that is not known, a draft, one that waits for a review, one that GitHub has not worked out) are in the table too, and
+/// `pr_tone_tests.rs` says what each of them comes to.
 #[test]
 fn the_dot_of_the_chip_is_the_same_colour_with_a_plan_and_without_one_for_a_state_that_both_ways_read_alike() {
     let alike = [
@@ -72,6 +74,13 @@ fn the_dot_of_the_chip_is_the_same_colour_with_a_plan_and_without_one_for_a_stat
         ("a failed check", open(Mergeable::Yes, &[PASSED, CheckState::Failed])),
         ("a failed check and a conflict", open(Mergeable::Conflicting, &[PASSED, CheckState::Failed])),
         ("five checks that passed and a clean merge", open(Mergeable::Yes, &[PASSED; 5])),
+        ("one that is merged", Pr { state: PrState::Merged, ..open(Mergeable::Yes, &[PASSED; 5]) }),
+        ("one that is closed", Pr { state: PrState::Closed, ..open(Mergeable::Yes, &[PASSED; 5]) }),
+        ("one with no checks", open(Mergeable::Yes, &[])),
+        ("one whose check is not known", open(Mergeable::Yes, &[CheckState::Unknown])),
+        ("a draft whose checks passed", Pr { draft: true, ..open(Mergeable::Yes, &[PASSED; 5]) }),
+        ("one that waits for a review", Pr { review: Some(Review::Required), ..open(Mergeable::Yes, &[PASSED; 5]) }),
+        ("one that GitHub has not worked out", open(Mergeable::Unknown, &[PASSED; 5])),
     ];
     for scheme in schemes::all() {
         let theme = Theme::from_scheme(scheme);

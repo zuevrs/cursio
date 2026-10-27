@@ -111,8 +111,7 @@ fn light_tone(light: Light) -> crate::chat_ui::BranchTone {
 
 /// The dot in the chip of a pull request, painted in this one place for both ways that the chip is made (b116): the tone of the whole state of
 /// the branch where the Branch view has a plan to read (`plan_tone`, `Plan::tone`), and the colour of what the pull request comes to
-/// (`ship::light_of`: red for failing checks, amber for checks that run or a conflict with its base, green for one that can be merged) where it
-/// has none. Both go through `branch_dot`, which paints the chip over the field of a Thread too, so a dot takes the tokens for dots (`done`,
+/// (`ship::light_of`) where it has none. Both are the one rule of `branch_view::pr_tone` since b206, so they never differ. Both go through `branch_dot`, which paints the chip over the field of a Thread too, so a dot takes the tokens for dots (`done`,
 /// `waiting`, `danger`) and never the pair for words (`ok`, `warn`), and one state is one colour whichever way the window has. It is a part of
 /// its own so that a test reads its colour back.
 fn chip_dot(pr: &gitops::Pr, plan_tone: Option<crate::chat_ui::BranchTone>, theme: Theme) -> gpui_kit::Div {

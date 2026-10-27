@@ -34,11 +34,13 @@ type OpenCase = (&'static str, &'static [(&'static str, CheckState)], Mergeable,
 
 /// An open pull request for each pair of what its checks come to and what GitHub says of whether it merges: the dot of its chip and the line
 /// of its tooltip. Failing checks stay red, a conflict makes everything else amber (also when there are no checks or one that is not known),
-/// and GitHub that has not worked it out yet (`Mergeable::Unknown`) changes nothing.
+/// and GitHub that has not worked it out yet (`Mergeable::Unknown`) is amber where nothing else holds the pull request back (`Hold::Unsure`,
+/// `checking for conflicts` in the Branch view). b206 (`pr_dot_colour`, one rule for the dot) mended the two rows of that kind to the new
+/// fact: they were green and grey, because this chip did not read what GitHub had not said and the Branch view did.
 const OPEN: [OpenCase; 15] = [
     ("every check passed", &[PASSED], Mergeable::Yes, Light::Green, "#12 open, all checks passed"),
     ("every check passed", &[PASSED], Mergeable::Conflicting, Light::Amber, "#12 open, conflicts with main, all checks passed"),
-    ("every check passed", &[PASSED], Mergeable::Unknown, Light::Green, "#12 open, all checks passed"),
+    ("every check passed", &[PASSED], Mergeable::Unknown, Light::Amber, "#12 open, all checks passed"),
     ("a check failed", &[PASSED, FAILED], Mergeable::Yes, Light::Red, "#12 open, 1 check failing"),
     ("a check failed", &[PASSED, FAILED], Mergeable::Conflicting, Light::Red, "#12 open, conflicts with main, 1 check failing"),
     ("a check failed", &[PASSED, FAILED], Mergeable::Unknown, Light::Red, "#12 open, 1 check failing"),
@@ -47,7 +49,7 @@ const OPEN: [OpenCase; 15] = [
     ("a check runs", &[PASSED, RUNNING], Mergeable::Unknown, Light::Amber, "#12 open, 1 check running"),
     ("there are no checks", &[], Mergeable::Yes, Light::Grey, "#12 open, no checks"),
     ("there are no checks", &[], Mergeable::Conflicting, Light::Amber, "#12 open, conflicts with main, no checks"),
-    ("there are no checks", &[], Mergeable::Unknown, Light::Grey, "#12 open, no checks"),
+    ("there are no checks", &[], Mergeable::Unknown, Light::Amber, "#12 open, no checks"),
     ("a check says what is not known", &[UNKNOWN], Mergeable::Yes, Light::Grey, "#12 open, what the checks say is not known"),
     ("a check says what is not known", &[UNKNOWN], Mergeable::Conflicting, Light::Amber, "#12 open, conflicts with main, what the checks say is not known"),
     ("a check says what is not known", &[UNKNOWN], Mergeable::Unknown, Light::Grey, "#12 open, what the checks say is not known"),
@@ -84,10 +86,12 @@ fn the_pull_request_of_the_studys_third_state_is_amber_and_says_that_it_conflict
 
 #[test]
 fn a_pull_request_that_is_over_has_no_conflict_to_say_whatever_github_still_says_of_it() {
-    for (state, over) in [(PrState::Merged, "merged"), (PrState::Closed, "closed")] {
+    // MENDED (b206, `pr_dot_colour`): a merged pull request is `done`, so its dot is green (it was the grey of every pull request that is over,
+    // here and nowhere else: the Branch view's dot was `done`); a closed one stays the quiet grey. Neither has a conflict to say.
+    for (state, over, light) in [(PrState::Merged, "merged", Light::Green), (PrState::Closed, "closed", Light::Grey)] {
         for mergeable in [Mergeable::Yes, Mergeable::Conflicting, Mergeable::Unknown] {
             let pr = pull(state, mergeable, &[PASSED]);
-            assert_eq!(light_of(&pr), Light::Grey, "{over}, GitHub says {mergeable:?}");
+            assert_eq!(light_of(&pr), light, "{over}, GitHub says {mergeable:?}");
             assert!(!conflicts_with_base(&pr), "{over}, GitHub says {mergeable:?}: nothing is left to merge");
             assert_eq!(pr_said(&pr), format!("#12 {over}, all checks passed"), "{over}, GitHub says {mergeable:?}");
         }

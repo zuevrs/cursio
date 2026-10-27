@@ -116,7 +116,8 @@ fn the_chip_says_the_first_thing_that_holds_it_back_and_the_other_states_have_wo
     assert_eq!(say(Pr { mergeable: Mergeable::Conflicting, ..pr(14, five(CheckState::Failed, 2)) }).0, "#14 \u{b7} 2 checks failing");
     assert_eq!(say(Pr { review: Some(Review::ChangesRequested), ..pr(16, Vec::new()) }).0, "#16 \u{b7} changes requested");
     assert_eq!(say(Pr { review: Some(Review::Required), ..pr(16, Vec::new()) }).0, "#16 \u{b7} needs a review");
-    assert_eq!(say(Pr { draft: true, ..pr(17, Vec::new()) }), ("#17 \u{b7} draft".to_string(), Some(Tone::Waiting)));
+    // A draft waits for nothing from him: b206 (`pr_dot_colour`) mended its dot to the quiet grey (it was amber).
+    assert_eq!(say(Pr { draft: true, ..pr(17, Vec::new()) }), ("#17 \u{b7} draft".to_string(), Some(Tone::Quiet)));
     assert_eq!(say(Pr { mergeable: Mergeable::Unknown, ..pr(18, Vec::new()) }).0, "#18 \u{b7} checking for conflicts");
     assert_eq!(say(Pr { state: PrState::Merged, ..pr(12, Vec::new()) }), ("#12 \u{b7} merged".to_string(), Some(Tone::Done)));
     assert_eq!(say(Pr { state: PrState::Closed, ..pr(12, Vec::new()) }), ("#12 \u{b7} closed".to_string(), Some(Tone::Quiet)));
