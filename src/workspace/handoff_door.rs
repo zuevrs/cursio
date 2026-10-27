@@ -155,6 +155,11 @@ impl Workspace {
         self.is_switchable_thread(id, cx) || self.has_door(id, cx)
     }
 
+    /// Whether a menu of this pane is open (its door, the list of agents or the menu of its head): the tip of a control of the pane would stand over it.
+    pub(super) fn pane_menu_is_open(&self, id: PaneId) -> bool {
+        self.pane_menu.as_ref().is_some_and(|menu| menu.pane == id)
+    }
+
     /// Where the door of a hand-off for a pane opens under its head: under the tile, a hair below the head.
     pub(super) fn head_door_at(&self, id: PaneId) -> gpui_kit::Point<gpui_kit::Pixels> {
         let (x, y) = self

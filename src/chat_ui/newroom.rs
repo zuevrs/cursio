@@ -144,6 +144,8 @@ pub(super) struct Facts {
 pub(super) struct Placing {
     /// Whether the pane's head has a door for the agent (see `DoorSource`); none until the window has said how to ask.
     door: Option<DoorSource>,
+    /// Whether a menu of the pane is open (the list that the agent's name opened is one); none until the window has said how to ask.
+    menu_open: Option<DoorSource>,
     /// Where the list of agents comes from, where the window can switch the agent of this Thread (`agent_list`); none until the window has said.
     agents: Option<super::agent_list::AgentsSource>,
     marks: Rc<Marks>,
@@ -206,6 +208,12 @@ impl ChatView {
     /// The window tells how to ask whether the head of this pane has a door for the agent. Without it the agent in the row is plain words.
     pub fn set_door_source(&mut self, source: DoorSource) {
         self.placing.door = Some(source);
+    }
+
+    /// The window tells how to ask whether a menu of this pane is open. While one is, the agent in the row has no tip: it would stand over the list that
+    /// the name opened, as the name in the head has none then.
+    pub fn set_menu_source(&mut self, source: DoorSource) {
+        self.placing.menu_open = Some(source);
     }
 
     /// The window tells where the list of agents of this Thread comes from: with it the first menu of the model's chip has the row `Agent`, and
@@ -362,8 +370,11 @@ impl ChatView {
                 let at = marks.door.get().unwrap_or_else(|| event.position());
                 me.update(cx, |_, cx| cx.emit(ChatEvent::HandOff(at))).ok();
             });
+        // GPUI does not take back a tip that is on its way when the name is pressed, so the tip is not on the element at all in the frames while a menu of
+        // the pane is open (a tip that was due to come stands nowhere then), as it is not on the name in the head.
+        let menu_open = self.placing.menu_open.as_ref().is_some_and(|open| open(cx));
         let element = crate::controls::key_stop(element, &handle, "chat-new-agent", &theme)
-            .tooltip(widgets::tip_with("Switch agent\u{2026}".to_string(), who.to_string(), theme));
+            .when(!menu_open, |element| element.tooltip(widgets::tip_with("Switch agent\u{2026}".to_string(), who.to_string(), theme)));
         named(element, || "chat-new-agent".to_string()).into_any_element()
     }
 
