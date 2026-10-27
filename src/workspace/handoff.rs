@@ -105,7 +105,7 @@ impl Workspace {
 
     /// How much of the conversation the chat in a pane was told to carry when it is handed off or forked (the bar over its field), and what
     /// goes with it. A pane that is not a chat, or whose bar was never used, carries all of it, as a hand-off always did.
-    fn handoff_choice(&self, id: PaneId, cx: &gpui_kit::App) -> (HandoffMode, Extras) {
+    pub(super) fn handoff_choice(&self, id: PaneId, cx: &gpui_kit::App) -> (HandoffMode, Extras) {
         self.panes.get(&id).and_then(|pane| pane.chat.as_ref()).map(|chat| chat.read(cx).handoff_choice(cx)).unwrap_or_default()
     }
 
@@ -602,7 +602,7 @@ impl Workspace {
 
     /// Whether the folder that a session was in is there to start another agent in: said where it is not. A folder on another
     /// computer is for its shell to say, in the tab that goes to it.
-    fn folder_is_there(&mut self, cwd: Option<&Path>, cx: &mut Context<Self>) -> bool {
+    pub(super) fn folder_is_there(&mut self, cwd: Option<&Path>, cx: &mut Context<Self>) -> bool {
         if self.machine.is_some() {
             return self.far.is_some();
         }
@@ -674,7 +674,7 @@ fn poll_prompt(over: bool, sent: Option<bool>, elapsed: Duration) -> PromptPoll 
     }
 }
 
-fn unsent_brief_words(saved: Option<&Path>) -> String {
+pub(super) fn unsent_brief_words(saved: Option<&Path>) -> String {
     match saved {
         Some(path) => format!("The hand-off brief could not be sent in time: it is saved at {}", path.display()),
         None => "The hand-off brief could not be sent in time".to_string(),

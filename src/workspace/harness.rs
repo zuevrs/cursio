@@ -188,6 +188,11 @@ impl Workspace {
                 out.push_str(&line);
                 out.push('\n');
             }
+            // What the folded card of a Thread that went on with another agent says (`chat_ui::carried`).
+            for line in chat.read(cx).carried_describe(cx) {
+                out.push_str(&line);
+                out.push('\n');
+            }
             // What the line of each run says, and how many of its calls failed (the line does not: Cursor's way, `chat_ui::list_slots`).
             for line in chat.read(cx).runs_describe(cx) {
                 out.push_str(&line);

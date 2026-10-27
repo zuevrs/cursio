@@ -1,0 +1,131 @@
+//! The first message of a Thread that was continued in its own pane (`build77_thread_first`, t3): when a message is the card and when it is a person's
+//! own box, what the card says, where its brief may be opened from, and that the find does not look at it. Pure: no window and no agent.
+
+use crate::chat::Item;
+use crate::chat_ui::carried::{self, CONTINUED, Facts};
+use crate::chat_ui::find;
+use crate::handoff::{self, Where};
+use std::path::{Path, PathBuf};
+
+const BRIEF: &str = "/data/handoffs/2026-10-27-claude-code-to-codex.md";
+
+fn user(text: &str) -> Item {
+    Item::User { text: text.into(), queued: false, files: Vec::new() }
+}
+
+fn note(text: &str) -> Item {
+    Item::Note { text: text.into(), bad: false }
+}
+
+fn pointer() -> String {
+    handoff::first_prompt("Claude Code", "/work/app", Where::File(Path::new(BRIEF)))
+}
+
+/// A Thread as it stands after the switch: three turns of the old agent, the note, and the pointer the new agent was given.
+fn switched() -> Vec<Item> {
+    vec![
+        user("why does the parser fail?"),
+        Item::Said("The parser drops a newline.".into()),
+        user("fix it"),
+        Item::Said("Done.".into()),
+        user("and the tests?"),
+        Item::Said("Passing.".into()),
+        note("Continued with Codex \u{b7} Summary"),
+        user(&pointer()),
+    ]
+}
+
+#[test]
+fn the_pointer_after_the_note_of_the_switch_is_the_card_with_its_turns_its_level_and_its_file() {
+    let items = switched();
+    let facts = carried::facts_of(&items, 7).expect("the card");
+    assert_eq!(facts, Facts { from: "Claude Code".into(), turns: 3, level: Some("Summary".into()), brief: Some(PathBuf::from(BRIEF)) });
+    assert_eq!(carried::words(&facts), "Carried over from Claude Code: 3 turns \u{b7} Summary");
+    assert!(carried::is_card(&items, 7));
+    for plain in 0..7 {
+        assert!(!carried::is_card(&items, plain), "item {plain} is not the card");
+    }
+}
+
+#[test]
+fn the_same_words_without_the_note_are_a_persons_own_box() {
+    // A hand-off to a new tab types this very pointer as the first message of the new Thread: there it is the person's own message, as it has been.
+    let items = vec![user(&pointer())];
+    assert_eq!(carried::facts_of(&items, 0), None);
+    // The note after the pointer, or far ahead of it, is not the note of this switch.
+    let after = vec![user(&pointer()), note("Continued with Codex \u{b7} Summary")];
+    assert_eq!(carried::facts_of(&after, 0), None);
+    let mut far = vec![note("Continued with Codex \u{b7} Summary")];
+    far.extend((0..40).map(|_| Item::Said("x".into())));
+    far.push(user(&pointer()));
+    assert_eq!(carried::facts_of(&far, 41), None, "a note that is forty items back is some other switch");
+    // A note that is a failure, or that says something else, is not it.
+    let failed = vec![Item::Note { text: "Continued with Codex \u{b7} Summary".into(), bad: true }, user(&pointer())];
+    assert_eq!(carried::facts_of(&failed, 1), None);
+    let other = vec![note("Reconnected"), user(&pointer())];
+    assert_eq!(carried::facts_of(&other, 1), None);
+    // A message that waits for its turn is a message of the person's.
+    let queued = vec![note("Continued with Codex \u{b7} Summary"), Item::User { text: pointer(), queued: true, files: Vec::new() }];
+    assert_eq!(carried::facts_of(&queued, 1), None);
+}
+
+#[test]
+fn a_message_that_is_not_one_is_never_the_card() {
+    let items = vec![note("Continued with Codex \u{b7} Summary"), user("carry on"), Item::Said(pointer()), note(&pointer())];
+    for ix in 0..items.len() + 2 {
+        assert_eq!(carried::facts_of(&items, ix), None, "item {ix}");
+    }
+}
+
+#[test]
+fn what_the_card_says_leaves_out_what_is_not_known_and_counts_one_turn_as_one() {
+    let facts = |turns, level: Option<&str>| Facts { from: "Codex".into(), turns, level: level.map(str::to_string), brief: None };
+    assert_eq!(carried::words(&facts(14, Some("Summary"))), "Carried over from Codex: 14 turns \u{b7} Summary");
+    assert_eq!(carried::words(&facts(1, Some("Plan"))), "Carried over from Codex: 1 turn \u{b7} Plan");
+    assert_eq!(carried::words(&facts(0, Some("Everything"))), "Carried over from Codex \u{b7} Everything");
+    assert_eq!(carried::words(&facts(2, None)), "Carried over from Codex: 2 turns");
+    assert_eq!(carried::words(&facts(0, None)), "Carried over from Codex");
+}
+
+#[test]
+fn the_note_without_a_level_gives_a_card_without_one() {
+    let items = vec![user("one"), note(&format!("{CONTINUED}Codex")), user(&pointer())];
+    let facts = carried::facts_of(&items, 2).expect("the card");
+    assert_eq!((facts.level, facts.turns), (None, 1));
+}
+
+#[test]
+fn turns_do_not_count_an_earlier_card() {
+    // A Thread that was switched twice: the first card is a message that was told to the agent, and is not a turn of the person's.
+    let mut items = switched();
+    items.push(Item::Said("Carried on.".into()));
+    items.push(user("one more thing"));
+    items.push(note("Continued with Claude Code \u{b7} Plan"));
+    items.push(user(&handoff::first_prompt("Codex", "/work/app", Where::File(Path::new(BRIEF)))));
+    let facts = carried::facts_of(&items, items.len() - 1).expect("the second card");
+    assert_eq!((facts.from.as_str(), facts.turns, facts.level.as_deref()), ("Codex", 4, Some("Plan")), "four messages of the person's came before it");
+}
+
+#[test]
+fn the_brief_is_offered_only_from_the_folder_the_window_keeps_its_briefs_in() {
+    let dir = Path::new("/data/handoffs");
+    let facts = |path: &str| Facts { from: "Codex".into(), turns: 0, level: None, brief: Some(PathBuf::from(path)) };
+    assert_eq!(carried::brief_link(&facts(BRIEF), dir), Some(PathBuf::from(BRIEF)));
+    assert_eq!(carried::brief_link(&facts("/etc/passwd"), dir), None, "a path from the words of a conversation is not opened on its say");
+    assert_eq!(carried::brief_link(&facts("/data/handoffs/../secret.md"), dir), None, "a way out of the folder is none");
+    assert_eq!(carried::brief_link(&facts("/data/handoffs-other/x.md"), dir), None, "a folder that begins with the same letters is another folder");
+    assert_eq!(carried::brief_link(&Facts { brief: None, ..facts(BRIEF) }, dir), None);
+}
+
+#[test]
+fn the_find_does_not_look_at_the_card_but_looks_at_the_note_and_at_what_the_person_said() {
+    let items = switched();
+    assert_eq!(find::matches(&items, "handoff brief"), Vec::<usize>::new(), "the pointer is the window's words");
+    assert_eq!(find::matches(&items, "continuing work"), Vec::<usize>::new());
+    assert_eq!(find::matches(&items, "continued with"), [6], "the note is a note");
+    assert_eq!(find::matches(&items, "parser"), [0, 1], "what the person asked and what was said stays found");
+    // The same words in a Thread that has no note are the person's, and are found.
+    assert_eq!(find::matches(&[user(&pointer())], "handoff brief"), [0]);
+    // And a find over several lines skips it as well.
+    assert_eq!(find::matches(&items, "Summary\nYou are continuing"), Vec::<usize>::new());
+}

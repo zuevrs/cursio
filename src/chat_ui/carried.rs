@@ -1,0 +1,153 @@
+//! The first message of a Thread that was continued in its own pane (`build77_thread_first`, t3): the agent was switched in the middle of the
+//! work, the old messages stayed above a quiet note (`Continued with Codex · Summary`), and the new agent's first message is the pointer to the
+//! brief (`handoff::first_prompt`). That message is not something the person typed, so it is not shown as a box of words; it is a small folded
+//! card, `Carried over from Claude Code: 14 turns · Summary`, that opens to show what the agent was told and where the brief is.
+//!
+//! The row is told by what it is, not by what was saved about it: a user message that reads as the pointer AND has the note ahead of it. A person
+//! who types the same words in an ordinary Thread has no such note and sees their own box. The find, the selection and the box's menu skip the
+//! card (it is the window's, not the person's), and "copy the Thread" still has the pointer in it, as the agent has it.
+
+use super::*;
+use crate::handoff;
+
+/// The words that the quiet note ahead of the card begins with: `Continued with Codex · Summary`.
+pub(crate) const CONTINUED: &str = "Continued with ";
+
+/// How far ahead of the card the note may stand: the new session puts a few notes of its own between the two.
+const NEAR: usize = 24;
+
+/// What the card says: the agent the work came from, how many turns of the old Thread there were above it, the level of what went along (the
+/// word of the note) and the file of the brief where there is one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Facts {
+    pub from: String,
+    pub turns: usize,
+    pub level: Option<String>,
+    pub brief: Option<PathBuf>,
+}
+
+/// The key under which the card is open or shut (`ChatView::is_open`).
+pub(super) fn key(ix: usize) -> String {
+    format!("carried-{ix}")
+}
+
+/// What item `ix` is, when it is the card: a message that is not waiting for its turn, reads as the pointer, and has the note of the switch
+/// somewhere in the few items ahead of it.
+pub(super) fn facts_of(items: &[Item], ix: usize) -> Option<Facts> {
+    let Item::User { text, queued: false, .. } = items.get(ix)? else { return None };
+    let carried = handoff::carried_from(text)?;
+    let above = &items[..ix];
+    let note = above.iter().rev().take(NEAR).find_map(|item| match item {
+        Item::Note { text, bad: false } => text.strip_prefix(CONTINUED),
+        _ => None,
+    })?;
+    let level = note.rsplit_once(" \u{b7} ").map(|(_, level)| level.trim().to_string()).filter(|level| !level.is_empty());
+    let turns = above.iter().filter(|item| matches!(item, Item::User { queued: false, text, .. } if handoff::carried_from(text).is_none())).count();
+    Some(Facts { from: carried.from, turns, level, brief: carried.file })
+}
+
+/// Whether item `ix` is the card (what the find and the selection ask).
+pub(super) fn is_card(items: &[Item], ix: usize) -> bool {
+    facts_of(items, ix).is_some()
+}
+
+/// The card's line: `Carried over from Claude Code: 14 turns · Summary`; what is not known is left out.
+pub(super) fn words(facts: &Facts) -> String {
+    let mut out = format!("Carried over from {}", facts.from);
+    if facts.turns > 0 {
+        out.push_str(&format!(": {} {}", facts.turns, if facts.turns == 1 { "turn" } else { "turns" }));
+    }
+    if let Some(level) = &facts.level {
+        out.push_str(&format!(" \u{b7} {level}"));
+    }
+    out
+}
+
+/// The brief's file, when the card may offer it: only a file that is in the folder the window keeps its briefs in. The words of the message
+/// are text from a conversation, and a path in them that points somewhere else is not something to open on its say.
+pub(super) fn brief_link(facts: &Facts, dir: &Path) -> Option<PathBuf> {
+    let file = facts.brief.as_ref()?;
+    (file.starts_with(dir) && !file.components().any(|part| matches!(part, std::path::Component::ParentDir))).then(|| file.clone())
+}
+
+/// The message as the list shows it: a small card, folded, with its line and a chevron; open, what the agent was told (the pointer, not the
+/// brief that may follow it) and a button to the brief's file. A press on the card opens and shuts it, as every folded thing of the Thread does.
+pub(super) fn card(facts: &Facts, text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let open = view.read_with(cx, |this, _| this.is_open(&key(ix), false)).unwrap_or(false);
+    let name = format!("chat-carried-{ix}");
+    let handle = view.read_with(cx, |this, cx| this.stop_handle(&name, cx)).unwrap_or_else(|_| cx.focus_handle());
+    let line = div()
+        .w_full()
+        .flex()
+        .items_center()
+        .gap(px(S2))
+        .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, crate::controls::ICON_SMALL, theme.text_faint))
+        .child(div().flex_1().min_w_0().truncate().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(words(facts))));
+    let body = open.then(|| {
+        let told = text.split("\n\n").next().unwrap_or(text).to_string();
+        let button = brief_link(facts, &crate::config::data_dir().join("handoffs")).map(|path| open_brief(path, ix, theme, view, cx));
+        div()
+            .w_full()
+            .pt(px(S2))
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap(px(S2))
+            .child(div().w_full().text_size(px(THREAD_META)).text_color(theme.text_faint).child(SharedString::from(told)))
+            .children(button)
+    });
+    let on = view.clone();
+    let card = div()
+        .id(("chat-carried", ix))
+        .w_full()
+        .flex()
+        .flex_col()
+        .px(px(S3))
+        .py(px(S2))
+        .rounded(px(design::R_CONTROL))
+        .bg(user_box::ground(&theme))
+        .edged(user_box::edge(&theme))
+        .cursor_pointer()
+        .child(line)
+        .children(body)
+        .on_click(move |_: &ClickEvent, _, cx| {
+            on.update(cx, |this, cx| this.toggle(&key(ix), ix, cx)).ok();
+        });
+    let shown = name.clone();
+    div().w_full().pl(px(user_box::INSET)).child(named(crate::controls::key_stop(card, &handle, name, &theme), move || shown.clone())).into_any_element()
+}
+
+/// The button that shows the brief's file in the window's Files (`chat-carried-brief-N`).
+fn open_brief(path: PathBuf, ix: usize, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let name = format!("chat-carried-brief-{ix}");
+    let handle = view.read_with(cx, |this, cx| this.stop_handle(&name, cx)).unwrap_or_else(|_| cx.focus_handle());
+    let on = view.clone();
+    let button = div()
+        .id(("chat-carried-brief", ix))
+        .flex_none()
+        .h(px(PILL))
+        .px(px(S1))
+        .flex()
+        .items_center()
+        .cursor_pointer()
+        .rounded(px(design::R_SMALL))
+        .text_size(px(THREAD_META))
+        .text_color(dim(theme))
+        .hover(move |style| style.text_color(theme.text))
+        .child("Open the brief")
+        .on_click(move |_: &ClickEvent, _, cx| {
+            cx.stop_propagation();
+            on.update(cx, |_, cx| cx.emit(ChatEvent::OpenFile(path.clone()))).ok();
+        });
+    let shown = name.clone();
+    named(crate::controls::key_stop(button, &handle, name, &theme), move || shown.clone()).into_any_element()
+}
+
+impl ChatView {
+    /// What each folded card of a hand-over says, in words, for a script (`chat`): the words of a card are not among the probes.
+    pub fn carried_describe(&self, cx: &App) -> Vec<String> {
+        let terminal = self.terminal.read(cx);
+        let Some(log) = terminal.chat() else { return Vec::new() };
+        (0..log.items.len()).filter_map(|ix| facts_of(&log.items, ix)).map(|facts| format!("carried: {}", words(&facts))).collect()
+    }
+}

@@ -662,6 +662,50 @@ pub fn first_prompt(from: &str, folder: &str, brief: Where) -> String {
     }
 }
 
+/// What the first message of a Thread says of where its work came from, read back out of the words that `first_prompt` wrote: the agent the work
+/// was started in, the folder, and the file the brief is in where the message names one (an inline brief has none).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Carried {
+    pub from: String,
+    pub folder: String,
+    pub file: Option<PathBuf>,
+}
+
+/// How `first_prompt` begins, and the words that stand round the path of the file in its first form and after the folder in its second.
+const CARRIED_LEAD: &str = "You are continuing work that was started in ";
+const CARRIED_FILE_MARK: &str = ". Read the handoff brief at ";
+const CARRIED_FILE_END: &str = " first: it says what was asked,";
+const CARRIED_INLINE_MARK: &str = ". The handoff brief follows:";
+/// The longest name of an agent that is taken for one: a line that goes on is some other text that began the same way.
+const CARRIED_NAME_MAX: usize = 80;
+
+/// Whether `text` is the first message that `first_prompt` makes, and what it says. The window shows such a message as a small card when the work
+/// was continued in the pane it is in (`chat_ui::carried`), and it must not take a message of a person's for one: every word of the form has to
+/// be there, in order, or it is none. Never panics, whatever the text.
+pub fn carried_from(text: &str) -> Option<Carried> {
+    let rest = text.strip_prefix(CARRIED_LEAD)?;
+    let (from, rest) = rest.split_once(", in ")?;
+    if from.trim().is_empty() || from.chars().count() > CARRIED_NAME_MAX || from.contains('\n') {
+        return None;
+    }
+    // The form is the one whose words come first: the brief that follows the second form may itself hold an earlier pointer, with the words of
+    // the first, and that must not turn the message into one that names a file.
+    let (file_at, inline_at) = (rest.find(CARRIED_FILE_MARK), rest.find(CARRIED_INLINE_MARK));
+    match (file_at, inline_at) {
+        (Some(file), Some(inline)) if inline < file => Some(Carried { from: from.to_string(), folder: rest[..inline].to_string(), file: None }),
+        (Some(file), _) => {
+            let after = &rest[file + CARRIED_FILE_MARK.len()..];
+            let (path, _) = after.split_once(CARRIED_FILE_END)?;
+            if path.trim().is_empty() || path.contains('\n') {
+                return None;
+            }
+            Some(Carried { from: from.to_string(), folder: rest[..file].to_string(), file: Some(PathBuf::from(path)) })
+        }
+        (None, Some(inline)) => Some(Carried { from: from.to_string(), folder: rest[..inline].to_string(), file: None }),
+        (None, None) => None,
+    }
+}
+
 /// A word as a shell takes it: as it is when it is plain, else in single quotes.
 pub fn shell_word(word: &str) -> String {
     let plain = |ch: char| ch.is_ascii_alphanumeric() || "_@%+=:,./-".contains(ch);
@@ -1467,3 +1511,6 @@ mod tests {
 
 #[cfg(test)]
 mod cluster_cut_tests;
+
+#[cfg(test)]
+mod carried_tests;
