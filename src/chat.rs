@@ -777,6 +777,9 @@ pub enum Input {
     /// is open the window is told the Thread of it from the beginning. When the agent cannot open it, the Thread is as it was and says why. Only omp's
     /// bridge takes it (`switch_session`): any other agent says that it cannot, once.
     OpenSession { session: String },
+    /// Read the agent's list of models again (omp's model window asks when it opens: a sign-in made since the Thread began adds models). The
+    /// list comes back as the facts of the models do (`Event::ModelFacts`); only omp's bridge takes it, any other agent has nothing to read.
+    ReadModels,
 }
 
 /// An event as it is written on the screen, where only a window that knows of

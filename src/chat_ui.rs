@@ -1293,6 +1293,7 @@ impl ChatView {
                 this.ask_sync(window, cx);
                 this.auto_allow(cx);
                 this.handoff_refresh(cx);
+                this.model_sheet_follows(cx);
                 cx.notify();
             }),
             cx.on_app_quit(|this, cx| {
