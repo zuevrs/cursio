@@ -5,6 +5,7 @@
 
 mod history;
 mod host;
+mod info;
 mod models;
 mod picker;
 mod resume;

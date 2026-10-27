@@ -468,11 +468,26 @@ pub enum Sheet {
     Tree,
     /// `/branch` (omp's rewind, which Escape twice on an empty field opens too): the same turns, asked for as a way back.
     Branch,
+    /// `/session`: the ID, the file, the folder and the counts of the session, to copy (`build72_omp_windows_2` q4). Where omp advertises the name, the
+    /// exact word is this window all the same, and omp's own note is a button of it.
+    Session,
+    /// `/usage`: how full the context is and what it cost, and where the limits of the providers are.
+    Usage,
+    /// `/jobs`: what omp runs besides the conversation, as it has told this Thread.
+    Jobs,
+    /// `/hotkeys`: omp's keys are the keys of omp's own composer, so the window says where they are. omp does not answer the command in a Thread.
+    Hotkeys,
 }
 
 impl Sheet {
     /// Every window there is.
-    pub const ALL: [Sheet; 4] = [Sheet::Resume, Sheet::History, Sheet::Tree, Sheet::Branch];
+    pub const ALL: [Sheet; 8] =
+        [Sheet::Resume, Sheet::History, Sheet::Tree, Sheet::Branch, Sheet::Session, Sheet::Usage, Sheet::Jobs, Sheet::Hotkeys];
+
+    /// The window only tells: a table of what the Thread knows, and no list to pick from.
+    pub fn tells(self) -> bool {
+        matches!(self, Sheet::Session | Sheet::Usage | Sheet::Jobs | Sheet::Hotkeys)
+    }
 
     /// The window that `name` opens in this thread, where its agent has one, among those that the `/` menu lists as rows of their own.
     pub fn listed(talk: &Talk, name: &str) -> Option<Sheet> {
@@ -498,6 +513,10 @@ impl Sheet {
             Sheet::History => "history",
             Sheet::Tree => "tree",
             Sheet::Branch => "branch",
+            Sheet::Session => "session",
+            Sheet::Usage => "usage",
+            Sheet::Jobs => "jobs",
+            Sheet::Hotkeys => "hotkeys",
         }
     }
 
@@ -509,6 +528,10 @@ impl Sheet {
             Sheet::History => "Look through your past prompts and put one in the field",
             Sheet::Tree => "Look at the turns of this session and the ways it went",
             Sheet::Branch => "Go back to an earlier turn of this session",
+            Sheet::Session => "Show the ID, the file and the counts of this session",
+            Sheet::Usage => "Show how full the context is and what it cost",
+            Sheet::Jobs => "Show what omp runs besides this Thread",
+            Sheet::Hotkeys => "Say where omp's keys are",
         }
     }
 }
@@ -747,6 +770,15 @@ pub fn said(talk: &Talk, skills: &[Skill], text: &str) -> Said {
             return Said::Own(which, words.to_string());
         }
         return if talk.has(skills, name) { Said::Agent } else { Said::Cannot(cannot(which, talk)) };
+    }
+    // The windows that only tell take their exact name even where omp advertises it (`/session`, `/usage` and `/jobs` are notes of omp's own): omp's own
+    // words are the window's last button. With words after the name (`/usage reset`) the command is omp's, as it always was.
+    // A skill of the person's under the name is still theirs.
+    if words.is_empty()
+        && !skills.iter().any(|skill| skill.name.eq_ignore_ascii_case(name))
+        && let Some(sheet) = Sheet::listed(talk, name).filter(|sheet| sheet.tells())
+    {
+        return Said::Sheet(sheet, String::new());
     }
     if talk.has(skills, name) {
         return Said::Agent;

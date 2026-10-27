@@ -111,8 +111,9 @@ pub(super) enum Do {
     /// Clear the search, and then close (Esc).
     Close,
     /// Put what `Props::copies` holds at this place on the clipboard (the session's id, its file).
-    #[allow(dead_code)] // The windows that tell (`/session`) make the buttons that use it; the sheet draws it already.
     Copy(usize),
+    /// Ask the agent for its own words on what the window tells (the command that opened it is sent to it as typed; they come as a note in the Thread).
+    Ask,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -449,7 +449,8 @@ fn typing_in_the_list_of_models_goes_to_the_search_and_narrows_it(cx: &mut TestA
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     step(cx, handle, |window, cx| {
         pane(window, cx, 860.0);
-        tell(window, cx, &terminal, &view, "omp", &items);
+        // MENDED for `build72_omp_windows_2` q1: OpenCode, since omp's Model row opens its window and no list.
+        tell(window, cx, &terminal, &view, "OpenCode", &items);
         press_chip(window, cx, &items);
     });
     // MENDED for `build43_effort_in_menu`: Model is the first row now (the levels under the rows are a block, not the row above it), so one Down.
@@ -478,7 +479,8 @@ fn a_press_on_the_row_of_a_long_list_of_models_puts_the_keyboard_in_its_field(cx
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     step(cx, handle, |window, cx| {
         pane(window, cx, 860.0);
-        tell(window, cx, &terminal, &view, "omp", &items);
+        // MENDED for `build72_omp_windows_2` q1: OpenCode, since omp's Model row opens its window and no list.
+        tell(window, cx, &terminal, &view, "OpenCode", &items);
         press_chip(window, cx, &items);
     });
     click(cx, handle, "chat-model-row-model");

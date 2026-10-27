@@ -133,7 +133,47 @@ fn typed_history_in_a_thread_of_omp_is_the_window_of_its_prompts_and_another_age
     assert!(offers(&talk, &[], "", 80).iter().all(|row| !matches!(row, Offer::Window(_))), "nothing for a bare slash");
     assert_eq!(tier3_action(Some(Product::Omp), "history"), Tier3Action::Sheet(Sheet::History));
     assert_eq!(tier3_action(Some(Product::Codex), "history"), Tier3Action::OpenTerminal);
-    assert_eq!(Sheet::ALL, [Sheet::Resume, Sheet::History, Sheet::Tree, Sheet::Branch]);
+    // The windows that tell came after (`build72_omp_windows_2` q4): the four of omp's information, listed after the two lists of turns.
+    assert_eq!(
+        Sheet::ALL,
+        [Sheet::Resume, Sheet::History, Sheet::Tree, Sheet::Branch, Sheet::Session, Sheet::Usage, Sheet::Jobs, Sheet::Hotkeys]
+    );
+}
+
+#[test]
+fn typed_session_usage_jobs_and_hotkeys_in_a_thread_of_omp_are_windows_that_tell_even_where_omp_advertises_the_name() {
+    let plain = thread_of("omp", &["compact"]);
+    let advertised = thread_of("omp", &["compact", "session", "usage", "jobs", "hotkeys"]);
+    for (name, sheet) in [("session", Sheet::Session), ("usage", Sheet::Usage), ("jobs", Sheet::Jobs), ("hotkeys", Sheet::Hotkeys)] {
+        assert!(sheet.tells(), "{name}");
+        assert_eq!(sheet.name(), name);
+        assert_eq!(said(&plain, &[], &format!("/{name}")), Said::Sheet(sheet, String::new()), "{name}");
+        assert_eq!(said(&plain, &[], &format!("  /{}  ", name.to_uppercase())), Said::Sheet(sheet, String::new()), "any case");
+        // omp has the name as a note of its own: the exact word is the window all the same, and omp's own words are a button of it.
+        assert_eq!(said(&advertised, &[], &format!("/{name}")), Said::Sheet(sheet, String::new()), "{name} advertised");
+        // Words after the name are omp's command, as they always were; a name that only begins with it is not it.
+        assert_eq!(said(&advertised, &[], &format!("/{name} now")), Said::Agent, "{name} with words");
+        assert_eq!(said(&advertised, &[], &format!("/{name}s")), Said::Agent, "{name}s");
+        assert_eq!(said(&advertised, &[], &format!("/{name}\nmore")), Said::Agent, "{name} on two lines");
+        // A skill of the person's under the name is theirs.
+        assert_eq!(said(&plain, &[skill(name)], &format!("/{name}")), Said::Agent, "{name} as a skill");
+        // The window is omp's: another agent's Thread keeps what it did with the name.
+        for who in ["Claude Code", "Codex", "Gemini", "Cursor Agent", "OpenCode", "pi", "dsh"] {
+            assert_eq!(Sheet::named(&thread_of(who, &[]), name), None, "{who} {name}");
+            assert_ne!(said(&thread_of(who, &["session", "usage", "jobs"]), &[], &format!("/{name}")), Said::Sheet(sheet, String::new()), "{who} {name}");
+        }
+        assert_eq!(tier3_action(Some(Product::Omp), name), Tier3Action::Sheet(sheet), "{name}");
+        assert_eq!(tier3_action(Some(Product::Claude), name), Tier3Action::OpenTerminal, "{name}");
+    }
+    // The windows of omp's lists are not ones that tell.
+    assert!([Sheet::Resume, Sheet::History, Sheet::Tree, Sheet::Branch].iter().all(|sheet| !sheet.tells()));
+    // `/hotkeys` was a screen of omp's terminal: it is a window now, and there is no second row for the same word.
+    let rows = offers(&plain, &[], "hotk", 80);
+    assert!(rows.iter().any(|row| matches!(row, Offer::Window(Sheet::Hotkeys))), "{rows:?}");
+    assert!(!rows.iter().any(|row| matches!(row, Offer::TerminalOnly(away) if away.name == "hotkeys")), "{rows:?}");
+    // Where omp advertises `/jobs`, the row of its own stands, and the window has none beside it (the exact word opens the window all the same).
+    let rows = offers(&advertised, &[], "job", 80);
+    assert!(!rows.iter().any(|row| matches!(row, Offer::Window(Sheet::Jobs))), "{rows:?}");
 }
 
 #[test]
