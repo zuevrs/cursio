@@ -286,7 +286,7 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
     }
     let fill_left = 1.0 - ground;
     if fill_left > 0.0 {
-        if track.place > 0.001 {
+        if track.place > colours::FILLED_FROM {
             let reach = (handle_x + HANDLE / 2.0 + GAP / 2.0).min(width);
             // The fill is bright at the handle and has faded to its thin end `FADE_LEN` points back, whatever the length of the track (the video's
             // is: the bar that a landing leaves at the top stop is a faint gradient with a bright head and not a solid slab); what is further back
@@ -383,7 +383,8 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
         window.paint_drop_shadows(body, Corners::all(round(HANDLE)), &[cast(hsla(0.0, 0.0, 0.0, 0.30), 1.0, 3.0, 0.0)]);
         window.paint_quad(fill(body, plate).corner_radii(round(HANDLE)));
     }
-    let ink = theme::mix(theme::mix(c.mark_on_fill, c.mark_on_ground, ground), c.mark_hot, heat);
+    // The mark's tone is the one for what it stands on: the fill's, or the bare well's at the first stop, where no fill is drawn (`FILLED_FROM`).
+    let ink = theme::mix(theme::mix(c.mark_at(track.place), c.mark_on_ground, ground), c.mark_hot, heat);
     let mark_at = |x: f32, scale: f32| boxed(origin, x - MARK * scale * grown / 2.0, middle - MARK * scale * grown / 2.0, MARK * scale * grown, MARK * scale * grown);
     let mark = |scale: f32| mark_at(handle_x, scale);
     // A handle carried fast leaves a trail (fading copies of the mark behind it) and thin lines of speed on the side it comes from.

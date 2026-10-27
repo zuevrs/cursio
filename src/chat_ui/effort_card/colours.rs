@@ -23,6 +23,12 @@ pub const WORDS: f32 = 4.5;
 /// look's colour towards the handle (`build64_effort_show_details`, s4). The dot of a stop takes the ink that reads on the fill where it stands
 /// (`Colours::dot_over`).
 pub const FILL_LEFT: f32 = 0.14;
+/// How far along the track (0 to 1) the handle must be for `paint` to draw a fill under it: at the first stop it draws none, and the agent's mark
+/// stands on the bare well (`Colours::mark_at`).
+pub const FILLED_FROM: f32 = 0.001;
+/// How much of the look's light lies over the well at the middle of a handle that is below the top stop: the two lights that `paint` casts there
+/// (0.66 and 0.44 of a gain of 0.18), one over the other. The mark at the first stop must read on the well WITH this over it.
+const REST_LIGHT: f32 = 0.19;
 /// The ink of a dot on a fill that white does not read on: nearly black, the same on every ground.
 const DEEP_INK: Hsla = Hsla { h: 0.0, s: 0.0, l: 0.06, a: 1.0 };
 
@@ -60,6 +66,11 @@ pub struct Colours {
     pub mark_on_fill: Hsla,
     pub mark_on_ground: Hsla,
     pub mark_hot: Hsla,
+    /// The mark where it stands on the bare well, at the first stop, where no fill is drawn under the handle (`mark_at`; b316). The tone picked for
+    /// the fill is the deep one on a dark scheme, which read 1.0 to 1.3 : 1 on a dark well and was all but gone, so there the mark is the agent's own
+    /// colour as the settled mark has it, moved only as far as it takes to read on the well with the handle's light over it; a tone that already
+    /// reads there (every one on a light scheme, and Dsh's pale one) is kept as it is.
+    pub mark_on_well: Hsla,
     /// A plate under the mark, only where no colour of the look reads 3 : 1 on the fill under the handle. `tests/palette.rs` lists the looks and
     /// schemes that have one; for the nine looks on the sixteen schemes it is none.
     pub plate: Option<Hsla>,
@@ -152,6 +163,17 @@ pub fn colours(theme: &Theme, look: &EffortLook, place: f32) -> Colours {
     // coloured shadow, not a white one, and a soft one: half as strong, so that the deep mark stands out of it (the first light strips had a
     // heavy dark-red disc that swallowed the mark).
     let bloom = if dark { theme::mix(base, show_ground, 0.35) } else { Hsla { a: 0.5, ..theme::mix(glow, base, 0.40) } };
+    // At the first stop `paint` draws no fill under the handle, so the mark stands on the well and on the faint light round the handle, and the tone
+    // that was picked against the fill may not read there (the deep one on a dark scheme: 1.0 to 1.3 : 1). The tone is kept where it reads on both
+    // the well and the lit well (a plate is under the mark wherever it stands, so with one nothing changes); where it does not, the mark is the
+    // settled mark's colour, the agent's own, lightened only as far as it takes to read on both, with the settled mark's margin over the floor.
+    let lit_well = theme::over(Hsla { a: bloom.a * REST_LIGHT, ..bloom }, well);
+    let mark_on_well = if plate.is_some() || (reads(mark_on_fill, well) && reads(mark_on_fill, lit_well)) {
+        mark_on_fill
+    } else {
+        let floor = SEEN + SEEN_SLACK + 0.5;
+        theme::readable(theme::readable(mark_on_ground, lit_well, floor), well, floor)
+    };
 
     let name = theme::readable(theme::mix(base, glow, 0.35 + 0.55 * lift), card, WORDS);
     // A stop's dot on the well is the theme's own text, as firm as it takes to read 3 : 1 there; on the fill it is white or a deep ink, whichever reads
@@ -175,6 +197,7 @@ pub fn colours(theme: &Theme, look: &EffortLook, place: f32) -> Colours {
         mark_on_fill,
         mark_on_ground,
         mark_hot: cell_hot,
+        mark_on_well,
         plate,
         glow,
         dark,
@@ -183,6 +206,13 @@ pub fn colours(theme: &Theme, look: &EffortLook, place: f32) -> Colours {
 }
 
 impl Colours {
+    /// The agent's mark at rest with the handle `place` along the track (0 to 1): the fill's tone wherever `paint` draws a fill under the handle, and
+    /// the bare well's at the first stop, where it draws none (`FILLED_FROM`). `paint` asks the handle's own place, not the stop that is named, so
+    /// that a handle on its way keeps the tone of what it is over.
+    pub fn mark_at(&self, place: f32) -> Hsla {
+        if place > FILLED_FROM { self.mark_on_fill } else { self.mark_on_well }
+    }
+
     /// The colour of a cell of a rainbow grid, lit to `light` (0 off, 1 hot), in the column whose hue is `hue` (0 to 1): the video's cells are the hue of
     /// their column, dim and a little grey where the light is low, clearer in the middle, and the look's own heat, a pale cream on a dark ground, where
     /// the light is full. On a light scheme they are deep tints on the paper, deeper as the light rises.
