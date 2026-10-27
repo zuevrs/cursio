@@ -45,16 +45,17 @@ fn the_light_round_the_handle_swells_to_its_peak_and_is_back_to_what_it_keeps_by
 #[test]
 fn the_ring_leaves_just_outside_the_handle_at_the_videos_pace_and_is_gone_when_it_says() {
     // measure.tsv, "ring": radius 37 px + 175 px/s from the middle of the handle (18.6 pt + 87.0 pt/s, measured over its whole life: the first
-    // pins here, 17.8 + 92.6, came from the first half of it), white at 0.14 to 0.19 at the most, a half width of 3 to 5 px (about 2 pt), about 0.15 at
-    // 0.3 s and gone by 0.48 s.
+    // pins here, 17.8 + 92.6, came from the first half of it), a half width of 3 to 5 px (about 2 pt) and gone by 0.48 s. MENDED for build64: the
+    // ring was drawn at 0.18 at the most and the lab's frames read it 1.6 times fainter than the video's (ring excess 27.8 against 43.8), so it
+    // peaks at 0.27 and is about 0.21 at 0.3 s.
     assert!(ring(-0.01).is_none() && ring(RING_LIFE).is_none() && ring(4.0).is_none());
     let first = ring(0.0).expect("a ring at the landing");
     assert!((first.radius - RING_FIRST).abs() < 1e-4 && first.alpha == 0.0, "{first:?}");
     let mid = ring(0.3).expect("a ring at 0.3 s");
     assert!((mid.radius - (18.6 + 87.0 * 0.3)).abs() < 0.2, "radius at 0.3 s: {}", mid.radius);
     let peak = (0..500).map(|k| ring(k as f32 / 1000.0).map_or(0.0, |r| r.alpha)).fold(0.0_f32, f32::max);
-    assert!((0.14..=0.19).contains(&peak), "the ring peaks at {peak}");
-    assert!((0.12..=0.17).contains(&mid.alpha), "the ring is {} at 0.3 s", mid.alpha);
+    assert!((0.25..=0.29).contains(&peak), "the ring peaks at {peak}");
+    assert!((0.18..=0.25).contains(&mid.alpha), "the ring is {} at 0.3 s", mid.alpha);
     let half = falls_to(0.12, peak / 2.0, |s| ring(s).map_or(0.0, |r| r.alpha));
     assert!((0.36..=0.42).contains(&half), "the ring is half as white at {half} s");
     let last = ring(RING_LIFE - 0.002).unwrap();
@@ -67,12 +68,13 @@ fn the_ring_leaves_just_outside_the_handle_at_the_videos_pace_and_is_gone_when_i
 
 #[test]
 fn the_sparkles_are_a_burst_and_then_one_or_two_at_a_time_and_always_within_bounds() {
-    // measure.tsv, "sparkles": 12 to 15 round the handle at the landing, 6 to 9 at once over the next 0.6 s, 3 to 4 later; 10 to 14 px across (5 to
-    // 7 pt); 15 to 25 pt from the middle of the handle; each lives some 0.6 to 0.8 s. The task: a burst of 8 to 12, then one or two at a time.
+    // measure.tsv, "sparkles": about 20 alight at 0.2 s, 11 at 0.6 s and none at 1.0 s, then 3 to 4 at a time; 3 pt across; 15 to 25 pt from the
+    // middle of the handle. MENDED for build64: the burst was 12 and lived 0.45 to 0.65 s (the task said 8 to 12); the first strips showed none and
+    // the video's number falls to nothing over a second, so it is 20, each alight 0.3 to 0.9 s.
     for seed in [1_u64, 7, 0xcbf2_9ce4_8422_2325] {
         assert!(sparkles(seed, -0.1, true).is_empty());
         let mut most_burst = 0;
-        for k in 0..800 {
+        for k in 0..1200 {
             let t = k as f32 / 1000.0;
             let all = sparkles(seed, t, true);
             most_burst = most_burst.max(all.len());

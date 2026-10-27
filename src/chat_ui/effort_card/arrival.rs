@@ -5,7 +5,7 @@
 //! The landing, in the video's order: the handle goes white-hot at once and holds it a tenth of a second (`heat`), the light round it swells
 //! while it cools and keeps a smaller glow (`swell`), the fill of the track fades and the dark well of the show takes its place (`ground_in`),
 //! the grid is swept in from the handle to the other end of the track behind a soft front (`cover_in`), ONE thin ring leaves the handle and thins
-//! as it goes (`ring`), and a burst of little sparkles twinkles out over about eight tenths of a second, after which one or two at a time keep
+//! as it goes (`ring`), and a burst of little sparkles twinkles out over about a second, after which one or two at a time keep
 //! coming for as long as the show runs (`sparkles`). The same sweep, run backwards, takes the grid out as the handle leaves (`cover_out`) and the
 //! fill returns as the last of it folds back (`ground_out`).
 //!
@@ -39,10 +39,11 @@ pub const RING_FIRST: f32 = 18.6;
 pub const RING_SPEED: f32 = 87.0;
 pub const RING_LIFE: f32 = 0.48;
 pub const RING_PEAK_AT: f32 = 0.15;
-pub const RING_PEAK: f32 = 0.18;
+pub const RING_PEAK: f32 = 0.27;
 pub const RING_STROKE: f32 = 2.0;
-/// The burst: how many sparkles there are, and in how long after the landing they are all born. Each lives some half a second.
-pub const BURST: usize = 12;
+/// The burst: how many sparkles there are, and in how long after the landing they are all born. Each lives from three tenths of a second to
+/// nine tenths, so that the number alight falls the way the video's does: about twenty at 0.2 s, eleven at 0.6 s and none at 1.0 s.
+pub const BURST: usize = 20;
 pub const BURST_SPREAD: f32 = 0.12;
 /// The sparkles that go on after the burst: how many slots of them there are (one or two are alight at a time) and when the first begins.
 pub const STREAM: usize = 3;
@@ -52,7 +53,7 @@ pub const SPARK_FIRST: f32 = 15.0;
 pub const SPARK_DRIFT: f32 = 12.0;
 /// The longest of the effects of an arrival that are drawn from the time since it (the heat, the swell, the ring, the fade of the fill and the
 /// burst): after this long they are no more and the card asks for no frame for them at a stop below the top.
-pub const LONGEST: f32 = 0.80;
+pub const LONGEST: f32 = 1.10;
 
 /// 0 below `from`, 1 above `to`, an even S between them.
 fn smooth(x: f32) -> f32 {
@@ -209,7 +210,7 @@ pub fn sparkles(seed: u64, t: f32, landed: bool) -> Vec<Sparkle> {
     if landed {
         for i in 0..BURST as u64 {
             let born = BURST_SPREAD * unit(seed, 80, i);
-            out.extend(glint(seed, i, 0, t - born, 0.45 + 0.20 * unit(seed, 81, i)));
+            out.extend(glint(seed, i, 0, t - born, 0.30 + 0.62 * unit(seed, 81, i)));
         }
     }
     for j in 0..STREAM as u64 {

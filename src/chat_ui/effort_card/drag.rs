@@ -159,7 +159,7 @@ mod tests {
     fn the_speed_that_is_drawn_from_thins_out_after_a_stop_and_keeps_its_way() {
         assert_eq!(remembered(0.0, 500.0, 0.016), 500.0);
         assert_eq!(remembered(-500.0, -800.0, 0.016), -800.0, "a faster move replaces it, with its sign");
-        let mut speed = 500.0;
+        let mut speed: f32 = 500.0;
         let mut elapsed = 0.0;
         while speed.abs() > TRAIL_FROM {
             speed = remembered(speed, 0.0, 0.016);

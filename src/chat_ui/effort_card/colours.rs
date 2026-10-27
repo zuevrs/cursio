@@ -144,7 +144,12 @@ pub fn colours(theme: &Theme, look: &EffortLook, place: f32) -> Colours {
         let (plate, mark) = if theme::contrast(first, fill_to) >= theme::contrast(second, fill_to) { (first, second) } else { (second, first) };
         (theme::readable(mark, plate, SEEN + SEEN_SLACK), Some(plate))
     };
-    let mark_on_ground = theme::readable(if dark { theme::mix(glow, white, 0.30) } else { theme::mix(base, black, 0.35) }, show_ground, SEEN + SEEN_SLACK + 0.5);
+    // The settled mark is the agent's own colour, the video's (Claude's creature stays its orange): the look's base on a dark scheme, its deep
+    // colour on a light one, and moved only as far as it takes to read.
+    let mark_on_ground = theme::readable(if dark { base } else { theme::mix(base, black, 0.35) }, show_ground, SEEN + SEEN_SLACK + 0.5);
+    // The light round the mark and the hot cells is the look's glow taken toward its colour: a pale one reads as a haze, the video's halo is a
+    // deeper light of the look's own hue (on a light scheme it is a coloured shadow, not a white one).
+    let bloom = if dark { theme::mix(glow, base, 0.55) } else { theme::mix(glow, base, 0.40) };
 
     let name = theme::readable(theme::mix(base, glow, 0.35 + 0.55 * lift), card, WORDS);
     // A stop's dot on the well is the theme's own text, as firm as it takes to read 3 : 1 there; on the fill it is white or a deep ink, whichever reads
@@ -164,7 +169,7 @@ pub fn colours(theme: &Theme, look: &EffortLook, place: f32) -> Colours {
         cell_on,
         cell_hot,
         cell_at,
-        bloom: glow,
+        bloom,
         mark_on_fill,
         mark_on_ground,
         mark_hot: cell_hot,

@@ -202,10 +202,15 @@ fn front_of_sweep(c: &Colours, bounds: Bounds<Pixels>, cover: f32, window: &mut 
     });
 }
 
-/// One sparkle, `centre` its middle: a plus of two thin bars, a star (the plus and four dots between its arms) or a cross (a row of small squares
-/// on each diagonal). They are quads and not paths, so that a frame with a dozen of them costs no more than a dozen small cells.
-fn sparkle(window: &mut Window, centre: Point<Pixels>, spark: &Sparkle, ink: Hsla) {
-    let at = |dx: f32, dy: f32| point(centre.x + px(dx), centre.y + px(dy));
+/// How far behind the handle the fill fades from full to its thin end, in points: the video's fill is bright at the handle and nearly clear about
+/// this far back (measured at its lower stops, where the same fade is seen over a track not yet full).
+const FADE_LEN: f32 = 130.0;
+
+/// One sparkle, `handle` the middle of the handle it stands off from by its own `dx` and `dy`: a plus of two thin bars, a star (the plus and four
+/// dots between its arms) or a cross (a row of small squares on each diagonal). They are quads and not paths, so that a frame with a dozen of
+/// them costs no more than a dozen small cells.
+fn sparkle(window: &mut Window, handle: Point<Pixels>, spark: &Sparkle, ink: Hsla) {
+    let at = |dx: f32, dy: f32| point(handle.x + px(spark.dx + dx), handle.y + px(spark.dy + dy));
     let ink = faded(ink, spark.alpha);
     let (long, thin) = (spark.size, (spark.size * 0.17).max(0.9));
     let dot = |window: &mut Window, dx: f32, dy: f32, edge: f32| {
@@ -283,13 +288,23 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
     if fill_left > 0.0 {
         if track.place > 0.001 {
             let reach = (handle_x + HANDLE / 2.0 + GAP / 2.0).min(width);
-            let span = boxed(origin, 0.0, 0.0, reach, height);
+            // The fill is bright at the handle and has faded to its thin end `FADE_LEN` points back, whatever the length of the track (the video's
+            // is: the bar that a landing leaves at the top stop is a faint gradient with a bright head and not a solid slab); what is further back
+            // than that stays at the thin end.
+            let blend = FADE_LEN.min(reach);
+            let rest = reach - blend;
             let from = faded(c.fill_from, colours::FILL_LEFT * fill_left);
             let to = faded(c.fill_to, fill_left);
+            if rest > 0.0 {
+                let far_end = Corners { top_left: radius, top_right: px(0.0), bottom_right: px(0.0), bottom_left: radius };
+                window.paint_quad(fill(boxed(origin, 0.0, 0.0, rest, height), from).corner_radii(far_end));
+            }
             // The end at the handle is a full round cap, the video's: the fill grows as a bar with a round head.
             let cap = px(height / 2.0);
-            let round_head = Corners { top_left: radius, top_right: cap, bottom_right: cap, bottom_left: radius };
-            window.paint_quad(fill(span, linear_gradient(90.0, linear_color_stop(from, 0.0), linear_color_stop(to, 1.0))).corner_radii(round_head));
+            let far = if rest > 0.0 { px(0.0) } else { radius };
+            let round_head = Corners { top_left: far, top_right: cap, bottom_right: cap, bottom_left: far };
+            let gradient = linear_gradient(90.0, linear_color_stop(from, 0.0), linear_color_stop(to, 1.0));
+            window.paint_quad(fill(boxed(origin, rest, 0.0, blend, height), gradient).corner_radii(round_head));
         }
         // The stops: a dot for each, a tick for the agent's own default. The one under the handle is not drawn, nor one that the grid has reached.
         for index in 0..track.stops {
@@ -302,7 +317,9 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
             // not read all along it), and brightens as the fill reaches it: as firm as it takes to read before the handle is a little past it and full
             // after (a stop AHEAD is never dimmed: it reads 3 : 1 on the well, always).
             let ink = if x < handle_x {
-                let along = (x / (handle_x + HANDLE / 2.0 + GAP / 2.0).min(width)).clamp(0.0, 1.0);
+                let reach = (handle_x + HANDLE / 2.0 + GAP / 2.0).min(width);
+                let blend = FADE_LEN.min(reach);
+                let along = ((x - (reach - blend)) / blend).clamp(0.0, 1.0);
                 let ground = theme::over(Hsla { a: colours::FILL_LEFT + (1.0 - colours::FILL_LEFT) * along, ..theme::mix(c.fill_from, c.fill_to, along) }, c.well);
                 c.dot_over(ground)
             } else {
@@ -310,7 +327,7 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
             };
             let reached = if x < handle_x { ((handle_x - x) / 14.0).clamp(0.0, 1.0) } else { 0.0 };
             let ink = Hsla { a: ink.a + (1.0 - ink.a) * reached * reached * (3.0 - 2.0 * reached), ..ink };
-            let (w, h) = if track.default == Some(index) { (2.0, 10.0) } else { (3.0, 3.0) };
+            let (w, h) = if track.default == Some(index) { (2.0, height - 6.0) } else { (2.5, 2.5) };
             window.paint_quad(fill(boxed(origin, x - w / 2.0, middle - h / 2.0, w, h), faded(ink, fill_left * (1.0 - gone))).corner_radii(px(1.0)));
         }
     }
@@ -340,9 +357,9 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
     let gain = if at_top { 0.85 * arrival::breathe(t) * (1.0 + 1.4 * swell) } else { 0.35 };
     let grow = 1.0 + 0.45 * swell;
     let lights = [
-        cast(faded(c.bloom, 0.66 * gain), 0.0, 6.0 * grow, 0.0),
-        cast(faded(c.bloom, 0.44 * gain), 0.0, 16.0 * grow, 2.0 * grow),
-        cast(faded(c.bloom, 0.24 * gain), 0.0, 34.0 * grow, 6.0 * grow),
+        cast(faded(c.bloom, 0.66 * gain), 0.0, 4.7 * grow, 0.0),
+        cast(faded(c.bloom, 0.44 * gain), 0.0, 12.5 * grow, 1.6 * grow),
+        cast(faded(c.bloom, 0.24 * gain), 0.0, 26.5 * grow, 4.7 * grow),
     ];
     let used = if at_top { &lights[..] } else { &lights[..2] };
     window.paint_drop_shadows(body, Corners::all(round(HANDLE)), used);
