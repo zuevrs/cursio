@@ -364,7 +364,10 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
     let used = if at_top { &lights[..] } else { &lights[..2] };
     window.paint_drop_shadows(body, Corners::all(round(HANDLE)), used);
     if heat > 0.0 {
-        window.paint_drop_shadows(body, Corners::all(round(HANDLE)), &[cast(faded(c.cell_hot, 0.55 * heat), 0.0, 4.0, 1.0)]);
+        // The hot light is the white of the flash on a dark scheme, a small one (the video's creature is white on a small halo); on a light scheme
+        // the look's soft coloured shadow, because the deep colour that its cells go hot to would be a dark blot there.
+        let hot = if c.dark { faded(c.cell_hot, 0.22 * heat) } else { faded(c.bloom, heat) };
+        window.paint_drop_shadows(body, Corners::all(round(HANDLE)), &[cast(hot, 0.0, 4.0, 1.0)]);
     }
     if let (Some(show), true) = (track.show, at_top) {
         let list = rays::rays(show.kind, show.seed, show.t, landing);
