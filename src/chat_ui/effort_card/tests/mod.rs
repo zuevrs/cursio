@@ -8,4 +8,5 @@ mod geometry;
 mod landing;
 mod names;
 mod palette;
+mod rainbow;
 mod stops;

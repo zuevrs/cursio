@@ -94,6 +94,15 @@ pub fn rainbow_hue(letter: usize, t: f32) -> f32 {
     ((HUE_START + HUE_PER_LETTER * letter as f32 + HUE_PER_SECOND * t) / 360.0).rem_euclid(1.0)
 }
 
+/// The degrees of hue from one column of the rainbow grid to the next and how many it drifts in a second (the video's: 15.3 and -68).
+pub const GRID_HUE_PER_COLUMN: f32 = 15.3;
+pub const GRID_HUE_PER_SECOND: f32 = -68.0;
+
+/// The hue of the `column`th column of the rainbow grid at `t` seconds, 0 to 1.
+pub fn grid_hue(column: usize, t: f32) -> f32 {
+    ((HUE_START + GRID_HUE_PER_COLUMN * column as f32 + GRID_HUE_PER_SECOND * t) / 360.0).rem_euclid(1.0)
+}
+
 /// How a name is coloured: one colour, or the rainbow of a top word.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Ink {
