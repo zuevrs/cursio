@@ -209,6 +209,13 @@ impl Workspace {
         for slide in &sliding {
             layer.push(self.slide_card(slide, slide.pane == focused, cx));
         }
+        // What a pane's ring (`pane_ring`) is drawn round: its card, or the box that it is in on its way. While the zoom moves a pane the rings wait:
+        // a box that grows over the others, or the panes that come back under a box that shrinks, would have the line of a ring float over them.
+        let ring_panes: Vec<(PaneId, Rect)> = if moving.is_empty() {
+            panes.iter().map(|(id, rect)| (*id, sliding.iter().find(|slide| slide.pane == *id).map_or(*rect, |slide| slide.at))).collect()
+        } else {
+            Vec::new()
+        };
         for (id, from, to, run) in moving {
             // The card is laid out at the size it will have, at the corner of the box: a box that shrinks or grows round
             // it shows more or less of it, and the program in it is asked to be one size.
@@ -231,6 +238,8 @@ impl Workspace {
                     .into_any_element(),
             );
         }
+        // A pane whose agent ended out of sight wears a ring until it is seen, over the panes (`pane_ring`).
+        layer.extend(self.render_rings(&ring_panes, window, cx));
         // Where the keyboard went from one pane of the tab to another, a strip comes to the new one, over the panes (`focus_cue`).
         if widgets::moves()
             && !widgets::step_mode()
