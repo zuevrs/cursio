@@ -153,21 +153,36 @@ fn reveal(x: f32, front: f32) -> f32 {
     u * u * (3.0 - 2.0 * u)
 }
 
-/// How much of its light a cell at the far end of the track keeps against one at the handle (see `grid`).
+/// How much of its light a cell at the far end of the track keeps against one at the handle, for the kinds that the video does not show (see `grid`).
 const FALL_FAR: f32 = 0.70;
+
+/// The same for each kind that the video shows. Its grids are lit by the near third of the track 1.66 times as much as by the far third (Ultrathink), 2.16
+/// (Comet), 1.02 (Starfall) and 1.03 (Eureka) (`measure2.tsv` of `build73_effort_signatures`, the mean light of a third of the crop at 1.1 s), while the
+/// engines' own grids fall off by 1.02 to 1.25 each; so each is given the gain that brings its near-to-far light to the video's. Above 1 the far end
+/// is lit more than the near one: Starfall's and Eureka's grids are as bright all along the track as they are at the handle.
+fn fall_far(kind: Show) -> f32 {
+    match kind {
+        Show::Critters => 0.47,
+        Show::Comet => 0.33,
+        Show::Starfall => 1.17,
+        Show::Pulse => 1.34,
+        _ => FALL_FAR,
+    }
+}
 
 /// The grid of the show in `bounds`, which is the whole track: a cell for each light of `cells`, and over them the light that the hot cells give
 /// to what is round them (the window's own blurred shadow of a box, two layers of it for each cell that glows, kept inside the track). The ground
 /// the cells are lit on is the track's own (`paint` lays it first), and a sweep that has brought in only some of the grid clips this with a content mask.
-fn grid(cells: &engine::Cells, c: &Colours, bounds: Bounds<Pixels>, front: f32, rainbow: Option<f32>, window: &mut Window) {
+/// `fall` is how much of its light the far end keeps (`fall_far`).
+fn grid(cells: &engine::Cells, c: &Colours, bounds: Bounds<Pixels>, front: f32, rainbow: Option<f32>, fall: f32, window: &mut Window) {
     let origin = bounds.origin;
     let (width, height) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
     // The cells: a grid centred in the track, its rows centred in the height.
     let top = height / 2.0 - ROWS as f32 * PITCH / 2.0 + (PITCH - CELL) / 2.0;
     let left = (width - cells.cols as f32 * PITCH) / 2.0 + (PITCH - CELL) / 2.0;
-    // The video's grid is dimmer towards the far end of the track: its near third is 1.66 times as bright as its far third, where the engines' own grids
-    // fall off by 1.2 or so (`build73_effort_signatures`, t3). One gain for every kind, `FALL_FAR` at the far end and 1 at the handle.
-    let lit = |col: usize, row: usize| cells.at(col, row) * (FALL_FAR + (1.0 - FALL_FAR) * (col as f32 + 1.0) / cells.cols as f32);
+    // The video's grid is dimmer towards the far end of the track, by a different amount for each look (`fall_far`): a gain of `fall` at the far end and 1
+    // at the handle.
+    let lit = |col: usize, row: usize| cells.at(col, row) * (fall + (1.0 - fall) * (col as f32 + 1.0) / cells.cols as f32);
     let colour = |col: usize, row: usize| match rainbow {
         Some(t) => c.cell_rainbow(lit(col, row), name::grid_hue(col, t)),
         None => c.cell(lit(col, row)),
@@ -472,7 +487,7 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
 
     // The grid: all of the track at rest, and from the front of a sweep to the handle's end while one runs.
     if let (Some(cells), true) = (&cells, cover > 0.0) {
-        grid(cells, c, bounds, front, track.show.filter(|show| show.rainbow).map(|show| show.t), window);
+        grid(cells, c, bounds, front, track.show.filter(|show| show.rainbow).map(|show| show.t), track.show.map_or(FALL_FAR, |show| fall_far(show.kind)), window);
         if cover < 1.0 {
             front_of_sweep(c, bounds, cover, window);
         }
