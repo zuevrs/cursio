@@ -223,6 +223,7 @@ fn a_block_that_is_folded_is_still_selected_found_copied_and_asked_about_whole()
     let started = pane.started(0);
     let screen = long_fold::screen_of(&pane.term, &[started]).expect("the block is folded");
     let hidden = screen.hidden[0];
+    assert_eq!(hidden.count(), 3_000 - 16, "the fold leaves out all of the block but its two ends");
 
     let blocks = Blocks::of(&pane.term);
     let block = &blocks.list[0];
@@ -234,9 +235,12 @@ fn a_block_that_is_folded_is_still_selected_found_copied_and_asked_about_whole()
     pane.term.selection = block.output_selection(pane.term.last_column());
     let selected = pane.term.selection_to_string().unwrap();
     assert_eq!(selected.lines().count(), 3_000, "every row, also the ones the pane does not show");
-    // The find bar's matches.
-    let found = crate::search::find_all(&pane.term, "1500", 100);
-    assert!(found.matches.iter().any(|hit| hidden.holds(hit.start.line.0)), "1500 is in what the fold leaves out: {found:?}");
+    // The find bar's matches (the find bar is the window's: the build with no window has no `search`).
+    #[cfg(feature = "gui")]
+    {
+        let found = crate::search::find_all(&pane.term, "1500", 100);
+        assert!(found.matches.iter().any(|hit| hidden.holds(hit.start.line.0)), "1500 is in what the fold leaves out: {found:?}");
+    }
     // What an agent is asked about a failed command: its last lines, not the row that says how many are left out.
     let asked = block.diagnostic_for_agent(&pane.term, None).unwrap();
     assert!(asked.contains("2999") && asked.contains("3000"), "{asked}");
