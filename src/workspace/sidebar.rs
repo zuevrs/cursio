@@ -261,7 +261,7 @@ fn tab_color_row(tint: Option<usize>, tab: u64, this: gpui_kit::WeakEntity<Works
                 .cursor_pointer()
                 .border_1()
                 .border_color(if chosen { theme.text } else { gpui_kit::transparent_black() })
-                .when(!chosen, |swatch| swatch.hover(|style| style.border_color(theme.text_faint)))
+                .when(!chosen, |swatch| swatch.hover(|style| style.bg(controls::hover_fill(&theme))))
                 .child(match fill {
                     Some(colour) => div().size(px(SWATCH)).rounded_full().bg(colour),
                     // None is an empty ring: the colour is the agent's own.
