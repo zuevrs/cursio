@@ -46,6 +46,7 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     ("chat-input", "the line of text inside the field: the field (chat-field, 75 high) takes the press and gives the keyboard to it"),
     ("chat-model-name", "the words inside the chip of the model (chat-model-picker, 28 high), which takes the press"),
     ("chat-said-*", "the words of an answer: text to read and to select, not a control"),
+    ("chat-head-*", "the mark and name of the agent over its turn (20 high): words to read, named so that a script can tell who said a turn"),
     ("msg-row-*", "the keyboard stop of a message, the same box as `chat-said-*` and `msg-box-*`: the words to read and select, which the keys walk (Shift-F10 opens its menu)"),
     ("msg-time-*", "the time of a message, as words"),
     // Pressed, and left under 24 on purpose.

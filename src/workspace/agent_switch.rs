@@ -356,9 +356,10 @@ impl Workspace {
         if !self.folder_is_there(cwd.as_deref(), cx) {
             return;
         }
-        let Some((items, who, session)) = self.panes.get(&pane).and_then(|held| {
+        let Some((items, who, session, kept)) = self.panes.get(&pane).and_then(|held| {
             let log = held.terminal.read(cx).chat()?;
-            Some((log.items.clone(), log.who.clone(), log.session.clone()))
+            // What stays above the note is each row with the agent that said it: a Thread that went on before has more than one voice.
+            Some((log.items.clone(), log.who.clone(), log.session.clone(), crate::chat_restart::seed(&log.items, log.items.len()).by_authors(log)))
         }) else {
             return;
         };
@@ -374,7 +375,6 @@ impl Workspace {
             items: &items,
             changed: &[],
         });
-        let kept = crate::chat_restart::seed(&items, items.len()).items;
         // Nothing was asked that a brief could carry (only a thing the agent did): the old messages stay and the new agent starts with nothing to read.
         if brief.asks == 0 && brief.last.is_empty() {
             self.note_agent_used(cwd.as_deref(), &entry.id, cx);
@@ -405,7 +405,7 @@ impl Workspace {
         pane: PaneId,
         entry: catalogue::Entry,
         cwd: Option<PathBuf>,
-        kept: Vec<chat::Item>,
+        kept: Vec<(chat::Item, String)>,
         mode: HandoffMode,
         (from_name, folder): (String, String),
         markdown: String,

@@ -363,22 +363,27 @@ pub(super) fn ended(how: How, theme: Theme) -> (&'static str, gpui_kit::Hsla) {
     }
 }
 
-/// The head of an agent's turn, once for the turn: its face and its name.
-pub(super) fn head_row(who: &str, theme: Theme) -> AnyElement {
+/// The head of an agent's turn, once for the turn: its face and its name. It is known by the place of the row it stands over and by the
+/// name it says (`chat-head-4-claude-code`), which is what a script and a test read to tell whose turn it heads.
+pub(super) fn head_row(ix: usize, who: &str, theme: Theme) -> AnyElement {
     let name = if who.is_empty() { "Agent" } else { who };
     let face = match crate::mark::auto_logo(who) {
         Some(logo) => widgets::Face::Logo(logo),
         None => widgets::Face::Initials(crate::rail::monogram(who)),
     };
-    div()
-        .w_full()
-        .h(px(20.0))
-        .flex()
-        .items_center()
-        .gap(px(S2))
-        .child(widgets::disc(16.0, crate::mark::auto_rgb(who), face, None, theme))
-        .child(div().text_size(px(THREAD_META)).font_weight(FontWeight::MEDIUM).text_color(dim(theme)).child(SharedString::from(name.to_string())))
-        .into_any_element()
+    let known = crate::probe::slug(name, || "agent".to_string());
+    named(
+        div()
+            .w_full()
+            .h(px(20.0))
+            .flex()
+            .items_center()
+            .gap(px(S2))
+            .child(widgets::disc(16.0, crate::mark::auto_rgb(who), face, None, theme))
+            .child(div().text_size(px(THREAD_META)).font_weight(FontWeight::MEDIUM).text_color(dim(theme)).child(SharedString::from(name.to_string()))),
+        move || format!("chat-head-{ix}-{known}"),
+    )
+    .into_any_element()
 }
 
 /// One thing of the conversation, as a row of the list: in the column, with the room above it that its place asks for and, where it
@@ -497,9 +502,10 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
         }
         _ => own(cx),
     };
+    // The head is the one of the agent that said the turn, which is not the agent the Thread is with now where it went on with another.
     let head = slot.head.then(|| {
-        let who = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().map(|log| log.who.clone())).ok().flatten().unwrap_or_default();
-        head_row(&who, theme)
+        let who = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().map(|log| log.author_of(ix).to_string())).ok().flatten().unwrap_or_default();
+        head_row(ix, &who, theme)
     });
     // The rows of a run that was opened are set in a little, under the line of the run.
     let inside = matches!(slot.shown, Shown::Inside(_));
@@ -691,7 +697,8 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
             let stamp = this.stamps.get(&ix).map(|at| clock_words(*at, crate::sessions::utc_offset(*at)));
             let edits = log.map(|log| turn_edits(&log.items, ix)).unwrap_or_default();
             let finished = log.map_or(0, |log| cursor::finished_children(&log.items, ix));
-            let who = log.map(|log| log.who.clone()).unwrap_or_default();
+            // The end of a turn is the agent's that said it: its account is the one a failure of the turn is about.
+            let who = log.map(|log| log.author_of(ix).to_string()).unwrap_or_default();
             let model_setting = log
                 .and_then(|log| log.settings.iter().find(|s| s.category == "model" || s.id == "model").cloned());
             let expanded = this.is_open(&format!("err-{ix}"), false);

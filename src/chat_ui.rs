@@ -1232,11 +1232,11 @@ impl ChatView {
                 .placeholder("Ask anything")
         });
         let focus = gpui_kit::Focusable::focus_handle(&composer, cx);
-        let count = terminal.read(cx).chat().map_or(0, |log| log.items.len());
         // A long conversation is built from its last rows on: the way to the rest is the first row (see `chat_msgs::first_from`).
         let from = terminal.read(cx).chat().map_or(0, |log| chat_msgs::first_from(&log.items));
-        // A conversation that is there before the window shows it is one that was taken up again: its first turn has the head of the agent.
-        let heads = if count > 0 { vec![0] } else { Vec::new() };
+        // A conversation that is there before the window shows it is one that was taken up again: its first turn has the head of the agent, and so
+        // has the first turn of each other agent that spoke in it (a Thread that went on with another agent: `ChatLog::voices`).
+        let heads = terminal.read(cx).chat().map(|log| log.voice_starts()).unwrap_or_default();
         let who = terminal.read(cx).chat().map(|log| log.who.clone()).unwrap_or_default();
         let tree = terminal.read(cx).chat().map(|log| chat_tools::Tree::of(&log.items)).unwrap_or_default();
         // Whether its thoughts have rows is what the file says when the Thread is made, and what the settings say after that.
