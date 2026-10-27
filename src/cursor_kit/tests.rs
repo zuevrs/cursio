@@ -142,8 +142,8 @@ fn the_reference_and_the_template_name_the_shape() {
 #[test]
 fn the_keys_of_the_kit_are_what_the_config_says() {
     assert_eq!(Keys::of(&Config::default().terminal), Keys::default());
-    let config = Config::parse("[terminal]\ncursor_shape = \"rounded\"\ncursor_blink = \"auto\"").unwrap();
-    assert_eq!(Keys::of(&config.terminal), Keys { shape: CursorShapeSetting::Rounded, blink: CursorBlink::Auto });
+    let config = Config::parse("[terminal]\ncursor_shape = \"rounded\"\ncursor_blink = \"auto\"\ncursor_fade = false").unwrap();
+    assert_eq!(Keys::of(&config.terminal), Keys { shape: CursorShapeSetting::Rounded, blink: CursorBlink::Auto, fade: false });
 }
 
 fn ms(n: u64) -> Duration {
@@ -211,19 +211,21 @@ fn the_next_edge_is_how_long_it_is_to_the_next_change_and_is_never_nothing() {
 #[test]
 fn a_cursor_that_does_not_blink_is_whole_and_asks_for_nothing_at_any_time() {
     for since in [0, 1059, 1060, 1590, 5_000, 86_400_000] {
-        assert_eq!(beat(false, ms(since)), Beat { alpha: 1.0, next: Next::Nothing }, "{since} ms");
+        for fade in [false, true] {
+            assert_eq!(beat(false, fade, ms(since)), Beat { alpha: 1.0, next: Next::Nothing }, "{since} ms, fade {fade}");
+        }
     }
 }
 
 #[test]
 fn a_blink_draws_all_of_the_cursor_or_none_and_asks_for_a_frame_at_its_next_change_only() {
-    assert_eq!(beat(true, ms(0)), Beat { alpha: 1.0, next: Next::After(ms(1060)) });
-    assert_eq!(beat(true, ms(1060)), Beat { alpha: 0.0, next: Next::After(ms(530)) });
-    assert_eq!(beat(true, ms(1100)), Beat { alpha: 0.0, next: Next::After(ms(490)) });
-    assert_eq!(beat(true, ms(1590)), Beat { alpha: 1.0, next: Next::After(ms(530)) });
+    assert_eq!(beat(true, false, ms(0)), Beat { alpha: 1.0, next: Next::After(ms(1060)) });
+    assert_eq!(beat(true, false, ms(1060)), Beat { alpha: 0.0, next: Next::After(ms(530)) });
+    assert_eq!(beat(true, false, ms(1100)), Beat { alpha: 0.0, next: Next::After(ms(490)) });
+    assert_eq!(beat(true, false, ms(1590)), Beat { alpha: 1.0, next: Next::After(ms(530)) });
     // A frame that comes between two edges is the beat of its half: the same picture and the same edge to wait for, so it sets no task again.
     for since in 1060..1590 {
-        assert_eq!(beat(true, ms(since)).alpha, 0.0, "{since} ms");
+        assert_eq!(beat(true, false, ms(since)).alpha, 0.0, "{since} ms");
         assert_eq!(ms(since) + next_edge(ms(since)), ms(1590), "{since} ms: the edge is at the same time from anywhere in the half");
     }
 }
@@ -260,4 +262,217 @@ fn the_reference_and_the_template_name_the_blink() {
     let row = reference.lines().find(|line| line.starts_with("| `[terminal]` |")).expect("the [terminal] row of docs/REFERENCE.md");
     assert!(row.contains("`cursor_blink`"), "{row}");
     assert!(crate::config::TEMPLATE.contains("# cursor_blink = \"off\""));
+}
+
+fn fade_of(terminal: &str) -> bool {
+    Config::parse(&format!("[terminal]\n{terminal}")).unwrap().terminal.cursor_fade
+}
+
+#[test]
+fn the_cursor_fades_unless_the_file_says_it_does_not() {
+    assert!(Config::default().terminal.cursor_fade);
+    assert!(Config::parse("").unwrap().terminal.cursor_fade);
+    assert!(fade_of("cursor_fade = true"));
+    assert!(!fade_of("cursor_fade = false"));
+    assert!(Keys::default().fade, "a pane that is given nothing fades, once a blink is asked for");
+    assert!(!Keys::of(&Config::parse("[terminal]\ncursor_fade = false").unwrap().terminal).fade);
+}
+
+#[test]
+fn the_reference_and_the_template_name_the_fade() {
+    let reference = include_str!("../../docs/REFERENCE.md");
+    let row = reference.lines().find(|line| line.starts_with("| `[terminal]` |")).expect("the [terminal] row of docs/REFERENCE.md");
+    assert!(row.contains("`cursor_fade`"), "{row}");
+    assert!(crate::config::TEMPLATE.contains("# cursor_fade = true"));
+}
+
+#[test]
+fn the_two_eases_are_terns_times_on_the_windows_own_numbers() {
+    assert_eq!(FADE_IN.time, ms(100));
+    assert_eq!(FADE_OUT.time, ms(250));
+    assert_eq!(FADE_IN, motion::Move::COME, "the way back is the window's own ease for what arrives");
+    assert_eq!((FADE_IN.curve, FADE_OUT.curve), (Curve::OUT_CUBIC, Curve::OUT_CUBIC), "no curve of the kit's own");
+    assert!(FADE_OUT.time < HALF, "an ease is over before the next edge, or the cursor would never rest");
+    assert!(FRAME >= ms(16) && FRAME < ms(17), "one frame of a 60 Hz screen");
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Is {
+    One,
+    Zero,
+    Between,
+}
+
+#[test]
+fn a_fading_cursor_is_solid_eases_out_over_250_ms_is_dark_eases_in_over_100_ms_and_is_lit() {
+    use Is::*;
+    // (milliseconds since the cursor was made solid, what is drawn). The edges are at 1060, 1590, 2120, 2650 ...
+    let table = [
+        (0, One),
+        (500, One),
+        (1059, One),
+        (1060, One),
+        (1061, Between),
+        (1085, Between),
+        (1185, Between),
+        (1309, Between),
+        (1310, Zero),
+        (1311, Zero),
+        (1589, Zero),
+        (1590, Zero),
+        (1591, Between),
+        (1640, Between),
+        (1689, Between),
+        (1690, One),
+        (1691, One),
+        (2119, One),
+        (2120, One),
+        (2121, Between),
+        (2370, Zero),
+        (2649, Zero),
+        (2650, Zero),
+        (2700, Between),
+        (2750, One),
+        (59_660, Zero),
+    ];
+    for (since, is) in table {
+        let alpha = alpha_at(ms(since));
+        let right = match is {
+            Is::One => alpha == 1.0,
+            Is::Zero => alpha == 0.0,
+            Is::Between => alpha > 0.0 && alpha < 1.0,
+        };
+        assert!(right, "{since} ms: {alpha} is not {is:?}");
+    }
+}
+
+#[test]
+fn an_ease_is_the_windows_curve_and_it_goes_quickly_and_settles() {
+    let out_half = alpha_at(PERIOD + FADE_OUT.time / 2);
+    assert!((out_half - (1.0 - FADE_OUT.curve.at(0.5))).abs() < 1e-6, "the ease out is the curve: {out_half}");
+    assert!(out_half < 0.5, "it leaves quickly: {out_half}");
+    let in_half = alpha_at(PERIOD + HALF + FADE_IN.time / 2);
+    assert!((in_half - FADE_IN.curve.at(0.5)).abs() < 1e-6, "the ease in is the curve: {in_half}");
+    assert!(in_half > 0.5, "it comes back quickly: {in_half}");
+}
+
+#[test]
+fn the_alpha_never_leaves_0_to_1_and_only_falls_in_an_ease_out_and_only_rises_in_an_ease_in() {
+    let mut last = alpha_at(Duration::ZERO);
+    for since in 1..=20_000u64 {
+        let alpha = alpha_at(ms(since));
+        assert!((0.0..=1.0).contains(&alpha), "{since} ms: {alpha}");
+        match last_edge(ms(since)) {
+            Some((_, true)) => assert!(alpha >= last - 1e-4, "{since} ms: it rises after an edge that brings the cursor back: {last} then {alpha}"),
+            Some((_, false)) => assert!(alpha <= last + 1e-4, "{since} ms: it falls after an edge that takes the cursor: {last} then {alpha}"),
+            None => assert_eq!(alpha, 1.0),
+        }
+        last = alpha;
+    }
+}
+
+#[test]
+fn the_next_frame_of_a_fading_cursor_is_a_frame_away_in_an_ease_and_the_edge_away_between_two() {
+    let table = [
+        (0, 1076),
+        (1, 1075),
+        (1059, 17),
+        (1060, 16),
+        (1070, 6),
+        (1075, 1),
+        (1076, 16),
+        (1077, 15),
+        (1300, 10),
+        (1305, 5),
+        (1309, 1),
+        (1310, 296),
+        (1400, 206),
+        (1589, 17),
+        (1590, 16),
+        (1680, 6),
+        (1686, 4),
+        (1690, 446),
+        (2000, 136),
+        (2119, 17),
+        (2120, 16),
+    ];
+    for (since, wait) in table {
+        assert_eq!(next_frame(ms(since)), ms(wait), "{since} ms");
+    }
+}
+
+/// The times, counted from the moment that the cursor was made solid, of the frames that a blink asks for one after the other, up to `until`: each
+/// is asked for by the one before it, as the pane's own task does.
+pub(super) fn frames_asked(next: impl Fn(Duration) -> Duration, until: Duration) -> Vec<Duration> {
+    let mut at = Duration::ZERO;
+    let mut times = Vec::new();
+    loop {
+        at += next(at);
+        if at > until {
+            return times;
+        }
+        times.push(at);
+    }
+}
+
+#[test]
+fn a_fading_blink_asks_for_frames_only_in_its_two_eases_and_the_last_of_each_is_whole() {
+    let times = frames_asked(next_frame, ms(30_000));
+    for at in &times {
+        let (into, back) = last_edge(*at).unwrap_or_else(|| panic!("{at:?}: a frame in the solid period, which asks for none"));
+        let ease = if back { FADE_IN.time } else { FADE_OUT.time };
+        assert!(into >= ms(1) && into <= ease, "{at:?}: a frame {into:?} after an edge, when the ease takes {ease:?}");
+        if into == ease {
+            assert_eq!(alpha_at(*at), if back { 1.0 } else { 0.0 }, "{at:?}: the last frame of an ease is whole");
+        }
+    }
+    let cycle = |from: u64| times.iter().filter(|at| **at >= ms(from) && **at < ms(from + 1060)).count();
+    for from in [1060 + 1060, 1060 + 2 * 1060, 1060 + 20 * 1060] {
+        // Sixteen in the ease out (one each 16 ms from the first, and the last at 250 ms) and seven in the ease in (six, and the last at 100 ms).
+        assert_eq!(cycle(from), 23, "frames asked in a whole blink from {from} ms");
+    }
+}
+
+#[test]
+fn a_frame_drawn_for_another_reason_asks_for_the_same_next_frame_so_it_moves_no_timer() {
+    // Between one frame that the blink asked for and the next, a frame may be drawn at any time (output, a mouse, an animation elsewhere): the
+    // frame that it asks for after itself is the same one, for the fade and for the switch.
+    for next in [next_frame as fn(Duration) -> Duration, next_edge] {
+        let times = frames_asked(next, ms(4_000));
+        let mut from = Duration::ZERO;
+        for to in times {
+            for since in (from.as_millis() as u64..to.as_millis() as u64).filter(|since| ms(*since) < to) {
+                assert_eq!(ms(since) + next(ms(since)), to, "a frame at {since} ms asks for the one at {to:?}");
+            }
+            from = to;
+        }
+    }
+}
+
+#[test]
+fn a_blink_that_switches_asks_for_two_frames_in_a_whole_blink() {
+    let times = frames_asked(next_edge, ms(30_000));
+    let cycle = |from: u64| times.iter().filter(|at| **at >= ms(from) && **at < ms(from + 1060)).count();
+    for from in [1060 + 1060, 1060 + 2 * 1060, 1060 + 20 * 1060] {
+        assert_eq!(cycle(from), 2, "frames asked in a whole blink from {from} ms");
+    }
+}
+
+#[test]
+fn a_fading_blink_draws_some_of_the_cursor_and_asks_for_the_next_frame_of_the_ease() {
+    assert_eq!(beat(true, true, ms(0)), Beat { alpha: 1.0, next: Next::After(ms(1076)) });
+    let part = beat(true, true, ms(1060 + 100));
+    assert!(part.alpha > 0.0 && part.alpha < 1.0, "{part:?}");
+    assert_eq!(part.next, Next::After(ms(12)), "the next step of the ease, 112 ms after its edge, is 12 ms away from 100");
+    assert_eq!(beat(true, true, ms(1060 + 300)), Beat { alpha: 0.0, next: Next::After(ms(246)) });
+    assert_eq!(beat(true, true, ms(1590 + 200)), Beat { alpha: 1.0, next: Next::After(ms(346)) });
+}
+
+#[test]
+fn with_the_fade_off_a_blink_is_what_it_was_and_with_the_blink_off_the_fade_does_nothing() {
+    for since in (0..5_000).step_by(7) {
+        assert_eq!(beat(true, false, ms(since)).alpha, if is_lit(ms(since)) { 1.0 } else { 0.0 }, "{since} ms: it switches");
+        assert_eq!(beat(true, false, ms(since)).next, Next::After(next_edge(ms(since))), "{since} ms: and asks at the edge");
+        assert_eq!(beat(false, true, ms(since)), beat(false, false, ms(since)), "{since} ms: no blink, no fade");
+    }
 }

@@ -136,6 +136,29 @@ impl Pane {
         .expect("the window is open")
     }
 
+    /// How much of the cursor the last frame drew: the opacity of the fill of its block, and nothing when the window was given no block (a cursor
+    /// that is dark is not drawn at all).
+    fn cursor_alpha(&self, cx: &mut TestAppContext) -> f32 {
+        self.draw(cx);
+        let (cx0, cy0, cw, ch) = self.cell(cx);
+        let accent = self.accent();
+        cx.update_window(self.handle, |_, window, _| {
+            let scale = window.scale_factor();
+            window
+                .painted_quads()
+                .iter()
+                .filter_map(|quad| {
+                    let fill = quad.background.as_solid()?;
+                    let (x, y) = (quad.bounds.origin.x.0 / scale, quad.bounds.origin.y.0 / scale);
+                    let (w, h) = (quad.bounds.size.width.0 / scale, quad.bounds.size.height.0 / scale);
+                    let inside = x >= cx0 - 0.5 && y >= cy0 - 0.5 && x + w <= cx0 + cw + 0.5 && y + h <= cy0 + ch + 0.5;
+                    (inside && (fill.h, fill.s, fill.l) == (accent.h, accent.s, accent.l)).then_some(fill.a)
+                })
+                .fold(0.0, f32::max)
+        })
+        .expect("the window is open")
+    }
+
     /// The window is in front, as a script's `active yes` pretends it is (a window of the test platform is not in front by itself), or away. The
     /// pretence is the thread's and is taken back when the pane is dropped.
     fn window_in_front(&self, on: bool) {
@@ -313,8 +336,14 @@ fn without_motion(cx: &mut TestAppContext, body: impl FnOnce(&mut TestAppContext
     }
 }
 
+/// Keys of a cursor that blinks by switching: the blink of `c2`, whose schedule these tests pin without the fade between.
 fn blinking(blink: CursorBlink) -> Keys {
-    Keys { blink, ..Keys::default() }
+    Keys { blink, fade: false, ..Keys::default() }
+}
+
+/// Keys of a cursor that blinks and fades.
+fn fading(blink: CursorBlink) -> Keys {
+    Keys { blink, fade: true, ..Keys::default() }
 }
 
 /// A pane whose cursor blinks: the blink is on, the window is in front and the pane has the keyboard.
@@ -323,6 +352,31 @@ fn blinking_pane(cx: &mut TestAppContext) -> Pane {
     pane.window_in_front(true);
     pane.keys(cx, blinking(CursorBlink::On));
     pane
+}
+
+/// A pane whose cursor blinks and fades.
+fn fading_pane(cx: &mut TestAppContext) -> Pane {
+    let pane = Pane::open(cx);
+    pane.window_in_front(true);
+    pane.keys(cx, fading(CursorBlink::On));
+    pane
+}
+
+/// Time goes by in steps of a millisecond for `span`, from `at`. Each step in which the blink asked for a frame draws one, and what comes back is,
+/// for each, the time and how much of the cursor it drew. (A step of a millisecond is what lets a frame be drawn at the very time that it was
+/// asked for, so that what the window did is the schedule and not a rounding of it.)
+fn walk_alpha(cx: &mut TestAppContext, pane: &Pane, at: &mut Duration, span: Duration) -> Vec<(Duration, f32)> {
+    let end = *at + span;
+    let mut frames = Vec::new();
+    while *at < end {
+        let before = pane.wakes(cx);
+        pass(cx, ms(1));
+        *at += ms(1);
+        if pane.wakes(cx) != before {
+            frames.push((*at, pane.cursor_alpha(cx)));
+        }
+    }
+    frames
 }
 
 /// Time goes by in steps of 10 ms for `span`, from `at` (the time since the blink began, which moves on). Each step in which the blink asked for a
@@ -366,7 +420,7 @@ fn a_key_a_paste_or_a_move_of_the_cursor_makes_a_dark_cursor_solid_for_another_p
     ];
     for (what, make) in things {
         let pane = blinking_pane(cx);
-            pane.cursor_quads(cx);
+        pane.cursor_quads(cx);
         let mut at = Duration::ZERO;
         walk(cx, &pane, &mut at, ms(1_200));
         assert!(pane.cursor_quads(cx).is_empty(), "{what}: the cursor is dark at 1.2 s");
@@ -397,7 +451,7 @@ fn a_cursor_that_may_not_blink_stays_whole_and_asks_for_nothing_and_no_task_slee
         pane.give_the_keyboard(cx, keyboard);
         pane.window_in_front(front);
         pane.keys(cx, keys);
-            let whole = pane.cursor_quads(cx);
+        let whole = pane.cursor_quads(cx);
         let before = pane.wakes(cx);
         for _ in 0..300 {
             pass(cx, ms(10));
@@ -413,7 +467,7 @@ fn with_the_system_asked_for_less_motion_the_cursor_is_solid_and_nothing_asks_fo
     let _guard = crate::probe::lock_window();
     without_motion(cx, |cx| {
         let pane = blinking_pane(cx);
-            let whole = pane.cursor_quads(cx);
+        let whole = pane.cursor_quads(cx);
         assert_eq!(whole.len(), 1, "the cursor is drawn");
         let before = pane.wakes(cx);
         for _ in 0..600 {
@@ -466,4 +520,130 @@ fn a_blink_that_is_turned_off_leaves_nothing_asking_and_a_solid_cursor(cx: &mut 
         pass(cx, ms(10));
     }
     assert_eq!(pane.wakes(cx), before, "the blink asks for no frame in three seconds");
+}
+
+#[gpui_kit::test]
+fn a_fading_cursor_eases_out_over_250_ms_and_in_over_100_ms_and_asks_for_a_frame_at_each_step_of_the_two_eases_only(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
+    let pane = fading_pane(cx);
+    assert_eq!(pane.cursor_alpha(cx), 1.0, "the cursor is solid when the blink begins");
+    let mut at = Duration::ZERO;
+    let told = walk_alpha(cx, &pane, &mut at, ms(3_200));
+
+    let asked = super::tests::frames_asked(next_frame, ms(3_200));
+    assert_eq!(told.iter().map(|(when, _)| *when).collect::<Vec<_>>(), asked, "a frame when the schedule says, and none between the eases");
+    for (when, alpha) in &told {
+        assert!((alpha - alpha_at(*when)).abs() < 1e-3, "{when:?}: the window was given {alpha} of the cursor, the schedule says {}", alpha_at(*when));
+    }
+    let first_out: Vec<f32> = told.iter().filter(|(when, _)| *when > ms(1_060) && *when <= ms(1_310)).map(|(_, alpha)| *alpha).collect();
+    assert_eq!(first_out.len(), 16, "sixteen frames in the ease out: {first_out:?}");
+    assert!(first_out.windows(2).all(|pair| pair[1] < pair[0]), "each is less than the one before: {first_out:?}");
+    assert_eq!(first_out.last(), Some(&0.0), "and the last is nothing at all");
+    let first_in: Vec<f32> = told.iter().filter(|(when, _)| *when > ms(1_590) && *when <= ms(1_690)).map(|(_, alpha)| *alpha).collect();
+    assert_eq!(first_in.len(), 7, "seven frames in the ease in: {first_in:?}");
+    assert!(first_in.windows(2).all(|pair| pair[1] > pair[0]), "each is more than the one before: {first_in:?}");
+    assert_eq!(first_in.last(), Some(&1.0), "and the last is the whole cursor");
+    assert!(pane.asleep(cx), "the task that asks for the next frame is asleep");
+}
+
+#[gpui_kit::test]
+fn a_blinking_second_asks_for_twenty_two_frames_with_the_fade_and_two_without_it(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
+    // Ten whole blinks (10.6 s) from the first edge on, counted by the pane's own task.
+    let (with, without) = (fading(CursorBlink::On), blinking(CursorBlink::On));
+    let mut counted = Vec::new();
+    for keys in [with, without] {
+        let pane = Pane::open(cx);
+        pane.window_in_front(true);
+        pane.keys(cx, keys);
+        pane.cursor_quads(cx);
+        let mut at = Duration::ZERO;
+        walk_alpha(cx, &pane, &mut at, ms(1_060));
+        let before = pane.wakes(cx);
+        let told = walk_alpha(cx, &pane, &mut at, ms(10_600));
+        counted.push(pane.wakes(cx) - before);
+        let times: Vec<Duration> = told.iter().map(|(when, _)| *when).collect();
+        let next: fn(Duration) -> Duration = if keys.fade { next_frame } else { next_edge };
+        let expected: Vec<Duration> = super::tests::frames_asked(next, ms(11_660)).into_iter().filter(|when| *when > ms(1_060)).collect();
+        assert_eq!(times, expected, "fade {}: the frames that the blink asked for are the schedule's, whatever else drew the pane", keys.fade);
+    }
+    eprintln!("frames asked in 10.6 s of a blinking cursor: {} with the fade, {} without it", counted[0], counted[1]);
+    assert_eq!(counted, vec![230, 20], "twenty-three frames in a blink that fades (about 22 in a second), two in one that switches (about 2)");
+}
+
+#[gpui_kit::test]
+fn a_fade_does_nothing_where_the_cursor_does_not_blink(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
+    let cases = [
+        ("the blink is off", fading(CursorBlink::Off), ASKS_BLINKING_BLOCK, true, true),
+        ("auto, and the program asks for a steady cursor", fading(CursorBlink::Auto), ASKS_BLOCK, true, true),
+        ("the pane has not the keyboard", fading(CursorBlink::On), "", false, true),
+        ("the window is not in front", fading(CursorBlink::On), "", true, false),
+    ];
+    for (what, keys, printed, keyboard, front) in cases {
+        let pane = Pane::open(cx);
+        pane.feed(cx, printed);
+        pane.give_the_keyboard(cx, keyboard);
+        pane.window_in_front(front);
+        pane.keys(cx, keys);
+        let whole = pane.cursor_quads(cx);
+        let before = pane.wakes(cx);
+        for _ in 0..300 {
+            pass(cx, ms(10));
+        }
+        assert_eq!(pane.wakes(cx), before, "{what}: no frame is asked for in three seconds");
+        assert!(!pane.asleep(cx), "{what}: no task sleeps");
+        assert_eq!(pane.cursor_quads(cx), whole, "{what}: and the cursor is as it was");
+    }
+}
+
+#[gpui_kit::test]
+fn with_the_system_asked_for_less_motion_a_fading_cursor_is_solid_and_nothing_asks_for_a_frame(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
+    without_motion(cx, |cx| {
+        let pane = fading_pane(cx);
+        assert_eq!(pane.cursor_alpha(cx), 1.0, "the cursor is drawn whole");
+        let before = pane.wakes(cx);
+        for _ in 0..600 {
+            pass(cx, ms(10));
+        }
+        assert_eq!(pane.wakes(cx), before, "the blink asked for no frame in six seconds");
+        assert!(!pane.asleep(cx), "no task sleeps");
+        assert_eq!(pane.cursor_alpha(cx), 1.0, "and the cursor is as whole as it was");
+    });
+}
+
+#[gpui_kit::test]
+fn a_key_in_the_middle_of_an_ease_makes_the_cursor_whole_and_begins_the_blink_again(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
+    let pane = fading_pane(cx);
+    pane.cursor_alpha(cx);
+    let mut at = Duration::ZERO;
+    let told = walk_alpha(cx, &pane, &mut at, ms(1_060 + 100));
+    let eased = told.last().expect("a frame of the ease out").1;
+    assert!(eased > 0.0 && eased < 1.0, "the cursor is part way out: {eased}");
+
+    pane.press(cx, "a");
+    assert_eq!(pane.cursor_alpha(cx), 1.0, "a key makes it whole at once");
+    let marked = at;
+    let told = walk_alpha(cx, &pane, &mut at, ms(1_200));
+    let first = told.first().expect("the next frame").0 - marked;
+    assert_eq!(first, ms(1_076), "the first frame after it is a period and a frame away: the blink is counted from the key");
+    assert!(told.iter().all(|(when, alpha)| *when - marked < ms(1_076) || *alpha < 1.0), "and the ease begins there: {told:?}");
+}
+
+#[gpui_kit::test]
+fn the_fade_key_set_while_the_cursor_blinks_changes_how_it_goes_at_the_next_frame(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
+    let pane = fading_pane(cx);
+    pane.cursor_alpha(cx);
+    let mut at = Duration::ZERO;
+    let told = walk_alpha(cx, &pane, &mut at, ms(1_060 + 100));
+    let eased = told.last().expect("a frame of the ease out").1;
+    assert!(eased > 0.0 && eased < 1.0, "the cursor fades to begin with: {eased}");
+    pane.keys(cx, blinking(CursorBlink::On));
+    pane.cursor_alpha(cx);
+    let told = walk_alpha(cx, &pane, &mut at, ms(1_000));
+    assert!(told.iter().all(|(_, alpha)| *alpha == 0.0 || *alpha == 1.0), "with the fade turned off the cursor switches: {told:?}");
+    assert!(!told.is_empty(), "and goes on blinking");
 }

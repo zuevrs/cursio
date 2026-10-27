@@ -11,6 +11,7 @@
 //! nothing asks for anything.
 
 use crate::config::{CursorBlink, CursorShapeSetting, TerminalConfig};
+use crate::design::motion::{self, Curve, Move};
 use crate::view::TerminalView;
 use crate::widgets;
 use alacritty_terminal::vte::ansi::CursorShape;
@@ -18,16 +19,25 @@ use gpui_kit::{App, BorderStyle, Bounds, Context, Hsla, Pixels, Task, Window, fi
 use std::time::{Duration, Instant};
 
 /// The keys of `[terminal]` that are about the cursor, as the window hands them to each pane.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Keys {
     pub shape: CursorShapeSetting,
     pub blink: CursorBlink,
+    /// Whether a blink fades. It does nothing while the cursor does not blink.
+    pub fade: bool,
 }
 
 impl Keys {
     /// What the config says.
     pub fn of(config: &TerminalConfig) -> Keys {
-        Keys { shape: config.cursor_shape, blink: config.cursor_blink }
+        Keys { shape: config.cursor_shape, blink: config.cursor_blink, fade: config.cursor_fade }
+    }
+}
+
+impl Default for Keys {
+    /// What a config that says nothing says: the program's shape, no blink, and a fade for the day that one is asked for.
+    fn default() -> Keys {
+        Keys::of(&TerminalConfig::default())
     }
 }
 
@@ -179,10 +189,58 @@ pub fn next_edge(since: Duration) -> Duration {
     }
 }
 
+/// How the cursor comes back when it fades: Tern's smooth blink brings it in over a tenth of a second (`opacity 0.1s`), which is what the window's
+/// own `COME` is (100 ms on the cubic that things arrive on).
+pub const FADE_IN: Move = Move::COME;
+
+/// How the cursor goes when it fades: over a quarter of a second (Tern's `opacity 0.25s`, the window's `DRAWER` time), on the same curve. Tern's own
+/// curve is `cubic-bezier(0.2, 0.7, 0.2, 1)`, and the window's `OUT_CUBIC` is the nearest it has, so the kit invents none.
+pub const FADE_OUT: Move = Move { time: motion::DRAWER, curve: Curve::OUT_CUBIC };
+
+/// How often a frame is asked for while the cursor is easing: one in a frame of a 60 Hz screen, which shows a step of the ease at each. A cursor
+/// that is not easing asks for none.
+pub const FRAME: Duration = Duration::from_millis(16);
+
+/// Where `since` is in the blink, once it blinks: the time since the last edge, and whether that edge brought the cursor back (`true`) or took it
+/// away. None while the cursor is in its first, solid period.
+fn last_edge(since: Duration) -> Option<(Duration, bool)> {
+    let after = since.checked_sub(PERIOD)?;
+    let into = Duration::from_nanos((after.as_nanos() % HALF.as_nanos()) as u64);
+    Some((into, (after.as_nanos() / HALF.as_nanos()) % 2 == 1))
+}
+
+/// How much of a cursor that fades is drawn `since` it was last made solid: all of it for a period; then it eases out over `FADE_OUT` after the
+/// edge that takes it away and stays dark for the rest of the half; it eases in over `FADE_IN` after the edge that brings it back and stays lit.
+/// An ease ends exactly at 0 or at 1, so that a cursor never rests half drawn.
+pub fn alpha_at(since: Duration) -> f32 {
+    match last_edge(since) {
+        None => 1.0,
+        Some((into, true)) => FADE_IN.curve.at(into.as_secs_f32() / FADE_IN.time.as_secs_f32()),
+        Some((into, false)) => 1.0 - FADE_OUT.curve.at(into.as_secs_f32() / FADE_OUT.time.as_secs_f32()),
+    }
+}
+
+/// How long it is from `since` to the next frame of a cursor that fades. While one of the two eases runs, frames are asked for at the steps of
+/// `FRAME` counted from the edge that began it, and at its end, so that the last frame is the whole 1 or the whole 0; between the eases the wait is
+/// to the first step after the next edge (nothing is drawn differently at the edge itself, so no frame is asked for there).
+///
+/// The steps are fixed by the edge, never by the time of the frame that asks: a frame that the window draws for another reason (output, a mouse, a
+/// spinner elsewhere) asks for the same next time as the one before it, so it moves no timer and adds no frame.
+pub fn next_frame(since: Duration) -> Duration {
+    let Some((into, back)) = last_edge(since) else { return PERIOD + FRAME - since };
+    let ease = if back { FADE_IN.time } else { FADE_OUT.time };
+    if into >= ease {
+        return HALF - into + FRAME;
+    }
+    let steps = into.as_nanos() / FRAME.as_nanos() + 1;
+    let step = Duration::from_nanos((steps * FRAME.as_nanos()) as u64);
+    step.min(ease) - into
+}
+
 /// What a frame of the blink draws, and what asks for the next one.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Beat {
-    /// How much of the cursor is drawn: all of it, or none.
+    /// How much of the cursor is drawn: all of it, none, or (while it fades) some.
     pub alpha: f32,
     pub next: Next,
 }
@@ -196,10 +254,14 @@ pub enum Next {
     Nothing,
 }
 
-/// The beat `since` the cursor was last made solid, when it may blink (`blinking`).
-pub fn beat(blinking: bool, since: Duration) -> Beat {
+/// The beat `since` the cursor was last made solid, when it may blink (`blinking`) and whether it fades (`fade`: the key does nothing for a cursor
+/// that does not blink).
+pub fn beat(blinking: bool, fade: bool, since: Duration) -> Beat {
     if !blinking {
         return Beat { alpha: 1.0, next: Next::Nothing };
+    }
+    if fade {
+        return Beat { alpha: alpha_at(since), next: Next::After(next_frame(since)) };
     }
     Beat { alpha: if is_lit(since) { 1.0 } else { 0.0 }, next: Next::After(next_edge(since)) }
 }
@@ -256,7 +318,8 @@ impl Cursor {
         self.asleep = None;
     }
 
-    /// How much of the cursor to draw in this frame, and (as a side effect) the one task that will ask for the next frame.
+    /// How much of the cursor to draw in this frame (all of it, none, or some while it fades), and (as a side effect) the one task that will ask
+    /// for the next frame.
     pub fn frame(&mut self, facts: Facts, cx: &mut Context<TerminalView>) -> f32 {
         let now = clock(cx);
         let blinking = widgets::moves() && facts.keyboard_here && facts.in_front && !facts.hollow && blinks(self.keys.blink, facts.asked_blinking);
@@ -266,7 +329,7 @@ impl Cursor {
         }
         self.running = blinking;
         let since = now.saturating_duration_since(self.anchor.unwrap_or(now));
-        let beat = beat(blinking, since);
+        let beat = beat(blinking, self.keys.fade, since);
         match beat.next {
             Next::After(wait) => {
                 let due = now + wait;
