@@ -250,18 +250,19 @@ impl PaneInner {
         self.printed.elapsed()
     }
 
-    /// What the pane's agent last said it was doing, for the cap on helpers (`Relation::state`). An agent that has said nothing yet is `None`:
-    /// it is still starting. One that spoke and has left the shell in front is `Done`, though its status is gone: `watch_panes` forgets the
-    /// status then, and keeps the time of the last word, which is what tells an agent that ended from one that is yet to begin. One that never
-    /// spoke and is gone is `Done` too (fix94, t1): its line was typed and the shell was found idle at its prompt `START_GRACE` or more after it
-    /// (`line_is_over`), so the program of the line has ended, and the pane has not (its shell is there, `exited` has nothing to say), so nothing
-    /// else would ever tell.
+    /// What the pane's agent last said it was doing, for the cap on helpers (`Relation::state`), and when it has said nothing, what it left in
+    /// the pane (`state_for_cap`). An agent that has said nothing yet is `None`: it is still starting. One that spoke and has left the shell in
+    /// front is `Done`, though its status is gone: `watch_panes` forgets the status then, and keeps the time of the last word, which is what
+    /// tells an agent that ended from one that is yet to begin. One that never spoke and is gone is `Done` too (fix94, t1): its line was typed
+    /// and the shell was found idle at its prompt `START_GRACE` or more after it (`line_is_over`), so the program of the line has ended, and the
+    /// pane has not (its shell is there, `exited` has nothing to say), so nothing else would ever tell.
     fn agent_state(&self) -> Option<AgentState> {
-        match &self.status {
-            Some(status) => Some(status.state),
-            None if self.last_status_at.is_some() || self.start_line_is_over() => Some(AgentState::Done),
-            None => None,
-        }
+        state_for_cap(
+            self.status.as_ref().map(|status| status.state),
+            self.last_status_at.is_some(),
+            self.shell_in_front_at.is_some(),
+            self.start_line_is_over(),
+        )
     }
 
     /// Whether the program that the start line of the pane ran is over (`line_is_over`, over the three times that `watch_panes` and the input
@@ -415,6 +416,22 @@ fn line_is_over(typed: Option<Instant>, in_front: Option<Instant>, idle: Option<
     let Some(typed) = typed else { return false };
     let after = |seen: Option<Instant>, wait: Duration| seen.is_some_and(|seen| seen.saturating_duration_since(typed) >= wait);
     after(idle, START_GRACE) || after(in_front, START_LIMIT)
+}
+
+/// What the cap reads of a pane's agent (`PaneInner::agent_state`): what it said (`said`), and when it said nothing, what it left in the pane.
+///
+/// An agent that has said nothing is `None`, still starting or running and not yet heard, and takes a place of `max_children`. `Done` is told by
+/// what an agent leaves behind and never guessed from a program that is there: one whose start line is over (`line_over`) ended before it spoke,
+/// and one that spoke earlier (`spoke_before`, the time of its last word, which outlives its status) and has the shell in front of it now
+/// (`shell_in_front`) has gone, as `watch_panes` forgets its status at that same look. A pane that spoke once and has a PROGRAM in front again is not
+/// `Done` for what was said before: it is the next agent of a pane that is used again, and has not spoken yet. That is what a window reads, which is
+/// not told when a pane last spoke (no status, an agent's program: at work), and what the server read otherwise until fix96 (p2, b319).
+fn state_for_cap(said: Option<AgentState>, spoke_before: bool, shell_in_front: bool, line_over: bool) -> Option<AgentState> {
+    match said {
+        Some(state) => Some(state),
+        None if line_over || (spoke_before && shell_in_front) => Some(AgentState::Done),
+        None => None,
+    }
 }
 
 /// Whether the terminal of a pane is at rest for input: its echo is off, as a shell that edits its own line turns it when it is ready for a
@@ -5829,6 +5846,11 @@ mod password_tests;
 #[cfg(test)]
 #[path = "server_slow_shell_tests.rs"]
 mod slow_shell_tests;
+
+/// A pane that is used for a second agent is at work until that agent speaks, at the server as in the window (fix96, p2).
+#[cfg(test)]
+#[path = "server_reused_pane_tests.rs"]
+mod reused_pane_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
