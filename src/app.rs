@@ -370,6 +370,8 @@ pub(crate) fn bind_keys(cx: &mut gpui_kit::App) {
         KeyBinding::new("cmd-alt-down", FocusPaneDown, Some("Workspace")),
         KeyBinding::new("cmd-ctrl-=", EqualizePanes, Some("Workspace")),
         // Park the pane with the keyboard, and fan the parked ones (Tern's keys): the cards of the hand are walked by the arrows.
+        // Rename Tab had a menu line and no key (Tern: the same Shift-Cmd-R, which is free here).
+        KeyBinding::new("cmd-shift-r", RenameTab, Some("Workspace")),
         KeyBinding::new("ctrl-shift-down", ParkPane, Some("Workspace")),
         KeyBinding::new("ctrl-shift-up", ParkedPanes, Some("Workspace")),
         // The divider of the pane with the keyboard a step the way of the arrow, and the pane itself against its neighbour (`pane_keys.rs`).
@@ -443,7 +445,7 @@ pub(crate) fn bind_keys(cx: &mut gpui_kit::App) {
         "cmd-6", "cmd-7", "cmd-8", "cmd-9", "cmd-f", "cmd-g", "cmd-shift-g", "cmd-b", "cmd-shift-b",
         "cmd-shift-a", "cmd-shift-\\", "cmd-shift-t", "cmd-alt-p", "cmd-shift-enter",
         "cmd-alt-s", "cmd-alt-f", "cmd-alt-c", "shift-f10", "menu",
-        "cmd-ctrl-left", "cmd-ctrl-right", "cmd-ctrl-up", "cmd-ctrl-down", "ctrl-shift-down", "ctrl-shift-up",
+        "cmd-ctrl-left", "cmd-ctrl-right", "cmd-ctrl-up", "cmd-ctrl-down", "ctrl-shift-down", "ctrl-shift-up", "cmd-shift-r",
         "cmd-alt-shift-left", "cmd-alt-shift-right", "cmd-alt-shift-up", "cmd-alt-shift-down",
     ] {
         bindings.push(KeyBinding::new(keys, gpui_kit::NoAction, Some("Palette")));
