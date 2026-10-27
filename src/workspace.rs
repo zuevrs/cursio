@@ -68,6 +68,7 @@ mod tab_gap;
 mod park;
 mod empty_window;
 mod tab_pulse;
+mod focus_cue;
 #[cfg(all(test, feature = "offscreen"))]
 mod kids_beside_omp_tests;
 #[cfg(test)]
@@ -156,6 +157,8 @@ mod empty_window_tests;
 mod tab_color_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod move_tab_key_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod focus_cue_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod bell_tests;
 

@@ -223,6 +223,19 @@ impl Workspace {
                     .into_any_element(),
             );
         }
+        // Where the keyboard went from one pane of the tab to another, a strip comes to the new one, over the panes (`focus_cue`).
+        if widgets::moves()
+            && !widgets::step_mode()
+            && let Some(tab) = self.tabs.get(self.active)
+        {
+            let memory = window.use_keyed_state("pane-focus-cue-memory", cx, |_, _| focus_cue::FocusMemory::default());
+            let cue = memory.update(cx, |memory, _| memory.look(tab.id, focused, panes, widgets::now()));
+            if let Some(cue) = cue
+                && let Some((_, rect)) = panes.iter().find(|(id, _)| *id == cue.to)
+            {
+                layer.push(focus_cue::stripe(cue, *rect, theme));
+            }
+        }
         layer
     }
 }
