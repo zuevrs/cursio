@@ -1,10 +1,11 @@
 //! Tests of the effort card, by topic, one file for each so that a worker who adds to one never collides with another: `stops` (which agents
 //! get a card, in what order, with which default), `geometry` (where the zones, the stops and the handle stand, and what a drag gives),
 //! `engine_time` (the show in time: pure, continuous, bounded, and each figure its own), `names` (the name of the lit level, cut whole) and `palette`
-//! (the colours of a cell of the show on every scheme and for every look).
+//! (the colours of a cell of the show on every scheme and for every look), `landing` (the curves of an arrival: the heat, the swell, the ring and the sparkles).
 
 mod engine_time;
 mod geometry;
+mod landing;
 mod names;
 mod palette;
 mod stops;

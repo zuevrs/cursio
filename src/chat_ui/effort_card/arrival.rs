@@ -1,30 +1,68 @@
-//! What happens at the top stop as the handle comes to it and as it leaves, as arithmetic of the time since (`build41_effort_show_polish`, e4): the
-//! show's grid is brought in by a SWEEP that runs from the handle's end of the track to the other, a burst of light flares at the handle, one
-//! thin ring spreads from it and fades, and a few sparks fly off. Each is a pure function of the seconds since the handle came, so a test pins
-//! it and a frame at any moment draws it; none asks for a frame of its own (the card asks while `LONGEST` has not passed, and not after).
+//! What happens at the top stop as the handle comes to it and as it leaves, as arithmetic of the time since (`build41_effort_show_polish`, e4, and
+//! `build64_effort_show_details`, which measured the post's video frame by frame and set every number below to what it shows: `measure.md` in
+//! that task's run folder has the table, and `tests/landing.rs` pins each curve at its peak, its half time and its end).
 //!
-//! The same sweep, run backwards, takes the grid out as the handle leaves. Where motion is not wanted (`widgets::moves` is false: reduced motion,
-//! a script that does not step time) or the window is not in front none of this is drawn: the grid is simply there at the top stop and not
-//! elsewhere, as it was before.
+//! The landing, in the video's order: the handle goes white-hot at once and holds it a tenth of a second (`heat`), the light round it swells
+//! while it cools and keeps a smaller glow (`swell`), the fill of the track fades and the dark well of the show takes its place (`ground_in`),
+//! the grid is swept in from the handle to the other end of the track behind a soft front (`cover_in`), ONE thin ring leaves the handle and thins
+//! as it goes (`ring`), and a burst of little sparkles twinkles out over about eight tenths of a second, after which one or two at a time keep
+//! coming for as long as the show runs (`sparkles`). The same sweep, run backwards, takes the grid out as the handle leaves (`cover_out`) and the
+//! fill returns as the last of it folds back (`ground_out`).
+//!
+//! Each curve is a pure function of the seconds since the handle came, so a test pins it and a frame at any moment draws it; none asks for a
+//! frame of its own (the card asks while the show runs, and for `LONGEST` after an arrival at a stop below the top). Where motion is not wanted
+//! (`widgets::moves` is false: reduced motion, a script that does not step time) or the window is not in front none of this is drawn: the grid
+//! is simply there at the top stop and not elsewhere, as it was before.
 
-use std::f32::consts::PI;
+use std::f32::consts::{PI, TAU};
 
-/// How long the sweep that brings the grid in takes, and the one that takes it out (the longer way it has to go, the longer it takes).
-pub const SWEEP_IN: f32 = 0.45;
-pub const SWEEP_OUT: f32 = 0.30;
-/// How long the burst of light, the ring and the sparks last.
-pub const FLASH: f32 = 0.50;
-pub const RING: f32 = 0.70;
-pub const SPARKS: f32 = 0.60;
-/// The longest of the effects of an arrival: after this long nothing of it is drawn and the card asks for no frame for it.
-pub const LONGEST: f32 = RING;
-/// How many sparks fly off.
-pub const SPARK_COUNT: usize = 10;
+/// How long the sweep that brings the grid in takes from the handle to the far end of the track, and the one that takes it out. The video's front
+/// runs at a steady 550 points a second over the 264 of the track, which is 0.45 s, and its last cells are in by 0.40 s: the front of a sweep that
+/// has less far to go takes the share of this that is left.
+pub const SWEEP_IN: f32 = 0.46;
+pub const SWEEP_OUT: f32 = 0.25;
+/// The handle goes white-hot in `HEAT_RISE`, holds it until `HEAT_HOLD` and has cooled by `HEAT_END` (the video: flash at once, near white for 0.12 s,
+/// cooled by 0.28 s, settled by 0.45 s, when the colour that stays is the look's own).
+pub const HEAT_RISE: f32 = 0.02;
+pub const HEAT_HOLD: f32 = 0.12;
+pub const HEAT_END: f32 = 0.30;
+/// The light round the handle swells to its most at `SWELL_PEAK` and is back to what it keeps by `SWELL_END` (the video's halo is 15 px wider than
+/// its rest at 0.13 s and 1 px by 0.40 s).
+pub const SWELL_PEAK: f32 = 0.13;
+pub const SWELL_END: f32 = 0.40;
+/// How long the fill takes to fade as the dark well of the show takes its place.
+pub const FILL_FADE: f32 = 0.20;
+/// The ring: where it begins (its radius from the middle of the handle, a little outside the handle), how fast it spreads, how long it lasts, how
+/// white it is at the most, and how thick it is at first. The video's ring, measured over its whole life, is 37 px from the middle of the handle at
+/// its first frame and goes out at 175 px a second (87 points), with a half width of 3 to 5 px, is whitest at 0.15 s and is gone at 0.48 s.
+pub const RING_FIRST: f32 = 18.6;
+pub const RING_SPEED: f32 = 87.0;
+pub const RING_LIFE: f32 = 0.48;
+pub const RING_PEAK_AT: f32 = 0.15;
+pub const RING_PEAK: f32 = 0.18;
+pub const RING_STROKE: f32 = 2.0;
+/// The burst: how many sparkles there are, and in how long after the landing they are all born. Each lives some half a second.
+pub const BURST: usize = 12;
+pub const BURST_SPREAD: f32 = 0.12;
+/// The sparkles that go on after the burst: how many slots of them there are (one or two are alight at a time) and when the first begins.
+pub const STREAM: usize = 3;
+pub const STREAM_FROM: f32 = 0.25;
+/// How far from the middle of the handle a sparkle is born, and how far further it drifts: the video's sit 15 to 25 points out.
+pub const SPARK_FIRST: f32 = 15.0;
+pub const SPARK_DRIFT: f32 = 12.0;
+/// The longest of the effects of an arrival that are drawn from the time since it (the heat, the swell, the ring, the fade of the fill and the
+/// burst): after this long they are no more and the card asks for no frame for them at a stop below the top.
+pub const LONGEST: f32 = 0.80;
 
-/// The curve of the sweep in: quick at first and slowing as it covers the last of the track, 0 to 1.
-fn ease_out(t: f32) -> f32 {
-    let left = 1.0 - t.clamp(0.0, 1.0);
-    1.0 - left * left * left
+/// 0 below `from`, 1 above `to`, an even S between them.
+fn smooth(x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+/// The way of a front over its sweep, 0 to 1: nearly steady, and slowing a little as it covers the last of the track.
+fn way(u: f32) -> f32 {
+    1.0 - (1.0 - u.clamp(0.0, 1.0)).powf(1.15)
 }
 
 /// The curve of the sweep out: slow at first and quick at the end, 0 to 1.
@@ -42,7 +80,7 @@ pub fn cover_in(from: f32, since: f32) -> f32 {
     if left <= 0.0 {
         return 1.0;
     }
-    from + left * ease_out(since / (SWEEP_IN * left))
+    from + left * way(since / (SWEEP_IN * left))
 }
 
 /// How much of the track the grid still covers `since` seconds after the handle left the top stop, when it had `from` of it: the way back to
@@ -55,40 +93,77 @@ pub fn cover_out(from: f32, since: f32) -> f32 {
     from * (1.0 - ease_in(since / (SWEEP_OUT * from)))
 }
 
-/// The burst of light at the handle, as a share of the most it gives: it rises in a few hundredths of a second and falls away over `FLASH`.
-pub fn flash(since: f32) -> f32 {
-    if !(0.0..FLASH).contains(&since) {
+/// How white-hot the handle is, 0 to 1, `since` seconds after it came: full in `HEAT_RISE`, full until `HEAT_HOLD`, then cooled to nothing by
+/// `HEAT_END` (the look's own colour is what is left). Before it came there is none.
+pub fn heat(since: f32) -> f32 {
+    if since <= 0.0 {
         return 0.0;
     }
-    let rise = 1.0 - (-since / 0.03).exp();
-    let fall = (-since / 0.14).exp();
-    // The product of the two peaks at 0.568, a twentieth of a second in; it is scaled to 1 there and closed down to nothing at `FLASH`.
-    (rise * fall / 0.568).min(1.0) * (1.0 - since / FLASH).sqrt()
+    smooth(since / HEAT_RISE) * (1.0 - smooth((since - HEAT_HOLD) / (HEAT_END - HEAT_HOLD)))
 }
 
-/// The ring: how far its edge is from the handle's edge in points and how strong it is, while it lasts.
+/// How much wider and stronger than at rest the light round the handle is, 0 to 1: it swells to `SWELL_PEAK` and is back to what it keeps (the
+/// smaller glow of a handle at rest at the top) by `SWELL_END`.
+pub fn swell(since: f32) -> f32 {
+    if since <= 0.0 || since >= SWELL_END {
+        return 0.0;
+    }
+    if since < SWELL_PEAK { smooth(since / SWELL_PEAK) } else { 1.0 - smooth((since - SWELL_PEAK) / (SWELL_END - SWELL_PEAK)) }
+}
+
+/// How much of the track is the dark ground of the show and not the fill, 0 to 1, `since` seconds after the handle came: the fill fades and the
+/// ground takes its place over `FILL_FADE`.
+pub fn ground_in(since: f32) -> f32 {
+    smooth(since / FILL_FADE)
+}
+
+/// The same while the grid folds back as the handle leaves, from how much of the track it still covers: the ground stays until half of the grid
+/// is gone and the fill is back when all of it is.
+pub fn ground_out(cover: f32) -> f32 {
+    smooth(cover / 0.5)
+}
+
+/// How strong the light of the head is at the time `t` of the show, as a share of its rest: a breath of a tenth either way, eight times in ten
+/// seconds.
+pub fn breathe(t: f32) -> f32 {
+    1.0 + 0.10 * (TAU * 0.8 * t).sin()
+}
+
+/// The ring: how far its edge is from the middle of the handle, how white it is and how thick, while it lasts.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Ring {
-    pub reach: f32,
+    pub radius: f32,
     pub alpha: f32,
+    pub stroke: f32,
 }
 
-/// The ring `since` seconds after the handle came to the top stop: it leaves the handle's edge at a quick pace that slows, and thins as it goes.
+/// The ring `since` seconds after the handle came to the top stop: it leaves just outside the handle at a steady pace, comes up to `RING_PEAK` by
+/// `RING_PEAK_AT` (quick at first), and thins away to nothing at `RING_LIFE`, slowly at first and quicker at the end as the video's does.
 pub fn ring(since: f32) -> Option<Ring> {
-    if !(0.0..RING).contains(&since) {
+    if !(0.0..RING_LIFE).contains(&since) {
         return None;
     }
-    let along = since / RING;
-    Some(Ring { reach: 56.0 * ease_out(along), alpha: (1.0 - along).powi(2) })
+    let comes = 1.0 - (1.0 - since / RING_PEAK_AT).clamp(0.0, 1.0).powi(2);
+    let goes = 1.0 - ((since - RING_PEAK_AT) / (RING_LIFE - RING_PEAK_AT)).clamp(0.0, 1.0).powf(2.2);
+    Some(Ring { radius: RING_FIRST + RING_SPEED * since, alpha: RING_PEAK * comes * goes, stroke: RING_STROKE * (1.0 - 0.35 * since / RING_LIFE) })
 }
 
-/// A spark: where it is from the middle of the handle in points, how big and how strong.
+/// What a sparkle is drawn as: a plus, a star of eight points, or a cross.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Glint {
+    Plus,
+    Star,
+    Cross,
+}
+
+/// A sparkle: where it is from the middle of the handle in points, how big, how strong and what shape.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Spark {
+pub struct Sparkle {
     pub dx: f32,
     pub dy: f32,
     pub size: f32,
     pub alpha: f32,
+    pub kind: Glint,
 }
 
 /// A number from a seed and two words, evenly 0 to 1.
@@ -102,24 +177,52 @@ fn unit(seed: u64, a: u64, b: u64) -> f32 {
     (x >> 40) as f32 / (1u64 << 24) as f32
 }
 
-/// The sparks `since` seconds after the handle came, for a pane's `seed` (so that two panes do not throw alike): each leaves the handle in a
-/// direction of its own on the track's side, at a pace of its own that falls away, and fades. Before the handle came and after `SPARKS` there
-/// are none.
-pub fn sparks(seed: u64, since: f32) -> Vec<Spark> {
-    if !(0.0..SPARKS).contains(&since) {
-        return Vec::new();
+/// One sparkle `age` seconds after it was born, of a life of `life`: it drifts out from the handle on a slowing curve, comes up and goes down
+/// again, and twinkles a little on the way. None before it is born and after it is gone.
+fn glint(seed: u64, slot: u64, cycle: u64, age: f32, life: f32) -> Option<Sparkle> {
+    if !(0.0..life).contains(&age) {
+        return None;
     }
-    let fade = (1.0 - since / SPARKS).powi(2);
-    (0..SPARK_COUNT as u64)
-        .map(|i| {
-            // Mostly to the left, where the track is, and up and down a little: from 100 to 260 degrees.
-            let angle = (100.0 + 160.0 * unit(seed, 70, i)) * PI / 180.0;
-            let pace = 46.0 + 70.0 * unit(seed, 71, i);
-            let slow = 0.22;
-            let gone = pace * slow * (1.0 - (-since / slow).exp());
-            Spark { dx: gone * angle.cos(), dy: gone * angle.sin(), size: 1.5 + 1.2 * unit(seed, 72, i), alpha: fade * (0.55 + 0.45 * unit(seed, 73, i)) }
-        })
-        .collect()
+    let along = age / life;
+    let angle = TAU * unit(seed, 82 + slot, cycle);
+    let out = 1.0 - (1.0 - along) * (1.0 - along);
+    let radius = SPARK_FIRST + SPARK_DRIFT * (0.5 + 0.5 * unit(seed, 83, slot * 31 + cycle)) * out;
+    let lit = (PI * along).sin().powf(0.6);
+    let twinkle = 0.78 + 0.22 * (TAU * (age * 5.0 + unit(seed, 84, slot * 31 + cycle))).sin();
+    let kind = match (slot * 7 + cycle) % 3 {
+        0 => Glint::Plus,
+        1 => Glint::Star,
+        _ => Glint::Cross,
+    };
+    let big = 5.0 + 3.0 * unit(seed, 85, slot * 31 + cycle);
+    Some(Sparkle { dx: radius * angle.cos(), dy: radius * angle.sin(), size: big * (0.55 + 0.45 * lit), alpha: (lit * twinkle).clamp(0.0, 1.0), kind })
+}
+
+/// The sparkles at the time `t` of the show for a pane's `seed` (so that two panes do not twinkle alike): the burst of `BURST` that a landing
+/// throws, while `landed` (the handle came by a move that was seen), and the one or two at a time that go on after `STREAM_FROM`, each in a slot
+/// that begins again as it ends. At most `BURST + STREAM` at any time, and none before the show began.
+pub fn sparkles(seed: u64, t: f32, landed: bool) -> Vec<Sparkle> {
+    let mut out = Vec::new();
+    if t < 0.0 {
+        return out;
+    }
+    if landed {
+        for i in 0..BURST as u64 {
+            let born = BURST_SPREAD * unit(seed, 80, i);
+            out.extend(glint(seed, i, 0, t - born, 0.45 + 0.20 * unit(seed, 81, i)));
+        }
+    }
+    for j in 0..STREAM as u64 {
+        let period = 1.0 + 0.4 * unit(seed, 86, j);
+        let phase = period * unit(seed, 87, j);
+        let since = t - STREAM_FROM - phase;
+        if since < 0.0 {
+            continue;
+        }
+        let cycle = (since / period).floor();
+        out.extend(glint(seed, 40 + j, cycle as u64, since - cycle * period, 0.8));
+    }
+    out
 }
 
 #[cfg(test)]
@@ -140,7 +243,7 @@ mod tests {
                 assert!(now >= last - 1e-6, "from {from} at {k}");
                 last = now;
             }
-            assert!(cover_in(from, takes / 2.0) > from + (1.0 - from) / 2.0, "an ease-out is further than the middle at the middle of the time");
+            assert!(cover_in(from, takes / 2.0) > from + (1.0 - from) / 2.0, "a front that slows at the end is further than the middle at the middle of the time");
         }
         assert_eq!(cover_in(1.0, 0.1), 1.0);
     }
@@ -162,56 +265,16 @@ mod tests {
     }
 
     #[test]
-    fn the_burst_rises_at_once_peaks_near_one_and_is_gone_when_it_says() {
-        assert_eq!(flash(-0.1), 0.0);
-        assert_eq!(flash(0.0), 0.0);
-        assert!(flash(0.02) > 0.0);
-        let peak = (0..500).map(|k| flash(k as f32 / 1000.0)).fold(0.0_f32, f32::max);
-        assert!((0.8..=1.0).contains(&peak), "the burst peaks at {peak}");
-        assert_eq!(flash(FLASH), 0.0);
-        assert_eq!(flash(3.0), 0.0);
-        let mut worst = 0.0_f32;
-        for k in 1..600 {
-            worst = worst.max((flash(k as f32 / 1200.0) - flash((k - 1) as f32 / 1200.0)).abs());
-        }
-        assert!(worst < 0.06, "the burst steps by {worst} in a 1200th of a second");
-    }
-
-    #[test]
-    fn the_ring_spreads_and_thins_and_is_gone_when_it_says() {
-        assert!(ring(-0.01).is_none() && ring(RING).is_none() && ring(4.0).is_none());
-        let (mut reach, mut alpha) = (-1.0_f32, 2.0_f32);
-        for k in 0..70 {
-            let now = ring(k as f32 / 100.0).expect("a ring while it lasts");
-            assert!(now.reach >= reach && now.alpha <= alpha, "at {k}");
-            (reach, alpha) = (now.reach, now.alpha);
-        }
-        assert_eq!(ring(0.0).map(|r| r.reach), Some(0.0));
-        assert!(reach > 40.0 && alpha < 0.05);
-    }
-
-    #[test]
-    fn the_sparks_are_the_same_for_a_seed_bounded_in_number_and_in_reach_and_gone_when_they_say() {
-        assert!(sparks(3, -0.1).is_empty() && sparks(3, SPARKS).is_empty() && sparks(3, 5.0).is_empty());
-        for since in [0.0_f32, 0.05, 0.2, 0.4, 0.59] {
-            let a = sparks(3, since);
-            assert_eq!(a, sparks(3, since));
-            assert_eq!(a.len(), SPARK_COUNT);
-            for spark in &a {
-                assert!(spark.dx.hypot(spark.dy) <= 46.0 + 70.0, "{spark:?} is too far");
-                assert!((0.0..=1.0).contains(&spark.alpha) && spark.size >= 1.0 && spark.size <= 3.0, "{spark:?}");
-                assert!(spark.dx <= 0.01, "a spark flies to the track's side and not out of the handle's other: {spark:?}");
-            }
-        }
-        assert_ne!(sparks(3, 0.2), sparks(4, 0.2), "two panes do not throw alike");
-        assert!(sparks(3, 0.0).iter().all(|spark| spark.dx == 0.0 && spark.dy == 0.0), "they start at the handle");
-    }
-
-    #[test]
-    fn nothing_of_the_arrival_outlasts_the_longest() {
-        const { assert!(FLASH <= LONGEST && RING <= LONGEST && SPARKS <= LONGEST && SWEEP_IN <= LONGEST) };
+    fn nothing_of_the_arrival_that_is_drawn_from_the_time_since_it_outlasts_the_longest() {
+        const { assert!(HEAT_END <= LONGEST && SWELL_END <= LONGEST && RING_LIFE <= LONGEST && FILL_FADE <= LONGEST && SWEEP_IN <= LONGEST) };
         for since in [LONGEST, LONGEST + 0.01, 3.0] {
-            assert!(flash(since) == 0.0 && ring(since).is_none() && sparks(1, since).is_empty(), "at {since}");
+            assert!(heat(since) == 0.0 && swell(since) == 0.0 && ring(since).is_none(), "at {since}");
+            assert_eq!(ground_in(since), 1.0);
+        }
+        // The burst's last sparkle goes out before `LONGEST` too, so that a still frame after it is the stream's alone.
+        for seed in [1_u64, 2, 99] {
+            let burst_only = |t: f32| sparkles(seed, t, true).len() - sparkles(seed, t, false).len();
+            assert_eq!(burst_only(LONGEST), 0, "seed {seed}: a burst sparkle is still alight at {LONGEST} s");
         }
     }
 }

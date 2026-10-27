@@ -1,18 +1,22 @@
-//! The track of the card in ONE canvas: the well, the fill, the stops, the cells of the show, the light round the handle, the handle and the
-//! agent's mark on it. It is a painter and nothing else: where the handle is, which moment of which show is drawn and the colours are handed
-//! in, and the canvas takes no room in the layout, so it cannot push a row or hold one back. A cell is a quad of this canvas and never a view
-//! of its own (the show has up to 192 of them: 48 columns of 4).
+//! The track of the card in ONE canvas: the well, the fill, the stops, the cells of the show, the light round the handle, the handle (the agent's
+//! mark, which has no plate of its own) and what a landing throws. It is a painter and nothing else: where the handle is, which moment of which show
+//! is drawn and the colours are handed in, and the canvas takes no room in the layout, so it cannot push a row or hold one back. A cell is a quad of
+//! this canvas and never a view of its own (the show has up to 192 of them: 48 columns of 4).
 //!
-//! The geometry is in points and is the card's. Every x is worked out from the width the canvas is PAINTED in, so that the stops, the handle and
+//! The geometry is in points and is the card's. Every x is worked out from the width the track is PAINTED in, so that the stops, the handle and
 //! the cells are where the kit's slider maps a press to (it maps over the same box less `PAD` at both ends), whatever width the card was given.
+//! The canvas itself is `ROOM` points bigger than the track on every side, so that the ring of a landing is drawn over the rows of the card
+//! round the track (`build64_effort_show_details`, s1) and is not cut at the track's edge; nothing in it is pressed, and it is not in the layout.
 
-use super::arrival;
+use super::arrival::{self, Glint, Sparkle};
 use super::colours::{self, Colours};
 use super::engine::{self, ROWS};
+use super::rays::{self, Ray};
 use crate::design;
+use crate::theme;
 use crate::vendors::effort_look::{Handle, Show};
 use gpui_kit::{
-    App, Bounds, BorderStyle, BoxShadow, ContentMask, Corners, Hsla, IntoElement, Pixels, Point, SharedString, Styled, TransformationMatrix, Window, canvas,
+    App, Bounds, BorderStyle, BoxShadow, ContentMask, Corners, Hsla, IntoElement, PathBuilder, Pixels, Point, SharedString, Styled, TransformationMatrix, Window, canvas,
     fill, hsla, linear_color_stop, linear_gradient, point, px, quad, size,
 };
 
@@ -37,8 +41,12 @@ const CELL_RADIUS: f32 = 1.2;
 pub const TOP_FROM: f32 = 0.999;
 /// How far behind the front of a sweep the glow of it trails over the grid.
 const TRAIL: f32 = 22.0;
-/// How far above and below the track, and to the sides of it, what an arrival throws (the ring, the sparks) is drawn: the room of the card round the track.
-const ARRIVAL_ROOM: f32 = 18.0;
+/// How far round the track on every side the canvas reaches: the ring of a landing is 64 points from the middle of the handle at its end, and
+/// the sparkles stay within 30, so this is the room of the rows round the track that they are drawn over.
+pub const ROOM: f32 = 72.0;
+/// How big the agent's mark is on the handle, in points: the video's creature is about as wide as the handle, and the marks are drawn in a box
+/// of their own that has some air round the figure.
+pub const MARK: f32 = 22.0;
 
 /// Where (from the left end of a track `width` wide, in points) the middle of the handle is at `place`, 0 to 1.
 pub fn x_of(place: f32, width: f32) -> f32 {
@@ -55,8 +63,12 @@ pub struct ShowFrame {
     pub t: f32,
     /// How much of the track the grid covers from the handle's end: 1 all of it, at rest, and less while a sweep brings it in or takes it out.
     pub cover: f32,
-    /// Seconds since the handle came to the top stop by a move that was seen, while the burst, the ring and the sparks of an arrival last.
+    /// Seconds since the handle came to the top stop by a move that was seen, while the heat, the swell, the ring and the burst of an arrival last.
     pub arrival: Option<f32>,
+    /// How much of the track is the dark ground of the show and not the fill, 0 to 1: the fill fades as the handle lands and returns as the grid folds back.
+    pub ground: f32,
+    /// Whether the show moves (motion is wanted, the window is in front): the sparkles are drawn only for one that does.
+    pub alive: bool,
 }
 
 /// What one frame of the track is.
@@ -71,20 +83,31 @@ pub struct Track {
     /// The show of the top stop where it is drawn, which is while the handle is at the top stop and while a sweep still covers the track.
     pub show: Option<ShowFrame>,
     pub shape: Handle,
-    /// The asset path of the agent's mark, which stands on the handle at the top stop.
+    /// The asset path of the agent's mark, which is the handle.
     pub logo: Option<&'static str>,
     /// Whether a hand is on the handle: a thin ring of light stands round it.
     pub held: bool,
 }
 
-/// The canvas that paints `track`, as big as the box it is put in.
+/// The canvas that paints `track`: as big as the box it is put in and `ROOM` more on every side (the track is the middle of it).
 pub fn track(track: Track) -> impl IntoElement {
-    canvas(|_, _, _| (), move |bounds, _, window, cx| paint(&track, bounds, window, cx)).absolute().top_0().left_0().size_full()
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, cx| {
+            let inner = Bounds::new(point(bounds.origin.x + px(ROOM), bounds.origin.y + px(ROOM)), size(bounds.size.width - px(2.0 * ROOM), bounds.size.height - px(2.0 * ROOM)));
+            paint(&track, inner, window, cx)
+        },
+    )
+    .absolute()
+    .top(px(-ROOM))
+    .left(px(-ROOM))
+    .right(px(-ROOM))
+    .bottom(px(-ROOM))
 }
 
 /// `c` with its alpha taken to `alpha` of what it was.
 fn faded(c: Hsla, alpha: f32) -> Hsla {
-    Hsla { a: c.a * alpha, ..c }
+    Hsla { a: (c.a * alpha).clamp(0.0, 1.0), ..c }
 }
 
 fn at(origin: Point<Pixels>, x: f32, y: f32) -> Point<Pixels> {
@@ -100,13 +123,12 @@ fn cast(color: Hsla, down: f32, blur: f32, spread: f32) -> BoxShadow {
     BoxShadow { color, offset: point(px(0.0), px(down)), blur_radius: px(blur), spread_radius: px(spread), inset: false }
 }
 
-/// The grid of the show in `bounds`, which is the whole track: the ground the cells are lit on, a cell for each light of `cells`, and over them
-/// the light that the hot cells give to what is round them (the window's own blurred shadow of a box, two layers of it for each cell that
-/// glows, kept inside the track). A sweep that has brought in only some of the grid clips this with a content mask.
+/// The grid of the show in `bounds`, which is the whole track: a cell for each light of `cells`, and over them the light that the hot cells give
+/// to what is round them (the window's own blurred shadow of a box, two layers of it for each cell that glows, kept inside the track). The ground
+/// the cells are lit on is the track's own (`paint` lays it first), and a sweep that has brought in only some of the grid clips this with a content mask.
 fn grid(cells: &engine::Cells, c: &Colours, bounds: Bounds<Pixels>, window: &mut Window) {
     let origin = bounds.origin;
     let (width, height) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
-    window.paint_quad(fill(bounds, c.show_ground).corner_radii(px(design::R_CONTROL)));
     // The cells: a grid centred in the track, its rows centred in the height.
     let top = height / 2.0 - ROWS as f32 * PITCH / 2.0 + (PITCH - CELL) / 2.0;
     let left = (width - cells.cols as f32 * PITCH) / 2.0 + (PITCH - CELL) / 2.0;
@@ -148,6 +170,58 @@ fn front_of_sweep(c: &Colours, bounds: Bounds<Pixels>, cover: f32, window: &mut 
     });
 }
 
+/// One sparkle, `centre` its middle: a plus of two thin bars, a star (the plus and four dots between its arms) or a cross (a row of small squares
+/// on each diagonal). They are quads and not paths, so that a frame with a dozen of them costs no more than a dozen small cells.
+fn sparkle(window: &mut Window, centre: Point<Pixels>, spark: &Sparkle, ink: Hsla) {
+    let at = |dx: f32, dy: f32| point(centre.x + px(dx), centre.y + px(dy));
+    let ink = faded(ink, spark.alpha);
+    let (long, thin) = (spark.size, (spark.size * 0.17).max(0.9));
+    let dot = |window: &mut Window, dx: f32, dy: f32, edge: f32| {
+        window.paint_quad(fill(Bounds::new(at(dx - edge / 2.0, dy - edge / 2.0), size(px(edge), px(edge))), ink).corner_radii(px(edge / 2.0)));
+    };
+    let bars = |window: &mut Window| {
+        window.paint_quad(fill(Bounds::new(at(-long / 2.0, -thin / 2.0), size(px(long), px(thin))), ink).corner_radii(px(thin / 2.0)));
+        window.paint_quad(fill(Bounds::new(at(-thin / 2.0, -long / 2.0), size(px(thin), px(long))), ink).corner_radii(px(thin / 2.0)));
+    };
+    match spark.kind {
+        Glint::Plus => bars(window),
+        Glint::Star => {
+            bars(window);
+            for (sx, sy) in [(-1.0_f32, -1.0_f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                dot(window, sx * long * 0.27, sy * long * 0.27, thin * 1.3);
+            }
+        }
+        Glint::Cross => {
+            dot(window, 0.0, 0.0, thin * 1.5);
+            for step in [0.17_f32, 0.36] {
+                for (sx, sy) in [(-1.0_f32, -1.0_f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                    dot(window, sx * long * step, sy * long * step, thin * 1.2);
+                }
+            }
+        }
+    }
+}
+
+/// The rays of the show, each a thin tapered triangle that leaves the edge of the handle, `centre` its middle, and points where the ray says: a
+/// path is a few triangles of the window's own tessellation, which for fourteen of them costs less than the cells do.
+fn paint_rays(window: &mut Window, centre: Point<Pixels>, list: &[Ray], ink: Hsla) {
+    let root = HANDLE / 2.0 + 1.5;
+    for ray in list {
+        let (sin, cos) = ray.angle.sin_cos();
+        let (nx, ny) = (-sin * ray.width / 2.0, cos * ray.width / 2.0);
+        let (bx, by) = (cos * root, sin * root);
+        let (tx, ty) = (cos * (root + ray.reach), sin * (root + ray.reach));
+        let mut path = PathBuilder::fill();
+        path.move_to(point(centre.x + px(bx + nx), centre.y + px(by + ny)));
+        path.line_to(point(centre.x + px(bx - nx), centre.y + px(by - ny)));
+        path.line_to(point(centre.x + px(tx), centre.y + px(ty)));
+        path.close();
+        if let Ok(built) = path.build() {
+            window.paint_path(built, faded(ink, ray.alpha));
+        }
+    }
+}
+
 fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
     #[cfg(test)]
     DRAWN.with(|drawn| drawn.set(track.show));
@@ -161,16 +235,26 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
     // the handle has gone): the light round the handle and the agent's mark on it are the top stop's, and the grid is as much of the track as it covers.
     let at_top = track.place >= TOP_FROM;
     let cover = track.show.map_or(0.0, |show| show.cover.clamp(0.0, 1.0));
+    let ground = track.show.map_or(0.0, |show| show.ground.clamp(0.0, 1.0));
     let cells = track.show.map(|show| engine::frame(show.kind, show.seed, show.t, engine::columns_for(width, PITCH)));
     let front = width * (1.0 - cover);
+    // Seconds since the handle landed, while the effects of a landing last.
+    let landing = track.show.and_then(|show| show.arrival).filter(|_| at_top);
+    let t = track.show.map_or(0.0, |show| show.t);
 
-    // The well, and over it the fill (up to the handle) where the grid does not cover it.
+    // The well, over it the ground of the show (the dark, tinted well that the fill gives way to) and over that the fill up to the handle.
     window.paint_quad(fill(bounds, c.well).corner_radii(radius));
-    if cover < 1.0 {
+    if ground > 0.0 {
+        window.paint_quad(fill(bounds, faded(c.show_ground, ground)).corner_radii(radius));
+    }
+    let fill_left = 1.0 - ground;
+    if fill_left > 0.0 {
         if track.place > 0.001 {
             let reach = (handle_x + HANDLE / 2.0 + GAP / 2.0).min(width);
             let span = boxed(origin, 0.0, 0.0, reach, height);
-            window.paint_quad(fill(span, linear_gradient(90.0, linear_color_stop(c.fill_from, 0.0), linear_color_stop(c.fill_to, 1.0))).corner_radii(radius));
+            let from = faded(c.fill_from, fill_left);
+            let to = faded(c.fill_to, fill_left);
+            window.paint_quad(fill(span, linear_gradient(90.0, linear_color_stop(from, 0.0), linear_color_stop(to, 1.0))).corner_radii(radius));
         }
         // The stops: a dot for each, a tick for the agent's own default. The one under the handle is not drawn, nor one that the grid has reached.
         for index in 0..track.stops {
@@ -180,7 +264,7 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
             }
             let ink = if x < handle_x { c.dot_on_fill } else { c.dot_on_well };
             let (w, h) = if track.default == Some(index) { (2.0, 10.0) } else { (3.0, 3.0) };
-            window.paint_quad(fill(boxed(origin, x - w / 2.0, middle - h / 2.0, w, h), ink).corner_radii(px(1.0)));
+            window.paint_quad(fill(boxed(origin, x - w / 2.0, middle - h / 2.0, w, h), faded(ink, fill_left)).corner_radii(px(1.0)));
         }
     }
 
@@ -194,41 +278,69 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
         }
     }
 
-    // The handle: the light round it at the top stop (three layers of it, a tight one, a middle one and a wide one, that gain strength with the
-    // head's glow), its two shadows, its body with the line round it, and the agent's mark on it. The light and the shadows are the window's own
-    // blurred shadows of a box, so that they fall off as light does and are not rings.
+    // The handle: the agent's mark, with the light round it. At the top stop the light is three layers of the window's own blurred shadow of a
+    // box (a tight one, a middle one and a wide one), so that it falls off as light does and is not a ring; a landing makes them stronger and wider
+    // for a few tenths of a second (`swell`) and the mark itself white-hot for a tenth of one (`heat`). Under the mark there is a plate only where the
+    // look has one (`Colours::plate`).
     let round = |across: f32| match track.shape {
         Handle::Disc => px(across / 2.0),
         Handle::Square => px(design::R_SMALL + (across - HANDLE) / 2.0),
     };
     let body = boxed(origin, handle_x - HANDLE / 2.0, middle - HANDLE / 2.0, HANDLE, HANDLE);
-    let arrived = track.show.and_then(|show| show.arrival).filter(|_| at_top);
-    if at_top {
-        let strength = cells.as_ref().map_or(0.0, |cells| 0.6 + 0.4 * cells.head);
-        let lights = [cast(faded(c.bloom, 0.66 * strength), 0.0, 6.0, 0.0), cast(faded(c.bloom, 0.44 * strength), 0.0, 16.0, 2.0), cast(faded(c.bloom, 0.24 * strength), 0.0, 34.0, 6.0)];
-        window.paint_drop_shadows(body, Corners::all(round(HANDLE)), &lights);
-        // The burst of an arrival: more light of the same kind, a white-hot core and a wide halo, that dies away in a few tenths of a second.
-        let burst = arrived.map_or(0.0, arrival::flash);
-        if burst > 0.0 {
-            window.paint_drop_shadows(body, Corners::all(round(HANDLE)), &[cast(faded(c.cell_hot, 0.5 * burst), 0.0, 8.0, 2.0), cast(faded(c.bloom, 0.8 * burst), 0.0, 24.0, 8.0)]);
+    let heat = landing.map_or(0.0, arrival::heat);
+    let swell = landing.map_or(0.0, arrival::swell);
+    let gain = if at_top { 0.85 * arrival::breathe(t) * (1.0 + 1.4 * swell) } else { 0.35 };
+    let grow = 1.0 + 0.45 * swell;
+    let lights = [
+        cast(faded(c.bloom, 0.66 * gain), 0.0, 6.0 * grow, 0.0),
+        cast(faded(c.bloom, 0.44 * gain), 0.0, 16.0 * grow, 2.0 * grow),
+        cast(faded(c.bloom, 0.24 * gain), 0.0, 34.0 * grow, 6.0 * grow),
+    ];
+    let used = if at_top { &lights[..] } else { &lights[..2] };
+    window.paint_drop_shadows(body, Corners::all(round(HANDLE)), used);
+    if heat > 0.0 {
+        window.paint_drop_shadows(body, Corners::all(round(HANDLE)), &[cast(faded(c.cell_hot, 0.55 * heat), 0.0, 8.0, 2.0)]);
+    }
+    if let (Some(show), true) = (track.show, at_top) {
+        let list = rays::rays(show.kind, show.seed, show.t, landing);
+        if !list.is_empty() {
+            paint_rays(window, at(origin, handle_x, middle), &list, theme::mix(c.cell_on, c.cell_hot, 0.6));
         }
     }
-    window.paint_drop_shadows(body, Corners::all(round(HANDLE)), &[cast(hsla(0.0, 0.0, 0.0, 0.34), 1.0, 2.0, 0.0), cast(hsla(0.0, 0.0, 0.0, 0.26), 2.0, 7.0, 0.0)]);
-    if let (Some(since), Some(show)) = (arrived, track.show) {
-        // The ring that leaves the handle and thins as it goes, and the sparks that fly off to the track's side: the room of the card round the
-        // track is theirs, and nothing is drawn beyond it.
-        let room = Bounds::new(at(origin, -ARRIVAL_ROOM, -ARRIVAL_ROOM), size(px(width + 2.0 * ARRIVAL_ROOM), px(height + 2.0 * ARRIVAL_ROOM)));
-        window.with_content_mask(Some(ContentMask { bounds: room }), |window| {
-            if let Some(ring) = arrival::ring(since) {
-                let across = HANDLE + 2.0 * ring.reach;
-                let edge = boxed(origin, handle_x - across / 2.0, middle - across / 2.0, across, across);
-                window.paint_quad(quad(edge, round(across), Hsla { a: 0.0, ..c.glow }, 1.5_f32, faded(c.cell_hot, 0.6 * ring.alpha), BorderStyle::Solid));
+    if let Some(plate) = c.plate {
+        window.paint_drop_shadows(body, Corners::all(round(HANDLE)), &[cast(hsla(0.0, 0.0, 0.0, 0.30), 1.0, 3.0, 0.0)]);
+        window.paint_quad(fill(body, plate).corner_radii(round(HANDLE)));
+    }
+    let ink = theme::mix(theme::mix(c.mark_on_fill, c.mark_on_ground, ground), c.mark_hot, heat);
+    let mark = |scale: f32| boxed(origin, handle_x - MARK * scale / 2.0, middle - MARK * scale / 2.0, MARK * scale, MARK * scale);
+    match track.logo {
+        Some(path) => {
+            // A soft halo of the mark itself: the mark again, bigger and faint, so that its own outline glows and not only the box it stands in.
+            for (scale, alpha) in [(1.6_f32, 0.07_f32), (1.3, 0.12)] {
+                let _ = window.paint_svg(mark(scale), SharedString::from(path), None, TransformationMatrix::unit(), faded(ink, alpha * (0.6 + 0.4 * gain.min(1.5))), cx);
             }
-            for spark in arrival::sparks(show.seed, since) {
-                let one = boxed(origin, handle_x + spark.dx - spark.size / 2.0, middle + spark.dy - spark.size / 2.0, spark.size, spark.size);
-                window.paint_quad(fill(one, faded(c.cell_hot, spark.alpha)).corner_radii(px(spark.size / 2.0)));
-            }
-        });
+            // A mark that cannot be drawn (an asset that is not there) leaves the light and the halo, which say nothing wrong.
+            let _ = window.paint_svg(mark(1.0), SharedString::from(path), None, TransformationMatrix::unit(), ink, cx);
+        }
+        None => {
+            // An agent with no mark of its own: a bead of the look's colour.
+            window.paint_quad(fill(mark(0.5), ink).corner_radii(px(MARK / 4.0)));
+        }
+    }
+
+    // What a landing throws, over everything: the one ring that leaves the handle (over the rows of the card too: the canvas is bigger than the
+    // track) and the sparkles round it.
+    if let Some(ring) = landing.and_then(arrival::ring) {
+        let across = 2.0 * ring.radius;
+        let edge = boxed(origin, handle_x - ring.radius, middle - ring.radius, across, across);
+        window.paint_quad(quad(edge, px(ring.radius), Hsla { a: 0.0, ..c.glow }, ring.stroke, faded(c.cell_hot, ring.alpha), BorderStyle::Solid));
+    }
+    if let (Some(show), true) = (track.show.filter(|show| show.alive), at_top) {
+        let centre = at(origin, handle_x, middle);
+        let ink = theme::mix(c.cell_on, c.cell_hot, 0.5);
+        for spark in arrival::sparkles(show.seed, show.t, landing.is_some()) {
+            sparkle(window, centre, &spark, ink);
+        }
     }
     if track.held {
         // A hand is on the handle: a ring of the look's light stands round it, with a soft light inside the ring, so that it is seen to be held.
@@ -236,14 +348,6 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
         let halo = boxed(origin, handle_x - across / 2.0, middle - across / 2.0, across, across);
         window.paint_drop_shadows(body, Corners::all(round(HANDLE)), &[cast(faded(c.glow, 0.55), 0.0, 12.0, 3.0)]);
         window.paint_quad(quad(halo, round(across), Hsla { a: 0.0, ..c.glow }, 2.0_f32, faded(c.glow, 0.85), BorderStyle::Solid));
-    }
-    let line = if at_top { Hsla { a: 0.0, ..c.handle_ring } } else { c.handle_ring };
-    window.paint_quad(quad(body, round(HANDLE), c.handle, 1.0_f32, line, BorderStyle::Solid));
-    if let (true, Some(path)) = (at_top, track.logo) {
-        let mark = HANDLE * 0.58;
-        let place = boxed(origin, handle_x - mark / 2.0, middle - mark / 2.0, mark, mark);
-        // A mark that cannot be drawn (an asset that is not there) leaves the plain handle, which says nothing wrong.
-        let _ = window.paint_svg(place, SharedString::from(path), None, TransformationMatrix::unit(), c.glyph, cx);
     }
 }
 

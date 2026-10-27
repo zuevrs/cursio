@@ -1,0 +1,124 @@
+//! The thin rays that stand round the handle of a show that has them (`build64_effort_show_details`, s1 and s6, from the post's video): Starfall's
+//! landing throws a starburst of them that settles in half a second and then stays faint, twinkling, for as long as the show runs; Comet has eight
+//! faint ones round its head at all times. They are arithmetic of a seed and a time as the figures are, and the painter draws each as a thin
+//! tapered triangle from the handle's edge outwards.
+
+use super::engine::unit;
+use crate::vendors::effort_look::Show;
+use std::f32::consts::TAU;
+
+/// How many rays a kind has: none for the rest.
+pub fn count(show: Show) -> usize {
+    match show {
+        Show::Starfall => 14,
+        Show::Comet => 8,
+        _ => 0,
+    }
+}
+
+/// How long a landing's burst takes to settle to the faint rays, in seconds.
+pub const SETTLE: f32 = 0.5;
+/// How long a burst takes to come up.
+pub const COME: f32 = 0.04;
+/// How bright a ray is when it only stays, 0 to 1, and how much brighter it is at the top of a burst.
+pub const FAINT: f32 = 0.16;
+pub const BURST: f32 = 0.55;
+/// How far a ray reaches from the handle's edge at rest, in points, the long ones and the short ones; a burst takes them half as far again.
+pub const LONG: f32 = 30.0;
+pub const SHORT: f32 = 17.0;
+/// How wide a ray is where it leaves the handle, in points.
+pub const WIDTH: f32 = 1.2;
+
+/// One ray: where it points, how far it reaches from the handle's edge, how bright it is and how wide at its root.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ray {
+    pub angle: f32,
+    pub reach: f32,
+    pub alpha: f32,
+    pub width: f32,
+}
+
+fn smooth(x: f32) -> f32 {
+    let u = x.clamp(0.0, 1.0);
+    u * u * (3.0 - 2.0 * u)
+}
+
+/// How much of a landing's burst is left, `since` seconds after the handle landed: 0 before, up to 1 in `COME`, and down to 0 at `SETTLE`.
+pub fn burst(since: f32) -> f32 {
+    smooth(since / COME) * (1.0 - smooth((since - COME) / (SETTLE - COME)))
+}
+
+/// The rays of `show` at `t` seconds of its clock, for a `seed`; `since` is the seconds since a landing that was seen, where one is on.
+pub fn rays(show: Show, seed: u64, t: f32, since: Option<f32>) -> Vec<Ray> {
+    let n = count(show);
+    let flare = if show == Show::Starfall { since.map_or(0.0, burst) } else { 0.0 };
+    (0..n)
+        .map(|i| {
+            let k = i as u64;
+            let angle = TAU * (i as f32 + 0.35 * (unit(seed, 81, k, 0) - 0.5)) / n as f32 + 0.4;
+            let long = i % 2 == 0;
+            let own = 0.8 + 0.4 * unit(seed, 82, k, 0);
+            let twinkle = 0.65 + 0.35 * (TAU * (t * (0.5 + 0.5 * unit(seed, 83, k, 0)) + unit(seed, 84, k, 0))).sin();
+            Ray {
+                angle,
+                reach: (if long { LONG } else { SHORT }) * own * (1.0 + 0.5 * flare),
+                alpha: (FAINT * twinkle + BURST * flare * (0.7 + 0.3 * unit(seed, 85, k, 0))).clamp(0.0, 1.0),
+                width: WIDTH * (1.0 + 0.6 * flare),
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_starfall_and_comet_have_rays_and_each_has_its_count() {
+        for show in Show::ALL {
+            let expect = match show {
+                Show::Starfall => 14,
+                Show::Comet => 8,
+                _ => 0,
+            };
+            assert_eq!(rays(show, 3, 1.0, Some(0.1)).len(), expect, "{show:?}");
+        }
+    }
+
+    #[test]
+    fn a_burst_comes_up_fast_settles_in_half_a_second_and_leaves_the_faint_rays() {
+        assert_eq!(burst(0.0), 0.0);
+        assert!((burst(COME) - 1.0).abs() < 1e-6, "the top is at the end of the rise");
+        assert!(burst(0.25) > 0.3 && burst(0.25) < 0.7, "half gone near the middle: {}", burst(0.25));
+        assert_eq!(burst(SETTLE), 0.0);
+        assert_eq!(burst(3.0), 0.0);
+        let at_top = rays(Show::Starfall, 3, 0.04, Some(0.04));
+        let settled = rays(Show::Starfall, 3, 1.5, Some(1.5));
+        let (top, rest): (f32, f32) = (at_top.iter().map(|r| r.alpha).sum(), settled.iter().map(|r| r.alpha).sum());
+        assert!(top > 2.0 * rest, "the burst is much brighter than the rays that stay: {top} against {rest}");
+        assert!(settled.iter().all(|r| r.alpha > 0.0 && r.alpha <= FAINT + 1e-6), "they stay faint, never off and never over {FAINT}");
+        let (long_top, long_rest) = (at_top.iter().map(|r| r.reach).fold(0.0, f32::max), settled.iter().map(|r| r.reach).fold(0.0, f32::max));
+        assert!(long_top > 1.3 * long_rest, "a burst reaches further than the rest: {long_top} against {long_rest}");
+    }
+
+    #[test]
+    fn a_ray_is_bounded_and_deterministic_at_every_moment() {
+        for show in [Show::Starfall, Show::Comet] {
+            for k in 0..200 {
+                let t = k as f32 * 0.071;
+                let a = rays(show, 9, t, Some(t));
+                assert_eq!(a, rays(show, 9, t, Some(t)), "{show:?} at {t} s");
+                for ray in a {
+                    assert!((0.0..=1.0).contains(&ray.alpha) && ray.reach > 0.0 && ray.reach < 60.0 && ray.width > 0.0 && ray.width < 3.0, "{show:?} at {t} s: {ray:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn comet_has_no_burst_of_its_own() {
+        let a = rays(Show::Comet, 4, 0.04, Some(0.04));
+        let b = rays(Show::Comet, 4, 0.04, None);
+        assert_eq!(a, b, "a landing changes nothing for Comet's faint rays");
+    }
+}
