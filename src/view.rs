@@ -22,6 +22,7 @@ use crate::probe;
 use crate::procinfo::is_shell;
 use crate::session::Proxy;
 use crate::suggest::{self, Effect, Suggestion, Typing};
+use crate::swap_keys;
 use crate::terminal::Terminal;
 use crate::theme::{Theme, contrast, mix, over};
 use crate::typeahead;
@@ -740,7 +741,17 @@ impl TerminalView {
         }
     }
 
-    pub(crate) fn key_down(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // `[terminal] swap_ctrl_cmd`: the key that arrives as Command is Control to the program, and the one that arrives as Control is Command.
+        if swap_keys::on() {
+            let event = KeyDownEvent { keystroke: swap_keys::keystroke(&event.keystroke), ..event.clone() };
+            return self.key_down_read(&event, window, cx);
+        }
+        self.key_down_read(event, window, cx)
+    }
+
+    /// A key as the program is to read it (`key_down`, with the swap of Control and Command already taken back when the file says so).
+    fn key_down_read(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
         // The list that a block opened has the keyboard: its keys are the list's, and the program does not hear them.
         if self.block_menu.is_some() {
             return;
@@ -874,7 +885,8 @@ impl TerminalView {
         if !mode.contains(TermMode::REPORT_EVENT_TYPES) {
             return;
         }
-        if let Some(bytes) = keys::encode_event(&event.keystroke, mode, self.option_as_meta, keys::Event::Release) {
+        let keystroke = if swap_keys::on() { swap_keys::keystroke(&event.keystroke) } else { event.keystroke.clone() };
+        if let Some(bytes) = keys::encode_event(&keystroke, mode, self.option_as_meta, keys::Event::Release) {
             self.terminal.read(cx).write(bytes);
             cx.stop_propagation();
         }

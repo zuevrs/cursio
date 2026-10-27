@@ -432,6 +432,9 @@ pub struct TerminalConfig {
     /// Whether the steps of a mouse wheel that has notches are spread over a few frames and not taken at once. A trackpad is always
     /// direct, and a window that is asked for less motion (`widgets::moves`) takes whole steps.
     pub smooth_scroll: bool,
+    /// For a PC keyboard on a Mac whose Control and Command the system has swapped (Karabiner): takes the swap back inside Cursio, for what
+    /// a pane is sent and for the shortcuts of the window (`swap_keys`). It is read once, when Cursio starts.
+    pub swap_ctrl_cmd: bool,
 }
 
 /// The least and the most that `scroll_speed` may be: a quarter of what the wheel scrolls, to five times as much (Tern's 25 to 500 per cent).
@@ -463,6 +466,7 @@ impl Default for TerminalConfig {
             resume_agents: None,
             scroll_speed: 1.0,
             smooth_scroll: false,
+            swap_ctrl_cmd: false,
         }
     }
 }
@@ -1985,6 +1989,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Whether Option sends Escape-prefixed keys, which is what shells expect for
 # alt-b, alt-f and alt-backspace. Turn off to type accented letters with it.
 # option_as_meta = true
+# For a PC keyboard on a Mac whose Control and Command keys have been swapped
+# (Karabiner): takes the swap back inside Cursio, both for what a program in a
+# pane is sent (Control-C interrupts) and for the shortcuts of the window. Read
+# when Cursio starts.
+# swap_ctrl_cmd = false
 # Whether a pane flashes when a program rings the bell. (A bell in a pane
 # you are not looking at puts a dot on its tab either way.)
 # visual_bell = true
@@ -4692,3 +4701,6 @@ mod check_updates_tests;
 
 #[cfg(test)]
 mod wheel_tests;
+
+#[cfg(test)]
+mod swap_tests;
