@@ -2072,6 +2072,11 @@ impl Shell {
         self.secure.follow(false);
     }
 
+    /// The Help menu's `Release Notes`: the page of the version that runs, opened by this Mac's window (the app is on this Mac).
+    pub fn release_notes(&mut self, cx: &mut Context<Self>) {
+        self.local().update(cx, |workspace, cx| workspace.open_release_notes(cx));
+    }
+
     /// The Cursio menu's `Secure Keyboard Entry`: the key is written as a switch of Settings writes it, and taken up at once (`apply_config`
     /// asks the system, draws the lock and moves the check of the menu).
     pub fn toggle_secure_keyboard_entry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -3808,6 +3813,7 @@ impl Shell {
             .on_action(|_: &Zoom, window, _| window.zoom_window())
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)))
             .on_action(cx.listener(|this, _: &ToggleSecureKeyboardEntry, window, cx| this.toggle_secure_keyboard_entry(window, cx)))
+            .on_action(cx.listener(|this, _: &ReleaseNotes, _, cx| this.release_notes(cx)))
             .on_action(cx.listener(|this, _: &OpenWelcome, window, cx| this.open_welcome(window, cx)))
             .child(bar)
             .child(
@@ -3874,6 +3880,7 @@ impl Render for Shell {
             // answer is not where the keyboard is then.
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)))
             .on_action(cx.listener(|this, _: &ToggleSecureKeyboardEntry, window, cx| this.toggle_secure_keyboard_entry(window, cx)))
+            .on_action(cx.listener(|this, _: &ReleaseNotes, _, cx| this.release_notes(cx)))
             .on_action(cx.listener(|this, _: &OpenWelcome, window, cx| this.open_welcome(window, cx)))
             .child(body)
             // Over everything else, with the keyboard.

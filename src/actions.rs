@@ -107,6 +107,8 @@ actions!(
         MovePaneDown,
         // The Cursio menu's check item: Secure Keyboard Entry on or off (`secure_keyboard_entry`).
         ToggleSecureKeyboardEntry,
+        // The Help menu's Release Notes: the page of the version that runs.
+        ReleaseNotes,
     ]
 );
 

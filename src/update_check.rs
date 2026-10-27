@@ -92,6 +92,12 @@ pub fn latest_url(repo: &str) -> String {
     format!("https://github.com/{repo}/releases/latest")
 }
 
+/// The page of one release of the repository: its notes, at the tag of `version` (`update_version::tag_of`). It is where `What's new` and
+/// `Release Notes` send a person for the version that runs; nothing is asked of the network to find it.
+pub fn release_url(repo: &str, version: &str) -> String {
+    format!("https://github.com/{repo}/releases/tag/{}", update_version::tag_of(version))
+}
+
 /// What GitHub said.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
@@ -193,6 +199,9 @@ pub struct Record {
     /// `KEY VERSION` of each agent whose card was shown, the newest version it was drawn for (one entry for each agent): the card comes once
     /// for each version of an agent, as `shown` says it for the app.
     pub agents_shown: Vec<String>,
+    /// The version of Cursio that ran last, as this file last heard it from the window: the first start of another version shows `What's new`
+    /// once (`workspace/whats_new.rs`), and a start with none here (the first ever, or a file that could not be read) shows nothing and writes it.
+    pub last_run_version: String,
 }
 
 impl Record {
@@ -307,3 +316,5 @@ pub fn run(program: &OsStr, repo: &str, path: &Path, now: u64) -> Record {
 mod tests;
 #[cfg(test)]
 mod agents_tests;
+#[cfg(test)]
+mod page_tests;

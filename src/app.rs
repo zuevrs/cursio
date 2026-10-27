@@ -642,6 +642,7 @@ pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
         Menu::new("Help").items([
             MenuItem::action("Welcome and Setup…", OpenWelcome),
             MenuItem::action("Open Config File", OpenConfigFile),
+            MenuItem::action("Release Notes", ReleaseNotes),
         ]),
     ]);
 }
@@ -1114,6 +1115,7 @@ mod tests {
         assert!(menu_action(cx, "Cursio", "Show All").partial_eq(&ShowAll));
         assert!(menu_action(cx, "Help", "Welcome and Setup…").partial_eq(&OpenWelcome));
         assert!(menu_action(cx, "Help", "Open Config File").partial_eq(&OpenConfigFile));
+        assert!(menu_action(cx, "Help", "Release Notes").partial_eq(&ReleaseNotes), "the Help menu has the page of the version that runs");
     }
 
     /// The check beside `Secure Keyboard Entry` in the Cursio menu, as the installed menus say it.

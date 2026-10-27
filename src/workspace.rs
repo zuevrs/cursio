@@ -69,6 +69,7 @@ mod park;
 mod empty_window;
 mod tab_pulse;
 mod focus_cue;
+mod whats_new;
 #[cfg(all(test, feature = "offscreen"))]
 mod kids_beside_omp_tests;
 #[cfg(test)]
@@ -169,6 +170,8 @@ mod bell_tests;
 mod secure_lock_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod secure_command_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod whats_new_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
