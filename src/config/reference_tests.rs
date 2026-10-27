@@ -1,0 +1,42 @@
+//! The keys that the small things of build67 added (s1 to s3) are told in `docs/REFERENCE.md`, each in the row that a person looks in: a key of
+//! the top table in a row of its own, a key of a section in the row of that section. No test held a key to its line in the reference before
+//! this one: it is a new file of this pack and it holds the pack's own keys, not the whole file's (a worker who adds a key is asked by
+//! `pack_common.md` to add its line, as these did). A row of the reference that loses a key of the pack, or a default that the reference gives
+//! and the code does not, is seen here; a key that is renamed in `config.rs` and in no other place is not.
+use super::*;
+
+const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
+
+/// The key; where its line starts (the row of the top table that is its own, or the row of its section); what that row has to say.
+const LINES: &[(&str, &str, &[&str])] = &[
+    ("reduce_motion", "| `reduce_motion` |", &["`auto`", "`on`", "`off`", "Reduce motion"]),
+    ("glass", "| `glass` |", &["Reduce transparency", "Increase contrast"]),
+    ("swap_ctrl_cmd", "| `[terminal]` |", &["`swap_ctrl_cmd`"]),
+    ("scroll_speed", "| `[terminal]` |", &["`scroll_speed`", "Option"]),
+    ("smooth_scroll", "| `[terminal]` |", &["`smooth_scroll`"]),
+];
+
+fn row(start: &str) -> &'static str {
+    REFERENCE.lines().find(|line| line.starts_with(start)).unwrap_or_else(|| panic!("REFERENCE.md has no row that starts with {start}"))
+}
+
+#[test]
+fn every_key_of_the_small_things_has_its_line_in_the_reference() {
+    for (key, start, says) in LINES {
+        let line = row(start);
+        for word in *says {
+            assert!(line.contains(word), "the row of {key} in REFERENCE.md does not say {word}: {line}");
+        }
+    }
+}
+
+#[test]
+fn the_defaults_that_the_reference_gives_are_the_ones_of_an_empty_file() {
+    let config = Config::parse("").unwrap();
+    assert_eq!(config.reduce_motion, ReduceMotion::Auto);
+    assert!(row("| `reduce_motion` |").contains("| `\"auto\"` |"), "the default of `reduce_motion` is written in its row");
+    assert_eq!(config.terminal.scroll_speed, 1.0);
+    assert!(row("| `[terminal]` |").contains("(1 as it always was"), "the reference says that 1 is the speed it always had");
+    assert!(!config.terminal.smooth_scroll && !config.terminal.swap_ctrl_cmd, "both are off until they are asked for");
+    assert!(!config.glass, "glass is off, and the row says what else turns it off");
+}
