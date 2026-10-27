@@ -477,6 +477,7 @@ impl Workspace {
         let min_contrast = self.config.terminal.terminal_min_contrast;
         let paste_confirm = self.config.terminal.paste_confirm;
         let (wheel_speed, smooth_scroll) = (self.config.terminal.scroll_speed, self.config.terminal.smooth_scroll);
+        let cursor_keys = crate::cursor_kit::Keys::of(&self.config.terminal);
         let (command_blocks, transient_prompts, notify_commands) = (
             self.config.terminal.command_blocks,
             self.config.terminal.transient_prompts,
@@ -501,6 +502,7 @@ impl Workspace {
             view.paste_confirm = paste_confirm;
             view.wheel_speed = wheel_speed;
             view.smooth_scroll = smooth_scroll;
+            view.cursor.keys = cursor_keys;
             view.suggest = suggest;
             view.tab_menu = tab_menu;
             view.far = far;

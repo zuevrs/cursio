@@ -7,6 +7,7 @@
 
 use crate::blocks;
 use crate::compose;
+use crate::cursor_kit;
 use crate::theme::to_hsla;
 use crate::view::{Geometry, TerminalView};
 use alacritty_terminal::index::Line;
@@ -19,7 +20,7 @@ use gpui_kit::{
     ElementInputHandler, Entity, FocusHandle, Font, FontFallbacks, FontFeatures, FontWeight, GlobalElementId, Hitbox, HitboxBehavior,
     Hsla, InspectorElementId, IntoElement, LayoutId, MouseMoveEvent, MouseUpEvent, Pixels, Point,
     ShapedLine, SharedString, StrikethroughStyle, Style, TextAlign, TextRun, UnderlineStyle,
-    Window, fill, font, outline, point, px, quad, relative, size, BorderStyle,
+    Window, fill, font, point, px, quad, relative, size, BorderStyle,
 };
 
 /// What a cell is drawn as. A tab that was moved over is kept in the first cell
@@ -51,9 +52,8 @@ impl IntoElement for TerminalElement {
 }
 
 struct CursorPaint {
-    bounds: Bounds<Pixels>,
-    shape: CursorShape,
-    color: Hsla,
+    /// What is drawn and where (`cursor_kit`: the shape, the outline of a pane without the keyboard, the colour).
+    drawn: cursor_kit::Drawn,
     glyph: Option<(Point<Pixels>, ShapedLine)>,
 }
 
@@ -430,7 +430,7 @@ impl Element for TerminalElement {
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
-        let (terminal, theme, font_size, family, marked_text, look, min_contrast) = {
+        let (terminal, theme, font_size, family, marked_text, look, min_contrast, cursor_keys) = {
             let view = self.view.read(cx);
             (
                 view.terminal.clone(),
@@ -440,6 +440,7 @@ impl Element for TerminalElement {
                 view.marked_text.clone(),
                 view.look.clone(),
                 view.min_contrast,
+                view.cursor.keys,
             )
         };
         let palette = theme.term;
@@ -831,17 +832,14 @@ impl Element for TerminalElement {
         }
 
         // Cursor.
-        let cursor = cursor_info.map(|(row, col, shape, cluster, wide, is_bold)| {
+        let cursor = cursor_info.and_then(|(row, col, asked, cluster, wide, is_bold)| {
+            let paint = cursor_kit::shape_to_paint(asked, cursor_keys.shape, focused)?;
             let width = if wide { 2.0 * cell_w } else { cell_w };
             let cursor_bounds = Bounds::new(cell_at(row, col), size(px(width), px(cell_h)));
-            let shape = if !focused && shape == CursorShape::Block {
-                CursorShape::HollowBlock
-            } else {
-                shape
-            };
             // The block of the pane that has the keyboard is the accent; the outline of one that has lost it is the text's own colour, quiet.
-            let color = if shape == CursorShape::HollowBlock { palette.hollow_cursor() } else { to_hsla(palette.cursor) };
-            let glyph = (shape == CursorShape::Block).then_some(cluster).flatten().map(|text| {
+            let color = if paint.hollow { palette.hollow_cursor() } else { to_hsla(palette.cursor) };
+            let radius = if paint.form == cursor_kit::Form::Rounded { cursor_kit::soft_radius(cell_w, cell_h) } else { 0.0 };
+            let glyph = paint.fills_cell().then_some(cluster).flatten().map(|text| {
                 let run = TextRun {
                     len: text.len(),
                     font: if is_bold { bold.clone() } else { regular.clone() },
@@ -858,12 +856,7 @@ impl Element for TerminalElement {
                 );
                 (cell_at(row, col), line)
             });
-            CursorPaint {
-                bounds: cursor_bounds,
-                shape,
-                color,
-                glyph,
-            }
+            Some(CursorPaint { drawn: cursor_kit::Drawn { paint, cell: cursor_bounds, radius: px(radius), color }, glyph })
         });
 
         // The rest of a command, in grey, from the cursor on. Under a block
@@ -875,7 +868,7 @@ impl Element for TerminalElement {
         if let Some(found) = suggestion {
             let row = (found.at.line.0 + shown_offset).max(0) as usize;
             let col = found.at.column.0;
-            let under_block = cursor.as_ref().is_some_and(|cursor| cursor.shape == CursorShape::Block);
+            let under_block = cursor.as_ref().is_some_and(|cursor| cursor.drawn.paint.fills_cell());
             let mut piece = |text: &str, color: Hsla, at: usize| {
                 if text.is_empty() {
                     return;
@@ -1063,10 +1056,9 @@ impl Element for TerminalElement {
 
             // A block cursor goes under the text, which is redrawn in the
             // cursor's contrasting colour below.
-            if let Some(cursor) = &layout.cursor
-                && cursor.shape == CursorShape::Block {
-                    window.paint_quad(fill(cursor.bounds, cursor.color));
-                }
+            if let Some(cursor) = &layout.cursor {
+                cursor.drawn.paint_under(window);
+            }
 
             for (origin, line) in &layout.lines {
                 let _ = line.paint(*origin, layout.cell_h, TextAlign::Left, None, window, cx);
@@ -1097,32 +1089,9 @@ impl Element for TerminalElement {
             }
 
             if let Some(cursor) = &layout.cursor {
-                let b = cursor.bounds;
-                match cursor.shape {
-                    CursorShape::Block => {
-                        if let Some((origin, glyph)) = &cursor.glyph {
-                            let _ = glyph.paint(*origin, layout.cell_h, TextAlign::Left, None, window, cx);
-                        }
-                    }
-                    CursorShape::HollowBlock => {
-                        window.paint_quad(outline(b, cursor.color, BorderStyle::Solid));
-                    }
-                    CursorShape::Underline => {
-                        window.paint_quad(fill(
-                            Bounds::new(
-                                point(b.origin.x, b.origin.y + b.size.height - px(2.0)),
-                                size(b.size.width, px(2.0)),
-                            ),
-                            cursor.color,
-                        ));
-                    }
-                    CursorShape::Beam => {
-                        window.paint_quad(fill(
-                            Bounds::new(b.origin, size(px(2.0), b.size.height)),
-                            cursor.color,
-                        ));
-                    }
-                    CursorShape::Hidden => {}
+                cursor.drawn.paint_over(window);
+                if let Some((origin, glyph)) = &cursor.glyph {
+                    let _ = glyph.paint(*origin, layout.cell_h, TextAlign::Left, None, window, cx);
                 }
             }
 

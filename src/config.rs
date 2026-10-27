@@ -244,6 +244,56 @@ impl<'de> Deserialize<'de> for FontWeight {
     }
 }
 
+/// The shape of a pane's cursor, as `[terminal] cursor_shape` says it. `auto` is what the program asks for (a shell at its prompt may ask for
+/// a bar and an editor for a block: DECSCUSR), exactly as the panes have always drawn it; any other word is a shape that stays, whatever the
+/// program asks. A program that hides the cursor still hides it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CursorShapeSetting {
+    #[default]
+    Auto,
+    Block,
+    /// A block whose corners are soft.
+    Rounded,
+    Bar,
+    Underline,
+}
+
+impl CursorShapeSetting {
+    /// The shape a word names, in any case; what is not a shape is none.
+    pub fn from_word(word: &str) -> Option<CursorShapeSetting> {
+        match word.trim().to_ascii_lowercase().as_str() {
+            "auto" => Some(CursorShapeSetting::Auto),
+            "block" => Some(CursorShapeSetting::Block),
+            "rounded" => Some(CursorShapeSetting::Rounded),
+            "bar" => Some(CursorShapeSetting::Bar),
+            "underline" => Some(CursorShapeSetting::Underline),
+            _ => None,
+        }
+    }
+
+    /// How the file says it.
+    pub fn word(self) -> &'static str {
+        match self {
+            CursorShapeSetting::Auto => "auto",
+            CursorShapeSetting::Block => "block",
+            CursorShapeSetting::Rounded => "rounded",
+            CursorShapeSetting::Bar => "bar",
+            CursorShapeSetting::Underline => "underline",
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for CursorShapeSetting {
+    /// A word that is no shape, or a value that is no word, is `auto` with a note: a cursor is not a reason to refuse the whole file.
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = toml::Value::deserialize(deserializer)?;
+        Ok(value.as_str().and_then(CursorShapeSetting::from_word).unwrap_or_else(|| {
+            note!("config: terminal.cursor_shape {value} is not auto, block, rounded, bar or underline; auto is used");
+            CursorShapeSetting::Auto
+        }))
+    }
+}
+
 /// The least and the most `font.line_height` may be.
 pub const LINE_HEIGHTS: (f32, f32) = (0.9, 1.6);
 /// The most families `font.fallback` may name.
@@ -435,6 +485,8 @@ pub struct TerminalConfig {
     /// For a PC keyboard on a Mac whose Control and Command the system has swapped (Karabiner): takes the swap back inside Cursio, for what
     /// a pane is sent and for the shortcuts of the window (`swap_keys`). It is read once, when Cursio starts.
     pub swap_ctrl_cmd: bool,
+    /// The shape of the cursor of a pane: what the program asks for (`auto`), or a shape that stays whatever it asks for.
+    pub cursor_shape: CursorShapeSetting,
 }
 
 /// The least and the most that `scroll_speed` may be: a quarter of what the wheel scrolls, to five times as much (Tern's 25 to 500 per cent).
@@ -467,6 +519,7 @@ impl Default for TerminalConfig {
             scroll_speed: 1.0,
             smooth_scroll: false,
             swap_ctrl_cmd: false,
+            cursor_shape: CursorShapeSetting::Auto,
         }
     }
 }
@@ -2088,6 +2141,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Whether the steps of a mouse wheel that has notches are eased over a few
 # frames and not taken at once. A trackpad is always direct.
 # smooth_scroll = false
+# The shape of the cursor of a pane. "auto" is what the program asks for (a shell may ask for a bar at its prompt and an
+# editor for a block). "block", "rounded" (a block with soft corners), "bar" and "underline" stay, whatever the program asks.
+# A program that hides the cursor still hides it, and a pane that has not the keyboard shows an outline of the shape.
+# cursor_shape = "auto"
 
 # [window]
 # width = 1180
