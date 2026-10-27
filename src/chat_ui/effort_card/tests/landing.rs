@@ -57,11 +57,12 @@ fn the_ring_leaves_just_outside_the_handle_at_the_videos_pace_and_is_gone_when_i
     assert!((mid.radius - (18.6 + 87.0 * 0.3)).abs() < 0.2, "radius at 0.3 s: {}", mid.radius);
     let peak = (0..500).map(|k| ring(k as f32 / 1000.0).map_or(0.0, |r| r.alpha)).fold(0.0_f32, f32::max);
     assert!((0.25..=0.29).contains(&peak), "the ring peaks at {peak}");
-    assert!((0.18..=0.25).contains(&mid.alpha), "the ring is {} at 0.3 s", mid.alpha);
+    // MENDED for build73 (t3): the video's ring is as clear as ever until 0.4 s and last seen at 0.42 s, so it is about 0.27 at 0.3 s (it was 0.21).
+    assert!((0.24..=0.28).contains(&mid.alpha), "the ring is {} at 0.3 s", mid.alpha);
     let half = falls_to(0.12, peak / 2.0, |s| ring(s).map_or(0.0, |r| r.alpha));
-    assert!((0.36..=0.42).contains(&half), "the ring is half as white at {half} s");
+    assert!((0.41..=0.46).contains(&half), "the ring is half as white at {half} s");
     let last = ring(RING_LIFE - 0.002).unwrap();
-    assert!(last.alpha < 0.004 && last.radius > 59.0 && last.radius < 62.0, "{last:?}");
+    assert!(last.alpha < 0.01 && last.radius > 59.0 && last.radius < 62.0, "{last:?}");
     // MENDED for build64: only while the ring lasts (it was 0 to 500 ms and the ring is gone at 480).
     for k in 0..480 {
         let now = ring(k as f32 / 1000.0).unwrap();

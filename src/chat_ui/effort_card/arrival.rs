@@ -45,6 +45,9 @@ pub const RING_LIFE: f32 = 0.48;
 pub const RING_PEAK_AT: f32 = 0.15;
 pub const RING_PEAK: f32 = 0.27;
 pub const RING_STROKE: f32 = 2.0;
+/// How sharply the ring's light ends: the video's ring is as clear as ever until 0.4 s and last seen at 0.42 s (54 points out), where ours at the power of 2.2 was
+/// last seen at 0.30 s (`build73_effort_signatures`, t3); at 4.5 it is still 0.27 at 0.3 s and 0.17 at 0.42 s.
+pub const RING_TAIL: f32 = 4.5;
 /// The longest of the effects of an arrival that are drawn from the time since it (the heat, the swell, the ring and the fade of the fill; the
 /// icons of `sparkles` outlast it and are drawn from the show's clock): after this long they are no more and the card asks for no frame for them
 /// at a stop below the top.
@@ -134,13 +137,13 @@ pub struct Ring {
 }
 
 /// The ring `since` seconds after the handle came to the top stop: it leaves just outside the handle at a steady pace, comes up to `RING_PEAK` by
-/// `RING_PEAK_AT` (quick at first), and thins away to nothing at `RING_LIFE`, slowly at first and quicker at the end as the video's does.
+/// `RING_PEAK_AT` (quick at first), and thins away to nothing at `RING_LIFE`, holding to 0.4 s and quicker at the end as the video's does (`RING_TAIL`).
 pub fn ring(since: f32) -> Option<Ring> {
     if !(0.0..RING_LIFE).contains(&since) {
         return None;
     }
     let comes = 1.0 - (1.0 - since / RING_PEAK_AT).clamp(0.0, 1.0).powi(2);
-    let goes = 1.0 - ((since - RING_PEAK_AT) / (RING_LIFE - RING_PEAK_AT)).clamp(0.0, 1.0).powf(2.2);
+    let goes = 1.0 - ((since - RING_PEAK_AT) / (RING_LIFE - RING_PEAK_AT)).clamp(0.0, 1.0).powf(RING_TAIL);
     Some(Ring { radius: RING_FIRST + RING_SPEED * since, alpha: RING_PEAK * comes * goes, stroke: RING_STROKE * (1.0 - 0.35 * since / RING_LIFE) })
 }
 
