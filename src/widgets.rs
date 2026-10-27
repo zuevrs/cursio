@@ -3176,8 +3176,11 @@ mod tip_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(all(test, feature = "offscreen"))]
-mod idle_frames_tests;
+pub(crate) mod idle_frames_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod shimmer_window_tests;
+// The table of every ask for a frame, and the lint that reads the program for a call that has no row (fix104 g2).
+#[cfg(test)]
+mod frame_asks_tests;
 #[cfg(test)]
 mod initials_tests;

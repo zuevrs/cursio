@@ -56,16 +56,22 @@ impl Render for Idle {
 
 /// How many times the view was told that it had changed: an animation that asks for a frame does it by that, either in the callback that it
 /// leaves for the next refresh of the display or in the timer that it sets.
-struct Asked(u32);
+pub(crate) struct Asked(u32);
+
+/// The count of what asks for `view` to be drawn, from now.
+pub(crate) fn watch<V: 'static>(cx: &mut TestAppContext, view: &Entity<V>) -> Entity<Asked> {
+    cx.update(|cx| {
+        let asked = cx.new(|_| Asked(0));
+        asked.update(cx, |_, cx| cx.observe(view, |asked, _, _| asked.0 += 1).detach());
+        asked
+    })
+}
 
 /// A window with the view of `show` in it and the count of what asks for it to be drawn.
 fn open(cx: &mut TestAppContext, show: Show) -> (AnyWindowHandle, Entity<Asked>) {
-    cx.update(|cx| {
-        let (handle, view) = gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Idle(show))).expect("a window");
-        let asked = cx.new(|_| Asked(0));
-        asked.update(cx, |_, cx| cx.observe(&view, |asked, _, _| asked.0 += 1).detach());
-        (handle, asked)
-    })
+    let (handle, view) = cx.update(|cx| gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Idle(show))).expect("a window"));
+    let asked = watch(cx, &view);
+    (handle, asked)
 }
 
 /// A display that refreshes `hz` times a second, for `seconds` of the executor's clock, taken as the platform's frame loop takes one: at each
@@ -74,6 +80,12 @@ fn open(cx: &mut TestAppContext, show: Show) -> (AnyWindowHandle, Entity<Asked>)
 fn frames_a_second(cx: &mut TestAppContext, show: Show, hz: u32, seconds: u32) -> f32 {
     let (handle, asked) = open(cx, show);
     cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+    frames_drawn(cx, handle, &asked, hz, seconds)
+}
+
+/// The same for a window that is open and has been drawn once, with its `asked` (`watch`) made before this: how many refreshes of a display
+/// of `hz` hertz drew a frame of it in a second, over `seconds` of the executor's clock.
+pub(crate) fn frames_drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, asked: &Entity<Asked>, hz: u32, seconds: u32) -> f32 {
     let step = Duration::from_secs_f64(1.0 / f64::from(hz));
     let mut seen = cx.update(|cx| asked.read(cx).0);
     let mut drawn = 0_u32;
