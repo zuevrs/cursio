@@ -23,7 +23,7 @@ fn the_command_is_in_the_list_with_its_title_its_words_and_no_key_of_its_own() {
 
 #[gpui_kit::test]
 fn the_row_shows_a_check_while_the_key_is_on_and_running_it_asks_for_the_key_the_other_way_round(cx: &mut TestAppContext) {
-    let (_guard, handle, workspace) = window(cx, |window, cx| quiet_workspace(window, cx));
+    let (_guard, handle, workspace) = window(cx, quiet_workspace);
     let asked = Rc::new(RefCell::new(Vec::<Pick>::new()));
     let heard = asked.clone();
     let _listening = cx.update(|cx| {
