@@ -539,7 +539,8 @@ impl Roster {
     }
 }
 
-/// The subagents, a line to each, for a test or a script to read. Nothing, when there are none.
+/// The subagents, a line to each, for a test or a script to read. Nothing, when there are none. A count from a thousand up has its commas, as the row
+/// that a person reads has them: `diff::thousands` is the one way the program writes a count (b339, b340).
 pub fn describe_agents(agents: &[Subagent]) -> Vec<String> {
     if agents.is_empty() {
         return Vec::new();
@@ -556,7 +557,8 @@ pub fn describe_agents(agents: &[Subagent]) -> Vec<String> {
         };
         let doing = agent.glance.as_ref().map_or(String::new(), |glance| {
             let tool = glance.tool.as_ref().map_or(String::new(), |tool| format!(", at {tool}"));
-            format!(" ({} tools, {} tokens{tool})", glance.tool_count, glance.tokens)
+            let (tools, tokens) = (crate::diff::thousands(glance.tool_count as usize), crate::diff::thousands(glance.tokens as usize));
+            format!(" ({tools} tools, {tokens} tokens{tool})")
         });
         let what = if agent.description.is_empty() { agent.task.as_str() } else { agent.description.as_str() };
         lines.push(format!("subagent {status} {}#{}: {what}{doing}", agent.agent, agent.index));
@@ -707,7 +709,8 @@ mod tests {
         let at = &roster.agents()[0];
         assert_eq!((at.task.as_str(), at.assignment.starts_with("Find where")), ("FindLoader", true));
         assert_eq!(at.glance, Some(Glance { tool_count: 3, tokens: 1200, millis: 2500, tool: Some("grep".into()), intent: Some("Looking for the loader".into()) }));
-        assert_eq!(describe_agents(roster.agents()), vec!["subagents 1/1 running", "subagent running explore#0: Find the loader (3 tools, 1200 tokens, at grep)"]);
+        // b339: a count from a thousand up has its comma in this line too (it said `1200 tokens`).
+        assert_eq!(describe_agents(roster.agents()), vec!["subagents 1/1 running", "subagent running explore#0: Find the loader (3 tools, 1,200 tokens, at grep)"]);
 
         // It ends, and is kept with how it ended: omp's roster forgets it, a row says how it went.
         assert!(roster.frame(&lifecycle("a", "failed")));
