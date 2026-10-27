@@ -316,6 +316,7 @@ fn what_an_older_window_reads_and_what_a_newer_one_reads_of_an_older_server() {
         parent: Some(1),
         quiet: Some(17),
         same_file: Some(wire::SameFile { name: "tester".into(), path: "src/x.rs".into() }),
+        closed: Vec::new(),
     })
     .unwrap();
     assert_eq!(said["Info"]["same_file"], serde_json::json!({ "name": "tester", "path": "src/x.rs" }));
@@ -333,6 +334,7 @@ fn what_an_older_window_reads_and_what_a_newer_one_reads_of_an_older_server() {
         parent: None,
         quiet: None,
         same_file: None,
+        closed: Vec::new(),
     })
     .unwrap();
     assert!(!bare.to_string().contains("same_file"), "{bare}");

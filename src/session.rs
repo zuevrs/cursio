@@ -585,6 +585,10 @@ struct Shared {
     /// The helpers whose Worktree changed a file that another helper's did too, with who and which (`Reply::Info::same_file`): the cards say
     /// `Same file as NAME` for them. A pane that clashes with none is not in it.
     same_file_panes: Mutex<HashMap<u32, crate::wire::SameFile>>,
+    /// The helpers of each Manager that are over, as the server told this window (`Reply::Info::closed`, newest end first, at most 50), and when it
+    /// was told: the Board shows them under the Manager's card with a way back, and says how long ago each ended by that moment and the clock here.
+    /// A pane with none is not in it.
+    closed_panes: Mutex<HashMap<u32, (Vec<crate::wire::Closed>, Instant)>>,
     /// The panes whose agent a person marked as a manager, as the server says (`PaneInfo::manager`, `Reply::Manager`): the mark is the
     /// person's word and the server keeps it, so that every window shows it.
     managers: Mutex<HashSet<u32>>,
@@ -790,6 +794,7 @@ impl Session {
             parent_panes: Mutex::new(parent_panes),
             quiet_panes: Mutex::new(HashMap::new()),
             same_file_panes: Mutex::new(HashMap::new()),
+            closed_panes: Mutex::new(HashMap::new()),
             managers: Mutex::new(managers),
             feeds: Mutex::new(HashMap::new()),
             shell_pids: Mutex::new(HashMap::new()),
@@ -1002,6 +1007,7 @@ impl Session {
                 parent_panes: Mutex::new(parent_panes),
                 quiet_panes: Mutex::new(HashMap::new()),
                 same_file_panes: Mutex::new(HashMap::new()),
+                closed_panes: Mutex::new(HashMap::new()),
                 managers: Mutex::new(managers),
                 feeds: Mutex::new(HashMap::new()),
                 shell_pids: Mutex::new(HashMap::new()),
@@ -1028,6 +1034,25 @@ impl Session {
     /// Who the helper in `pane` shares a file with and the first path, when the server says its Worktree and another's changed one file.
     pub fn same_file(&self, pane: u32) -> Option<crate::wire::SameFile> {
         lock(&self.shared.same_file_panes).get(&pane).cloned()
+    }
+
+    /// The helpers of the Manager in `pane` that are over, as the server last told them, newest end first. Each says how long ago it ended as
+    /// of now: the server's own reading of its clock when it told, and the time that has passed here since (`Closed::ago`).
+    pub fn closed_helpers(&self, pane: u32) -> Vec<crate::wire::Closed> {
+        let guard = lock(&self.shared.closed_panes);
+        let Some((rows, told)) = guard.get(&pane) else { return Vec::new() };
+        let passed = told.elapsed().as_secs();
+        rows.iter().map(|row| crate::wire::Closed { told_at: row.told_at.saturating_add(passed), ..row.clone() }).collect()
+    }
+
+    /// Says what the server told of the helpers of `pane` that are over, as its `Info` does.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub fn set_closed_for_test(&self, pane: u32, rows: Vec<crate::wire::Closed>) {
+        if rows.is_empty() {
+            lock(&self.shared.closed_panes).remove(&pane);
+        } else {
+            lock(&self.shared.closed_panes).insert(pane, (rows, Instant::now()));
+        }
     }
 
     /// Says that `pane` shares a file, as the server's `Info` does.
@@ -1692,11 +1717,16 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                     sink.restore(cols, rows, &data);
                 }
             }
-            Outgoing::Reply(Reply::Info { pane, process, cwd, status, ports, chat, pid, parent, quiet, same_file }) => {
+            Outgoing::Reply(Reply::Info { pane, process, cwd, status, ports, chat, pid, parent, quiet, same_file, closed }) => {
                 match same_file {
                     Some(same) => lock(&shared.same_file_panes).insert(pane, same),
                     None => lock(&shared.same_file_panes).remove(&pane),
                 };
+                if closed.is_empty() {
+                    lock(&shared.closed_panes).remove(&pane);
+                } else {
+                    lock(&shared.closed_panes).insert(pane, (closed, Instant::now()));
+                }
                 match quiet {
                     Some(minutes) => lock(&shared.quiet_panes).insert(pane, minutes),
                     None => lock(&shared.quiet_panes).remove(&pane),
@@ -1764,6 +1794,7 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                 lock(&shared.managers).remove(&pane);
                 lock(&shared.feeds).remove(&pane);
                 lock(&shared.shell_pids).remove(&pane);
+                lock(&shared.closed_panes).remove(&pane);
                 crate::asked::clear_subagent_asks_for(pane);
                 crate::asked::clear_refusal(pane);
                 bring_news(shared, News::Gone(pane));
@@ -2659,6 +2690,7 @@ mod tests {
             parent: None,
             quiet: None,
             same_file: None,
+            closed: Vec::new(),
         }
     }
 
@@ -2752,6 +2784,7 @@ mod tests {
             parent: None,
             quiet: None,
             same_file: None,
+            closed: Vec::new(),
         });
         until_told(&mut third_rx);
         third.feed(&printed(&format!("1;{HELLO}")));
@@ -3013,6 +3046,7 @@ sleep 30
             parent,
             quiet: None,
             same_file: None,
+            closed: Vec::new(),
         };
         let (_first, mut first_rx) = looked_at(&session, 21);
         let (_second, mut second_rx) = looked_at(&session, 22);
@@ -3034,6 +3068,58 @@ sleep 30
             std::thread::sleep(Duration::from_millis(5));
         }
         assert_eq!((session.shell_pid(21), session.parent_pane(21)), (None, None));
+    }
+
+    #[test]
+    fn a_window_is_told_the_helpers_that_are_over_and_how_long_ago_and_loses_them_with_the_pane() {
+        let server = fake(9);
+        let session = server.session(Duration::from_secs(2));
+        let row = |id: u64, at: u64, told_at: u64| crate::wire::Closed {
+            id,
+            name: format!("helper-{id}"),
+            agent: Some("Claude Code".into()),
+            how: crate::lineage::End::Done,
+            at,
+            told_at,
+            said: Some("all tests pass".into()),
+            folder: Some("/work/app".into()),
+            way: Some("claude --resume aaaa-1111\r".into()),
+            no_way: None,
+        };
+        let said = |closed: Vec<crate::wire::Closed>| Reply::Info {
+            pane: 31,
+            process: "claude".into(),
+            cwd: None,
+            status: None,
+            ports: Vec::new(),
+            chat: None,
+            pid: None,
+            parent: None,
+            quiet: None,
+            same_file: None,
+            closed,
+        };
+        let (_manager, mut manager_rx) = looked_at(&session, 31);
+        assert!(session.closed_helpers(31).is_empty(), "nothing is known of a pane before it is looked at");
+        server.say(&said(vec![row(7, 940, 1000), row(6, 100, 1000)]));
+        until_told(&mut manager_rx);
+        let rows = session.closed_helpers(31);
+        assert_eq!(rows.iter().map(|row| row.id).collect::<Vec<_>>(), vec![7, 6], "the server's order, newest end first");
+        assert_eq!(rows.iter().map(|row| row.ago()).collect::<Vec<_>>(), vec![60, 900], "how long ago, by the server's own two readings");
+        // A word from the pane with none says there are none now: the row of a helper that came back is gone.
+        server.say(&said(Vec::new()));
+        until_told(&mut manager_rx);
+        assert!(session.closed_helpers(31).is_empty());
+        server.say(&said(vec![row(8, 10, 20)]));
+        until_told(&mut manager_rx);
+        assert_eq!(session.closed_helpers(31).len(), 1);
+        // The pane goes: so do its rows.
+        server.say(&Reply::Gone { pane: 31 });
+        let until = Instant::now() + Duration::from_secs(5);
+        while !session.closed_helpers(31).is_empty() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(session.closed_helpers(31).is_empty());
     }
 
     #[test]

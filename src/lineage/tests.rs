@@ -602,3 +602,42 @@ fn the_memory_is_one_writer_whole_and_the_next_start_loses_what_the_last_one_lef
     let (third, _) = Lineage::load(&path, NOW + 60);
     assert_eq!((third.run(), third.kin()[0].ended), (3, Some(Ended { how: End::Lost, at: NOW + 50 })), "lost once, at the first time it was found so");
 }
+
+// ---- the helper that is back ---------------------------------------------------------------------------------------------
+
+#[test]
+fn a_helper_that_is_back_in_a_session_takes_the_entry_that_ended_in_it_away_and_nothing_else() {
+    let mut lineage = fresh();
+    let over = lineage.begin(5, lead(1, "mgr-1"), who("fix-ci"), NOW);
+    let other = lineage.begin(6, lead(1, "mgr-1"), Who { session: Some("22222222-bbbb"), ..who("docs") }, NOW);
+    // The same id of another agent is another session.
+    let codex = lineage.begin(7, lead(1, "mgr-1"), Who { agent: Some("Codex"), ..who("same-id-other-agent") }, NOW);
+    for pane in [5, 6, 7] {
+        assert!(lineage.end(pane, true, None, NOW + 60));
+    }
+    assert_eq!(lineage.kin().len(), 3);
+    // The session of the first comes back in a pane with a new number, whoever typed the line.
+    let back = lineage.begin(8, lead(1, "mgr-1"), who("fix-ci"), NOW + 120);
+    assert_eq!(lineage.supersede(8), 1, "the one entry that ended in that session of that agent");
+    let ids: Vec<u64> = lineage.kin().iter().map(|kin| kin.id).collect();
+    assert!(!ids.contains(&over), "the helper that is back is no row to bring back");
+    assert!(ids.contains(&other) && ids.contains(&codex) && ids.contains(&back), "nothing else went: {ids:?}");
+    assert_eq!(lineage.supersede(8), 0, "nothing more to take");
+    assert_eq!(lineage.supersede(99), 0, "a pane that is no helper takes nothing");
+    // A helper that has said no session takes nothing: there is no session to be the same as.
+    let blank = lineage.begin(9, lead(1, "mgr-1"), Who { session: None, ..who("blank") }, NOW + 130);
+    assert_eq!(lineage.supersede(9), 0);
+    assert!(lineage.kin().iter().any(|kin| kin.id == blank));
+}
+
+#[test]
+fn a_session_id_is_kept_when_it_can_be_typed_after_resume_and_is_no_longer_than_agents_write_them() {
+    for good in ["11111111-aaaa", "ses_2b7c0d5e1ffeY7", "a"] {
+        assert!(keeps_session(good), "{good}");
+    }
+    let long = "a".repeat(MOST_SESSION + 1);
+    for bad in ["", "a b", "--resume", "x;rm -rf /", "a\nb", "id'quoted", long.as_str()] {
+        assert!(!keeps_session(bad), "{bad:?}");
+    }
+    assert!(keeps_session(&"a".repeat(MOST_SESSION)), "as long as it is let be");
+}

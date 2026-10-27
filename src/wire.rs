@@ -845,6 +845,47 @@ pub struct SameFile {
     pub path: String,
 }
 
+/// A helper of a Manager that is over, as the Board shows it under the Manager's card (`Reply::Info::closed`, kept by the server in
+/// `lineage.json`): who it was, how it ended and, when its agent can be resumed, the line that brings it back. Nothing here is a pane: the
+/// pane is gone, and what is kept is what a restart does not take (`lineage`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Closed {
+    /// The entry's own number in the file, never used again: the row is known by it, and so is the way back that is taken.
+    pub id: u64,
+    /// What the helper was called: empty when it had no name.
+    #[serde(default)]
+    pub name: String,
+    /// The agent's name as the rail says it (`Claude Code`), or what the helper called itself when no card knows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// How it ended.
+    pub how: crate::lineage::End,
+    /// When, in seconds of the server's clock (`scrollsave::now`): the window counts how long ago from its own clock and this one's reading of
+    /// the same moment (`Closed::ago`), so a window on another computer does not trust the two clocks to agree.
+    pub at: u64,
+    /// What the server's clock said when it told this: the second end of `at`.
+    pub told_at: u64,
+    /// Its last words, in one line of at most 160 letters, with the secrets taken out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<String>,
+    /// The folder it worked in, where it is brought back to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    /// What brings it back when typed in a shell, with its Return (`Launch::input`); none when it cannot come back, and then `no_way` says
+    /// why.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub way: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_way: Option<crate::lineage::NoWay>,
+}
+
+impl Closed {
+    /// How many seconds ago it ended, by the server's own two readings of its clock (never negative).
+    pub fn ago(&self) -> u64 {
+        self.told_at.saturating_sub(self.at)
+    }
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub enum Reply {
     Welcome {
@@ -905,6 +946,11 @@ pub enum Reply {
         /// over. None for a helper that clashes with none, and from a server from before.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         same_file: Option<SameFile>,
+        /// The helpers of this pane, a Manager, that are over, newest end first and at most 50 (`server_lineage`, `lineage.json`): the Board shows
+        /// them under its card with a way back. Empty for a pane that is no Manager, for one that has none, and from a server from before. It
+        /// is a field of its own so that a window from before passes over it.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        closed: Vec<Closed>,
     },
     /// The Ask dialog that the program in a pane has open over the Tern Surface Protocol, or that it has none now.
     Ask { pane: u32, ask: Option<crate::tsp::Ask> },
@@ -1400,6 +1446,7 @@ mod tests {
             parent: Some(2),
             quiet: Some(17),
             same_file: None,
+            closed: Vec::new(),
         };
         let bytes = control(&reply);
         let Outgoing::Reply(read) = read_raw(&mut &bytes[..]).unwrap().into_outgoing().unwrap() else {
@@ -1411,7 +1458,7 @@ mod tests {
         assert!(!String::from_utf8_lossy(&bytes).contains("chat"));
         assert!(String::from_utf8_lossy(&bytes).contains(r#""pid":4242"#) && String::from_utf8_lossy(&bytes).contains(r#""parent":2"#));
         // A pane that nobody began has no parent to say, and one that was told of no pid says none.
-        let bare = control(&Reply::Info { pane: 3, process: "zsh".into(), cwd: None, status: None, ports: Vec::new(), chat: None, pid: None, parent: None, quiet: None, same_file: None });
+        let bare = control(&Reply::Info { pane: 3, process: "zsh".into(), cwd: None, status: None, ports: Vec::new(), chat: None, pid: None, parent: None, quiet: None, same_file: None, closed: Vec::new() });
         assert!(!String::from_utf8_lossy(&bare).contains("pid") && !String::from_utf8_lossy(&bare).contains("parent"));
 
         // What a server of the build before this one sends: no key, and no word that it gives them, no pid and no parent.
@@ -1419,7 +1466,7 @@ mod tests {
         let read: Reply = serde_json::from_slice(old).unwrap();
         assert_eq!(
             read,
-            Reply::Info { pane: 3, process: "zsh".into(), cwd: None, status: None, ports: Vec::new(), chat: None, pid: None, parent: None, quiet: None, same_file: None }
+            Reply::Info { pane: 3, process: "zsh".into(), cwd: None, status: None, ports: Vec::new(), chat: None, pid: None, parent: None, quiet: None, same_file: None, closed: Vec::new() }
         );
         let old = br#"{"Welcome":{"version":2,"server_id":7,"pid":1,"panes":[]}}"#;
         let Reply::Welcome { chat_tokens, plugins, manager, .. } = serde_json::from_slice(old).unwrap() else { panic!("not a welcome") };
@@ -1460,6 +1507,7 @@ mod tests {
             parent: None,
             quiet: None,
             same_file: None,
+            closed: Vec::new(),
         });
         assert!(String::from_utf8_lossy(&said).contains(r#""chat":"00112233445566778899aabbccddeeff""#));
         let Outgoing::Reply(Reply::Info { chat, .. }) = read_raw(&mut &said[..]).unwrap().into_outgoing().unwrap() else { panic!("not an info") };

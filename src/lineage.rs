@@ -315,6 +315,8 @@ impl Lineage {
         &self.kin
     }
 
+    /// The Managers that are marked, for a test to read (the server asks `is_marked`).
+    #[cfg(test)]
     pub fn marks(&self) -> &[Mark] {
         &self.marks
     }
@@ -430,6 +432,24 @@ impl Lineage {
         if let Some(kin) = self.find_mut(pane) {
             kin.said = Some(line);
         }
+    }
+
+    /// A helper that works in a session that an entry of the same agent ended in is that helper back, whoever brought it (the Bring back
+    /// button, a restored tab that a window resumed, a line typed by hand): the entry that is over is no longer a row to bring back, and a
+    /// row that stayed would show one helper twice. Gives how many entries it took out.
+    pub fn supersede(&mut self, pane: u32) -> usize {
+        let run = self.run;
+        let Some((id, agent, session)) = self
+            .kin
+            .iter()
+            .find(|kin| kin.run == run && kin.pane == pane && kin.ended.is_none())
+            .and_then(|kin| Some((kin.id, kin.agent.clone()?, kin.session.clone()?)))
+        else {
+            return 0;
+        };
+        let before = self.kin.len();
+        self.kin.retain(|other| other.id == id || other.ended.is_none() || other.agent.as_ref() != Some(&agent) || other.session.as_ref() != Some(&session));
+        before - self.kin.len()
     }
 
     /// A helper's pane is gone. `closed` is whether somebody asked for it to go (a person, its Manager); `code` how the program
@@ -608,6 +628,11 @@ fn agent_of(word: &str) -> Option<String> {
 /// A session id that can be kept, which is one that can be typed after `--resume` (`sessions::valid_session_id`), within a length.
 fn session_of(id: &str) -> Option<String> {
     (id.len() <= MOST_SESSION && crate::sessions::valid_session_id(id)).then(|| id.to_string())
+}
+
+/// Whether a session id is one that the memory keeps: one that can be typed after `--resume` and is not longer than agents write them.
+pub fn keeps_session(id: &str) -> bool {
+    session_of(id).is_some()
 }
 
 /// A folder as it is: whole, or not at all.
