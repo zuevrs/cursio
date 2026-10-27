@@ -20,6 +20,7 @@ pub(in crate::chat_ui) const MODELS: &str = "omp-models";
 
 impl ChatView {
     /// What the sheet says, for a test: nothing while it is shut.
+    #[cfg(test)]
     pub fn picker_sheet_report(&self, cx: &App) -> Option<String> {
         self.picker_sheet.as_ref().map(|open| open.sheet.read(cx).report(cx))
     }
