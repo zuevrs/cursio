@@ -1,5 +1,5 @@
 //! The menu of a tab in t4 (`build65_tabs_park_splits_dnd`): the row of Color after Mark agent (eight swatches and none) and what a swatch does to
-//! the mark of the tab's pane. GPUI's test window, real clicks.
+//! the mark of the tab's pane; and the key of Rename tab (Shift-Cmd-R), which the menu line of the tab says. GPUI's test window, real clicks and keys.
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{click, spots, window};
@@ -106,4 +106,13 @@ fn the_colour_that_is_picked_again_and_the_swatch_of_none_give_back_the_agents_o
     click(cx, handle, "tab-menu-", "tab-menu-color-none");
     settle(cx, handle);
     assert_eq!(tint_of(cx, &view, 1), None);
+}
+
+#[gpui_kit::test]
+fn shift_cmd_r_starts_renaming_the_tab_in_front(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = open(cx);
+    assert!(cx.update(|cx| view.read(cx).renaming.is_none()));
+    cx.simulate_keystrokes(handle, "cmd-shift-r");
+    settle(cx, handle);
+    assert!(cx.update(|cx| view.read(cx).renaming.is_some()), "the key that the menu line says renames the tab in front");
 }

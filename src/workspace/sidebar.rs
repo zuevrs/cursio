@@ -216,15 +216,21 @@ fn tab_menu_icon(what: TabDo) -> &'static str {
     }
 }
 
-/// How a line of the menu of a tab looks: its picture, and for the line that closes this tab the keys that do the same. No line
+/// The keys that do the same as a line of the menu of a tab, for the two lines that have a key of their own: the one that closes this tab
+/// and the one that renames it.
+fn tab_menu_keys(what: TabDo) -> Option<&'static str> {
+    match what {
+        TabDo::Close => Some("\u{21e7}\u{2318}W"),
+        TabDo::Rename => Some("\u{21e7}\u{2318}R"),
+        _ => None,
+    }
+}
+
+/// How a line of the menu of a tab looks: its picture, and for a line that has a key the keys that do the same. No line
 /// is in the red of what throws something away: closing a tab is what this menu is for, and a closed tab can be brought back
 /// from the list of the closed ones, so the three lines of closing read as the rest of the menu does.
 fn tab_menu_look(what: TabDo) -> controls::MenuLook {
-    controls::MenuLook {
-        icon: Some(tab_menu_icon(what)),
-        keys: (what == TabDo::Close).then(|| "\u{21e7}\u{2318}W".into()),
-        ..Default::default()
-    }
+    controls::MenuLook { icon: Some(tab_menu_icon(what)), keys: tab_menu_keys(what).map(Into::into), ..Default::default() }
 }
 
 /// The swatch of the row of colours: the dot, and the box about it (the ring of the chosen one and of the one pointed at stands in the box).
@@ -1933,8 +1939,13 @@ mod tests {
                 let look = tab_menu_look(what);
                 assert!(!look.destructive, "{label} is in red");
                 assert_eq!(look.icon, Some(tab_menu_icon(what)), "{label}");
-                // Only the line that closes this tab says the keys that do the same.
-                assert_eq!(look.keys.as_deref(), (what == TabDo::Close).then_some("\u{21e7}\u{2318}W"), "{label}");
+                // Only the line that closes this tab and the one that renames it say the keys that do the same (t4: Rename tab has Shift-Cmd-R since).
+                let keys = match what {
+                    TabDo::Close => Some("\u{21e7}\u{2318}W"),
+                    TabDo::Rename => Some("\u{21e7}\u{2318}R"),
+                    _ => None,
+                };
+                assert_eq!(look.keys.as_deref(), keys, "{label}");
                 if !seen.contains(&key) {
                     seen.push(key);
                 }
