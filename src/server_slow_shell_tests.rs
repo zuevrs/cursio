@@ -1,0 +1,294 @@
+//! A helper whose shell is slow to start is not an agent that ended (`fix96`, p1, backlog b320). `fix94` read a shell that was found in front a
+//! grace after the line was typed as the end of the line's program (`PaneInner::start_line_is_over`), but a shell that reads a big startup file
+//! (nvm, conda, a prompt framework: 5 to 10 seconds) is in front for those seconds too, before it has read the line at all. The helper was
+//! counted done before its program had begun, its place of `max_children` went, and its Manager could start more than the cap.
+//!
+//! The mend is that the shell must be found IDLE at its prompt (its terminal's echo off, as a shell turns it when it is ready for a command), not
+//! only in front, and that a shell that is only in front counts as ended after a long limit and not a grace (`line_is_over`, `terminal_is_at_rest`).
+//! The first two tests are that rule on its own, seated by hand, and run everywhere. The other two are real: the server opens a pseudo-terminal for
+//! each pane and types the line into the shell, and the loop that looks at the panes (`watch_panes`) runs, since it is what finds the shell. The
+//! shell is a stand-in that is slow to start (`slow_shell`: a script that does nothing for some seconds, with the terminal as the system made it,
+//! and then becomes a real interactive shell with no startup files), and the lines are `sh -c ...` stand-ins, never an agent. The two that open a
+//! pseudo-terminal belong in `.par/pty-tests.txt`, which a Mac that cannot open one in a test skips.
+
+use super::*;
+use crate::testkit::{scratch, stage};
+use std::path::Path;
+
+/// The Managers that these helpers stand under: no pane stands for them (the caps read the family that the server holds, and a parent that is not
+/// there only has children), and unusual numbers, since a pane's number is the key of stores that every test of the binary shares.
+const STAYS_MANAGER: u32 = 4700;
+const FAILS_MANAGER: u32 = 4701;
+const RC_MANAGER: u32 = 4702;
+const SEATED_BUSY_MANAGER: u32 = 4703;
+const SEATED_IDLE_MANAGER: u32 = 4704;
+
+/// How long the stand-in shell takes to start, in seconds: a shell is in front and idle of any program for this long, and `fix94`'s grace is
+/// 2.5 s of waiting for the prompt and then `START_GRACE`, so its rule would have said done at about 8 s, four seconds before the line is read.
+const SLOW_START: u64 = 12;
+
+/// How many looks the tests take, 50 ms apart: a count and not a stretch of the clock, so that a process that is not run for seconds (the mini
+/// under its load) does not run it out before the thread that is waited for has had its turn. About 35 seconds when nothing is slow.
+const LOOKS: u32 = 700;
+
+fn orch(max_children: u32) -> config::OrchestrationConfig {
+    config::OrchestrationConfig { enabled: true, max_depth: 1, max_children, max_tab_panes: 8 }
+}
+
+/// A helper of `manager` that is started with the line `line`, as `cursio agent start` does.
+fn start(name: &str, manager: u32, line: &str) -> Launch {
+    Launch { cwd: None, name: Some(name.into()), input: Some(line.into()), parent_pane: Some(manager), idem: None }
+}
+
+/// Whether the pane takes a place of `max_children` as the cap counts it.
+fn at_work(server: &Server, pane: u32) -> bool {
+    server.relations(&config::Config::default()).iter().find(|rel| rel.id == pane).is_some_and(Relation::at_work)
+}
+
+/// What a start under `manager` is told, with room for one helper at a time (`max_children` of 1).
+fn judged(server: &Server, manager: u32) -> Result<(), String> {
+    check_orchestration_caps(&orch(1), &server.relations(&config::Config::default()), Some(manager))
+}
+
+/// A real interactive shell with no startup files of its own, and the flags that say so: the first of zsh and bash that this computer has.
+fn real_shell() -> Option<&'static str> {
+    ["/bin/zsh -f -i", "/bin/bash --norc --noprofile -i"].into_iter().find(|line| line.split(' ').next().is_some_and(|program| Path::new(program).exists()))
+}
+
+/// A shell that takes `seconds` to start: it does nothing for that long, as one that reads a big startup file does (the terminal as the system made
+/// it, with its echo on, and the shell in front of it), and then is a real interactive shell. Its first lines let it end at once when it is not run
+/// on a terminal, which is how `first_run` pays the system's first look at a new program (macOS holds it back for 0.2 s) before the test starts
+/// its clock.
+fn slow_shell(name: &str, seconds: u64) -> Option<String> {
+    let shell = real_shell()?;
+    let dir = scratch::fresh(&format!("slow-shell-{name}"));
+    let path = stage::executable(&dir.join("slowshell"), format!("#!/bin/sh\n[ -t 0 ] || exit 0\nsleep {seconds}\nexec {shell}\n"));
+    stage::first_run(&path);
+    Some(path.to_string_lossy().into_owned())
+}
+
+/// Runs `launch` with panes that this thread starts given `shell` in place of the user's.
+fn with_shell<T>(shell: &str, launch: impl FnOnce() -> T) -> T {
+    TEST_SHELL.with(|slot| *slot.borrow_mut() = Some(shell.to_string()));
+    let out = launch();
+    TEST_SHELL.with(|slot| *slot.borrow_mut() = None);
+    out
+}
+
+/// What `fix94`'s rule says of the pane: its line was typed and the shell was found in front `START_GRACE` or more after it.
+fn the_old_rule_says_done(server: &Server, pane: u32) -> bool {
+    let pane = server.pane(pane).expect("the pane");
+    let inner = lock(&pane.inner);
+    match (inner.start_typed_at, inner.shell_in_front_at) {
+        (Some(typed), Some(seen)) => seen.saturating_duration_since(typed) >= START_GRACE,
+        _ => false,
+    }
+}
+
+/// When, in seconds from `began`, each thing was first seen of one pane.
+#[derive(Default, Debug)]
+struct Seen {
+    /// Its line was typed.
+    typed: Option<f64>,
+    /// `fix94`'s rule would have said done.
+    old_rule_done: Option<f64>,
+    /// What its line prints was on its screen: the program has run.
+    ran: Option<f64>,
+    /// The cap stopped counting it, whenever that was.
+    freed: Option<f64>,
+    /// The cap stopped counting it before its line had run: the fault.
+    freed_early: Option<f64>,
+}
+
+impl Seen {
+    fn look(&mut self, server: &Server, pane: u32, prints: &str, began: Instant) {
+        let now = began.elapsed().as_secs_f64();
+        if self.typed.is_none() {
+            let held = server.pane(pane).expect("the pane");
+            if lock(&held.inner).start_typed_at.is_some() {
+                self.typed = Some(now);
+            }
+        }
+        if self.old_rule_done.is_none() && the_old_rule_says_done(server, pane) {
+            self.old_rule_done = Some(now);
+        }
+        if self.ran.is_none() && server.read(pane, 0, false).is_ok_and(|text| text.contains(prints)) {
+            self.ran = Some(now);
+        }
+        if !at_work(server, pane) {
+            self.freed.get_or_insert(now);
+            if self.ran.is_none() {
+                self.freed_early.get_or_insert(now);
+            }
+        }
+    }
+}
+
+/// A helper under `manager` whose line was typed at `typed`, seated by hand with the two looks that `watch_panes` stamps (the pane has no program
+/// and no terminal). The keyboard is kept so that nothing the server types into the pane goes nowhere.
+fn seated(server: &Server, id: u32, manager: u32, typed: Instant, in_front: Option<Instant>, idle: Option<Instant>) -> mpsc::Receiver<Vec<u8>> {
+    let keyboard = server.add_test_pane(id, Some(manager), "zsh", None);
+    let pane = server.pane(id).expect("the helper that was just seated");
+    let mut inner = lock(&pane.inner);
+    inner.start_typed_at = Some(typed);
+    inner.shell_in_front_at = in_front;
+    inner.shell_idle_at = idle;
+    keyboard
+}
+
+#[test]
+fn a_shell_that_is_only_in_front_is_not_a_program_that_ended_until_it_is_found_idle_or_the_limit_has_run_out() {
+    let typed = Instant::now();
+    let a_hair_sooner = |wait: Duration| typed + wait - Duration::from_millis(1);
+    // Found idle at its prompt the grace after the line, in front as it must be to be idle: the program of the line is over, as it was.
+    assert!(line_is_over(Some(typed), Some(typed + START_GRACE), Some(typed + START_GRACE)));
+    // A look a hair sooner proves nothing: the shell is idle for the moment between the line arriving and the program being started.
+    assert!(!line_is_over(Some(typed), Some(a_hair_sooner(START_GRACE)), Some(a_hair_sooner(START_GRACE))));
+    // The mend: in front the whole grace, and far beyond it, but never idle, as a shell that still reads its startup files is. It has not read
+    // the line, so the line's program is not over ...
+    assert!(!line_is_over(Some(typed), Some(typed + START_GRACE), None));
+    assert!(!line_is_over(Some(typed), Some(a_hair_sooner(START_LIMIT)), None));
+    // ... until the limit, for a shell that never turns its echo off or never ends its startup.
+    assert!(line_is_over(Some(typed), Some(typed + START_LIMIT), None));
+    // A last look that found a program in front, or none yet, says nothing; and a pane whose line was never typed is over for no look at all.
+    assert!(!line_is_over(Some(typed), None, None));
+    assert!(!line_is_over(None, Some(typed + START_LIMIT), Some(typed + START_LIMIT)));
+}
+
+#[test]
+fn a_helper_whose_shell_was_found_in_front_but_not_idle_takes_its_place_and_one_found_idle_does_not() {
+    let server = Server::new_test_server();
+    let typed = Instant::now();
+    let found = typed + START_GRACE;
+    let _keyboards = [
+        // In front the grace after its line, as a shell that reads its startup files is: its program has not begun.
+        seated(&server, 4710, SEATED_BUSY_MANAGER, typed, Some(found), None),
+        // In front and idle the grace after its line: its program has run and ended.
+        seated(&server, 4711, SEATED_IDLE_MANAGER, typed, Some(found), Some(found)),
+    ];
+    let state = |id| lock(&server.pane(id).expect("the pane").inner).agent_state();
+    assert_eq!((state(4710), state(4711)), (None, Some(AgentState::Done)));
+    assert!(at_work(&server, 4710), "a helper that is still starting takes its place");
+    assert!(!at_work(&server, 4711), "a helper whose program is over takes none");
+    assert!(judged(&server, SEATED_BUSY_MANAGER).is_err(), "so its Manager has no room for another while its shell reads its startup files");
+    assert_eq!(judged(&server, SEATED_IDLE_MANAGER), Ok(()));
+}
+
+#[test]
+fn a_helper_whose_shell_is_slow_to_start_is_at_work_until_its_line_has_run_and_a_line_that_fails_frees_its_place_then() {
+    // A start is judged by the caps of this computer first; that they are the usual ones is what the numbers below count on.
+    if config::Config::load().0.orchestration != config::OrchestrationConfig::default() {
+        println!("SKIPPED: the caps of this computer are not the usual ones, which this test counts on");
+        return;
+    }
+    let Some(shell) = slow_shell("timeline", SLOW_START) else {
+        println!("SKIPPED: this computer has neither zsh nor bash to be the shell after the wait");
+        return;
+    };
+    let server = Server::new_test_server();
+    start_watching(&server);
+    let began = Instant::now();
+    // Two helpers whose shells are slow: the line of one runs for long, the line of the other fails at once, so quick that no look of the loop
+    // that watches the panes could find it running. Neither says a word (no `cursio status`, no hook).
+    let (stays, fails) = with_shell(&shell, || {
+        let stays = server.launch(start("stays", STAYS_MANAGER, "sh -c 'echo stays-$((6*7)); sleep 40'\r")).expect("the helper that stays is started");
+        let fails = server.launch(start("fails", FAILS_MANAGER, "sh -c 'echo fails-$((6*7)); exit 1'\r")).expect("the helper that fails is started");
+        (stays, fails)
+    });
+    let (mut of_stays, mut of_fails) = (Seen::default(), Seen::default());
+    for _ in 0..LOOKS {
+        of_stays.look(&server, stays, "stays-42", began);
+        of_fails.look(&server, fails, "fails-42", began);
+        // Done when both lines have run and the failed one has been let go of, or after the whole of the looks.
+        if of_fails.ran.is_some() && of_fails.freed.is_some() && of_stays.ran.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    println!("slow shell ({SLOW_START} s to start), seconds from the start of the helpers:");
+    println!("  stays: {of_stays:?}");
+    println!("  fails: {of_fails:?}");
+
+    // What the loop was held to: the old rule would have said done long before the lines had run, so that what follows is a case that it got wrong.
+    for (name, seen) in [("stays", &of_stays), ("fails", &of_fails)] {
+        let (old, ran) = (seen.old_rule_done.unwrap_or(f64::MAX), seen.ran.expect("its line ran"));
+        assert!(old < ran, "{name}: the grace of the old rule ran out ({:?} s) before its line ran ({ran:.1} s), or this does not try what it is for", seen.old_rule_done);
+        assert!(seen.freed_early.is_none(), "{name}: a helper whose shell has not read its line yet is not an agent that ended, and was let go of at {:?} s", seen.freed_early);
+    }
+    // A line that runs for long keeps its place.
+    assert!(at_work(&server, stays), "a helper whose program runs takes its place");
+    assert!(judged(&server, STAYS_MANAGER).is_err(), "and its Manager has no room for another");
+    // A line that failed at once, with nothing for a look to find running, is let go of by the next look that finds its shell idle.
+    let freed = of_fails.freed.expect("the helper whose line failed is let go of");
+    assert!(freed - of_fails.ran.expect("its line ran") < 5.0, "the place is freed within a few looks of the end of the line: ran {:?}, freed {freed:.1}", of_fails.ran);
+    assert_eq!(judged(&server, FAILS_MANAGER), Ok(()), "so the next start under its Manager is not refused for its sake");
+
+    for pane in [stays, fails] {
+        server.close_subtree(pane);
+    }
+}
+
+/// What the server sees of a real zsh that reads a slow startup file, as a measurement and a pin of what the rule counts on: the startup file runs an
+/// external program (`sleep`) and then waits inside the shell (`zselect`), and before the prompt is drawn the terminal's echo is on, however long that
+/// takes, so the shell is in front but is not found idle; at the prompt the echo is off and it is. Whether a program was found in front during the
+/// startup is printed: it is what a rule that waited for a program to be seen would have read as the line's own.
+#[test]
+fn a_real_shell_that_reads_a_slow_startup_file_is_found_in_front_but_not_idle_until_its_prompt() {
+    if !Path::new("/bin/zsh").exists() {
+        println!("SKIPPED: this computer has no zsh");
+        return;
+    }
+    let home = scratch::fresh("slow-startup-zdotdir");
+    stage::with_mode(&home.join(".zshrc"), "/bin/sleep 2\nzmodload zsh/zselect\nzselect -t 250\nPROMPT='READY> '\n", 0o644);
+    let wrapper = stage::executable(&home.join("zsh-with-a-slow-rc"), format!("#!/bin/sh\n[ -t 0 ] || exit 0\nZDOTDIR={} exec /bin/zsh -i\n", home.display()));
+    stage::first_run(&wrapper);
+    let server = Server::new_test_server();
+    start_watching(&server);
+    let began = Instant::now();
+    let pane = with_shell(&wrapper.to_string_lossy(), || {
+        server.launch(Launch { cwd: None, name: Some("rc".into()), input: None, parent_pane: Some(RC_MANAGER), idem: None }).expect("the pane is started")
+    });
+    let (mut in_front_at_startup, mut idle_at_startup, mut program_at_startup) = (None, None, None);
+    let (mut ready, mut idle_at_prompt) = (None, None);
+    for _ in 0..LOOKS {
+        let now = began.elapsed().as_secs_f64();
+        let (front, idle, process) = {
+            let held = server.pane(pane).expect("the pane");
+            let inner = lock(&held.inner);
+            (inner.shell_in_front_at.is_some(), inner.shell_idle_at.is_some(), inner.process.clone())
+        };
+        if ready.is_none() && server.read(pane, 0, false).is_ok_and(|text| text.contains("READY>")) {
+            ready = Some(now);
+        }
+        if ready.is_none() {
+            if front {
+                in_front_at_startup.get_or_insert(now);
+            } else if !procinfo::is_shell(&process) && program_at_startup.is_none() {
+                program_at_startup = Some((now, process));
+            }
+            if idle {
+                idle_at_startup.get_or_insert(now);
+            }
+        } else if idle {
+            idle_at_prompt.get_or_insert(now);
+        }
+        // Done when the prompt has been found idle, or a few looks of the loop after it was drawn.
+        if idle_at_prompt.is_some() || ready.is_some_and(|at| now - at > 4.0) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    println!(
+        "slow zshrc: shell first found in front at {in_front_at_startup:?}, idle during the startup at {idle_at_startup:?}, a program first found in front \
+         during the startup {program_at_startup:?}, prompt drawn at {ready:?}, found idle at the prompt at {idle_at_prompt:?}"
+    );
+    let ready = ready.expect("the prompt was drawn");
+    assert!(in_front_at_startup.is_some(), "the shell was found in front while it read its startup file, which is why in front is no proof");
+    // The look that finds the echo off may come a few milliseconds before the poll of this loop finds the prompt on the screen, and no more.
+    assert!(
+        idle_at_startup.is_none_or(|at| ready - at < 0.5),
+        "found idle at {idle_at_startup:?} s while its startup file was still being read, and the prompt came at {ready:.1} s"
+    );
+    assert!(idle_at_prompt.is_some(), "the shell at its prompt is found idle");
+    server.close_subtree(pane);
+}

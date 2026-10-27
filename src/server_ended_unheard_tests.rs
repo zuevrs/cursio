@@ -4,8 +4,10 @@
 //! there was no word whose time could tell the end of a program from the start of one (`PaneInner::agent_state`).
 //!
 //! These panes are real: the server opens a pseudo-terminal for each and types the line of the helper into its shell, the stand-ins are `sh -c ...`,
-//! and the loop that looks at the panes (`watch_panes`) runs, since it is what finds the shell in front. The last test, which opens them, belongs in
-//! `.par/pty-tests.txt`, which a Mac that cannot open a pseudo-terminal in a test skips; the other two seat panes by hand and run everywhere.
+//! and the loop that looks at the panes (`watch_panes`) runs, since it is what finds the shell idle at its prompt. The last test, which opens them,
+//! belongs in `.par/pty-tests.txt`, which a Mac that cannot open a pseudo-terminal in a test skips; the other two seat panes by hand and run everywhere.
+//! Since `fix96` (p1) a shell that is only in front is not enough, it must be found IDLE (its echo off) to count as a program that ended, so that a
+//! shell that is slow to start is not taken for one: what `seated` stamps says so, and `slow_shell_tests` has the shells that are only in front.
 
 use super::*;
 
@@ -47,15 +49,17 @@ fn judged(server: &Server, manager: u32) -> Result<(), String> {
     check_orchestration_caps(&orch(1), &server.relations(&config::Config::default()), Some(manager))
 }
 
-/// A helper that was started with a line, seated by hand with the two times that `agent_state` reads (the pane has no program and no
-/// terminal, so what `watch_panes` and the input thread would have stamped is stamped here). The keyboard is kept so that nothing the server
-/// types into the pane goes nowhere.
+/// A helper that was started with a line, seated by hand with the times that `agent_state` reads (the pane has no program and no terminal, so
+/// what `watch_panes` and the input thread would have stamped is stamped here). `seen` is a look that found the shell at its prompt, in front and
+/// idle: mended in `fix96` (p1), when a shell that is only in front stopped being enough. The keyboard is kept so that nothing the server types
+/// into the pane goes nowhere.
 fn seated(server: &Server, id: u32, typed: Option<Instant>, seen: Option<Instant>) -> mpsc::Receiver<Vec<u8>> {
     let keyboard = server.add_test_pane(id, Some(QUITTERS_MANAGER), "zsh", None);
     let pane = server.pane(id).expect("the helper that was just seated");
     let mut inner = lock(&pane.inner);
     inner.start_typed_at = typed;
     inner.shell_in_front_at = seen;
+    inner.shell_idle_at = seen;
     keyboard
 }
 
@@ -64,13 +68,13 @@ fn state_of(server: &Server, id: u32) -> Option<AgentState> {
 }
 
 #[test]
-fn an_agent_that_never_spoke_is_done_once_its_shell_was_found_in_front_a_grace_after_its_line() {
+fn an_agent_that_never_spoke_is_done_once_its_shell_was_found_idle_a_grace_after_its_line() {
     let server = Server::new_test_server();
     let typed = Instant::now();
     let _keyboards = [
-        // The shell was found in front exactly the grace after the line: the program of the line is over.
+        // The shell was found idle at its prompt exactly the grace after the line: the program of the line is over.
         seated(&server, 4610, Some(typed), Some(typed + START_GRACE)),
-        // A look a hair sooner proves nothing: the shell is in front for the moment before the program starts.
+        // A look a hair sooner proves nothing: the shell is idle for the moment before the program starts.
         seated(&server, 4611, Some(typed), Some(typed + START_GRACE - Duration::from_millis(1))),
         // The last look found a program in front, or there was no look yet.
         seated(&server, 4612, Some(typed), None),
@@ -102,6 +106,7 @@ fn what_an_agent_said_is_what_it_is_whatever_the_shell_was_found_to_do_after_the
         let mut inner = lock(&pane.inner);
         inner.status = None;
         inner.shell_in_front_at = None;
+        inner.shell_idle_at = None;
     }
     assert_eq!(state_of(&server, 4621), Some(AgentState::Done));
 }
