@@ -4,7 +4,8 @@
 //! of nodes (`card`, `md`, `list`, `item`, `editor`...), in messages that travel in APC strings, `ESC _ tsp ; verb ; body
 //! ESC \`, after asking the terminal what it can draw with a `hello`. This is the terminal's half of that conversation, for
 //! a pane that was started for it (`tsp_agents` in the config): the messages are cut out of the bytes before the emulator
-//! sees them, the hello is answered, every frame is acknowledged, and the document the frames build is kept.
+//! sees them, the hello is answered, every frame is acknowledged, and the document the frames build is kept. What a person does
+//! in a window that draws the document is told back to the program in the messages that it reads (`events`).
 //!
 //! A program that has been answered stops printing: its transcript, its editor and its dialogs exist only as frames. So
 //! what is not drawn natively cannot be left to the program, and a blank pane would be worse than a plain one: the
@@ -1221,8 +1222,10 @@ fn hello(size: Size, dark: bool, structured: bool) -> Value {
         "term": "cursio",
         "ver": env!("CARGO_PKG_VERSION"),
         "kinds": KINDS,
-        // What is not claimed is not done: `edit`, `undo` and `send` are what a terminal that edits for the program says, and
-        // the shapes of their events are not in what this build has of the protocol. `NATIVE` only when the program asked.
+        // What is not claimed is not done. These `features` are the terminal's own: `NATIVE`, and only when the program asked for it.
+        // Omp sends its `scroll` op to a terminal that lists `scroll`, and nothing here scrolls a node for a program, so it is not
+        // listed. `edit`, `undo` and `send` are the program's to list, in its query, to say that it applies those events (`TspEvent` of
+        // omp's `pi-wire/src/tsp.ts`); the window tells it them (`events`), so there is nothing of them to claim here.
         "features": if structured { json!([NATIVE]) } else { json!([]) },
         "apc": APC_ASKED,
         "credits": CREDITS,
