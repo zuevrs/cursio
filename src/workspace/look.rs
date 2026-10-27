@@ -88,8 +88,12 @@ impl Workspace {
     /// every step: it moves colours and asks for one redraw.
     pub(super) fn set_scheme(&mut self, scheme: &Scheme, window: &mut Window, cx: &mut Context<Self>) {
         let began = Instant::now();
+        let before = self.theme;
         self.theme = self.look.dress(scheme);
         let theme = self.theme;
+        if before != theme {
+            self.put_menus_away(window, cx);
+        }
         for pane in self.panes.values() {
             pane.view.update(cx, |view, cx| view.set_theme(theme, cx));
             pane.tsp.update(cx, |tsp, cx| tsp.set_theme(theme, cx));
@@ -128,6 +132,18 @@ impl Workspace {
         let _ = window;
         cx.notify();
         self.look.took = began.elapsed();
+    }
+
+    /// The menus that are open are put away when the colours change (b329): each row of one was made with a copy of the colours of the scheme
+    /// it was opened in, and a menu kept across the change would be the old scheme's rows on the new scheme's panes. Each is closed as a
+    /// click away closes it, and gives the keyboard back; the lists that the views keep (a block's, a message's, a select's) are told in
+    /// their own `set_theme`. A scheme that is only tried by the picker closes them too: the picker is the palette, and no menu is open
+    /// under it.
+    fn put_menus_away(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_pane_menu(window, cx);
+        self.close_files_menu(window, cx);
+        self.close_tab_menu(window, cx);
+        self.close_session_menu(window, cx);
     }
 
     /// The fields that something keeps while it is open are told of the new scheme: the name of a tab (in the strip, in the menu of marks and

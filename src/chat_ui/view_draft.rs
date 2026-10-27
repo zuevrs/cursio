@@ -55,6 +55,7 @@ impl ChatView {
     }
 
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
+        let changed = self.theme != theme;
         self.theme = theme;
         self.card_theme.set(theme);
         if let Some(field) = self.model_search.as_ref().and_then(WeakEntity::upgrade) {
@@ -73,6 +74,10 @@ impl ChatView {
         }
         if let Some(open) = &self.picker_sheet {
             open.sheet.update(cx, |sheet, cx| sheet.set_theme(theme, cx));
+        }
+        // The menu of a message has rows made in the old inks: it says it is let go, and `close_msg_menu` gives the keyboard back (b329).
+        if changed && let Some(menu) = &self.msg_menu {
+            menu.popup.update(cx, |_, cx| cx.emit(gpui_kit::DismissEvent));
         }
         cx.notify();
     }
