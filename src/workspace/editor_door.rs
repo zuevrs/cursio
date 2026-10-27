@@ -101,16 +101,23 @@ impl Workspace {
     /// What the Terminal in front shows, with what has scrolled off above it, as text in a file of `folder`, opened in the chosen editor at
     /// its last line, where the newest output is. The editor is this Mac's whatever computer the pane is on: the text is held here, and
     /// the file is too (so this does not go through `open_in_editor`, which would ask that computer for the path). Nothing waits; what
-    /// cannot be done is said in one line.
+    /// cannot be done is said in one line, and so is a pane that is on a program's own screen, whose file is that screen only
+    /// (`OWN_SCREEN_NOTE`).
     pub(super) fn open_scrollback_in_editor(&mut self, found: &[editor::Found], folder: &Path, cx: &mut Context<Self>) {
         let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) else { return };
         let Some(pane) = self.panes.get(&id) else { return };
         let said = if pane.shows_chat() {
             Some("A Thread has no screen to take the scrollback of; a Terminal has".to_string())
         } else {
-            let text = pane.terminal.read(cx).tail_text(usize::MAX);
+            let (text, own_screen) = {
+                let terminal = pane.terminal.read(cx);
+                (terminal.tail_text(usize::MAX), terminal.term.lock().mode().contains(alacritty_terminal::term::TermMode::ALT_SCREEN))
+            };
             match scrollback_place(folder, id, &text) {
-                Ok(Some(place)) => editor::go(Which::Chosen, self.config.editor.as_deref(), found, &place),
+                // A program that has the whole screen (an editor, an agent's own interface) has no scrollback: the file is its screen, and
+                // the shell's history is kept behind it where only the program's end brings it back. Said once the editor is asked, so
+                // that the person does not look in the file for what the program never printed there.
+                Ok(Some(place)) => editor::go(Which::Chosen, self.config.editor.as_deref(), found, &place).or_else(|| own_screen.then(|| OWN_SCREEN_NOTE.to_string())),
                 Ok(None) => Some("There is nothing in this pane to open yet".to_string()),
                 Err(error) => Some(format!("The scrollback could not be written: {}", crate::io_words::why(&error))),
             }
@@ -120,6 +127,10 @@ impl Workspace {
         }
     }
 }
+
+/// What is said when the file of a pane that has a program's own screen is opened (b323): the file is that screen and no more.
+pub(super) const OWN_SCREEN_NOTE: &str =
+    "A program has the whole screen of this pane, so the file holds what it shows now; the Terminal's own scrollback is behind it";
 
 /// The folder that the files of scrollback are in: one of Cursio's own in the temporary folder of this person (which the system clears
 /// by itself; nothing here keeps what it wrote).
