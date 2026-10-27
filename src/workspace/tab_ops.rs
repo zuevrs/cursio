@@ -464,6 +464,16 @@ impl Workspace {
         }
     }
 
+    /// The tab in front is moved `step` places along the strip (-1 left, 1 right) by a key: a pinned tab stays among the pinned and one that is
+    /// not among the rest (`move_tab`), and at the end of the row nothing moves.
+    pub(super) fn move_front_tab(&mut self, step: isize, cx: &mut Context<Self>) {
+        let Some(id) = self.tabs.get(self.active).map(|tab| tab.id) else {
+            return;
+        };
+        let to = (self.active as isize + step).clamp(0, self.tabs.len() as isize - 1) as usize;
+        self.move_tab(id, to, cx);
+    }
+
     /// Pins the tab with this id to the start of the row, as a browser does (or takes it off): a pinned tab stands
     /// before the others, after the tabs pinned earlier; one that is unpinned goes right after the pinned.
     pub(super) fn set_pinned(&mut self, id: u64, pinned: bool, cx: &mut Context<Self>) {

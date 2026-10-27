@@ -29,6 +29,9 @@ actions!(
         // A pane put away as a card in the pile, and the cards fanned over the panes (`workspace/park`).
         ParkPane,
         ParkedPanes,
+        // The tab in front moved one place along the strip (`move_tab`: a pinned tab stays among the pinned).
+        MoveTabLeft,
+        MoveTabRight,
         ToggleAppearance,
         IncreaseFontSize,
         DecreaseFontSize,

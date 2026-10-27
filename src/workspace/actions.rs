@@ -220,6 +220,8 @@ impl Workspace {
             Command::OpenGuide => crate::guide::open(cx),
             Command::ParkPane => self.park_focused(window, cx),
             Command::ParkedPanes => self.toggle_hand(window, cx),
+            Command::MoveTabLeft => self.move_front_tab(-1, cx),
+            Command::MoveTabRight => self.move_front_tab(1, cx),
         }
     }
 
