@@ -21,14 +21,16 @@ fn badges(talk: &Talk, typed: &str) -> Vec<(String, Option<String>)> {
 #[test]
 fn every_row_of_omps_screen_says_that_it_opens_omps_terminal() {
     let talk = thread_of("omp", true);
-    // The common list (`login`, `logout`, `setup`) and omp's own (`btw`, `copy`, `loop`): all of them go to the same place.
-    for typed in ["log", "set", "btw", "copy", "loop", "hotkeys"] {
+    // The common list (`login`, `logout`, `setup`) and omp's own (`btw`, `copy`, `loop`): all of them go to the same place. `/hotkeys` is not in the list any
+    // more: since build72_omp_windows_2 (q4) it has a window of its own over the Thread, so its row is no row of the Terminal's (r110 mend, and the line below).
+    for typed in ["log", "set", "btw", "copy", "loop"] {
         let rows = badges(&talk, typed);
         assert!(!rows.is_empty(), "/{typed} is a command of omp's screen");
         for (title, badge) in rows {
             assert_eq!(badge.as_deref(), Some("Open omp's Terminal"), "{title}");
         }
     }
+    assert!(badges(&talk, "hotkeys").is_empty(), "/hotkeys has a window of its own (build72 q4): it is no row that goes to the Terminal");
 }
 
 #[test]
