@@ -51,3 +51,33 @@ fn a_link_put_at_the_name_of_the_socket_is_replaced_and_never_followed() {
     assert_eq!(std::fs::read(&decoy).unwrap(), b"keep", "what the link led to was not written");
     assert_eq!(std::fs::metadata(&decoy).unwrap().mode() & 0o777, 0o644, "what the link led to was not made private either");
 }
+
+/// What the server keeps as the title of a pane after the program printed `bytes` (fix102 s5): the way the server really does it, the parser
+/// first and then what it collected (`answer`).
+fn title_after(bytes: &[u8]) -> Option<String> {
+    let server = Server::new_test_server();
+    let _input = server.add_test_pane(1, None, "zsh", None);
+    let pane = server.pane(1).expect("the test pane");
+    {
+        let mut inner = lock(&pane.inner);
+        let PaneInner { parser, term, .. } = &mut *inner;
+        parser.advance(term, bytes);
+        answer(&server, &pane, &mut inner);
+    }
+    pane.info().title
+}
+
+#[test]
+fn a_title_that_a_program_sets_is_kept_on_one_short_line_of_text_that_reads_the_way_it_is_written() {
+    // One escape sequence sets a title of any size, and the server keeps it for as long as the pane lives and gives it to every window
+    // and to `cursio ps`: it is cut as the window cuts it (the window's `tabs::MAX_TITLE` is 200).
+    let long = title_after(format!("\x1b]2;{}\x07", "A".repeat(1 << 20)).as_bytes()).expect("a title was set");
+    assert!(long.chars().count() <= 200, "the title is {} characters", long.chars().count());
+    assert!(long.starts_with("AAAA"), "{long}");
+    // A character that turns the line round is not kept, so that a title does not read as another one.
+    let turned = title_after("\x1b]2;pay \u{202e}gpj.exe\u{2066}\x07".as_bytes()).expect("a title was set");
+    assert_eq!(turned, "pay gpj.exe");
+    // What is there to read is read as it was written, and nothing at all is no title.
+    assert_eq!(title_after(b"\x1b]2;vim notes.txt\x07").as_deref(), Some("vim notes.txt"));
+    assert_eq!(title_after(b"\x1b]2;\x07"), None);
+}
