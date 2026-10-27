@@ -45,8 +45,15 @@ impl Workspace {
                     .key_context("ParkHand")
                     .track_focus(&focus)
                     .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.hand_key(event, window, cx)))
-                    // A click on the dimmed panes puts the cards away.
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| this.close_hand(window, cx)))
+                    // A click on the dimmed panes puts the cards away. The element would move the keyboard to itself on the same press, after the
+                    // pane has had it back, and leave it in a hand that is gone: `prevent_default` is how GPUI is told not to.
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                            window.prevent_default();
+                            this.close_hand(window, cx);
+                        }),
+                    )
                     .children(children),
                 || "park-hand".to_string(),
             )
