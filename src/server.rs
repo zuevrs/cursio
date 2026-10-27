@@ -223,6 +223,8 @@ struct PaneInner {
     /// A Done that the agent said while a helper of its own was at work: kept until the last helper ends, and gone when the agent says
     /// anything for itself after it (`apply_told`, `release_held`; `server_held`).
     done_held: Option<Said>,
+    /// The helpers of this pane, a Manager, that are over, as the windows were last told them (`Reply::Info::closed`, `server_lineage`).
+    closed: Vec<wire::Closed>,
     #[cfg(test)]
     stop_clock: Option<Arc<Mutex<Instant>>>,
 }
@@ -1165,6 +1167,7 @@ impl Pane {
             parent: self.parent(),
             quiet: inner.quiet.shown,
         same_file: inner.quiet.same_file.clone(),
+            closed: inner.closed.clone(),
         }
     }
 
@@ -1380,6 +1383,8 @@ pub struct Server {
     /// Shared timer for trailing stop-watch checks across all panes (`stop_watch::Look::Later`).
     stop_timer: Mutex<StopTimer>,
     stop_wake: Condvar,
+    /// Who started whom, kept in `lineage.json` by the standalone server (`server_lineage`).
+    memory: server_lineage::Memory,
 }
 
 #[derive(Default)]
@@ -1596,6 +1601,7 @@ impl Server {
             pending_replacements: Mutex::new(HashMap::new()),
             stop_timer: Mutex::new(StopTimer::default()),
             stop_wake: Condvar::new(),
+            memory: server_lineage::Memory::default(),
         })
     }
 
@@ -2069,6 +2075,7 @@ impl Server {
                 light: light::Light::new(),
                 quiet: quiet::Quiet::default(),
                 done_held: None,
+                closed: Vec::new(),
                 stop_clock: None,
             }),
             master: File::open("/dev/null").unwrap(),
@@ -2379,6 +2386,7 @@ impl Server {
                 light: light::Light::new(),
                 quiet: quiet::Quiet::default(),
                 done_held: None,
+                closed: Vec::new(),
                 #[cfg(test)]
                 stop_clock: None,
             }),
@@ -2394,6 +2402,7 @@ impl Server {
             self.tell_everyone(&Reply::Parent { pane: spec.pane, parent: Some(parent) });
             if replaced.is_none() {
                 self.note_feed(parent, spec.pane, &called, FeedKind::Started, None, None);
+                self.lineage_began(&pane, parent, spec.input.as_deref());
             }
         }
         if pane.is_manager() {
@@ -2528,8 +2537,12 @@ impl Server {
             match heard {
                 Heard::Report(report) => self.hear_report(pane, inner, &report),
                 Heard::Chat(frame) => {
-                    if pane.chat.as_ref().and_then(|key| crate::chat::open(&frame, key)).is_some_and(crate::chat::is_over) {
+                    let json = pane.chat.as_ref().and_then(|key| crate::chat::open(&frame, key));
+                    if json.is_some_and(crate::chat::is_over) {
                         inner.chat_over = true;
+                    } else if let Some(json) = json.filter(|json| json.starts_with(r#"{"t":"hello""#)) {
+                        // The session that a Thread is in is told here and nowhere else: its helper is found again by it (`server_lineage`).
+                        self.lineage_hello(pane, inner, json);
                     }
                 }
                 Heard::Notice(_) => {}
@@ -2679,6 +2692,9 @@ impl Server {
             inner.last_status_at = Some(Instant::now());
         } else {
             return;
+        }
+        if !repeat {
+            self.lineage_heard(pane, inner);
         }
         let reply = pane.info_reply(inner);
         inner.broadcast_reply(&reply);
@@ -3259,6 +3275,8 @@ impl Server {
         lock(&self.feeds).remove(&id);
         lock(&self.stop_timer).due.remove(&id);
         crate::asked::clear_subagent_asks_for(id);
+        // What it started is kept: how it ended is what the Board says under its Manager, with a way back (`server_lineage`).
+        self.lineage_ended(id, true, None);
         // The feed of its parent hears that it is gone (once: a pane whose program ended said so then).
         if let Some(parent_id) = pane.parent() {
             let called = lock(&pane.inner).name.clone().unwrap_or_default();
@@ -3349,6 +3367,10 @@ impl Server {
                     },
                 );
             }
+        }
+        // What it started and what it was is the new pane's: the entry goes on, it is not a helper that was closed.
+        if let Some(new_id) = into.filter(|&new_id| new_id != pane) {
+            self.lineage_moved(pane, new_id);
         }
         let closed = self.close_one(pane);
         if let Some(new_id) = into.filter(|&new_id| new_id != pane) {
@@ -3504,6 +3526,7 @@ impl Server {
     /// Atomically flushes all pane scrollbacks and the server's session state snapshot (`session.json`)
     /// to `state_dir` via temporary `.part` files, `sync_all` (`fsync`), and `rename`.
     pub fn flush_all_atomic(&self, state_dir: &std::path::Path) -> std::io::Result<()> {
+        let _ = self.lineage_flush();
         let panes: Vec<Arc<Pane>> = lock(&self.panes).values().cloned().collect();
         let lines = config::Config::load().0.terminal.scrollback_saved;
         if lines > 0 {
@@ -3541,6 +3564,8 @@ impl Server {
         if let Some(handle) = lock(&self.plugins).take() {
             handle.shutdown();
         }
+        // The helpers that work as the server goes are lost with it, and the programs that are hung up next do not say otherwise.
+        self.lineage_shutdown();
         if self.standalone {
             let _ = self.flush_all_atomic(&config::data_dir());
         }
@@ -3737,6 +3762,7 @@ impl Server {
             parent_pane: launch.parent_pane,
         };
         self.start(None, &spec, name)?;
+        self.lineage_took_way(launch.parent_pane, input_for_idem.as_deref());
         if let Some(key) = idem_key {
             lock(&self.idem).insert(
                 (launch.parent_pane, key),
@@ -3905,6 +3931,7 @@ impl Server {
         let pane = self.pane(id).ok_or("no such pane")?;
         if pane.manager.swap(on, Ordering::AcqRel) != on {
             self.tell_everyone(&Reply::Manager { pane: id, on });
+            self.lineage_marked(&pane, on);
         }
         Ok(())
     }
@@ -3929,6 +3956,7 @@ impl Server {
         }
         *lock(&pane.parent_pane) = Some(parent);
         self.tell_everyone(&Reply::Parent { pane: id, parent: Some(parent) });
+        self.lineage_adopted(&pane, parent);
         Ok(())
     }
 
@@ -5087,6 +5115,7 @@ fn wait_pane(server: Arc<Server>, pane: Arc<Pane>, mut child: Child) {
     if let Some(parent) = pane.parent() {
         server.note_feed(parent, pane.id, &called, FeedKind::Ended, None, None);
     }
+    server.lineage_ended(pane.id, false, Some(code));
     server.prune_tabs();
     server.notify_plugin_event(crate::plugin_proto::PluginEvent::PaneExited {
         pane: pane.id,
@@ -5182,6 +5211,8 @@ fn start_saving(server: &Arc<Server>) {
                     asked = Some(Instant::now());
                 }
                 keep_scrollback_in(&server, &config::data_dir(), lines, &mut cleared);
+                // What changed in who started whom since the last second is written, with the disk waited for here and never under a pane.
+                let _ = server.lineage_flush();
             }
         })
         .ok();
@@ -5376,6 +5407,8 @@ pub fn run_daemon() -> std::io::Result<()> {
     };
 
     let server = Server::new(true);
+    // Who started whom is read before any pane is: a helper that was open when the last server went is Lost, and a Manager is known again.
+    server.remember_in(&dir);
     let _ = server.plugin_host();
     install_shutdown_signals(&server);
     start_watching(&server);
@@ -5619,6 +5652,16 @@ mod held_input_tests;
 #[cfg(test)]
 #[path = "server_idem_pane_tests.rs"]
 mod idem_pane_tests;
+
+/// What the server keeps of who started whom (`lineage.json`, build62): a helper that starts, speaks and ends, the Manager's mark known again by its
+/// agent's session, and the helpers that are over, told to the windows of their Manager.
+#[path = "server_lineage.rs"]
+mod server_lineage;
+
+/// That memory at the server's doors: start, exit, close, a restart over the same folder, a Manager that comes back and the way back that is taken.
+#[cfg(test)]
+#[path = "server_lineage_tests.rs"]
+mod server_lineage_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
@@ -7367,6 +7410,7 @@ sleep 6
                 light: light::Light::new(),
                 quiet: quiet::Quiet::default(),
                 done_held: None,
+                closed: Vec::new(),
                 stop_clock: None,
             }),
             master: File::open("/dev/null").unwrap(),
