@@ -23,11 +23,10 @@ fn a_starfall_head_flies_to_the_left_about_three_cells_in_a_tenth_of_a_second_as
     for k in 0..400 {
         let t = k as f32 / 30.0;
         for row in 0..ROWS {
-            if let (Some(a), Some(b)) = (head_of(Show::Starfall, 5, t, row), head_of(Show::Starfall, 5, t + 0.1, row)) {
-                if a.abs_diff(b) <= 6 {
+            if let (Some(a), Some(b)) = (head_of(Show::Starfall, 5, t, row), head_of(Show::Starfall, 5, t + 0.1, row))
+                && a.abs_diff(b) <= 6 {
                     shifts.push(b as i32 - a as i32);
                 }
-            }
         }
     }
     assert!(shifts.len() >= 30, "heads are seen in {} pairs of frames", shifts.len());
@@ -45,15 +44,14 @@ fn a_starfall_tail_is_half_as_bright_four_cells_behind_its_head_and_goes_on_thin
     for k in 0..1_200 {
         let t = k as f32 / 30.0;
         for row in 0..ROWS {
-            if let Some(col) = head_of(Show::Starfall, 5, t, row) {
-                if col + 14 < COLS {
+            if let Some(col) = head_of(Show::Starfall, 5, t, row)
+                && col + 14 < COLS {
                     let picture = frame(Show::Starfall, 5, t, COLS);
                     let head = picture.at(col, row);
                     near += picture.at(col + 4, row) / head;
                     far += picture.at(col + 12, row) / head;
                     seen += 1;
                 }
-            }
         }
     }
     assert!(seen >= 20, "{seen} heads with room for a tail");
