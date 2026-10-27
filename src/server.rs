@@ -5709,6 +5709,10 @@ mod ended_unheard_tests;
 #[cfg(test)]
 #[path = "server_adoption_room_tests.rs"]
 mod adoption_room_tests;
+/// A real start with an `--idem` key puts its pane in the table, the key hands it back, and a pane that was closed starts a new one (fix94, t4).
+#[cfg(test)]
+#[path = "server_idem_real_tests.rs"]
+mod idem_real_tests;
 
 /// What the server keeps of who started whom (`lineage.json`, build62): a helper that starts, speaks and ends, the Manager's mark known again by its
 /// agent's session, and the helpers that are over, told to the windows of their Manager.
