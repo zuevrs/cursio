@@ -1,0 +1,94 @@
+//! The back and forward buttons of a mouse (b271) in the page of the browser panel: each does what the toolbar's arrow of that name does, and
+//! the other buttons of a mouse do nothing new. A script cannot press a button 4 or 5 of a mouse (the harness has the three), so these
+//! tests are the proof: the handler is called through the window's own input path with the events a mouse makes.
+use super::*;
+use crate::workspace::door_tests::{quiet_workspace, tab_of};
+use crate::workspace::popover_kit as kit;
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{AnyWindowHandle, InputEvent as _, NavigationDirection, TestAppContext};
+
+#[test]
+fn the_two_buttons_ask_what_the_arrows_ask_and_no_other_button_asks_anything() {
+    assert_eq!(navigation_cmd(MouseButton::Navigate(NavigationDirection::Back)), Some(Cmd::Back));
+    assert_eq!(navigation_cmd(MouseButton::Navigate(NavigationDirection::Forward)), Some(Cmd::Forward));
+    for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
+        assert_eq!(navigation_cmd(button), None, "{button:?}");
+    }
+}
+
+/// A window with the browser card open on a page that is live: the commands that the window sends come out of the receiver.
+fn open_page(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, mpsc::Receiver<Cmd>, std::os::unix::net::UnixStream) {
+    let (out_stream, in_stream) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
+    let _ = in_stream.set_nonblocking(true);
+    let (tx, rx) = mpsc::channel();
+    let conn = Conn::Live(Live {
+        link: Arc::new(Link::new(out_stream)),
+        out: tx,
+        queued: Arc::new(Mutex::new(VecDeque::new())),
+        _reading: Task::ready(()),
+    });
+    let (guard, handle, _view) = kit::window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[7500], "page", window, cx);
+        ws.browser.conn = conn;
+        ws.browser.at = At { tab: 1, url: "http://127.0.0.1:3000/".into(), title: "App".into(), loading: false };
+        ws.browser.used = true;
+        ws.browser.window_open = true;
+        ws.browser.open_tabs.insert(1);
+        ws.browser.active_tab = Some(1);
+        ws
+    });
+    (guard, handle, rx, in_stream)
+}
+
+/// A press and a release of `button` at this point of the window, as a mouse makes them.
+fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, button: MouseButton, (x, y): (f32, f32)) {
+    let position = gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y));
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_event(MouseDownEvent { button, position, modifiers: Default::default(), click_count: 1, first_mouse: false }.to_platform_input(), cx);
+        window.dispatch_event(MouseUpEvent { button, position, modifiers: Default::default(), click_count: 1 }.to_platform_input(), cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    cx.run_until_parked();
+}
+
+/// What came out of the receiver since it was last looked at, of the two commands that are about the page's history.
+fn history(rx: &mpsc::Receiver<Cmd>) -> Vec<Cmd> {
+    rx.try_iter().filter(|cmd| matches!(cmd, Cmd::Back | Cmd::Forward)).collect()
+}
+
+#[gpui_kit::test]
+fn the_buttons_of_a_mouse_send_what_the_toolbars_arrows_send(cx: &mut TestAppContext) {
+    let (_guard, handle, rx, _peer) = open_page(cx);
+    let spots = kit::spots(cx, handle, "browser-");
+    let [x, y, w, h] = *spots.get("browser-page").unwrap_or_else(|| panic!("the page is not drawn; what is: {:?}", spots.keys().collect::<Vec<_>>()));
+    let middle = (x + w / 2.0, y + h / 2.0);
+    assert!(spots.contains_key("browser-back") && spots.contains_key("browser-forward"), "the toolbar has its two arrows: {:?}", spots.keys().collect::<Vec<_>>());
+    history(&rx);
+
+    // What the arrows send is what the buttons are to send.
+    kit::click(cx, handle, "browser-", "browser-back");
+    kit::click(cx, handle, "browser-", "browser-forward");
+    let by_arrows = history(&rx);
+    assert_eq!(by_arrows, [Cmd::Back, Cmd::Forward], "the toolbar's arrows");
+
+    press(cx, handle, MouseButton::Navigate(NavigationDirection::Back), middle);
+    assert_eq!(history(&rx), [Cmd::Back], "the back button of a mouse");
+    press(cx, handle, MouseButton::Navigate(NavigationDirection::Forward), middle);
+    assert_eq!(history(&rx), [Cmd::Forward], "the forward button of a mouse");
+    press(cx, handle, MouseButton::Navigate(NavigationDirection::Back), middle);
+    press(cx, handle, MouseButton::Navigate(NavigationDirection::Forward), middle);
+    assert_eq!(history(&rx), by_arrows, "the two buttons in a row send what the two arrows do");
+}
+
+#[gpui_kit::test]
+fn a_button_pressed_off_the_page_does_not_go_back(cx: &mut TestAppContext) {
+    let (_guard, handle, rx, _peer) = open_page(cx);
+    let spots = kit::spots(cx, handle, "browser-");
+    let [x, y, w, h] = *spots.get("browser-page").expect("the page is drawn");
+    history(&rx);
+    // Above the page, over the toolbar, the button of a mouse is not the page's.
+    press(cx, handle, MouseButton::Navigate(NavigationDirection::Back), (x + w / 2.0, (y - 6.0).max(1.0)));
+    assert_eq!(history(&rx), Vec::<Cmd>::new(), "pressed over the toolbar, which is not the page (page at {x} {y} {w} {h})");
+}
