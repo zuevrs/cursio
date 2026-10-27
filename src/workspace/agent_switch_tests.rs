@@ -111,7 +111,7 @@ fn an_agent_is_the_one_a_conversation_names_by_its_name_its_id_or_as_the_same_pr
 }
 
 /// A config whose catalogue is three agents of its own: two whose program is `sh` and one whose program is nowhere. Nothing real is looked for.
-fn own_catalogue(ws: &mut Workspace) {
+pub(super) fn own_catalogue(ws: &mut Workspace) {
     ws.config.builtin_agents = Some(false);
     ws.config.default_chat_agent = Some("Alpha".to_string());
     let own = |name: &str, command: &str| AcpAgentConfig { name: name.to_string(), command: command.to_string(), ..Default::default() };

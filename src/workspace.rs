@@ -200,6 +200,8 @@ mod scrollback_alt_tests;
 mod scheme_menus_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod empty_note_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod agent_door_tip_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

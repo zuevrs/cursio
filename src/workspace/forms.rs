@@ -26,6 +26,8 @@ impl Workspace {
             // Whether the head of the pane has a hand-off door for this chat's agent: the row over the field of the empty Thread shows the agent
             // as that door, or as plain words where there is none.
             let door = workspace.clone();
+            // Whether a menu of this pane is open: the tip of the agent in that row stays away from the list that the name opened.
+            let open = workspace.clone();
             // The agents this Thread can be switched to (`chat_ui::agent_list`): the row `Agent` of the model's menu and the door at the name of the
             // agent both open it, and the window is the one that knows who is ready.
             let agents = workspace.clone();
@@ -46,6 +48,7 @@ impl Workspace {
                     cx,
                 );
                 chat.set_door_source(std::rc::Rc::new(move |cx: &gpui_kit::App| door.upgrade().is_some_and(|workspace| workspace.read(cx).has_head_door(id, cx))));
+                chat.set_menu_source(std::rc::Rc::new(move |cx: &gpui_kit::App| open.upgrade().is_some_and(|workspace| workspace.read(cx).pane_menu_is_open(id))));
                 chat.set_agents_source(std::rc::Rc::new(move |cx: &gpui_kit::App| agents.upgrade()?.read(cx).agent_list_for(id, cx)));
                 chat.set_branch_source(std::rc::Rc::new(move |cx: &gpui_kit::App| branch.upgrade()?.read(cx).branch_chip_of(id)));
                 chat.set_machine(self.machine.clone(), cx);
