@@ -188,7 +188,8 @@ fn the_help_of_each_command_that_starts_an_agent_says_what_a_helper_with_too_muc
 fn the_notes_and_the_skill_say_that_five_is_a_refusal_for_power_too_and_what_to_do_with_it() {
     let notes = NOTES.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
-        notes.contains("5 refused (by the orchestration caps, by an idempotence mismatch, or because a helper asked for more power than its Manager has)"),
+        // Mended for fix95 p3 (b318): the notes said "the orchestration caps", an old word; the setting is called Agents each.
+        notes.contains("5 refused (by the cap on agents each, by an idempotence mismatch, or because a helper asked for more power than its Manager has)"),
         "{notes}"
     );
     let skill = SKILL_MARKDOWN.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -199,7 +200,8 @@ fn the_notes_and_the_skill_say_that_five_is_a_refusal_for_power_too_and_what_to_
         // The exit code list of `wait`.
         "or a helper that asks for more power than its Manager has, refused by the server",
         // `worktree new`: where the old refusal exited 2.
-        "A refused start (the orchestration caps, or a helper that asks for more power than its Manager has) exits `5` and makes no worktree (the caps' refusal exited `2` here before); a wrong command exits `2`.",
+        // Mended for fix95 p3 (b318): "the orchestration caps" and "the caps' refusal" became the cap on agents each.
+        "A refused start (the cap on agents each, or a helper that asks for more power than its Manager has) exits `5` and makes no worktree (the cap's refusal exited `2` here before); a wrong command exits `2`.",
     ] {
         assert!(skill.contains(fact), "the skill does not say {fact:?}");
     }

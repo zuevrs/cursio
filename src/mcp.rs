@@ -782,8 +782,8 @@ pub fn pane_tools() -> Vec<Tool> {
         Tool::new(
             "pane_whoami",
             "Who this pane is",
-            "Which pane this agent runs in, its name, task, parent pane, child panes, subagent depth, and what is left \
-             of the orchestration caps.",
+            "Which pane this agent runs in, its name, task, parent pane, helpers, subagent depth, and what is left \
+             of the cap on agents each.",
             Group::Panes,
             Effect::Reads,
             vec![machine()],
@@ -1005,12 +1005,12 @@ pub fn pane_tools() -> Vec<Tool> {
         Tool::new(
             "pane_close",
             "End a pane",
-            "End a pane, and the program in it. With `subtree`, also ends any child panes started from it.",
+            "End a pane, and the program in it. With `subtree`, also ends any helpers started from it.",
             Group::Panes,
             Effect::Does,
             vec![
                 text("pane", PANE).must(),
-                yes("subtree", "Also end any child panes started from this pane."),
+                yes("subtree", "Also end any helpers started from this pane."),
                 machine(),
             ],
             |params| {
@@ -1179,12 +1179,12 @@ pub fn pane_tools() -> Vec<Tool> {
         Tool::new(
             "tab_close",
             "Close a tab group",
-            "End all panes of a tab group by its tab number or name. With `subtree`, also ends any child panes started from them.",
+            "End all panes of a tab group by its tab number or name. With `subtree`, also ends any helpers started from them.",
             Group::Panes,
             Effect::Does,
             vec![
                 text("tab", "The tab number from tab_list or pane_list, or the tab's name.").must(),
-                yes("subtree", "Also end any child panes started from the tab's panes."),
+                yes("subtree", "Also end any helpers started from the tab's panes."),
                 machine(),
             ],
             |params| {
@@ -3237,6 +3237,7 @@ mod tests {
     mod answer_guard;
     mod power_words;
     mod checks_wait;
+    mod old_words;
 
     fn words(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()
