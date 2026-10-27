@@ -27,6 +27,7 @@ fn go_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspa
     .expect("the window is open");
 }
 
+/// The strip is eased on the motion clock, which in a test runs on with the wall unless it is pinned (`step_clock_in_test`): pinned, it moves only by this.
 fn pass(cx: &mut TestAppContext, time: Duration) {
     cx.executor().advance_clock(time);
     crate::widgets::advance_clock(time);
@@ -43,6 +44,7 @@ fn rect(cx: &mut TestAppContext, view: &Entity<Workspace>, pane: PaneId) -> crat
 
 #[gpui_kit::test]
 fn the_keyboard_going_right_brings_a_strip_that_grows_from_the_left_end_of_the_new_pane_and_goes(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, view) = open(cx);
     assert!(stripe(cx, handle).is_none(), "nothing has moved yet");
     go_to(cx, handle, &view, 2);
@@ -63,6 +65,7 @@ fn the_keyboard_going_right_brings_a_strip_that_grows_from_the_left_end_of_the_n
 
 #[gpui_kit::test]
 fn the_keyboard_going_left_brings_a_strip_that_grows_from_the_right_end(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, view) = open(cx);
     go_to(cx, handle, &view, 2);
     pass(cx, Duration::from_millis(700));
