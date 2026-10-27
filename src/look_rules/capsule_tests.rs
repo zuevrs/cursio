@@ -81,7 +81,7 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/workspace/peek.rs", "dot 1, icon 2", "the marker track along a change, 4 points; the keyboard rings of the round close and step buttons, icon only"),
     ("src/workspace/peek/kit.rs", "icon 1", "the round remove cross of a diff comment, icon only"),
     ("src/workspace/rail_menus.rs", "disc 2", "the colour swatch of a tab's mark and its disc"),
-    ("src/workspace/sidebar.rs", "dot 3", "the split line, the news dot and the resize edge, dots or under 8 points"),
+    ("src/workspace/sidebar.rs", "dot 3, disc 3", "the split line, the news dot and the resize edge, dots or under 8 points; the ring, the dot and the empty ring of the colour swatches in the menu of a tab"),
     ("src/workspace/tab_hook.rs", "dot 1", "the drop line, 2 points"),
     ("src/workspace/zoom.rs", "state 1, dot 1", "the Zoomed chip says a state, and its dot"),
 ];
