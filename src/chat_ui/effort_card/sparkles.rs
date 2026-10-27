@@ -48,24 +48,28 @@ pub struct DottedRay {
 }
 
 /// What a kind of show makes of the grammar, from the video's own window of it: how many of the slots of the schedule are lit (1 all), the shares of
-/// the glyphs as running sums (asterisk, then plus, then cross; what is left of 1 is dots), and how many dotted rays a landing throws and in which
-/// seconds they are born.
+/// the glyphs as running sums (asterisk, then plus, then cross; what is left of 1 is dots), how many dotted rays a landing throws, in which seconds
+/// they are born and how long each lives, and the lone specks (tiny dots) that the detector counts besides the icons: from when to when, one each how
+/// many seconds (`specks`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Flavour {
     pub density: f32,
     pub shares: [f32; 3],
     pub rays: usize,
     pub rays_born: (f32, f32),
+    pub ray_life: f32,
+    pub specks: (f32, f32, f32),
 }
 
-/// Ultrathink's window (2.45 s of the video, which the five kinds that have no window of their own take too): one or two dotted rays in 0.3 to 0.6 s.
-pub const ULTRATHINK: Flavour = Flavour { density: 1.0, shares: [0.60, 0.80, 0.95], rays: 2, rays_born: (0.30, 0.60) };
-/// Comet's window (15.65 s): no icon but a few lone white specks, and the rays that Comet has of its own (`rays`) are not these.
-pub const COMET: Flavour = Flavour { density: 0.25, shares: [0.10, 0.20, 0.30], rays: 0, rays_born: (0.0, 0.0) };
-/// Starfall's window (24.45 s): a few pluses, and four or five dotted rays in 0.22 to 0.55 s.
-pub const STARFALL: Flavour = Flavour { density: 0.5, shares: [0.15, 0.85, 0.92], rays: 5, rays_born: (0.22, 0.55) };
-/// Eureka's window (37.95 s): a few icons, and five to seven dotted rays in the first 0.35 s.
-pub const EUREKA: Flavour = Flavour { density: 0.35, shares: [0.40, 0.60, 0.75], rays: 6, rays_born: (0.0, 0.35) };
+/// Ultrathink's window (2.45 s of the video, which the five kinds that have no window of their own take too): one or two dotted rays in 0.3 to 0.6 s,
+/// and a speck now and then (the video's detector finds as many dots as icons there).
+pub const ULTRATHINK: Flavour = Flavour { density: 1.0, shares: [0.60, 0.80, 0.95], rays: 2, rays_born: (0.30, 0.60), ray_life: 0.55, specks: (0.10, 1.25, 0.15) };
+/// Comet's window (15.65 s): no icon but a few lone white specks, mostly from 0.6 s on, and the rays that Comet has of its own (`comet_dots`) are not these.
+pub const COMET: Flavour = Flavour { density: 0.25, shares: [0.10, 0.20, 0.30], rays: 0, rays_born: (0.0, 0.0), ray_life: 0.0, specks: (0.55, 1.45, 0.11) };
+/// Starfall's window (24.45 s): a few pluses, and five dotted rays that stand from 0.12 s to a second and a bit.
+pub const STARFALL: Flavour = Flavour { density: 0.5, shares: [0.15, 0.85, 0.92], rays: 5, rays_born: (0.12, 0.34), ray_life: 0.80, specks: (0.20, 0.80, 0.12) };
+/// Eureka's window (37.95 s): a few icons, and seven dotted rays in the first 0.15 s that are gone by 0.7 s.
+pub const EUREKA: Flavour = Flavour { density: 0.35, shares: [0.40, 0.60, 0.75], rays: 7, rays_born: (0.0, 0.15), ray_life: 0.55, specks: (0.05, 0.40, 0.07) };
 
 /// The grammar of a kind of show: the video's window where it has one and Ultrathink's where it has none.
 pub fn flavour(show: Show) -> Flavour {
@@ -218,17 +222,18 @@ pub fn strokes(glyph: Glyph, size: f32, turn: f32) -> Vec<((f32, f32), (f32, f32
         .collect()
 }
 
-/// How long a dotted ray lives, how soon it comes up and how long it holds, in seconds, and how strong it is at its fullest.
-pub const RAY_LIFE: f32 = 0.55;
-pub const RAY_COME: f32 = 0.08;
+/// How soon a dotted ray comes up and how long it holds, in seconds (how long it lives is the kind's own, `Flavour::ray_life`), and how strong it is at
+/// its fullest. The video's rows are three dots, 6.2 to 6.4 points from the first to the last, and as bright as an icon (the first count of build73
+/// had them at half that strength and four to six dots long, and the detector found two of the video's seven).
+pub const RAY_COME: f32 = 0.06;
 pub const RAY_HOLD: f32 = 0.15;
-pub const RAY_PEAK: f32 = 0.5;
-/// How far apart the dots of a ray are (three points in the video, to within a tenth), how far from the middle of the handle the first one stands,
+pub const RAY_PEAK: f32 = 0.85;
+/// How far apart the dots of a ray are (3.1 points in the video, to within a tenth), how far from the middle of the handle the first one stands,
 /// least and most, how many dots a ray has, least and most, and how wide a dot is.
-pub const RAY_PITCH: f32 = 3.05;
+pub const RAY_PITCH: f32 = 3.1;
 pub const RAY_FROM: (f32, f32) = (14.0, 18.0);
-pub const RAY_DOTS: (usize, usize) = (4, 6);
-pub const RAY_DOT: f32 = 1.1;
+pub const RAY_DOTS: (usize, usize) = (3, 3);
+pub const RAY_DOT: f32 = 1.4;
 
 /// Comet's eight faint rays, which in the video are rows of tiny dots (three, outer one brightest) at 45 degrees apart round the head that stand
 /// out at the peaks of the head's glow and are all but gone between them: how many, how many dots, how far from the middle of the handle the first
@@ -236,8 +241,8 @@ pub const RAY_DOT: f32 = 1.1;
 pub const COMET_RAYS: usize = 8;
 pub const COMET_DOTS: usize = 3;
 pub const COMET_FROM: f32 = 15.5;
-pub const COMET_REST: f32 = 0.10;
-pub const COMET_PEAK: f32 = 0.50;
+pub const COMET_REST: f32 = 0.04;
+pub const COMET_PEAK: f32 = 0.28;
 
 /// Comet's dotted rays at `t` seconds of its clock: the glow's own clock (`arrival::breathe`) says how near a peak it is, and each ray twinkles a little
 /// on its own.
@@ -267,12 +272,47 @@ pub fn dotted_rays(seed: u64, since: Option<f32>, flavour: Flavour) -> Vec<Dotte
             let id = i as u64;
             let born = between(flavour.rays_born, (i as f32 + unit(seed, 98, id, 0)) / flavour.rays as f32);
             let age = since - born;
-            if !(0.0..RAY_LIFE).contains(&age) {
+            if !(0.0..flavour.ray_life).contains(&age) {
                 return None;
             }
-            let alpha = RAY_PEAK * smooth(age / RAY_COME) * (1.0 - smooth((age - RAY_HOLD) / (RAY_LIFE - RAY_HOLD)));
+            let alpha = RAY_PEAK * smooth(age / RAY_COME) * (1.0 - smooth((age - RAY_HOLD) / (flavour.ray_life - RAY_HOLD)));
             let dots = RAY_DOTS.0 + (unit(seed, 99, id, 0) * (RAY_DOTS.1 - RAY_DOTS.0 + 1) as f32) as usize;
             Some(DottedRay { angle: phase + GOLDEN * i as f32, from: between(RAY_FROM, unit(seed, 100, id, 0)), dots: dots.min(RAY_DOTS.1), alpha })
+        })
+        .collect()
+}
+
+/// How long a speck lives, least and most, and how strong it is at its fullest. A speck is a lone tiny dot: in the video's windows the detector finds
+/// as many dots as it finds icons (a half of Ultrathink's, nine in ten of Starfall's, all but all of Eureka's), and the icons of the schedule above
+/// are only the glyphs of them.
+pub const SPECK_LIFE: (f32, f32) = (0.35, 0.55);
+pub const SPECK_PEAK: (f32, f32) = (0.55, 0.95);
+/// The most specks that are alight at once.
+pub const SPECK_MOST: usize = 10;
+
+/// The lone specks of a landing, `t` seconds after the handle came: one each `every` seconds (a little early or late) from the kind's `from` to its
+/// `to`, each up in a twentieth of a second 14 to 26 points from the middle of the handle, drifting out and gone in about half a second. They belong
+/// to a landing that was seen, as the wave does.
+pub fn specks(seed: u64, t: f32, landed: bool, flavour: Flavour) -> Vec<Twinkler> {
+    let (from, to, every) = flavour.specks;
+    if !landed || t < from || every <= 0.0 {
+        return Vec::new();
+    }
+    let last = (((to - from) / every).floor() as i64).max(0);
+    let phase = TAU * unit(seed, 101, 0, 0);
+    (0..=last)
+        .filter_map(|k| {
+            let id = k as u64;
+            let born = from + every * k as f32 + 0.4 * every * (unit(seed, 102, id, 0) - 0.5);
+            let life = between(SPECK_LIFE, unit(seed, 103, id, 0));
+            let age = t - born;
+            if !(0.0..life).contains(&age) {
+                return None;
+            }
+            let alpha = between(SPECK_PEAK, unit(seed, 104, id, 0)) * smooth(age / 0.05) * (1.0 - smooth((age - 0.4 * life) / (0.6 * life)));
+            let radius = between(FIRST_R, unit(seed, 105, id, 0)) + between(DRIFT, unit(seed, 106, id, 0)) * age;
+            let angle = phase + GOLDEN * (k as f32 + 3.0) + 0.5 * (unit(seed, 107, id, 0) - 0.5);
+            Some(Twinkler { dx: radius * angle.cos(), dy: radius * angle.sin(), size: DOT, alpha, turn: 0.0, glyph: Glyph::Dot, warm: 0.0 })
         })
         .collect()
 }

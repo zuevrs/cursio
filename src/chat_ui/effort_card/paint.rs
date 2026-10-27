@@ -153,6 +153,9 @@ fn reveal(x: f32, front: f32) -> f32 {
     u * u * (3.0 - 2.0 * u)
 }
 
+/// How much of its light a cell at the far end of the track keeps against one at the handle (see `grid`).
+const FALL_FAR: f32 = 0.70;
+
 /// The grid of the show in `bounds`, which is the whole track: a cell for each light of `cells`, and over them the light that the hot cells give
 /// to what is round them (the window's own blurred shadow of a box, two layers of it for each cell that glows, kept inside the track). The ground
 /// the cells are lit on is the track's own (`paint` lays it first), and a sweep that has brought in only some of the grid clips this with a content mask.
@@ -162,9 +165,12 @@ fn grid(cells: &engine::Cells, c: &Colours, bounds: Bounds<Pixels>, front: f32, 
     // The cells: a grid centred in the track, its rows centred in the height.
     let top = height / 2.0 - ROWS as f32 * PITCH / 2.0 + (PITCH - CELL) / 2.0;
     let left = (width - cells.cols as f32 * PITCH) / 2.0 + (PITCH - CELL) / 2.0;
+    // The video's grid is dimmer towards the far end of the track: its near third is 1.66 times as bright as its far third, where the engines' own grids
+    // fall off by 1.2 or so (`build73_effort_signatures`, t3). One gain for every kind, `FALL_FAR` at the far end and 1 at the handle.
+    let lit = |col: usize, row: usize| cells.at(col, row) * (FALL_FAR + (1.0 - FALL_FAR) * (col as f32 + 1.0) / cells.cols as f32);
     let colour = |col: usize, row: usize| match rainbow {
-        Some(t) => c.cell_rainbow(cells.at(col, row), name::grid_hue(col, t)),
-        None => c.cell(cells.at(col, row)),
+        Some(t) => c.cell_rainbow(lit(col, row), name::grid_hue(col, t)),
+        None => c.cell(lit(col, row)),
     };
     for col in 0..cells.cols {
         let brought_in = reveal(left + col as f32 * PITCH + CELL / 2.0, front);
@@ -180,7 +186,7 @@ fn grid(cells: &engine::Cells, c: &Colours, bounds: Bounds<Pixels>, front: f32, 
         for col in 0..cells.cols {
             let brought_in = reveal(left + col as f32 * PITCH + CELL / 2.0, front);
             for row in 0..ROWS {
-                let heat = colours::heat(cells.at(col, row)) * brought_in;
+                let heat = colours::heat(lit(col, row)) * brought_in;
                 if heat <= 0.02 {
                     continue;
                 }
@@ -218,8 +224,8 @@ const FADE_LEN: f32 = 130.0;
 const FILL_CURVE: f32 = 0.55;
 const FILL_PIECES: [f32; 4] = [0.0, 0.15, 0.40, 1.0];
 /// How strong the dot of a stop that the fill has passed is at the most, 0 to 1 (the video's reads about half as bright above the fill as a dot of
-/// ours that came to full: 90 in luminance over the fill against 183).
-const PASSED_DOT: f32 = 0.5;
+/// ours that came to full: 90 in luminance over the fill against 183; at 0.5 ours read 127, so `build73_effort_signatures` (t3) took it to 0.35).
+const PASSED_DOT: f32 = 0.35;
 
 /// The fill `along` the fade (0 the thin end, 1 the handle): its colour and its strength on the curve, `left` of them while the dark ground of the
 /// show has not taken the place of the fill.
@@ -583,7 +589,8 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
             (ray.from, ray.alpha) = (ray.from * reach, ray.alpha * strength);
         }
         paint_dotted(window, centre, &dotted, tint);
-        for icon in sparkles::twinklers(show.seed, show.t, show.landed, grammar) {
+        let icons = sparkles::twinklers(show.seed, show.t, show.landed, grammar).into_iter().chain(sparkles::specks(show.seed, show.t, show.landed, grammar));
+        for icon in icons {
             let icon = Twinkler { dx: icon.dx * reach, dy: icon.dy * reach, alpha: icon.alpha * strength, ..icon };
             twinkler(window, centre, &icon, theme::mix(tint, c.cell_hot, 0.5 * icon.warm));
         }

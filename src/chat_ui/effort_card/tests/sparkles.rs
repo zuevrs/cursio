@@ -205,7 +205,8 @@ fn a_landing_throws_the_dotted_rays_of_its_window_and_they_are_gone_in_a_second_
     for seed in SEEDS {
         assert!((1..=2).contains(&dotted_rays(seed, Some(0.58), ULTRATHINK).len()), "Ultrathink at 0.58 s");
         assert!((4..=5).contains(&dotted_rays(seed, Some(0.55), STARFALL).len()), "Starfall at 0.55 s");
-        assert!((5..=6).contains(&dotted_rays(seed, Some(0.35), EUREKA).len()), "Eureka at 0.35 s");
+        // MENDED for build73 (t1, second look): the detector finds seven rays of Eureka at the most in the video, and ours had two; now seven are born in 0.15 s.
+        assert_eq!(dotted_rays(seed, Some(0.35), EUREKA).len(), 7, "Eureka at 0.35 s");
         assert!(dotted_rays(seed, Some(1.3), STARFALL).is_empty() && dotted_rays(seed, Some(1.3), EUREKA).is_empty() && dotted_rays(seed, Some(1.3), ULTRATHINK).is_empty());
         assert!(dotted_rays(seed, None, EUREKA).is_empty(), "no landing, no rays");
         assert!(dotted_rays(seed, Some(0.5), COMET).is_empty(), "Comet has rays of its own and not these");
@@ -245,12 +246,44 @@ fn comets_eight_dotted_rays_stand_out_at_the_peaks_of_the_glow_and_are_all_but_g
         assert_eq!(peak.len(), COMET_RAYS);
         assert!(peak.iter().all(|ray| ray.dots == COMET_DOTS && (ray.from - COMET_FROM).abs() < 1e-4));
         let (top, rest) = (peak.iter().map(|ray| ray.alpha).fold(0.0, f32::max), trough.iter().map(|ray| ray.alpha).fold(0.0, f32::max));
-        assert!(top > 0.30 && top <= COMET_PEAK + 1e-4, "seed {seed}: the rays reach {top} at a peak");
+        // MENDED for build73 (t1, second look): the video's Comet rays are below the detector's threshold (it counts 2 to 4 round the handle, ours counted 10 to 12
+        // at the first crest), so the peak is 0.28 and not 0.5.
+        assert!(top > 0.18 && top <= COMET_PEAK + 1e-4, "seed {seed}: the rays reach {top} at a peak");
         assert!(rest < 0.14 && rest > 0.0, "seed {seed}: the rays are {rest} at a trough");
         let mut angles: Vec<f32> = peak.iter().map(|ray| ray.angle.rem_euclid(std::f32::consts::TAU)).collect();
         angles.sort_by(|a, b| a.partial_cmp(b).unwrap());
         for pair in angles.windows(2) {
             assert!((pair[1] - pair[0] - std::f32::consts::FRAC_PI_4).abs() < 0.2, "the eight stand about 45 degrees apart: {angles:?}");
         }
+    }
+}
+
+#[test]
+fn the_specks_of_a_landing_are_tiny_dots_that_come_in_a_twentieth_of_a_second_and_go_in_half_of_one() {
+    // measure2.tsv: the detector finds as many dots as icons in Ultrathink's window, nine in ten in Starfall's and all but all in Eureka's. A speck is
+    // 1.7 points wide, 14 to 26 points from the middle of the handle, lives 0.35 to 0.55 s, never more than `SPECK_MOST` at once and only after a landing.
+    for seed in SEEDS {
+        for flavour in [ULTRATHINK, COMET, STARFALL, EUREKA] {
+            let mut most = 0;
+            for k in 0..220 {
+                let t = k as f32 * 0.01;
+                let list = specks(seed, t, true, flavour);
+                most = most.max(list.len());
+                assert!(list.len() <= SPECK_MOST, "seed {seed} at {t} s: {} specks", list.len());
+                for one in &list {
+                    assert!(one.glyph == Glyph::Dot && (one.size - DOT).abs() < 1e-6 && one.warm == 0.0 && (0.0..=1.0).contains(&one.alpha), "{one:?}");
+                    let far = one.dx.hypot(one.dy);
+                    assert!((FIRST_R.0 - 0.01..=FIRST_R.1 + DRIFT.1 * SPECK_LIFE.1 + 0.01).contains(&far), "{one:?} is {far} points from the handle");
+                }
+                assert!(specks(seed, t, false, flavour).is_empty(), "no landing, no specks");
+            }
+            assert!(most >= 1, "seed {seed}: {flavour:?} has specks at some moment");
+            assert!(specks(seed, -0.1, true, flavour).is_empty() && specks(seed, 3.0, true, flavour).is_empty(), "none before the landing and none after the second and a half");
+        }
+        // Ultrathink's window has two or three alight at 0.2 to 1.1 s (the detector's dots), Comet's none before 0.55 s and several at 1.0 s.
+        for t in [0.3_f32, 0.6, 0.9] {
+            assert!((1..=4).contains(&specks(seed, t, true, ULTRATHINK).len()), "seed {seed}: Ultrathink at {t} s");
+        }
+        assert!(specks(seed, 0.4, true, COMET).is_empty() && specks(seed, 1.0, true, COMET).len() >= 3, "seed {seed}: Comet's specks come late");
     }
 }
