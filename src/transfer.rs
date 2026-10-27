@@ -257,6 +257,11 @@ pub fn prepare_fetch(ssh: &dyn Ssh, host: &str, typed: &str, into: &Path) -> Res
     if !is_file_name(name) {
         return Err(format!("{} has a name that cannot be a file here.", found.path));
     }
+    // The far end only puts the home folder in front of what was typed, so the last name is the one that was typed. One that answers
+    // with another name is not the file that was asked about, and a name it picked is not made a file here (`.bash_profile` for `notes.txt`).
+    if name != base_of(typed.trim()) {
+        return Err(format!("{host} did not answer as it should."));
+    }
     if !into.is_dir() {
         return Err(format!("The folder {} is not there. Cursio does not make folders: make it first.", into.display()));
     }
