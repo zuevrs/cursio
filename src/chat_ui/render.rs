@@ -380,6 +380,8 @@ impl Render for ChatView {
                 }
             }))
             .capture_action(cx.listener(|this, _: &Escape, window, cx| {
+                // When Escape was pressed before, if it did nothing: only two that did nothing, one soon after the other, are a double Escape.
+                let before = this.last_escape.take();
                 // The bar over a selection is up: Escape takes it away, and does not stop the agent.
                 if this.close_selection_bar(window, cx) {
                     cx.stop_propagation();
@@ -398,6 +400,18 @@ impl Render for ChatView {
                 if this.empty && this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || log.asked().is_some()) {
                     this.stop(cx);
                     cx.stop_propagation();
+                    return;
+                }
+                // Escape twice on an empty field of an omp Thread is its rewind (`doubleEscapeAction`). The first one stays what it was: nothing.
+                if this.empty && this.is_omp_thread(cx) {
+                    let now = widgets::now();
+                    if omp_sheets::escape_twice(before, now) {
+                        if this.open_rewind_by_key(window, cx) {
+                            cx.stop_propagation();
+                        }
+                    } else {
+                        this.last_escape = Some(now);
+                    }
                 }
             }))
             .capture_action(cx.listener(|this, _: &Paste, window, cx| {

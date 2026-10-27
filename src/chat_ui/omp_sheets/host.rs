@@ -30,12 +30,19 @@ pub(in crate::chat_ui) fn settings_door_calls() -> usize {
 pub(in crate::chat_ui) const RESUME: &str = "omp-resume";
 pub(in crate::chat_ui) const MODELS: &str = "omp-models";
 pub(in crate::chat_ui) const HISTORY: &str = "omp-history";
+pub(in crate::chat_ui) const TREE: &str = "omp-tree";
 
 impl ChatView {
     /// What the sheet says, for a test: nothing while it is shut.
     #[cfg(test)]
     pub fn picker_sheet_report(&self, cx: &App) -> Option<String> {
         self.picker_sheet.as_ref().map(|open| open.sheet.read(cx).report(cx))
+    }
+
+    /// The rows of the sheet as they stand (how far in, whether quiet, the words of its badges, its label), for a test: none while it is shut.
+    #[cfg(test)]
+    pub fn picker_sheet_rows(&self, cx: &App) -> Vec<(usize, bool, Vec<String>, String)> {
+        self.picker_sheet.as_ref().map(|open| open.sheet.read(cx).rows_standing()).unwrap_or_default()
     }
 
     /// Whether the keyboard is in the sheet's search, for a test: where it is not, Escape and Return are not the sheet's.
@@ -69,6 +76,8 @@ impl ChatView {
             crate::chat_offer::Sheet::Resume => self.open_resume_sheet(words, window, cx),
             crate::chat_offer::Sheet::Settings => self.open_settings_by_command(window, cx),
             crate::chat_offer::Sheet::History => self.open_history_sheet(words, window, cx),
+            crate::chat_offer::Sheet::Tree => self.open_tree_sheet(false, words, window, cx),
+            crate::chat_offer::Sheet::Branch => self.open_tree_sheet(true, words, window, cx),
         }
     }
 
@@ -284,6 +293,7 @@ impl ChatView {
             }
             Some(MODELS) => self.use_model(&id, window, cx),
             Some(HISTORY) => self.insert_prompt(id, window, cx),
+            Some(TREE) => self.go_back_to_turn(id, window, cx),
             _ => {}
         }
     }

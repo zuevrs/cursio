@@ -256,6 +256,9 @@ pub enum RpcCommand {
     },
     #[serde(rename = "get_branch_messages", alias = "get_fork_messages")]
     GetForkMessages,
+    /// The tree of the session, every entry with its children inside it (omp's `/tree` and `/branch`): its answer is nested deeper than a
+    /// parser takes, and is read by `omp_tree`, never as a frame.
+    GetTree,
     SwitchSession {
         #[serde(rename = "sessionPath")]
         session_path: String,
@@ -344,6 +347,7 @@ impl RpcCommand {
             RpcCommand::Fork { .. } => "fork",
             RpcCommand::Branch { .. } => "branch",
             RpcCommand::GetForkMessages => "get_branch_messages",
+            RpcCommand::GetTree => "get_tree",
             RpcCommand::SwitchSession { .. } => "switch_session",
             RpcCommand::SetSessionName { .. } => "set_session_name",
             RpcCommand::NewSession { .. } => "new_session",
@@ -2920,6 +2924,10 @@ pub struct OmpRpcBridge {
     pending_fast: Option<bool>,
     pending_fork_acp_id: Option<Value>,
     pending_branch_turn: Option<usize>,
+    /// The turns of the way were asked for, for the tree window (`get_branch_messages`): the answer is the window's, and no rewind's.
+    tree_way_pending: bool,
+    /// The turns of the way that the window was last told: what is told again with the reason where the whole tree cannot be read.
+    tree_way: Vec<crate::chat::TreeTurn>,
     deferred_after_branch: Vec<RpcCommand>,
     pending_goal_acp_id: Option<Value>,
     pending_elicit: HashMap<u64, ExtensionUiRequest>,
@@ -2966,6 +2974,8 @@ impl OmpRpcBridge {
             pending_fast: None,
             pending_fork_acp_id: None,
             pending_branch_turn: None,
+            tree_way_pending: false,
+            tree_way: Vec::new(),
             deferred_after_branch: Vec::new(),
             pending_goal_acp_id: None,
             pending_elicit: HashMap::new(),
@@ -3129,6 +3139,12 @@ impl OmpRpcBridge {
         for (_, cancel) in self.in_flight_host_tools.drain() {
             cancel.store(true, std::sync::atomic::Ordering::Relaxed);
         }
+    }
+
+    /// What the window is told of the tree (`omp_tree`, which the engine makes `Event::Tree`): the turns, whether they are all of the tree or only the
+    /// way to where the session is, and why the tree could not be read.
+    fn tree_update(&self, turns: Vec<crate::chat::TreeTurn>, complete: bool, error: Option<String>) -> Message {
+        session_update_notice(&self.session_id, json!({"sessionUpdate": "omp_tree", "turns": turns, "complete": complete, "error": error}))
     }
 
     /// Rewinds the active `omp --mode rpc` session in place to the `user_turn_index`-th user message
@@ -3370,6 +3386,16 @@ impl OmpRpcBridge {
                     "omp/models" => {
                         self.send_cmd(RpcCommand::GetAvailableModels, &mut to_rpc);
                     }
+                    // The tree window opened: the turns of the way are asked for first (a short answer, which the window shows at once) and the
+                    // whole tree after it (a long one, whose line may be over the bound and then never comes). A rewind in flight owns
+                    // `get_branch_messages`, and the way is left to the tree.
+                    "omp/tree" => {
+                        if self.pending_branch_turn.is_none() && !self.tree_way_pending {
+                            self.tree_way_pending = true;
+                            self.send_cmd(RpcCommand::GetForkMessages, &mut to_rpc);
+                        }
+                        self.send_cmd(RpcCommand::GetTree, &mut to_rpc);
+                    }
                     "omp/branch" | "omp/truncate" => {
                         if let Some(idx) = params
                             .get("userTurnIndex")
@@ -3471,6 +3497,21 @@ impl OmpRpcBridge {
     pub fn from_rpc_defer_host_tool(&mut self, line: &str) -> (Vec<String>, Vec<Message>, Option<PendingHostToolCall>) {
         let mut to_rpc = Vec::new();
         let mut to_engine = Vec::new();
+        // The tree is nested deeper than the parser takes (a session of a hundred turns is some five hundred levels): it is read by the scanner of
+        // `omp_tree` before anything is parsed, and goes to the window as turns.
+        if let Some(answer) = super::omp_tree::answer(line) {
+            if let Some(id) = super::omp_tree::request_id(line) {
+                self.req_commands.remove(id);
+            }
+            let (turns, error) = match answer {
+                super::omp_tree::Answer::Read(turns) if !turns.is_empty() => (turns, None),
+                // A tree with no turn that the person wrote, where the way had some, is a tree that was not understood: the way stands.
+                super::omp_tree::Answer::Read(_) => (self.tree_way.clone(), None),
+                super::omp_tree::Answer::Failed(words) => (self.tree_way.clone(), Some(words)),
+            };
+            to_engine.push(self.tree_update(turns, true, error));
+            return (to_rpc, to_engine, None);
+        }
         let Some(frame) = parse_stdout_frame(line) else {
             return (to_rpc, to_engine, None);
         };
@@ -4194,7 +4235,13 @@ impl OmpRpcBridge {
                 }
             }
             "get_branch_messages" | "get_fork_messages" => {
-                if let Some(turn_idx) = self.pending_branch_turn.take() {
+                if self.pending_branch_turn.is_none() && std::mem::take(&mut self.tree_way_pending) {
+                    // The way for the tree window. A failure says nothing: the whole tree is still on its way, and the window waits for it.
+                    if resp.success {
+                        self.tree_way = resp.data.as_ref().and_then(|d| d.get("messages")).map(super::omp_tree::way_of).unwrap_or_default();
+                        to_engine.push(self.tree_update(self.tree_way.clone(), false, None));
+                    }
+                } else if let Some(turn_idx) = self.pending_branch_turn.take() {
                     if resp.success
                         && let Some(entry_id) = resp
                             .data

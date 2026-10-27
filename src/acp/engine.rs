@@ -997,6 +997,9 @@ impl Engine {
             }
             // What it says is kept as the roster (`Telling::roster`), and is no part of the conversation.
             chat::Event::Subagents { .. } => {}
+            // The tree is read when a window asks and is told to it that asked: a window that comes later asks for itself, and is not
+            // told a tree that the session has moved on from.
+            chat::Event::Tree { .. } => {}
             chat::Event::ModelFacts { append, .. } => {
                 if !*append {
                     self.chat.models.clear();
@@ -1298,6 +1301,11 @@ impl Engine {
             chat::Input::ReadModels => {
                 if self.opts.omp_rpc {
                     out.push(Out::Agent(notice("omp/models", json!({}))));
+                }
+            }
+            chat::Input::ReadTree => {
+                if self.opts.omp_rpc {
+                    out.push(Out::Agent(notice("omp/tree", json!({}))));
                 }
             }
         }

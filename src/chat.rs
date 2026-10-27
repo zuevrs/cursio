@@ -475,6 +475,50 @@ pub enum Event {
         #[serde(default)]
         append: bool,
     },
+    /// What the person asked in the session, as omp keeps it in a tree (`get_tree`: omp's `/tree` and `/branch`), each turn with the one it
+    /// follows and whether it is on the way to where the session is now. In groups that each fit in one event, the first replacing what was told
+    /// and the others adding to it (`append`). `complete` is false for the first reading, which is only the turns of the way (omp's answer to the
+    /// whole tree can be long, and is waited for), and `error` is why the tree could not be read. No part of the conversation, and not kept for a
+    /// window that comes later: a window asks for it (`Input::ReadTree`) when it wants it.
+    Tree {
+        turns: Vec<TreeTurn>,
+        #[serde(default)]
+        append: bool,
+        #[serde(default)]
+        complete: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+}
+
+/// One thing that the person asked, in the tree of a session (`Event::Tree`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct TreeTurn {
+    /// omp's name for the entry: what `branch` is given to go back to it.
+    pub id: String,
+    /// The turn of the person that this one follows, none for the first of a branch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    /// What was asked, cut to what a row can show.
+    #[serde(default)]
+    pub text: String,
+    /// When it was asked, in milliseconds since 1970, where the entry says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<u64>,
+    /// It is on the way from the start of the session to where the session is now: the Thread is made of these.
+    #[serde(default)]
+    pub on_path: bool,
+}
+
+/// What a window has been told of the tree of the session (`Event::Tree`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Tree {
+    /// How many groups have been told: a window that shows the tree reads it again when this moves.
+    pub seq: u64,
+    pub turns: Vec<TreeTurn>,
+    /// The whole tree is here, and not only the way.
+    pub complete: bool,
+    pub error: Option<String>,
 }
 
 /// What an agent says of one of its models beside its name (`Event::ModelFacts`; `acp::omp_facts` reads omp's catalog into it). A figure that was not
@@ -780,6 +824,9 @@ pub enum Input {
     /// Read the agent's list of models again (omp's model window asks when it opens: a sign-in made since the Thread began adds models). The
     /// list comes back as the facts of the models do (`Event::ModelFacts`); only omp's bridge takes it, any other agent has nothing to read.
     ReadModels,
+    /// Read the tree of the session (omp's `/tree` and `/branch` windows ask when they open): the turns of the way come first and the whole tree
+    /// after them, as `Event::Tree`. Only omp's bridge takes it, any other agent has no tree to read.
+    ReadTree,
 }
 
 /// An event as it is written on the screen, where only a window that knows of
@@ -1148,6 +1195,8 @@ pub struct ChatLog {
     pub quiet: Vec<(QuietKey, Quiet)>,
     /// What the agent says of each of its models (`Event::ModelFacts`), in the order it gave them; none for an agent that says nothing.
     pub model_facts: Vec<ModelFact>,
+    /// What the agent said of the tree of the session the last time it was asked (`Event::Tree`); none before it is asked.
+    pub tree: Option<Tree>,
     /// The provider made a request fail and omp waits to ask again (`omp_rpc::RetryNotice`): the working line says so while this is some.
     /// The notice itself comes as a thought (or as a note) and is never kept as one; the next thing the agent says or does clears it.
     pub retry: Option<crate::acp::omp_rpc::RetryNotice>,
@@ -1360,6 +1409,12 @@ impl ChatLog {
                 } else {
                     self.model_facts = models;
                 }
+            }
+            Event::Tree { turns, append, complete, error } => {
+                let seq = self.tree.as_ref().map_or(0, |tree| tree.seq) + 1;
+                let mut all = if append { self.tree.take().map(|tree| tree.turns).unwrap_or_default() } else { Vec::new() };
+                all.extend(turns);
+                self.tree = Some(Tree { seq, turns: all, complete, error });
             }
             Event::Hello { who, cwd, ready, session } => {
                 // What was said about how it goes with starting (that it waits for a session to be let go of) is not of
