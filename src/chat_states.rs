@@ -601,8 +601,11 @@ const SKELETON_BAR: f32 = 8.0;
 /// not alike on purpose: it is a thread that is coming, and not a ruled page.
 const SKELETON_GROUPS: [&[f32]; 2] = [&[1.0, 0.94, 0.58], &[0.84, 0.36]];
 
-/// Whether a state is drawn with the skeleton under its words: only the wait for a session is. A failure keeps its words and its way to
-/// the agent's own screen and nothing moves in it; the others have nothing coming.
+/// Whether a state is drawn with the skeleton under its words: only the wait for a session is (`States::loading` draws it, and no other room
+/// does). A failure keeps its words and its way to the agent's own screen and nothing moves in it; the others have nothing coming. The
+/// window does not read this since g1 (the skeleton asks for its frames by its own timer, `paced_skeleton`), so it is for the test that
+/// says which states those are, and is compiled for tests only.
+#[cfg(test)]
 fn has_skeleton(state: &State) -> bool {
     matches!(state, State::Loading { .. })
 }

@@ -242,7 +242,9 @@ pub fn lines_for(hidden: &[Hidden], topmost: i32, bottommost: i32, anchor: i32, 
 
 /// The blocks that are folded, as far as the pane draws them: each fold's stretch, in a `Screen` of the terminal as it is now. None
 /// when nothing is folded or can be: no folded block is in the history any more, or the program has a screen of its own (an editor,
-/// a pager) or takes the mouse, whose rows are reported to it as the pane shows them.
+/// a pager) or takes the mouse, whose rows are reported to it as the pane shows them. This reads the rows for the blocks each time it is
+/// called; the window asks `screen_with` for the blocks that `Found` keeps (g3), so this one is for the tests of the fold only.
+#[cfg(test)]
 pub fn screen_of<T: EventListener>(term: &Term<T>, keys: &[u64]) -> Option<Screen> {
     screen_with(term, keys, || Arc::new(Blocks::of(term)))
 }
