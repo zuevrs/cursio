@@ -99,16 +99,21 @@ fn what_an_agent_said_is_what_it_is_whatever_the_shell_was_found_to_do_after_the
     // A word that was said is kept as it was said: the look at the shell does not turn a helper that works into one that is done.
     server.say_test_pane(4620, AgentState::Working, Some("claude"), None);
     assert_eq!(state_of(&server, 4620), Some(AgentState::Working));
-    // And one that spoke and has left is Done by the time of its last word, as it was before the line was looked at.
+    // And one that spoke and has left is Done by the time of its last word, as it was before the line was looked at. Mended in fix96 (p2): it
+    // is the shell in front that says it has left, so the shell is still found in front here (and no longer idle, which is what the other rule
+    // reads, so that this is the word's rule alone); before, the word alone was enough, though a program was in front again.
     server.say_test_pane(4621, AgentState::Waiting, Some("claude"), None);
     {
         let pane = server.pane(4621).expect("the pane");
         let mut inner = lock(&pane.inner);
         inner.status = None;
-        inner.shell_in_front_at = None;
+        inner.shell_in_front_at = Some(typed + START_GRACE);
         inner.shell_idle_at = None;
     }
     assert_eq!(state_of(&server, 4621), Some(AgentState::Done));
+    // With a program in front instead, it is the next agent of a pane that is used again, which has not spoken: at work (`reused_pane_tests`).
+    lock(&server.pane(4621).expect("the pane").inner).shell_in_front_at = None;
+    assert_eq!(state_of(&server, 4621), None);
 }
 
 #[test]
