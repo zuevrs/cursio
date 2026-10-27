@@ -359,7 +359,7 @@ impl Workspace {
         let Some((items, who, session, kept)) = self.panes.get(&pane).and_then(|held| {
             let log = held.terminal.read(cx).chat()?;
             // What stays above the note is each row with the agent that said it: a Thread that went on before has more than one voice.
-            Some((log.items.clone(), log.who.clone(), log.session.clone(), crate::chat_restart::seed(&log.items, log.items.len()).by_authors(log)))
+            Some((log.items.clone(), log.who.clone(), log.session.clone(), crate::chat_restart::seed_for_switch(&log.items).by_authors(log)))
         }) else {
             return;
         };
