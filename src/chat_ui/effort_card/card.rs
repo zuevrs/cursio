@@ -28,6 +28,7 @@ use super::paint::{self, CARD_PAD, CARD_W, GAP, PAD, ShowFrame, TRACK_H, Track};
 use super::rhythm::{self, Pace};
 use super::stops::Stops;
 use crate::chat_ui::*;
+use crate::theme::Appearance;
 use crate::vendors::{DEFAULT_EFFORT_LOOK, EffortLook};
 use gpui_kit::base::actions::{Confirm, SelectDown, SelectLeft, SelectRight, SelectUp};
 use gpui_kit::base::{Slider as Behaviour, SliderIndicator, SliderTrack};
