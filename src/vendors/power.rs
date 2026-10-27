@@ -99,13 +99,34 @@ impl PowerWord {
     }
 }
 
-/// What a card knows of the power of its agent's start words.
+/// One mode of an agent's Thread and what the agent may do without asking while it is in it (build76, backlog b198, the owner's answer "Да: по
+/// текущему режиму, а где он неизвестен, по словам запуска"). `id` is the value of the agent's `mode` setting as the agent writes it
+/// (`acceptEdits`): the Thread tells its window which one is current (`chat::Event::Settings`), and the server keeps it for a Manager
+/// (`server_power.rs`). A person who switches the mode changes what the Manager may do, and the start words do not say it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ModePower {
+    pub id: &'static str,
+    /// What the agent's own menu calls it, in lower case and without the word `mode`, for the words of a refusal: `plan`, `accept edits`.
+    pub name: &'static str,
+    /// What the agent may do in this mode: `Safe`, `Edits` or `Full`. `Unknown` for a mode that is NAMED and says nothing of whether the agent
+    /// asks first (Cursor Agent's `agent`, OpenCode's `build`): no row decides then, and the start words do.
+    pub level: Level,
+    /// The agent's own words for the mode and where they are read (the fixture of its frame in `chat_options.rs`, or the agent's own source), in
+    /// plain words: the owner reads the table of modes from this. A row at `Unknown` begins `no statement: ` and says why.
+    pub why: &'static str,
+}
+
+/// What a card knows of the power of its agent's start words, and of its modes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PowerTable {
     /// What the agent is at least, whatever words it is given and whatever mode the person picks later: `Safe` where it asks, `Full` for pi,
     /// which has no approval step at all. `Unknown` where our code says nothing.
     pub floor: Level,
     pub words: &'static [PowerWord],
+    /// What each mode of the agent's Thread means (build76). Where a Thread is in a mode that has a row here with a known level, the row says
+    /// what the agent may do NOW and the start words do not (`reading_of`); a mode that no row names is unknown and is never guessed. None for
+    /// an agent whose frames carry no mode that says anything of power.
+    pub mode_power: &'static [ModePower],
 }
 
 impl PowerTable {
@@ -116,7 +137,18 @@ impl PowerTable {
 }
 
 /// The card of an agent of which our code says nothing, so that every start of it is `Unknown` and is never refused.
-pub const NO_POWER: PowerTable = PowerTable { floor: Level::Unknown, words: &[] };
+pub const NO_POWER: PowerTable = PowerTable { floor: Level::Unknown, words: &[], mode_power: &[] };
+
+/// The row of a card for the mode that a Thread says it is in; none for a mode that no row names. The id is compared whole and with its case
+/// (it is a word of the agent, and a near one is not it), and it is only compared, never read.
+pub fn mode_row(card: &VendorSpec, id: &str) -> Option<&'static ModePower> {
+    card.power.mode_power.iter().find(|row| row.id == id)
+}
+
+/// What a card says the agent may do in the mode `id`: the level of its row, `Unknown` where no row names the mode (never guessed).
+pub fn mode_level(card: &VendorSpec, id: &str) -> Level {
+    mode_row(card, id).map_or(Level::Unknown, |row| row.level)
+}
 
 /// What the words after an agent's program ask for: the highest word of its card that is given, `Safe` when none is, `Unknown` for a card
 /// that says nothing.

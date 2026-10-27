@@ -161,6 +161,41 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             why: "not raised: `none` denies every prompt (`claude --help`, read on 2026-10-25), which lowers what the agent may do and asks nothing of a cap",
         },
     ],
+    // What each mode of a Claude Code Thread means (build76). The ids and the words are the adapter's own (`chat_options.rs` fixture `claude_code`);
+    // `--permission-mode` above has the same three that raise, so the two never disagree (`power_mode_tests`). `auto` and `manual`, which
+    // `claude --help` lists and the adapter does not offer, are no row: a mode that is not named is unknown, and the start words decide.
+    mode_power: &[
+        super::power::ModePower {
+            id: "default",
+            name: "default",
+            level: super::power::Level::Safe,
+            why: "the agent words it \"Standard behavior, prompts for dangerous operations\" (chat_options.rs fixture `claude_code`), which is what the floor says",
+        },
+        super::power::ModePower {
+            id: "acceptEdits",
+            name: "accept edits",
+            level: super::power::Level::Edits,
+            why: "the agent words it \"Auto-accept file edit operations\" (chat_options.rs fixture `claude_code`): files change without asking, commands still ask",
+        },
+        super::power::ModePower {
+            id: "plan",
+            name: "plan",
+            level: super::power::Level::Safe,
+            why: "the agent words it \"Planning mode, no actual tool execution\" (chat_options.rs fixture `claude_code`)",
+        },
+        super::power::ModePower {
+            id: "dontAsk",
+            name: "don't ask",
+            level: super::power::Level::Safe,
+            why: "the agent words it \"Don't prompt for permissions, deny if not pre-approved\" (chat_options.rs fixture `claude_code`): it asks nothing and does only what the person allowed beforehand",
+        },
+        super::power::ModePower {
+            id: "bypassPermissions",
+            name: "bypass permissions",
+            level: super::power::Level::Full,
+            why: "the agent words it \"Bypass all permission checks\" (chat_options.rs fixture `claude_code`), and `--permission-mode bypassPermissions` above is Full on the same words",
+        },
+    ],
 };
 
 /// What the settings sheet says of Claude Code (`agent_sheet`). `model` and `env` were seen on a real `~/.claude/settings.json`;

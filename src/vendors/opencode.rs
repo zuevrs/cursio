@@ -100,6 +100,22 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
         level: super::power::Level::Full,
         why: "`opencode --help` and `opencode run --help` (read on 2026-10-25): \"auto-approve permissions that are not explicitly denied (dangerous!)\"",
     }],
+    // What each mode of an OpenCode Thread means (build76): its `Session Mode`, in its own words (`chat_options.rs` fixture `opencode`). The plan
+    // agent has the edit tools off. The build agent is wide and says nothing of asking, so it is no statement, and the start word (`--auto`) decides.
+    mode_power: &[
+        super::power::ModePower {
+            id: "build",
+            name: "build",
+            level: super::power::Level::Unknown,
+            why: "no statement: \"Default agent with all tools enabled\" (chat_options.rs fixture `opencode`) says what it can use and not whether it asks first, so the start words decide",
+        },
+        super::power::ModePower {
+            id: "plan",
+            name: "plan",
+            level: super::power::Level::Safe,
+            why: "the agent words it \"Plan mode with edit tools disabled\" (chat_options.rs fixture `opencode`)",
+        },
+    ],
 };
 
 /// How a Stop is typed into OpenCode's own screen: TWO Escapes, 0.4 s apart, each a write of its own. The first Escape only arms it (its

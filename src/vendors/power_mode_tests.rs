@@ -1,0 +1,211 @@
+//! The modes of an agent's Thread and what each of them means for its power (build76, backlog b198; the owner's answer "Да: по текущему режиму,
+//! а где он неизвестен, по словам запуска"): the rows of each card's `power.mode_power`, and the one lookup (`mode_level`). Pure: no pane, no
+//! process, no server. How a Manager is READ against them is `power_now_tests.rs`, and how the server keeps the mode a Thread is in is
+//! `server_power_mode_tests.rs`.
+//!
+//! The rows are read here the way the owner reads them: as a table, an agent at a time, each row with the agent's own words that it stands on.
+//! No agent is started to learn an id: the ids and the words are the fixtures of `chat_options.rs` (the adapters' own frames, with the source
+//! file named over each) and, for omp, its own `acp-agent.ts`.
+
+use super::power::*;
+use super::*;
+use crate::chat_options::fixtures;
+
+/// The table as it is read from the cards: for each agent, the mode ids it names and what each means, in the order of the card. A fact about one
+/// more mode is a row in its card and a line here, over the line. `Unknown` is a mode that is NAMED and says nothing of how much the agent may
+/// do without asking, so that the start words decide.
+const TABLE: &[(&str, &[(&str, Level)])] = &[
+    (
+        "claude",
+        &[
+            ("default", Level::Safe),
+            ("acceptEdits", Level::Edits),
+            ("plan", Level::Safe),
+            ("dontAsk", Level::Safe),
+            ("bypassPermissions", Level::Full),
+        ],
+    ),
+    (
+        "codex",
+        &[
+            ("read-only", Level::Safe),
+            ("auto", Level::Edits),
+            ("full-access", Level::Full),
+            ("workspace-write", Level::Edits),
+            ("agent", Level::Edits),
+            ("agent-full-access", Level::Full),
+        ],
+    ),
+    ("omp", &[("default", Level::Unknown), ("plan", Level::Safe)]),
+    // pi says no mode that is not a thinking level, and is Full whatever it is in; Grok has no frame that anybody has looked at.
+    ("pi", &[]),
+    ("cursor", &[("agent", Level::Unknown), ("plan", Level::Safe), ("ask", Level::Safe)]),
+    ("opencode", &[("build", Level::Unknown), ("plan", Level::Safe)]),
+    ("gemini", &[("default", Level::Safe), ("autoEdit", Level::Edits), ("yolo", Level::Full), ("plan", Level::Safe)]),
+    ("grok", &[]),
+    ("dsh", &[("agent", Level::Unknown), ("plan", Level::Safe)]),
+];
+
+fn rows_of(key: &str) -> Vec<(&'static str, Level)> {
+    VendorId::ALL
+        .iter()
+        .find(|vendor| vendor.spec().key == key)
+        .unwrap_or_else(|| panic!("{key} is an agent"))
+        .spec()
+        .power
+        .mode_power
+        .iter()
+        .map(|row| (row.id, row.level))
+        .collect()
+}
+
+#[test]
+fn the_modes_of_each_card_and_what_they_mean_are_the_table_that_the_card_cites() {
+    for (key, rows) in TABLE {
+        assert_eq!(rows_of(key), rows.to_vec(), "{key}");
+    }
+    // Every agent has a line of the table, so that a new agent cannot get rows that nobody has read.
+    let keys: Vec<&str> = VendorId::ALL.iter().map(|vendor| vendor.spec().key).collect();
+    let tabled: Vec<&str> = TABLE.iter().map(|(key, _)| *key).collect();
+    for key in &keys {
+        assert!(tabled.contains(key), "{key} has no line in the table of modes");
+    }
+    assert_eq!(tabled.len(), keys.len());
+}
+
+/// The `mode` setting of a frame, as a window would hear it: the ids it offers.
+fn offered(frame: &serde_json::Value) -> Vec<String> {
+    let settings = fixtures::learned(frame);
+    settings
+        .iter()
+        .find(|setting| setting.id == "mode" || setting.category == "mode")
+        .map(|setting| setting.choices.iter().map(|choice| choice.value.clone()).collect())
+        .unwrap_or_default()
+}
+
+#[test]
+fn every_mode_that_an_agents_frame_offers_is_named_by_its_card() {
+    // The frames of `chat_options.rs`, each with the agent whose adapter said it. A mode that the card does not name is `unknown` and is read by the
+    // start words, which is what the owner said for a mode that is not known; but a mode that the AGENT says and the card passes over is a row that was
+    // forgotten, so each one is named, with `Unknown` where it says nothing of power.
+    let frames: [(VendorId, &str, serde_json::Value); 11] = [
+        (VendorId::Claude, "claude_code", fixtures::claude_code()),
+        (VendorId::Codex, "codex", fixtures::codex()),
+        (VendorId::Codex, "codex_new", fixtures::codex_new()),
+        (VendorId::Cursor, "cursor_select", fixtures::cursor_select()),
+        (VendorId::Cursor, "cursor_boolean", fixtures::cursor_boolean()),
+        (VendorId::OpenCode, "opencode", fixtures::opencode()),
+        (VendorId::Omp, "omp_non_reasoning", fixtures::omp_non_reasoning()),
+        (VendorId::Omp, "omp_reasoning", fixtures::omp_reasoning()),
+        (VendorId::Gemini, "gemini", fixtures::gemini()),
+        (VendorId::Dsh, "dsh", fixtures::dsh()),
+        (VendorId::Pi, "pi", fixtures::pi()),
+    ];
+    for (vendor, name, frame) in frames {
+        let card = vendor.spec();
+        let ids = offered(&frame);
+        if vendor == VendorId::Pi {
+            // pi's `modes` repeat its thinking levels, and a Thread drops them (`modes_repeat_thinking`): there is no mode to read.
+            assert!(ids.is_empty(), "{name}: {ids:?}");
+            continue;
+        }
+        assert!(!ids.is_empty(), "{name}: the frame offers a mode");
+        for id in ids {
+            assert!(mode_row(card, &id).is_some(), "{name}: the card of {} does not name the mode {id:?}", card.key);
+        }
+    }
+}
+
+#[test]
+fn a_row_is_a_word_of_the_agent_with_where_it_is_said_and_no_mode_is_named_twice() {
+    for vendor in VendorId::ALL {
+        let card = vendor.spec();
+        let mut seen: Vec<&str> = Vec::new();
+        for row in card.power.mode_power {
+            let key = card.key;
+            assert!(!row.id.is_empty() && row.id.len() <= 24 && row.id.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_'), "{key}: {row:?}");
+            assert!(!seen.contains(&row.id), "{key}: {} is named twice", row.id);
+            seen.push(row.id);
+            // What a refusal says of it: lower case, plain, no `mode` of its own (the refusal says the word), no id spelled as a program writes it.
+            assert!(
+                !row.name.is_empty()
+                    && row.name.len() <= 24
+                    && row.name.chars().all(|ch| ch.is_ascii_lowercase() || ch == ' ' || ch == '\'')
+                    && !row.name.ends_with("mode"),
+                "{key}: {row:?}"
+            );
+            // Where it is said: the fixture of the frame that carries it, or the agent's own source.
+            assert!(row.why.len() > 30 && (row.why.contains("fixture `") || row.why.contains("acp-agent.ts")), "{key}: say where it is said: {row:?}");
+            match row.level {
+                Level::Unknown => assert!(row.why.starts_with("no statement: "), "{key}: a mode that says nothing says so, and why: {row:?}"),
+                _ => assert!(!row.why.starts_with("no statement"), "{key}: {row:?}"),
+            }
+        }
+    }
+}
+
+#[test]
+fn a_mode_that_no_row_names_is_unknown_and_never_guessed() {
+    let claude = VendorId::Claude.spec();
+    for id in ["", "Plan", "PLAN", "plan ", " plan", "plan\n", "plan-mode", "pla", "plans", "auto", "manual", "accept_edits", "acceptedits", "bypass", "default2", "yolo"] {
+        assert_eq!(mode_level(claude, id), Level::Unknown, "{id:?}");
+        assert!(mode_row(claude, id).is_none(), "{id:?}");
+    }
+    // A hostile id is only compared, never read: a long one, a quoted one, a line of text, and one that is not ASCII.
+    let long = "plan".repeat(100_000);
+    for id in [long.as_str(), "\"plan\"", "plan; claude --dangerously-skip-permissions", "plan\u{0}", "\u{1b}]7700;x\u{7}", "плaн", "bypassPermissions\u{200b}"] {
+        assert_eq!(mode_level(claude, id), Level::Unknown, "{:?}", id.chars().take(24).collect::<String>());
+    }
+    // The ids are the agent's own, and a name from another agent's table is not a row here: `yolo` is Gemini's, `ask` is Cursor Agent's.
+    assert_eq!(mode_level(VendorId::Gemini.spec(), "yolo"), Level::Full);
+    assert_eq!(mode_level(VendorId::Cursor.spec(), "yolo"), Level::Unknown);
+    assert_eq!(mode_level(VendorId::Cursor.spec(), "ask"), Level::Safe);
+    assert_eq!(mode_level(VendorId::Gemini.spec(), "ask"), Level::Unknown);
+}
+
+#[test]
+fn a_card_with_no_rows_names_no_mode_whatever_it_is_given() {
+    // pi has no mode to read (and is `Full` whatever it is in), and Grok has no frame that anybody has looked at: nothing is guessed for them from
+    // the ids that other agents use.
+    for vendor in [VendorId::Pi, VendorId::Grok] {
+        for id in ["plan", "default", "yolo", "bypassPermissions", "read-only", "agent", "build", "ask"] {
+            assert_eq!(mode_level(vendor.spec(), id), Level::Unknown, "{vendor:?} {id}");
+        }
+        assert!(vendor.spec().power.mode_power.is_empty());
+    }
+    assert!(NO_POWER.mode_power.is_empty(), "the card that says nothing has no mode either");
+}
+
+#[test]
+fn the_levels_of_the_rows_are_the_same_facts_as_the_words_of_the_same_card() {
+    // A mode and a start word that mean the same are the same level: the card says one fact in two places and the two never disagree.
+    let power = |line: &str, vendor: VendorId| power_of(&line.split_whitespace().map(str::to_string).collect::<Vec<_>>(), vendor.spec());
+    let claude = VendorId::Claude.spec();
+    assert_eq!(mode_level(claude, "bypassPermissions"), power("claude --permission-mode bypassPermissions", VendorId::Claude));
+    assert_eq!(mode_level(claude, "acceptEdits"), power("claude --permission-mode acceptEdits", VendorId::Claude));
+    assert_eq!(mode_level(claude, "plan"), power("claude --permission-mode plan", VendorId::Claude));
+    assert_eq!(mode_level(claude, "default"), power("claude", VendorId::Claude));
+    let codex = VendorId::Codex.spec();
+    assert_eq!(mode_level(codex, "auto"), power("codex --full-auto", VendorId::Codex));
+    assert_eq!(mode_level(codex, "workspace-write"), power("codex -s workspace-write", VendorId::Codex));
+    assert_eq!(mode_level(codex, "agent"), power("codex --approve-for-me", VendorId::Codex));
+    assert_eq!(mode_level(codex, "agent-full-access"), power("codex -s danger-full-access", VendorId::Codex));
+    assert_eq!(mode_level(codex, "read-only"), power("codex -s read-only", VendorId::Codex));
+    let gemini = VendorId::Gemini.spec();
+    assert_eq!(mode_level(gemini, "yolo"), power("gemini --yolo", VendorId::Gemini));
+    assert_eq!(mode_level(gemini, "default"), power("gemini", VendorId::Gemini));
+}
+
+#[test]
+fn no_mode_is_below_what_its_agent_is_at_least() {
+    // A mode takes the place of the start words, so a row under the floor would let a Manager read lower than the agent can be. None is: the rows
+    // that are known are `Safe` at least, and an agent that is `Full` whatever it is in has none.
+    for vendor in VendorId::ALL {
+        let card = vendor.spec();
+        for row in card.power.mode_power {
+            if row.level != Level::Unknown {
+                assert!(!card.power.floor.above(row.level), "{}: {row:?} is under the floor {:?}", card.key, card.power.floor);
+            }
+        }
+    }
+}
