@@ -116,7 +116,7 @@ fn the_installers_are_given_what_a_stranger_might_have_put_in_the_file_byte_by_b
         corpus.push(own.into_bytes());
         corpus.push(mine.to_string().into_bytes());
     }
-    mutate::run("installers", &corpus, 6_000, 0x1257_a11, |input| {
+    mutate::run("installers", &corpus, 6_000, 0x0125_7a11, |input| {
         let Ok(text) = std::str::from_utf8(input) else { return };
         for (agent, add, remove) in installers() {
             if let Ok(Some((written, _))) = add(Some(text)) {
