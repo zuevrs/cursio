@@ -109,6 +109,8 @@ fn search_queries_give_the_same_rows_in_order_including_library_and_automations(
             (Page::Library, "Prompts", None),
             (Page::Library, "Add to the library", None),
             (Page::Terminal, "Fold old prompts", None),
+            // build71 k3: the row of the Terminal page that says what it protects (the key `auto_secure_input`) has the word in its title.
+            (Page::Terminal, "Protect password prompts", None),
             (Page::Terminal, "Let shells say where commands are", None),
             (Page::Terminal, "Tab menu", None),
             (Page::Shortcuts, "Quick Entry", None),

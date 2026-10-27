@@ -3405,6 +3405,18 @@ impl SettingsView {
                     None,
                 ),
                 ("Option as Meta", "Option sends Escape before the key, as shells expect".to_string(), "alt escape keyboard shells expect", None),
+                (
+                    "Secure Keyboard Entry",
+                    "Other programs on this Mac cannot read what you type in Cursio".to_string(),
+                    "secure keyboard entry input password privacy keylogger event tap protect typing always lock",
+                    None,
+                ),
+                (
+                    "Protect password prompts",
+                    "Secure Keyboard Entry comes on by itself while a pane asks for a password".to_string(),
+                    "password prompt sudo ssh passphrase automatic secure keyboard entry protect echo off",
+                    None,
+                ),
                 ("Visual bell", String::new(), "flash beep sound the pane flashes when a program rings the bell", None),
                 (
                     "Scrollback lines",

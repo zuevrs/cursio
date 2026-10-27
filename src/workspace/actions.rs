@@ -222,6 +222,8 @@ impl Workspace {
             Command::ParkedPanes => self.toggle_hand(window, cx),
             Command::MoveTabLeft => self.move_front_tab(-1, cx),
             Command::MoveTabRight => self.move_front_tab(1, cx),
+            // The shell writes the key, as it does for a switch of Settings, and takes it up at once.
+            Command::ToggleSecureKeyboardEntry => cx.emit(WorkspaceEvent::Setting(Pick::SecureKeyboardEntry(!self.config.secure_keyboard_entry))),
         }
     }
 

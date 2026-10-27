@@ -240,3 +240,4 @@ pub(super) fn a_few_schedules() -> Config {
 }
 mod account_row;
 mod cursor_rows;
+mod secure_input_rows;

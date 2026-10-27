@@ -189,6 +189,10 @@ impl Workspace {
     /// once when Cursio opens, are for the next time.)
     pub fn apply_config(&mut self, new: &Config, cx: &mut Context<Self>) {
         let old = std::mem::replace(&mut self.config, new.clone());
+        // The lock of Secure Keyboard Entry is drawn from this key as the frame is made: a change of it is drawn at once.
+        if new.secure_input_indication != old.secure_input_indication {
+            cx.notify();
+        }
         if new.tabs != old.tabs {
             self.tabs_layout_changed(new.tabs);
         }

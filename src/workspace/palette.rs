@@ -325,7 +325,7 @@ impl Workspace {
     }
 
     /// A command's row, with what it tells at its right: that its mode is on, or what it is set to now.
-    fn command_entry(&self, command: Command, editors: &[crate::editor::Found]) -> Entry {
+    pub(super) fn command_entry(&self, command: Command, editors: &[crate::editor::Found]) -> Entry {
         let entry = Entry::command(command);
         let there = self.machine.as_deref().unwrap_or("this computer");
         match command {
@@ -340,6 +340,7 @@ impl Workspace {
             Command::OpenScrollbackInEditor => self.chosen_editor_shown(entry, editors),
             Command::Files if self.files.open => entry.showing(Show::On),
             Command::ToggleGlass if self.look.glass => entry.showing(Show::On),
+            Command::ToggleSecureKeyboardEntry if self.config.secure_keyboard_entry => entry.showing(Show::On),
             Command::ToggleDensity if crate::scale::density() == crate::config::Density::Compact => entry.showing(Show::On),
             // Opening the pull request is updating it once the branch has one, and the row says which.
             Command::AskPullRequest => match self.git_ask_title(command) {
