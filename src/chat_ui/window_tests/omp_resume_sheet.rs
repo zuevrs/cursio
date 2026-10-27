@@ -8,8 +8,14 @@ use std::time::{Duration, SystemTime};
 
 /// The Thread of omp, in the folder `/w`, with one turn in it.
 fn omp_thread(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
-    let mut events = vec![Event::Hello { who: "omp".into(), cwd: "/w".into(), ready: true, session: Some("live-0001".into()) }];
+    omp_thread_in(cx, "live-0001", Vec::new())
+}
+
+/// The same Thread, in the session `session`, with `more` told after the turn.
+fn omp_thread_in(cx: &mut TestAppContext, session: &str, more: Vec<Event>) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+    let mut events = vec![Event::Hello { who: "omp".into(), cwd: "/w".into(), ready: true, session: Some(session.into()) }];
     events.extend(one_turn());
+    events.extend(more);
     let (guard, handle, terminal, view) = slash_window(cx, events);
     cx.update(|cx| terminal.update(cx, |terminal, _| terminal.cwd = Some(PathBuf::from("/w"))));
     cx.update(crate::app::bind_keys);
@@ -152,9 +158,29 @@ fn words_after_the_command_are_what_the_window_is_searched_for(cx: &mut TestAppC
     assert!(said.contains("search \"flaky\"") && said.contains("rows [Fix the flaky build]"), "{said}");
 }
 
+/// The file that the session `id` was written to in `omp_home`.
+fn file_of(id: &str) -> &'static str {
+    match id {
+        "aaaa1111" => "2026-10-27T09-00-00-000Z_aaaa1111.jsonl",
+        "bbbb2222" => "2026-10-26T09-00-00-000Z_bbbb2222.jsonl",
+        _ => "",
+    }
+}
+
+/// The sessions that the Thread was asked to open, by the name of the file of each.
+fn asked_to_open() -> Vec<String> {
+    said_so()
+        .into_iter()
+        .filter_map(|input| match input {
+            chat::Input::OpenSession { session } => Some(Path::new(&session).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or(session)),
+            _ => None,
+        })
+        .collect()
+}
+
 #[gpui_kit::test]
-fn the_arrows_move_the_lit_row_and_return_gives_that_session_back_to_the_window(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, view) = omp_thread(cx);
+fn the_arrows_move_the_lit_row_and_return_opens_that_session_in_this_thread(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = omp_thread(cx);
     let (resumed, _listening) = watch_resumes(&view, cx);
     let home = omp_home("pick");
     typed(cx, handle, &view, &home, "/resume");
@@ -162,10 +188,57 @@ fn the_arrows_move_the_lit_row_and_return_gives_that_session_back_to_the_window(
     press(cx, handle, "down");
     let second = report(cx, handle, &view);
     assert!(second.contains("lit Add a retry flag"), "{second}");
+    forget_told();
     press(cx, handle, "enter");
     cx.run_until_parked();
+    assert_eq!(asked_to_open(), [file_of("bbbb2222")], "the program is asked for that session, by its file");
+    assert!(resumed.borrow().is_empty(), "no tab is opened for it");
+    cx.update_window(handle, |_, _, cx| {
+        assert!(view.read(cx).picker_sheet_report(cx).is_none(), "and the window is put away");
+        assert!(quiet_notes(&terminal, cx).iter().any(|note| note.contains("Opening the session")), "the Thread says that it is on its way");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn command_return_opens_the_session_in_a_new_tab_and_asks_the_program_nothing(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = omp_thread(cx);
+    let (resumed, _listening) = watch_resumes(&view, cx);
+    let home = omp_home("newtab");
+    typed(cx, handle, &view, &home, "/resume");
+    report(cx, handle, &view);
+    press(cx, handle, "down");
+    forget_told();
+    press(cx, handle, "cmd-enter");
+    cx.run_until_parked();
     assert_eq!(*resumed.borrow(), ["bbbb2222"], "the session is given back whole, by its id");
-    cx.update_window(handle, |_, _, cx| assert!(view.read(cx).picker_sheet_report(cx).is_none(), "and the window is put away")).unwrap();
+    assert!(said_so().is_empty(), "the Thread is left as it is: {:?}", said_so());
+}
+
+#[gpui_kit::test]
+fn the_session_that_the_thread_is_in_is_not_opened_again(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = omp_thread_in(cx, "aaaa1111", Vec::new());
+    let home = omp_home("same");
+    typed(cx, handle, &view, &home, "/resume");
+    report(cx, handle, &view);
+    forget_told();
+    press(cx, handle, "enter");
+    cx.run_until_parked();
+    assert!(said_so().is_empty(), "the first row is this Thread's own session: {:?}", said_so());
+    cx.update_window(handle, |_, _, cx| assert!(quiet_notes(&terminal, cx).iter().any(|note| note.contains("already in that session")))).unwrap();
+}
+
+#[gpui_kit::test]
+fn a_thread_at_work_is_not_asked_to_open_another_session_and_says_so(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = omp_thread_in(cx, "live-0001", vec![Event::Working { doing: None, secs: 3 }]);
+    let home = omp_home("busy");
+    typed(cx, handle, &view, &home, "/resume");
+    report(cx, handle, &view);
+    forget_told();
+    press(cx, handle, "enter");
+    cx.run_until_parked();
+    assert!(said_so().is_empty(), "a Thread that works is not asked: {:?}", said_so());
+    cx.update_window(handle, |_, _, cx| assert!(quiet_notes(&terminal, cx).iter().any(|note| note.contains("Stop what the agent is doing")))).unwrap();
 }
 
 #[gpui_kit::test]

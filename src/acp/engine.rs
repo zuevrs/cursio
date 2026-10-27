@@ -3,6 +3,7 @@ mod session;
 mod turns;
 mod updates;
 mod keep;
+mod swap;
 
 #[cfg(test)]
 pub(crate) use self::session::learned_settings;
@@ -691,6 +692,9 @@ pub struct Engine {
     still_starting_said: bool,
     /// Whether the terminal's own screen was told that a launcher is still at work, past the window of a program on the disk (see `tick`): once.
     fetching_said: bool,
+    /// A session that is being opened in this Thread (`Input::OpenSession`): what the Thread was, to be put back when it cannot be opened. While
+    /// it is held the window is told nothing (`window`).
+    swap: Option<swap::Swap>,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -792,6 +796,7 @@ impl Engine {
             last_usage: None,
             still_starting_said: false,
             fetching_said: false,
+            swap: None,
         }
     }
 
@@ -997,6 +1002,11 @@ impl Engine {
                 self.chat.keep(&event);
             }
             _ => self.chat.keep(&event),
+        }
+        // A session that is being opened in place of this one is kept for the window, and is told to it in one piece when it is open
+        // (`swap_done`): the Thread that is shown stays as it is until then.
+        if self.swap.is_some() {
+            return;
         }
         // A window is told what is kept for the next one: a message that is more than a piece comes in pieces, as the window drops an
         // event of more than `osc::REPORT_LIMIT` bytes whole, and tells nobody.
@@ -1272,6 +1282,7 @@ impl Engine {
             }
             chat::Input::SendNow { at, text } => self.send_now(at, &text, out),
             chat::Input::Step { ask, to, chosen, text } => self.step_questions(ask, to, &chosen, text.as_deref(), out),
+            chat::Input::OpenSession { session } => self.open_session(session, out),
         }
     }
 

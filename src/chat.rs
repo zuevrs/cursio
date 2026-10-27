@@ -716,6 +716,10 @@ pub enum Input {
     /// kept (what is kept of it before is replaced), and the program tells the question `to` again, with what was kept of it. Nothing
     /// goes to the agent before the last question is answered.
     Step { ask: u64, to: usize, chosen: Vec<usize>, text: Option<String> },
+    /// Open the session in this file, in this Thread (omp's `/resume` window, `build66_omp_overlays` o3): the agent is asked for it at once, and when it
+    /// is open the window is told the Thread of it from the beginning. When the agent cannot open it, the Thread is as it was and says why. Only omp's
+    /// bridge takes it (`switch_session`): any other agent says that it cannot, once.
+    OpenSession { session: String },
 }
 
 /// An event as it is written on the screen, where only a window that knows of

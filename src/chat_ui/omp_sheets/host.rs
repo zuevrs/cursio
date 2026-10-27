@@ -4,6 +4,7 @@
 use super::picker::{Do, Glance};
 use super::resume::{self, Scope};
 use super::view::{Load, Open, PickerSheet, SheetEvent};
+use crate::chat;
 use crate::chat_ui::{ChatEvent, ChatView};
 use crate::sessions::{self, Past};
 use gpui_kit::{App, AppContext as _, Context, Window};
@@ -143,16 +144,37 @@ impl ChatView {
         }
     }
 
-    /// A row was picked.
-    fn picker_pick(&mut self, id: String, _how: Do, window: &mut Window, cx: &mut Context<Self>) {
+    /// A row was picked: the main button goes back to it in this Thread, the other one in a new tab.
+    fn picker_pick(&mut self, id: String, how: Do, window: &mut Window, cx: &mut Context<Self>) {
         let name = self.picker_sheet.as_ref().map(|open| open.sheet.read(cx).name());
         match name {
             Some(RESUME) => {
                 let Some(past) = self.picker_sheet.as_ref().and_then(|open| open.pasts.iter().find(|past| resume::id_of(past) == id).cloned()) else { return };
                 self.close_picker_sheet(window, cx);
-                cx.emit(ChatEvent::ResumeOmp(Box::new(past)));
+                if matches!(how, Do::PickOther) {
+                    cx.emit(ChatEvent::ResumeOmp(Box::new(past)));
+                } else {
+                    self.resume_here(&past, cx);
+                }
             }
             _ => {}
+        }
+    }
+
+    /// Goes back to `past` in this Thread: the program opens it (`chat::Input::OpenSession`), and the Thread is the session's when it is open; when it
+    /// cannot be, the Thread stays as it is and says why. A Thread that is in that session says so, and one that is at work is not asked: it is stopped
+    /// first, as the program would say.
+    fn resume_here(&mut self, past: &Past, cx: &mut Context<Self>) {
+        if self.terminal.read(cx).session().is_some_and(|session| session == past.id) {
+            self.quiet("This Thread is already in that session.", cx);
+            return;
+        }
+        if self.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || log.asked().is_some()) {
+            self.quiet("Stop what the agent is doing, or answer it, and then open another session.", cx);
+            return;
+        }
+        if self.tell(&chat::Input::OpenSession { session: resume::id_of(past) }, cx) {
+            self.quiet("Opening the session\u{2026}", cx);
         }
     }
 }
