@@ -681,7 +681,7 @@ impl TempIndex {
     /// times and sizes) and reads only the ones that have. Where there is none, from what HEAD has.
     fn new(repo: &Repo) -> Result<TempIndex> {
         let index = Self::empty(repo)?;
-        if std::fs::copy(repo.git_dir.join("index"), &index.path).is_err() {
+        if copy_index(&repo.git_dir.join("index"), &index.path).is_err() {
             let _ = std::fs::remove_file(&index.path);
             if let Some(head) = repo.head() {
                 repo.git().with_index(&index.path).ask(&["read-tree", &head])?;
@@ -693,6 +693,23 @@ impl TempIndex {
     fn keep_warm(&self, git_dir: &Path) {
         let _ = std::fs::rename(&self.path, git_dir.join("index"));
     }
+}
+
+/// A copy of the index file that is as old as the index. Git trusts the size and the times that an entry holds only if the entry is older
+/// than the index FILE that holds it: a file that is written again with as many bytes in the second of its entry cannot be told from an
+/// untouched one by those, so an entry that is not older than the index is read again ("racily clean"). `std::fs::copy` gives the copy
+/// the time of the copy on Linux (not on macOS, which copies the times with the file), and a snapshot that works on such a copy took a
+/// rewrite of the same size in the entry's second for no change: the turn did not have the file and Undo All did not put it back (b235,
+/// CI, 2026-10-26, once). The time is read before the copy, so that an index that is written meanwhile makes the copy look older than
+/// its content, which only makes git read more.
+fn copy_index(from: &Path, to: &Path) -> std::io::Result<()> {
+    let written = std::fs::metadata(from).and_then(|meta| meta.modified());
+    std::fs::copy(from, to)?;
+    if let Ok(written) = written {
+        // A copy that keeps no time is no reason to give up the snapshot: git then reads what it is not sure of.
+        let _ = std::fs::File::options().write(true).open(to).and_then(|file| file.set_modified(written));
+    }
+    Ok(())
 }
 
 impl Drop for TempIndex {
