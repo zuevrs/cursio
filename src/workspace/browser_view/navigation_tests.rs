@@ -30,12 +30,15 @@ fn open_page(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHa
     let (guard, handle, _view) = kit::window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         tab_of(&mut ws, &[7500], "page", window, cx);
+        // The browser is open for the tab that is in front, by the tab's own number: a window that is open for a tab that is not in front is
+        // shut by the frame.
+        let tab = ws.tabs[ws.active].id;
         ws.browser.conn = conn;
         ws.browser.at = At { tab: 1, url: "http://127.0.0.1:3000/".into(), title: "App".into(), loading: false };
         ws.browser.used = true;
         ws.browser.window_open = true;
-        ws.browser.open_tabs.insert(1);
-        ws.browser.active_tab = Some(1);
+        ws.browser.open_tabs.insert(tab);
+        ws.browser.active_tab = Some(tab);
         ws
     });
     (guard, handle, rx, in_stream)
