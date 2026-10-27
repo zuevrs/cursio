@@ -20,11 +20,10 @@ pub(super) struct Watch {
     began_with: Option<PathBuf>,
 }
 
-/// A turn that waits for the agent to be begun again: what `begin_turn` was given.
+/// That the first of what waits in the queue is the turn that was held back for the agent to be begun again (`hold_for_account`), and how it
+/// was said: it begins as it would have, and without a second look at the account.
 pub(super) struct Held {
-    prompt: Saying,
     echo: bool,
-    announce: bool,
 }
 
 /// What the Thread says, once, where the agent was begun again on another account.
@@ -60,20 +59,32 @@ impl Engine {
         (watch.began_with.as_ref() != Some(&now)).then_some(now)
     }
 
-    /// Holds a turn back, and asks for the agent to be begun again on the account that is in use (`restart_for_account`): the turn is
-    /// the first of the new session, and begins when it is up (`begin_held`).
+    /// Holds a turn back, and asks for the agent to be begun again on the account that is in use (`restart_for_account`). The turn goes
+    /// first in the queue of what waits, so that it is what the window shows waiting, in its place, and what a Stop, a remove or a send now
+    /// finds there; it is the first of the new session and begins when that is up (`begin_held`).
     pub(super) fn hold_for_account(&mut self, prompt: Saying, echo: bool, announce: bool, to: &Path, out: &mut Vec<Out>) {
-        self.held = Some(Held { prompt, echo, announce });
+        // Words that were not told to a window as they were said (a first message, a line typed at the screen) are told as waiting.
+        if announce {
+            self.window(out, chat::Event::User { text: prompt.text.clone(), queued: true, files: prompt.files.clone() });
+        }
+        // Not saved: the queue is kept under the session that it waits in (`queue_keys`), and this one is the session that is left.
+        self.queue.push_front(prompt);
+        self.held = Some(Held { echo });
         self.restart_for_account(to, out);
     }
 
-    /// Begins the turn that waited, now that the agent is up on the account that is in use. It does not look at the account again: a turn
-    /// is held at most once, whatever the store says.
+    /// Begins what is first in the queue, now that the agent is up on the account that is in use, when a turn was held back for it. It does
+    /// not look at the account again: a turn is held at most once, whatever the store says. False where nothing was held back, or where what
+    /// was has been given up since (a Stop, a remove): the next turn then goes the usual way.
     pub(super) fn begin_held(&mut self, out: &mut Vec<Out>) -> bool {
-        let Some(Held { prompt, echo, announce }) = self.held.take() else {
+        let Some(Held { echo }) = self.held.take() else {
             return false;
         };
-        self.start_turn(prompt, echo, announce, out);
+        let Some(prompt) = self.queue.pop_front() else {
+            return false;
+        };
+        self.save_queue();
+        self.start_turn(prompt, echo, false, out);
         true
     }
 
