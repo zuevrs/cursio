@@ -926,7 +926,8 @@ mod tests {
         let many: String = std::iter::once("h\n".to_string()).chain((0..MOST_ROWS + 20).map(|n| format!("{n}\n"))).collect();
         let table = Table::parse(&many).expect("a table");
         assert_eq!(table.rows.len(), MOST_ROWS - 1);
-        assert!(table.cut && table.about().starts_with(&format!("{}+", MOST_ROWS - 1)));
+        // Mended for fix95 p4 (b215): the count of the rows that are shown has its commas (4,999+, and not 4999+).
+        assert!(table.cut && table.about().starts_with(&format!("{}+", crate::diff::thousands(MOST_ROWS - 1))));
     }
 
     #[test]

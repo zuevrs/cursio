@@ -227,10 +227,10 @@ pub fn diff_counts(patch: &str) -> (usize, usize, usize) {
     (files, added, removed)
 }
 
-/// What the pill of a patch is called.
+/// What the pill of a patch is called. A count from a thousand up has its commas, as the rest of the window writes it (b215).
 pub fn diff_label(files: usize, added: usize, removed: usize, branch: bool) -> String {
-    let files = if files == 1 { "1 file".to_string() } else { format!("{files} files") };
-    format!("{}{files} +{added} -{removed}", if branch { "Branch: " } else { "" })
+    let files = if files == 1 { "1 file".to_string() } else { format!("{} files", crate::diff::thousands(files)) };
+    format!("{}{files} +{} -{}", if branch { "Branch: " } else { "" }, crate::diff::thousands(added), crate::diff::thousands(removed))
 }
 
 /// A patch that is cut at the end of a line before `limit`, with a line that says that it goes on.
