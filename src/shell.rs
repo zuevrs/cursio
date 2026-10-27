@@ -890,7 +890,8 @@ impl Shell {
         }
     }
 
-    /// The last tab of a machine was closed.
+    /// The last tab of a machine was closed. The last one of the only machine leaves the window open and empty (t4): it says that no
+    /// terminal is open and has one button, and Quit still ends the app.
     fn emptied(&mut self, source: &Entity<Workspace>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ix) = self.position_of(source) else {
             return;
@@ -909,7 +910,7 @@ impl Shell {
             // Other machines are open: this Mac keeps a shell to come back to.
             source.update(cx, |workspace, cx| workspace.open_fresh_tab(window, cx));
         } else {
-            cx.quit();
+            source.update(cx, |workspace, cx| workspace.rest_empty(window, cx));
         }
     }
 

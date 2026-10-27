@@ -66,6 +66,7 @@ mod glide;
 mod drop_preview;
 mod tab_gap;
 mod park;
+mod empty_window;
 #[cfg(all(test, feature = "offscreen"))]
 mod kids_beside_omp_tests;
 #[cfg(test)]
@@ -148,6 +149,8 @@ mod tab_gap_tests;
 mod park_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod park_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod empty_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_color_tests;
 
@@ -1064,6 +1067,8 @@ pub struct Workspace {
     parked_panes: Vec<PaneId>,
     /// What the window knows of the pile and the hand besides which panes are parked.
     park: park::Park,
+    /// Where the keyboard is when no tab is open (`empty_window.rs`): the window itself, which hears Cmd-T and the palette's key.
+    empty_focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
     /// The plugins of this computer, as the server last said (none from a server that does not host them).
     plugins: Vec<crate::plugin_proto::PluginSummary>,
@@ -1292,10 +1297,9 @@ pub(crate) fn drag_window(event: &MouseDownEvent, window: &mut Window, _: &mut g
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // The last pane closing quits the app, but a frame may still be asked
-        // for before that happens.
+        // The last tab closed leaves the window as it is, with nothing to start from but one button (`empty_window.rs`).
         if self.tabs.is_empty() {
-            return div().size_full();
+            return self.render_empty(cx);
         }
         // The strip of tabs is laid out by the room the last frame found for it, and
         // that room changes with what is laid out (the button that lists the tabs
