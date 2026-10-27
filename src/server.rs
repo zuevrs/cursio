@@ -5613,7 +5613,8 @@ pub fn run_daemon() -> std::io::Result<()> {
         let Ok(stream) = stream else {
             continue;
         };
-        if !same_user(&stream) {
+        // Only the user who started the server may talk to it: a socket is a shell.
+        if !crate::peer::same_user(&stream) {
             continue;
         }
         let server = server.clone();
@@ -5623,35 +5624,6 @@ pub fn run_daemon() -> std::io::Result<()> {
             .ok();
     }
     Ok(())
-}
-
-/// Only the user who started the server may talk to it: a socket is a shell.
-#[cfg(not(target_os = "linux"))]
-fn same_user(stream: &UnixStream) -> bool {
-    let (mut uid, mut gid) = (0, 0);
-    // SAFETY: out-pointers are valid for the call.
-    let status = unsafe { libc::getpeereid(stream.as_raw_fd(), &mut uid, &mut gid) };
-    // SAFETY: getuid cannot fail.
-    status == 0 && uid == unsafe { libc::getuid() }
-}
-
-/// Only the user who started the server may talk to it: a socket is a shell.
-#[cfg(target_os = "linux")]
-fn same_user(stream: &UnixStream) -> bool {
-    // SAFETY: a zeroed credentials struct is a valid value, and the kernel
-    // fills it in through pointers that are valid for the call.
-    unsafe {
-        let mut credentials: libc::ucred = std::mem::zeroed();
-        let mut size = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
-        let status = libc::getsockopt(
-            stream.as_raw_fd(),
-            libc::SOL_SOCKET,
-            libc::SO_PEERCRED,
-            (&raw mut credentials).cast(),
-            &mut size,
-        );
-        status == 0 && credentials.uid == libc::getuid()
-    }
 }
 
 // ---- the window's side of starting one ---------------------------------------
@@ -5867,6 +5839,11 @@ mod reused_pane_tests;
 #[cfg(test)]
 #[path = "server_power_mode_tests.rs"]
 mod power_mode_tests;
+
+/// The socket of the session server as a door: shut to the other users the moment the server has it, and a link at its name is never followed (s1).
+#[cfg(test)]
+#[path = "server_doors_tests.rs"]
+mod doors_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;

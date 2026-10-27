@@ -37,7 +37,7 @@ use std::ffi::OsString;
 use std::io::{self, BufRead, Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -57,6 +57,8 @@ const CONNECT_WITHIN: Duration = Duration::from_secs(2);
 const END_WITHIN: Duration = Duration::from_millis(500);
 /// The most that a line from a proxy speaking lines may grow to before it is cut off.
 const MOST_IN_A_LINE: usize = 16 << 20;
+/// How long a client of the steering socket is given to send its line: `cursio acp` sends it the moment it connects.
+const STEER_LINE_WITHIN: Duration = Duration::from_secs(2);
 
 // ---- WebSocket, the client's half --------------------------------------------------------------
 
@@ -464,11 +466,18 @@ pub fn is_codex_adapter(command: &[String]) -> bool {
         .any(|word| word.contains("@agentclientprotocol/codex-acp") || word.rsplit('/').next() == Some("codex-acp"))
 }
 
-/// A fresh Unix socket path in `/tmp` for steering one `cursio app-server` relay.
+/// A fresh Unix socket path for steering one `cursio app-server` relay. It is in a folder of this user's alone (`cursio-steer-UID` in the
+/// temporary folder, made here) and not in the temporary folder itself: that is anyone's, and a name made of a process id and a count is
+/// one that anyone can work out and make first, so that what a person typed to steer a Thread would be taken to their socket.
 pub fn steer_socket_for_child() -> PathBuf {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    PathBuf::from(format!("/tmp/cursio-steer-{}-{n}.sock", std::process::id()))
+    // SAFETY: geteuid cannot fail.
+    let uid = unsafe { libc::geteuid() };
+    let folder = std::env::temp_dir().join(format!("cursio-steer-{uid}"));
+    // The relay and the sender look at the folder again before they use it, so a folder that cannot be made private here is no loss.
+    let _ = crate::peer::private_folder(&folder);
+    folder.join(format!("{}-{n}.sock", std::process::id()))
 }
 
 /// Whether a JSON-RPC line from `Engine` is a `turn/steer` request.
@@ -482,7 +491,15 @@ pub fn is_steer_request(line: &str) -> bool {
 
 /// Sends a `turn/steer` JSON-RPC line over the side-channel socket to `cursio app-server` and reads its one-line reply.
 pub fn send_steer_via_socket(socket: &Path, line: &str) -> Option<String> {
+    // What a person typed goes only to a socket that this user's own relay made: one of this user's, in a folder of this user's alone, and
+    // one whose other end is this user's too once it is connected. Anything else is not told, and the line goes the way it went before.
+    if !crate::peer::own_socket(socket) {
+        return None;
+    }
     let mut stream = UnixStream::connect(socket).ok()?;
+    if !crate::peer::same_user(&stream) {
+        return None;
+    }
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
     stream.write_all(line.as_bytes()).and_then(|()| stream.write_all(b"\n")).and_then(|()| stream.flush()).ok()?;
@@ -901,18 +918,29 @@ fn pump_with_steer(
         return 1;
     }
     if let Some(sock_path) = steer_sock {
-        let _ = std::fs::remove_file(sock_path);
-        if let Ok(listener) = UnixListener::bind(sock_path) {
+        // What is read here goes to Codex as it is, so the socket is made only in a folder of this user's alone, with the file shut.
+        let listener = sock_path
+            .parent()
+            .filter(|folder| crate::peer::private_folder(folder).is_ok())
+            .and_then(|_| crate::peer::bind_private(sock_path).ok());
+        if let Some(listener) = listener {
             let (steer_out, steer_active, steer_flag) = (link.out.clone(), active.clone(), hung_up.clone());
             let _ = std::thread::Builder::new().name("codex steer".into()).spawn(move || {
                 for stream in listener.incoming().flatten() {
                     if steer_flag.load(Ordering::Relaxed) {
                         break;
                     }
+                    // Not a program of another user, whatever the mode of the file says (a loose umask, a folder that was made open).
+                    if !crate::peer::same_user(&stream) {
+                        continue;
+                    }
+                    // A steer is one line that is sent at once: a client that sends none, or never ends it, is let go of and does not hold
+                    // up the ones that come after it.
+                    let _ = stream.set_read_timeout(Some(STEER_LINE_WITHIN));
                     let Ok(reply_copy) = stream.try_clone() else { continue };
-                    let mut buf = io::BufReader::new(stream);
+                    let mut buf = io::BufReader::new((&stream).take(MOST_IN_A_LINE as u64 + 1));
                     let mut line = String::new();
-                    if buf.read_line(&mut line).is_ok() && !line.trim().is_empty() {
+                    if buf.read_line(&mut line).is_ok() && !line.trim().is_empty() && line.len() <= MOST_IN_A_LINE {
                         let forwarded = note_client_line(&steer_active, line.trim(), Some(reply_copy));
                         let _ = steer_out.send(&forwarded);
                     }
@@ -1002,9 +1030,14 @@ fn serve(target: &Target, input: impl BufRead + Send + 'static, output: impl Wri
 #[cfg(test)]
 mod hostile_tests;
 
+/// Who can reach the steering socket of a Thread, and who is told what a person typed (the read of the doors that open inward, s1).
+#[cfg(test)]
+mod doors_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::net::UnixListener;
 
     /// A link made with the program's own time for the daemon to answer the upgrade.
     fn connect(reader: impl Read + Send + 'static, writer: impl Write + Send + 'static, framing: Framing, proxy: Proxy) -> Result<Link, String> {

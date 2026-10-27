@@ -122,6 +122,9 @@ mod tailscale;
 mod wake;
 mod omp_config;
 mod atomic_file;
+mod peer;
+#[cfg(test)]
+mod inbound_doors_tests;
 
 // The window.
 #[cfg(feature = "gui")]
