@@ -282,13 +282,16 @@ fn paint_dotted(window: &mut Window, centre: Point<Pixels>, list: &[DottedRay], 
     }
 }
 
+/// A stroke as its two ends, in points from the place it is drawn at.
+type Segment = ((f32, f32), (f32, f32));
+
 /// One piece of `signatures`, `centre` the middle of the handle it stands off from by its own `x` and `y`: filled squares and dots, thin rings, a
 /// star as one small filled path, strokes as ONE thin path, a hairline as two gradients that fade as they go out, and the agent's own mark again.
 fn paint_thing(window: &mut Window, centre: Point<Pixels>, piece: &Thing, ink: Hsla, logo: Option<&'static str>, cx: &mut App) {
     let (x, y, edge) = (piece.x, piece.y, piece.size);
     let ink = faded(ink, piece.alpha);
     let square = |across: f32| Bounds::new(at(centre, x - across / 2.0, y - across / 2.0), size(px(across), px(across)));
-    let strokes = |window: &mut Window, width: f32, ends: &[((f32, f32), (f32, f32))]| {
+    let strokes = |window: &mut Window, width: f32, ends: &[Segment]| {
         let mut path = PathBuilder::stroke(px(width));
         for (from, to) in ends {
             path.move_to(at(centre, x + from.0, y + from.1));

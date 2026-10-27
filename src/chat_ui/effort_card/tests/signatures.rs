@@ -190,13 +190,12 @@ fn wave_is_rings_of_twelve_cells_and_small_stars_and_no_creature() {
         let list = of(Show::Wave, 7, k as f32 * 0.02, true);
         assert!(pieces(&list, Piece::Mark).is_empty());
         let cells = pieces(&list, Piece::Square).len();
-        assert!(cells % 12 == 0 && cells <= 24, "{cells} cells at {} s", k as f32 * 0.02);
+        assert!(cells.is_multiple_of(12) && cells <= 24, "{cells} cells at {} s", k as f32 * 0.02);
     }
     // A ring spreads: the one that is born at 0.12 s is 13 points out at the start and 9.5 points farther each second.
     let radius = |t: f32| {
         let list = pieces(&of(Show::Wave, 7, t, true), Piece::Square);
-        let mean = list.iter().map(|one| (one.x * one.x + one.y * one.y).sqrt()).sum::<f32>() / list.len() as f32;
-        mean
+        list.iter().map(|one| (one.x * one.x + one.y * one.y).sqrt()).sum::<f32>() / list.len() as f32
     };
     assert!((radius(0.12 + 0.01) - 13.1).abs() < 0.5 && (radius(0.12 + 1.0) - 22.5).abs() < 0.5, "{} {}", radius(0.13), radius(1.12));
 }
