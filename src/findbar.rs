@@ -18,10 +18,13 @@ use gpui_kit::{
     InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Render, SharedString,
     Stateful, StatefulInteractiveElement, Styled, Subscription, Task, Window, div, point, svg,
 };
+use std::sync::OnceLock;
 use std::time::Duration;
 
 /// How long the output has to pause before the matches are looked for again.
 const SETTLE: Duration = Duration::from_millis(150);
+/// A search that took less than this is repeated at once: waiting for a pause would buy nothing.
+const QUICK: Duration = Duration::from_millis(2);
 /// The rows at the top of the pane that the bar covers.
 const COVERED: i32 = 3;
 
@@ -30,6 +33,47 @@ pub enum FindEvent {
     Close,
     /// The matches or the current one are different: the pane shows them.
     Changed,
+}
+
+/// What the bar does when the program prints something or the pane changes size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Then {
+    /// Nothing: there is no query, or a search is already waiting for the output to pause.
+    Nothing,
+    /// Look for the matches now.
+    Now,
+    /// Look for them when the output has paused for this long.
+    After(Duration),
+}
+
+/// What to do about one chunk of output, given whether the bar looks at once, and how long its last search took.
+fn then(query_empty: bool, waiting: bool, at_once: bool, cost: Duration) -> Then {
+    if query_empty || waiting {
+        return Then::Nothing;
+    }
+    if at_once || cost < QUICK {
+        return Then::Now;
+    }
+    // Searching takes at most a sixth of the time.
+    Then::After(SETTLE.max(cost * 6))
+}
+
+/// Whether the run is a script's (`CURSIO_SCRIPT`) and whether it asked for motion (`CURSIO_MOTION`), as `widgets::moves()` reads them.
+fn run_facts() -> (bool, bool) {
+    static FACTS: OnceLock<(bool, bool)> = OnceLock::new();
+    *FACTS.get_or_init(|| {
+        let scripted = std::env::var_os("CURSIO_SCRIPT").is_some();
+        let wanted = crate::widgets::parse_motion_mode(std::env::var("CURSIO_MOTION").ok().as_deref()) != crate::widgets::MotionMode::Off;
+        (scripted, wanted)
+    })
+}
+
+/// Whether the matches are looked for at the moment the output comes, with no pause: in a script's run that did not ask for motion, where a
+/// picture is taken a moment after a step and a search that waits would be a picture of the old matches. Not for a person whose system is set to
+/// Reduce Motion: that asks for less animation, not for a walk through the whole history after every chunk of output (b313: the bar asked
+/// `widgets::moves()`, which is false for them too).
+fn at_once(scripted: bool, wanted: bool) -> bool {
+    scripted && !wanted
 }
 
 impl EventEmitter<FindEvent> for FindBar {}
@@ -141,22 +185,20 @@ impl FindBar {
     /// The program printed something, or the pane changed size: what was
     /// found may no longer be where it was.
     fn output_changed(&mut self, cx: &mut Context<Self>) {
-        if self.query.is_empty() || self.refresh.is_some() {
-            return;
+        let (scripted, wanted) = run_facts();
+        match then(self.query.is_empty(), self.refresh.is_some(), at_once(scripted, wanted), self.cost) {
+            Then::Nothing => {}
+            Then::Now => self.search(false, cx),
+            Then::After(wait) => {
+                self.refresh = Some(cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(wait).await;
+                    let _ = this.update(cx, |this, cx| {
+                        this.refresh = None;
+                        this.search(false, cx);
+                    });
+                }));
+            }
         }
-        if !crate::widgets::moves() || self.cost < Duration::from_millis(2) {
-            self.search(false, cx);
-            return;
-        }
-        // Searching takes at most a sixth of the time.
-        let wait = SETTLE.max(self.cost * 6);
-        self.refresh = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(wait).await;
-            let _ = this.update(cx, |this, cx| {
-                this.refresh = None;
-                this.search(false, cx);
-            });
-        }));
     }
 
     /// Looks for the query again. The current match stays on the same text
@@ -306,3 +348,6 @@ impl Render for FindBar {
             )
     }
 }
+
+#[cfg(test)]
+mod throttle_tests;
