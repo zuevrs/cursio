@@ -1075,6 +1075,10 @@ impl SettingsView {
             for field in self.schedules.form.fields() {
                 field.update(cx, |field, cx| field.set_theme(theme, cx));
             }
+            // The Plugins page makes its fields when the page opens and keeps them: the one that installs and one for each text setting.
+            for field in self.plugins.install_field.iter().chain(self.plugins.fields.values()) {
+                field.update(cx, |field, cx| field.set_theme(theme, cx));
+            }
             cx.notify();
         }
     }

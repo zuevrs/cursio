@@ -128,6 +128,12 @@ impl Field {
         self.theme = theme;
         cx.notify();
     }
+
+    /// The theme the field draws in, for a test that asks whether it was told of a new scheme (b304).
+    #[cfg(test)]
+    pub fn theme(&self) -> Theme {
+        self.theme
+    }
 }
 
 /// Line breaks and other control characters are not part of a single line.

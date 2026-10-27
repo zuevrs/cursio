@@ -60,6 +60,10 @@ impl ChatView {
         if let Some(field) = self.model_search.as_ref().and_then(WeakEntity::upgrade) {
             field.update(cx, |field, cx| field.set_theme(theme, cx));
         }
+        // The Find field is made with the Thread and the answer fields with the rows of the helpers that ask in words: both are kept, and
+        // were told of nothing (b304).
+        self.find_field.update(cx, |field, cx| field.set_theme(theme, cx));
+        self.family_dress(theme, cx);
         self.states.update(cx, |states, cx| states.set_look(look_of(theme), cx));
         if let Some(open) = &self.omp_sheet {
             open.sheet.update(cx, |sheet, cx| sheet.set_theme(theme, cx));
