@@ -12,7 +12,7 @@
 
 use crate::theme::{self, Appearance, Theme};
 use crate::vendors::effort_look::EffortLook;
-use gpui_kit::Hsla;
+use gpui_kit::{Hsla, hsla};
 
 /// The least that a mark of the track reads on what it lies on (WCAG 1.4.11), and the little more that keeps a rounded colour above it.
 const SEEN: f32 = 3.0;
@@ -65,6 +65,8 @@ pub struct Colours {
     pub plate: Option<Hsla>,
     /// The light round the handle at the top stop.
     pub glow: Hsla,
+    /// Whether the scheme is a dark one (the cells of a rainbow grid are lit lights on one and deep tints on the other).
+    pub dark: bool,
     /// The name of the lit level in the head, read on the menu.
     pub name: Hsla,
 }
@@ -168,11 +170,22 @@ pub fn colours(theme: &Theme, look: &EffortLook, place: f32) -> Colours {
         mark_hot: cell_hot,
         plate,
         glow,
+        dark,
         name,
     }
 }
 
 impl Colours {
+    /// The colour of a cell of a rainbow grid, lit to `light` (0 off, 1 hot), in the column whose hue is `hue` (0 to 1): the video's cells are the hue of
+    /// their column, dim and a little grey where the light is low, clearer in the middle, and the look's own heat, a pale cream on a dark ground, where
+    /// the light is full. On a light scheme they are deep tints on the paper, deeper as the light rises.
+    pub fn cell_rainbow(&self, light: f32, hue: f32) -> Hsla {
+        let light = light.clamp(0.0, 1.0);
+        let tinted = if self.dark { hsla(hue, 0.30 + 0.30 * light, 0.14 + 0.52 * light.powf(0.9), 1.0) } else { hsla(hue, 0.45 + 0.25 * light, 0.90 - 0.50 * light, 1.0) };
+        let u = ((light - 0.8) / 0.2).clamp(0.0, 1.0);
+        theme::mix(tinted, self.cell_hot, u * u * (3.0 - 2.0 * u))
+    }
+
     /// The ink of a stop's dot over `ground`, whatever lies under it: the fill is nearly clear at its left end and bright near the handle, so no one
     /// ink reads all along it. The paler or the deeper of the two, whichever reads better there, made as firm as it takes to read 3 : 1.
     pub fn dot_over(&self, ground: Hsla) -> Hsla {

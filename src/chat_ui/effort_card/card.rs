@@ -575,7 +575,7 @@ impl Render for EffortCard {
             stops: count,
             default: stops.default,
             place,
-            show: (top || cover > 0.0).then_some(ShowFrame { kind: look.show, seed: seed_of(&who), t: if top { beat.t } else { self.frozen }, cover, arrival, ground, alive: running }),
+            show: (top || cover > 0.0).then_some(ShowFrame { kind: look.show, seed: seed_of(&who), t: if top { beat.t } else { self.frozen }, cover, arrival, ground, alive: running, rainbow: look.rainbow }),
             shape: look.handle,
             logo: logo_of(&who),
             speed: if motion { self.speed } else { 0.0 },

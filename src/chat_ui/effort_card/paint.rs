@@ -11,6 +11,7 @@
 use super::arrival::{self, Glint, Sparkle};
 use super::colours::{self, Colours};
 use super::drag;
+use super::name;
 use super::engine::{self, ROWS};
 use super::rays::{self, Ray};
 use crate::design;
@@ -73,6 +74,8 @@ pub struct ShowFrame {
     pub ground: f32,
     /// Whether the show moves (motion is wanted, the window is in front): the sparkles are drawn only for one that does.
     pub alive: bool,
+    /// Whether the grid is a rainbow, a hue for each column that turns with `t` (Claude's `Ultrathink`).
+    pub rainbow: bool,
 }
 
 /// What one frame of the track is.
@@ -146,12 +149,16 @@ fn reveal(x: f32, front: f32) -> f32 {
 /// The grid of the show in `bounds`, which is the whole track: a cell for each light of `cells`, and over them the light that the hot cells give
 /// to what is round them (the window's own blurred shadow of a box, two layers of it for each cell that glows, kept inside the track). The ground
 /// the cells are lit on is the track's own (`paint` lays it first), and a sweep that has brought in only some of the grid clips this with a content mask.
-fn grid(cells: &engine::Cells, c: &Colours, bounds: Bounds<Pixels>, front: f32, window: &mut Window) {
+fn grid(cells: &engine::Cells, c: &Colours, bounds: Bounds<Pixels>, front: f32, rainbow: Option<f32>, window: &mut Window) {
     let origin = bounds.origin;
     let (width, height) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
     // The cells: a grid centred in the track, its rows centred in the height.
     let top = height / 2.0 - ROWS as f32 * PITCH / 2.0 + (PITCH - CELL) / 2.0;
     let left = (width - cells.cols as f32 * PITCH) / 2.0 + (PITCH - CELL) / 2.0;
+    let colour = |col: usize, row: usize| match rainbow {
+        Some(t) => c.cell_rainbow(cells.at(col, row), name::grid_hue(col, t)),
+        None => c.cell(cells.at(col, row)),
+    };
     for col in 0..cells.cols {
         let brought_in = reveal(left + col as f32 * PITCH + CELL / 2.0, front);
         if brought_in <= 0.0 {
@@ -159,7 +166,7 @@ fn grid(cells: &engine::Cells, c: &Colours, bounds: Bounds<Pixels>, front: f32, 
         }
         for row in 0..ROWS {
             let cell = boxed(origin, left + col as f32 * PITCH, top + row as f32 * PITCH, CELL, CELL);
-            window.paint_quad(fill(cell, faded(c.cell(cells.at(col, row)), brought_in)).corner_radii(px(CELL_RADIUS)));
+            window.paint_quad(fill(cell, faded(colour(col, row), brought_in)).corner_radii(px(CELL_RADIUS)));
         }
     }
     window.with_content_mask(Some(ContentMask { bounds }), |window| {
@@ -171,7 +178,8 @@ fn grid(cells: &engine::Cells, c: &Colours, bounds: Bounds<Pixels>, front: f32, 
                     continue;
                 }
                 let cell = boxed(origin, left + col as f32 * PITCH, top + row as f32 * PITCH, CELL, CELL);
-                let lights = [cast(faded(c.bloom, 0.46 * heat), 0.0, 4.0, 0.5), cast(faded(c.bloom, 0.18 * heat), 0.0, 11.0, 1.5)];
+                let light = if rainbow.is_some() { colour(col, row) } else { c.bloom };
+                let lights = [cast(faded(light, 0.46 * heat), 0.0, 4.0, 0.5), cast(faded(light, 0.18 * heat), 0.0, 11.0, 1.5)];
                 window.paint_drop_shadows(cell, Corners::all(px(CELL_RADIUS)), &lights);
             }
         }
@@ -309,7 +317,7 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
 
     // The grid: all of the track at rest, and from the front of a sweep to the handle's end while one runs.
     if let (Some(cells), true) = (&cells, cover > 0.0) {
-        grid(cells, c, bounds, front, window);
+        grid(cells, c, bounds, front, track.show.filter(|show| show.rainbow).map(|show| show.t), window);
         if cover < 1.0 {
             front_of_sweep(c, bounds, cover, window);
         }
