@@ -1020,7 +1020,7 @@ pub struct ToolsConfig {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct OrchestrationConfig {
-    /// Whether an agent in a pane may start child panes or subagents.
+    /// Whether an agent in a pane may start helpers: other agents, in panes of their own.
     pub enabled: bool,
     /// How deep a chain of subagents may go from a root agent (1 allows a root agent and its direct subagents).
     pub max_depth: u32,
@@ -4911,3 +4911,6 @@ mod cap_words_tests;
 
 #[cfg(test)]
 mod secure_input_tests;
+
+#[cfg(test)]
+mod helper_words_tests;
