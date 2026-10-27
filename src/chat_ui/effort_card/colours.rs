@@ -110,6 +110,17 @@ fn firmed(ink: Hsla, first: f32, ground: Hsla) -> Hsla {
     Hsla { a: alpha, ..ink }
 }
 
+/// What a warm glow (an orange or a yellow: hues from about 10 to 50 degrees) is taken to when it goes white-hot: a cream. The video's flash for
+/// Claude is 253, 235, 177 and not the pink-white that its peach glow gives when it is mixed with white (`build73_effort_signatures`, t3).
+const CREAM: u32 = 0xFFF3B9;
+const WARM_HUES: std::ops::Range<f32> = 0.03..0.14;
+
+/// The white-hot of a look on a dark ground: its glow taken most of the way to white, so that it is the look's own tint of white; a warm glow goes
+/// to `CREAM` instead, three parts in four of the way. Cool looks keep the tinted white they had.
+fn hot_of(glow: Hsla, white: Hsla) -> Hsla {
+    if glow.s > 0.3 && WARM_HUES.contains(&glow.h) { theme::mix(glow, hex(CREAM), 0.75) } else { theme::mix(glow, white, 0.8) }
+}
+
 /// The colours of the card for `theme`, the agent's `look` and the handle at `place` along the track (0 first stop, 1 last).
 pub fn colours(theme: &Theme, look: &EffortLook, place: f32) -> Colours {
     let dark = theme.appearance == Appearance::Dark;
@@ -137,7 +148,7 @@ pub fn colours(theme: &Theme, look: &EffortLook, place: f32) -> Colours {
     let cell_off = theme::mix(show_ground, base, if dark { 0.10 } else { 0.12 });
     // A dark ground goes from the look's colour to its glow and on to white; a light one has no brighter than its paper, so it goes from the glow
     // (the paler of the two) to the look's colour and on to the deepest of it.
-    let (cell_mid, cell_on, cell_hot) = if dark { (base, glow, theme::mix(glow, white, 0.8)) } else { (glow, base, theme::mix(base, black, 0.32)) };
+    let (cell_mid, cell_on, cell_hot) = if dark { (base, glow, hot_of(glow, white)) } else { (glow, base, theme::mix(base, black, 0.32)) };
     let cell_at = if dark { CELL_AT_DARK } else { CELL_AT_LIGHT };
 
     // The mark on the fill is the look's tint at the pale end or at the deep end, the one that reads 3 : 1 on the fill under the handle (the pale
