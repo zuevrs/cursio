@@ -284,7 +284,7 @@ pub(super) fn glance_from(past: &Past, preview: &Preview, size: Option<u64>, now
     if let Some(bytes) = size {
         facts.push(("Size".to_string(), crate::chat_tools::size_words(bytes as usize)));
     }
-    facts.push(("Session".to_string(), past.id.chars().take(8).collect()));
+    facts.push(("Session".to_string(), crate::graphemes::head(&past.id, 8).to_string()));
     let mut turns = Vec::new();
     if preview.unreadable {
         turns.push(("".to_string(), "This session's file could not be read.".to_string()));
