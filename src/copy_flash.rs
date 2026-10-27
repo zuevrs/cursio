@@ -7,7 +7,7 @@
 //! (`element.rs`): a ring round a selection of several rows would be the outline of rectangles that are cut by the rows.
 
 use crate::design::motion::Curve;
-use crate::theme::{TERMINAL_MIN_CONTRAST, TermPalette, contrast, over, to_hsla};
+use crate::theme::{TermPalette, contrast, over, to_hsla};
 use gpui_kit::Hsla;
 use std::time::{Duration, Instant};
 
@@ -27,10 +27,13 @@ pub fn flash_alpha(t: f32) -> f32 {
     (1.0 - FADE.at(t / LASTS.as_secs_f32())).clamp(0.0, 1.0)
 }
 
-/// The least contrast that text keeps over the cells at the peak of the flash: the gentle floor that the terminal holds its own text to
-/// (`TERMINAL_MIN_CONTRAST`). The plain selection is held to more (3 to 1, `element.rs`), but it stays; the flash is a few frames, and
-/// at 3 to 1 a look whose selection is already near its limit (Solarized Dark reads 3.3 to 1 on it) would have no flash to see.
-const LEGIBLE: f32 = TERMINAL_MIN_CONTRAST;
+/// The least contrast that text keeps over the cells at the peak of the flash: 2 to 1 (b333). The plain selection is held to more (3 to 1,
+/// `element.rs`), and the terminal's own text to 2.5 (`TERMINAL_MIN_CONTRAST`), but they stay; the flash is a few frames, and two thirds of it are
+/// gone in 100 ms (`TABLE` below), so nobody reads through it. At 2.5 the two Solarized looks (their selection reads 3.3 to 1 on the text already) and One Dark
+/// could lay so little of the accent that the peak stood 1.24, 1.30 and 1.67 to 1 from the selection, where the other looks stand 1.8 to 2.6:
+/// a flash that was hardly there. At 2 they stand 1.53 (Solarized Dark, which can still lay only 0.28 of the accent), 1.64 and 2.11; the test
+/// below prints the table of the sixteen looks.
+const LEGIBLE: f32 = 2.0;
 
 /// The most of the accent that is laid over the plain selection at the peak, and the number of steps it is brought down by to find the
 /// most that the text can still be read over.
@@ -132,10 +135,11 @@ mod tests {
         assert_eq!(flash.strength(t0 - Duration::from_secs(3)), 1.0);
     }
 
-    /// The least that the peak may add to the plain selection, as the web counts contrast. Where a look's text is soft and its selection is
-    /// already near what the text can bear (Solarized Dark), only so much of the accent can be laid and the flash is gentle there; an eye
-    /// sees the change of hue as well, which this number does not count.
-    const SEEN: f32 = 1.2;
+    /// The least that the peak may add to the plain selection, as the web counts contrast: 1.5 to 1 (it was 1.2 while `LEGIBLE` was 2.5, and the
+    /// two Solarized looks stood at 1.24 and 1.30). Where a look's text is soft and its selection is already near what the text can bear
+    /// (Solarized Dark), only so much of the accent can be laid and the flash is gentle there; an eye sees the change of hue as well, which
+    /// this number does not count.
+    const SEEN: f32 = 1.5;
 
     #[test]
     fn the_peak_is_seen_over_the_selection_and_the_text_is_read_over_it_in_every_look() {
@@ -166,9 +170,10 @@ mod tests {
         let theme = Theme::from_scheme(&schemes::all()[0]);
         let flash = peak(&theme.term, theme.accent);
         assert_eq!((flash.h, flash.s, flash.l), (theme.accent.h, theme.accent.s, theme.accent.l), "the look's own accent");
-        // Text of a middle grey is read over neither the plain selection nor the accent laid on it: there is no flash to see.
+        // Text of a middle grey is read over neither the plain selection nor the accent laid on it (under `LEGIBLE` on every step): there is no
+        // flash to see. The grey was 0x70 while the floor was 2.5; at 2 that grey bears one step of the accent, and 0x60 bears none.
         let mut hard = theme.term;
-        hard.fg = alacritty_terminal::vte::ansi::Rgb { r: 0x70, g: 0x70, b: 0x70 };
+        hard.fg = alacritty_terminal::vte::ansi::Rgb { r: 0x60, g: 0x60, b: 0x60 };
         assert_eq!(peak(&hard, theme.accent).a, 0.0);
     }
 }
