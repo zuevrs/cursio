@@ -113,17 +113,27 @@ fn the_frames_of_a_side_question_are_read_and_told_to_the_window_as_updates_and_
 
 #[test]
 fn the_answers_to_them_are_left_alone_until_a_window_asks_for_them() {
-    // The replies of 18.13.0 for the two groups that a window will need first (rpc-types.ts, `RpcResponse`).
+    // The replies of 18.13.0 for the two groups that a window will need first (rpc-types.ts, `RpcResponse`). A sign-out that omp HAS done is not among them any
+    // more: since build72_omp_windows_2 (q1) it makes the bridge read the models again, and the next test says so (r110 mend; the failed one stays left alone).
     let replies = [
         r#"{"id":"rpc_1","type":"response","command":"btw","success":true,"data":{"record":{"id":"r-1","question":"why?"}}}"#,
         r#"{"id":"rpc_2","type":"response","command":"btw_cancel","success":true,"data":{"cancelled":true}}"#,
         r#"{"id":"rpc_3","type":"response","command":"get_btw_history","success":true,"data":{"records":[]}}"#,
         r#"{"id":"rpc_4","type":"response","command":"get_logout_accounts","success":true,"data":{"accounts":[{"credentialId":7,"label":"me@example.com"}]}}"#,
-        r#"{"id":"rpc_5","type":"response","command":"logout","success":true,"data":{"remainingSource":"env"}}"#,
         r#"{"id":"rpc_6","type":"response","command":"logout","success":false,"error":"no such credential","code":"not_found"}"#,
     ];
     for reply in replies {
         let (to_omp, to_window) = OmpRpcBridge::new().from_rpc(reply);
         assert!(to_omp.is_empty() && to_window.is_empty(), "{reply} is read, and nothing is made of it yet: {to_omp:?} {to_window:?}");
     }
+}
+
+#[test]
+fn a_sign_out_that_omp_has_done_makes_the_bridge_read_the_models_again() {
+    // Which providers have models to offer changes with a sign-in or a sign-out (build72_omp_windows_2, q1), so the list that the window was told is asked for
+    // again; nothing goes to the window until that answer comes. The one with `success: false` changed nothing and asks nothing (the test above).
+    let signed_out = r#"{"id":"rpc_5","type":"response","command":"logout","success":true,"data":{"remainingSource":"env"}}"#;
+    let (to_omp, to_window) = OmpRpcBridge::new().from_rpc(signed_out);
+    assert_eq!(to_omp, [r#"{"id":"rpc_1","type":"get_available_models"}"#], "a sign-out asks omp for the models again");
+    assert!(to_window.is_empty(), "and tells the window nothing yet: {to_window:?}");
 }
