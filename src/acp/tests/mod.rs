@@ -622,3 +622,4 @@ fn the_word_that_undo_is_off_goes_when_a_later_turn_keeps_its_files_and_the_turn
     assert!(!talk.heard().iter().any(|event| matches!(event, chat::Event::Quiet { .. })));
 }
 mod helper_quiet;
+mod omp_wire_18_13;
