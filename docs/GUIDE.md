@@ -16,7 +16,7 @@ Cursio opens one setup screen: a mark for each agent it knows, with a dot that s
 
 ## The window
 
-A **Tab** holds one or more **Panes**. ⌘T opens a tab, ⌘D splits the pane to the right, ⇧⌘D splits it down and ⌘W closes it. A pane is a Terminal or a Thread, and one icon in the pane's head goes from one to the other (*Show Thread*, *Show Terminal*). Tabs run along the top, or down the left as a sidebar: the `tabs` key of the config says `horizontal` or `vertical`.
+A **Tab** holds one or more **Panes**. ⌘T opens a tab, and a new tab is a Thread with the agent that was used last in the project (else the one `default_chat_agent` names, else the first that is ready); ⌥⌘T opens a Terminal, a plain shell, and the `new_tab` key of the config swaps the two (`terminal` makes ⌘T the shell). ⌘D splits the pane to the right, ⇧⌘D splits it down and ⌘W closes it. A pane is a Terminal or a Thread, and one icon in the pane's head goes from one to the other (*Show Thread*, *Show Terminal*). Tabs run along the top, or down the left as a sidebar: the `tabs` key of the config says `horizontal` or `vertical`.
 
 Two panels sit beside the panes. Sessions, at the left (⇧⌘S), lists the sessions that agents had in the project of the pane in front, and a row goes back to one. Files and Changes, at the right, are one panel with a switch between the two, and ⌘B opens it: the project's files as git would list them, and what has changed in it since the last commit. ⌘P (or ⇧⌘P) opens the palette, which is the one search: for tabs, projects, sessions, files, agents, Computers and commands.
 

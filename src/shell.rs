@@ -1776,7 +1776,7 @@ impl Shell {
                         self.local()
                     }
                 };
-                workspace.update(cx, |workspace, cx| workspace.open_fresh_tab(window, cx));
+                workspace.update(cx, |workspace, cx| workspace.open_new_tab_at_start(window, cx));
             }
             Command::ToggleFullscreen => {
                 self.set_over_fullscreen(!self.over_fullscreen, window, cx);

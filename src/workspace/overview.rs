@@ -1060,8 +1060,7 @@ impl Workspace {
         if ix < self.tabs.len() {
             self.select_tab_at(ix, window, cx);
         } else {
-            let cwd = self.current_directory(cx);
-            self.open_tab(cwd, None, window, cx);
+            self.open_new_tab(window, cx);
         }
         self.focus_current(window, cx);
         cx.notify();

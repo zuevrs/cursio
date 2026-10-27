@@ -285,6 +285,8 @@ pub enum Command {
     LockProjectTabs,
     /// The lock of that project taken off (listed only for a project that is locked).
     UnlockProjectTabs,
+    /// A tab with a plain shell, whatever `new_tab` says New tab opens (`workspace/agent_switch.rs`).
+    NewTerminal,
 }
 
 impl Command {
@@ -413,6 +415,7 @@ impl Command {
         Command::ReleaseNotes,
         Command::LockProjectTabs,
         Command::UnlockProjectTabs,
+        Command::NewTerminal,
     ];
 
     pub fn title(self) -> &'static str {
@@ -541,6 +544,7 @@ impl Command {
             Command::ReleaseNotes => "Release notes",
             Command::LockProjectTabs => "Lock project tabs",
             Command::UnlockProjectTabs => "Unlock project tabs",
+            Command::NewTerminal => "New Terminal",
         }
     }
 
@@ -595,6 +599,7 @@ impl Command {
             Command::MoveTabRight => "⌃⇧.",
             Command::Sessions => "⌥⌘S",
             Command::Changes => "⌥⌘C",
+            Command::NewTerminal => "⌥⌘T",
             Command::RenameTab
             | Command::GroupTabs
             | Command::FoldProject
@@ -700,7 +705,7 @@ impl Command {
     /// Other words someone might look for it by.
     pub fn keywords(self) -> &'static str {
         match self {
-            Command::NewTab => "open terminal shell window",
+            Command::NewTab => "open thread terminal shell window agent",
             Command::SplitRight => "pane vertical divide side",
             Command::SplitDown => "pane horizontal divide below",
             Command::ClosePane => "kill remove end",
@@ -836,6 +841,7 @@ impl Command {
             Command::ReleaseNotes => "release notes what is new whats new changelog changes version updated github page tag",
             Command::LockProjectTabs => "lock project tabs protect keep safe close ask confirm pin fixed anchor padlock",
             Command::UnlockProjectTabs => "unlock project tabs unprotect release free close padlock",
+            Command::NewTerminal => "terminal shell window plain zsh bash fish prompt command line no agent",
         }
     }
 }

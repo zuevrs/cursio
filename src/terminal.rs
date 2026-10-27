@@ -841,6 +841,17 @@ impl Terminal {
         cx.notify();
     }
 
+    /// A conversation of the window's own with no agent in it: the Thread that a new tab opens where no agent was found (`ChatLog::agentless`).
+    /// The pane's shell runs behind it as it does behind any Thread; nothing tells the conversation, so it stays as it is until an agent is
+    /// chosen and the pane's program is replaced.
+    pub fn seed_agentless(&mut self, cwd: String, cx: &mut Context<Self>) {
+        self.seed_chat_meta(String::new(), cwd, cx);
+        if let Some(log) = self.chat.as_mut() {
+            log.agentless = true;
+        }
+        cx.notify();
+    }
+
     /// A row that the window makes for the conversation (what an undo of a turn did), which the program that tells it knows nothing of.
     pub fn chat_put(&mut self, item: chat::Item, cx: &mut Context<Self>) {
         let begins = self.chat.is_none();

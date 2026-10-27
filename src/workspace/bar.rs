@@ -790,10 +790,8 @@ impl Workspace {
                         .when(self.sidebar.menu.is_none() && self.mark_menu.is_none(), |btn| {
                             btn.tooltip(widgets::tip("New tab", Some("Right click: closed tabs"), Some("\u{2318}T".to_string()), theme))
                         })
-                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                            let cwd = this.current_directory(cx);
-                            this.open_tab(cwd, None, window, cx);
-                        }))
+                        // A Thread, or a plain shell where `new_tab` says so (`agent_switch.rs`): what the key of New Tab does.
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_new_tab(window, cx)))
                         // The way back for a tab that was closed, with the mouse: the list of them, to pick one from.
                         .on_mouse_down(
                             MouseButton::Right,

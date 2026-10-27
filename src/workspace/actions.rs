@@ -6,10 +6,9 @@ impl Workspace {
     /// Everything the menus, the keys and the palette can ask for.
     pub(super) fn run_command(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
         match command {
-            Command::NewTab => {
-                let cwd = self.current_directory(cx);
-                self.open_tab(cwd, None, window, cx);
-            }
+            // A Thread, or a plain shell where `new_tab` says so; New Terminal is the shell whatever it says (`agent_switch.rs`).
+            Command::NewTab => self.open_new_tab(window, cx),
+            Command::NewTerminal => self.new_terminal_tab(window, cx),
             Command::SplitRight => self.split(Axis::Columns, window, cx),
             Command::SplitDown => self.split(Axis::Rows, window, cx),
             Command::ClosePane => {
@@ -257,6 +256,10 @@ impl Workspace {
 
     pub(super) fn on_new_tab(&mut self, _: &NewTab, window: &mut Window, cx: &mut Context<Self>) {
         self.run_command(Command::NewTab, window, cx);
+    }
+
+    pub(super) fn on_new_terminal(&mut self, _: &NewTerminal, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::NewTerminal, window, cx);
     }
 
     pub(super) fn on_close_tab(&mut self, _: &CloseTab, window: &mut Window, cx: &mut Context<Self>) {

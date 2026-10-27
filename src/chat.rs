@@ -1114,6 +1114,10 @@ impl Working {
 #[derive(Default)]
 pub struct ChatLog {
     pub who: String,
+    /// The Thread has no agent yet: it was opened (the plus, New Tab) where no agent was found, or none was chosen, and the room says so
+    /// and offers the list of agents (`workspace::agent_switch`). The window made this log; no program tells it, and a pick of an agent
+    /// replaces the pane's program in place and gives the pane a log of its own.
+    pub agentless: bool,
     pub cwd: String,
     /// The session it is of, once the agent has said (see `Event::Hello`).
     pub session: Option<String>,
