@@ -1232,7 +1232,7 @@ pub fn address(typed: &str) -> Result<String, String> {
 /// no dot in it (`nas:8080`). Every other name, a public one with a port too, is a site and is asked for over `https`.
 fn is_local(typed: &str) -> bool {
     // The host is what stands before the path, the query and the fragment, without a user in front of it.
-    let authority = typed.split(|ch| matches!(ch, '/' | '?' | '#')).next().unwrap_or(typed);
+    let authority = typed.split(['/', '?', '#']).next().unwrap_or(typed);
     let authority = authority.rsplit_once('@').map_or(authority, |(_, host)| host).to_lowercase();
     // An address in square brackets is IPv6, and only the loopback one is known here to be near.
     if let Some(inside) = authority.strip_prefix('[') {
