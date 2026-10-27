@@ -40,5 +40,6 @@ mod live_line;
 mod recall_files;
 mod long_line_find;
 mod counts_in_thousands;
+mod one_count;
 use rows_and_slots::*;
 use code_and_blocks::*;

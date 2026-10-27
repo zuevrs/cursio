@@ -487,7 +487,7 @@ impl Brief {
             out.push_str(&quote(&last));
             out.push('\n');
             if was_cut || self.last_len > self.last.chars().count() {
-                left.push(format!("the last message is cut ({} characters in all)", crate::chat::grouped(self.last_len as u64)));
+                left.push(format!("the last message is cut ({} characters in all)", crate::diff::thousands(self.last_len)));
             }
         }
     }

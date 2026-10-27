@@ -1084,9 +1084,9 @@ fn tools_list(servers: &[String], theme: Theme) -> Div {
 /// how many the window holds and what it cost; how much of it is the cache's, and when a quota begins again, they do not say, and
 /// nothing is made up in their place.
 fn usage_rows(usage: &chat::Usage) -> Vec<(&'static str, String, &'static str)> {
-    let mut rows = vec![("Used", format!("{} tokens", chat::grouped(usage.used)), "chat-usage-used")];
+    let mut rows = vec![("Used", format!("{} tokens", crate::diff::thousands(usage.used as usize)), "chat-usage-used")];
     if usage.size > 0 {
-        rows.push(("Window", format!("{} tokens", chat::grouped(usage.size)), "chat-usage-window"));
+        rows.push(("Window", format!("{} tokens", crate::diff::thousands(usage.size as usize)), "chat-usage-window"));
         if let Some(percent) = usage.percent() {
             rows.push(("Full", format!("{percent}%"), "chat-usage-full"));
         }

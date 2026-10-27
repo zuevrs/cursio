@@ -688,19 +688,6 @@ fn compact(count: u64) -> String {
     }
 }
 
-/// A count with its thousands set apart: `42,000`.
-pub(crate) fn grouped(count: u64) -> String {
-    let digits = count.to_string();
-    let mut grouped = String::new();
-    for (at, digit) in digits.chars().enumerate() {
-        if at > 0 && (digits.len() - at).is_multiple_of(3) {
-            grouped.push(',');
-        }
-        grouped.push(digit);
-    }
-    grouped
-}
-
 impl Cost {
     /// `$0.31`, or `1.50 CAD` where the sign of the currency is not known; nothing where there was no cost to speak of.
     pub fn words(&self) -> Option<String> {
@@ -741,9 +728,9 @@ impl Usage {
     /// The numbers behind the chip, for its tip.
     pub fn details(&self) -> String {
         let mut said = if self.size > 0 {
-            format!("{} of {} tokens in the context", grouped(self.used), grouped(self.size))
+            format!("{} of {} tokens in the context", crate::diff::thousands(self.used as usize), crate::diff::thousands(self.size as usize))
         } else {
-            format!("{} tokens in the context", grouped(self.used))
+            format!("{} tokens in the context", crate::diff::thousands(self.used as usize))
         };
         if let Some(cost) = self.cost.as_ref().and_then(Cost::words) {
             said.push_str(&format!(", {cost} so far"));
@@ -2329,7 +2316,10 @@ mod tests {
             [0, 999, 1000, 8192, 99_999, 100_000, 131_072, 200_000, 999_499, 999_500, 1_048_576, 1_500_000, 2_000_000].map(compact),
             ["0", "999", "1k", "8.2k", "100k", "100k", "131k", "200k", "999k", "1M", "1M", "1.5M", "2M"]
         );
-        assert_eq!([0, 7, 999, 1000, 42_000, 1_234_567].map(grouped), ["0", "7", "999", "1,000", "42,000", "1,234,567"]);
+        // b340: the pin of the commas was on `grouped`, a copy of `diff::thousands` that this file had; it is on the place a person reads, the tip of the ring.
+        assert_eq!(usage(7, 0, None).details(), "7 tokens in the context");
+        assert_eq!(usage(999, 1000, None).details(), "999 of 1,000 tokens in the context");
+        assert_eq!(usage(1_234_567, 2_000_000, None).details(), "1,234,567 of 2,000,000 tokens in the context");
         assert_eq!(usage(42_000, 200_000, Some((0.31, "USD"))).details(), "42,000 of 200,000 tokens in the context, $0.31 so far");
     }
 

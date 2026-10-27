@@ -7,7 +7,7 @@
 //! conversation is in, what it says as plain text and as Markdown, the quote, and how the window of rows moves when earlier ones are
 //! asked for.
 
-use crate::chat::{ChatLog, Item, grouped};
+use crate::chat::{ChatLog, Item};
 use std::ops::Range;
 
 // ---- what can be done with a message ------------------------------------------------------------
@@ -470,9 +470,9 @@ impl Earlier {
     /// `Show 300 earlier (1,240 more)`; the last step has no more to say.
     pub fn words(&self) -> String {
         if self.hidden > self.step {
-            format!("Show {} earlier ({} more)", grouped(self.step as u64), grouped(self.hidden as u64))
+            format!("Show {} earlier ({} more)", crate::diff::thousands(self.step), crate::diff::thousands(self.hidden))
         } else {
-            format!("Show {} earlier", grouped(self.step as u64))
+            format!("Show {} earlier", crate::diff::thousands(self.step))
         }
     }
 }

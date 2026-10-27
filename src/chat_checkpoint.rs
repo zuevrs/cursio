@@ -265,20 +265,8 @@ pub fn files(count: usize) -> &'static str {
 
 /// The limits of the checkpoints as plain values: how many files, how much in all, and how large a file may be.
 pub fn limit_words(limits: &checkpoint::Limits) -> (String, String, String) {
-    (format!("{} files", grouped(limits.max_files as u64)), format!("{} MiB", grouped(limits.max_bytes >> 20)), format!("{} MiB", grouped(limits.max_file >> 20)))
-}
-
-/// A number with its thousands told apart by commas: 50,000.
-fn grouped(number: u64) -> String {
-    let digits = number.to_string();
-    let mut out = String::new();
-    for (at, digit) in digits.chars().enumerate() {
-        if at > 0 && (digits.len() - at).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(digit);
-    }
-    out
+    use crate::diff::thousands;
+    (format!("{} files", thousands(limits.max_files)), format!("{} MiB", thousands((limits.max_bytes >> 20) as usize)), format!("{} MiB", thousands((limits.max_file >> 20) as usize)))
 }
 
 /// What a turn that was kept says of itself under its end: "3 files changed". A turn that changed none says nothing.
@@ -351,8 +339,11 @@ mod tests {
         assert_eq!((files.as_str(), size.as_str(), one.as_str()), ("50,000 files", "2,048 MiB", "50 MiB"));
         let small = checkpoint::Limits { max_files: 999, max_bytes: 64 << 20, ..checkpoint::Limits::default() };
         assert_eq!((limit_words(&small).0.as_str(), limit_words(&small).1.as_str()), ("999 files", "64 MiB"));
-        assert_eq!(grouped(1_234_567), "1,234,567");
-        assert_eq!(grouped(0), "0");
+        // b340: these two pinned `grouped`, a copy of `diff::thousands` that this file had; they pin the place a person reads, the Settings line of the limits.
+        let none = checkpoint::Limits { max_files: 0, ..checkpoint::Limits::default() };
+        let many = checkpoint::Limits { max_files: 1_234_567, max_bytes: 3_000_000 << 20, ..checkpoint::Limits::default() };
+        assert_eq!(limit_words(&none).0, "0 files");
+        assert_eq!((limit_words(&many).0.as_str(), limit_words(&many).1.as_str()), ("1,234,567 files", "3,000,000 MiB"));
     }
 
     #[test]
