@@ -32,6 +32,8 @@ use std::path::{Path, PathBuf};
 
 #[path = "look_rules/capsule_tests.rs"]
 mod capsule_tests;
+#[path = "look_rules/baseline_tests.rs"]
+mod baseline_tests;
 
 const ICON_ALLOW_CAP: usize = 5;
 const STOP_ALLOW_CAP: usize = 5;

@@ -990,34 +990,17 @@ impl Workspace {
                     .tooltip(widgets::tip(peek.mark.title(), None, None, theme))
                     .child(peek.mark.letter()),
             )
+            // The file and the folders before it are one line in one size (`name_and_rest`): the folders were `SECOND` beside a name of `TITLE`.
+            // `path_room` counts the letters of this line at `TITLE`, so it is the width that it takes now.
             .child(
-                div()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .flex()
-                    .items_baseline()
-                    .gap(px(6.0))
-                    .font_family(mono.clone())
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(px(TITLE))
-                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                            .text_color(theme.text)
-                            .child(SharedString::from(name)),
-                    )
-                    .when(!folders.is_empty(), |line| {
-                        line.child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .text_size(px(SECOND))
-                                .text_color(theme.text_faint)
-                                .child(SharedString::from(folders)),
-                        )
-                    }),
+                super::name_and_rest::name_and_rest(
+                    TITLE,
+                    6.0,
+                    (SharedString::from(name), theme.text, gpui_kit::FontWeight::SEMIBOLD),
+                    Some(folders).filter(|folders| !folders.is_empty()).map(|folders| (SharedString::from(folders), theme.text_faint)),
+                    ("peek-title", 0),
+                )
+                .font_family(mono.clone()),
             )
             .children(
                 counts
