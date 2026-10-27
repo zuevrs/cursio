@@ -234,3 +234,32 @@ fn a_thread_of_another_agent_keeps_its_own_model_command(cx: &mut TestAppContext
     typed(cx, handle, &view, &PathBuf::from("/nowhere"), "/model");
     assert!(is_shut(cx, handle, &view), "the window is omp's: another agent's /model is its own menu");
 }
+
+#[gpui_kit::test]
+fn the_window_that_the_menu_row_opens_has_the_keyboard_so_the_words_and_escape_are_its(cx: &mut TestAppContext) {
+    // The row of the `/` menu is taken, as Return takes it (`offer_accept`): typed `/model` is another way in (`write_and_send`), which never
+    // took the keyboard back. A row that left the keyboard in the field under the window made Escape, Return and Tab the field's, and the
+    // person's words went under the scrim (found by the scripts of r105, which press the keys of a real window).
+    let (_guard, handle, _terminal, view) = models_thread(cx);
+    let home = roles_home("menu-row");
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.add_text("/model", window, cx))).unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        let rows = view.read(cx).offers().expect("the menu is up").0;
+        let at = rows.iter().position(|row| row == "/model").unwrap_or_else(|| panic!("the menu has the row: {rows:?}"));
+        with_test_omp_agent_dir(&home, || view.update(cx, |view, cx| view.offer_accept(Some(at), window, cx)));
+    })
+    .unwrap();
+    let said = report(cx, handle, &view);
+    assert!(said.starts_with("picker omp-models: Switch model | ready"), "{said}");
+    cx.update_window(handle, |_, window, cx| {
+        assert!(view.read(cx).picker_sheet_has_keyboard(window, cx), "the keyboard is in the window's search, not left in the field under it");
+    })
+    .unwrap();
+    type_in_search(cx, handle, &view, "glm");
+    assert!(report(cx, handle, &view).contains("| 1 models |"));
+    press(cx, handle, "escape");
+    assert!(report(cx, handle, &view).contains("| 3 models |"), "Escape is the window's, and clears the words first");
+    press(cx, handle, "escape");
+    assert!(is_shut(cx, handle, &view), "and the second one puts the window away");
+}

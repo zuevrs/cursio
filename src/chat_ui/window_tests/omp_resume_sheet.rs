@@ -285,3 +285,31 @@ fn a_thread_of_omp_on_another_computer_reads_no_files_here_and_says_so(cx: &mut 
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn the_window_that_the_menu_row_opens_has_the_keyboard_so_the_words_and_escape_are_its(cx: &mut TestAppContext) {
+    // The row of the `/` menu is taken, as Return takes it (`offer_accept`), and the keyboard stays in the window's search: Escape clears the
+    // words and then puts the window away (a row that took the keyboard back to the field under the window left both to the field).
+    let (_guard, handle, _terminal, view) = omp_thread(cx);
+    let home = omp_home("menu-row");
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.add_text("/resume", window, cx))).unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        let rows = view.read(cx).offers().expect("the menu is up").0;
+        let at = rows.iter().position(|row| row == "/resume").unwrap_or_else(|| panic!("the menu has the row: {rows:?}"));
+        with_test_omp_agent_dir(&home, || view.update(cx, |view, cx| view.offer_accept(Some(at), window, cx)));
+    })
+    .unwrap();
+    let said = report(cx, handle, &view);
+    assert!(said.starts_with("picker omp-resume:"), "{said}");
+    cx.update_window(handle, |_, window, cx| {
+        assert!(view.read(cx).picker_sheet_has_keyboard(window, cx), "the keyboard is in the window's search, not left in the field under it");
+        view.update(cx, |view, cx| view.type_text("retry", window, cx));
+    })
+    .unwrap();
+    assert!(report(cx, handle, &view).contains("search \"retry\""));
+    press(cx, handle, "escape");
+    assert!(report(cx, handle, &view).contains("search \"\""), "the first Escape clears the words");
+    press(cx, handle, "escape");
+    cx.update_window(handle, |_, _, cx| assert!(view.read(cx).picker_sheet_report(cx).is_none(), "the second puts the window away")).unwrap();
+}
