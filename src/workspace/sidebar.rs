@@ -854,8 +854,11 @@ impl Workspace {
                 cx.stop_propagation();
                 this.hook_drop(carried, ix, cx);
             }))
-            // A pane carried here goes into this tab, beside the one that has the keyboard there.
-            .drag_over::<DraggedPane>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
+            // A pane carried here goes into this tab, beside the one that has the keyboard there. The row is lit only if that would do something.
+            .drag_over::<DraggedPane>({
+                let joins = self.pane_would_join(ix);
+                move |style, _, _, _| if joins { tab_drop::lit_for_carried(style, &theme) } else { style }
+            })
             .on_drop(cx.listener(move |this, carried: &DraggedPane, window, cx| {
                 cx.stop_propagation();
                 this.drop_pane_on_tab(carried.id, ix, window, cx);
@@ -1380,14 +1383,20 @@ impl Workspace {
                         this.open_closed_menu(event.position, window, cx);
                     }),
                 )
-                // Dropped here, a tab goes to the end.
-                .drag_over::<DraggedTab>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
+                // Dropped here, a tab goes to the end; the plus is lit only for a tab that is not the last already.
+                .drag_over::<DraggedTab>({
+                    let count = self.tabs.len();
+                    move |style, carried, _, _| if carried.from + 1 < count { tab_drop::lit_for_carried(style, &theme) } else { style }
+                })
                 .on_drop(cx.listener(|this, carried: &DraggedTab, _, cx| {
                     let last = this.tabs.len().saturating_sub(1);
                     this.move_tab(carried.id, last, cx);
                 }))
-                // A pane carried here has a tab of its own.
-                .drag_over::<DraggedPane>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
+                // A pane carried here has a tab of its own, unless it is alone in its own: then nothing would happen and nothing lights.
+                .drag_over::<DraggedPane>({
+                    let lights = self.pane_would_break_out();
+                    move |style, _, _, _| if lights { tab_drop::lit_for_carried(style, &theme) } else { style }
+                })
                 .on_drop(cx.listener(|this, carried: &DraggedPane, window, cx| {
                     this.break_pane_out(carried.id, window, cx);
                 }))

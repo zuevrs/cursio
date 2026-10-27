@@ -3491,6 +3491,8 @@ mod tests {
                     remote_history: None,
                     schedules_open: None,
                     carrying: None,
+                    drop_look: Default::default(),
+                    tab_gap: None,
                     _subscriptions: Vec::new(),
                     plugins: Vec::new(),
                     plugin_state: super::plugins::State::default(),

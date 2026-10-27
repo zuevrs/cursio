@@ -425,22 +425,21 @@ impl Workspace {
                             cx.new(|_| TabGhost::new(carried.label.clone(), theme))
                         })
                     })
-                    // Where a carried tab would land: the tone of what is picked, and no line.
-                    .drag_over::<DraggedTab>(move |style, carried, _, _| {
-                        if carried.from == ix {
-                            style
-                        } else {
-                            style.bg(design::selected(&theme, Tone::Ground))
-                        }
-                    })
+                    // Where a carried tab would land is the gap that the row opens (`tab_gap`), and the chips are not tinted for it. Every chip
+                    // hears every move of the drag: the one that holds the pointer says where the gap goes.
+                    .on_drag_move::<DraggedTab>(cx.listener(move |this, event: &gpui_kit::DragMoveEvent<DraggedTab>, _, cx| {
+                        let inside = event.bounds.contains(&event.event.position);
+                        this.strip_over(event.drag(cx).id, ix, inside, f32::from(event.bounds.size.width), cx);
+                    }))
                     .on_drop(cx.listener(move |this, carried: &DraggedTab, _, cx| {
                         cx.stop_propagation();
                         this.drop_tab_on(carried.id, ix, cx);
                     }))
                     // A pane carried here goes into this tab, beside the one that has the keyboard there.
-                    .drag_over::<DraggedPane>(move |style, _, _, _| {
-                        // accent: transient — the edge of the tab a pane is carried over
-                        style.bg(design::selected(&theme, Tone::Ground)).border_1().border_color(theme.accent)
+                    // It is lit only if the drop would do something: not its own tab.
+                    .drag_over::<DraggedPane>({
+                        let joins = self.pane_would_join(ix);
+                        move |style, _, _, _| if joins { tab_drop::lit_for_carried(style, &theme) } else { style }
                     })
                     .on_drop(cx.listener(move |this, carried: &DraggedPane, window, cx| {
                         cx.stop_propagation();
@@ -556,6 +555,15 @@ impl Workspace {
                     chip
                 };
                 let chip = probe::named(chip, move || format!("drop-tab-{ix}"));
+                // A tab that the gap of a carried tab just passed slides to its place (`tab_gap`); where motion is not wanted it is there.
+                let slide = self
+                    .tab_gap
+                    .as_ref()
+                    .filter(|gap| widgets::moves() && gap.carried != tab.id && gap.sliding(widgets::now()))
+                    .map(|gap| (gap.offset(ix, tabs::GAP), u64::from(gap.changes)));
+                if let Some((offset, changes)) = slide.filter(|(offset, _)| *offset != 0.0) {
+                    return tab_gap::slides(chip, offset, ("tab-slides", tab.id + (changes << 40)));
+                }
                 // A tab that came from somewhere (a pane moved out, a new one) comes into view: the one motion that says where it is.
                 if widgets::moves() && self.arrived == Some(tab.id) {
                     chip.with_animation(("tab-arrives", tab.id), Animation::new(widgets::FADE), |chip, done| {
@@ -580,9 +588,23 @@ impl Workspace {
             let mut strip_row: Vec<gpui_kit::AnyElement> = Vec::new();
             let mut strip_items_vec: Vec<tabs::Item> = Vec::new();
             let mut placed = vec![false; self.leaving.len()];
+            // While a tab is carried over the row it is not in it (its ghost follows the pointer); a gap of its width stands where a drop
+            // would put it, which `spacer_at` finds: the row and the place in it.
+            let gap = self.tab_gap.clone().filter(|gap| self.tabs.get(gap.from).is_some_and(|tab| tab.id == gap.carried));
+            let mut spacer_at: Option<(bool, usize)> = None;
             for (item, chip) in items.iter().zip(built) {
                 let (first, pinned) = first_of(item);
                 let row = if pinned { &mut pinned_row } else { &mut strip_row };
+                if let (tabs::Item::Tab(ix), Some(gap)) = (item, &gap)
+                    && !gap.closing
+                {
+                    if *ix == gap.from {
+                        continue;
+                    }
+                    if spacer_at.is_none() && gap.among_others(*ix) == gap.at {
+                        spacer_at = Some((pinned, row.len()));
+                    }
+                }
                 for (at, ghost) in self.leaving.iter().enumerate() {
                     if !placed[at] && ghost.next == Some(first) && ghost.row.pinned == pinned {
                         placed[at] = true;
@@ -628,6 +650,15 @@ impl Workspace {
                     let row = if ghost.row.pinned { &mut pinned_row } else { &mut strip_row };
                     row.push(self.chip_leaving(ghost));
                 }
+            }
+            if let Some(gap) = gap.as_ref().filter(|gap| !gap.closing && !folded_out) {
+                // At the end of the others when no chip is after it: among the pinned if the tab is pinned and nothing else is.
+                let (pinned, at) = spacer_at.unwrap_or_else(|| {
+                    let pinned = gap.pinned && strip_row.is_empty();
+                    (pinned, if pinned { pinned_row.len() } else { strip_row.len() })
+                });
+                let row = if pinned { &mut pinned_row } else { &mut strip_row };
+                row.insert(at.min(row.len()), self.gap_spacer(gap, cx));
             }
             let has_pins = !pinned_row.is_empty();
 
@@ -801,14 +832,24 @@ impl Workspace {
                                 this.open_closed_menu(event.position, window, cx);
                             }),
                         )
-                        // Dropped past the last tab, a tab goes to the end.
-                        .drag_over::<DraggedTab>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
+                        // Dropped past the last tab, a tab goes to the end, and the gap of the row is there while it is over the plus. The plus
+                        // is lit only for a tab that is not the last already.
+                        .drag_over::<DraggedTab>(move |style, carried, _, _| {
+                            if carried.from + 1 < count { tab_drop::lit_for_carried(style, &theme) } else { style }
+                        })
+                        .on_drag_move::<DraggedTab>(cx.listener(|this, event: &gpui_kit::DragMoveEvent<DraggedTab>, _, cx| {
+                            let inside = event.bounds.contains(&event.event.position);
+                            this.strip_over_end(event.drag(cx).id, inside, cx);
+                        }))
                         .on_drop(cx.listener(|this, carried: &DraggedTab, _, cx| {
                             let last = this.tabs.len().saturating_sub(1);
                             this.move_tab(carried.id, last, cx);
                         }))
-                        // A pane carried here has a tab of its own.
-                        .drag_over::<DraggedPane>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
+                        // A pane carried here has a tab of its own, unless it is alone in its own: then nothing would happen and nothing lights.
+                        .drag_over::<DraggedPane>({
+                            let lights = self.pane_would_break_out();
+                            move |style, _, _, _| if lights { tab_drop::lit_for_carried(style, &theme) } else { style }
+                        })
                         .on_drop(cx.listener(|this, carried: &DraggedPane, window, cx| {
                             this.break_pane_out(carried.id, window, cx);
                         }))
@@ -831,8 +872,20 @@ impl Workspace {
                             .when(tab_drop::script_drag_over_strip(), |el| el.bg(design::selected(&theme, Tone::Ground)))
                             .hover(|style| style)
                             .on_mouse_down(MouseButton::Left, drag_window)
+                            // A tab carried to the free space of the strip goes to the end, as on the plus, and the gap of the row is there.
+                            .on_drag_move::<DraggedTab>(cx.listener(|this, event: &gpui_kit::DragMoveEvent<DraggedTab>, _, cx| {
+                                let inside = event.bounds.contains(&event.event.position);
+                                this.strip_over_end(event.drag(cx).id, inside, cx);
+                            }))
+                            .on_drop(cx.listener(|this, carried: &DraggedTab, _, cx| {
+                                let last = this.tabs.len().saturating_sub(1);
+                                this.move_tab(carried.id, last, cx);
+                            }))
                             // A pane carried to the free space of the strip has a tab of its own, as on the plus.
-                            .drag_over::<DraggedPane>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
+                            .drag_over::<DraggedPane>({
+                                let lights = self.pane_would_break_out();
+                                move |style, _, _, _| if lights { tab_drop::lit_for_carried(style, &theme) } else { style }
+                            })
                             .on_drop(cx.listener(|this, carried: &DraggedPane, window, cx| {
                                 this.break_pane_out(carried.id, window, cx);
                             }))

@@ -437,6 +437,50 @@ pub fn picked_look(theme: &Theme) -> PickedLook {
     }
 }
 
+// ---- the place that takes what is carried ------------------------------------------------------------------------------
+
+/// How much of the colour the box over the panes is filled with while a pane is carried (`t2`, Tern's drop box: 16 per cent).
+pub const DROP_BOX_WASH: f32 = 0.16;
+/// How much of the colour a tab, a session row or the plus is washed with while what would be taken by it is carried over it (12 per cent).
+pub const DROP_PLACE_WASH: f32 = 0.12;
+/// How much of the colour the ring of such a place is (70 per cent), and how wide it is, in points: the one look of all three.
+pub const DROP_PLACE_RING: f32 = 0.70;
+pub const DROP_RING_WIDTH: f32 = 1.5;
+
+/// The colour of a place that would take what is carried, for the moment it is carried over it and no longer.
+pub fn drop_colour(theme: &Theme) -> Hsla {
+    // accent: transient — lights a place that would take what is carried, only while it is carried over it
+    theme.accent
+}
+
+/// The fill of the word on the box over the panes: the colour whole.
+pub fn drop_fill(theme: &Theme) -> Hsla {
+    drop_colour(theme)
+}
+
+/// The wash laid over a place that would take what is carried: the colour at `strength`.
+pub fn drop_wash(theme: &Theme, strength: f32) -> Hsla {
+    fade(drop_colour(theme), strength)
+}
+
+/// The ring of such a place: `DROP_RING_WIDTH` points just inside its edge, in the colour at `strength`. It takes no room, as the ring of
+/// the keyboard (`focus_ring`) does not.
+pub fn drop_ring(theme: &Theme, strength: f32) -> BoxShadow {
+    BoxShadow {
+        color: fade(drop_colour(theme), strength),
+        offset: point(px(0.0), px(0.0)),
+        blur_radius: px(0.0),
+        spread_radius: px(DROP_RING_WIDTH),
+        inset: true,
+    }
+}
+
+/// The two things that light a tab, a session row or the plus while a pane or a tab that they would take is carried over them: the wash
+/// and the ring, one look for the three.
+pub fn drop_place(theme: &Theme) -> (Hsla, BoxShadow) {
+    (drop_wash(theme, DROP_PLACE_WASH), drop_ring(theme, DROP_PLACE_RING))
+}
+
 // ---- motion tokens ----------------------------------------------------------------------------------------------------
 
 /// The durations, cubic-Bezier curves and paired `(Duration, Curve)` tempos of the window. Every surface that moves

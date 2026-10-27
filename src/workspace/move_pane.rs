@@ -128,13 +128,28 @@ impl Workspace {
         self.move_pane_to(id, Some(to), Place::Beside(target, Side::Right), ends_tab, window, cx);
     }
 
-    /// A pane carried to the chip or the row of the tab at `ix`. The only pane of a tab is not taken from it this way: that
-    /// would end the tab, and a drop is no asking for that (the menu of the pane is).
+    /// A pane carried to the chip or the row of the tab at `ix`: it goes into that tab, beside the pane that has the keyboard there. The
+    /// only pane of a tab takes its tab with it: the two tabs are one afterwards (Tern's "a tab's only pane onto another tab merges the
+    /// two", `t2`, his word on the drop). Its own tab takes nothing: it is where it is.
     pub(super) fn drop_pane_on_tab(&mut self, id: PaneId, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get(ix).map(|tab| tab.id) else {
             return;
         };
-        self.move_pane_to_tab(id, tab, false, window, cx);
+        if self.tab_of_pane(id) == Some(ix) {
+            return;
+        }
+        self.move_pane_to_tab(id, tab, true, window, cx);
+    }
+
+    /// Whether letting the pane that is carried go on the tab at `ix` would do something: it is another tab than the pane's own.
+    pub(super) fn pane_would_join(&self, ix: usize) -> bool {
+        self.carrying.and_then(|id| self.tab_of_pane(id)).is_some_and(|home| home != ix)
+    }
+
+    /// Whether letting the pane that is carried go on the plus or on the free end of the strip would do something: it has company in its
+    /// tab (a pane that is alone in its tab has a tab of its own already).
+    pub(super) fn pane_would_break_out(&self) -> bool {
+        self.carrying.and_then(|id| self.tab_of_pane(id)).and_then(|home| self.tabs.get(home)).is_some_and(|tab| tab.root.leaves().len() > 1)
     }
 
     /// A pane carried against a side of another pane (of the tab in front): it stands there.
@@ -143,6 +158,14 @@ impl Workspace {
             return;
         };
         self.move_pane_to(id, Some(to), Place::Beside(target, side), false, window, cx);
+    }
+
+    /// A pane carried over the middle of another pane: the two change places.
+    pub(super) fn drop_pane_on_swap(&mut self, id: PaneId, target: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(to) = self.tab_of_pane(target) else {
+            return;
+        };
+        self.move_pane_to(id, Some(to), Place::Swap(target), false, window, cx);
     }
 
     /// The pane `id` taken out of its tab into a tab of its own, which stands after it. A pane that is alone in its tab is in
@@ -156,6 +179,10 @@ impl Workspace {
         let Some(from) = self.tab_of_pane(id) else {
             return;
         };
+        if let Place::Swap(target) = place {
+            self.swap_panes(id, target, window, cx);
+            return;
+        }
         // Within one tab it is put elsewhere in the same arrangement.
         if to == Some(from) {
             let Place::Beside(target, side) = place else {
@@ -228,42 +255,76 @@ impl Workspace {
         self.after_move(window, cx);
     }
 
+    /// The panes `id` and `target` change places, in one tab or between two: each has the room and the neighbours that the other had, and the
+    /// keyboard goes with the pane that was carried. In a tab that is not the one it came from, the tab it came from keeps its shape with
+    /// the other pane in the place of its own.
+    fn swap_panes(&mut self, id: PaneId, target: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(from), Some(to)) = (self.tab_of_pane(id), self.tab_of_pane(target)) else {
+            return;
+        };
+        let moved = layout::move_pane(&self.tabs[from].root, (from != to).then(|| &self.tabs[to].root), id, Place::Swap(target), false);
+        let Ok(moved) = moved else {
+            return;
+        };
+        let Some(mine) = moved.from else {
+            return;
+        };
+        if from == to {
+            let tab = &mut self.tabs[from];
+            tab.root = moved.to;
+            tab.focused = id;
+            tab.zoomed = layout::keep_zoom(tab.zoomed, &tab.root);
+        } else {
+            let left = &mut self.tabs[from];
+            left.root = mine;
+            if left.focused == id {
+                left.focused = target;
+            }
+            left.zoomed = layout::keep_zoom(left.zoomed.map(|zoomed| if zoomed == id { target } else { zoomed }), &left.root);
+            let joined = &mut self.tabs[to];
+            joined.root = moved.to;
+            joined.focused = id;
+            joined.zoomed = None;
+            self.active = to;
+            self.scroll_to_tab(to);
+        }
+        self.after_move(window, cx);
+    }
+
     fn after_move(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.focus_current(window, cx);
         self.touch(cx);
         cx.notify();
     }
 
-    /// The zones of the pane `id` that a carried pane can be dropped on, over it: one against each edge. They are there only while
-    /// a pane is carried (a Finder file dropped on a pane is the terminal's to take), and not over the pane that is carried.
+    /// The zones of the pane `id` that a carried pane can be dropped on, over it: one against each edge, and the middle, where the two change
+    /// places. They are there only while a pane is carried (a Finder file dropped on a pane is the terminal's to take), and not over the pane
+    /// that is carried. They take the drop and draw nothing: what is shown is the box that says what the drop does (`drop_preview`).
     pub(super) fn drop_zones(&self, id: PaneId, rect: Rect, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         if self.carrying.is_none_or(|carried| carried == id) {
             return Vec::new();
         }
-        let theme = self.theme;
-        layout::edge_zones(rect.w, rect.h)
+        let mut zones: Vec<(&'static str, Rect, Option<Side>)> =
+            layout::edge_zones(rect.w, rect.h).into_iter().map(|(side, zone)| (side_word(side), zone, Some(side))).collect();
+        zones.push(("swap", layout::swap_zone(rect.w, rect.h), None));
+        zones
             .into_iter()
             .enumerate()
-            .map(|(n, (side, zone))| {
-                let word = side_word(side);
+            .map(|(n, (word, zone, side))| {
                 probe::named(
                     div()
-                        .id(("drop-edge", id as usize * 4 + n))
+                        .id(("drop-edge", id as usize * 5 + n))
                         .absolute()
                         .left(px(zone.x))
                         .top(px(zone.y))
                         .w(px(zone.w))
                         .h(px(zone.h))
-                        // accent: transient — the target a pane is dragged over (tint)
-                        .bg(theme.accent.opacity(0.08))
-                        .border_1()
-                        // accent: transient — the target a pane is dragged over (edge)
-                        .border_color(theme.accent.opacity(0.3))
-                        // accent: transient — the target a pane is dragged over while hovered (tint and edge)
-                        .drag_over::<DraggedPane>(move |style, _, _, _| style.bg(theme.accent.opacity(0.28)).border_color(theme.accent))
                         .on_drop(cx.listener(move |this, carried: &DraggedPane, window, cx| {
                             cx.stop_propagation();
-                            this.drop_pane_on_edge(carried.id, id, side, window, cx);
+                            match side {
+                                Some(side) => this.drop_pane_on_edge(carried.id, id, side, window, cx),
+                                None => this.drop_pane_on_swap(carried.id, id, window, cx),
+                            }
                         })),
                     move || format!("drop-edge-{id}-{word}"),
                 )
@@ -411,7 +472,8 @@ mod tests {
                 assert!(ws.drop_zones(1, rect, cx).is_empty());
                 ws.carrying = Some(1);
                 assert!(ws.drop_zones(1, rect, cx).is_empty());
-                assert_eq!(ws.drop_zones(2, rect, cx).len(), 4);
+                // The four bands and the middle.
+                assert_eq!(ws.drop_zones(2, rect, cx).len(), 5);
                 ws.carrying = None;
 
                 // Breaking pane 2 out puts it in a new tab right after tab 0 and leaves pane 1 focused in tab 0.

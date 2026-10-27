@@ -35,6 +35,13 @@ pub(super) fn strip_lights_for_drop(paths: &[PathBuf]) -> bool {
     lit
 }
 
+/// The look of a tab, a row of the list or the plus while what it would take is carried over it (`t2`, b243: one look for the three): a wash of
+/// the accent and a ring just inside the edge. A place that would do nothing with what is carried is not given it.
+pub(super) fn lit_for_carried(style: gpui_kit::StyleRefinement, theme: &Theme) -> gpui_kit::StyleRefinement {
+    let (wash, ring) = design::drop_place(theme);
+    style.bg(wash).shadow(vec![ring])
+}
+
 /// Styles a tab-strip or sidebar drop target during an `ExternalPaths` drag: lights the target only when a folder is carried.
 pub(super) fn style_strip_drop(style: gpui_kit::StyleRefinement, dropped: &ExternalPaths, theme: &Theme) -> gpui_kit::StyleRefinement {
     if strip_lights_for_drop(dropped.paths()) {

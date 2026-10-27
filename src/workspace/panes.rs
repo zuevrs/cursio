@@ -47,9 +47,19 @@ impl Workspace {
             if event.keystroke.key != "escape" {
                 return;
             }
-            let carried = carrier.update(cx, |this, cx| this.carrying.take().inspect(|_| cx.notify()).is_some()).unwrap_or(false);
-            if carried {
-                cx.stop_active_drag(window);
+            let carried = carrier
+                .update(cx, |this, cx| {
+                    let was = this.put_down_pane();
+                    if was {
+                        cx.notify();
+                    }
+                    was
+                })
+                .unwrap_or(false);
+            // A tab that is carried is let go of the same way: the drag ends, nothing moves, and the strip closes its gap.
+            let tab = !carried && carrier.update(cx, |this, _| this.carries_tab()).unwrap_or(false);
+            let stopped = (carried || tab) && cx.stop_active_drag(window);
+            if carried || stopped {
                 cx.stop_propagation();
             } else if window.window_handle() == mine && !event.keystroke.modifiers.modified() {
                 let put_away = carrier.update(cx, |this, cx| this.escape_card(window, cx)).unwrap_or(false);
@@ -170,6 +180,8 @@ impl Workspace {
             schedules_open: None,
             browser: browser_view::Browser::new(cx),
             carrying: None,
+            drop_look: Default::default(),
+            tab_gap: None,
             _subscriptions: subscriptions,
             plugins: Vec::new(),
             plugin_state: super::plugins::State::default(),
