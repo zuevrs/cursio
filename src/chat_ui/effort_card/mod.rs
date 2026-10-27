@@ -16,6 +16,7 @@ mod arrival;
 mod card;
 mod colours;
 mod engine;
+mod life;
 mod paint;
 mod rays;
 mod rhythm;

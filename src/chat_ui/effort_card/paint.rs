@@ -32,10 +32,13 @@ pub const GAP: f32 = 4.0;
 /// far from the end as from the top of the track.
 pub const PAD: f32 = HANDLE / 2.0 + GAP;
 /// How much room each cell of the show takes, and how big the cell is in it.
-pub const PITCH: f32 = 6.0;
-pub const CELL: f32 = 4.0;
+/// (The video's grid, measured: a column each 5.45 points and a cell 3.5 points wide, four rows.)
+pub const PITCH: f32 = 5.5;
+pub const CELL: f32 = 3.5;
 /// How round the corner of a cell is, in points.
-const CELL_RADIUS: f32 = 1.2;
+const CELL_RADIUS: f32 = 1.0;
+/// How wide the soft edge of a sweep's front is, in points: a cell is brought in over this much of the front's way past it.
+const SOFT: f32 = 26.0;
 /// The handle is at the top stop from this place on (0 the first stop, 1 the last): the light round it, the agent's mark on it and the grid are the
 /// top stop's.
 pub const TOP_FROM: f32 = 0.999;
@@ -123,25 +126,43 @@ fn cast(color: Hsla, down: f32, blur: f32, spread: f32) -> BoxShadow {
     BoxShadow { color, offset: point(px(0.0), px(down)), blur_radius: px(blur), spread_radius: px(spread), inset: false }
 }
 
+/// Where the front of a sweep is, in points from the track's left end, when it has covered `cover` of the track from the handle's end: past the
+/// right end by a whole soft edge when it has covered nothing and past the left end by one when it has covered all, so that at both ends of a
+/// sweep every cell is out or every cell is in and nothing is half way.
+fn front_at(cover: f32, width: f32) -> f32 {
+    (width + SOFT) * (1.0 - cover) - SOFT
+}
+
+/// How much of a cell standing at `x` the front has brought in: 0 while the front is to the right of it and 1 once it is a soft edge past it.
+fn reveal(x: f32, front: f32) -> f32 {
+    let u = ((x - front) / SOFT).clamp(0.0, 1.0);
+    u * u * (3.0 - 2.0 * u)
+}
+
 /// The grid of the show in `bounds`, which is the whole track: a cell for each light of `cells`, and over them the light that the hot cells give
 /// to what is round them (the window's own blurred shadow of a box, two layers of it for each cell that glows, kept inside the track). The ground
 /// the cells are lit on is the track's own (`paint` lays it first), and a sweep that has brought in only some of the grid clips this with a content mask.
-fn grid(cells: &engine::Cells, c: &Colours, bounds: Bounds<Pixels>, window: &mut Window) {
+fn grid(cells: &engine::Cells, c: &Colours, bounds: Bounds<Pixels>, front: f32, window: &mut Window) {
     let origin = bounds.origin;
     let (width, height) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
     // The cells: a grid centred in the track, its rows centred in the height.
     let top = height / 2.0 - ROWS as f32 * PITCH / 2.0 + (PITCH - CELL) / 2.0;
     let left = (width - cells.cols as f32 * PITCH) / 2.0 + (PITCH - CELL) / 2.0;
     for col in 0..cells.cols {
+        let brought_in = reveal(left + col as f32 * PITCH + CELL / 2.0, front);
+        if brought_in <= 0.0 {
+            continue;
+        }
         for row in 0..ROWS {
             let cell = boxed(origin, left + col as f32 * PITCH, top + row as f32 * PITCH, CELL, CELL);
-            window.paint_quad(fill(cell, c.cell(cells.at(col, row))).corner_radii(px(CELL_RADIUS)));
+            window.paint_quad(fill(cell, faded(c.cell(cells.at(col, row)), brought_in)).corner_radii(px(CELL_RADIUS)));
         }
     }
     window.with_content_mask(Some(ContentMask { bounds }), |window| {
         for col in 0..cells.cols {
+            let brought_in = reveal(left + col as f32 * PITCH + CELL / 2.0, front);
             for row in 0..ROWS {
-                let heat = colours::heat(cells.at(col, row));
+                let heat = colours::heat(cells.at(col, row)) * brought_in;
                 if heat <= 0.02 {
                     continue;
                 }
@@ -153,20 +174,19 @@ fn grid(cells: &engine::Cells, c: &Colours, bounds: Bounds<Pixels>, window: &mut
     });
 }
 
-/// The front of a sweep, `cover` of the way across the track: a bright line with a light on both sides of it and a glow that trails behind it
-/// over the grid. It is strongest in the middle of a sweep and gone at both ends of it, so that nothing is left standing where the sweep is done.
+/// The front of a sweep, `cover` of the way across the track: a soft light on both sides of the middle of its edge, short and faint where it is
+/// going, longer behind it over the grid, with no line in it (the video's front is soft). It is strongest in the middle of a sweep and gone at both
+/// ends of it, so that nothing is left standing where the sweep is done.
 fn front_of_sweep(c: &Colours, bounds: Bounds<Pixels>, cover: f32, window: &mut Window) {
     let origin = bounds.origin;
     let (width, height) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
-    let front = width * (1.0 - cover);
+    let centre = front_at(cover, width) + SOFT / 2.0;
     let strength = (cover.min(1.0 - cover) * 6.0).min(1.0);
     window.with_content_mask(Some(ContentMask { bounds }), |window| {
-        let trail = boxed(origin, front, 0.0, TRAIL.min(width - front), height);
-        let glow = linear_gradient(90.0, linear_color_stop(faded(c.bloom, 0.45 * strength), 0.0), linear_color_stop(faded(c.bloom, 0.0), 1.0));
-        window.paint_quad(fill(trail, glow));
-        let line = boxed(origin, front - 0.75, 3.0, 1.5, height - 6.0);
-        window.paint_drop_shadows(line, Corners::all(px(0.75)), &[cast(faded(c.bloom, 0.7 * strength), 0.0, 10.0, 1.0)]);
-        window.paint_quad(fill(line, faded(c.cell_hot, 0.95 * strength)).corner_radii(px(0.75)));
+        let ahead = linear_gradient(90.0, linear_color_stop(faded(c.bloom, 0.0), 0.0), linear_color_stop(faded(c.bloom, 0.38 * strength), 1.0));
+        window.paint_quad(fill(boxed(origin, centre - 9.0, 0.0, 9.0, height), ahead));
+        let behind = linear_gradient(90.0, linear_color_stop(faded(c.bloom, 0.38 * strength), 0.0), linear_color_stop(faded(c.bloom, 0.0), 1.0));
+        window.paint_quad(fill(boxed(origin, centre, 0.0, TRAIL.min((width - centre).max(0.0)), height), behind));
     });
 }
 
@@ -237,7 +257,7 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
     let cover = track.show.map_or(0.0, |show| show.cover.clamp(0.0, 1.0));
     let ground = track.show.map_or(0.0, |show| show.ground.clamp(0.0, 1.0));
     let cells = track.show.map(|show| engine::frame(show.kind, show.seed, show.t, engine::columns_for(width, PITCH)));
-    let front = width * (1.0 - cover);
+    let front = front_at(cover, width);
     // Seconds since the handle landed, while the effects of a landing last.
     let landing = track.show.and_then(|show| show.arrival).filter(|_| at_top);
     let t = track.show.map_or(0.0, |show| show.t);
@@ -259,21 +279,20 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
         // The stops: a dot for each, a tick for the agent's own default. The one under the handle is not drawn, nor one that the grid has reached.
         for index in 0..track.stops {
             let x = x_of(index as f32 / (track.stops - 1).max(1) as f32, width);
-            if (x - handle_x).abs() < HANDLE / 2.0 + 2.0 || x > front {
+            let gone = reveal(x, front);
+            if (x - handle_x).abs() < HANDLE / 2.0 + 2.0 || gone >= 1.0 {
                 continue;
             }
             let ink = if x < handle_x { c.dot_on_fill } else { c.dot_on_well };
             let (w, h) = if track.default == Some(index) { (2.0, 10.0) } else { (3.0, 3.0) };
-            window.paint_quad(fill(boxed(origin, x - w / 2.0, middle - h / 2.0, w, h), faded(ink, fill_left)).corner_radii(px(1.0)));
+            window.paint_quad(fill(boxed(origin, x - w / 2.0, middle - h / 2.0, w, h), faded(ink, fill_left * (1.0 - gone))).corner_radii(px(1.0)));
         }
     }
 
     // The grid: all of the track at rest, and from the front of a sweep to the handle's end while one runs.
     if let (Some(cells), true) = (&cells, cover > 0.0) {
-        if cover >= 1.0 {
-            grid(cells, c, bounds, window);
-        } else {
-            window.with_content_mask(Some(ContentMask { bounds: boxed(origin, front, 0.0, width - front, height) }), |window| grid(cells, c, bounds, window));
+        grid(cells, c, bounds, front, window);
+        if cover < 1.0 {
             front_of_sweep(c, bounds, cover, window);
         }
     }

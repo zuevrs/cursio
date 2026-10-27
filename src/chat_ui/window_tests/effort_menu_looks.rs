@@ -1,5 +1,6 @@
 //! The nine looks of the block inside the model's first menu (`build43_effort_in_menu`): whichever agent it is, the block stands in the panel, its
-//! track is as wide as the show was made for (the grid takes its columns from the width, `engine::columns_for`: 264 points at 6 a cell are 44),
+//! track is as wide as the show was made for (the grid takes its columns from the width, `engine::columns_for`: 264 points at 5.5 a cell are 48; the cell was 6 points
+//! and 44 columns until `build64_effort_show_details` s2 measured the post's grid at 5.45 points a column, and 5.5 is the pitch that keeps the 48 of `MOST_COLS`),
 //! and the head says its title and the lit level's name between the block's two airs, the name of the top stop included (Claude's `Ultrathink` is
 //! the word of its top stop). What the show looks like in Dark and Light is in the pictures `golden_effort_menu_*`; here is what a picture cannot say.
 
@@ -26,7 +27,8 @@ fn every_agents_block_is_inside_its_panel_with_the_track_the_show_is_made_for_an
             assert!((card.2 - CARD_W).abs() <= 0.5, "{who}: the block is as wide as it is made: {card:?}");
             let way = CARD_W - 2.0 * CARD_PAD;
             assert!((track.2 - way).abs() <= 1.0 && (track.0 - card.0 - CARD_PAD).abs() <= 1.0, "{who}: the track is the block less its air: {track:?} in {card:?}");
-            assert_eq!(columns_for(track.2, PITCH), 44, "{who}: the show has the columns it was made with at this width: {track:?}");
+            // MENDED for build64 s2: the pitch is the video's 5.5 points (was 6), so the 264 points of the track are 48 columns (were 44).
+            assert_eq!(columns_for(track.2, PITCH), 48, "{who}: the show has the columns it was made with at this width: {track:?}");
             let (title, name) = (boxes["chat-effort-title"], boxes["chat-effort-name"]);
             assert!(title.0 >= card.0 + CARD_PAD - 0.5 && title.0 + title.2 <= name.0 + 0.5, "{who}: the title is at the left of the name: {title:?} {name:?}");
             assert!(name.0 + name.2 <= card.0 + card.2 - CARD_PAD + 0.5, "{who}: the name ends inside the air of the block: {name:?} in {card:?}");
