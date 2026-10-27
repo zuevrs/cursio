@@ -195,6 +195,8 @@ mod name_line_tests;
 mod scrollback_alt_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod scheme_menus_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod empty_note_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1346,7 +1348,7 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The last tab closed leaves the window as it is, with nothing to start from but one button (`empty_window.rs`).
         if self.is_empty_window() {
-            return self.render_empty(cx);
+            return self.render_empty(window, cx);
         }
         // The strip of tabs is laid out by the room the last frame found for it, and
         // that room changes with what is laid out (the button that lists the tabs
