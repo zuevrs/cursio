@@ -140,6 +140,8 @@ mod pane_keys_tests;
 mod glide_tests;
 #[cfg(test)]
 mod drop_preview_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod drop_window_tests;
 #[cfg(test)]
 mod tab_gap_tests;
 #[cfg(test)]
