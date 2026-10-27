@@ -1168,7 +1168,7 @@ impl Workspace {
                                 move |carried, _, _, cx| {
                                     let id = carried.id;
                                     this.update(cx, |this, cx| {
-                                        this.carrying = Some(id);
+                                        this.lift_pane(id);
                                         cx.notify();
                                     })
                                     .ok();
@@ -1447,6 +1447,8 @@ impl Workspace {
             controls::key_stop(header.id(("pane-head", id)), &head_focus, SharedString::from(format!("pane-head-{id}")), &theme),
             move || format!("pane-head-{id}"),
         );
+        // The body of a pane that is carried is half as clear (its head, which is what is held, is not).
+        let lifted = self.drop_look.body_of(id, widgets::now(), widgets::moves());
 
         div()
             .id(("pane", id))
@@ -1499,6 +1501,7 @@ impl Workspace {
                     .relative()
                     .px(px(12.0))
                     .pb(px(10.0))
+                    .when(lifted < 1.0, |this| this.opacity(lifted))
                     .when(!shows_chat, |this| this.child(layer.live.wrap(id, pane.view.clone())))
                     // The document of a program that speaks the Tern Surface Protocol, over its screen while it has one open.
                     .when(!shows_chat && pane.tsp.read(cx).shows(cx), |this| this.child(pane.tsp.clone()))

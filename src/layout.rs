@@ -454,6 +454,9 @@ pub enum Place {
     Beside(PaneId, Side),
     /// Into a tab of its own.
     Alone,
+    /// In the place of another pane, which takes the place of this one: the two change places, each with the room and the neighbours of the
+    /// other, and no ratio moves.
+    Swap(PaneId),
 }
 
 /// Why a pane was not moved.
@@ -521,6 +524,27 @@ impl Node {
     }
 }
 
+impl Node {
+    /// The tree with the panes `a` and `b` in each other's places: each has the room and the neighbours that the other had, and no ratio
+    /// moves. A tree that lacks one of them (or is told the same pane twice) comes back as it was.
+    pub fn swapped(&self, a: PaneId, b: PaneId) -> Node {
+        fn trade(node: &Node, a: PaneId, b: PaneId) -> Node {
+            match node {
+                Node::Leaf(id) if *id == a => Node::Leaf(b),
+                Node::Leaf(id) if *id == b => Node::Leaf(a),
+                Node::Leaf(id) => Node::Leaf(*id),
+                Node::Split { axis, ratio, first, second } => {
+                    Node::Split { axis: *axis, ratio: *ratio, first: Box::new(trade(first, a, b)), second: Box::new(trade(second, a, b)) }
+                }
+            }
+        }
+        if a == b || !self.contains(a) || !self.contains(b) {
+            return self.clone();
+        }
+        trade(self, a, b)
+    }
+}
+
 /// The pane a tab keeps zoomed after its arrangement changed (a pane closed, one moved away): it stays while it is one of
 /// several panes, and is let go of when it is gone or is the last.
 pub fn keep_zoom(zoomed: Option<PaneId>, root: &Node) -> Option<PaneId> {
@@ -540,6 +564,20 @@ pub fn move_pane(from: &Node, to: Option<&Node>, id: PaneId, place: Place, ends_
         Place::Alone if only => Err(Refused::Nothing),
         Place::Alone => Ok(Moved { from: from.clone().remove(id), to: Node::Leaf(id) }),
         Place::Beside(target, _) if target == id => Err(Refused::Nothing),
+        Place::Swap(target) if target == id => Err(Refused::Nothing),
+        // Both in one tab: the two change places in it. No tab ends and none is made, so `ends_tab` has nothing to say.
+        Place::Swap(target) if from.contains(target) => {
+            let both = from.swapped(id, target);
+            Ok(Moved { from: Some(both.clone()), to: both })
+        }
+        // In two tabs: each keeps its shape and has the other's pane in the place of its own.
+        Place::Swap(target) => {
+            let other = to.filter(|tree| tree.contains(target) && !tree.contains(id)).ok_or(Refused::Missing)?;
+            let (mut mine, mut theirs) = (from.clone(), other.clone());
+            mine.replace(id, target);
+            theirs.replace(target, id);
+            Ok(Moved { from: Some(mine), to: theirs })
+        }
         Place::Beside(target, side) => {
             let to = to.filter(|tree| tree.contains(target) && !tree.contains(id)).ok_or(Refused::Missing)?;
             if only && !ends_tab {
@@ -575,6 +613,13 @@ pub fn edge_zones(width: f32, height: f32) -> [(Side, Rect); 4] {
         (Direction::Up, Rect::new(across, 0.0, width - 2.0 * across, down)),
         (Direction::Down, Rect::new(across, height - down, width - 2.0 * across, down)),
     ]
+}
+
+/// The middle of a pane, in the pane's own coordinates: what the four bands of `edge_zones` leave. A pane carried over it changes places with the
+/// pane that it is over (`Place::Swap`).
+pub fn swap_zone(width: f32, height: f32) -> Rect {
+    let (across, down) = (width * EDGE_ZONE, height * EDGE_ZONE);
+    Rect::new(across, down, width - 2.0 * across, height - 2.0 * down)
 }
 
 /// Whether `kind` names one of the tab layout presets (`top`, `row`, `col`, `grid`).
@@ -674,6 +719,10 @@ pub fn preset_panes(kind: &str, panes: &[PaneId], ratio: Option<f32>) -> Option<
 #[cfg(test)]
 #[path = "layout_keys_tests.rs"]
 mod keys_tests;
+
+#[cfg(test)]
+#[path = "layout_swap_tests.rs"]
+mod swap_tests;
 
 #[cfg(test)]
 mod tests {

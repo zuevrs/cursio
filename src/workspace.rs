@@ -62,6 +62,9 @@ mod kids_beside;
 mod file_beside;
 mod update_notice;
 mod pane_keys;
+mod glide;
+mod drop_preview;
+mod tab_gap;
 #[cfg(all(test, feature = "offscreen"))]
 mod kids_beside_omp_tests;
 #[cfg(test)]
@@ -132,6 +135,12 @@ mod hidden_tab_place_tests;
 mod header_split_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod pane_keys_tests;
+#[cfg(test)]
+mod glide_tests;
+#[cfg(test)]
+mod drop_preview_tests;
+#[cfg(test)]
+mod tab_gap_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1037,6 +1046,10 @@ pub struct Workspace {
     schedules_open: Option<schedules_view::Open>,
     /// The pane whose header is being carried: the other panes show where it can be dropped while it is (see `move_pane`).
     carrying: Option<PaneId>,
+    /// What the carry of a pane looks like now: the box over the panes that says where it would land, and the pane that is dimmed.
+    drop_look: drop_preview::Look,
+    /// The gap that the strip opens while a tab is carried over it, and for the moment after, when it closes where nothing moved.
+    tab_gap: Option<tab_gap::Gap>,
     _subscriptions: Vec<Subscription>,
     /// The plugins of this computer, as the server last said (none from a server that does not host them).
     plugins: Vec<crate::plugin_proto::PluginSummary>,
@@ -1437,8 +1450,9 @@ impl Render for Workspace {
         }
         self.files.beside_seen.set(beside);
         // A header that was carried is let go of when the drag is over, whichever way it ended.
-        if self.carrying.is_some() && !cx.has_active_drag() {
-            self.carrying = None;
+        if !cx.has_active_drag() {
+            self.put_down_pane();
+            self.end_tab_gap();
         }
         let focused = self.tabs[self.active].focused;
         let layout = self.layout.clone();
@@ -1447,6 +1461,10 @@ impl Render for Workspace {
             .size_full()
             .relative()
             .key_context("Workspace")
+            // A pane that is carried: the zone of the pane that the pointer is over says the box that shows where it would land.
+            .on_drag_move::<DraggedPane>(cx.listener(|this, event: &gpui_kit::DragMoveEvent<DraggedPane>, _, cx| {
+                this.carry_over(event.event.position, cx);
+            }))
             .on_action(cx.listener(Self::on_new_tab))
             .on_action(cx.listener(Self::on_close_tab))
             .on_action(cx.listener(Self::on_rename_tab))
@@ -1563,6 +1581,8 @@ impl Render for Workspace {
             for (index, divider) in layout.dividers.iter().enumerate() {
                 layer.push(self.render_divider(index, divider, cx).into_any_element());
             }
+            // While a pane is carried: where it would land, said by one box over the panes.
+            layer.extend(self.drop_preview(window));
         }
         root = self.slide_layer(root, layer, (f32::from(viewport.width), f32::from(viewport.height)));
         // The sidebar is over the layer, so that it can be reached while the panes still slide over where it is.
