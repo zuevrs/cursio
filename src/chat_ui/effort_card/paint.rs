@@ -362,14 +362,16 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
         cast(faded(c.bloom, 0.24 * gain), 0.0, 19.9 * grow, 3.5 * grow),
     ];
     let used = if at_top { &lights[..] } else { &lights[..2] };
-    window.paint_drop_shadows(body, Corners::all(round(HANDLE)), used);
+    // The light is a disc's, whatever the handle's shape: the shadow of a rounded square took its corners and read as a plate round the mark.
+    let disc = Corners::all(px(HANDLE * grown / 2.0));
+    window.paint_drop_shadows(body, disc, used);
     if heat > 0.0 {
         // The hot light is the white of the flash on a dark scheme, a small one (the video's creature is white on a small halo); on a light scheme
         // the look's soft coloured shadow, because the deep colour that its cells go hot to would be a dark blot there.
         // It is the shadow of a box smaller than the handle's and wide in its blur, so that it has no edge of its own: a tight one showed the box
         // of the handle as a plate for the first tenth of a second.
         let hot = if c.dark { faded(c.cell_hot, 0.30 * heat) } else { faded(c.bloom, heat) };
-        window.paint_drop_shadows(body, Corners::all(round(HANDLE)), &[cast(hot, 0.0, 9.0, -3.0)]);
+        window.paint_drop_shadows(body, disc, &[cast(hot, 0.0, 9.0, -3.0)]);
     }
     if let (Some(show), true) = (track.show, at_top) {
         let list = rays::rays(show.kind, show.seed, show.t, landing);
