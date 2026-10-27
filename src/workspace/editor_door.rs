@@ -34,6 +34,12 @@ impl Workspace {
         if command != Command::OpenInEditor {
             return entry;
         }
+        self.chosen_editor_shown(entry, found)
+    }
+
+    /// The row of a door that has no editor of its own, with the chosen editor's name at its right (`Zed`, or `Zed not found` where it is
+    /// named and not installed).
+    pub(super) fn chosen_editor_shown(&self, entry: Entry, found: &[editor::Found]) -> Entry {
         match editor::choose(Which::Chosen, self.config.editor.as_deref(), found) {
             Chosen::Is(have) => entry.showing(Show::Value(have.editor.name().to_string())),
             Chosen::Absent(editor) => entry.showing(Show::Value(format!("{} not found", editor.name()))),
@@ -80,4 +86,64 @@ impl Workspace {
             cx.emit(WorkspaceEvent::Tell(said));
         }
     }
+
+    /// Whether the palette has `Open scrollback in editor`: the pane `pane` is a Terminal (a Thread's words are not a screen's history), and
+    /// the editor is installed or named, as for the other doors.
+    pub(super) fn scrollback_door_listed(&self, pane: PaneId, found: &[editor::Found]) -> bool {
+        self.panes.get(&pane).is_some_and(|pane| !pane.shows_chat()) && editor::listed(Which::Chosen, self.config.editor.as_deref(), found)
+    }
+
+    /// `Open scrollback in editor` as the palette runs it: the editors this Mac has, the temporary folder.
+    pub(super) fn open_scrollback_door(&mut self, cx: &mut Context<Self>) {
+        self.open_scrollback_in_editor(&editor::found(), &scrollback_folder(), cx);
+    }
+
+    /// What the Terminal in front shows, with what has scrolled off above it, as text in a file of `folder`, opened in the chosen editor at
+    /// its last line, where the newest output is. The editor is this Mac's whatever computer the pane is on: the text is held here, and
+    /// the file is too (so this does not go through `open_in_editor`, which would ask that computer for the path). Nothing waits; what
+    /// cannot be done is said in one line.
+    pub(super) fn open_scrollback_in_editor(&mut self, found: &[editor::Found], folder: &Path, cx: &mut Context<Self>) {
+        let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) else { return };
+        let Some(pane) = self.panes.get(&id) else { return };
+        let said = if pane.shows_chat() {
+            Some("A Thread has no screen to take the scrollback of; a Terminal has".to_string())
+        } else {
+            let text = pane.terminal.read(cx).tail_text(usize::MAX);
+            match scrollback_place(folder, id, &text) {
+                Ok(Some(place)) => editor::go(Which::Chosen, self.config.editor.as_deref(), found, &place),
+                Ok(None) => Some("There is nothing in this pane to open yet".to_string()),
+                Err(error) => Some(format!("The scrollback could not be written: {}", crate::io_words::why(&error))),
+            }
+        };
+        if let Some(said) = said {
+            cx.emit(WorkspaceEvent::Tell(said));
+        }
+    }
+}
+
+/// The folder that the files of scrollback are in: one of Cursio's own in the temporary folder of this person (which the system clears
+/// by itself; nothing here keeps what it wrote).
+pub(super) fn scrollback_folder() -> PathBuf {
+    std::env::temp_dir().join("cursio-scrollback")
+}
+
+/// The file of the scrollback of the pane `pane`: one for each pane of this run of Cursio, so that two windows do not write over each
+/// other's, and the same name each time so that an editor that has it open reads the new one.
+pub(super) fn scrollback_file(folder: &Path, pane: PaneId) -> PathBuf {
+    folder.join(format!("scrollback-{}-{pane}.txt", std::process::id()))
+}
+
+/// The scrollback of a pane written as text under `folder` (made for the person alone, as the file is), and what the editor is asked to
+/// open: that file at its last line. Nothing when there is no text to open.
+pub(super) fn scrollback_place(folder: &Path, pane: PaneId, text: &str) -> std::io::Result<Option<Place>> {
+    if text.is_empty() {
+        return Ok(None);
+    }
+    {
+        use std::os::unix::fs::DirBuilderExt as _;
+        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(folder)?;
+    }
+    let path = scrollback_file(folder, pane);
+    crate::atomic_file::write(&path, text.as_bytes(), crate::atomic_file::PRIVATE)?;
+    Ok(Some(Place { path, line: u32::try_from(text.lines().count()).ok(), there: None }))
 }

@@ -172,6 +172,8 @@ mod files_list;
 #[cfg(feature = "gui")]
 mod findbar;
 #[cfg(feature = "gui")]
+mod guide;
+#[cfg(feature = "gui")]
 mod harness;
 #[cfg(feature = "gui")]
 mod hotkey;

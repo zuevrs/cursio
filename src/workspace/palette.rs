@@ -336,6 +336,8 @@ impl Workspace {
             Command::OpenInCursor | Command::OpenInZed | Command::OpenInVsCode | Command::OpenInEditor => {
                 self.editor_command_entry(command, entry, editors)
             }
+            // The editor is this Mac's whatever computer the pane is on, so the row does not say "on devbox"; it says which editor.
+            Command::OpenScrollbackInEditor => self.chosen_editor_shown(entry, editors),
             Command::Files if self.files.open => entry.showing(Show::On),
             Command::ToggleGlass if self.look.glass => entry.showing(Show::On),
             Command::ToggleDensity if crate::scale::density() == crate::config::Density::Compact => entry.showing(Show::On),
@@ -497,6 +499,8 @@ impl Workspace {
                     Command::OpenInZed => self.editor_door_listed(crate::editor::Which::Is(crate::editor::Editor::Zed), &editors),
                     Command::OpenInVsCode => self.editor_door_listed(crate::editor::Which::Is(crate::editor::Editor::VsCode), &editors),
                     Command::OpenInEditor => self.editor_door_listed(crate::editor::Which::Chosen, &editors),
+                    // The Terminal in front has a screen and its history to read; a Thread's words are not that.
+                    Command::OpenScrollbackInEditor => front.is_some_and(|tab| self.scrollback_door_listed(tab.focused, &editors)),
                     Command::CopySessionId => front
                         .and_then(|tab| self.panes.get(&tab.focused))
                         .is_some_and(|pane| super::pane_view::chat_session_id(pane.shows_chat(), pane.terminal.read(cx).chat()).is_some()),
