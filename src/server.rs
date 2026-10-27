@@ -201,6 +201,9 @@ struct PaneInner {
     /// Set once the chat that the pane was started to run has said `chat::Event::Over`: the key of the pane is not told to
     /// any window after that.
     chat_over: bool,
+    /// The id of the mode that the Thread in the pane said it is in now (its `Settings` frame, heard in `hear_output`): none until it says one, none
+    /// where it has no mode, and none once the Thread is over. A Manager's power follows it (`server_power.rs`, build76).
+    mode: Option<String>,
     /// When the program last printed, and whether it has since the scrollback was last saved (see `scrollsave`).
     printed: Instant,
     unsaved: bool,
@@ -2167,6 +2170,7 @@ impl Server {
                 tsp: None,
                 ask: None,
                 chat_over: false,
+                mode: None,
                 printed: Instant::now(),
                 unsaved: false,
                 last_status_at: None,
@@ -2483,6 +2487,7 @@ impl Server {
                 tsp: spec.tsp.then(|| Box::new(Tsp::new(size, true))),
                 ask: None,
                 chat_over: false,
+                mode: None,
                 printed: Instant::now(),
                 unsaved: false,
                 last_status_at: None,
@@ -2654,9 +2659,14 @@ impl Server {
                     let json = pane.chat.as_ref().and_then(|key| crate::chat::open(&frame, key));
                     if json.is_some_and(crate::chat::is_over) {
                         inner.chat_over = true;
+                        // A Thread that is over has no mode: what its agent was started with decides again (`server_power.rs`).
+                        inner.mode = None;
                     } else if let Some(json) = json.filter(|json| json.starts_with(r#"{"t":"hello""#)) {
                         // The session that a Thread is in is told here and nowhere else: its helper is found again by it (`server_lineage`).
                         self.lineage_hello(pane, inner, json);
+                    } else if let Some(json) = json.filter(|json| json.starts_with(r#"{"t":"settings""#)) {
+                        // The mode that the Thread is in now is what a helper's power follows (`server_power.rs`, build76): the same listener.
+                        inner.hear_mode(json);
                     }
                 }
                 Heard::Notice(_) => {}
@@ -5852,6 +5862,11 @@ mod slow_shell_tests;
 #[path = "server_reused_pane_tests.rs"]
 mod reused_pane_tests;
 
+/// A Manager's power follows the mode its Thread is in now (build76): the `Settings` frame heard where `Hello` and `Over` are, and what the door reads.
+#[cfg(test)]
+#[path = "server_power_mode_tests.rs"]
+mod power_mode_tests;
+
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
     use std::process::{Command, Stdio};
@@ -7590,6 +7605,7 @@ sleep 6
                 tsp: None,
                 ask: None,
                 chat_over: false,
+                mode: None,
                 printed: Instant::now(),
                 unsaved: false,
                 last_status_at: None,

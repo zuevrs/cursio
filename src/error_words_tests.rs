@@ -131,3 +131,16 @@ fn a_picture_of_the_screen_that_cannot_be_kept_says_why() {
     assert_eq!(said, format!("{} cannot be made: part of the path is not a folder", folder_asked.display()));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_helper_that_asks_for_more_than_the_mode_its_manager_is_in_has_is_refused_with_the_mode_in_plain_words() {
+    // Build76: a Manager's power follows the mode it is in now, so the refusal says which mode held the helper back, in the agent's own name for it.
+    use crate::vendors::power::{Level, verdict_in};
+    let manager = ["claude".to_string(), "--dangerously-skip-permissions".to_string()];
+    let said = verdict_in(Level::Full, "lead", Some(&manager[..]), Some("plan")).unwrap_err();
+    assert_eq!(
+        said,
+        "refused: a helper does not get more power than its Manager: it asked for full access and lead is in plan mode, which has less; ask the user to start it"
+    );
+    assert!(said.is_ascii() && !said.contains("os error"), "{said}");
+}
