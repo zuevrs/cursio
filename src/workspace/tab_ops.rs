@@ -91,7 +91,7 @@ impl Workspace {
     /// Whether `Opt-Cmd-Q` may end the sessions now. When any pane has a working or waiting agent, the first press
     /// asks for confirmation and says no; the second press after the reading pause says yes.
     pub fn confirm_quit_and_end(&mut self, cx: &mut Context<Self>) -> bool {
-        let panes: Vec<PaneId> = self.tabs.iter().flat_map(|tab| tab.root.leaves()).collect();
+        let panes: Vec<PaneId> = self.tabs.iter().flat_map(|tab| tab.root.leaves()).chain(self.parked_panes.iter().copied()).collect();
         let busy = self.busy_in(&panes, cx).len();
         if let Some(words) = quit_and_end_asks(busy) {
             if !self.closing_pinned.press(QUIT_CONFIRM_KEY, Instant::now(), false) {
@@ -231,6 +231,8 @@ impl Workspace {
 
     pub(super) fn close_pane_by_id(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ix) = self.tabs.iter().position(|tab| tab.root.contains(id)) else {
+            // A parked pane has no tab: closing it ends its program and takes its card away.
+            self.close_parked(id, cx);
             return;
         };
         let order = self.tabs[ix].root.leaves();

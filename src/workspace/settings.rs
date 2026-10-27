@@ -23,31 +23,29 @@ impl Workspace {
             let terminal = self.panes.get(&id)?.terminal.read(cx);
             terminal.cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned())
         };
+        // A tab as it is saved: a parked pane is saved as the tab of one pane that it stands for.
+        let tab_state = |tab: &Tab| TabState {
+            root: tab.root.to_state(&cwd_of),
+            focused: tab.focused,
+            name: tab.name.clone(),
+            kept_with: tab.kept_with.as_ref().map(|root| root.to_string_lossy().into_owned()),
+            pinned: tab.pinned,
+            zoomed: layout::keep_zoom(tab.zoomed, &tab.root),
+            marks: tab
+                .root
+                .leaves()
+                .into_iter()
+                .filter_map(|id| Some((id, self.panes.get(&id)?.mark.text()?)))
+                .collect(),
+            managers: tab.root.leaves().into_iter().filter(|id| self.session.is_manager(*id)).collect(),
+            agents: self.tab_saved_agents(tab, cx),
+        };
         State {
             version: 0,
             restoring: 0,
             server_id: self.session.server_id(),
             active: self.active,
-            tabs: self
-                .tabs
-                .iter()
-                .map(|tab| TabState {
-                    root: tab.root.to_state(&cwd_of),
-                    focused: tab.focused,
-                    name: tab.name.clone(),
-                    kept_with: tab.kept_with.as_ref().map(|root| root.to_string_lossy().into_owned()),
-                    pinned: tab.pinned,
-                    zoomed: layout::keep_zoom(tab.zoomed, &tab.root),
-                    marks: tab
-                        .root
-                        .leaves()
-                        .into_iter()
-                        .filter_map(|id| Some((id, self.panes.get(&id)?.mark.text()?)))
-                        .collect(),
-                    managers: tab.root.leaves().into_iter().filter(|id| self.session.is_manager(*id)).collect(),
-                    agents: self.tab_saved_agents(tab, cx),
-                })
-                .collect(),
+            tabs: self.tabs.iter().map(&tab_state).collect(),
             appearance: self.appearance_chosen.then(|| self.kept_scheme().to_string()),
             font_size: ((self.font_size - self.default_font_size).abs() > f32::EPSILON)
                 .then_some(self.font_size),
@@ -96,6 +94,11 @@ impl Workspace {
                         .filter(|parent| *parent != id && self.panes.contains_key(parent))
                         .map(|parent| (id, parent))
                 })
+                .collect(),
+            parked: self
+                .parked_panes
+                .iter()
+                .map(|id| tab_state(&Tab { id: 0, root: Node::Leaf(*id), focused: *id, name: None, kept_with: None, pinned: false, zoomed: None }))
                 .collect(),
         }
     }

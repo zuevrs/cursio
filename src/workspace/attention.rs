@@ -545,6 +545,13 @@ impl Workspace {
                     }
             }
         }
+        // The parked panes come after every tab: a card that asks is as pressing as a pane that does, and is dealt into the tab in front.
+        for id in self.parked_panes.clone() {
+            if let Some(urgency) = self.urgency(id, cx)
+                && best.is_none_or(|(most, _, _)| urgency < most) {
+                    best = Some((urgency, count + 1, id));
+                }
+        }
         if let Some((_, _, id)) = best {
             self.reveal(id, window, cx);
         }
@@ -554,7 +561,8 @@ impl Workspace {
     /// clicked.
     pub fn reveal(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(ix) = self.tabs.iter().position(|tab| tab.root.contains(id)) else {
-            return false;
+            // A parked pane that is asked for is dealt into the tab in front: that is how it is brought in front of the user.
+            return self.is_parked(id) && self.deal_back(id, window, cx);
         };
         self.active = ix;
         self.tabs[ix].focused = id;

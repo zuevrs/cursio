@@ -3493,6 +3493,8 @@ mod tests {
                     carrying: None,
                     drop_look: Default::default(),
                     tab_gap: None,
+                    parked_panes: Vec::new(),
+                    park: Default::default(),
                     _subscriptions: Vec::new(),
                     plugins: Vec::new(),
                     plugin_state: super::plugins::State::default(),

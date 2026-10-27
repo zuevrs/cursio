@@ -2790,6 +2790,10 @@ pub struct State {
     /// tabs, each child is put back under the pane its parent became.
     #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty")]
     pub parents: std::collections::HashMap<u32, u32>,
+    /// The panes that are parked (`Workspace::parked_panes`), oldest first, each as a tab of one pane: what a window puts back in the pile when it
+    /// comes up, or makes again with a fresh shell in the same folder when the server is new. One that cannot be read is left out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parked: Vec<TabState>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -3119,6 +3123,14 @@ fn read_what_can_be_read(text: &str) -> Option<State> {
     if let Some(at) = in_front_now {
         object.insert("active".to_string(), Value::from(at));
     }
+    if let Some(Value::Array(parked)) = object.get_mut("parked") {
+        for card in parked.iter_mut() {
+            if let Some(Value::Object(agents)) = card.get_mut("agents") {
+                agents.retain(|_, agent| serde_json::from_value::<SavedAgent>(agent.clone()).is_ok());
+            }
+        }
+        parked.retain(|card| serde_json::from_value::<TabState>(card.clone()).is_ok());
+    }
     let keys: Vec<String> = object.keys().cloned().collect();
     for key in keys {
         let alone = Value::Object(std::iter::once((key.clone(), object[&key].clone())).collect());
@@ -3143,6 +3155,9 @@ pub(crate) mod restore_state_tests;
 
 #[cfg(test)]
 mod restore_config_tests;
+
+#[cfg(test)]
+mod park_state_tests;
 
 #[cfg(test)]
 mod tests {
@@ -4224,10 +4239,23 @@ mod tests {
             sidebar_split: Some(0.4),
             sessions_folded: true,
             parents: [(1, 2)].into(),
+            // A pane that is parked is saved as a tab of one pane, in a list of its own (`t3`: the pile).
+            parked: vec![TabState {
+                root: NodeState::Leaf { pane: 3, cwd: Some("/tmp".into()) },
+                focused: 3,
+                name: None,
+                kept_with: None,
+                pinned: false,
+                marks: std::collections::BTreeMap::new(),
+                zoomed: None,
+                managers: Vec::new(),
+                agents: std::collections::BTreeMap::new(),
+            }],
         };
         let text = serde_json::to_string(&state).unwrap();
         assert_eq!(serde_json::from_str::<State>(&text).unwrap(), state);
         assert!(text.contains(r#""parents":{"1":2}"#), "{text}");
+        assert!(text.contains(r#""parked":[{"root":{"leaf":{"pane":3"#), "{text}");
         assert!(!serde_json::to_string(&State { parents: Default::default(), ..state.clone() }).unwrap().contains("parents"));
         assert!(serde_json::from_str::<State>(r#"{"server_id":7,"active":0,"tabs":[]}"#).unwrap().parents.is_empty());
         // The fold of the Sessions section is written when it is folded, whether or not the section is open, and not at all when

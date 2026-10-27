@@ -302,6 +302,8 @@ struct Pane {
     parent_pane: Mutex<Option<u32>>,
     /// The person marked the agent in this pane as a manager (`Request::Manager`): what changes is what is shown of it.
     manager: AtomicBool,
+    /// The person parked the pane (`Request::Park`): it is in no tab of any window, and a window that comes up leaves it in the pile.
+    parked: AtomicBool,
     /// Whether the pane was started with a command (`agent start` / `Launch` with `input`).
     started_as_agent: bool,
     inner: Mutex<PaneInner>,
@@ -1192,6 +1194,7 @@ impl Pane {
             children: Vec::new(),
             manager: self.is_manager(),
             tab: None,
+            parked: self.parked.load(Ordering::Acquire),
         }
     }
 
@@ -2082,6 +2085,7 @@ impl Server {
             pid: 100 + id,
             parent_pane: Mutex::new(parent.filter(|&p| p != id)),
             manager: AtomicBool::new(parent.is_none()),
+            parked: AtomicBool::new(false),
             started_as_agent,
             inner: Mutex::new(PaneInner {
                 term,
@@ -2396,6 +2400,7 @@ impl Server {
             pid,
             parent_pane: Mutex::new(parent_pane),
             manager: AtomicBool::new(replaced.as_ref().is_some_and(|r| r.manager)),
+            parked: AtomicBool::new(false),
             started_as_agent: check_agent_caps && spec.input.is_some(),
             inner: Mutex::new(PaneInner {
                 term,
@@ -3983,6 +3988,13 @@ impl Server {
         Ok(())
     }
 
+    /// Marks a pane as parked, or takes the mark away (`Request::Park`). It changes nothing about the pane but what its info says.
+    fn set_parked(&self, id: u32, on: bool) -> Result<(), String> {
+        let pane = self.pane(id).ok_or("no such pane")?;
+        pane.parked.store(on, Ordering::Release);
+        Ok(())
+    }
+
     /// Puts the pane `id` under the pane `parent` as if `parent` had started it (`Request::Adopt`): the guards are `check_adoption`'s,
     /// by the caps in `orchestration`. Every window is told who the parent is now, and from here on the pane's turns are reported to
     /// `parent` as a started pane's are, and counted in its feed. A pane that is under `parent` already is no change.
@@ -4440,6 +4452,14 @@ impl Server {
                     client.reply(&Reply::Error { pane: Some(pane), message });
                 }
             },
+            Request::Park { pane, on } => match self.set_parked(pane, on) {
+                Ok(()) => {
+                    client.reply(&Reply::Ok);
+                }
+                Err(message) => {
+                    client.reply(&Reply::Error { pane: Some(pane), message });
+                }
+            },
             Request::Feed { pane } => {
                 // From now on this window is told each new line of the feeds of managers, as well as this one.
                 client.feeds.store(true, Ordering::Release);
@@ -4812,6 +4832,7 @@ impl Server {
             plugins: true,
             manager: true,
             wake: crate::wake::local_wake_info(),
+            park: true,
         });
         lock(&self.clients).push(client.clone());
         std::thread::Builder::new()
@@ -5584,6 +5605,11 @@ fn wait_for_socket(path: &std::path::Path) -> std::io::Result<UnixStream> {
 #[path = "server_connect_tests.rs"]
 mod connect_tests;
 
+/// Parking a pane (`Request::Park`, t3): what the server says of a parked pane, and that nothing else of the pane changes.
+#[cfg(test)]
+#[path = "server_park_tests.rs"]
+mod park_tests;
+
 /// The presses of a Stop for the agent in a pane: one, and for OpenCode two a gap apart (`Server::interrupt`).
 #[cfg(test)]
 #[path = "server_stop_presses_tests.rs"]
@@ -5888,6 +5914,7 @@ fn answers(request: &Request, reply: &Reply) -> bool {
                     | Request::CloseSubtree { .. }
                     | Request::Status { .. }
                     | Request::Manager { .. }
+                    | Request::Park { .. }
                     | Request::Adopt { .. }
                     | Request::ReadRuns { .. },
                 Reply::Ok,
@@ -7438,6 +7465,7 @@ sleep 6
             pid: 0,
             parent_pane: Mutex::new(spec.parent_pane.filter(|&p| p != spec.pane)),
             manager: AtomicBool::new(false),
+            parked: AtomicBool::new(false),
             started_as_agent: spec.input.is_some(),
             inner: Mutex::new(PaneInner {
                 term,

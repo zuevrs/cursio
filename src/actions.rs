@@ -26,6 +26,9 @@ actions!(
         FocusPaneUp,
         FocusPaneDown,
         EqualizePanes,
+        // A pane put away as a card in the pile, and the cards fanned over the panes (`workspace/park`).
+        ParkPane,
+        ParkedPanes,
         ToggleAppearance,
         IncreaseFontSize,
         DecreaseFontSize,

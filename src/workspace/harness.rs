@@ -399,6 +399,7 @@ impl Workspace {
         }
         out.push_str(&self.look_report());
         out.push_str(&self.zoom_report());
+        out.push_str(&self.park_report(cx));
         out.push_str(&self.task_report(cx));
         out.push_str(&self.plugins_report());
         out.push_str(&self.pill_report());

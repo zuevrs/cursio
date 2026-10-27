@@ -182,6 +182,8 @@ impl Workspace {
             carrying: None,
             drop_look: Default::default(),
             tab_gap: None,
+            parked_panes: Vec::new(),
+            park: Default::default(),
             _subscriptions: subscriptions,
             plugins: Vec::new(),
             plugin_state: super::plugins::State::default(),
@@ -211,9 +213,14 @@ impl Workspace {
         let same_server = self.persist && state.server_id == self.session.server_id();
         let mut shown: HashSet<u32> = HashSet::new();
 
-        let saved: &[TabState] = if self.persist { &state.tabs } else { &[] };
+        // The saved tabs, then the saved cards of the pile, which are made as tabs and then put away.
+        let saved: Vec<(&TabState, bool)> = if self.persist {
+            state.tabs.iter().map(|tab| (tab, false)).chain(state.parked.iter().map(|card| (card, true))).collect()
+        } else {
+            Vec::new()
+        };
         let mut all_mapped: HashMap<u32, PaneId> = HashMap::new();
-        for tab in saved {
+        for (tab, parked) in saved {
             // What the user marked the panes with goes to the panes they are now.
             let mut marked: Vec<(PaneId, Mark)> = Vec::new();
             // Which pane each saved one became: a new server has new panes for them.
@@ -311,6 +318,15 @@ impl Workspace {
                 pinned: tab.pinned,
                 zoomed,
             });
+            // A card of the pile is no tab: its pane is put in the pile, and a new server is told that it is parked.
+            if parked && let Some(card) = self.tabs.pop() {
+                for pane in card.root.leaves() {
+                    self.parked_panes.push(pane);
+                    if !same_server {
+                        self.session.set_parked(pane, true);
+                    }
+                }
+            }
         }
         // The pinned tabs stand first. A layout written by hand, or by a version that had none, may not have them so.
         let front = self.tabs.get(state.active.min(self.tabs.len().saturating_sub(1))).map(|tab| tab.id);
@@ -350,6 +366,12 @@ impl Workspace {
         for info in strays {
             if info.exited == Some(0) {
                 self.session.request(&Request::Close { pane: info.id });
+                continue;
+            }
+            // A pane that the server says is parked (another window parked it, or this layout was lost) stays in the pile.
+            if info.parked {
+                let pane = self.attach_pane(info, window, cx);
+                self.parked_panes.push(pane);
                 continue;
             }
             let beside = self.beside_its_parent(info, window);

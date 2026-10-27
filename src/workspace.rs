@@ -65,6 +65,7 @@ mod pane_keys;
 mod glide;
 mod drop_preview;
 mod tab_gap;
+mod park;
 #[cfg(all(test, feature = "offscreen"))]
 mod kids_beside_omp_tests;
 #[cfg(test)]
@@ -141,6 +142,10 @@ mod glide_tests;
 mod drop_preview_tests;
 #[cfg(test)]
 mod tab_gap_tests;
+#[cfg(test)]
+mod park_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod park_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1050,6 +1055,11 @@ pub struct Workspace {
     drop_look: drop_preview::Look,
     /// The gap that the strip opens while a tab is carried over it, and for the moment after, when it closes where nothing moved.
     tab_gap: Option<tab_gap::Gap>,
+    /// The panes that are parked, oldest first: each is in `panes` and runs on, and is in no tab (`park`). Not the "parked" of the Board's lanes
+    /// (`ship.rs`) or of the Thread's list (`chat_ui/list_slots.rs`).
+    parked_panes: Vec<PaneId>,
+    /// What the window knows of the pile and the hand besides which panes are parked.
+    park: park::Park,
     _subscriptions: Vec<Subscription>,
     /// The plugins of this computer, as the server last said (none from a server that does not host them).
     plugins: Vec<crate::plugin_proto::PluginSummary>,
@@ -1399,6 +1409,7 @@ impl Render for Workspace {
         probe::forget_named("pane-move-");
         probe::forget_named("pane-drag-");
         probe::forget_named("drop-");
+        probe::forget_named("park-");
         probe::forget_named("projects-");
         probe::forget_named("tabs-");
         probe::forget_named("tab-fold");
@@ -1491,6 +1502,8 @@ impl Render for Workspace {
                 this.move_focus(Direction::Down, window, cx)
             }))
             .on_action(cx.listener(Self::on_equalize))
+            .on_action(cx.listener(|this, _: &ParkPane, window, cx| this.park_focused(window, cx)))
+            .on_action(cx.listener(|this, _: &ParkedPanes, window, cx| this.toggle_hand(window, cx)))
             .on_action(cx.listener(|this, _: &ResizePaneLeft, _, cx| this.resize_by_key(Direction::Left, cx)))
             .on_action(cx.listener(|this, _: &ResizePaneRight, _, cx| this.resize_by_key(Direction::Right, cx)))
             .on_action(cx.listener(|this, _: &ResizePaneUp, _, cx| this.resize_by_key(Direction::Up, cx)))
@@ -1583,6 +1596,8 @@ impl Render for Workspace {
             }
             // While a pane is carried: where it would land, said by one box over the panes.
             layer.extend(self.drop_preview(window));
+            // The pocket that a carried pane parks in, and the pile of the parked ones, or the hand that fans them.
+            layer.extend(self.render_park(area, window, cx));
         }
         root = self.slide_layer(root, layer, (f32::from(viewport.width), f32::from(viewport.height)));
         // The sidebar is over the layer, so that it can be reached while the panes still slide over where it is.

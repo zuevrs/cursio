@@ -463,6 +463,9 @@ impl Workspace {
                     Command::NewTask => self.machine.is_none(),
                     // The dialog is this Mac's: a folder of another computer is not one to choose from here.
                     Command::OpenFolder => self.machine.is_none(),
+                    // A pane to put away is the one with the keyboard; the cards are fanned when there are some.
+                    Command::ParkPane => front.is_some(),
+                    Command::ParkedPanes => !self.parked_panes.is_empty(),
                     Command::ArchiveTask => in_task,
                     // What is done with the changes of the project that is shown.
                     Command::Commit | Command::Push | Command::CreatePullRequest | Command::StageAll => self.files.tree.is_some(),

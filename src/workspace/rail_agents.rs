@@ -11,8 +11,15 @@ impl Workspace {
     /// agent say how it is, in the order of the tabs.
     pub fn agents(&self, cx: &gpui_kit::App) -> Vec<rail::Agent> {
         let mut agents = Vec::new();
-        for tab in &self.tabs {
-            for id in tab.root.leaves() {
+        // The panes of the tabs in the order of the tabs, then the parked ones: a parked pane is as much an agent as any (and names its tab as none).
+        let walk: Vec<(PaneId, Option<&Tab>)> = self
+            .tabs
+            .iter()
+            .flat_map(|tab| tab.root.leaves().into_iter().map(move |id| (id, Some(tab))))
+            .chain(self.parked_panes.iter().map(|id| (*id, None)))
+            .collect();
+        for (id, tab) in walk {
+            {
                 let Some(pane) = self.panes.get(&id) else {
                     continue;
                 };
@@ -115,9 +122,12 @@ impl Workspace {
                     name,
                     seat: None,
                     place: self.own_name(id)
-                        .or_else(|| tabs::non_empty(tab.name.as_deref()))
+                        .or_else(|| tabs::non_empty(tab.and_then(|tab| tab.name.as_deref())))
                         .map(str::to_string)
-                        .or_else(|| terminal.folder().filter(|folder| !folder.trim().is_empty())),
+                        .or_else(|| terminal.folder().filter(|folder| !folder.trim().is_empty()))
+                        // The row says where it is: parked, with the name or the folder it has.
+                        .map(|place| if tab.is_none() { format!("Parked \u{b7} {place}") } else { place })
+                        .or_else(|| tab.is_none().then(|| "Parked".to_string())),
                     look,
                     message: status
                         .and_then(|status| tabs::non_empty(status.message.as_deref()).map(str::to_string))
