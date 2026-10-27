@@ -70,7 +70,7 @@ fn nothing_is_thrown_before_the_show_and_nothing_is_more_than_bounded() {
             for landed in [true, false] {
                 for k in 0..1200 {
                     let t = k as f32 * 0.01;
-                    let list = of(show, seed, t, landed);
+                    let list = things_all(show, seed, t, landed, WIDTH, COLS);
                     assert!(list.len() <= MOST, "{show:?} seed {seed} at {t} s: {} pieces, at most {MOST}", list.len());
                     for one in &list {
                         assert!(one.x.is_finite() && one.y.is_finite() && one.size > 0.0, "{show:?} {one:?}");

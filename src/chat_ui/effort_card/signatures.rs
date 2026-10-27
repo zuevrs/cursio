@@ -353,6 +353,14 @@ fn comet(seed: u64, t: f32, landed: bool, out: &mut Vec<Thing>) {
 /// The pieces of `show` alight `t` seconds after the handle came to the top stop, for a pane's `seed`, a track `width` points wide with `cols`
 /// columns; `landed`: the handle came by a move that was seen. None before the show began; never more than `MOST`.
 pub fn things(show: Show, seed: u64, t: f32, landed: bool, width: f32, cols: usize) -> Vec<Thing> {
+    let mut out = things_all(show, seed, t, landed, width, cols);
+    out.truncate(MOST);
+    out
+}
+
+/// What `things` has before it is cut to `MOST`. No kind makes more than that (a test reads this and says so), so the cut takes nothing: it is there so
+/// that the bound is the code's and not only the test's.
+pub(super) fn things_all(show: Show, seed: u64, t: f32, landed: bool, width: f32, cols: usize) -> Vec<Thing> {
     let mut out = Vec::new();
     if t < 0.0 {
         return out;
