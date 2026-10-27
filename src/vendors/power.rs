@@ -141,11 +141,15 @@ pub const NO_POWER: PowerTable = PowerTable { floor: Level::Unknown, words: &[],
 
 /// The row of a card for the mode that a Thread says it is in; none for a mode that no row names. The id is compared whole and with its case
 /// (it is a word of the agent, and a near one is not it), and it is only compared, never read.
+// Nothing outside the tests reads it until build76's second commit (the Manager's CURRENT mode) lands; the allow goes with that landing (r110 mend).
+#[allow(dead_code)]
 pub fn mode_row(card: &VendorSpec, id: &str) -> Option<&'static ModePower> {
     card.power.mode_power.iter().find(|row| row.id == id)
 }
 
 /// What a card says the agent may do in the mode `id`: the level of its row, `Unknown` where no row names the mode (never guessed).
+// Same as `mode_row` (r110 mend): read by build76's second commit, not landed yet.
+#[allow(dead_code)]
 pub fn mode_level(card: &VendorSpec, id: &str) -> Level {
     mode_row(card, id).map_or(Level::Unknown, |row| row.level)
 }
