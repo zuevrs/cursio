@@ -193,6 +193,8 @@ mod pane_ring_window_tests;
 mod name_line_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod scrollback_alt_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod scheme_menus_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

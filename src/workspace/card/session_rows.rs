@@ -1731,7 +1731,7 @@ impl Workspace {
         cx.notify();
     }
 
-    pub(super) fn close_session_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn close_session_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.files.card.menu.take().is_some() {
             self.restore_menu_return_focus(window, cx);
             cx.notify();

@@ -1685,6 +1685,10 @@ impl TspView {
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
         if self.theme != theme {
             self.theme = theme;
+            // The list of a select that is open has rows made in the old inks: it says it is let go, and `close_menu` closes it (b329).
+            if let Some(menu) = &self.menu {
+                menu.popup.update(cx, |_, cx| cx.emit(DismissEvent));
+            }
             cx.notify();
         }
     }

@@ -439,6 +439,7 @@ impl TerminalView {
     }
 
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
+        let changed = self.theme != theme;
         self.theme = theme;
         self.terminal.update(cx, |terminal, _| terminal.palette = theme.term);
         if let Some(bar) = &self.find {
@@ -446,6 +447,11 @@ impl TerminalView {
         }
         if let Some(bar) = &self.prompt_bar {
             bar.update(cx, |bar, cx| bar.set_theme(theme, cx));
+        }
+        // The list that Copy or More of a block opened has rows made in the old inks: it says it is let go, and `close_block_menu` closes it
+        // as it does for a click away (b329).
+        if changed && let Some(menu) = &self.block_menu {
+            menu.popup.update(cx, |_, cx| cx.emit(DismissEvent));
         }
         cx.notify();
     }
