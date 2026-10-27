@@ -146,7 +146,7 @@ fn a_block_is_as_high_as_its_parts_say_and_a_row_with_a_cause_or_a_refusal_is_hi
     assert_eq!(row_h(&whole), NAME_H + WORDS_H);
     assert_eq!(row_h(&no_way), NAME_H + 2.0 * WORDS_H, "the cause is a line of its own where the button would be");
     assert_eq!(row_h(&refused), NAME_H + 3.0 * WORDS_H, "a refusal has up to two lines under the row");
-    assert!(NAME_H >= 28.0, "the line of a row is as high as the button that stands in it");
+    const { assert!(NAME_H >= 28.0, "the line of a row is as high as the button that stands in it") };
     let one = Block::of(0, vec![whole.clone()]).expect("one");
     assert_eq!(one.height(), OVER + LABEL_H + LABEL_GAP + row_h(&whole));
     let two = Block::of(0, vec![whole.clone(), no_way.clone()]).expect("two");

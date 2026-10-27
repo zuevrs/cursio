@@ -379,7 +379,7 @@ impl ChatView {
 
     /// Whether a sheet is up over the Thread: the settings of omp, the one that reads the files of another agent, or the picker (omp's
     /// sessions and models). All are modal.
-    fn a_sheet_is_up(&self) -> bool {
+    pub(super) fn a_sheet_is_up(&self) -> bool {
         self.omp_sheet.is_some() || self.agent_sheet.is_some() || self.picker_sheet.is_some()
     }
 

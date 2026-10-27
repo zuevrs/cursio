@@ -25,6 +25,12 @@ impl ChatView {
         self.picker_sheet.as_ref().map(|open| open.sheet.read(cx).report(cx))
     }
 
+    /// Whether the keyboard is in the sheet's search, for a test: where it is not, Escape and Return are not the sheet's.
+    #[cfg(test)]
+    pub fn picker_sheet_has_keyboard(&self, window: &Window, cx: &App) -> bool {
+        self.picker_sheet.as_ref().is_some_and(|open| open.sheet.read(cx).search_focus(cx).is_focused(window))
+    }
+
     /// Puts the sheet away and gives the keyboard back to the field.
     pub(in crate::chat_ui) fn close_picker_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.picker_sheet.take().is_some() {

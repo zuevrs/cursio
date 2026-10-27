@@ -125,7 +125,10 @@ impl ChatView {
             }
             _ => false,
         };
-        if taken {
+        // A row that opened a window over the Thread (omp's models, its sessions, its settings) gave the keyboard to the window's search, and it
+        // stays there: Escape, Return, Tab and the letters are the window's. Taking it back to the field left them with the field under the scrim
+        // (found by the e2e of r105: a person who took the `/model` row could type nothing into the window and not close it with Escape).
+        if taken && !self.a_sheet_is_up() {
             window.focus(&self.focus, cx);
         }
         taken
