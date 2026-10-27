@@ -70,6 +70,7 @@ mod empty_window;
 mod tab_pulse;
 mod focus_cue;
 mod whats_new;
+mod split_motion;
 #[cfg(all(test, feature = "offscreen"))]
 mod kids_beside_omp_tests;
 #[cfg(test)]
@@ -179,6 +180,10 @@ mod fold_long_output_tests;
 mod project_lock;
 #[cfg(all(test, feature = "offscreen"))]
 mod project_lock_tests;
+#[cfg(test)]
+mod split_motion_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod split_motion_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

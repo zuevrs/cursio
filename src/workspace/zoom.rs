@@ -11,13 +11,14 @@ use super::*;
 
 /// How long a pane takes to grow to the size of the tab, or to go back to its place: Rex's zoom is a quarter of a second,
 /// and a pane on its way holds the eye for as long as this and no longer.
-const ZOOM_TIME: Duration = Duration::from_millis(220);
+pub(super) const ZOOM_TIME: Duration = Duration::from_millis(220);
 const ZOOM_DOT_TOP: f32 = 5.0;
 const ZOOM_DOT_RIGHT: f32 = 12.0;
 const ZOOM_DOT_SIZE: f32 = 5.0;
 
-/// A pane's rectangle `done` (0 to 1) of the way from where it was to where it is: quick at first, then settling.
-fn eased_rect(from: Rect, to: Rect, done: f32) -> Rect {
+/// A pane's rectangle `done` (0 to 1) of the way from where it was to where it is: quick at first, then settling. A split and a close
+/// (`split_motion`) take their way from here too.
+pub(super) fn eased_rect(from: Rect, to: Rect, done: f32) -> Rect {
     let way = widgets::settle(done.clamp(0.0, 1.0));
     let step = |from: f32, to: f32| from + (to - from) * way;
     Rect::new(step(from.x, to.x), step(from.y, to.y), step(from.w, to.w), step(from.h, to.h))
@@ -171,7 +172,8 @@ impl Workspace {
 
     /// The panes of the tab in front, as the layer draws them. Where a pane has just been zoomed or put back, its card is
     /// the size it will be inside a box that grows or shrinks from what the pane was to what it is (`ZOOM_TIME`); the box
-    /// is over the other panes, which stand where they will be. Without motion every pane is its card.
+    /// is over the other panes, which stand where they will be. The panes of a split or a close are in boxes of the same kind
+    /// (`split_motion`). Without motion every pane is its card.
     pub(super) fn render_panes(
         &self,
         panes: &[(PaneId, Rect)],
@@ -194,12 +196,18 @@ impl Workspace {
                 }
             }
         }
+        // A split or a close moves the panes that take part in it in boxes too (`split_motion`); one that the zoom is moving is left to it.
+        let mut sliding = self.split_slides(panes, window, cx);
+        sliding.retain(|slide| moving.iter().all(|(zoomed, ..)| *zoomed != slide.pane));
         let theme = self.theme;
         let mut layer = Vec::with_capacity(panes.len());
         for (id, rect) in panes {
-            if moving.iter().all(|(moves, ..)| moves != id) {
+            if moving.iter().all(|(moves, ..)| moves != id) && sliding.iter().all(|slide| slide.pane != *id) {
                 layer.push(self.render_pane(*id, *rect, *id == focused, cx).into_any_element());
             }
+        }
+        for slide in &sliding {
+            layer.push(self.slide_card(slide, slide.pane == focused, cx));
         }
         for (id, from, to, run) in moving {
             // The card is laid out at the size it will have, at the corner of the box: a box that shrinks or grows round
