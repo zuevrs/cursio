@@ -74,6 +74,13 @@ pub(crate) fn is_ask_root(node: &SurfaceNode) -> bool {
 /// The last four (`button`, `table`, `select`, `switch`, read in `blocks`) were made for a plugin's own screen and are
 /// drawn by the window like the rest; a pane's program may use them too, and a terminal that only has the text gets a line
 /// for each (`[ Review ]`, `[x] Draft PRs`, `State: open v`, and the rows of a table).
+///
+/// Omp 18.13.0 has 43 kinds (`TSP_KINDS` of `pi-wire/src/tsp.ts`), and this claims 29 of them. The 14 that it does not are `math`,
+/// `image`, `media`, `tree`, `shimmer`, `rate`, `picker`, `prefs`, `tool`, `checklist`, `agent`, `chart`, `meter` and `effort`: omp
+/// asks a terminal about a kind (`cx.supports`) and describes the same thing with the kinds it is told when the answer is no, so a
+/// kind is claimed after the window draws it and not before. Of the four above, `button`, `select` and `switch` are not omp's kinds
+/// at all (it never sends them: they are claimed for a plugin's screen), and `table` is omp's own kind with another shape of columns
+/// and rows (`{ id, head }` and `{ id, cells }`) than `blocks` reads. `omp_kinds_tests` pins these lists to the code.
 pub(crate) const KINDS: &[&str] = &[
     "col", "row", "card", "section", "rule", "spacer", "text", "md", "code", "diff", "ansi", "kv", "badge", "kbd", "icon",
     "spinner", "elapsed", "progress", "list", "item", "tabs", "editor", "input", "status", "seg", "overlay", "toast", "rows",
@@ -2247,6 +2254,8 @@ mod omp_fixtures;
 mod ask_roles_tests;
 #[cfg(test)]
 mod omp_events_tests;
+#[cfg(test)]
+mod omp_kinds_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
