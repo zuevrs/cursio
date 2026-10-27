@@ -1223,8 +1223,32 @@ pub fn address(typed: &str) -> Result<String, String> {
     if typed.contains(' ') {
         return Err(format!("`{typed}` is not an address"));
     }
-    let local = typed.starts_with("localhost") || typed.starts_with("127.") || typed.starts_with("[::1]");
-    Ok(format!("{}://{typed}", if local { "http" } else { "https" }))
+    Ok(format!("{}://{typed}", if is_local(typed) { "http" } else { "https" }))
+}
+
+/// Whether a bare address names the computer itself or one on its own network, where a server that a person runs has no certificate to
+/// show and `https` would only fail: `localhost`, a name under `.localhost` or `.local`, an address of the loopback, the private or the
+/// link-local ranges (`127/8`, `10/8`, `172.16/12`, `192.168/16`, `169.254/16`, and `0.0.0.0`), `[::1]`, and any host with a port that has
+/// no dot in it (`nas:8080`). Every other name, a public one with a port too, is a site and is asked for over `https`.
+fn is_local(typed: &str) -> bool {
+    // The host is what stands before the path, the query and the fragment, without a user in front of it.
+    let authority = typed.split(|ch| matches!(ch, '/' | '?' | '#')).next().unwrap_or(typed);
+    let authority = authority.rsplit_once('@').map_or(authority, |(_, host)| host).to_lowercase();
+    // An address in square brackets is IPv6, and only the loopback one is known here to be near.
+    if let Some(inside) = authority.strip_prefix('[') {
+        return inside.split(']').next() == Some("::1");
+    }
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((host, port)) if port.bytes().all(|byte| byte.is_ascii_digit()) => (host, !port.is_empty()),
+        _ => (authority.as_str(), false),
+    };
+    if host == "localhost" || host.ends_with(".localhost") || host.ends_with(".local") {
+        return true;
+    }
+    if let Ok(ip) = host.parse::<std::net::Ipv4Addr>() {
+        return ip.is_loopback() || ip.is_private() || ip.is_link_local() || ip.is_unspecified();
+    }
+    port && !host.is_empty() && !host.contains('.')
 }
 
 /// A key as it is told to the page.
@@ -2719,6 +2743,8 @@ pub fn command(args: &[String]) -> i32 {
 mod hostile_tests;
 #[cfg(test)]
 mod idle_tests;
+#[cfg(test)]
+mod address_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
