@@ -12,16 +12,16 @@ use gpui_kit::test::TestWindowExt as _;
 use std::{cell::Cell, rc::Rc, time::Duration};
 
 /// A window of one pane, with a shell that says where its commands are.
-struct Pane {
-    handle: AnyWindowHandle,
-    terminal: Entity<Terminal>,
-    view: Entity<TerminalView>,
+pub(super) struct Pane {
+    pub(super) handle: AnyWindowHandle,
+    pub(super) terminal: Entity<Terminal>,
+    pub(super) view: Entity<TerminalView>,
     parser: Processor<StdSyncHandler>,
     taps: Taps,
 }
 
 impl Pane {
-    fn open(cx: &mut TestAppContext) -> Pane {
+    pub(super) fn open(cx: &mut TestAppContext) -> Pane {
         let session = Session::connect(false).expect("a server inside the test");
         session.close();
         // The pane keeps the history of a shell that has printed 3,000 rows (the stand-in's own is 100 rows, which would let the block's
@@ -41,15 +41,19 @@ impl Pane {
     }
 
     /// What the shell prints, as the screen takes it, with its marks.
-    fn feed(&mut self, cx: &mut TestAppContext, text: &str) {
+    pub(super) fn feed(&mut self, cx: &mut TestAppContext, text: &str) {
         let (parser, taps) = (&mut self.parser, &mut self.taps);
         cx.update(|cx| {
-            self.terminal.update(cx, |terminal, _| osc::advance(parser, &mut *terminal.term.lock(), taps, None, text.as_bytes()));
+            self.terminal.update(cx, |terminal, _| {
+                osc::advance(parser, &mut *terminal.term.lock(), taps, None, text.as_bytes());
+                // Written into the screen here and not by the sink, so it is said here, as the sink says it.
+                terminal.grid_changed();
+            });
         });
     }
 
     /// A command that printed the numbers 1 to `count`, which began at `from`, and the prompt after it.
-    fn count(&mut self, cx: &mut TestAppContext, count: usize, from: u64) {
+    pub(super) fn count(&mut self, cx: &mut TestAppContext, count: usize, from: u64) {
         self.feed(cx, &format!("\x1b]133;A\x07~/proj main\r\n$ \x1b]133;B\x07seq 1 {count}\r\n"));
         self.taps.now = Some(from);
         self.feed(cx, "\x1b]133;C\x07");
@@ -60,7 +64,7 @@ impl Pane {
     }
 
     /// Two frames are drawn, so that what the first one laid out is where the second finds it.
-    fn draw(&self, cx: &mut TestAppContext) {
+    pub(super) fn draw(&self, cx: &mut TestAppContext) {
         cx.update_window(self.handle, |_, window, cx| {
             window.render_frame(cx);
             window.render_frame(cx);
@@ -68,7 +72,7 @@ impl Pane {
         .expect("the window is open");
     }
 
-    fn fold(&self, cx: &mut TestAppContext, key: u64, folded: bool) {
+    pub(super) fn fold(&self, cx: &mut TestAppContext, key: u64, folded: bool) {
         cx.update(|cx| self.terminal.update(cx, |terminal, _| terminal.set_folded(key, folded)));
     }
 
@@ -77,7 +81,7 @@ impl Pane {
     }
 
     /// What the last frame drew of the folds.
-    fn drawn(&self, cx: &mut TestAppContext) -> Option<Screen> {
+    pub(super) fn drawn(&self, cx: &mut TestAppContext) -> Option<Screen> {
         cx.update(|cx| self.view.read(cx).fold.clone())
     }
 

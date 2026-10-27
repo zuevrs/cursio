@@ -6,7 +6,7 @@
 //! what keeps a proportional text engine on a strict grid.
 
 use crate::blocks;
-use crate::cmdblocks::long_fold::{self, Screen, Shown};
+use crate::cmdblocks::long_fold::{Screen, Shown};
 use crate::compose;
 use crate::cursor_kit;
 use crate::theme::to_hsla;
@@ -545,7 +545,8 @@ impl Element for TerminalElement {
         let shown_offset;
         {
             let term = term_arc.lock();
-            fold = long_fold::screen_of(&term, &fold_keys);
+            // The blocks are kept for the state the rows are in: the strip's ticks and the fold's row ask for them too, in this frame.
+            fold = terminal.read(cx).screen_in(&term, &fold_keys);
             let content = term.renderable_content();
             let display_offset = content.display_offset as i32;
             shown_offset = display_offset;
