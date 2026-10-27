@@ -93,6 +93,9 @@ fn the_address_field_and_the_command_come_to_the_same_page() {
     for typed in ["app.localhost:3000", "my-mac.local:5173", "192.168.1.20:8080", "10.0.0.5", "nas:8080", "example.com", "localhost:3000"] {
         assert_eq!(typed_address(typed), address(typed), "{typed}");
     }
-    // The field says the more of what it refuses, but the pages it opens are the command's.
-    assert!(typed_address("how to cook rice").is_err());
+    // MENDED (b280, `browser_search`): the field used to say the more of what it refuses (`is_err`), and now it searches what is no address; the
+    // command still refuses it (`what_is_not_an_address_is_still_none_whatever_the_network_is`), so the two come to the same page only where
+    // there is a page. `field_search_tests` has the whole table.
+    assert!(typed_address("how to cook rice").is_ok_and(|url| url.starts_with("https://duckduckgo.com/?q=")));
+    assert!(address("how to cook rice").is_err());
 }

@@ -572,25 +572,118 @@ pub fn typing(strike: &Strike) -> Typing {
 
 // ---- the address field -------------------------------------------------------------------
 
-/// What the address field comes to when Enter is pressed: a page, or a reason that it is not one. There is no search in it: a word
-/// is taken for a host (`example.com`, `localhost:3000`), and what has a space in it is refused. Pages of the computer's own
-/// files are not opened from here (the page would be given them), nor are those made of script.
+/// Where the address field searches for what is typed there and is no address. ONE constant and no setting, because the choice of an engine
+/// was not asked for (his form of 2026-10-27, `browser_search`: DuckDuckGo). The words are all it is given: it is `https`, and no account, no
+/// cookie and no page of this computer goes with them. They follow `q=` as `search_address` writes them.
+const SEARCH_ADDRESS: &str = "https://duckduckgo.com/?q=";
+
+/// The most letters that the field searches for. What is longer is a paste of a page and not a question, and is told so instead of being put
+/// into a line of that size on the wire to the viewer.
+const SEARCH_LETTERS: usize = 500;
+
+/// What the address field comes to when Enter is pressed: a page, a search, or a reason that it is neither. What a person types as an address
+/// is the page that `super::address` says (a scheme, a host with a dot, `localhost`, an address of the computer's own network, a host with a
+/// port or with a path): that function is what `cursio browser open` and the agent's tool use alone, and they never search. Everything else
+/// is searched for (`SEARCH_ADDRESS`): a phrase, and the one word that is no host (`rust`, which `address` would take for the host of that
+/// name). A scheme that is no page (`mailto:`, `chrome:`) is refused as the command refuses it. Pages of the computer's own files are not
+/// opened from here (the page would be given them), nor are those made of script (`refuse_other_pages`): such a line is refused whatever else
+/// is typed with it, and is never put to the engine.
 pub fn typed_address(typed: &str) -> Result<String, String> {
     let typed = typed.trim();
     if typed.is_empty() {
         return Err("Type an address.".to_string());
     }
-    if typed.chars().any(char::is_whitespace) {
+    refuse_other_pages(typed)?;
+    // A phrase, or a paste with a control character in it: words to look for, never a page.
+    if typed.chars().any(|ch| ch.is_whitespace() || ch.is_control()) {
+        return search_address(typed);
+    }
+    match super::address(typed) {
+        Ok(page) if names_a_host(typed) => Ok(page),
+        // `address` took it for the host of that name, and a person who typed one word that is no host asked a question.
+        Ok(_) => search_address(typed),
+        Err(why) => Err(why),
+    }
+}
+
+/// What the viewer holds an address to when it comes to it from anywhere: a page, and never a search. The window has resolved what the person
+/// typed with `typed_address` before it sends it, but another client of the wire has not, and a search is the field's and not the wire's. A
+/// word is a host (`example.com`, `localhost:3000`), what has a space or a control character in it is refused, and so are the computer's own
+/// files and what is made of script, as they are in the field.
+pub fn page_address(typed: &str) -> Result<String, String> {
+    let typed = typed.trim();
+    if typed.is_empty() {
+        return Err("Type an address.".to_string());
+    }
+    if typed.chars().any(|ch| ch.is_whitespace() || ch.is_control()) {
         return Err("That is not an address: nothing is searched here, so type one, like example.com.".to_string());
     }
-    let lower = typed.to_lowercase();
-    if lower.starts_with("file:") {
+    refuse_other_pages(typed)?;
+    super::address(typed)
+}
+
+/// The pages that the panel does not open, in the field and for the viewer alike: the computer's own files (the page would be given them) and
+/// what is made of script. A line that BEGINS with one of them is refused whatever follows it: `file: how to open one` is not a search.
+fn refuse_other_pages(typed: &str) -> Result<(), String> {
+    let begins = |prefix: &str| typed.get(..prefix.len()).is_some_and(|head| head.eq_ignore_ascii_case(prefix));
+    if begins("file:") {
         return Err("Files of this computer are not opened from the panel: serve the folder (python3 -m http.server) and open that.".to_string());
     }
-    if lower.starts_with("data:") || lower.starts_with("javascript:") {
+    if begins("data:") || begins("javascript:") {
         return Err("Only pages (http, https) are opened from the panel.".to_string());
     }
-    super::address(typed)
+    Ok(())
+}
+
+/// Whether text with no space in it, which `super::address` took for a page, names a host the way a person writes one and is not ONE word to
+/// look for: it begins with the scheme of a page (`https://x`, `about:blank`), or its host (what stands before the path, the query and the
+/// fragment, without a user in front of it) is made of the letters, digits, hyphens and underscores of a name and has a dot (`example.com`,
+/// `8.8.8.8`), is `localhost`, has a port (`nas:8080`) or has a path after it (`intranet/wiki`), or it is an address of IPv6 in brackets.
+/// `rust` has none of them, and neither has anything with a character in the place of the host that no name has (`a&b=c`, `<b>`).
+fn names_a_host(typed: &str) -> bool {
+    let begins = |prefix: &str| typed.get(..prefix.len()).is_some_and(|head| head.eq_ignore_ascii_case(prefix));
+    if begins("http://") || begins("https://") || begins("about:") {
+        return true;
+    }
+    let authority = typed.split(['/', '?', '#']).next().unwrap_or(typed);
+    let path = typed[authority.len()..].starts_with('/');
+    let host = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
+    if let Some(inner) = host.strip_prefix('[') {
+        // An address of IPv6, with a port or without one.
+        let Some((inside, after)) = inner.split_once(']') else { return false };
+        let port = after.strip_prefix(':').is_some_and(|port| !port.is_empty() && port.bytes().all(|byte| byte.is_ascii_digit()));
+        return !inside.is_empty() && inside.chars().all(|ch| ch.is_ascii_hexdigit() || ch == ':' || ch == '.') && (after.is_empty() || port);
+    }
+    let (name, port) = match host.rsplit_once(':') {
+        Some((name, port)) if !name.is_empty() && !port.is_empty() && port.bytes().all(|byte| byte.is_ascii_digit()) => (name, true),
+        _ => (host, false),
+    };
+    let is_name = !name.is_empty() && name.chars().all(|ch| ch.is_alphanumeric() || matches!(ch, '-' | '_' | '.'));
+    is_name && (port || path || name.contains('.') || name.eq_ignore_ascii_case("localhost"))
+}
+
+/// The address of a search for `words`: the engine's address with the words as its one query. The words are tidied (a run of white space and
+/// control characters is one space) and percent-encoded, so that nothing typed is more than a word of the query: not another parameter (`&`),
+/// not a fragment (`#`), not a second query (`?`). Every byte that is not a letter, a digit or one of `-._~` is sent as `%` and its two digits
+/// in capitals (a letter of another script is the bytes of its UTF-8), and a space is `+`. A search that is longer than `SEARCH_LETTERS` is
+/// refused, and one that has no word in it is no search.
+fn search_address(words: &str) -> Result<String, String> {
+    let tidy = words.split(|ch: char| ch.is_whitespace() || ch.is_control()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
+    if tidy.is_empty() {
+        return Err("Type an address.".to_string());
+    }
+    if tidy.chars().take(SEARCH_LETTERS + 1).count() > SEARCH_LETTERS {
+        return Err(format!("That is too long to search for: {SEARCH_LETTERS} letters at most."));
+    }
+    let mut url = String::from(SEARCH_ADDRESS);
+    for byte in tidy.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => url.push(char::from(byte)),
+            b' ' => url.push('+'),
+            _ => url.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    Ok(url)
 }
 
 // ---- the wire, both ways -----------------------------------------------------------------
@@ -958,19 +1051,25 @@ mod tests {
 
     // ---- the address field
 
+    // b280 (`browser_search`, his form of 2026-10-27) mended this test to the new fact, line by line where it says so: the address field
+    // searches what is no address. It was `what_is_typed_in_the_address_field_is_a_page_and_never_a_search`; the whole table of what is a page
+    // and what is a search, the hostile inputs and the strict rule that the command, the tool and the viewer keep are in `field_search_tests`.
     #[test]
-    fn what_is_typed_in_the_address_field_is_a_page_and_never_a_search() {
+    fn what_is_typed_in_the_address_field_is_a_page_and_what_is_no_address_is_a_search() {
         assert_eq!(typed_address("example.com").as_deref(), Ok("https://example.com"));
         assert_eq!(typed_address("  example.com/a?b=c  ").as_deref(), Ok("https://example.com/a?b=c"));
         assert_eq!(typed_address("localhost:3000").as_deref(), Ok("http://localhost:3000"));
         assert_eq!(typed_address("127.0.0.1:8080/x").as_deref(), Ok("http://127.0.0.1:8080/x"));
         assert_eq!(typed_address("http://example.com/").as_deref(), Ok("http://example.com/"));
         assert_eq!(typed_address("about:blank").as_deref(), Ok("about:blank"));
-        // A word is a host, not a search.
-        assert_eq!(typed_address("cursio").as_deref(), Ok("https://cursio"));
-        // A space is refused, and says why.
-        let said = typed_address("how to cook rice").expect_err("refused");
+        // MENDED (b280): one word that is no host is a search (it was the host of that name: `https://cursio`), and so is a phrase (it was
+        // refused with `nothing is searched here`). The engine is DuckDuckGo, and nothing here reaches it: the test reads the address.
+        assert_eq!(typed_address("cursio").as_deref(), Ok("https://duckduckgo.com/?q=cursio"));
+        assert_eq!(typed_address("how to cook rice").as_deref(), Ok("https://duckduckgo.com/?q=how+to+cook+rice"));
+        // The viewer's own rule did not move: it is given a page, never a phrase.
+        let said = page_address("how to cook rice").expect_err("refused");
         assert!(said.contains("nothing is searched"), "{said}");
+        assert_eq!(page_address("cursio").as_deref(), Ok("https://cursio"));
         assert_eq!(typed_address(""), Err("Type an address.".to_string()));
         assert_eq!(typed_address("   "), Err("Type an address.".to_string()));
         // The panel does not give a page the computer's files, or a page made of script.
@@ -1047,3 +1146,6 @@ mod tests {
         assert_eq!(rect_to_panel(&offscreen, (800.0, 600.0), (800, 600)), None);
     }
 }
+
+#[cfg(test)]
+mod field_search_tests;
