@@ -631,8 +631,8 @@ fn a_program_that_cannot_be_run_again_is_an_error_row_and_the_turn_does_not_go_t
     let errors: Vec<&String> = rows.iter().filter(|row| row.starts_with("note (bad)")).collect();
     assert_eq!(errors.len(), 1, "{rows:?}");
     assert!(
-        errors[0].starts_with("note (bad): switching to the account work failed: cannot run ") && errors[0].ends_with("no such file or directory"),
-        "in the words of the system, lower case and no full stop: {}",
+        errors[0].starts_with("note (bad): switching to the account work failed: cannot run ") && errors[0].ends_with(": it is not there"),
+        "in the words of `io_words`, lower case and no full stop: {}",
         errors[0]
     );
     assert_eq!(live.answers().len(), 1, "the second turn did not go to the old account in its place");

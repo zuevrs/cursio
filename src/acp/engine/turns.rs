@@ -5,6 +5,10 @@ impl Engine {
 
     /// What is done next, when nothing is being done.
     pub(super) fn next(&mut self, out: &mut Vec<Out>) {
+        // A turn that waited for the agent to be begun again on another account goes before all else: it is the first of the new session.
+        if self.begin_held(out) {
+            return;
+        }
         if let Some(prompt) = self.opts.prompt.take() {
             return self.begin_turn(Saying::words(prompt), true, true, out);
         }
@@ -71,6 +75,13 @@ impl Engine {
     /// `echo`: the prompt is written on the screen (it was not typed there).
     /// `announce`: a window is told what was said (it was not, as it was said).
     fn begin_turn(&mut self, prompt: Saying, echo: bool, announce: bool, out: &mut Vec<Out>) {
+        // Every turn begins here, whatever sent it (a message, a retry, words that waited, a report of a helper), so this is the one place that
+        // looks at the account in use. Where it is not the one the agent runs on, the agent is begun again first and the turn goes when it is up.
+        if self.session.is_some()
+            && let Some(to) = self.account_moved()
+        {
+            return self.hold_for_account(prompt, echo, announce, &to, out);
+        }
         self.start_turn(prompt, echo, announce, out);
     }
 
@@ -270,7 +281,9 @@ impl Engine {
     /// active account profile, rotates the active profile when `auto_rotate` is enabled, and emits an
     /// actionable note naming the exhausted profile and the next ready profile.
     fn note_rate_limit(&mut self, error_text: &str, out: &mut Vec<Out>) {
-        self.note_rate_limit_in(&crate::accounts::accounts_dir(), error_text, out);
+        // The profiles that the engine looks at when a turn begins are the ones that a rotation switches: one folder, which a test names.
+        let base = self.accounts_base();
+        self.note_rate_limit_in(&base, error_text, out);
     }
 
     pub(super) fn note_rate_limit_in(&mut self, base: &Path, error_text: &str, out: &mut Vec<Out>) {
@@ -728,8 +741,11 @@ impl Engine {
             self.apply_vendor_slash_outcome(outcome, out);
             return;
         }
-        // A window is told of it as it is said: what has to wait is shown waiting.
-        let waits = self.phase != Phase::Idle || !self.queue.is_empty();
+        // A window is told of it as it is said: what has to wait is shown waiting. So are words that find the agent on another account than the
+        // one in use: it is begun again first (`begin_turn`), and the note of the change is put above the words that wait for it (`ChatLog::tail`).
+        let free = self.phase == Phase::Idle && self.queue.is_empty();
+        let moved = free && self.session.is_some() && self.account_moved().is_some();
+        let waits = !free || moved;
         self.window(out, chat::Event::User { text: line.clone(), queued: waits, files: files.clone() });
         let message = Saying { text: line, files, wake: false };
         if !waits {
@@ -742,7 +758,7 @@ impl Engine {
             }
             self.queue.push_back(message);
             self.save_queue();
-            if self.phase == Phase::Idle && self.queue_paused {
+            if self.phase == Phase::Idle && (self.queue_paused || moved) {
                 self.queue_paused = false;
                 self.next(out);
             }
