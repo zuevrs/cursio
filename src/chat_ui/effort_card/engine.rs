@@ -242,7 +242,9 @@ fn critters(cells: &mut Cells, seed: u64, t: f32) {
         let walked = speed * (t - 0.45 * (1.3 * t + phase).sin() / 1.3);
         let at = ((i as f32 + 0.6 * unit(seed, 11, i, 0)) * span / 5.0 + walked) % span - 5.0;
         let step = walked * 1.15 + i as f32 * 0.37;
-        let legs = smooth((TAU * step).sin(), -0.5, 0.5);
+        // The legs change over a little more than a third of a stride (the sine from -0.55 to 0.55), so that a cell at the handle, where the creature is at
+        // its full light, never steps by more than the engine's pin allows (0.12 in a 240th of a second; it was 0.1209 with the full light there).
+        let legs = smooth((TAU * step).sin(), -0.55, 0.55);
         let hop = 0.35 * (TAU * step).sin().abs();
         // Two lanes, the creature standing on rows 0 to 2 or on rows 1 to 3 (a little under the row line, so that its hop never leaves the grid).
         let row = if i % 2 == 0 { 0.35 } else { 0.65 };
