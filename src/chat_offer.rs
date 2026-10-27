@@ -582,6 +582,22 @@ const TERMINAL_ONLY: &[&str] = &[
     "slow", "modelpreset",
 ];
 
+/// The commands that only omp's own screen has and that its RPC mode (the Thread) does not answer: omp's `executeAcpBuiltinSlashCommand`
+/// says `false` for them, and the line is PROMPTED, so a `/btw what is this` typed in a Thread of omp went to the model as words (the
+/// study `research18_tern_omp_surfaces`, backlog b288). The 28 names of omp 18.13.0 whose screen-only commands no list of the window knew; a 29th
+/// of the study's rows, `goal`, is answered by the bridge itself (`translate_prompt_text_to_rpc`) and is advertised, so it is not here.
+/// A name that omp or a skill advertises is theirs all the same (`Talk::has`), as it is for `TERMINAL_ONLY`.
+const OMP_SCREEN_ONLY: &[&str] = &[
+    "collab", "join", "leave", "copy", "open", "live", "record", "pause", "quit", "delete", "btw", "tan", "omfg", "cleanse", "debug", "exit", "restart",
+    "plan-review", "vibe", "guided-goal", "loop", "queue", "agents", "git", "local", "hub", "skills", "seance",
+];
+
+/// The commands of the agent's own screen that this Thread cannot run, by name: the common list, and omp's own where the agent is omp.
+fn screen_only(talk: &Talk) -> impl Iterator<Item = &'static &'static str> {
+    let omp: &'static [&'static str] = if talk.terminal() == Some(Product::Omp) { OMP_SCREEN_ONLY } else { &[] };
+    TERMINAL_ONLY.iter().chain(omp.iter())
+}
+
 /// What the menu offers for what was typed after the `/`, in its three tiers: the window's own, the agent's and the skills' (`slash`, but
 /// without the names that the window's own took), and the commands of the agent's screen, once something is typed that they begin with.
 pub fn offers(talk: &Talk, skills: &[Skill], typed: &str, most: usize) -> Vec<Offer> {
@@ -607,8 +623,7 @@ pub fn offers(talk: &Talk, skills: &[Skill], typed: &str, most: usize) -> Vec<Of
     if !typed.is_empty() {
         let terminal = talk.screen;
         rows.extend(
-            TERMINAL_ONLY
-                .iter()
+            screen_only(talk)
                 .filter(|name| name.starts_with(typed.as_str()) && !taken(name) && !talk.has(skills, name))
                 .map(|name| Offer::TerminalOnly(Away { name, terminal })),
         );
@@ -628,6 +643,9 @@ pub enum Said {
     Cannot(String),
     /// A command of the agent's own screen, by its name.
     Away(&'static str),
+    /// A command of omp's own screen that the Thread has no answer for (`OMP_SCREEN_ONLY`): it is said where it is, and the person's words
+    /// stay in the field, since nothing was done with them (`Away` takes them out of the field, as a message that was sent).
+    Held(&'static str),
 }
 
 /// What `text` is, said in this thread. Whatever the agent says it has under a name is the agent's, but where the window has a command of
@@ -657,8 +675,11 @@ pub fn said(talk: &Talk, skills: &[Skill], text: &str) -> Said {
     if talk.has(skills, name) {
         return Said::Agent;
     }
-    match TERMINAL_ONLY.iter().find(|away| away.eq_ignore_ascii_case(name)) {
-        Some(away) => Said::Away(away),
+    if let Some(away) = TERMINAL_ONLY.iter().find(|away| away.eq_ignore_ascii_case(name)) {
+        return Said::Away(away);
+    }
+    match screen_only(talk).find(|held| held.eq_ignore_ascii_case(name)) {
+        Some(held) => Said::Held(held),
         None => Said::Agent,
     }
 }
@@ -988,6 +1009,8 @@ mod dsh_screen_tests;
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod omp_screen_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

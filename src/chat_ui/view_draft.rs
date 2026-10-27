@@ -803,6 +803,10 @@ impl ChatView {
         if ready && self.files.is_empty() && self.run_typed(&text, window, cx) {
             return;
         }
+        // A command of the agent's screen with files in the message is not words for the model either (`hold_screen_command`).
+        if ready && !self.files.is_empty() && self.hold_screen_command(&text, cx) {
+            return;
+        }
         // What is written leaves the field only once it was sent: while the link to the session server is down or being mended it
         // stays where it is, with its files, and the chat says so (see `tell`).
         if !self.ask_gives_way(cx) {
