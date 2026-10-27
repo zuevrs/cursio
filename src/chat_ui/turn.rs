@@ -9,18 +9,18 @@ const TITLE_MOST: usize = 48;
 
 /// What the line at the end of a turn calls what the turn changed, in Cursor's words: `1 File Changed`, `3 Files Changed`.
 pub(super) fn changed_words(files: usize) -> String {
-    format!("{files} {} Changed", if files == 1 { "File" } else { "Files" })
+    format!("{} {} Changed", crate::diff::thousands(files), if files == 1 { "File" } else { "Files" })
 }
 
 /// What the last line of a card that is opened up to its cap says about the files it does not list, and where they are (`Review` has
 /// them all): `and 120 more in Review`.
 pub(super) fn more_words(more: usize) -> String {
-    format!("and {more} more in Review")
+    format!("and {} more in Review", crate::diff::thousands(more))
 }
 
 /// What the row that opens the rest of a card says, in Cursor's words: `Show 2 more`.
 pub(super) fn show_more_words(more: usize) -> String {
-    format!("Show {more} more")
+    format!("Show {} more", crate::diff::thousands(more))
 }
 
 /// How many files a card lists whole, without a row that opens the rest (Cursor's `CWh`).

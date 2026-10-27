@@ -18,7 +18,8 @@ fn a_count_with_no_deleted_lines_has_no_minus_and_one_with_no_added_lines_has_no
         // A file that was only renamed, or had its mode changed: nothing was added and nothing was taken away, and nothing is said.
         ((0, 0), ""),
         ((1, 1), "+1 \u{2212}1"),
-        ((1200, 0), "+1200"),
+        // Mended for fix95 p4 (b215): a count of a thousand or more is written with its comma, as every count of the window is.
+        ((1200, 0), "+1,200"),
     ] {
         assert_eq!(said(counts, theme), wanted, "the count {counts:?}");
     }

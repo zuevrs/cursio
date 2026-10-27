@@ -454,7 +454,7 @@ pub(super) fn drift(plan: &[String], changed: &[&str], cwd: &str) -> Vec<String>
 
 /// `1 file`, `3 files`.
 fn files_words(count: usize) -> String {
-    format!("{count} {}", if count == 1 { "file" } else { "files" })
+    format!("{} {}", crate::diff::thousands(count), if count == 1 { "file" } else { "files" })
 }
 
 /// The files of a drift in a line: the first few, and how many more.
@@ -462,7 +462,7 @@ fn names_shown(files: &[String], cwd: &str) -> String {
     const SHOWN: usize = 3;
     let mut line = files.iter().take(SHOWN).map(|path| relative(path, cwd)).collect::<Vec<_>>().join(", ");
     if files.len() > SHOWN {
-        line.push_str(&format!(" +{} more", files.len() - SHOWN));
+        line.push_str(&format!(" +{} more", crate::diff::thousands(files.len() - SHOWN)));
     }
     line
 }
@@ -928,5 +928,17 @@ mod tests {
         assert_eq!(files_words(3), "3 files");
         assert_eq!(relative("/w/src/a.rs", "/w"), "src/a.rs");
         assert_eq!(relative("/other/a.rs", "/w"), "/other/a.rs");
+    }
+
+    #[test]
+    fn a_drift_of_a_thousand_files_or_more_is_counted_with_its_commas() {
+        // b215 (fix95 p4): a turn that formatted a whole project strays over more than a thousand files; the count was 1234 and 12345.
+        assert_eq!(files_words(999), "999 files");
+        assert_eq!(files_words(1_234), "1,234 files");
+        assert_eq!(files_words(12_345), "12,345 files");
+        let some: Vec<String> = (0..1_237).map(|at| format!("/w/f{at}.rs")).collect();
+        assert_eq!(names_shown(&some, "/w"), "f0.rs, f1.rs, f2.rs +1,234 more");
+        let many: Vec<String> = (0..12_348).map(|at| format!("/w/f{at}.rs")).collect();
+        assert_eq!(names_shown(&many, "/w"), "f0.rs, f1.rs, f2.rs +12,345 more");
     }
 }

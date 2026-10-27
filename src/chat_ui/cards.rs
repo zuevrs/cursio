@@ -1537,16 +1537,26 @@ pub(super) fn undo_words(then: Then) -> &'static str {
     if then == Then::Send { "Undo files and send" } else { "Undo" }
 }
 
+/// What the pill of a revert says of the dirty files that going on would overwrite: the one that conflicts, by its name, or how many there are.
+pub(super) fn dirty_words(conflicts: &[String]) -> String {
+    if conflicts.len() == 1 {
+        format!("Dirty file conflicts: {}", conflicts[0])
+    } else {
+        format!("{} dirty files would be overwritten", crate::diff::thousands(conflicts.len()))
+    }
+}
+
+/// The last line of the list of files that taking the conversation back would change, when the list is cut: `and 12 more`.
+pub(super) fn and_more_words(more: usize) -> String {
+    format!("and {} more", crate::diff::thousands(more))
+}
+
 /// The pill that says which dirty files would be overwritten by taking the conversation back (`revert-confirm-N` goes on and overwrites
 /// them, `revert-cancel-N` lets it be). Under the edit box (`then` is `Then::Send`) going on says the edited words after it.
 pub(super) fn revert_pill(ix: usize, conflicts: &[String], then: Then, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
     let on_confirm = view.clone();
     let on_cancel = view.clone();
-    let summary = if conflicts.len() == 1 {
-        format!("Dirty file conflicts: {}", conflicts[0])
-    } else {
-        format!("{} dirty files would be overwritten", conflicts.len())
-    };
+    let summary = dirty_words(conflicts);
     div()
         .mt(px(S1))
         .px(px(S2))
@@ -1667,7 +1677,7 @@ pub(super) fn revert_bar(ix: usize, preview: &Preview, then: Then, theme: Theme,
                     .child(div().min_w_0().flex_1().truncate().child(SharedString::from(path.clone())))
                     .child(counts_line((*added, *removed), S2, theme, None))
             }))
-            .when(more > 0, |this| this.child(div().child(SharedString::from(format!("and {more} more")))))
+            .when(more > 0, |this| this.child(div().child(SharedString::from(and_more_words(more)))))
     });
     let bar = div()
         .mt(px(S1))
@@ -2128,7 +2138,7 @@ pub(super) fn attachment_card(name: String, tip: String, media: AttachmentMedia,
 pub(super) fn weight_words(size: Option<u64>, lines: Option<usize>) -> Option<String> {
     match (lines, size) {
         (Some(1), _) => Some("1 line".to_string()),
-        (Some(lines), _) => Some(format!("{lines} lines")),
+        (Some(lines), _) => Some(format!("{} lines", crate::diff::thousands(lines))),
         (None, Some(bytes)) => Some(bytes_shown(bytes)),
         (None, None) => None,
     }

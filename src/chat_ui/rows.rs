@@ -1555,8 +1555,8 @@ pub(super) fn lines_of(details: &[Detail]) -> &[Detail] {
 /// away, each only when it counts any. A file that only gained lines has no red `−0` after it, one that only lost lines has no green `+0`
 /// before it, and a count of nothing (a file that was only renamed or had its mode changed) is no piece at all.
 pub(super) fn count_pieces((added, removed): (usize, usize), theme: Theme) -> Vec<(String, gpui_kit::Hsla)> {
-    let plus = (added > 0).then(|| (format!("+{added}"), green(theme)));
-    let minus = (removed > 0).then(|| (format!("\u{2212}{removed}"), red(theme)));
+    let plus = (added > 0).then(|| (format!("+{}", crate::diff::thousands(added)), green(theme)));
+    let minus = (removed > 0).then(|| (format!("\u{2212}{}", crate::diff::thousands(removed)), red(theme)));
     plus.into_iter().chain(minus).collect()
 }
 
@@ -1623,9 +1623,7 @@ pub(super) fn details_lit(lines: &[Detail], most: usize, theme: Theme, mono: &Sh
                 Detail::Added(text) => ("+", text.clone(), theme.text, Some(mix(well, theme.ok, 0.16)), theme.ok),
                 Detail::Removed(text) => ("\u{2212}", text.clone(), theme.text, Some(mix(well, theme.danger, 0.16)), theme.danger),
                 Detail::Same(text) => (" ", text.clone(), dim, None, dim),
-                Detail::Skip(count) => ("\u{2026}", format!("{count} unchanged lines"), dim, None, dim),
-                Detail::More(count) => ("\u{2026}", format!("{count} more lines"), dim, None, dim),
-                Detail::Left(count) => ("\u{2026}", format!("{count} lines left out"), dim, None, dim),
+                Detail::Skip(_) | Detail::More(_) | Detail::Left(_) => ("\u{2026}", gap_words(line).unwrap_or_default(), dim, None, dim),
                 // The code that a command ended with is a line of what it printed, in the colour of the rest of it (Cursor's way: no red).
                 Detail::Exit(code) => (" ", format!("exit {code}"), dim, None, dim),
             };
@@ -1648,7 +1646,7 @@ pub(super) fn details_lit(lines: &[Detail], most: usize, theme: Theme, mono: &Sh
                 .child(div().flex_1().min_w_0().truncate().child(body))
         }))
         .when(lines.len() > most, |this| {
-            this.child(div().px(px(S3 + S3 + S2)).text_color(dim).child(SharedString::from(format!("\u{2026} {} more lines", lines.len() - most))))
+            this.child(div().px(px(S3 + S3 + S2)).text_color(dim).child(SharedString::from(format!("\u{2026} {}", gap_words(&Detail::More(lines.len() - most)).unwrap_or_default()))))
         })
 }
 
@@ -1662,10 +1660,26 @@ pub(super) fn opens_to_more(shown: &[Detail], whole: &[Detail], cut: usize) -> b
     in_full > at_rest
 }
 
+/// What a row that stands for lines that are not shown says: `12 unchanged lines` for the lines that are the same on both sides between two
+/// changes, `12 more lines` for the end that a card cuts and `5 lines left out` for the lines of a print between its first lines and its last.
+/// None for any other row. The number is written as every count is, with its thousands told apart (`diff::thousands`).
+pub(super) fn gap_words(line: &Detail) -> Option<String> {
+    match line {
+        Detail::Skip(count) => Some(format!("{} unchanged lines", crate::diff::thousands(*count))),
+        Detail::More(count) => Some(format!("{} more lines", crate::diff::thousands(*count))),
+        Detail::Left(count) => Some(format!("{} lines left out", crate::diff::thousands(*count))),
+        _ => None,
+    }
+}
+
 /// What the way to the whole of what a tool printed says: how many lines it opens to, of how many that were printed
 /// when it cannot hold them all.
 pub(super) fn all_words(kept: usize, left: usize) -> String {
-    if left == 0 { format!("Show all {kept} lines") } else { format!("Show {kept} of {} lines", kept + left) }
+    if left == 0 {
+        format!("Show all {} lines", crate::diff::thousands(kept))
+    } else {
+        format!("Show {} of {} lines", crate::diff::thousands(kept), crate::diff::thousands(kept + left))
+    }
 }
 
 /// The way to the whole of what a tool printed or changed, under the lines that its card shows of it, and the way back. A script
