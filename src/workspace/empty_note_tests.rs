@@ -10,7 +10,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 fn nothing_open(cx: &mut TestAppContext) -> (probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
-    window(cx, |window, cx| quiet_workspace(window, cx))
+    window(cx, quiet_workspace)
 }
 
 fn draw(cx: &mut TestAppContext, handle: AnyWindowHandle) {
