@@ -299,6 +299,12 @@ fn row_name(window: &Window, name: String, width: f32, listed: bool, depth: usiz
     shown_name(window, &name, room)
 }
 
+/// What the tooltip of a row's name says (b322): the whole name, and only where the row shows less of it (`row_name` took its middle out). A
+/// name that is shown whole has nothing to add, and a tip that repeated it would only be in the way.
+fn name_tip(whole: &str, shown: &str) -> Option<String> {
+    (shown != whole).then(|| whole.trim_end_matches('/').to_string())
+}
+
 /// The tree to put in the files' panel: the library's rows (its list of what is in sight, with its scrollbar), drawn as the
 /// files are. The library's own wrapper of the tree is not used, because it has a menu of its own on the right
 /// button, which would take the keyboard from the menu of a file as soon as it is opened.
@@ -381,7 +387,10 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown,
         (String::new(), label.clone())
     };
     // A name that is wider than its row has its middle taken out, so that its extension is seen and the end of it is not clipped.
+    let whole = name.clone();
     let name = row_name(window, name, shown.width, listed, entry.depth(), mark.is_some(), below);
+    // The name that was cut says all of it when it is rested on, sooner than the other tips (`widgets::tip_of`), and not while a menu is open.
+    let cut_tip = name_tip(&whole, &name).filter(|_| !shown.menu_open);
     let content = div()
         .relative()
         .w_full()
@@ -416,9 +425,11 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown,
         ))
         .child(
             div()
+                .id(("file-name", ix))
                 .min_w_0()
                 .truncate()
                 .text_size(px(NAME_SIZE))
+                .when_some(cut_tip, |this, whole| this.tooltip(widgets::tip_of(whole, None, theme)))
                 .when(listed, |this| this.flex_none().max_w(px(LISTED_NAME_MOST)))
                 .when(!listed, |this| this.flex_1())
                 .text_color(match tint {
@@ -479,6 +490,8 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown,
 
 #[cfg(all(test, feature = "offscreen"))]
 mod name_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod tip_tests;
 
 #[cfg(test)]
 mod tests {
