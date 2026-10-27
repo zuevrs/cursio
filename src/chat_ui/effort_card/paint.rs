@@ -440,8 +440,8 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
         // seen to be held; it comes in with the press and goes with the letting go.
         let across = HANDLE + 10.0;
         let halo = boxed(origin, handle_x - across / 2.0, middle - across / 2.0, across, across);
-        window.paint_drop_shadows(body, Corners::all(round(HANDLE)), &[cast(faded(c.glow, 0.30 * track.halo), 0.0, 12.0, 3.0)]);
-        window.paint_quad(quad(halo, round(across), Hsla { a: 0.0, ..c.glow }, 1.5_f32, faded(c.glow, 0.35 * track.halo), BorderStyle::Solid));
+        window.paint_drop_shadows(body, disc, &[cast(faded(c.glow, 0.30 * track.halo), 0.0, 12.0, 3.0)]);
+        window.paint_quad(quad(halo, px(across / 2.0), Hsla { a: 0.0, ..c.glow }, 1.5_f32, faded(c.glow, 0.35 * track.halo), BorderStyle::Solid));
     }
 }
 
