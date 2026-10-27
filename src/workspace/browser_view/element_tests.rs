@@ -66,6 +66,16 @@ fn on_clipboard(cx: &mut TestAppContext) -> Option<String> {
     cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()))
 }
 
+/// The program in the pane asks for bracketed paste, as the agents' own screens do when they start: what is put in is then one piece,
+/// whatever lines it has (`Workspace::keeps_pastes`).
+fn asks_for_bracketed_paste(cx: &mut TestAppContext, view: &Entity<Workspace>, pane: PaneId) {
+    use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
+    cx.update(|cx| {
+        let terminal = view.read(cx).panes[&pane].terminal.clone();
+        terminal.update(cx, |terminal, _| Processor::<StdSyncHandler>::new().advance(&mut *terminal.term.lock(), b"\x1b[?2004h"));
+    });
+}
+
 #[gpui_kit::test]
 fn a_picked_element_goes_to_the_thread_in_front_as_a_chip_and_a_chip_for_its_picture_and_nothing_is_written_or_said(cx: &mut TestAppContext) {
     let (_guard, handle, view, thread) = one_tab(cx, 7300, true);
@@ -137,6 +147,9 @@ fn a_thread_that_has_no_room_for_a_chip_says_so_and_the_words_stay_on_the_clipbo
 #[gpui_kit::test]
 fn a_terminal_agent_is_given_the_words_as_it_always_was_and_so_is_the_clipboard(cx: &mut TestAppContext) {
     let (_guard, handle, view, agent) = one_tab(cx, 7330, false);
+    // The agent's screen keeps what is put in it in one piece: the lines of the words are not commands there (s6: a screen that does not is
+    // not given them, `the_lines_of_a_page_are_not_typed_into_a_terminal_that_would_run_each_of_them`).
+    asks_for_bracketed_paste(cx, &view, agent);
     let picture = shot("shot-1700000000101.png");
     deliver(cx, handle, &view, element(Some(picture.clone())));
     cx.update(|cx| {
@@ -150,6 +163,23 @@ fn a_terminal_agent_is_given_the_words_as_it_always_was_and_so_is_the_clipboard(
     assert_eq!(on_clipboard(cx).as_deref(), Some(words.as_str()));
     assert_eq!(Handed::Element(element(Some(picture))).text(), words);
     assert_eq!(Handed::Words("console".to_string()).text(), "console");
+}
+
+#[gpui_kit::test]
+fn the_lines_of_a_page_are_not_typed_into_a_terminal_that_would_run_each_of_them(cx: &mut TestAppContext) {
+    // The program has not asked for bracketed paste (a shell, an agent that is still starting): what is put in it is typed, and each end of a
+    // line is an Enter. The words of an element are the page's (its `id`, its text), and the person vouches for none of them.
+    let (_guard, handle, view, agent) = one_tab(cx, 7335, false);
+    deliver(cx, handle, &view, element(None));
+    cx.update(|cx| {
+        let ws = view.read(cx);
+        let said = foot(ws).expect("the foot says something");
+        assert_eq!(said, crate::ask::NOT_KEPT);
+        assert!(!is_info_notice(&said), "it is a trouble and not a thing that was done");
+        assert_eq!(note_of(ws, agent).as_deref(), Some(crate::ask::NOT_KEPT));
+    });
+    // The words are on the clipboard as before, for the person to paste where they choose.
+    assert_eq!(on_clipboard(cx).as_deref(), Some(WORDS));
 }
 
 #[gpui_kit::test]

@@ -1,0 +1,133 @@
+//! What a link, a page or an agent's Markdown can make the window start (`fix102_security_inbound`, s6). The claims are about EVERY place in
+//! `src/`, so the text of the files is read and not the program run: a new view of Markdown, or a new call that hands an address to the
+//! system, fails here until a person has read it and given it a row.
+
+use crate::inbound_doors_tests::code;
+
+/// How many of the lines after `lines[at]` (and itself) are looked at for what a handler does.
+const REACH: usize = 3;
+
+#[test]
+fn every_view_of_markdown_is_told_what_a_click_on_its_links_does() {
+    let (mut views, mut lacking) = (0, Vec::new());
+    for (rel, lines) in code() {
+        let drawn = lines.iter().filter(|line| line.contains("TextView::markdown(")).count();
+        if drawn == 0 {
+            continue;
+        }
+        views += drawn;
+        let handlers: Vec<usize> = lines.iter().enumerate().filter(|(_, line)| line.contains(".on_link_click(")).map(|(at, _)| at).collect();
+        let shut = handlers.iter().filter(|at| lines[**at..(**at + REACH).min(lines.len())].join("\n").contains("links::clicked(")).count();
+        if handlers.len() < drawn || shut < handlers.len() {
+            lacking.push(format!("{rel}: {drawn} views of Markdown, {} handlers of a click, {shut} of them by `links::clicked`", handlers.len()));
+        }
+    }
+    // The count is what keeps this from passing on a file that it no longer reads: the Thread's two, the Thought's, the file page, the
+    // settings' words and the Tern surface's.
+    assert!(views >= 5, "only {views} views of Markdown were found: the lint no longer reads them");
+    assert!(
+        lacking.is_empty(),
+        "a link in these is opened by the library with ANY scheme (a click on `shortcuts://`, `smb://` or a `file:` link to an app starts it), \
+         because no `.on_link_click(|url, _, _, cx| crate::links::clicked(url, cx))` is on the view:\n{}",
+        lacking.join("\n")
+    );
+}
+
+/// Every place that hands an address or a file to the system, outside the tests, with how many times and where the address comes from.
+/// `links::open` shows a file of this Mac in Finder and never runs it, but it opens ANY other address, so what is given to it is checked at
+/// the door that gives it (the third column) or is a fixed address.
+const OPEN_DOORS: [(&str, usize, &str); 14] = [
+    ("src/chat_ui/ask_dock.rs", 1, "the file of a picture of an ask (`pictures::opens`), shown in Finder"),
+    ("src/chat_ui/pictures.rs", 1, "the file of a picture of a tool's card (`Prose::File`), shown in Finder"),
+    ("src/chat_ui/rich.rs", 1, "the page of a fetch: `tools::page` takes only http and https"),
+    ("src/guide.rs", 2, "the guide: the repository's page and a file of the program's own"),
+    ("src/links.rs", 1, "the one place that calls the library's `open_url`, after the file of this Mac is shown instead"),
+    ("src/settings_ui/about_page.rs", 1, "the page of a newer version, from the update feed (s7 reads what the feed can say)"),
+    ("src/settings_ui/catalogue_page.rs", 1, "the homepage of an agent: a fixed address of the program's own table"),
+    ("src/settings_ui/computers.rs", 1, "`forward::link`: the address of this Mac's own end of a forward, made of its port"),
+    ("src/settings_ui/tools_page.rs", 1, "a pane of System Settings: a fixed address"),
+    ("src/view.rs", 1, "the link under the click in a terminal: `links::link_at` finds only `links::allowed` ones and files"),
+    ("src/workspace/ship.rs", 1, "`ship_open_url`: only an address that begins with https:// or http://"),
+    ("src/workspace/tab_facts.rs", 1, "`http://localhost:` and a port number that the program listens on"),
+    ("src/workspace/update_notice.rs", 1, "the page of the update's notice, from the update feed (s7 reads what the feed can say)"),
+    ("src/workspace/whats_new.rs", 2, "the page of a card of what is new and the release's page, from the update feed (s7)"),
+];
+
+#[test]
+fn every_call_that_hands_an_address_to_the_system_is_named_with_where_the_address_comes_from() {
+    let mut found: Vec<(String, usize)> = Vec::new();
+    for (rel, lines) in code() {
+        // `clicked` is the door of every link of Markdown and is counted where it is called, which is a view of Markdown (the lint above).
+        let calls: usize = lines.iter().map(|line| line.matches("links::open(").count() + line.matches("cx.open_url(").count()).sum();
+        if calls > 0 {
+            found.push((rel, calls));
+        }
+    }
+    found.sort();
+    let listed: Vec<(String, usize)> = OPEN_DOORS.iter().map(|(rel, calls, _)| (rel.to_string(), *calls)).collect();
+    assert_eq!(
+        found, listed,
+        "a place that opens an address is new, gone or has another count: read what it is given, and name it in `OPEN_DOORS` with where that comes from"
+    );
+}
+
+#[test]
+fn a_window_has_no_client_for_the_network_so_a_picture_in_an_answer_is_never_fetched() {
+    // The library draws an image at a web address by asking the window's HTTP client, and the one that an application starts with refuses
+    // every request (`NullHttpClient`). The Thread's own pictures take only a file or `data:` (`pictures::prose_of`), and the rest are left to
+    // the library, which therefore draws nothing: a markdown image never makes this computer fetch something. That holds as long as nobody
+    // gives the application a client of its own.
+    for (rel, lines) in code() {
+        for line in lines {
+            assert!(
+                !line.contains("with_http_client(") && !line.contains("set_http_client("),
+                "{rel}: the window is given an HTTP client, so an image in an answer or in a file of a project would be fetched on sight: {line}"
+            );
+        }
+    }
+}
+
+#[cfg(feature = "gui")]
+mod clicks {
+    use std::fs;
+
+    #[test]
+    fn a_click_opens_a_web_or_mail_address_and_a_file_that_is_there_and_nothing_else() {
+        for refused in [
+            "shortcuts://run-shortcut?name=anything",
+            "smb://host/share",
+            "afp://host/share",
+            "vnc://host",
+            "ssh://host",
+            "vscode://file/etc/passwd",
+            "x-apple.systempreferences:com.apple.preference.security",
+            "facetime://+10000000000",
+            "tel:+10000000000",
+            "javascript:alert(1)",
+            "data:text/html,<script>alert(1)</script>",
+            "cursio://anything",
+            // What a README links to inside itself or to a file beside it is no address for the system: nothing is started.
+            "docs/page.md",
+            "../README.md",
+            "./run.command",
+            "#a-heading",
+            "/etc/passwd",
+            "~/run.command",
+            "file://evil.example.com/etc/hosts",
+            "file:///no/such/file/anywhere.command",
+            "https:",
+            "mailto:",
+            "",
+        ] {
+            assert!(!crate::links::click_opens(refused), "{refused:?} would be handed to the system by a click");
+        }
+        for opened in ["https://a.b/c?d=e#f", "http://localhost:3000/", "mailto:a@b.c", "ftp://a.b/x", "HTTPS://A.B"] {
+            assert!(crate::links::click_opens(opened), "{opened:?}");
+        }
+        // A file that is there is shown in Finder by `open` and never run; the check is that it is there, on this Mac.
+        let dir = crate::testkit::scratch::Scratch::new("page-doors-click");
+        let file = dir.create().join("a script.command");
+        fs::write(&file, "#!/bin/sh\n").unwrap();
+        assert!(crate::links::click_opens(&format!("file://{}", file.display().to_string().replace(' ', "%20"))));
+    }
+}

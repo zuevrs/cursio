@@ -1663,7 +1663,9 @@ pub fn said_words(text: &str, mono: SharedString, size: f32, line: f32, color: H
     use std::hash::{Hash as _, Hasher as _};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     text.hash(&mut hasher);
-    let view = gpui_kit::component::text::TextView::markdown(("said-words", hasher.finish() as usize), as_said(text)).selectable(true);
+    let view = gpui_kit::component::text::TextView::markdown(("said-words", hasher.finish() as usize), as_said(text))
+        .selectable(true)
+        .on_link_click(|url, _, _, cx| crate::links::clicked(url, cx));
     div().max_w_full().min_w_0().font_family(mono).text_size(px(size)).line_height(px(line)).text_color(color).child(view.text_color(color))
 }
 

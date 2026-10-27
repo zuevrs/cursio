@@ -917,7 +917,10 @@ impl Ctx<'_> {
             .text_size(px(BODY))
             .text_color(theme.text)
             .child(crate::chat_ui::in_pieces(("tsp-md", key), &text, move |id, words| {
-                TextView::markdown(id, words).style(crate::chat_ui::prose_style(theme)).text_color(theme.text)
+                TextView::markdown(id, words)
+                    .style(crate::chat_ui::prose_style(theme))
+                    .text_color(theme.text)
+                    .on_link_click(|url, _, _, cx| crate::links::clicked(url, cx))
             }))
             .when(left > 0, |page| page.child(div().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(format!("{} more bytes", crate::diff::thousands(left))))))
             .into_any_element()

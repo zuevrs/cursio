@@ -9,7 +9,8 @@ use crate::chat::{Answer, Ask, AskKind};
 #[test]
 fn a_line_of_a_question_is_cut_between_clusters_to_so_many() {
     hostile::each_cut(12, |text, most| {
-        hostile::assert_cut_whole(text.trim(), most, &cut_to(text, most));
+        // What a line of the card is cut from is the text without what turns a line round (`plain`, s6): the start it owes is that text's.
+        hostile::assert_cut_whole(plain(text).trim(), most, &cut_to(text, most));
         let line = first_line(text);
         assert!(line == line.trim() && (line.is_empty() || text.contains(line)), "{line:?}");
     });
