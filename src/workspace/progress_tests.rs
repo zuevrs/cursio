@@ -140,8 +140,8 @@ fn the_rows_that_say_how_a_tab_stands_say_the_number_and_a_program_that_says_non
 
     // The rail lists agents: a pane that runs one is read for its number as well.
     cx.update(|cx| workspace.read(cx).panes[&PANE].terminal.clone().update(cx, |terminal, _| terminal.status = Some(at_work())));
-    say(cx, &workspace, State::Normal, Some(63));
     let before = rail::doings_version();
+    say(cx, &workspace, State::Normal, Some(63));
     cx.update(|cx| {
         assert_eq!(workspace.read(cx).agents(cx).len(), 1, "an agent is at work in the pane");
         assert_eq!(rail::progress_of(&key), Some(63));

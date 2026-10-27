@@ -33,7 +33,10 @@ const OSC_FRAMES: &[(&str, usize)] = &[
     ("\x1b]7700;{\"t\":\"said\",\"text\":\"hi\"}\x07", 1),
     ("\x1b]7700;ffeeddccbbaa99887766554433221100;{\"t\":\"said\",\"text\":\"hi\"}\x1b\\", 1),
     ("\x1b]0;a window title\x07", 0),
-    ("\x1b]9;4;3;50\x07", 0),
+    // ConEmu's progress is no message but it is heard, as a `Heard::Progress` (`progress.rs`, build69 f3): it was no thing before, it is one now.
+    ("\x1b]9;4;3;50\x07", 1),
+    ("\x1b]9;4;1;40\x1b\\", 1),
+    ("\x1b]9;4;0\x07", 1),
     ("text \x1b[31mred\x1b[0m \x1b]8;;https://example.com\x07link\x1b]8;;\x07\r\n", 0),
 ];
 
