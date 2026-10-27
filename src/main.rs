@@ -125,6 +125,8 @@ mod atomic_file;
 mod peer;
 #[cfg(test)]
 mod inbound_doors_tests;
+#[cfg(test)]
+mod remote_doors_tests;
 
 // The window.
 #[cfg(feature = "gui")]
