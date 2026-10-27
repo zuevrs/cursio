@@ -884,8 +884,9 @@ impl Host {
                 return Ok(text);
             }
             Cmd::Navigate { url } => {
-                // The window checked the address too; what comes here from anywhere else is held to the same rules.
-                let url = stream::typed_address(&url)?;
+                // The window checked the address too; what comes here from anywhere else is held to the same rules, and a search is the
+                // field's and not the wire's (`page_address`: a page, or a reason that it is not one).
+                let url = stream::page_address(&url)?;
                 let went = self.cdp.call(Some(&session), "Page.navigate", json!({"url": url}))?;
                 lock(&self.state).refs.clear();
                 if let Some(error) = went.get("errorText").and_then(Value::as_str).filter(|error| !error.is_empty()) {
