@@ -417,12 +417,20 @@ pub fn deterministic_clock() -> bool {
     })
 }
 
+/// The animation of what pulses or turns while something is going on: one `Motion::PULSE` long, repeated, and drawn `Motion::PULSE_FPS` times a
+/// second. GPUI's `repeat` alone asks for a frame at every refresh of the display (60 or 120 a second), and each frame is a redraw of the whole
+/// view that the dot is in, for as long as an agent is at work; with `with_max_fps` a timer asks for the next one, so the pulse is drawn in
+/// steps that the eye does not take for steps.
+fn pulse() -> Animation {
+    Animation::new(Motion::PULSE).repeat().with_max_fps(Motion::PULSE_FPS)
+}
+
 /// A dot that breathes while something is going on, and sits still where motion is not wanted.
 pub fn breathing(dot: Div, id: impl Into<ElementId>) -> AnyElement {
     if !moves() || step_mode() {
         return dot.into_any_element();
     }
-    dot.with_animation(id, Animation::new(Motion::PULSE).repeat(), |dot, delta| {
+    dot.with_animation(id, pulse(), |dot, delta| {
         dot.opacity(0.3 + 0.7 * (1.0 - (delta * 2.0 - 1.0).abs()))
     })
     .into_any_element()
@@ -1627,7 +1635,7 @@ pub fn spinner(size: f32, color: gpui_kit::Hsla, id: impl Into<ElementId>) -> An
         .size(px(size))
         .flex_none()
         .text_color(color)
-        .with_animation(id, Animation::new(Motion::PULSE).repeat(), |svg, delta| {
+        .with_animation(id, pulse(), |svg, delta| {
             svg.with_transformation(gpui_kit::Transformation::rotate(gpui_kit::percentage(delta)))
         })
         .into_any_element()
@@ -1671,8 +1679,7 @@ struct DotGrid {
 }
 
 impl RenderOnce for DotGrid {
-    fn render(self, window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        let _ = &self.id;
+    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         if !moves() {
             return div()
                 .size(px(self.size))
@@ -1683,14 +1690,11 @@ impl RenderOnce for DotGrid {
                 .child(dot(self.colour, (self.size * 0.45).round()))
                 .into_any_element();
         }
-        if !step_mode() {
-            window.request_animation_frame();
-        }
         let lit = dot_grid_lit(clock_elapsed());
         let cell = (self.size / 6.0).round().max(2.0);
         let gap = (self.size / 6.0).round().max(1.0);
         let dim = self.colour.opacity(0.22);
-        div()
+        let grid = div()
             .size(px(self.size))
             .flex_none()
             .flex()
@@ -1708,8 +1712,15 @@ impl RenderOnce for DotGrid {
                         let on = lit[row * 3 + col];
                         div().size(px(cell)).rounded_full().bg(if on { self.colour } else { dim })
                     }))
-            }))
-            .into_any_element()
+            }));
+        // A run that steps motion by hand draws a frame at each step, and a timer of the wall clock would be nobody's time there.
+        if step_mode() {
+            return grid.into_any_element();
+        }
+        // The grid changes 5.7 times a second and a display refreshes 60 or 120: a timer asks for the next frame (`Motion::DOT_FPS`), and not
+        // the refresh, for as long as the grid is on the screen.
+        let cycle = Dur::DOT_STEP * DOT_GRID_FRAMES.len() as u32;
+        grid.with_animation(self.id, Animation::new(cycle).repeat().with_max_fps(Motion::DOT_FPS), |grid, _| grid).into_any_element()
     }
 }
 
@@ -2057,6 +2068,12 @@ impl Motion {
     pub const SLOW: Duration = crate::design::motion::TOAST.time;
     /// One turn of what goes round and one breath of what pulses: a loop, not a transition, and the only duration that repeats.
     pub const PULSE: Duration = Duration::from_millis(900);
+    /// How many times a second what pulses or turns is drawn (`pulse`): the rate of film, 22 steps in a breath of 900 ms. A display that
+    /// refreshes 120 times a second is not asked for 120.
+    pub const PULSE_FPS: f32 = 24.0;
+    /// How many times a second a frame is asked for the grid of dots (`dot_grid`), which changes once in each `Dur::DOT_STEP`: twice in each
+    /// step, so that a step is never more than a twelfth of a second late.
+    pub const DOT_FPS: f32 = 12.0;
 
     /// `FAST` where motion is wanted, and nothing where it is not. The chrome's own animations ask through `eased`, `arrive` and
     /// `lit`; this is for the next one that is written by hand.
@@ -3153,5 +3170,7 @@ impl RoundButton {
 mod tip_tests;
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod idle_frames_tests;
 #[cfg(test)]
 mod initials_tests;
