@@ -1698,6 +1698,15 @@ pub struct Config {
     /// Whether the window moves less than it would: `auto` (the default) follows System Settings, Accessibility, Display, Reduce motion;
     /// `on` and `off` are Cursio's own word over the system's (`access.rs`).
     pub reduce_motion: ReduceMotion,
+    /// Secure Keyboard Entry (macOS): while the window is in front, no other program can read what is typed into it. On here means on for as
+    /// long as the window is in front, as the item of Terminal's menu is; off (the default) leaves it to `auto_secure_input` (`secure_input.rs`).
+    pub secure_keyboard_entry: bool,
+    /// Whether it turns on by itself while the pane in front waits for a password (a program that has switched the pane's echo off and
+    /// reads a line), and off when the line is done. On unless the file says `false`; `secure_keyboard_entry` keeps it on for good.
+    pub auto_secure_input: bool,
+    /// Whether the pane in front says that it is protected with a small lock in its corner. Only the lock: turning it off changes nothing
+    /// about when secure input is on. A key of the file alone, there is no switch for it in Settings.
+    pub secure_input_indication: bool,
 }
 
 /// What `reduce_motion` says: the system's own switch (`auto`), or Cursio's word over it.
@@ -1791,6 +1800,9 @@ impl Default for Config {
             agents_may_focus: false,
             check_updates: None,
             reduce_motion: ReduceMotion::Auto,
+            secure_keyboard_entry: false,
+            auto_secure_input: true,
+            secure_input_indication: true,
         }
     }
 }
@@ -2098,6 +2110,15 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # can open a tab, and you get a note with a Go button; it never moves you. (A key of its own: [agents] cannot be a table,
 # it is the list [[agents]] of your own agents.)
 # agents_may_focus = false
+
+# Secure Keyboard Entry (macOS): while it is on, no other program can read what you type into Cursio. This is the
+# same switch as the item of that name in the Cursio menu: on keeps it on whenever the Cursio window is in front.
+# secure_keyboard_entry = false
+# Turns it on by itself while the pane you are in waits for a password (sudo, ssh, read -s) and off when the line
+# is done; false leaves it to secure_keyboard_entry alone.
+# auto_secure_input = true
+# A small lock in the corner of the pane in front while it is on. false hides the lock and changes nothing else.
+# secure_input_indication = true
 
 # [font]
 # The family of the panes. Left out, it is SF Mono where this Mac has it and Menlo where it has not; a family named here stays.
@@ -4887,3 +4908,6 @@ mod reference_tests;
 
 #[cfg(test)]
 mod cap_words_tests;
+
+#[cfg(test)]
+mod secure_input_tests;
