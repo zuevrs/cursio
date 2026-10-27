@@ -1426,6 +1426,11 @@ impl Render for Workspace {
         probe::forget_named("pane-drag-");
         probe::forget_named("drop-");
         probe::forget_named("park-");
+        // The bar's split buttons, the empty window's, the gap in the strip and the strip of the keyboard's arrival are there for a while only.
+        probe::forget_named("bar-split-");
+        probe::forget_named("empty-");
+        probe::forget_exact("tab-gap");
+        probe::forget_exact("focus-stripe");
         probe::forget_named("projects-");
         probe::forget_named("tabs-");
         probe::forget_named("tab-fold");
