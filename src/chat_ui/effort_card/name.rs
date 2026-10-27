@@ -208,7 +208,7 @@ mod tests {
                 assert!(now.sigma >= 0.0 && (0.0..=1.0).contains(&now.alpha), "{now:?}");
             }
         }
-        assert!(TAKES <= 0.25 + 1e-6, "a name changes in a quarter of a second at the most: {TAKES}");
+        const { assert!(TAKES <= 0.25 + 1e-6, "a name changes in a quarter of a second at the most") };
     }
 
     #[test]
