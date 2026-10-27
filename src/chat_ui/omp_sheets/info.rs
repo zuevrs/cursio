@@ -6,7 +6,7 @@
 use super::picker::{Action, Do, Group, Item, Layout, Props, Size};
 use crate::acp::plan::{AgentStatus, Subagent};
 use crate::assets;
-use crate::chat::{self, Cost, Usage};
+use crate::chat::{Cost, Usage};
 use crate::elapsed;
 use std::path::Path;
 use std::time::SystemTime;
@@ -191,15 +191,15 @@ pub(super) fn session_props(facts: &SessionFacts, now: SystemTime) -> Props {
 pub(super) fn usage_props(usage: Option<&Usage>) -> Props {
     let mut rows = Vec::new();
     if let Some(usage) = usage {
-        let tokens = format!("{} tokens", chat::grouped(usage.used));
+        let tokens = format!("{} tokens", crate::diff::thousands(usage.used as usize));
         match usage.context_words() {
             // The window is known: how full it is, and what is left of it.
             Some(context) => {
                 rows.push(line("Context", &context, false));
                 rows.push(line("In the context", &tokens, false));
-                rows.push(line("Window", &format!("{} tokens", chat::grouped(usage.size)), false));
+                rows.push(line("Window", &format!("{} tokens", crate::diff::thousands(usage.size as usize)), false));
                 let left = 100u64.saturating_sub(usage.percent().unwrap_or(0));
-                rows.push(line("Left", &format!("{} tokens ({left}%)", chat::grouped(usage.size.saturating_sub(usage.used))), false));
+                rows.push(line("Left", &format!("{} tokens ({left}%)", crate::diff::thousands(usage.size.saturating_sub(usage.used) as usize)), false));
             }
             // It is not: only what is in it.
             None => rows.push(line("In the context", &tokens, false)),
