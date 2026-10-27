@@ -101,7 +101,10 @@ fn choosing_the_row_runs_the_window_and_what_is_typed_is_never_all_there_is_to_c
     assert!(!is_all_typed(std::slice::from_ref(&window), "/resume"), "Enter on it chooses it: it is not sent");
     assert_eq!(tier3_action(Some(Product::Omp), "resume"), Tier3Action::Sheet(Sheet::Resume));
     assert_eq!(tier3_action(Some(Product::Omp), "RESUME"), Tier3Action::Sheet(Sheet::Resume));
-    assert_eq!(tier3_action(Some(Product::Omp), "tree"), Tier3Action::OpenTerminal, "the others of omp's screen are as they were");
+    // `/tree` and `/branch` were omp's screen's (`TERMINAL_ONLY`); they have their windows now (`build72_omp_windows_2` q3), and the rest are as they were.
+    assert_eq!(tier3_action(Some(Product::Omp), "tree"), Tier3Action::Sheet(Sheet::Tree));
+    assert_eq!(tier3_action(Some(Product::Omp), "branch"), Tier3Action::Sheet(Sheet::Branch));
+    assert_eq!(tier3_action(Some(Product::Omp), "mcp"), Tier3Action::OpenTerminal, "the others of omp's screen are as they were");
     assert_eq!(tier3_action(Some(Product::Claude), "resume"), Tier3Action::OpenTerminal);
     assert_eq!(tier3_action(None, "resume"), Tier3Action::OpenTerminal);
 }
@@ -130,5 +133,33 @@ fn typed_history_in_a_thread_of_omp_is_the_window_of_its_prompts_and_another_age
     assert!(offers(&talk, &[], "", 80).iter().all(|row| !matches!(row, Offer::Window(_))), "nothing for a bare slash");
     assert_eq!(tier3_action(Some(Product::Omp), "history"), Tier3Action::Sheet(Sheet::History));
     assert_eq!(tier3_action(Some(Product::Codex), "history"), Tier3Action::OpenTerminal);
-    assert_eq!(Sheet::ALL, [Sheet::Resume, Sheet::History]);
+    assert_eq!(Sheet::ALL, [Sheet::Resume, Sheet::History, Sheet::Tree, Sheet::Branch]);
+}
+
+#[test]
+fn typed_tree_and_branch_in_a_thread_of_omp_are_the_window_of_its_turns_and_another_agents_thread_keeps_what_it_did() {
+    let talk = thread_of("omp", &["compact"]);
+    assert_eq!(said(&talk, &[], "/tree"), Said::Sheet(Sheet::Tree, String::new()));
+    assert_eq!(said(&talk, &[], "/branch"), Said::Sheet(Sheet::Branch, String::new()));
+    assert_eq!(said(&talk, &[], "  /Tree  fix "), Said::Sheet(Sheet::Tree, "fix".to_string()));
+    assert_eq!(said(&talk, &[], "/treehouse"), Said::Agent);
+    // What omp or a skill says it has under that name is theirs, as for every window.
+    assert_eq!(said(&thread_of("omp", &["tree"]), &[], "/tree"), Said::Agent);
+    assert_eq!(said(&thread_of("omp", &[]), &[skill("branch")], "/branch"), Said::Agent);
+    // The words of the rows, and that each is listed once something is typed that it begins with.
+    let rows = offers(&talk, &[], "br", 80);
+    let window: Vec<&Offer> = rows.iter().filter(|row| matches!(row, Offer::Window(Sheet::Branch))).collect();
+    assert_eq!(window.len(), 1, "{rows:?}");
+    assert_eq!(window[0].title().as_str(), "/branch");
+    assert_eq!(window[0].note(), "Go back to an earlier turn of this session");
+    assert!(!rows.iter().any(|row| matches!(row, Offer::TerminalOnly(away) if away.name == "branch")), "no second row for the same word: {rows:?}");
+    let tree_rows = offers(&talk, &[], "tre", 80);
+    assert!(tree_rows.iter().any(|row| matches!(row, Offer::Window(Sheet::Tree))), "{tree_rows:?}");
+    // Another agent has no such window: the words are what they were, a screen of its own.
+    for who in ["Claude Code", "Codex", "Gemini", "Cursor Agent", "OpenCode", "pi", "dsh"] {
+        assert_eq!(Sheet::named(&thread_of(who, &[]), "tree"), None, "{who}");
+        assert_eq!(Sheet::named(&thread_of(who, &[]), "branch"), None, "{who}");
+        assert!(matches!(said(&thread_of(who, &[]), &[], "/tree"), Said::Away("tree")), "{who}");
+    }
+    assert_eq!(tier3_action(Some(Product::Claude), "tree"), Tier3Action::OpenTerminal);
 }

@@ -25,6 +25,7 @@ mod fuzz;
 mod list;
 mod omp_facts;
 pub mod omp_rpc;
+mod omp_tree;
 mod options;
 pub mod plan;
 #[cfg(test)]

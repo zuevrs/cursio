@@ -8,9 +8,11 @@ mod host;
 mod models;
 mod picker;
 mod resume;
+mod tree;
 mod view;
 mod windows;
 
 pub(super) use view::Open;
+pub(super) use windows::escape_twice;
 #[cfg(test)]
 pub(super) use host::settings_door_calls;

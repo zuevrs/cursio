@@ -448,6 +448,21 @@ impl Engine {
                 }
                 return;
             }
+            Some("omp_tree") => {
+                // The turns of the session's tree (`omp_tree`), told in groups that each fit in one event; a reading that failed is one
+                // event with the reason and no turns.
+                let turns: Vec<chat::TreeTurn> = update.get("turns").and_then(|turns| serde_json::from_value(turns.clone()).ok()).unwrap_or_default();
+                let complete = update.get("complete").and_then(Value::as_bool).unwrap_or(false);
+                let error = text(update, "error").map(str::to_string);
+                let groups = super::omp_tree::chunks(turns);
+                if groups.is_empty() {
+                    self.window(out, chat::Event::Tree { turns: Vec::new(), append: false, complete, error: error.clone() });
+                }
+                for (n, group) in groups.into_iter().enumerate() {
+                    self.window(out, chat::Event::Tree { turns: group, append: n > 0, complete, error: error.clone() });
+                }
+                return;
+            }
             Some("open_url") => {
                 if let Some(url) = text(update, "url").map(str::trim).filter(|s| !s.is_empty()) {
                     self.agent_note(format!("Open URL: {url}"), false, out);

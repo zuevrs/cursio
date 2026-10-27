@@ -464,11 +464,15 @@ pub enum Sheet {
     Settings,
     /// `/history` (omp's `ctrl+r`): every prompt typed in any of its sessions, to put one in the field (`build72_omp_windows_2` q2).
     History,
+    /// `/tree`: the turns of the session and the ways it went, to go back to one (`build72_omp_windows_2` q3). The same list as `Branch`.
+    Tree,
+    /// `/branch` (omp's rewind, which Escape twice on an empty field opens too): the same turns, asked for as a way back.
+    Branch,
 }
 
 impl Sheet {
     /// Every window there is.
-    pub const ALL: [Sheet; 2] = [Sheet::Resume, Sheet::History];
+    pub const ALL: [Sheet; 4] = [Sheet::Resume, Sheet::History, Sheet::Tree, Sheet::Branch];
 
     /// The window that `name` opens in this thread, where its agent has one, among those that the `/` menu lists as rows of their own.
     pub fn listed(talk: &Talk, name: &str) -> Option<Sheet> {
@@ -492,6 +496,8 @@ impl Sheet {
             Sheet::Resume => "resume",
             Sheet::Settings => "settings",
             Sheet::History => "history",
+            Sheet::Tree => "tree",
+            Sheet::Branch => "branch",
         }
     }
 
@@ -501,6 +507,8 @@ impl Sheet {
             Sheet::Resume => "Look through the sessions and go back to one",
             Sheet::Settings => "Open omp's settings",
             Sheet::History => "Look through your past prompts and put one in the field",
+            Sheet::Tree => "Look at the turns of this session and the ways it went",
+            Sheet::Branch => "Go back to an earlier turn of this session",
         }
     }
 }

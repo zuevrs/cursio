@@ -105,12 +105,29 @@ pub(in crate::chat_ui) struct Open {
     /// The roles of omp's config that the window of models shows as chips, once they are read: the rows are made again with them when the
     /// models change under an open window.
     pub(in crate::chat_ui) roles: Vec<super::models::Role>,
+    /// What the window of the tree of the session keeps (see `TreeOpen`); nothing for the others.
+    pub(in crate::chat_ui) tree: TreeOpen,
+}
+
+/// What the Thread keeps of an open window of the tree of the session.
+#[derive(Default)]
+pub(in crate::chat_ui) struct TreeOpen {
+    /// It was opened by `/branch` or by Escape twice: the title says Rewind.
+    pub(in crate::chat_ui) rewind: bool,
+    /// How many groups of the tree the log had told when the window opened (`ChatLog::tree`): what came before is of an earlier reading.
+    pub(in crate::chat_ui) start: u64,
+    /// How many groups the rows were last made from: they are made again when the log has more.
+    pub(in crate::chat_ui) seen: u64,
+    /// The wait for the whole tree ended and it had not come: the rows are those of the way, and the line under the head says so.
+    pub(in crate::chat_ui) late: bool,
+    /// Why the last pick was not done, in the line under the head.
+    pub(in crate::chat_ui) said: Option<String>,
 }
 
 impl Open {
     /// A sheet that has just been opened: nothing is read for it yet.
     pub(in crate::chat_ui) fn new(sheet: Entity<PickerSheet>, events: Subscription, home: Option<std::path::PathBuf>) -> Self {
-        Open { sheet, _events: events, reading: None, glancing: None, pasts: Vec::new(), home, roles: Vec::new() }
+        Open { sheet, _events: events, reading: None, glancing: None, pasts: Vec::new(), home, roles: Vec::new(), tree: TreeOpen::default() }
     }
 }
 
@@ -157,6 +174,13 @@ impl PickerSheet {
     /// What the sheet lists now.
     pub(super) fn props(&self) -> &Props {
         &self.props
+    }
+
+    /// The rows as they stand, for a test: how far in, whether quiet, the words of the badges, the label.
+    #[cfg(test)]
+    pub(super) fn rows_standing(&self) -> Vec<(usize, bool, Vec<String>, String)> {
+        let at = |item: &Item| (item.depth, item.faint, item.badges.iter().map(|badge| badge.text.clone()).collect(), item.label.clone());
+        self.shown.items().filter_map(|place| self.props.items.get(place)).map(at).collect()
     }
 
     pub(in crate::chat_ui) fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {

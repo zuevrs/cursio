@@ -852,6 +852,9 @@ pub struct ChatView {
     agent_sheet: Option<agent_sheet::Open>,
     /// The picker over this Thread (omp's sessions, its models), while it is open (see `omp_sheets`).
     picker_sheet: Option<omp_sheets::Open>,
+    /// When Escape was last pressed in the field of an omp Thread with nothing in it and nothing to stop: a second one soon after opens the
+    /// rewind (omp's `doubleEscapeAction`).
+    last_escape: Option<Instant>,
     /// Pictures that were not attached because the agent takes none (see `Event::Takes`): each is offered as a path instead, as a pill
     /// over the field, until it is taken, or the message is sent.
     path_offers: Vec<String>,
@@ -1294,6 +1297,7 @@ impl ChatView {
                 this.auto_allow(cx);
                 this.handoff_refresh(cx);
                 this.model_sheet_follows(cx);
+                this.tree_sheet_follows(cx);
                 cx.notify();
             }),
             cx.on_app_quit(|this, cx| {
@@ -1363,6 +1367,7 @@ impl ChatView {
             omp_sheet: None,
             agent_sheet: None,
             picker_sheet: None,
+            last_escape: None,
             path_offers: Vec::new(),
             states,
             index: None,
