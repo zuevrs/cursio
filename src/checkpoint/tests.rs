@@ -1491,6 +1491,76 @@ fn a_path_that_an_ignore_rule_begins_or_ceases_to_cover_is_neither_deleted_nor_o
     }
 }
 
+/// A file that is rewritten with as many bytes as it had, in the second its index entry was made, cannot be told from an untouched
+/// one by its times, so git reads it again whenever its entry is not older than the index FILE ("racily clean"). The index that a
+/// snapshot works on was a copy made a moment ago, a younger file than every entry, and such a rewrite was taken for no change: the
+/// turn did not have it and Undo All did not put it back (CI, 2026-10-26, once: `M src/app.js` was missing from a shadow turn, the
+/// test above). The times are set by hand (the index's and the entry's a while back, the rewrite's put back to the entry's), so that
+/// no second has to roll over at the right moment; the one thing left to the clock is the second of the file's own change time
+/// (git compares it too), and a try in which that rolled over is made again.
+#[test]
+fn a_rewrite_of_the_same_size_in_the_second_of_its_entry_is_in_the_turn_in_git_and_shadow() {
+    use std::os::unix::fs::MetadataExt as _;
+    fn set_time(path: &Path, time: SystemTime) {
+        std::fs::File::options().write(true).open(path).unwrap().set_modified(time).unwrap();
+    }
+    let then = UNIX_EPOCH + Duration::from_secs(now() as u64 - 120);
+    for kind in ["shadow", "git"] {
+        let mut tries = 0;
+        let (start, end, p) = loop {
+            tries += 1;
+            assert!(tries <= 20, "{kind}: the clock rolled over a second in each of 20 tries");
+            let Some(p) = (if kind == "shadow" { Project::folder("racy") } else { Project::new("racy") }) else { return };
+            let index = if kind == "shadow" { shadow_git_dir_in(&shadows_dir(), &p.dir).join("index") } else { p.path(".git/index") };
+            p.write("src/app.js", "v0\n");
+            set_time(&p.path("src/app.js"), then);
+            if kind == "git" {
+                // The person's own index: its entry for the file is the file's time, which is not older than the index file.
+                p.commit_all("base");
+                set_time(&index, then);
+            }
+            let start = on_turn_start("s", &p.dir).unwrap().unwrap();
+            if kind == "shadow" {
+                set_time(&index, then);
+            }
+            let entry_changed = std::fs::metadata(p.path("src/app.js")).unwrap().ctime();
+            p.write("src/app.js", "v1\n");
+            set_time(&p.path("src/app.js"), then);
+            if std::fs::metadata(p.path("src/app.js")).unwrap().ctime() != entry_changed {
+                continue;
+            }
+            let end = on_turn_end("s", &p.dir).unwrap().unwrap();
+            break (start, end, p);
+        };
+        assert_eq!(p.changes(&start, &end), ["M src/app.js"], "{kind}: an edit of the same size in the second of its entry was taken for no edit");
+        let undone = undo(&p.dir, &start, &end, &[]).unwrap();
+        assert_eq!(undone.restored, ["src/app.js"], "{kind}");
+        assert_eq!(p.read("src/app.js"), "v0\n", "{kind}");
+    }
+}
+
+/// The copy of the index that a snapshot works on is as old as the index (b235). `std::fs::copy` gives the copy the time of the copy on
+/// Linux (macOS copies the times with the file, which is why the test above never failed on a Mac), and a copy that is younger than
+/// every entry makes git trust the entry's size and times: the test above is the proof of what that cost.
+#[test]
+fn the_copy_of_the_index_that_a_snapshot_works_on_is_as_old_as_the_index() {
+    let dir = std::env::temp_dir().join(format!("cursio-copy-index-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let from = dir.join("index");
+    std::fs::write(&from, b"DIRC").unwrap();
+    let then = SystemTime::now() - Duration::from_secs(120);
+    std::fs::File::options().write(true).open(&from).unwrap().set_modified(then).unwrap();
+    copy_index(&from, &dir.join("copy")).unwrap();
+    let modified = |name: &str| std::fs::metadata(dir.join(name)).unwrap().modified().unwrap();
+    assert_eq!(modified("copy"), modified("index"), "the copy has the time of the index, not the time of the copy");
+    assert_eq!(std::fs::read(dir.join("copy")).unwrap(), b"DIRC");
+    // No index is an error, as it was: the snapshot then begins from what HEAD has.
+    assert!(copy_index(&dir.join("none"), &dir.join("copy2")).is_err());
+    assert!(!dir.join("copy2").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn undo_neighbours_hand_edits_mode_changes_directories_and_renames_in_git_and_shadow() {
     #[cfg(unix)]
