@@ -16,29 +16,21 @@ const BASELINES: &[(&str, usize, &str)] = &[
         "the head of the slider: `Effort` in the menu's words and the level's name at 15 points are a DESIGNED pair (a label and the figure it labels), which is \
          a look of its own (design16) and is not made one size without his word",
     ),
-    // The four below are a name and what follows it on one line, as the rows that b42 mended were: they are still crooked by half a point, and
-    // making them one size makes the second text as large as the first in a dense list, which changes what he SEES (a choice, not built:
-    // way A is `name_and_rest` at the name's size, way B is to leave them). Each row goes when he says A.
+    // The two below are a name and what follows it on one line, as the rows that b42 mended were, and they are still crooked by half a point.
+    // Making them one size makes the second text as large as the first, which changes what he SEES, so they stay as his choice (b42): the other two
+    // rows of the four, the Tools page and the Agents page, were mended to way A (fix104 g5: one size, the weight and the quiet ink tell the name
+    // from the rest), and each of these goes when he says A for it.
     (
         "src/workspace/card/ship_view.rs",
         1,
-        "CHOICE (b42): a changed file's name (13) and its folders or the word that says what happened to it (11) in the Changes list; at one size the folders \
-         take a fifth more room in a list that is already cut from the middle",
-    ),
-    (
-        "src/settings_ui/tools_page.rs",
-        1,
-        "CHOICE (b42): the name of a row of the Tools page (13.5) and the word of where it stands (12), `Has tools` and `No tools`",
-    ),
-    (
-        "src/settings_ui/catalogue_page/rows.rs",
-        1,
-        "CHOICE (b42): an agent's name (13.5), how it stands (12), `default`, `yours` (11.5) and the newer version (12) on the line of a row of the agents' page",
+        "CHOICE (b42, way B): a changed file's name (13) and its folders or the word that says what happened to it (11) in the Changes list; the folders \
+         are already cut from the middle, and at one size they would take a fifth more room in a list that is cut already, so the row keeps its two sizes",
     ),
     (
         "src/chat_ui/omp_settings/sheet.rs",
         1,
-        "CHOICE (b42): the name of omp's setting (13.5) and the tab that holds it (11.5) in the sheet's rows",
+        "CHOICE (b42): the name of omp's setting (13.5) and the tab that holds it (11.5) in the sheet's rows: the tab is a label that says where the setting \
+         lives, not the rest of its name, and at the size of the name it would read as loud as the name",
     ),
 ];
 

@@ -532,7 +532,13 @@ impl SettingsView {
             on.then_some(theme.ok),
             theme,
         );
-        let text = self.tool_words(mcp_setup::TOOLS_FOR_THREADS, if on { "Has tools" } else { "No tools" }, theme.text, theme.text_dim);
+        let text = self.tool_words(
+            mcp_setup::TOOLS_FOR_THREADS,
+            if on { "Has tools" } else { "No tools" },
+            theme.text,
+            theme.text_dim,
+            ("tools-threads", 0),
+        );
         let press = named(
             self.press_area()
                 .id("tools-row-threads")
@@ -545,16 +551,19 @@ impl SettingsView {
         self.list_row_to_press().child(press).child(div().flex_none().flex().items_center().child(switch))
     }
 
-    /// The name of a row and the word of where it stands, on one line.
-    fn tool_words(&self, name: &str, word: &'static str, ink: Hsla, tone: Hsla) -> Div {
-        div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .items_baseline()
-            .gap(px(controls::SM))
-            .child(div().text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(ink).child(SharedString::from(name.to_string())))
-            .child(div().flex_none().text_size(px(12.0)).text_color(tone).child(word))
+    /// The name of a row and the word of where it stands, on one line of ONE size (b42, way A: a name at 13.5 and a word at 12 on
+    /// `items_baseline()` stood half a point off each other, because a text has no baseline for a flex row to align). The weight and the
+    /// quiet ink tell the two apart, as they do in a card's head; the word is cut before the name is. The pieces are named `PREFIX-name-IX`
+    /// and `PREFIX-rest-IX` for the tests.
+    fn tool_words(&self, name: &str, word: &'static str, ink: Hsla, tone: Hsla, id: (&'static str, usize)) -> Div {
+        crate::workspace::name_and_rest::name_and_rest(
+            13.5,
+            controls::SM,
+            (SharedString::from(name.to_string()), ink, gpui_kit::FontWeight::MEDIUM),
+            Some((SharedString::from(word), tone)),
+            id,
+        )
+        .flex_1()
     }
 
     /// How one agent stands, as the page has it now.
@@ -621,7 +630,7 @@ impl SettingsView {
         let stands = self.tool_stands(entry);
         let (tone, dot) = self.tool_tone(&stands);
         let open = self.tools_open == Some(agent);
-        let words = self.tool_words(agent.title(), stands.word(), if entry.here { theme.text } else { theme.text_dim }, tone);
+        let words = self.tool_words(agent.title(), stands.word(), if entry.here { theme.text } else { theme.text_dim }, tone, ("tools-agent", ix));
         let press = named(
             self.press_area()
                 .id(("tools-row", ix))

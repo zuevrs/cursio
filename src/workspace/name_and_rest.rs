@@ -13,7 +13,7 @@ use super::*;
 /// little (it is cut last, the rest first) and each is cut with an ellipsis. The pieces are named `PREFIX-name-IX` and `PREFIX-rest-IX`
 /// (`id` is that pair) for the tests, which read that they have one top and one height. The line takes the room it is given
 /// (`flex_1` and the rest is for the caller to say).
-pub(super) fn name_and_rest(
+pub(crate) fn name_and_rest(
     size: f32,
     gap: f32,
     (name, ink, weight): (SharedString, gpui_kit::Hsla, gpui_kit::FontWeight),

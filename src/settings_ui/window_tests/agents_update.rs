@@ -30,13 +30,13 @@ fn tabs_asked(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> (Tabs, gp
 }
 
 /// What the check found of one agent, with the line its card updates it by.
-fn newer(vendor: VendorId, installed: &str, newest: &str) -> AgentNewer {
+pub(super) fn newer(vendor: VendorId, installed: &str, newest: &str) -> AgentNewer {
     AgentNewer { vendor, installed: installed.into(), newest: newest.into(), line: vendor.spec().update_line }
 }
 
 /// The Agents page with these agents Ready (Cursio is set up in each, in a home of the test's own, so that no row has a step left) and the
 /// check telling of `news`.
-fn the_page(cx: &mut TestAppContext, name: &str, agents: &[&str], news: Vec<AgentNewer>) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
+pub(super) fn the_page(cx: &mut TestAppContext, name: &str, agents: &[&str], news: Vec<AgentNewer>) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
     let home = home_of(name);
     let places = Places::under(&home);
     places.library.ensure_builtin_skill("cursio").expect("the built-in skill");
