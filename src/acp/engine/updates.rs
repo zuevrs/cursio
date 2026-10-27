@@ -68,7 +68,11 @@ impl Engine {
                 self.new_session(out);
             }
             (Phase::Auth(mine), Err(failure)) if mine == id => self.sign_in_failed(failure, out),
-            (Phase::Session(mine), Ok(result)) if mine == id => self.session_ready(result, out),
+            (Phase::Session(mine), Ok(result)) if mine == id => {
+                self.session_ready(result, out);
+                self.swap_done(out);
+            }
+            (Phase::Session(mine), Err(failure)) if mine == id && self.swap.is_some() => self.swap_failed(failure, out),
             (Phase::Session(mine), Err(failure)) if mine == id => self.session_failed(failure, out),
             (Phase::Turn(mine), result) if mine == id => self.turn_over(result, out),
             (Phase::Turn(_), Ok(result)) => {

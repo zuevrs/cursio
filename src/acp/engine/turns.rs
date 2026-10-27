@@ -835,10 +835,13 @@ impl Engine {
             // goes on saying things (loading a session tells all of it). The agent's own sign-in (`Phase::Auth`) is waited for
             // by a rule of its own: it may be one that is gone through in a browser.
             Phase::Session(_) if self.asks.is_empty() && self.now.saturating_sub(self.since) > SESSION_WITHIN => {
-                self.fatal(
-                    format!("the agent said nothing for {} after it was asked for a session", crate::elapsed::span(SESSION_WITHIN.as_secs())),
-                    out,
-                );
+                let words = format!("the agent said nothing for {} after it was asked for a session", crate::elapsed::span(SESSION_WITHIN.as_secs()));
+                // A session that is opened in a Thread that is up is let go of, and the Thread is as it was.
+                if self.swap.is_some() {
+                    self.swap_failed(Failure { code: INTERNAL_ERROR, message: words, data: None }, out);
+                } else {
+                    self.fatal(words, out);
+                }
             }
             // For as long as there are signs of life of it (see `Engine::on`), and not while the person is asked which way.
             Phase::Auth(_) if self.asks.is_empty() && self.now.saturating_sub(self.since) > SIGN_IN_WITHIN => self.sign_in_lapsed(out),

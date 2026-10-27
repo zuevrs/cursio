@@ -22,6 +22,8 @@ mod turns;
 mod perf_thread;
 mod model_start;
 mod loaded_history;
+mod swap_session;
+mod omp_switch;
 mod omp_config_files;
 mod omp_retry_line;
 mod omp_config_backup;

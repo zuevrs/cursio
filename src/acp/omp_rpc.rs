@@ -2906,6 +2906,10 @@ pub struct OmpRpcBridge {
     next_req_seq: u64,
     next_elicit_id: u64,
     pending_session_open: Option<(Value, String)>,
+    /// The session that was open when another was asked for (`switch_session`): the one to be in again when omp will not switch.
+    switching_from: Option<String>,
+    /// A switch was refused: the `get_messages` that was asked for along with it is of the session that stays, and is not told as the other's.
+    drop_replay: bool,
     pending_prompt_acp_id: Option<Value>,
     pending_bash_call: Option<(Value, String, String)>,
     pending_compact_acp_id: Option<Value>,
@@ -2950,6 +2954,8 @@ impl OmpRpcBridge {
             next_req_seq: 1,
             next_elicit_id: 9_000,
             pending_session_open: None,
+            switching_from: None,
+            drop_replay: false,
             pending_prompt_acp_id: None,
             pending_bash_call: None,
             pending_compact_acp_id: None,
@@ -3200,7 +3206,7 @@ impl OmpRpcBridge {
                     self.configure_mcp_servers(&params, &mut to_rpc);
                     let target = params.get("sessionId").and_then(Value::as_str).unwrap_or_default().to_string();
                     if !target.is_empty() && target != self.session_id {
-                        self.session_id = target.clone();
+                        self.switching_from = Some(std::mem::replace(&mut self.session_id, target.clone()));
                         self.send_cmd(RpcCommand::SwitchSession { session_path: target }, &mut to_rpc);
                     }
                     if method == "session/load" {
@@ -3843,6 +3849,15 @@ impl OmpRpcBridge {
                     .and_then(|d| d.get("cancelled"))
                     .and_then(Value::as_bool)
                     == Some(true);
+                // omp stays in the session it was in when it will not switch: so does the bridge, and what it was asked to read of the other
+                // one is not told (`drop_replay`).
+                let before = self.switching_from.take();
+                if (!resp.success || cancelled)
+                    && let Some(before) = before
+                {
+                    self.session_id = before;
+                    self.drop_replay = true;
+                }
                 if (!resp.success || cancelled)
                     && let Some((acp_id, _)) = self.pending_session_open.take()
                 {
@@ -3857,7 +3872,9 @@ impl OmpRpcBridge {
                 }
             }
             "get_messages" => {
+                let stale = std::mem::take(&mut self.drop_replay);
                 if resp.success
+                    && !stale
                     && let Some(messages) = resp.data.as_ref().and_then(|d| d.get("messages")).and_then(Value::as_array)
                 {
                     for msg in messages {

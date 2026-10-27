@@ -154,13 +154,14 @@ pub(super) fn id_of(past: &Past) -> String {
     past.file.as_ref().map_or_else(|| past.id.clone(), |file| file.to_string_lossy().into_owned())
 }
 
-/// The buttons of the foot: the scope, Close, and Resume, the main one, last. A session is gone back to in a new tab, which is what the
-/// Sessions panel does for a row of it.
+/// The buttons of the foot: the scope, Close, New tab and Resume, the main one, last. Resume goes back to the session in this Thread (Return);
+/// New tab (Command-Return) opens it as the Sessions panel does for a row of it, and leaves this Thread as it is.
 pub(super) fn actions(scope: Scope) -> Vec<Action> {
     let _ = scope;
     vec![
         Action { what: Do::Scope, label: "Scope".to_string(), key: "Tab", primary: false, left: true },
         Action { what: Do::Close, label: "Close".to_string(), key: "Esc", primary: false, left: false },
+        Action { what: Do::PickOther, label: "New tab".to_string(), key: "\u{2318}\u{21b5}", primary: false, left: false },
         Action { what: Do::Pick, label: "Resume".to_string(), key: "\u{21b5}", primary: true, left: false },
     ]
 }
