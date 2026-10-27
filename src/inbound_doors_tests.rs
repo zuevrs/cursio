@@ -7,7 +7,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+pub(crate) fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else { return };
     let mut paths: Vec<PathBuf> = entries.filter_map(|entry| entry.ok().map(|entry| entry.path())).collect();
     paths.sort();
@@ -20,8 +20,25 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// What is not a test: a file of the code, up to the `mod tests` that it may hold, as `(path from the crate, lines)`.
-fn code() -> Vec<(String, Vec<String>)> {
+/// A file's text without the `mod tests { ... }` that it may hold: the module ends at the first line that is only a closing brace at the
+/// left edge (what stands inside it is indented), and the code that comes after it stays (`controls.rs` has some).
+fn without_tests(text: &str) -> String {
+    const START: &str = "\n#[cfg(test)]\nmod tests {";
+    let (mut kept, mut rest) = (String::new(), text);
+    while let Some(at) = rest.find(START) {
+        kept.push_str(&rest[..at]);
+        let inside = &rest[at + START.len()..];
+        match inside.find("\n}\n") {
+            Some(end) => rest = &inside[end + 2..],
+            None => return kept,
+        }
+    }
+    kept.push_str(rest);
+    kept
+}
+
+/// What is not a test: a file of the code, without the `mod tests` that it may hold, as `(path from the crate, lines)`.
+pub(crate) fn code() -> Vec<(String, Vec<String>)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
     walk(&root.join("src"), &mut files);
@@ -33,9 +50,8 @@ fn code() -> Vec<(String, Vec<String>)> {
                 return None;
             }
             let text = fs::read_to_string(&path).unwrap();
-            let end = text.find("\n#[cfg(test)]\nmod tests").unwrap_or(text.len());
             // A line that is only a comment says nothing of what the code does.
-            let lines = text[..end].lines().filter(|line| !line.trim_start().starts_with("//")).map(str::to_string).collect();
+            let lines = without_tests(&text).lines().filter(|line| !line.trim_start().starts_with("//")).map(str::to_string).collect();
             Some((rel, lines))
         })
         .collect()

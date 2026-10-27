@@ -122,9 +122,19 @@ pub struct Message {
     pub body: Vec<u8>,
 }
 
-/// A message as it goes on the wire.
+/// What is said in the place of a message that was too long for the wire.
+pub const TOO_LONG: &str = "that was too long to pass on";
+
+/// A message as it goes on the wire. A header over `MAX_HEADER` is not put on it: a page chooses much of what a header holds (an address, the
+/// words of an element, what it had selected), and the other end calls a header that long a broken stream and hangs up. It is a few words
+/// instead (`TOO_LONG`), and the picture that went with it is left out.
 pub fn encode(header: &Header, body: &[u8]) -> Vec<u8> {
-    let header = serde_json::to_vec(header).unwrap_or_default();
+    let mut header = serde_json::to_vec(header).unwrap_or_default();
+    let mut body = body;
+    if header.len() > MAX_HEADER {
+        header = serde_json::to_vec(&Header::Said { ok: false, text: TOO_LONG.to_string() }).unwrap_or_default();
+        body = &[];
+    }
     let mut out = Vec::with_capacity(8 + header.len() + body.len());
     out.extend_from_slice(&(header.len() as u32).to_be_bytes());
     out.extend_from_slice(&(body.len() as u32).to_be_bytes());
@@ -1149,3 +1159,5 @@ mod tests {
 
 #[cfg(test)]
 mod field_search_tests;
+#[cfg(test)]
+mod wire_doors_tests;

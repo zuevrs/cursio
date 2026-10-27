@@ -1265,11 +1265,7 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
                     .markdown_block_parser(pictures::parse_block)
                     .markdown_block_renderer(pictures::BLOCK, move |node, _, _| pictures::block(node, theme))
                     .text_color(dim)
-                    .on_link_click(|url, _, _, cx| {
-                        if crate::links::allowed(url) || crate::links::local_file(url).is_some() {
-                            crate::links::open(url, cx);
-                        }
-                    })
+                    .on_link_click(|url, _, _, cx| crate::links::clicked(url, cx))
             };
             let capped = capped_lines(text);
             let (before, para_gap, last, prefix_len) = split_thought_tail(&capped);

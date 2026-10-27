@@ -664,6 +664,16 @@ pub fn parse_console_error(event: &Event) -> Option<String> {
     }
 }
 
+/// The longest address of a page that goes to the window, in letters: a page chooses its own address (Chromium takes one of megabytes, and
+/// `history.pushState` sets it from a script), the address is in every picture and in the list of tabs, and a header of the wire is 64 KiB at
+/// most (`stream::MAX_HEADER`), over which the window hangs up. Nobody types, reads or follows an address of this length.
+pub const MOST_ADDRESS: usize = 4096;
+
+/// An address of a page as the window is told it: cut between whole clusters at `MOST_ADDRESS`.
+fn address_of(url: &str) -> String {
+    crate::graphemes::head(url, MOST_ADDRESS).to_string()
+}
+
 /// The most numbered things of a page `names_of` keeps: a line of prose that begins with a large `[number]` is no element.
 const MOST_NAMES: usize = 4096;
 
@@ -934,6 +944,7 @@ impl Host {
                     .and_then(|p| p.get("url").and_then(Value::as_str).map(str::to_string))
             })
             .unwrap_or_default();
+        let page_url = address_of(&page_url);
         let js = inspect_js(x, y);
         let mut said = self.evaluate(&session, &js)?;
         for _ in 0..8 {
@@ -1023,7 +1034,7 @@ impl Host {
             .enumerate()
             .map(|(at, page)| {
                 let field = |name: &str| page.get(name).and_then(Value::as_str).unwrap_or("").to_string();
-                TabInfo { n: at + 1, title: cut(&field("title"), 80), url: field("url"), current: current.as_deref() == Some(field("targetId").as_str()) }
+                TabInfo { n: at + 1, title: cut(&field("title"), 80), url: address_of(&field("url")), current: current.as_deref() == Some(field("targetId").as_str()) }
             })
             .collect();
         let at = tabs.iter().find(|tab| tab.current).map_or(1, |tab| tab.n);
@@ -1438,7 +1449,7 @@ impl Host {
                                     .and_then(Value::as_str)
                                 && !url.is_empty()
                             {
-                                now_at.url = url.to_string();
+                                now_at.url = address_of(url);
                             }
                             looked_at = Instant::now() - LOOK_EVERY;
                             look_now = true;
@@ -2569,6 +2580,8 @@ mod tests {
         assert!(js.contains("getRootNode"), "Shadow DOM root traversal must be present");
         assert!(js.contains("paddingLeft"), "iframe padding offset must be present");
     }
+
+    mod wire_doors_tests;
 }
 
 #[cfg(test)]

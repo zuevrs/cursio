@@ -545,6 +545,7 @@ fn first_line(text: &str) -> &str {
 
 /// A line cut to `most` characters, with an ellipsis where it was.
 fn cut_to(text: &str, most: usize) -> String {
+    let text = plain(text);
     let text = text.trim();
     if text.chars().count() <= most {
         return text.to_string();
@@ -553,13 +554,25 @@ fn cut_to(text: &str, most: usize) -> String {
     format!("{}\u{2026}", kept.trim_end())
 }
 
+/// A text of an agent without the characters that turn a line round (`wire::is_turning`), as the rail, the tabs and the lines of a call say what
+/// an agent wrote (`activity::words`): a command that reads as `echo ok` from the left and runs as more than that is what a card must not
+/// show, because the card is where a person decides on it (CVE-2021-42574). What has none of them is the same text, not a copy of it.
+fn plain(text: &str) -> std::borrow::Cow<'_, str> {
+    if text.chars().any(crate::wire::is_turning) {
+        std::borrow::Cow::Owned(text.chars().filter(|c| !crate::wire::is_turning(*c)).collect())
+    } else {
+        std::borrow::Cow::Borrowed(text)
+    }
+}
+
 /// What a permission asks, as a question: `Run cargo test?`, `Edit src/main.rs?`. A command is said as the command, whatever the agent
 /// titled the call. It is said WHOLE (`b223`): what a person allows is the command, and one that is cut at 70 letters could be a different
 /// one after the cut (`... && rm -rf ~` is where a long chain hides what it does). The card clamps a long question to three lines and has the
 /// press that gives the rest (`QUESTION_LINES`), so the length costs the card nothing at rest.
 pub(crate) fn permission_question(kind: &str, title: &str, command: Option<&str>) -> String {
-    let command = command.map(first_line).filter(|command| !command.is_empty());
-    let named = first_line(title).trim_matches('`');
+    let (command, title) = (command.map(plain), plain(title));
+    let command = command.as_deref().map(first_line).filter(|command| !command.is_empty());
+    let named = first_line(&title).trim_matches('`');
     // What an agent says as a sentence loses the mark that ends it. A title that ends in the command keeps the command's own last letters
     // though: the dot of `git add .` is no full stop, and `git add?` is another command than the one that runs.
     let title = if command.is_some_and(|command| named.ends_with(command)) { named } else { named.trim_end_matches(['?', '.', ':']).trim() };
@@ -733,7 +746,37 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
             rows_of(&mut spec, None);
         }
     }
+    plain_spec(&mut spec);
     spec
+}
+
+/// Every text that a card shows made `plain`: the question, its title and notes, the block of the command or the change, the rows and what
+/// the buttons say. The one place that the card's texts all pass, so that a new kind of card has them clean without its own line.
+fn plain_spec(spec: &mut Spec) {
+    fn clean(text: &mut String) {
+        if text.chars().any(crate::wire::is_turning) {
+            text.retain(|c| !crate::wire::is_turning(c));
+        }
+    }
+    clean(&mut spec.question);
+    spec.badge.iter_mut().for_each(clean);
+    spec.title.iter_mut().for_each(clean);
+    spec.notes.iter_mut().for_each(clean);
+    spec.other.iter_mut().for_each(clean);
+    for detail in &mut spec.code {
+        if let Detail::Output(text) | Detail::File(text) | Detail::Added(text) | Detail::Removed(text) | Detail::Same(text) = detail {
+            clean(text);
+        }
+    }
+    for row in &mut spec.rows {
+        clean(&mut row.label);
+        row.note.iter_mut().for_each(clean);
+    }
+    if let Foot::Permit { allow, reject, always } = &mut spec.foot {
+        clean(&mut allow.label);
+        reject.iter_mut().for_each(|verb| clean(&mut verb.label));
+        always.iter_mut().for_each(|always| clean(&mut always.scope));
+    }
 }
 
 // ---- the drawing ----------------------------------------------------------------------------
@@ -1499,6 +1542,8 @@ pub(crate) fn line(ask: &Ask, answer: &chat::Answer, kind: &str, from: Option<St
 mod hostile_tests;
 #[cfg(test)]
 mod whole_command_tests;
+#[cfg(test)]
+mod bidi_doors_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

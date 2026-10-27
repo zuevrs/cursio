@@ -930,6 +930,15 @@ impl Workspace {
                 && !held.shows_chat()
             {
                 let pane_id = *pane_id;
+                // Lines that the screen does not keep as one paste are typed there, each with its Enter: what is on a page (the `id` and the
+                // text of an element, a line of the console) is not what the person vouches for, and it stays on the clipboard.
+                if text.contains('\n') && !self.keeps_pastes(pane_id, cx) {
+                    let refused = crate::ask::NOT_KEPT.to_string();
+                    browser::viewer::cursio_log(format!("browser_deliver: target=terminal pane={pane_id} agent={agent_name:?} refused: no bracketed paste"));
+                    self.browser_say(refused.clone(), cx);
+                    self.say_for(pane_id, refused, true, SAID_FOR, cx);
+                    return;
+                }
                 let pasted = format!("{text}\n");
                 held.terminal.update(cx, |terminal, _| terminal.paste(&pasted));
                 if let Some(window) = window {

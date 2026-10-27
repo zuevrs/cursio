@@ -898,7 +898,10 @@ impl Workspace {
         // The view keeps what it has made of a text by its id: another file is another view.
         let mut hasher = DefaultHasher::new();
         path.hash(&mut hasher);
-        let view = TextView::markdown(("file-page", hasher.finish() as usize), text).style(page_style(theme)).selectable(true);
+        let view = TextView::markdown(("file-page", hasher.finish() as usize), text)
+            .style(page_style(theme))
+            .selectable(true)
+            .on_link_click(|url, _, _, cx| crate::links::clicked(url, cx));
         probe::named(
             div()
                 .id("file-preview-page")

@@ -109,6 +109,22 @@ pub fn find_addresses(text: &[char]) -> Vec<Range<usize>> {
     found
 }
 
+/// Whether a click on a link of some Markdown does anything: the same few kinds of address that the terminal opens (`allowed`), and a
+/// `file:` address of a file that is there on this Mac, which `open` shows in Finder and never runs. Everything else is left alone: the
+/// library's own answer to a click is to hand ANY address to the system, which starts the application that a scheme belongs to
+/// (`shortcuts://run-shortcut?name=...`, `smb://`, a `file:` link to an app or a script), so a view of Markdown that an agent, a project's
+/// file or a program wrote is given `clicked` and never left to the library (`page_doors_tests` lists the views that lack it).
+pub fn click_opens(url: &str) -> bool {
+    allowed(url) || local_file(url).is_some()
+}
+
+/// What a click on a link of some Markdown does (`click_opens`): it opens the address as `open` does, or nothing.
+pub fn clicked(url: &str, cx: &gpui_kit::App) {
+    if click_opens(url) {
+        open(url, cx);
+    }
+}
+
 /// Opens an address in the browser. A scripted run (a test) opens nothing:
 /// it only appends the address to the file named by `CURSIO_OPENED`, if any.
 pub fn open(uri: &str, cx: &gpui_kit::App) {

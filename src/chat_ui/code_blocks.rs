@@ -1079,11 +1079,7 @@ pub(super) fn prose_view_inked(id: (&'static str, usize), words: SharedString, t
             .when_some(ink, |view, ink| view.text_color(ink))
             .markdown_block_parser(pictures::parse_block)
             .markdown_block_renderer(pictures::BLOCK, move |node, _, _| pictures::block(node, theme))
-            .on_link_click(|url, _, _, cx| {
-                if crate::links::allowed(url) || crate::links::local_file(url).is_some() {
-                    crate::links::open(url, cx);
-                }
-            })
+            .on_link_click(|url, _, _, cx| crate::links::clicked(url, cx))
             .code_block_actions(move |block, _, _| {
                 let code = block.code();
                 let mut hasher = DefaultHasher::new();
