@@ -4,6 +4,7 @@ mod turns;
 mod updates;
 mod keep;
 mod swap;
+mod account;
 
 #[cfg(test)]
 pub(crate) use self::session::learned_settings;
@@ -37,6 +38,10 @@ pub enum Ev {
     /// A line that the engine said to the agent was not written, for the agent does not read (so much of what was said to it waits
     /// already, see `cli::Outbox`): the line, given back. A request in it is answered as a failure, and the pane says it once.
     NotRead(String),
+    /// The agent that was asked to be begun again (`Out::Restart`) is begun: the folder of the account that its environment was given,
+    /// when it was given one; or the words of why it could not be run, in which case the one that was is still there and is let go of
+    /// with the end of the conversation.
+    Restarted(Result<Option<PathBuf>, String>),
 }
 
 /// What the engine would have done.
@@ -56,6 +61,9 @@ pub enum Out {
     /// the program it is run with, and these arguments after them, and these variables set. Nothing is written to the
     /// terminal, and no key is read from it, while it goes on.
     Login { args: Vec<String>, env: Vec<(String, String)> },
+    /// Run the agent's program again, with an environment that is read anew (the account in use is the one that is put in it), let go of
+    /// the one that runs, and tell how it went (`Ev::Restarted`). What is said to the agent after this goes to the new one.
+    Restart,
 }
 
 /// What a window is told of the conversation, and what is kept of it, to tell
@@ -697,6 +705,12 @@ pub struct Engine {
     /// A session that is being opened in this Thread (`Input::OpenSession`): what the Thread was, to be put back when it cannot be opened. While
     /// it is held the window is told nothing (`window`).
     swap: Option<swap::Swap>,
+    /// What the account of the agent's process is looked at by, for an agent that has profiles (`account::Watch`); none looks at none.
+    account: Option<account::Watch>,
+    /// The turn that waits for the agent to be begun again on the account that is in use (`account::Held`).
+    held: Option<account::Held>,
+    /// The name of the account that the agent is being begun again on, from the asking until the session is up and the Thread says it once.
+    switching: Option<String>,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -799,6 +813,9 @@ impl Engine {
             still_starting_said: false,
             fetching_said: false,
             swap: None,
+            account: None,
+            held: None,
+            switching: None,
         }
     }
 
@@ -857,6 +874,7 @@ impl Engine {
             Ev::Resize(width) => self.width = width,
             Ev::LoginDone(result) => self.login_over(result, &mut out),
             Ev::NotRead(line) => self.not_read(&line, &mut out),
+            Ev::Restarted(result) => self.restarted(result, &mut out),
         }
         out
     }

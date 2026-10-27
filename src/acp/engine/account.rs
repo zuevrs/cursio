@@ -1,0 +1,149 @@
+//! Which account the agent's process runs on, and beginning it again when the account in use is another.
+//!
+//! What account an agent works on is in its environment (`CLAUDE_CONFIG_DIR`, `CODEX_HOME` ...), and an environment is fixed when a
+//! process starts (`cli::start_agent_in`). `Switch account` on a Thread that hit a rate limit, `cursio account use` and the rotation of
+//! `accounts::on_rate_limit_in` all do one thing: they write the store of the account profiles, which no process that runs reads
+//! again. So the engine looks at the store itself when a turn is about to begin, and when the account in use is not the one the process
+//! was begun with it asks for the process to be begun again (`Out::Restart`), in a new session, and the turn goes when that is up.
+//! The doors are many (a message, a retry, a turn that waited, a report of a helper); the one look is in `begin_turn`, so none is missed.
+
+use super::*;
+
+/// What the engine looks at to see that the account moved.
+pub(super) struct Watch {
+    /// Where the profiles are (`accounts::accounts_dir`, or a folder of a test).
+    base: PathBuf,
+    /// The agent whose profiles they are.
+    product: crate::sessions::Product,
+    /// The folder that was put in the environment of the process that runs, as `cli::start_agent_in` told it; none when no profile was in
+    /// use when it began.
+    began_with: Option<PathBuf>,
+}
+
+/// A turn that waits for the agent to be begun again: what `begin_turn` was given.
+pub(super) struct Held {
+    prompt: Saying,
+    echo: bool,
+    announce: bool,
+}
+
+/// What the Thread says, once, where the agent was begun again on another account.
+pub(super) fn switched_words(name: &str) -> String {
+    format!("Switched to the account {name}. The agent starts a new session here: it does not remember the turns above.")
+}
+
+impl Engine {
+    /// Tells the engine where the account profiles are, which agent they are for and what the process that runs was begun with: an agent
+    /// that has no profiles, or whose account the person set in the environment of their own, is not watched and is never begun again.
+    pub(crate) fn watch_account(&mut self, base: PathBuf, product: crate::sessions::Product, began_with: Option<PathBuf>) {
+        self.account = Some(Watch { base, product, began_with });
+    }
+
+    /// Tells the engine what the process that runs was begun with, when it was begun again for another reason than an account (a sign-in
+    /// at the terminal, the fall back of omp): the account in use that the new one read is the one it is on.
+    pub(crate) fn began_with(&mut self, dir: Option<PathBuf>) {
+        if let Some(watch) = self.account.as_mut() {
+            watch.began_with = dir;
+        }
+    }
+
+    /// Where the profiles are that the engine looks at: the folder it was told (`watch_account`), and for an agent that is not looked at, the person's own.
+    pub(super) fn accounts_base(&self) -> PathBuf {
+        self.account.as_ref().map_or_else(crate::accounts::accounts_dir, |watch| watch.base.clone())
+    }
+
+    /// The folder of the account that is in use now, when the process that runs was begun with another. Where the store says none (it has
+    /// no profile in use, or no store) the process stays as it is: nothing was switched to.
+    pub(super) fn account_moved(&self) -> Option<PathBuf> {
+        let watch = self.account.as_ref()?;
+        let (_, now) = crate::accounts::active_env_in(&watch.base, watch.product, 0)?;
+        (watch.began_with.as_ref() != Some(&now)).then_some(now)
+    }
+
+    /// Holds a turn back, and asks for the agent to be begun again on the account that is in use (`restart_for_account`): the turn is
+    /// the first of the new session, and begins when it is up (`begin_held`).
+    pub(super) fn hold_for_account(&mut self, prompt: Saying, echo: bool, announce: bool, to: &Path, out: &mut Vec<Out>) {
+        self.held = Some(Held { prompt, echo, announce });
+        self.restart_for_account(to, out);
+    }
+
+    /// Begins the turn that waited, now that the agent is up on the account that is in use. It does not look at the account again: a turn
+    /// is held at most once, whatever the store says.
+    pub(super) fn begin_held(&mut self, out: &mut Vec<Out>) -> bool {
+        let Some(Held { prompt, echo, announce }) = self.held.take() else {
+            return false;
+        };
+        self.start_turn(prompt, echo, announce, out);
+        true
+    }
+
+    /// Asks for the agent to be begun again, in a new session, on the account `to`. What belongs to the session that is left is let go of
+    /// (as for the omp that falls back: `fallback_to_omp_acp`), and what the Thread shows is kept: the rows, the queue of what waits and the
+    /// draft are not touched, and the window is told nothing of it until the new session is up (a `Hello` that is not ready would take back
+    /// the quiet notes of the rows above).
+    fn restart_for_account(&mut self, to: &Path, out: &mut Vec<Out>) {
+        self.switching = Some(to.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default());
+        self.session = None;
+        // The new session is a new one, not the one that was gone back to or forked at the start.
+        self.opts.resume = None;
+        self.opts.fork = None;
+        self.forked = None;
+        // What was asked of the session that is left is not answered by the one that comes: nothing of it is taken back later.
+        self.changes.clear();
+        self.last_usage = None;
+        self.replaying = false;
+        self.replayed = 0;
+        self.first_printed.clear();
+        self.log.clear();
+        self.stays = false;
+        self.retry_at = None;
+        self.retries = 0;
+        // Another account is another sign-in: one that is not made is asked for, as at a first start.
+        self.signed_in = false;
+        self.fetching_said = false;
+        // The context that the ring shows is the old session's: it is of nothing used until the new session says. Not kept for a window that
+        // comes later (`chat.usage` is none), so that what the end of a turn says of the usage is still learned.
+        if let Some(chat::Event::Usage { size, .. }) = self.chat.usage.take() {
+            out.push(Out::Chat(chat::Event::Usage { used: 0, size, cost: None }));
+        }
+        self.tell(
+            Told { state: Some(AgentState::Working), activity: Some("Switching account\u{2026}".to_string()), ..Told::default() },
+            out,
+        );
+        // No request has the id 0: the one that is made when the new agent is there (`initialize`) takes its place.
+        self.enter(Phase::Init(0));
+        out.push(Out::Restart);
+    }
+
+    /// The agent was begun again, or could not be run. Where it was, `initialize` goes to the new one: what is asked of an agent is asked
+    /// of each connection again. Where it was not, there is no way on: the account that was asked for is not the one that the old process
+    /// runs on, and the turn is not run on it in silence.
+    pub(super) fn restarted(&mut self, result: Result<Option<PathBuf>, String>, out: &mut Vec<Out>) {
+        if self.phase != Phase::Init(0) {
+            return;
+        }
+        match result {
+            Ok(began_with) => {
+                self.began_with(began_with);
+                self.initialize(out);
+            }
+            Err(why) => {
+                let name = self.switching.take().unwrap_or_default();
+                self.held = None;
+                self.fatal(format!("switching to the account {name} failed: {why}"), out);
+            }
+        }
+    }
+
+    /// Says, once the new session is up, that the agent was begun again on another account. After the `Hello`, not before: a Thread takes
+    /// back the quiet notes that it was told while it started, and this is for good.
+    pub(super) fn say_switched(&mut self, out: &mut Vec<Out>) {
+        let Some(name) = self.switching.take() else {
+            return;
+        };
+        let words = switched_words(&name);
+        let shown = self.look.dim(&words);
+        self.note(out, &shown);
+        self.window(out, chat::Event::Note { text: words, bad: false });
+    }
+}

@@ -41,6 +41,7 @@ mod goal_dropped;
 mod held_wakes_dropped;
 mod omp_windows;
 mod roster_thousands;
+mod account_restart;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {
@@ -80,6 +81,8 @@ pub(super) struct Talk {
     pub(super) exit: Option<i32>,
     /// The sign-ins it asked to have run at the terminal, with what each adds.
     pub(super) logins: Vec<Added>,
+    /// How many times it asked for the agent to be begun again (`Out::Restart`): the test answers it, or not, with `Ev::Restarted`.
+    pub(super) restarts: usize,
 }
 
 impl Talk {
@@ -93,6 +96,7 @@ impl Talk {
             chat: Vec::new(),
             exit: None,
             logins: Vec::new(),
+            restarts: 0,
         }
     }
 
@@ -106,6 +110,7 @@ impl Talk {
                 Out::Chat(event) => self.chat.push(event),
                 Out::Exit(code) => self.exit = Some(code),
                 Out::Login { args, env } => self.logins.push((args, env)),
+                Out::Restart => self.restarts += 1,
             }
         }
     }
