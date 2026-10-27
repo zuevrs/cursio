@@ -79,6 +79,9 @@ mod glide;
 mod govern;
 mod handoff_bar;
 mod mermaid;
+// The list of agents that a Thread is switched with: one list, three ways in (the row `Agent` of the model's menu, the name in the pane's head, the
+// row over the field of an empty Thread), `build77_thread_first`.
+pub(crate) mod agent_list;
 mod model_menu;
 mod model_search;
 mod motion;
@@ -710,6 +713,9 @@ pub enum ChatEvent {
     FamilyChoose(u32, crate::family::Press),
     /// A session of omp was chosen in the window of its sessions (`omp_sheets`): the window goes back to it, in a new tab.
     ResumeOmp(Box<crate::sessions::Past>),
+    /// A row of the list of agents was pressed (`agent_list`): the agent's catalogue id, and whether the alt key was held, which asks for the work to go
+    /// to a new tab as a hand-off does and not to continue in this pane (`Workspace::pick_agent`).
+    PickAgent { id: String, alt: bool },
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}

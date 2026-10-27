@@ -314,7 +314,7 @@ impl Workspace {
     /// composer state of the old view, and either arming `prelude` for the next user message or sending `first_prompt` once the new
     /// session is ready. Shared by `switch_agent_in_pane` and `restart_pane_from`.
     #[allow(clippy::too_many_arguments)]
-    fn replace_chat_in_pane(
+    pub(super) fn replace_chat_in_pane(
         &mut self,
         id: PaneId,
         command: &str,
@@ -341,7 +341,10 @@ impl Workspace {
                 for item in items {
                     terminal.chat_put(item.clone(), cx);
                 }
-                terminal.chat_put(chat::Item::Note { text: note, bad: false }, cx);
+                // A switch of the agent in a Thread that has said nothing has no line to leave: there is nothing above it.
+                if !note.is_empty() {
+                    terminal.chat_put(chat::Item::Note { text: note, bad: false }, cx);
+                }
             });
         }
         self.chat_changed(new_pane, window, cx);
@@ -678,7 +681,7 @@ fn unsent_brief_words(saved: Option<&Path>) -> String {
     }
 }
 
-fn chat_is_working(log: &chat::ChatLog) -> bool {
+pub(super) fn chat_is_working(log: &chat::ChatLog) -> bool {
     !log.over && (log.working.is_some() || log.asked().is_some())
 }
 

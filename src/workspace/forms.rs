@@ -26,6 +26,9 @@ impl Workspace {
             // Whether the head of the pane has a hand-off door for this chat's agent: the row over the field of the empty Thread shows the agent
             // as that door, or as plain words where there is none.
             let door = workspace.clone();
+            // The agents this Thread can be switched to (`chat_ui::agent_list`): the row `Agent` of the model's menu and the door at the name of the
+            // agent both open it, and the window is the one that knows who is ready.
+            let agents = workspace.clone();
             // What the chip over the field says of the branch of the folder this pane is in (the window asks GitHub and git for it).
             let branch = workspace.clone();
             chat.update(cx, |chat, cx| {
@@ -42,7 +45,8 @@ impl Workspace {
                     }),
                     cx,
                 );
-                chat.set_door_source(std::rc::Rc::new(move |cx: &gpui_kit::App| door.upgrade().is_some_and(|workspace| workspace.read(cx).has_door(id, cx))));
+                chat.set_door_source(std::rc::Rc::new(move |cx: &gpui_kit::App| door.upgrade().is_some_and(|workspace| workspace.read(cx).has_head_door(id, cx))));
+                chat.set_agents_source(std::rc::Rc::new(move |cx: &gpui_kit::App| agents.upgrade()?.read(cx).agent_list_for(id, cx)));
                 chat.set_branch_source(std::rc::Rc::new(move |cx: &gpui_kit::App| branch.upgrade()?.read(cx).branch_chip_of(id)));
                 chat.set_machine(self.machine.clone(), cx);
                 chat.set_plugin_actions(super::plugins::composer_actions_of(&self.plugins), cx);
@@ -56,7 +60,12 @@ impl Workspace {
                 ChatEvent::ResumeThread(session) => this.resume_ended_thread(id, session.clone(), window, cx),
                 ChatEvent::ForkThread(session) => this.fork_thread_here(id, session.clone(), window, cx),
                 // The agent's name in the row over the field of the empty Thread opens the door that the name in the head opens, under itself.
-                ChatEvent::HandOff(at) => this.open_hand_off_door(id, *at, window, cx),
+                ChatEvent::HandOff(at) => this.open_head_door(id, *at, window, cx),
+                // A row of the list of agents: the Thread goes on with that agent in this pane (or, with the alt key, in a new tab).
+                ChatEvent::PickAgent { id: agent, alt } => {
+                    this.note_focus(id, cx);
+                    this.pick_agent(id, agent, *alt, window, cx);
+                }
                 // The chip over the field that says where the branch stands: the Branch view, in the panel or as a popover from the chip.
                 ChatEvent::Branch(from) => this.branch_open(id, *from, window, cx),
                 ChatEvent::ForkFrom(ix) => {

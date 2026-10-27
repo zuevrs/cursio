@@ -6,10 +6,14 @@
 //! (`Terminal::seed_chat_meta`) in the same turn that makes it, so that the window never shows the pane's shell, or the start line typed in
 //! it, for a frame. Where no agent is found the Thread opens with no agent (`ChatLog::agentless`) and its room says so.
 
+use super::handoff::chat_is_working;
 use super::*;
 use crate::catalogue::{self, Kind as EntryKind};
+use crate::chat;
+use crate::chat_ui::agent_list::{self, AgentList, AgentRow, Changed, PickAgent};
 use crate::config::NewTabOpens;
 use crate::controls::{no_agent_found_line, AgentKind, Host};
+use crate::sessions::Product;
 
 /// How many projects the memory of the last agent keeps.
 const MOST: usize = 40;
@@ -78,6 +82,66 @@ pub(super) fn agent_for_new_thread<'a>(
         .filter(|id| !id.is_empty())
         .and_then(|id| entries.iter().filter(usable).find(|entry| entry.id == id))
         .or_else(|| catalogue::default_of(entries, config, state_of))
+}
+
+/// What a Thread that is a Manager says when it is asked to go on with another agent: its helpers were started from it and report to it.
+const MANAGER_LINE: &str = "This Thread is a Manager and stays with its agent: its helpers report to it. Open a new Thread to work with another agent";
+
+/// Whether something was said in a conversation: a message of the person's or of the agent's, or something the agent did. A Thread that has only
+/// its notes is empty, and a switch of the agent in it needs no brief.
+pub(super) fn said_something(log: &chat::ChatLog) -> bool {
+    log.items.iter().any(|item| matches!(item, chat::Item::User { .. } | chat::Item::Said(_) | chat::Item::Tool(_) | chat::Item::Plan(_) | chat::Item::Ask(_)))
+}
+
+/// Whether an entry of the catalogue is the agent that a conversation names: by its name in any case, by its id, or as the same program (the
+/// agent says `Claude` where the catalogue says `Claude Code`).
+pub(super) fn same_agent(entry: &catalogue::Entry, who: &str) -> bool {
+    let who = who.trim();
+    if who.is_empty() {
+        return false;
+    }
+    if entry.name.eq_ignore_ascii_case(who) || catalogue::slug(who) == entry.id {
+        return true;
+    }
+    matches!((Product::named(&entry.name), Product::named(who)), (Some(one), Some(other)) if one == other)
+}
+
+/// The list of agents for a Thread that is with `who`: every agent of the catalogue that speaks to a Thread, the default first where it can start
+/// and then the ones that are ready, those that wait for a sign-in, those that are only found, and last the ones that are not here, each with
+/// the line that installs it. The agent in use is ticked; one that is not in the catalogue (`who` names a program of its own) stands first, ticked.
+/// `left_of` is how much of its plan an agent has told it has left, where it has.
+pub(super) fn agent_rows(
+    entries: &[catalogue::Entry],
+    config: &Config,
+    who: &str,
+    state_of: &dyn Fn(&catalogue::Entry) -> catalogue::State,
+    left_of: &dyn Fn(&catalogue::Entry) -> Option<String>,
+) -> AgentList {
+    let mut listed: Vec<(&catalogue::Entry, catalogue::State, bool)> =
+        entries.iter().filter(|entry| entry.kind == EntryKind::Acp).map(|entry| (entry, state_of(entry), catalogue::is_default(entry, config))).collect();
+    // The default leads only where it can be started: one that is not installed has no place at the head of what can be chosen.
+    listed.sort_by_key(|(_, state, default)| (!(*default && state.can_start()), state.rank()));
+    let mut in_use_found = false;
+    let mut rows: Vec<AgentRow> = listed
+        .into_iter()
+        .map(|(entry, state, default)| {
+            let in_use = same_agent(entry, who);
+            in_use_found |= in_use;
+            let hint = entry.how_to_install.first().map(|hint| hint.command.clone());
+            let (detail, install) = if state.can_start() {
+                (super::palette::thread_row_detail(state.word(), default, left_of(entry).as_deref(), &catalogue::shown_line(&entry.command)), None)
+            } else {
+                (hint.as_ref().map_or_else(|| "not installed".to_string(), |line| format!("not installed \u{b7} {line}")), hint)
+            };
+            AgentRow { id: entry.id.clone(), name: entry.name.clone(), detail, in_use, install }
+        })
+        .collect();
+    let who = who.trim();
+    if !in_use_found && !who.is_empty() {
+        rows.insert(0, AgentRow { id: String::new(), name: who.to_string(), detail: "in use".to_string(), in_use: true, install: None });
+    }
+    let current = rows.iter().find(|row| row.in_use).map(|row| row.name.clone()).unwrap_or_default();
+    AgentList { rows, current, carries: false, local: true }
 }
 
 impl Workspace {
@@ -160,7 +224,122 @@ impl Workspace {
             terminal.update(cx, |terminal, cx| terminal.seed_agentless(folder, cx));
         }
         self.chat_changed(pane, window, cx);
+        // The list of agents is open at once, on the lines that install them: the Thread has none, and that is what it is for.
+        let at = self.head_door_at(pane);
+        self.open_agents_door(pane, at, window, cx);
         pane
+    }
+
+    /// Whether the pane holds a Thread whose agent can be changed from here: a conversation on this computer (the agents of another computer are not
+    /// looked into from here), and not omp's own screen.
+    pub(super) fn is_switchable_thread(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
+        self.machine.is_none()
+            && self.panes.get(&id).is_some_and(|pane| {
+                let terminal = pane.terminal.read(cx);
+                !terminal.tsp && terminal.chat().is_some()
+            })
+    }
+
+    /// The list of agents of the Thread in a pane (`agent_rows`), with what goes along where something was said in it. None where the Thread is not
+    /// to be switched from here (`is_switchable_thread`). A Manager has the list too: its choice is answered with a line.
+    pub(super) fn agent_list_for(&self, id: PaneId, cx: &gpui_kit::App) -> Option<AgentList> {
+        if !self.is_switchable_thread(id, cx) {
+            return None;
+        }
+        let terminal = self.panes.get(&id)?.terminal.read(cx);
+        let log = terminal.chat()?;
+        let merged = catalogue::merged(&self.config);
+        let dirs = agents::search_dirs();
+        let state_of = |entry: &catalogue::Entry| catalogue::standing(entry, &dirs, &self.found);
+        let left_of = |entry: &catalogue::Entry| crate::limits::said_for(&entry.name).as_ref().and_then(crate::limits::left_words);
+        Some(agent_rows(&merged.entries, &self.config, &log.who, &state_of, &left_of))
+    }
+
+    /// The list of agents as a popover, to stand in the slot of the pane's menu (`Door::Agents`): a row is a choice (`pick_agent`, which puts the
+    /// popover away first), and the switch of what goes along is the one that a hand-off had.
+    pub(super) fn agents_popup(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<PopupMenu>> {
+        let list = self.agent_list_for(id, cx)?;
+        let chat = self.panes.get(&id).and_then(|pane| pane.chat.clone());
+        // The changes a level carries are read before the list is shown, so that they are there when an agent is chosen.
+        if let Some(chat) = &chat {
+            chat.update(cx, |chat, cx| chat.prepare_handoff(cx));
+        }
+        let this = cx.entity().downgrade();
+        let pick: PickAgent = {
+            let this = this.clone();
+            Rc::new(move |agent: &str, alt: bool, window: &mut Window, cx: &mut gpui_kit::App| {
+                let agent = agent.to_string();
+                this.update(cx, |this, cx| {
+                    this.close_pane_menu(window, cx);
+                    this.pick_agent(id, &agent, alt, window, cx);
+                })
+                .ok();
+            })
+        };
+        let changed: Changed = Rc::new(move |cx: &mut gpui_kit::App| {
+            this.update(cx, |_, cx| cx.notify()).ok();
+        });
+        let theme = self.theme;
+        Some(PopupMenu::build(window, cx, move |menu, _, _| agent_list::fill_menu(menu, &list, chat, pick, changed, theme)))
+    }
+
+    /// Notes that `agent` is the one used last in the project of `dir`: a new Thread there takes it.
+    fn note_agent_used(&mut self, dir: Option<&Path>, agent: &str, cx: &mut Context<Self>) {
+        if let Some(root) = self.project_root_of(dir)
+            && self.projects.agents.note(&root, agent)
+        {
+            self.touch(cx);
+        }
+    }
+
+    /// A row of the list of agents was chosen for the Thread in `pane`. Where the agent is not here, its install line is copied and said (nothing is
+    /// run). A Manager and a Thread at work are refused in a plain line. A Thread that has said nothing goes on with the agent at once, in the same
+    /// pane; one that has said something is handed to a new tab, as the door of the head always did.
+    pub(super) fn pick_agent(&mut self, pane: PaneId, agent: &str, _alt: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((who, working, said, cwd)) = self.panes.get(&pane).and_then(|held| {
+            let terminal = held.terminal.read(cx);
+            let log = terminal.chat()?;
+            let cwd = terminal.cwd.clone().or_else(|| (!log.cwd.is_empty()).then(|| PathBuf::from(&log.cwd)));
+            Some((log.who.clone(), chat_is_working(log), said_something(log), cwd))
+        }) else {
+            return;
+        };
+        let merged = catalogue::merged(&self.config);
+        let Some(entry) = merged.entries.iter().find(|entry| entry.id == agent && entry.kind == EntryKind::Acp).cloned() else { return };
+        if same_agent(&entry, &who) {
+            return;
+        }
+        let dirs = agents::search_dirs();
+        if !catalogue::standing(&entry, &dirs, &self.found).can_start() {
+            match entry.how_to_install.first() {
+                Some(hint) => {
+                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(hint.command.clone()));
+                    self.say(pane, format!("{} is not installed. The line that installs it is copied: {}", entry.name, hint.command), false, cx);
+                }
+                None => self.say(pane, format!("{} is not installed, and Cursio does not know a line that installs it", entry.name), true, cx),
+            }
+            return;
+        }
+        if self.session.is_manager(pane) {
+            self.say(pane, MANAGER_LINE.to_string(), true, cx);
+            return;
+        }
+        if working {
+            let at_work = if who.trim().is_empty() { "This agent".to_string() } else { who.trim().to_string() };
+            self.say(pane, format!("{at_work} is at work: wait for the turn to end, or stop it first"), true, cx);
+            return;
+        }
+        if !said {
+            self.note_agent_used(cwd.as_deref(), &entry.id, cx);
+            self.replace_chat_in_pane(pane, &entry.start_line(), cwd, entry.name.clone(), &[], String::new(), None, None, window, cx);
+            return;
+        }
+        // A Thread that has said something is handed to the other agent in a new tab, as the door of the head always did; going on in this pane is the
+        // next item's.
+        match Product::named(&entry.name) {
+            Some(to) if self.source_of_pane(pane, cx).is_some() => self.hand_off_pane(pane, to, window, cx),
+            _ => self.say(pane, format!("{} cannot take the messages of this Thread from here", entry.name), true, cx),
+        }
     }
 }
 

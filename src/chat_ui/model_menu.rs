@@ -22,6 +22,7 @@
 mod inside;
 mod stand;
 
+use super::agent_list::AgentsSource;
 use super::effort_card::{self, CardEvent, EffortCard};
 use super::*;
 use inside::Inside;
@@ -42,6 +43,9 @@ pub(super) enum Part {
     Effort,
     /// Which model, and Fast mode where the agent has one.
     Model,
+    /// Which agent the Thread is with (`agent_list`): the first row of the menu where the window can switch the agent. It is no row of `rows`, which is
+    /// the plan of the agent's own settings; `ModelMenu` puts it at the top.
+    Agent,
 }
 
 impl Part {
@@ -51,6 +55,7 @@ impl Part {
             Part::Context => "Context",
             Part::Effort => "Effort",
             Part::Model => "Model",
+            Part::Agent => "Agent",
         }
     }
 
@@ -60,6 +65,7 @@ impl Part {
             Part::Context => "context",
             Part::Effort => "effort",
             Part::Model => "model",
+            Part::Agent => "agent",
         }
     }
 }
@@ -159,6 +165,8 @@ fn list_items(mut menu: PopupMenu, part: Part, control: &chat_options::ModelCont
         Part::Model => model_search::plan(control, query),
         Part::Effort => model_search::levels_plan(control),
         Part::Context => model_search::context_plan(control),
+        // The list of agents is not made here (`agent_list`): this arm is only for the match to be whole.
+        Part::Agent => Vec::new(),
     };
     let levels_id = control.levels_id.as_deref().unwrap_or("effort");
     let context_id = control.context.as_ref().map_or("context", |context| context.id.as_str());
@@ -209,6 +217,7 @@ fn least_width(part: Part, control: &chat_options::ModelControl) -> f32 {
         // whole menu of a chip (the agent has no other row), their list is as wide.
         Part::Effort if effort_card::takes_a_card(control) => effort_card::CARD_W,
         Part::Context | Part::Effort => CHOICE_MENU_MIN,
+        Part::Agent => agent_list::WIDTH,
     }
 }
 
@@ -236,6 +245,29 @@ pub(super) fn list_menu(
     }
 }
 
+/// The list of agents as the list that opens beside the row `Agent` (`agent_list::fill_menu`): what the window says of the agents now, a pick told to the
+/// Thread as `ChatEvent::PickAgent` (the window does the rest), and the menu itself told to draw again where the switch of what goes along was used.
+fn agent_side(source: AgentsSource, live: LiveTheme, view: &WeakEntity<ChatView>) -> SideList {
+    let view = view.clone();
+    Rc::new(move |menu: PopupMenu, _: &mut Window, cx: &mut Context<PopupMenu>| -> PopupMenu {
+        let Some(list) = source(cx) else { return menu };
+        let pick: agent_list::PickAgent = {
+            let view = view.clone();
+            Rc::new(move |id: &str, alt: bool, _: &mut Window, cx: &mut App| {
+                view.update(cx, |_, cx| cx.emit(ChatEvent::PickAgent { id: id.to_string(), alt })).ok();
+            })
+        };
+        let changed: agent_list::Changed = {
+            let this = cx.entity().downgrade();
+            Rc::new(move |cx: &mut App| {
+                this.update(cx, |_, cx| cx.notify()).ok();
+            })
+        };
+        let menu = menu.max_h(px(360.0)).scrollable(true);
+        agent_list::fill_menu(menu, &list, view.upgrade(), pick, changed, live.get())
+    })
+}
+
 /// The list that is open beside a row.
 struct Side {
     /// Which row of the first menu it belongs to.
@@ -249,8 +281,13 @@ struct Side {
 pub(super) struct ModelMenu {
     focus: FocusHandle,
     control: Arc<chat_options::ModelControl>,
-    /// The rows of the parts. An agent that has a block for its levels has no row of `Effort` among them.
+    /// The rows of the parts. An agent that has a block for its levels has no row of `Effort` among them, and a Thread that can be switched to
+    /// another agent has the row `Agent` first.
     rows: Vec<Row>,
+    /// Where the list of agents comes from, where the window can switch the agent of this Thread (`agent_list`), and the agent the Thread was with when
+    /// the row said its name last: the list is read again only when that changes, not at each draw.
+    agents: Option<AgentsSource>,
+    agent_who: String,
     extras: Rc<Vec<Extra>>,
     /// The levels of an agent that has an order for them (`effort_card::takes_a_card`), which stand under all the rows as one block of the panel:
     /// the body of the card that stood beside the row of `Effort`. It is made with the menu and lasts as long as the menu is open.
@@ -283,12 +320,19 @@ impl ModelMenu {
     pub(super) fn new(
         control: Arc<chat_options::ModelControl>,
         extras: Rc<Vec<Extra>>,
+        agents: Option<AgentsSource>,
         live: LiveTheme,
         view: WeakEntity<ChatView>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let mut rows = rows(&control);
+        // The row of the agent is the first of all: it says who the Thread is with, and its list is the one that switches it.
+        let mut agent_who = String::new();
+        if let Some(list) = agents.as_ref().and_then(|source| source(cx)) {
+            rows.insert(0, Row { part: Part::Agent, value: list.current });
+            agent_who = view.upgrade().and_then(|chat| chat.read(cx).terminal.read(cx).chat().map(|log| log.who.clone())).unwrap_or_default();
+        }
         // Levels that go from less to more stand under the rows as a slider and are no row: the plan (`rows`) says Effort, and the menu leaves it out.
         let (block, _block_events) = if effort_card::takes_a_card(&control) {
             rows.retain(|row| row.part != Part::Effort);
@@ -311,6 +355,8 @@ impl ModelMenu {
             focus: cx.focus_handle(),
             control,
             rows,
+            agents,
+            agent_who,
             extras,
             block,
             _block_events,
@@ -336,6 +382,17 @@ impl ModelMenu {
         let mut fresh = rows(&live);
         if self.block.is_some() {
             fresh.retain(|row| row.part != Part::Effort);
+        }
+        if self.rows.first().is_some_and(|row| row.part == Part::Agent) {
+            // The agent can change while the menu is open (a pick in an empty Thread switches the pane): the name is read again then, and the row stays.
+            let mut name = self.rows[0].value.clone();
+            if log.who != self.agent_who {
+                if let Some(list) = self.agents.as_ref().and_then(|source| source(cx)) {
+                    name = list.current;
+                }
+                self.agent_who = log.who.clone();
+            }
+            fresh.insert(0, Row { part: Part::Agent, value: name });
         }
         if fresh.len() == self.rows.len() && fresh.iter().zip(&self.rows).all(|(now, was)| now.part == was.part) {
             self.rows = fresh;
@@ -390,6 +447,14 @@ impl ModelMenu {
             return;
         }
         let build: SideList = match (self.part_at(at), self.extra_at(at)) {
+            (Some(Part::Agent), _) => match &self.agents {
+                Some(source) => agent_side(source.clone(), self.live.clone(), &self.view),
+                None => {
+                    self.close_side(window, cx);
+                    cx.notify();
+                    return;
+                }
+            },
             (Some(part), _) => Rc::new(list_menu(part, &self.control, self.live.clone(), &self.view)),
             (None, Some(Extra { how: How::List(menu, _), .. })) => menu.clone(),
             _ => {
@@ -667,6 +732,8 @@ impl Render for ModelMenu {
             also: Option<String>,
             label: SharedString,
             value: SharedString,
+            /// The agent whose mark stands before the value: the row `Agent` only.
+            mark: Option<String>,
             chevron: bool,
             rule: bool,
         }
@@ -677,6 +744,7 @@ impl Render for ModelMenu {
                 also: None,
                 label: SharedString::from(row.part.label()),
                 value: SharedString::from(row.value.clone()),
+                mark: (row.part == Part::Agent).then(|| row.value.clone()),
                 chevron: true,
                 // The rule that sets the model apart from what is chosen about it.
                 rule: ix > 0 && row.part == Part::Model,
@@ -688,6 +756,7 @@ impl Render for ModelMenu {
                 also: extra.words.also.clone(),
                 label: SharedString::from(extra.words.label.clone()),
                 value: SharedString::from(extra.words.value.clone()),
+                mark: None,
                 chevron: matches!(extra.how, How::List(..)),
                 // The second hairline: what the agent is set to besides the model, apart from the model.
                 rule: place == 0 && !self.rows.is_empty(),
@@ -698,10 +767,15 @@ impl Render for ModelMenu {
             if row.rule {
                 items.push(design::divider(&theme, Tone::Floating).my(gpui_kit::px(2.0)).into_any_element());
             }
-            let Shown { key, also, label, value, chevron, .. } = row;
+            let Shown { key, also, label, value, mark, chevron, .. } = row;
             let open = self.side.as_ref().filter(|side| side.at == ix).map(|side| side.menu.clone().into_any_element());
             let lit = self.lit == Some(ix);
             let value = div().min_w_0().truncate().text_color(theme.text_dim).child(value);
+            // The agent's own mark, as the chip over the field has it, stands before its name.
+            let mark = mark.map(|name| {
+                let tile = widgets::disc(14.0, crate::mark::auto_rgb(&name), agent_list::face_of(&name), None, theme);
+                named(div().flex_none().child(tile), || "chat-model-row-agent-mark".to_string())
+            });
             let tail = div()
                 .flex_1()
                 .min_w_0()
@@ -709,6 +783,7 @@ impl Render for ModelMenu {
                 .items_center()
                 .justify_end()
                 .gap(px(S1))
+                .children(mark)
                 .child(value)
                 .when(chevron, |this| this.child(div().flex_none().child(glyph(assets::CHEVRON_RIGHT, crate::controls::ICON_SMALL, theme.text_faint))));
             let line = div()
@@ -833,6 +908,7 @@ pub(super) struct ModelMenuButton {
     anchor: Anchor,
     control: Arc<chat_options::ModelControl>,
     extras: Rc<Vec<Extra>>,
+    agents: Option<AgentsSource>,
     live: LiveTheme,
     view: WeakEntity<ChatView>,
     on_open_change: Option<OpenChange>,
@@ -848,7 +924,13 @@ impl ModelMenuButton {
         live: LiveTheme,
         view: &WeakEntity<ChatView>,
     ) -> Self {
-        ModelMenuButton { id: id.into(), button, anchor, control: Arc::new(control.clone()), extras, live, view: view.clone(), on_open_change: None }
+        ModelMenuButton { id: id.into(), button, anchor, control: Arc::new(control.clone()), extras, agents: None, live, view: view.clone(), on_open_change: None }
+    }
+
+    /// Where the list of agents comes from, for a Thread that the window can switch to another agent: the menu has the row `Agent` first.
+    pub(super) fn agents(mut self, source: Option<AgentsSource>) -> Self {
+        self.agents = source;
+        self
     }
 
     pub(super) fn on_open_change(mut self, callback: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Self {
@@ -860,7 +942,7 @@ impl ModelMenuButton {
 impl RenderOnce for ModelMenuButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| HostState::default());
-        let (control, extras, live, view) = (self.control, self.extras, self.live, self.view);
+        let (control, extras, agents, live, view) = (self.control, self.extras, self.agents, self.live, self.view);
         Popover::new(SharedString::from(format!("popover:{:?}", self.id)))
             .appearance(false)
             .overlay_closable(false)
@@ -872,7 +954,7 @@ impl RenderOnce for ModelMenuButton {
                 if let Some(menu) = state.read(cx).menu.clone() {
                     return menu;
                 }
-                let menu = cx.new(|cx| ModelMenu::new(control.clone(), extras.clone(), live.clone(), view.clone(), window, cx));
+                let menu = cx.new(|cx| ModelMenu::new(control.clone(), extras.clone(), agents.clone(), live.clone(), view.clone(), window, cx));
                 state.update(cx, |state, _| state.menu = Some(menu.clone()));
                 menu.focus_handle(cx).focus(window, cx);
                 // Weak handles: the listener lives as long as the menu, which the state owns, and a strong one would close a cycle.

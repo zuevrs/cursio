@@ -945,8 +945,10 @@ impl Workspace {
         let group = SharedString::from(format!("pane-{id}"));
         // The door of a hand-off, which is the name of the agent in the head: where there is one, and where it opens (design points, as
         // the rest of the head is: under the tile, a hair below the head).
-        let door = self.has_door(id, cx);
+        let door = self.has_head_door(id, cx);
         let door_at = self.head_door_at(id);
+        // What the door says it does: in a Thread the name opens the list of agents the Thread can go on with; on an agent's own screen it is a hand-off.
+        let door_words = if self.is_switchable_thread(id, cx) { "Switch agent\u{2026}" } else { "Hand off to\u{2026}" };
         // While a menu of this pane is open (its hand-off door or its head's menu) its tips would stand over the menu.
         let menu_open = self.pane_menu.as_ref().is_some_and(|menu| menu.pane == id);
         let multiple = self.layout.panes.len() > 1;
@@ -1165,9 +1167,9 @@ impl Workspace {
                             // ellipsis leaves room for it).
                             .when(door, |name| {
                                 // The words and the caret say who it is, not what a press on them does: the tooltip says it.
-                                name.when(!menu_open, |name| name.tooltip(widgets::tip("Hand off to\u{2026}", None, None, theme))).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                name.when(!menu_open, |name| name.tooltip(widgets::tip(door_words, None, None, theme))).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                     cx.stop_propagation();
-                                    this.open_hand_off_door(id, door_at, window, cx);
+                                    this.open_head_door(id, door_at, window, cx);
                                 }))
                             })
                             .on_drag(DraggedPane { id, label: drag_label }, {

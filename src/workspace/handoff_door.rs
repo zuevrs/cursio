@@ -26,6 +26,9 @@ pub(super) enum Door {
     Pane(PaneId),
     /// A session that is over, from its row in the list: it is read from its file, and all of it goes along.
     Row(Box<sessions::Past>),
+    /// The Thread in a pane, which goes on with another agent in the same pane: the list of agents of `chat_ui::agent_list`, with what goes along
+    /// under it. The Thread's own menu (the row `Agent`) and the name of the agent in its room open the same list.
+    Agents(PaneId),
 }
 
 /// What the door is made of.
@@ -141,9 +144,15 @@ impl Workspace {
             .or_else(|| self.panes.get(&id)?.held().and_then(|held| Product::named(&held.agent)))
     }
 
-    /// Whether the agent in a pane has a door: it is an agent that a session is read from, and there is another one that can be started.
+    /// Whether the agent in a pane has a door of a hand-off: it is an agent that a session is read from, and there is another one that can be started.
     pub(super) fn has_door(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
         self.door_product(id, cx).is_some_and(|product| !self.hand_off_targets(Some(product)).is_empty())
+    }
+
+    /// Whether the name of the agent in the pane's head, and in the row over the field of an empty Thread, is a door: a Thread that can be
+    /// switched to another agent has the list of agents (`is_switchable_thread`) always, and any other pane has the door of a hand-off where it has one.
+    pub(super) fn has_head_door(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
+        self.is_switchable_thread(id, cx) || self.has_door(id, cx)
     }
 
     /// Where the door of a hand-off for a pane opens under its head: under the tile, a hair below the head.
@@ -163,6 +172,26 @@ impl Workspace {
         let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) else { return };
         let at = self.head_door_at(id);
         self.open_hand_off_door(id, at, window, cx);
+    }
+
+    /// What the name of the agent in a pane's head opens, and the row over the field of an empty Thread: the list of agents for a Thread that
+    /// can be switched (`open_agents_door`), the door of a hand-off for any other pane.
+    pub(super) fn open_head_door(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_switchable_thread(id, cx) {
+            self.open_agents_door(id, at, window, cx);
+        } else {
+            self.open_hand_off_door(id, at, window, cx);
+        }
+    }
+
+    /// Opens the list of agents that the Thread in a pane can go on with (`agent_list`), with its top left at `at`. The keyboard goes to it, to be
+    /// given back when it is closed.
+    pub(super) fn open_agents_door(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.is_switchable_thread(id, cx) {
+            return;
+        }
+        self.note_focus(id, cx);
+        self.open_door(Door::Agents(id), at, window, cx);
     }
 
     /// Opens the door of the agent in a pane, with its top left at `at`. The keyboard goes to it, to be given back when it is closed.
@@ -190,28 +219,36 @@ impl Workspace {
         let (pane, from, chat) = match &door {
             Door::Pane(id) => (Some(*id), self.door_product(*id, cx), self.panes.get(id).and_then(|pane| pane.chat.clone())),
             Door::Row(past) => (self.tabs.get(self.active).map(|tab| tab.focused), Some(past.product), None),
+            Door::Agents(id) => (Some(*id), None, None),
         };
         let Some(pane) = pane else { return };
-        let targets = self.hand_off_targets(from);
-        if targets.is_empty() {
-            return;
-        }
-        // The changes a level carries are read before the door is shown, so that they are there when it is chosen.
-        if let Some(chat) = &chat {
-            chat.update(cx, |chat, cx| chat.prepare_handoff(cx));
-        }
-        let this = cx.entity().downgrade();
-        let pick = {
-            let (this, door) = (this.clone(), door.clone());
-            move |to: Product, window: &mut Window, cx: &mut gpui_kit::App| {
-                this.update(cx, |this, cx| this.door_pick(&door, to, at, window, cx)).ok();
+        let popup = if let Door::Agents(id) = &door {
+            match self.agents_popup(*id, window, cx) {
+                Some(popup) => popup,
+                None => return,
             }
+        } else {
+            let targets = self.hand_off_targets(from);
+            if targets.is_empty() {
+                return;
+            }
+            // The changes a level carries are read before the door is shown, so that they are there when it is chosen.
+            if let Some(chat) = &chat {
+                chat.update(cx, |chat, cx| chat.prepare_handoff(cx));
+            }
+            let this = cx.entity().downgrade();
+            let pick = {
+                let (this, door) = (this.clone(), door.clone());
+                move |to: Product, window: &mut Window, cx: &mut gpui_kit::App| {
+                    this.update(cx, |this, cx| this.door_pick(&door, to, at, window, cx)).ok();
+                }
+            };
+            let changed = move |cx: &mut gpui_kit::App| {
+                this.update(cx, |_, cx| cx.notify()).ok();
+            };
+            let spec = Spec { targets, chat, local: self.machine.is_none(), theme: self.theme };
+            door_menu(spec, pick, changed, window, cx)
         };
-        let changed = move |cx: &mut gpui_kit::App| {
-            this.update(cx, |_, cx| cx.notify()).ok();
-        };
-        let spec = Spec { targets, chat, local: self.machine.is_none(), theme: self.theme };
-        let popup = door_menu(spec, pick, changed, window, cx);
         let let_go = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| this.close_pane_menu(window, cx));
         let focus = popup.focus_handle(cx);
         window.focus(&focus, cx);
@@ -237,6 +274,8 @@ impl Workspace {
                 self.close_pane_menu(window, cx);
                 self.hand_off_row(past, to, window, cx);
             }
+            // The list of agents makes its own choice (`agents_popup`): a row of it is an agent of the catalogue, not a `Product`.
+            Door::Agents(_) => {}
         }
     }
 
@@ -245,6 +284,13 @@ impl Workspace {
         let (whose, from, chat) = match door {
             Door::Pane(id) => (format!("pane {id}"), self.door_product(*id, cx), self.panes.get(id).and_then(|pane| pane.chat.clone())),
             Door::Row(past) => (format!("session {}", past.id), Some(past.product), None),
+            Door::Agents(id) => {
+                let chat = self.panes.get(id).and_then(|pane| pane.chat.clone());
+                return match self.agent_list_for(*id, cx) {
+                    Some(list) => format!("agent list: open (pane {id}): {}\n", crate::chat_ui::agent_list::describe(&list, chat.as_ref().map(|chat| level_of(Some(chat), cx)))),
+                    None => format!("agent list: open (pane {id}): none\n"),
+                };
+            }
         };
         let names: Vec<String> = self.hand_off_targets(from).into_iter().map(|target| target.label).collect();
         let level = match &chat {

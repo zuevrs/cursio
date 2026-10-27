@@ -118,6 +118,8 @@ mod agent_door_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_door_never_tests;
 #[cfg(all(test, feature = "offscreen"))]
+mod agent_switch_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod tab_menu_card_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod close_leaks_tests;

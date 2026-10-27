@@ -381,10 +381,12 @@ fn the_agents_name_in_the_head_draws_its_chevron_at_rest_and_still_drags(cx: &mu
         assert!(!spots.contains_key("pane-head-door-92"), "width {width}: a pane with no door has no chevron");
     }
 
-    // Clicking the name with no move opens the hand-off door.
+    // Clicking the name with no move opens the door. Pane 91 is a Thread, and since `build77_thread_first` the name of a Thread is the door of the list of
+    // agents it can go on with (the hand-off door is for an agent's own screen, and for the palette's Hand Off This Session): the test pinned the
+    // hand-off door here, and says the new fact.
     super::popover_kit::click(cx, handle, "pane-head-", "pane-head-name-91");
-    let door_spots = super::popover_kit::spots(cx, handle, "handoff-door");
-    assert!(door_spots.contains_key("handoff-door"), "a click on the name opens the hand-off door");
+    let door_spots = super::popover_kit::spots(cx, handle, "agent-list");
+    assert!(door_spots.contains_key("agent-list"), "a click on the name of a Thread opens the list of agents");
     cx.update_window(handle, |_, window, cx| {
         workspace.update(cx, |ws, cx| ws.close_pane_menu(window, cx));
     })
