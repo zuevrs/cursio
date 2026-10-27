@@ -35,9 +35,10 @@ fn the_light_round_the_handle_swells_to_its_peak_and_is_back_to_what_it_keeps_by
     assert_eq!(swell(-0.1), 0.0);
     assert_eq!(swell(0.0), 0.0);
     let peak = (0..1000).map(|k| (k as f32 / 1000.0, swell(k as f32 / 1000.0))).fold((0.0, 0.0), |best, now| if now.1 > best.1 { now } else { best });
-    assert!((0.11..=0.17).contains(&peak.0) && peak.1 > 0.999, "the swell peaks at {peak:?}");
+    // MENDED for build64 (the profile of the light, `tools/prof.py`): the video's wings are widest at 0.2 s, not at 0.13 s.
+    assert!((0.17..=0.23).contains(&peak.0) && peak.1 > 0.999, "the swell peaks at {peak:?}");
     let half = falls_to(SWELL_PEAK, 0.5, swell);
-    assert!((0.22..=0.30).contains(&half), "the swell is half gone at {half} s");
+    assert!((0.31..=0.39).contains(&half), "the swell is half gone at {half} s");
     assert_eq!(swell(SWELL_END), 0.0);
     assert_eq!(swell(2.0), 0.0);
 }
@@ -106,8 +107,8 @@ fn the_sparkles_are_a_burst_and_then_one_or_two_at_a_time_and_always_within_boun
 
 #[test]
 fn the_fill_gives_way_to_the_ground_in_the_time_it_says_and_comes_back_as_the_grid_folds() {
-    // measure.tsv, "fill": the fill is gone within 0.2 s of the landing; the grid is swept in by 0.4 s. Leaving: the ground stays until half of the
-    // grid is gone and the fill is back with the last of it.
+    // MENDED for build64: the video's fill is gone between two frames of the recording (33 ms apart), so it is 0.06 s here and not the 0.2 s that
+    // the task guessed; the grid is swept in by 0.4 s. Leaving: the ground stays until half of the grid is gone and the fill is back with the last of it.
     assert_eq!(ground_in(-0.1), 0.0);
     assert_eq!(ground_in(0.0), 0.0);
     assert!((ground_in(FILL_FADE / 2.0) - 0.5).abs() < 1e-4);

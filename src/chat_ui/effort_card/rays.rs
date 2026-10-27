@@ -24,8 +24,11 @@ pub const COME: f32 = 0.04;
 pub const FAINT: f32 = 0.16;
 pub const BURST: f32 = 0.55;
 /// How far a ray reaches from the handle's edge at rest, in points, the long ones and the short ones; a burst takes them half as far again.
-pub const LONG: f32 = 30.0;
-pub const SHORT: f32 = 17.0;
+/// The video's whole star is about 22 points across from its middle (its right ray, read at 0.05 s, is 197, 131, 78 and 39 in luminance at 18, 24,
+/// 30 and 42 px from the middle over a card of 22), and ours stands on a handle of 24 points: the first strips had rays of 30 and 17 and a star
+/// twice as wide as the video's.
+pub const LONG: f32 = 9.0;
+pub const SHORT: f32 = 5.0;
 /// How wide a ray is where it leaves the handle, in points.
 pub const WIDTH: f32 = 1.2;
 
