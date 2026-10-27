@@ -20,6 +20,8 @@ use std::time::SystemTime;
 mod area;
 #[cfg(all(test, feature = "offscreen"))]
 mod element_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod navigation_tests;
 use area::Pick;
 
 /// How good the pictures are (JPEG quality): a page is read at this, and a frame is a few tens of kilobytes.
@@ -55,6 +57,15 @@ const NO_BROWSER_NAMED: &str = "Or name one with CURSIO_BROWSER=/path/to/it";
 
 /// What the browser says when its process ended or closed its connection: it is the line under "The browser stopped".
 const BROWSER_STOPPED: &str = "The browser process ended or closed its connection";
+
+/// What the back and forward buttons of a mouse ask of the browser (the toolbar's arrows ask the same), and nothing for any other button.
+fn navigation_cmd(button: MouseButton) -> Option<Cmd> {
+    match button {
+        MouseButton::Navigate(gpui_kit::NavigationDirection::Back) => Some(Cmd::Back),
+        MouseButton::Navigate(gpui_kit::NavigationDirection::Forward) => Some(Cmd::Forward),
+        _ => None,
+    }
+}
 
 /// How the panel stands with the browser.
 enum Conn {
@@ -1351,6 +1362,14 @@ impl Workspace {
         }
     }
 
+    /// A button of the mouse that is none of the page's three: the back and forward buttons beside the thumb do what the toolbar's two
+    /// arrows do, which is the same `Cmd` through the same `browser_send`.
+    fn browser_navigate(&self, button: MouseButton) {
+        if let Some(cmd) = navigation_cmd(button) {
+            self.browser_send(cmd);
+        }
+    }
+
     /// The page's window is made the size of the panel's place for it. While a split or dock edge is dragged,
     /// the resize waits briefly for the drag to settle; otherwise it is sent at once so mouse and inspect coordinates
     /// match the panel without a debounce gap.
@@ -2572,6 +2591,15 @@ impl Workspace {
                 .on_mouse_up(MouseButton::Left, cx.listener(|this, event: &MouseUpEvent, _, cx| this.browser_mouse_up(event, cx)))
                 .on_mouse_up(MouseButton::Right, cx.listener(|this, event: &MouseUpEvent, _, cx| this.browser_mouse_up(event, cx)))
                 .on_mouse_up(MouseButton::Middle, cx.listener(|this, event: &MouseUpEvent, _, cx| this.browser_mouse_up(event, cx)))
+                // The back and forward buttons of a mouse do what the toolbar's arrows do.
+                .on_mouse_down(
+                    MouseButton::Navigate(gpui_kit::NavigationDirection::Back),
+                    cx.listener(|this, event: &MouseDownEvent, _, _| this.browser_navigate(event.button)),
+                )
+                .on_mouse_down(
+                    MouseButton::Navigate(gpui_kit::NavigationDirection::Forward),
+                    cx.listener(|this, event: &MouseDownEvent, _, _| this.browser_navigate(event.button)),
+                )
                 .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
                     if !this.browser_area_move(event, cx) {
                         if this.browser.held != 0 {
