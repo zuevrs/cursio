@@ -228,3 +228,57 @@ fn a_block_that_is_folded_is_still_selected_found_copied_and_asked_about_whole()
     assert!(!asked.contains("more lines"), "{asked}");
     assert!(block.package_error(&pane.term, None).unwrap().contains("3000"));
 }
+
+/// Every block of the pane, as the gutter would draw them if all were in view.
+fn all_ticks(pane: &Pane) -> Vec<Tick> {
+    ticks(&pane.term, pane.term.topmost_line(), pane.term.bottommost_line())
+}
+
+#[test]
+fn the_palette_acts_on_the_block_under_the_pointer_when_it_has_the_fold_and_else_on_the_last_one_that_has_it() {
+    let mut pane = Pane::new(40, 10);
+    pane.count(40, 9_100_001, 0);
+    pane.count(3, 9_100_101, 0);
+    pane.count(40, 9_100_201, 0);
+    pane.prompt("");
+    let found = all_ticks(&pane);
+    assert_eq!(found.len(), 3);
+    let (first, short, last) = (found[0], found[1], found[2]);
+    assert_eq!((first.lens, short.lens, last.lens), (Some(OutputLens::Long), None, Some(OutputLens::Long)));
+
+    // No pointer: the last block that has the fold.
+    assert_eq!(long_fold::pick(&found, None), last.started);
+    // The pointer on a block that has it, on its first row, its output, and its last row: that block, and not the last.
+    assert_eq!(long_fold::pick(&found, Some(first.line)), first.started);
+    assert_eq!(long_fold::pick(&found, Some(first.output_range.unwrap().0)), first.started);
+    assert_eq!(long_fold::pick(&found, Some(first.rows().1)), first.started);
+    assert_eq!(long_fold::pick(&found, Some(last.line)), last.started);
+    // The pointer on a block with none, or on none (a row above the history, one below the last block): the last that has it.
+    assert_eq!(long_fold::pick(&found, Some(short.line)), last.started);
+    assert_eq!(long_fold::pick(&found, Some(Line(-5_000))), last.started);
+    assert_eq!(long_fold::pick(&found, Some(Line(5_000))), last.started);
+    // The two blocks have each a name of their own, which is what their folds are kept by.
+    assert_ne!(first.started, last.started);
+}
+
+#[test]
+fn the_palette_has_no_block_to_act_on_when_none_is_long_or_the_long_one_still_runs() {
+    let mut pane = Pane::new(40, 10);
+    // A pane that has printed nothing, and one whose blocks are short.
+    assert_eq!(long_fold::pick(&all_ticks(&pane), None), None);
+    pane.count(20, 9_200_001, 0);
+    pane.count(3, 9_200_101, 1);
+    pane.prompt("");
+    assert_eq!(long_fold::pick(&all_ticks(&pane), None), None, "two screens are not long");
+    assert_eq!(long_fold::pick(&all_ticks(&pane), Some(Line(0))), None);
+    // A command that is still printing is the longest of them, and has no fold until it ends.
+    pane.prompt("yes | head -n 400");
+    pane.taps.now = Some(9_200_201);
+    pane.feed("\x1b]133;C\x07");
+    pane.feed(&(1..=400).map(|n| format!("{n}\r\n")).collect::<String>());
+    assert_eq!(long_fold::pick(&all_ticks(&pane), None), None);
+    pane.taps.now = Some(9_200_251);
+    pane.feed("\x1b]133;D;0\x07");
+    pane.prompt("");
+    assert_eq!(long_fold::pick(&all_ticks(&pane), None), Some(9_200_201), "it ended, and it is the last block that has the fold");
+}

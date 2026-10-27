@@ -1903,15 +1903,28 @@ impl Terminal {
     }
 
     /// Scrolls the pane by `rows` of what it shows (up into the history when positive): a row that stands for a fold is one row, however
-    /// many lines of the grid it leaves out, so that the pane goes past it as past any other.
+    /// many lines of the grid it leaves out, so that the pane goes past it as past any other. A pane whose first row is the first of the
+    /// history goes no further up, one row at a time as it is asked: the grid's own limit counts the left-out lines too, so a pane that
+    /// went by it would have to be turned back by as many rows again before it moved.
     pub fn scroll_rows(&self, rows: i32) {
         let keys = self.shown_folds();
         let mut term = self.term.lock();
         let lines = match long_fold::screen_of(&term, keys) {
             Some(screen) => {
                 let grid = term.grid();
-                let anchor = term.screen_lines() as i32 - 1 - grid.display_offset() as i32;
-                long_fold::lines_for(&screen.hidden, grid.topmost_line().0, grid.bottommost_line().0, anchor, rows)
+                let (top, bottom, pane) = (grid.topmost_line().0, grid.bottommost_line().0, term.screen_lines());
+                let mut anchor = pane as i32 - 1 - grid.display_offset() as i32;
+                let mut moved = 0;
+                for _ in 0..rows.unsigned_abs() {
+                    let at_the_top = long_fold::Screen::new(screen.hidden.clone(), top, bottom, anchor, pane).lines().is_some_and(|(first, _)| first <= top);
+                    if rows > 0 && at_the_top {
+                        break;
+                    }
+                    let step = long_fold::lines_for(&screen.hidden, top, bottom, anchor, rows.signum());
+                    anchor -= step;
+                    moved += step;
+                }
+                moved
             }
             None => rows,
         };

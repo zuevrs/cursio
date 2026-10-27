@@ -174,6 +174,8 @@ mod secure_command_tests;
 mod whats_new_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod empty_window_keys_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod fold_long_output_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

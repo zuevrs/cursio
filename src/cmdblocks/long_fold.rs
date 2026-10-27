@@ -10,9 +10,10 @@
 //! stretches are left out (`Screen`), how far a scroll goes over them (`scrolled`) and which pane size a verdict was given for
 //! (`Seen`). It knows no window; `screen_of` is the one place it reads a terminal, to find the blocks that are folded.
 
-use super::Blocks;
+use super::{Blocks, OutputLens, Tick};
 use alacritty_terminal::event::EventListener;
 use alacritty_terminal::grid::Dimensions as _;
+use alacritty_terminal::index::Line;
 use alacritty_terminal::term::{Term, TermMode};
 use std::collections::{HashMap, VecDeque};
 
@@ -268,6 +269,17 @@ pub fn screen_of<T: EventListener>(term: &Term<T>, keys: &[u64]) -> Option<Scree
     let rows = term.screen_lines();
     let anchor = rows as i32 - 1 - grid.display_offset() as i32;
     Some(Screen::new(hidden, grid.topmost_line().0, grid.bottommost_line().0, anchor, rows))
+}
+
+/// The block that the palette's `Fold or unfold long output` acts on, among the blocks of a pane (`ticks`, the oldest first): the one
+/// that has `pointer` (a line of the grid) among its rows, when that one has the fold; else the last one that has it, which is the one
+/// that ended most lately. A block the pointer is on that has no fold is no reason to leave the others alone, as the command that
+/// selects an output does when the pointer is on a block with none. The block's `started` is what its fold is kept by, so a block
+/// whose start the shell did not say, which never has the lens, is never the one.
+pub fn pick(ticks: &[Tick], pointer: Option<Line>) -> Option<u64> {
+    let long = || ticks.iter().filter(|tick| tick.lens == Some(OutputLens::Long));
+    let under = pointer.and_then(|line| long().find(|tick| (tick.rows().0..=tick.rows().1).contains(&line)));
+    under.or_else(|| long().last()).and_then(|tick| tick.started)
 }
 
 /// A block, as far as a verdict given to it has to outlast a resize of the pane: what a shell said of it, which no reflow changes.
