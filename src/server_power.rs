@@ -12,8 +12,35 @@
 //! it. What a start line asks for, and what a Manager is, is read by `vendors::power` from the cards; this file only finds the caller's
 //! pane and reads its words.
 
+//! What a Manager may do is read as of NOW (build76, backlog b198; the owner's answer "Да: по текущему режиму, а где он неизвестен, по словам запуска"):
+//! the server keeps the id of the mode that a Thread last said it is in (`PaneInner::hear_mode`, from the `settings` frame that `hear_output` hears where
+//! it hears `hello` and `over`: no second listener), and `vendors::power::reading_of` takes the row of that mode in the agent's card where the card says
+//! a level, and the words the agent was started with where it does not. A helper that is already running is never changed: the rule is about a START.
+
 use super::*;
 use crate::vendors::power::{self, Level};
+
+/// The longest id of a mode that is kept: a real one is a word or two, and a frame is text that an agent's adapter writes.
+const MODE_ID: usize = 64;
+
+impl PaneInner {
+    /// Keeps the id of the mode that the Thread says it is in, from its `settings` frame: the first setting that is the mode (by its id or its category),
+    /// and none when the frame has no mode or an id that is no mode's. A frame that is not a whole Settings event changes nothing, and a Thread that is
+    /// over says no more.
+    pub(super) fn hear_mode(&mut self, json: &str) {
+        if self.chat_over {
+            return;
+        }
+        let Ok(crate::chat::Event::Settings { items }) = serde_json::from_str::<crate::chat::Event>(json) else {
+            return;
+        };
+        self.mode = items
+            .into_iter()
+            .find(|item| item.id == "mode" || item.category == "mode")
+            .map(|item| item.current)
+            .filter(|id| !id.is_empty() && id.len() <= MODE_ID);
+    }
+}
 
 #[cfg(test)]
 thread_local! {
@@ -84,7 +111,9 @@ impl Server {
             .and_then(|pane| lock(&pane.inner).name.clone())
             .unwrap_or_else(|| format!("pane {parent}"));
         let words = manager.as_ref().and_then(|pane| pane.agent_words());
-        let refused = power::verdict(asked, &name, words.as_deref());
+        // What the Manager may do NOW is the mode its Thread is in, where its card knows that mode, and the words it was started with where not.
+        let mode = manager.as_ref().and_then(|pane| lock(&pane.inner).mode.clone());
+        let refused = power::verdict_in(asked, &name, words.as_deref(), mode.as_deref());
         // The windows are told as well as the agent that asked: the row of the Manager says why its helper did not start.
         if let Err(message) = &refused {
             self.tell_everyone(&Reply::Refused { parent, message: message.clone() });

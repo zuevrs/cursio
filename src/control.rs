@@ -69,7 +69,8 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
                               start an agent in a new pane, and give it work (a plain known agent opens a Thread; any other command line runs in its own screen; exit 5 when refused).
                               A helper that asks for more power than its Manager has is refused whole: exit 5, a line that begins
                               `refused:` and says what it asked for, no pane made; the Manager's person can start the wider
-                              helper by hand
+                              helper by hand. A helper's power follows its Manager's current mode where its agent's mode is known, and the
+                              words the Manager was started with where it is not
        cursio agent prompt PANE [--wait] [--timeout SECONDS] [--] TEXT...
                               give the agent in a pane work (`cursio agent stop PANE` stops a running turn without closing the pane)
        cursio agent explain [PANE] [--json]
@@ -4288,3 +4289,7 @@ mod helper_power_tests;
 /// The words for what an agent started: helpers, and the cap on agents each, not child panes and orchestration caps (b318).
 #[cfg(test)]
 mod old_words_tests;
+
+/// The one sentence of the help that says a helper's power follows its Manager's current mode (build76).
+#[cfg(test)]
+mod power_mode_words_tests;

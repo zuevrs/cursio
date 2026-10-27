@@ -163,6 +163,15 @@ fn asked_of(rest: &[String], table: &PowerTable) -> Level {
     table.words.iter().filter(|word| word.is_given(rest)).map(|word| word.level).fold(Level::Safe, Level::join)
 }
 
+/// What a Manager may do NOW (build76), and the row of its mode when that is what decided it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reading {
+    pub level: Level,
+    /// The mode that decided `level`: the row of the card for the mode the Manager is in, when it has one that says a level. None when the start words
+    /// did, and for a Manager whose mode is not heard, not named by its card, or named with no statement.
+    pub by_mode: Option<&'static ModePower>,
+}
+
 /// The level of an agent started with `words` (its own words, with or without its program in front): what its card says it is at least,
 /// raised by any of the card's words that is given. `Unknown` for a card that says nothing.
 pub fn power_of(words: &[String], card: &VendorSpec) -> Level {
@@ -180,11 +189,13 @@ const LINE: usize = 64 * 1024;
 /// How many agents of the cards, and how many scripts, one command is read for: a real line names one or two.
 const PROGRAMS: usize = 8;
 
-/// An agent of a card found in a command: what the words after it ask for, and the level it is at (its card's floor, raised by them).
+/// An agent of a card found in a command: what the words after it ask for, the level it is at (its card's floor, raised by them), and whose card
+/// it is (the mode of a Manager is read in that card: `reading_of`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Found {
     asked: Level,
     level: Level,
+    vendor: VendorId,
 }
 
 /// What one command says: the agents of the cards it names (a `cursio acp` line names the adapter that runs behind its `--`), and whether
@@ -252,7 +263,7 @@ fn spell(words: &[String]) -> Spelling {
             let rest = &words[at + 1..];
             let rest = &rest[..rest.len().min(WORDS)];
             let card = vendor.spec();
-            spelling.found.push(Found { asked: asked_of(rest, &card.power), level: power_of(rest, card) });
+            spelling.found.push(Found { asked: asked_of(rest, &card.power), level: power_of(rest, card), vendor });
         }
     }
     spelling
@@ -399,11 +410,25 @@ pub fn asked_by_all<'a>(lines: impl IntoIterator<Item = &'a str>) -> Level {
 /// what its card says it is at least, raised by the words it was given, or `Full` where `cursio acp` was told `--approve all`. `None` where
 /// the words name no agent of a card, which is a Manager whose level cannot be read.
 pub fn level_of(argv: &[String]) -> Option<Level> {
+    reading_of(argv, None).map(|reading| reading.level)
+}
+
+/// What a Manager may do NOW: the mode its Thread is in, where its card has a row for it that says a level, and else the words it was started with
+/// (`level_of`) (build76, the owner's answer "Да: по текущему режиму, а где он неизвестен, по словам запуска"). `mode` is the id the Thread said, and
+/// none where the server has heard none. `None` where the words name no agent of a card: a Manager that cannot be read, which no mode can make readable.
+pub fn reading_of(argv: &[String], mode: Option<&str>) -> Option<Reading> {
     let spelled = spell(argv);
+    // Cursio's own `--approve all` answers every ask of the agent, one that leaves plan mode too: no mode lowers what such a Manager may do.
     if spelled.approve_all {
-        return Some(Level::Full);
+        return Some(Reading { level: Level::Full, by_mode: None });
     }
-    spelled.found.first().map(|found| found.level)
+    let found = spelled.found.first()?;
+    // The row of the mode in the card of the agent that the words name, where it says a level; `Unknown` is the card's own "no statement".
+    let row = mode.and_then(|id| mode_row(found.vendor.spec(), id)).filter(|row| row.level != Level::Unknown);
+    Some(match row {
+        Some(row) => Reading { level: row.level, by_mode: Some(row) },
+        None => Reading { level: found.level, by_mode: None },
+    })
 }
 
 /// The words of the agent that runs under a pane's shell, as it was started: those of the nearest program in the shell's process tree that
@@ -428,15 +453,23 @@ pub fn agent_words_below(shell_pid: u32, except: Option<u32>) -> Option<Vec<Stri
 /// a start that asks for nothing known is never refused. The words are the owner's, and start with `refused:` so that the command line
 /// ends with the code of a refusal (exit 5).
 pub fn verdict(asked: Level, name: &str, manager_argv: Option<&[String]>) -> Result<(), String> {
+    verdict_in(asked, name, manager_argv, None)
+}
+
+/// `verdict`, for a Manager that is in the mode `mode` now (`reading_of`): the one the server asks, which has heard it. The command line asks `verdict`:
+/// it has no mode to give.
+pub fn verdict_in(asked: Level, name: &str, manager_argv: Option<&[String]>, mode: Option<&str>) -> Result<(), String> {
     if !asked.above(Level::Safe) {
         return Ok(());
     }
-    let manager = manager_argv.and_then(level_of).unwrap_or(Level::Safe);
-    if asked.above(manager) {
-        return Err(format!(
-            "refused: a helper does not get more power than its Manager: it asked {} and {name} has less; ask the user to start it",
-            asked.asked_words()
-        ));
+    let manager = manager_argv.and_then(|argv| reading_of(argv, mode));
+    if asked.above(manager.map_or(Level::Safe, |reading| reading.level)) {
+        // The mode is named when it is what decided: the person sees that the Manager is in plan mode now, not that it was started so.
+        let has = match manager.and_then(|reading| reading.by_mode) {
+            Some(row) => format!("{name} is in {} mode, which has less", row.name),
+            None => format!("{name} has less"),
+        };
+        return Err(format!("refused: a helper does not get more power than its Manager: it asked {} and {has}; ask the user to start it", asked.asked_words()));
     }
     Ok(())
 }
