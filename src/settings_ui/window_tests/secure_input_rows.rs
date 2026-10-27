@@ -34,7 +34,7 @@ fn the_terminal_page_has_one_row_for_each_key_right_after_option_as_meta_in_plai
             assert_eq!(titles.iter().filter(|title| title.contains("Secure") || title.contains("Protect")).count(), 2, "one row each, and none for the lock: {titles:?}");
             let words = |at: usize| rows[at].detail.as_ref().map(|(words, _)| words.to_string());
             assert_eq!(words(meta + 1).as_deref(), Some("Other programs on this Mac cannot read what you type in Cursio"));
-            assert_eq!(words(meta + 2).as_deref(), Some("Secure Keyboard Entry comes on by itself while a pane asks for a password"));
+            assert_eq!(words(meta + 2).as_deref(), Some("Secure Keyboard Entry comes on at a password prompt, but not inside tmux"));
         })
     })
     .unwrap();

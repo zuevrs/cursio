@@ -3417,8 +3417,8 @@ impl SettingsView {
                 ),
                 (
                     "Protect password prompts",
-                    "Secure Keyboard Entry comes on by itself while a pane asks for a password".to_string(),
-                    "password prompt sudo ssh passphrase automatic secure keyboard entry protect echo off",
+                    "Secure Keyboard Entry comes on at a password prompt, but not inside tmux".to_string(),
+                    "password prompt sudo ssh passphrase automatic secure keyboard entry protect echo off tmux screen multiplexer limit",
                     None,
                 ),
                 ("Visual bell", String::new(), "flash beep sound the pane flashes when a program rings the bell", None),

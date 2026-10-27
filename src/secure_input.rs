@@ -10,6 +10,14 @@
 //!
 //! The system's three calls are the trait `SecureInput`. A test and a scripted run never have the real ones (`system`): the recording one
 //! stands in, and says what it was asked (a script reads it as the line `secure input:` of `describe`).
+//!
+//! Two limits, both said to the person on the row of `Protect password prompts` (b337). The lock is the PROCESS's, not the pane's: the
+//! system has no way to hold it for one pane, so while it is on every pane of every window of Cursio is covered, and a person who types
+//! into a pane that waits for no password is protected too, which does no harm. And the automatic part sees a password only where the
+//! pane's own terminal does: ECHO off with line mode on (`pty::waits_for_a_password`). A program inside tmux asks on a pane of tmux's,
+//! and the terminal Cursio holds is tmux's outer one, which stays raw, so there the lock does not come on by itself (the switch of
+//! `Secure Keyboard Entry` still holds it for good). Asking tmux for the tty of its active pane would see it; that is a second program's
+//! state read from outside the pty, and it is not done here.
 
 #[cfg(any(test, feature = "offscreen"))]
 use std::cell::RefCell;
