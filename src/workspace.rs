@@ -67,6 +67,7 @@ mod drop_preview;
 mod tab_gap;
 mod park;
 mod empty_window;
+mod tab_pulse;
 #[cfg(all(test, feature = "offscreen"))]
 mod kids_beside_omp_tests;
 #[cfg(test)]
