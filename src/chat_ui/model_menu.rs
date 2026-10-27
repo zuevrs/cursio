@@ -170,18 +170,26 @@ fn list_items(mut menu: PopupMenu, part: Part, control: &chat_options::ModelCont
     };
     let levels_id = control.levels_id.as_deref().unwrap_or("effort");
     let context_id = control.context.as_ref().map_or("context", |context| context.id.as_str());
+    // The company of each model, read over ALL the rows of the agent and not over the ones a search leaves: a search that is down to the models of
+    // one company must not lose the marks that told them apart (`model_marks::marks_for`).
+    let all_marks = model_marks::marks_for(&control.rows);
+    let has_marks = model_marks::any_mark(&all_marks);
+    let marks: HashMap<&str, model_marks::Provider> = control.rows.iter().zip(all_marks).filter_map(|(row, mark)| Some((row.value.as_str(), mark?))).collect();
     let mut place = 0;
-    let mut chosen = |id: &str, value: &str, title: &str, tip: Option<&str>, current: bool, thinks: bool| {
+    let mut chosen = |id: &str, value: &str, title: &str, tip: Option<&str>, current: bool, thinks: bool, lead: model_marks::Lead| {
         place += 1;
-        side_item(view, id, value, title, tip, current, thinks, live.clone(), place - 1)
+        side_item(view, id, value, title, tip, current, thinks, lead, live.clone(), place - 1)
     };
     for line in &lines {
         let item = match line {
             Line::Group(name) => quiet_label(name, format!("chat-model-group-{}", crate::probe::slug(name, || "group".to_string())), live.clone()),
-            Line::Model(row) => chosen(&control.id, &row.value, &row.title, row.tip.as_deref(), row.current, row.thinks),
+            Line::Model(row) => {
+                let lead = model_marks::lead_of(marks.get(row.value.as_str()).copied(), has_marks);
+                chosen(&control.id, &row.value, &row.title, row.tip.as_deref(), row.current, row.thinks, lead)
+            }
             Line::Rule => PopupMenuItem::separator(),
-            Line::Level(level) => chosen(levels_id, &level.value, &level.label, level.tip.as_deref(), level.current, false),
-            Line::Context(row) => chosen(context_id, &row.value, &row.label, row.tip.as_deref(), row.current, false),
+            Line::Level(level) => chosen(levels_id, &level.value, &level.label, level.tip.as_deref(), level.current, false, model_marks::Lead::Nothing),
+            Line::Context(row) => chosen(context_id, &row.value, &row.label, row.tip.as_deref(), row.current, false, model_marks::Lead::Nothing),
             Line::Note(note) => note_item(note, live.clone()),
             // Fast mode is a plain on/off by the way `footer` picks it, so a row that is not one is only a guard: it is left out.
             Line::Fast(fast) => match switch_row(view, fast, live.clone()) {
@@ -197,9 +205,20 @@ fn list_items(mut menu: PopupMenu, part: Part, control: &chat_options::ModelCont
 
 /// A value of a list: the row of a setting's menu (`choice_row_element`), also known as the `place`th row that is chosen in the list.
 #[allow(clippy::too_many_arguments)]
-fn side_item(view: &WeakEntity<ChatView>, id: &str, value: &str, title: &str, tip: Option<&str>, current: bool, thinks: bool, live: LiveTheme, place: usize) -> PopupMenuItem {
+fn side_item(
+    view: &WeakEntity<ChatView>,
+    id: &str,
+    value: &str,
+    title: &str,
+    tip: Option<&str>,
+    current: bool,
+    thinks: bool,
+    lead: model_marks::Lead,
+    live: LiveTheme,
+    place: usize,
+) -> PopupMenuItem {
     let (view, id, value) = (view.clone(), id.to_string(), value.to_string());
-    let elem = choice_row_element(&id, &value, title, tip, thinks, live);
+    let elem = choice_row_marked(&id, &value, title, tip, thinks, lead, live);
     PopupMenuItem::element(move |window, cx| named(elem(window, cx), move || format!("chat-model-side-row-{place}")))
         .checked(current)
         .on_click(move |_, _, cx| {
