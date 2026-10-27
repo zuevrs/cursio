@@ -585,17 +585,20 @@ pub fn refusal_note(message: &str) -> String {
 
 /// What the note of a refusal of the caps (`refused: one level only; Settings, Agents`) means, as a sentence for its tooltip: the note is short
 /// enough for a line and says the cap by its number, which a person who never set it cannot read. None for a note that is not one of the caps.
+/// The number of a full cap counts the helpers the agent has at work, or, where the ceiling on those it keeps open is what refused, the ones
+/// still open, finished or idle too (the server's `at_work_refusal` and `kept_open_refusal`): it is never the number it has started, which only
+/// grows. The sentence says "at work or still open" so that it is true of both.
 pub fn refusal_hint(note: &str) -> Option<String> {
     let cap = note.strip_prefix("refused: ")?.strip_suffix("; Settings, Agents")?;
     Some(match cap {
         "agents may not start agents" => "Starting agents from an agent is turned off.".to_string(),
         "one level only" => "An agent that another agent started may not start agents of its own.".to_string(),
         "too deep" => "This agent is too far down a chain of agents to start another.".to_string(),
-        "too many agents" => "This agent has started as many agents as it may.".to_string(),
-        "1 agent already" => "This agent has started 1 agent, as many as it may.".to_string(),
+        "too many agents" => "This agent has as many helpers at work or still open as it may.".to_string(),
+        "1 agent already" => "This agent has 1 helper at work or still open, as many as it may.".to_string(),
         cap => match (cap.strip_suffix(" levels only"), cap.strip_suffix(" agents already")) {
             (Some(levels), _) => format!("Agents may start agents {levels} levels down, no further."),
-            (_, Some(count)) => format!("This agent has started {count} agents, as many as it may."),
+            (_, Some(count)) => format!("This agent has {count} helpers at work or still open, as many as it may."),
             _ => return None,
         },
     })
@@ -883,16 +886,39 @@ mod tests {
             ("refused: subagent orchestration is disabled; set `orchestration.enabled = true`", "Starting agents from an agent is turned off."),
             ("refused: pane 5 is at subagent depth 1 (max_depth = 1)", "An agent that another agent started may not start agents of its own."),
             ("refused: pane 5 is at subagent depth 3 (max_depth = 3)", "Agents may start agents 3 levels down, no further."),
-            ("refused: pane 3 already started 1 agents (max_children = 1)", "This agent has started 1 agent, as many as it may."),
-            ("refused: pane 3 already started 6 agents (max_children = 6)", "This agent has started 6 agents, as many as it may."),
+            // MENDED for fix95 p2 (b317): since fix92 the number is not how many agents the parent STARTED but how many it has at work, or still open
+            // for the second ceiling, so the words say what it counts (the note itself, `refused: N agents already`, is the one that fix92 pinned).
+            ("refused: pane 3 already started 1 agents (max_children = 1)", "This agent has 1 helper at work or still open, as many as it may."),
+            ("refused: pane 3 already started 6 agents (max_children = 6)", "This agent has 6 helpers at work or still open, as many as it may."),
             ("refused: max_depth", "This agent is too far down a chain of agents to start another."),
-            ("refused: max_children", "This agent has started as many agents as it may."),
+            ("refused: max_children", "This agent has as many helpers at work or still open as it may."),
         ] {
             assert_eq!(refusal_hint(&refusal_note(message)).as_deref(), Some(hint), "{message}");
         }
         // A note that says what the server said is already words, and a text that is not a note is none.
         assert_eq!(refusal_hint(&refusal_note("refused: the agent is waiting for you")), None);
         assert_eq!(refusal_hint("one level only"), None);
+    }
+
+    #[test]
+    fn the_hint_of_a_full_cap_counts_what_the_server_counts_in_both_of_its_refusals_and_never_says_started() {
+        // The two sentences of `server::check_orchestration_caps` that carry the number: the helpers AT WORK have filled `max_children`, or the helpers
+        // that are open, finished or idle ones too, have filled the second ceiling. One note says both, so the hint is true of both.
+        let at_work = "refused: pane 3 already started 6 agents that are still at work (starting, working or waiting for you); helpers that are finished do not count, so wait for one to finish, or raise `orchestration.max_children` in config.toml or Settings";
+        let kept_open = "refused: pane 3 already started 24 agents and keeps all of them open (19 finished or idle); at most 24 may stay open (four times `orchestration.max_children`, up to 64), so close the finished ones with `pane_close` (`cursio close`), or raise `orchestration.max_children` in config.toml or Settings";
+        let one = "refused: pane 3 already started 1 agents that are still at work (starting, working or waiting for you); helpers that are finished do not count, so wait for one to finish, or raise `orchestration.max_children` in config.toml or Settings";
+        for (message, want) in [
+            (at_work, "This agent has 6 helpers at work or still open, as many as it may."),
+            (kept_open, "This agent has 24 helpers at work or still open, as many as it may."),
+            (one, "This agent has 1 helper at work or still open, as many as it may."),
+        ] {
+            let hint = refusal_hint(&refusal_note(message)).expect("the cap has a hint");
+            assert_eq!(hint, want, "{message}");
+            assert!(!hint.contains("started"), "a count of helpers at work is not a count of starts: {hint}");
+        }
+        // The two short forms of the note have their words as well: the singular, and the one that has no number to say.
+        assert_eq!(refusal_hint("refused: 1 agent already; Settings, Agents").as_deref(), Some("This agent has 1 helper at work or still open, as many as it may."));
+        assert_eq!(refusal_hint("refused: too many agents; Settings, Agents").as_deref(), Some("This agent has as many helpers at work or still open as it may."));
     }
 
     #[test]
