@@ -260,31 +260,49 @@ fn critters(cells: &mut Cells, seed: u64, t: f32) {
     cells.head = (0.5 + 0.2 * breath(t, 2.4) + 0.5 * flare).min(1.0);
 }
 
-/// Stars fall across the track, four at a time, each a hot head with a tail on a slant, and four-point sparkles open and close on the cells.
+/// How many shooting stars Starfall has in the air at most: the video shows two or three at a time, each in its own row.
+const STREAKS: u64 = 3;
+/// How a streak's tail falls away behind its head, as the video's cells measured it: a quick part that is half as bright four cells behind the head
+/// and a thin one that goes on for twenty (`tail`, in cells: the share and the length of each).
+const TAIL_QUICK: (f32, f32) = (0.55, 3.5);
+const TAIL_THIN: (f32, f32) = (0.45, 15.0);
+/// How fast a head flies to the left, in cells a second, from the least to the most as (least, spread): the video's is 30 (three cells in a tenth of a
+/// second; two and four are the next most). The most is also what the soft front of a head is slow enough for (no cell may change by more than 0.12 in a 240th).
+const STREAK_SPEED: (f32, f32) = (24.0, 12.0);
+
+/// The light of a streak's tail `behind` cells to the right of the head (1 at the head), and the soft front of the head to its left.
+fn streak_light(behind: f32) -> f32 {
+    if behind >= 0.0 {
+        TAIL_QUICK.0 * (-behind / TAIL_QUICK.1).exp() + TAIL_THIN.0 * (-behind / TAIL_THIN.1).exp()
+    } else {
+        gauss(behind, 0.9)
+    }
+}
+
+/// Shooting stars fly to the left from the handle's end of the track, as the post's Starfall does: each a white head with a long tail to the right of
+/// it (two cells are at the full light, then it thins out), one to a row, two or three at once, and four-point sparkles open and close on the cells.
 fn starfall(cells: &mut Cells, seed: u64, t: f32) {
     let cols = cells.cols;
-    for i in 0..4_u64 {
-        let period = 2.4 + 1.6 * unit(seed, 20, i, 0);
+    for i in 0..STREAKS {
+        let period = 0.85 + 0.5 * unit(seed, 20, i, 0);
         let cycles = t / period + unit(seed, 21, i, 0);
         let (lap, age) = (cycles.floor() as u64, cycles.fract());
-        // How far it goes along the track and how steep it falls (about as many rows as columns), and where it starts.
-        let reach = 9.0 + 6.0 * unit(seed, 22, i, lap);
-        let slope = 0.75 + 0.35 * unit(seed, 28, i, lap);
-        let start = unit(seed, 23, i, lap) * (cols as f32 - reach).max(0.0);
-        let (x, y) = (start + age * reach, -1.6 + age * reach * slope);
-        let shown = smooth(age, 0.04, 0.2) * (1.0 - smooth(age, 0.72, 0.94));
-        let along = (1.0 + slope * slope).sqrt();
-        for k in 0..12 {
-            let back = k as f32 * 0.45;
-            cells.spot(x - back / along, y - back * slope / along, 0.55, 0.55, 1.15 * shown * (-back / 2.4).exp());
+        let speed = STREAK_SPEED.0 + STREAK_SPEED.1 * unit(seed, 22, i, lap);
+        let row = ((unit(seed, 23, i, lap) * ROWS as f32).floor() as i32).clamp(0, ROWS as i32 - 1);
+        // Born in the right three fifths of the track and gone before it reaches the far end, or soon after.
+        let born = (0.4 + 0.6 * unit(seed, 24, i, lap)) * (cols as f32 - 2.0);
+        let head = born - speed * age * period;
+        let shown = smooth(age, 0.0, 0.08) * (1.0 - smooth(age, 0.6, 1.0));
+        for col in 0..cols {
+            cells.add(col as i32, row, shown * streak_light(col as f32 - head));
         }
     }
     for j in 0..4_u64 {
-        let cycle = 3.2 + 1.6 * unit(seed, 24, j, 0);
-        let cycles = t / cycle + unit(seed, 25, j, 0);
+        let cycle = 3.2 + 1.6 * unit(seed, 25, j, 0);
+        let cycles = t / cycle + unit(seed, 26, j, 0);
         let (lap, age) = (cycles.floor() as u64, cycles.fract());
-        let col = (1.0 + unit(seed, 26, j, lap) * (cols as f32 - 9.0)).floor() as i32;
-        let row = (unit(seed, 27, j, lap) * ROWS as f32).floor() as i32;
+        let col = (1.0 + unit(seed, 27, j, lap) * (cols as f32 - 9.0)).floor() as i32;
+        let row = (unit(seed, 28, j, lap) * ROWS as f32).floor() as i32;
         let glint = (PI * age).sin().powi(10);
         cells.add(col, row, glint);
         for (across, down, share) in [(-1, 0, 0.6), (1, 0, 0.6), (-2, 0, 0.28), (2, 0, 0.28), (0, -1, 0.45), (0, 1, 0.45)] {

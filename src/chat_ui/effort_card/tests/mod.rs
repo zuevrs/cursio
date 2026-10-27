@@ -4,6 +4,7 @@
 //! (the colours of a cell of the show on every scheme and for every look), `landing` (the curves of an arrival: the heat, the swell, the ring and the sparkles).
 
 mod engine_time;
+mod figures;
 mod geometry;
 mod landing;
 mod names;
