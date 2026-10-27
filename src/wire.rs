@@ -490,9 +490,10 @@ pub enum Request {
     Feed { pane: u32 },
     /// Puts `pane` under `parent` after the fact, as if `parent` had started it: the person dragged it onto a manager, or picked
     /// "Add to Manager". Refused for a circle (`parent` is under `pane`, or is `pane`), over `orchestration.max_depth`, and over
-    /// `orchestration.max_children`; the switch `orchestration.enabled` is not asked, for it says whether agents may start agents, and
-    /// this is the person's own doing. Answered with `Ok` and told to every window as `Parent`; a refusal is answered with `Refused`
-    /// (its words name the setting), and a pane that is not there with `Error`.
+    /// `orchestration.max_children` (the helpers at work, which a pane that is not at work does not join, and past them the panes that
+    /// `parent` keeps open, four times as many at most); the switch `orchestration.enabled` is not asked, for it says whether agents may
+    /// start agents, and this is the person's own doing. Answered with `Ok` and told to every window as `Parent`; a refusal is answered
+    /// with `Refused` (its words name the setting), and a pane that is not there with `Error`.
     Adopt { pane: u32, parent: u32 },
     /// Lists all discovered plugins and their current state. Answered with `Plugins`.
     PluginList,

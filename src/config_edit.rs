@@ -264,7 +264,7 @@ pub enum Pick {
     AgentsMayStartAgents(bool),
     /// How many levels down agents may start agents: 1 is an agent and the ones it started, no more (`[orchestration] max_depth`).
     AgentLevels(u32),
-    /// How many agents one agent may have started at once (`[orchestration] max_children`).
+    /// How many helpers one agent may have at work at once, the finished ones not counted (`[orchestration] max_children`).
     AgentsEach(u32),
     /// What a plain click on the icon in the menu bar opens (`menubar_click`).
     MenubarClick(config::MenubarClick),
