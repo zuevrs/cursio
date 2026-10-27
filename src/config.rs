@@ -2932,6 +2932,10 @@ pub struct State {
     /// comes up, or makes again with a fresh shell in the same folder when the server is new. One that cannot be read is left out.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parked: Vec<TabState>,
+    /// The projects the person locked (their root folders): every tab of one is closed as a pinned tab is, after one ask. It is kept whether
+    /// or not a tab of the project is open, and a layout from before the lock has none (`workspace/project_lock.rs`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub locked: Vec<std::path::PathBuf>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -3094,6 +3098,15 @@ impl State {
             }
         }
         self.folded = folded;
+        // A lock is of the project, so a lock that was set in a copy of it is the lock of the project itself.
+        let mut locked: Vec<std::path::PathBuf> = Vec::with_capacity(self.locked.len());
+        for path in self.locked.drain(..) {
+            let main = crate::projects::main_project_of(&path, home);
+            if !locked.iter().any(|known| crate::projects::same_folder(known, &main)) {
+                locked.push(main);
+            }
+        }
+        self.locked = locked;
         for tab in &mut self.tabs {
             if let Some(kept) = tab.kept_with.as_deref() {
                 let main = crate::projects::main_project_of(std::path::Path::new(kept), home);
@@ -4389,9 +4402,12 @@ mod tests {
                 managers: Vec::new(),
                 agents: std::collections::BTreeMap::new(),
             }],
+            locked: vec!["/Users/me/code/app".into()],
         };
         let text = serde_json::to_string(&state).unwrap();
         assert_eq!(serde_json::from_str::<State>(&text).unwrap(), state);
+        // The projects that are locked are written as their folders; the rest is `config/project_lock_state_tests.rs`.
+        assert!(text.contains(r#""locked":["/Users/me/code/app"]"#), "{text}");
         assert!(text.contains(r#""parents":{"1":2}"#), "{text}");
         assert!(text.contains(r#""parked":[{"root":{"leaf":{"pane":3"#), "{text}");
         assert!(!serde_json::to_string(&State { parents: Default::default(), ..state.clone() }).unwrap().contains("parents"));
@@ -4914,3 +4930,6 @@ mod secure_input_tests;
 
 #[cfg(test)]
 mod helper_words_tests;
+
+#[cfg(test)]
+mod project_lock_state_tests;

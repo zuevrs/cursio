@@ -280,6 +280,11 @@ pub enum Command {
     ToggleSecureKeyboardEntry,
     /// The notes of the version that runs, on its page in the browser (nothing is fetched).
     ReleaseNotes,
+    /// The tabs of the project the tab in front is grouped under are locked: each asks once before it closes, as a pinned tab does
+    /// (`workspace/project_lock.rs`). Listed for a project that is not locked.
+    LockProjectTabs,
+    /// The lock of that project taken off (listed only for a project that is locked).
+    UnlockProjectTabs,
 }
 
 impl Command {
@@ -406,6 +411,8 @@ impl Command {
         Command::MoveTabRight,
         Command::ToggleSecureKeyboardEntry,
         Command::ReleaseNotes,
+        Command::LockProjectTabs,
+        Command::UnlockProjectTabs,
     ];
 
     pub fn title(self) -> &'static str {
@@ -532,6 +539,8 @@ impl Command {
             Command::MoveTabRight => "Move tab right",
             Command::ToggleSecureKeyboardEntry => "Toggle secure keyboard entry",
             Command::ReleaseNotes => "Release notes",
+            Command::LockProjectTabs => "Lock project tabs",
+            Command::UnlockProjectTabs => "Unlock project tabs",
         }
     }
 
@@ -596,6 +605,8 @@ impl Command {
             | Command::CloseTabsToTheRight
             | Command::ReopenClosedTabs
             | Command::CloseProjectTabs
+            | Command::LockProjectTabs
+            | Command::UnlockProjectTabs
             | Command::MarkAgent
             | Command::ChangeTheme
             | Command::ToggleGlass
@@ -823,6 +834,8 @@ impl Command {
             Command::MoveTabRight => "move tab right later after reorder shift order strip",
             Command::ToggleSecureKeyboardEntry => "secure keyboard entry input event tap password privacy keylogger protect typing keys lock",
             Command::ReleaseNotes => "release notes what is new whats new changelog changes version updated github page tag",
+            Command::LockProjectTabs => "lock project tabs protect keep safe close ask confirm pin fixed anchor padlock",
+            Command::UnlockProjectTabs => "unlock project tabs unprotect release free close padlock",
         }
     }
 }

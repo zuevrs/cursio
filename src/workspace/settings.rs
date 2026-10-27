@@ -100,6 +100,7 @@ impl Workspace {
                 .iter()
                 .map(|id| tab_state(&Tab { id: 0, root: Node::Leaf(*id), focused: *id, name: None, kept_with: None, pinned: false, zoomed: None }))
                 .collect(),
+            locked: self.locked_saved(),
         }
     }
 
@@ -123,6 +124,8 @@ impl Workspace {
         if !self.persist || self.tabs.is_empty() {
             return;
         }
+        // A project that was removed or renamed since the lock was set has no lock to write down.
+        self.drop_gone_locks();
         let state = self.state(cx);
         let Ok(text) = serde_json::to_string(&state) else {
             return;
