@@ -467,6 +467,63 @@ pub enum Event {
         #[serde(default)]
         quiet: Option<Quiet>,
     },
+    /// What the agent says of its models beside their names (`ModelFact`: omp's catalog gives each model a score, a speed, a window and a price): in
+    /// groups that each fit in one event, the first group replacing what was told and the others adding to it (`append`). No part of the conversation:
+    /// a window that comes later is told them again, and a model that is not in the list has no figures.
+    ModelFacts {
+        models: Vec<ModelFact>,
+        #[serde(default)]
+        append: bool,
+    },
+}
+
+/// What an agent says of one of its models beside its name (`Event::ModelFacts`; `acp::omp_facts` reads omp's catalog into it). A figure that was not
+/// said is none, and is shown as a dash: never as a zero.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ModelFact {
+    /// The name of the model's option, `provider/id`: what `Input::Set { id: "model", .. }` says to choose it.
+    #[serde(default)]
+    pub value: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub provider: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    /// The catalog's score of how clever it is (omp's `int`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intelligence: Option<f64>,
+    /// The catalog's estimate of how fast it answers, in tokens a second (omp's `tps`; omp's own measure is in a cache that its RPC does not give).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed: Option<f64>,
+    /// How many tokens its window holds, and how many it may answer with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_out: Option<u64>,
+    /// What a million tokens cost, in dollars: what goes in, what comes out, what is read from its cache.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price_in: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price_out: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price_cache: Option<f64>,
+    /// The state of its price where it is not the ordinary one: `free`, `included`, `variable`, `unknown`; empty for a price that is fixed.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub pricing: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reasoning: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub vision: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub new: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub beta: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub recommended: bool,
+    /// The provider's line about it, as one line.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub blurb: String,
 }
 
 /// What a Thread can have off that is a state and no event: each has one word in the footer (see `Event::Quiet`).
@@ -1086,6 +1143,8 @@ pub struct ChatLog {
     pub can_steer_subagents: bool,
     /// What the Thread has off, one word each in its footer, in the order of `QuietKey` (see `Event::Quiet`).
     pub quiet: Vec<(QuietKey, Quiet)>,
+    /// What the agent says of each of its models (`Event::ModelFacts`), in the order it gave them; none for an agent that says nothing.
+    pub model_facts: Vec<ModelFact>,
     /// The provider made a request fail and omp waits to ask again (`omp_rpc::RetryNotice`): the working line says so while this is some.
     /// The notice itself comes as a thought (or as a note) and is never kept as one; the next thing the agent says or does clears it.
     pub retry: Option<crate::acp::omp_rpc::RetryNotice>,
@@ -1292,6 +1351,13 @@ impl ChatLog {
                 }
             }
             Event::Takes { image } => self.no_images = !image,
+            Event::ModelFacts { models, append } => {
+                if append {
+                    self.model_facts.extend(models);
+                } else {
+                    self.model_facts = models;
+                }
+            }
             Event::Hello { who, cwd, ready, session } => {
                 // What was said about how it goes with starting (that it waits for a session to be let go of) is not of
                 // the conversation once the agent is up; what went wrong (`bad`) and what the window put itself stay.
