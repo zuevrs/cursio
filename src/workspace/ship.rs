@@ -612,19 +612,19 @@ pub(super) enum Light {
     Grey,
 }
 
-/// What the dot of the chip says of the pull request. Failing checks are the loudest thing and stay red, conflict or not. Otherwise a
-/// pull request that conflicts with its base is amber, as when its checks run, whatever they say: green is for one that can be merged
-/// (the Board's Merge is held back by the same fact, `conflicts_with_base`). A pull request that is over is grey.
+/// What the dot of the chip says of the pull request, as a light: the colour of `branch_view::pr_tone`, the ONE rule that every dot of a pull
+/// request is coloured by (the chip over a Thread's field and the head of the Branch view read it too, b206), so a pull request has one
+/// colour whichever of them draws it. Failing checks are the loudest thing and stay red, conflict or not. A conflict with the base, running
+/// checks, a review that is waited for and GitHub that has not yet said whether it merges are amber: green is for a pull request that can be
+/// merged or is merged (the Board's Merge is held back by the same facts, `Pr::holds`). A closed pull request, a draft, one that has no
+/// checks and one whose checks are not known are grey, the quiet ink of what waits for nothing.
 pub(super) fn light_of(pr: &gitops::Pr) -> Light {
-    if pr.state != gitops::PrState::Open {
-        return Light::Grey;
-    }
-    match pr.checks.summary {
-        Summary::Failing(_) => Light::Red,
-        _ if conflicts_with_base(pr) => Light::Amber,
-        Summary::Passing => Light::Green,
-        Summary::Pending(_) => Light::Amber,
-        Summary::None | Summary::Unknown => Light::Grey,
+    use crate::chat_ui::BranchTone;
+    match card::branch_view::pr_tone(pr) {
+        BranchTone::Done => Light::Green,
+        BranchTone::Danger => Light::Red,
+        BranchTone::Waiting => Light::Amber,
+        BranchTone::Quiet => Light::Grey,
     }
 }
 
@@ -2653,9 +2653,13 @@ mod tests {
         assert_eq!(light_of(&pr(Open, false, &[passed, ("b", CheckState::Pending)])), Light::Amber);
         assert_eq!(light_of(&pr(Open, false, &[])), Light::Grey);
         assert_eq!(light_of(&pr(Open, false, &[("x", CheckState::Unknown)])), Light::Grey);
-        // A pull request that is over has nothing to wait for, whatever its checks said.
-        assert_eq!(light_of(&pr(Merged, false, &[passed])), Light::Grey);
+        // A closed pull request has nothing to wait for, whatever its checks said. b206 (`pr_dot_colour`) mended the line of the merged one to
+        // the new fact: a merged pull request is `done`, green, as the Branch view always had it (it was grey here, and only here).
+        assert_eq!(light_of(&pr(Merged, false, &[passed])), Light::Green);
         assert_eq!(light_of(&pr(Closed, false, &[("b", CheckState::Failed)])), Light::Grey);
+        // A draft is grey whatever its checks passed (it waits for nothing from him), unless something else is the matter with it.
+        assert_eq!(light_of(&pr(Open, true, &[passed])), Light::Grey);
+        assert_eq!(light_of(&pr(Open, true, &[passed, ("b", CheckState::Pending)])), Light::Amber);
         assert_eq!(pr_said(&pr(Open, false, &[passed, ("b", CheckState::Failed), ("c", CheckState::Failed)])), "#12 open, 2 checks failing");
         assert_eq!(pr_said(&pr(Open, true, &[("b", CheckState::Pending)])), "#12 draft, 1 check running");
         assert_eq!(pr_said(&pr(Merged, false, &[passed])), "#12 merged, all checks passed");

@@ -32,16 +32,18 @@ fn each_verdict_the_plan_can_have_is_marked_by_what_it_says_and_none_has_two() {
         // A pull request that is closed, a branch that was not looked at: a ring in the faint ink.
         (marked(ok_pr(Pr { state: PrState::Closed, ..pr(12, Vec::new()) }), None), ("closed without merging", Mark::Quiet)),
         (marked(Ok(None), None), ("not checked", Mark::Quiet)),
+        // A draft waits for nothing from him: b206 (`pr_dot_colour`) mended its row to the new fact (it was a ring in `waiting`, and so was
+        // the unclear check below), the quiet grey of every dot.
+        (marked(ok_pr(Pr { draft: true, ..pr(17, Vec::new()) }), None), ("draft", Mark::Quiet)),
         // The checks run or something else is waited for: a ring in `waiting`.
         (marked(ok_pr(pr(13, five(CheckState::Pending, 2))), None), ("waiting for checks", Mark::Waiting)),
         (marked(ok_pr(Pr { review: Some(Review::ChangesRequested), ..pr(16, Vec::new()) }), None), ("changes requested", Mark::Waiting)),
         (marked(ok_pr(Pr { review: Some(Review::Required), ..pr(16, Vec::new()) }), None), ("needs a review", Mark::Waiting)),
-        (marked(ok_pr(Pr { draft: true, ..pr(17, Vec::new()) }), None), ("draft", Mark::Waiting)),
         // The words of this one say `conflicts` and it is not one: GitHub has not yet looked.
         (marked(ok_pr(Pr { mergeable: Mergeable::Unknown, ..pr(18, Vec::new()) }), None), ("checking for conflicts", Mark::Waiting)),
         (
             marked(ok_pr(Pr { checks: Checks { summary: Summary::Unknown, items: vec![check("x", CheckState::Unknown)] }, ..pr(19, Vec::new()) }), None),
-            ("a check is unclear", Mark::Waiting),
+            ("a check is unclear", Mark::Quiet),
         ),
         // Checks that fail: a disc in the red with `!`, one or more.
         (marked(ok_pr(pr(14, five(CheckState::Failed, 3))), None), ("3 checks failing", Mark::Failing)),

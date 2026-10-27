@@ -175,14 +175,50 @@ fn conflicts_with_base(base: &str) -> String {
     format!("conflicts with {base}")
 }
 
-/// What one hold comes to as a colour: only a failure is red, a merged one is done, a closed one is quiet, and what is waited for or is
-/// to be settled is amber.
+/// What one hold comes to as a colour: only a failure is red, a merged one is done, and what is waited for or is to be settled (checks that
+/// run, a conflict, a review, GitHub that has not yet said whether it merges) is amber. What waits for nothing from him is the quiet grey, the
+/// faint ink that an idle thing has: a closed pull request, a draft, and a check that is not known (his form of 2026-10-27, `pr_dot_colour`;
+/// before it a draft and an unclear check were amber here and only here).
 pub(in crate::workspace) fn hold_tone(hold: &Hold) -> Tone {
     match hold {
         Hold::Merged => Tone::Done,
-        Hold::Closed => Tone::Quiet,
+        Hold::Closed | Hold::Draft | Hold::Unclear => Tone::Quiet,
         Hold::Failing { .. } => Tone::Danger,
-        _ => Tone::Waiting,
+        Hold::Pending { .. } | Hold::Conflicts | Hold::ChangesRequested | Hold::ReviewRequired | Hold::Unsure => Tone::Waiting,
+    }
+}
+
+/// How loud a tone is where several holds stand together: a failure, then what is waited for or to be settled, then what is done, then what
+/// asks nothing.
+fn loudness(tone: Tone) -> u8 {
+    match tone {
+        Tone::Danger => 3,
+        Tone::Waiting => 2,
+        Tone::Done => 1,
+        Tone::Quiet => 0,
+    }
+}
+
+/// The hold that says what the pull request is: the loudest of them, and the first of those that are as loud (`Pr::holds` lists the checks
+/// first). The words of the chip and of the verdict, and the dot, all come from it, so they cannot disagree: a conflict that stands beside a
+/// check that is not known is the conflict, which a person can settle, and not the quiet check that came first in the list.
+pub(in crate::workspace) fn leading(holds: &[Hold]) -> Option<&Hold> {
+    holds.iter().fold(None, |lead: Option<&Hold>, hold| match lead {
+        Some(lead) if loudness(hold_tone(hold)) <= loudness(hold_tone(lead)) => Some(lead),
+        _ => Some(hold),
+    })
+}
+
+/// The colour of the dot of a pull request: ONE rule for every place that has such a dot, which read it (`pr_dot_colour`, b206). The chip over
+/// the field of a Thread, the head of the Branch view and the chip of the Changes panel (`ship::light_of` says it as a light where the branch
+/// has no plan to read) were coloured by two rules that parted for a merged pull request, one with no checks or with checks that are not
+/// known, a draft, one that waits for a review and one that GitHub has not yet worked out. It is the tone of the loudest hold (`leading`);
+/// where nothing holds the pull request back it is `done` when its checks passed, and the quiet grey when it has none, which say nothing.
+pub(in crate::workspace) fn pr_tone(pr: &Pr) -> Tone {
+    match leading(&pr.holds()) {
+        Some(hold) => hold_tone(hold),
+        None if matches!(pr.checks.summary, Summary::Passing) => Tone::Done,
+        None => Tone::Quiet,
     }
 }
 
@@ -193,12 +229,13 @@ pub(in crate::workspace) fn is_ready(pr: &Pr) -> bool {
 
 /// The words and the dot of the pull request: `#13 · 2 checks running`, `#12 · ready to merge`.
 fn pr_chip(pr: &Pr) -> BranchChip {
-    let holds = pr.holds();
-    let (words, tone) = match holds.first() {
-        Some(hold) => (hold_words(hold, &pr.base), hold_tone(hold)),
-        None => ("ready to merge".to_string(), Tone::Done),
+    // The words say what holds it back (or that nothing does) and the dot is the one rule of `pr_tone`: a pull request with no checks that
+    // nothing holds back is `ready to merge` with the quiet grey dot, for it has no checks to say it by.
+    let words = match leading(&pr.holds()) {
+        Some(hold) => hold_words(hold, &pr.base),
+        None => "ready to merge".to_string(),
     };
-    BranchChip { words: format!("#{} \u{b7} {words}", pr.number), tone: Some(tone) }
+    BranchChip { words: format!("#{} \u{b7} {words}", pr.number), tone: Some(pr_tone(pr)) }
 }
 
 /// Whether the branch has commits of its own beside its base: what a pull request would be about.
@@ -298,7 +335,7 @@ fn checks_line(pr: &Pr) -> Option<String> {
 /// The block for a branch that has a pull request.
 fn with_pull_request(pr: &Pr, graph: Option<&Graph>, probe: Option<&Result<Probe, gitops::Error>>, merge_door: bool, now: i64) -> Plan {
     let holds = pr.holds();
-    let first = holds.first();
+    let first = leading(&holds);
     let state = match pr.state {
         PrState::Open if pr.draft => "Draft",
         PrState::Open => "Open",
@@ -352,7 +389,7 @@ fn with_pull_request(pr: &Pr, graph: Option<&Graph>, probe: Option<&Result<Probe
         earlier: graph.and_then(earlier_said),
         checks: checks_line(pr),
         foot,
-        tone: first.map_or(Tone::Done, hold_tone),
+        tone: pr_tone(pr),
     }
 }
 
@@ -533,3 +570,7 @@ pub(in crate::workspace) fn conflict_tip(probe: &Probe) -> Option<(String, Strin
 #[cfg(test)]
 #[path = "branch_view_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "pr_tone_tests.rs"]
+mod pr_tone_tests;
