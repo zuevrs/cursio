@@ -71,6 +71,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // pi: rose, a choice of this table (its mark is black and white, see `mark`); strokes with a pi among them, as the name says.
     effort_look: EffortLook {
         word: None,
+        rainbow: false,
         show: Show::Glyphs,
         handle: Handle::Square,
         dark: Hue { base: 0xEE7FB4, glow: 0xFFD6EA },

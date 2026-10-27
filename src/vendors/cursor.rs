@@ -66,6 +66,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Cursor: graphite and white, as its mark has no hue (see `mark`); rings of light, as a cube has no front.
     effort_look: EffortLook {
         word: None,
+        rainbow: false,
         show: Show::Pulse,
         handle: Handle::Square,
         dark: Hue { base: 0xB8B8B8, glow: 0xFFFFFF },

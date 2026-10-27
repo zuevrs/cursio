@@ -61,6 +61,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // waits for the day it has.
     effort_look: EffortLook {
         word: None,
+        rainbow: false,
         show: Show::Bars,
         handle: Handle::Disc,
         dark: Hue { base: 0xB8E04A, glow: 0xF1FFB8 },

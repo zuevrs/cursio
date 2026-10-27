@@ -77,6 +77,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // creatures fit the little pixel creature that Claude Code starts with, and `ultrathink` is Claude Code's own word for its deepest thinking.
     effort_look: EffortLook {
         word: Some("Ultrathink"),
+        rainbow: true,
         show: Show::Critters,
         handle: Handle::Square,
         dark: Hue { base: 0xD77757, glow: 0xFFC9A8 },

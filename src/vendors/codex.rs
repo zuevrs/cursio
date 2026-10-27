@@ -74,6 +74,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Codex: violet, taken from the lilac end of the cloud of its mark; waves, as a cloud has them. It names no word of its own for its top level.
     effort_look: EffortLook {
         word: None,
+        rainbow: false,
         show: Show::Wave,
         handle: Handle::Disc,
         dark: Hue { base: 0x9A7BFA, glow: 0xD9D2FF },

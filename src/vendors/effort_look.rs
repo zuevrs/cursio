@@ -59,6 +59,9 @@ pub struct EffortLook {
     /// The word that names the top stop in place of the level's own name, where the agent has a word of its own for it (Claude Code's
     /// `ultrathink`). None: the level keeps the name that the agent gives it, and only the blur that brings it in is the card's.
     pub word: Option<&'static str>,
+    /// Whether that word is drawn as a moving rainbow, as Claude Code's own `ultrathink` is on its screen (`build64_effort_show_details`, s3): the top
+    /// words of the others take the look's colour. Only a card that has a word of its own has one.
+    pub rainbow: bool,
     pub show: Show,
     pub handle: Handle,
     /// The colours on a dark ground and on a light one.
@@ -70,6 +73,7 @@ pub struct EffortLook {
 /// nine has.
 pub const DEFAULT_EFFORT_LOOK: EffortLook = EffortLook {
     word: None,
+    rainbow: false,
     show: Show::Comet,
     handle: Handle::Disc,
     dark: Hue { base: 0x8B93A7, glow: 0xE6E9F2 },
