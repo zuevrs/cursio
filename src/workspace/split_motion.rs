@@ -90,7 +90,8 @@ fn begin(was: &Frame, panes: &[(PaneId, Rect)]) -> Option<Panes> {
     let known = |id: PaneId| was.drawn.iter().any(|(drawn, _)| *drawn == id);
     let appeared: Vec<&(PaneId, Rect)> = panes.iter().filter(|(id, _)| !known(*id)).collect();
     let gone = was.drawn.iter().any(|(id, _)| panes.iter().all(|(now, _)| now != id));
-    if appeared.is_empty() == !gone {
+    // Neither a pane that came nor one that went is the same set drawn again; both at once is one swapped for another.
+    if appeared.is_empty() != gone {
         return None;
     }
     let shown_of = |id: PaneId| was.shown.iter().find(|(shown, _)| *shown == id).map(|(_, rect)| *rect);
