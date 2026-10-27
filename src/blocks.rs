@@ -262,6 +262,9 @@ fn paint_rounded(window: &mut Window, cell: Bounds<Pixels>, code: u32, color: Hs
 }
 
 #[cfg(test)]
+mod seams_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
