@@ -231,6 +231,16 @@ fn down_or_escape_puts_the_cards_away_and_two_escapes_shift_no_pane(cx: &mut Tes
     cx.update(|cx| assert!(view.read(cx).park.hand.is_none()));
 }
 
+/// Whether the keyboard is in the pane that has it in the tab in front.
+fn keyboard_in_the_pane(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) -> bool {
+    cx.update_window(handle, |_, window, cx| {
+        let ws = view.read(cx);
+        let focused = ws.tabs[ws.active].focused;
+        ws.panes[&focused].view.read(cx).focus.contains_focused(window, cx)
+    })
+    .expect("the window is open")
+}
+
 #[gpui_kit::test]
 fn a_click_on_a_card_of_the_pile_deals_it_back_and_one_on_the_dimmed_panes_puts_the_hand_away(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &[&[1, 2, 3]]);
@@ -241,11 +251,16 @@ fn a_click_on_a_card_of_the_pile_deals_it_back_and_one_on_the_dimmed_panes_puts_
     click(cx, handle, "park-", "park-card-2");
     assert_eq!(parked(cx, &view), vec![3], "the card that was clicked was dealt");
     assert!(leaves(cx, &view, 0).contains(&2));
+    assert!(keyboard_in_the_pane(cx, handle, &view), "the keyboard is in the pane that came back");
     press(cx, handle, "ctrl-shift-up");
+    cx.update(|cx| assert!(view.read(cx).park.hand.is_some(), "the key opens the hand"));
     click_at(cx, handle, 24.0, 120.0);
     cx.update(|cx| assert!(view.read(cx).park.hand.is_none(), "a click on the dimmed panes puts the cards away"));
     assert_eq!(parked(cx, &view), vec![3]);
+    // The press that put the cards away must not leave the keyboard in a hand that is gone: the key that opens it works again at once.
+    assert!(keyboard_in_the_pane(cx, handle, &view), "the keyboard is back in the pane");
     press(cx, handle, "ctrl-shift-up");
+    cx.update(|cx| assert!(view.read(cx).park.hand.is_some(), "the key opens the hand again"));
     click(cx, handle, "park-hand-card", "park-hand-card-3");
     assert!(parked(cx, &view).is_empty(), "a card of the hand is dealt by a click");
 }
