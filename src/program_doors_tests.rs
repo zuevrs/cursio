@@ -26,11 +26,11 @@ fn a_folder_that_is_not_named_from_the_root_is_no_place_to_look_for_a_program() 
     let near = from_here(&folder);
     assert!(!near.is_absolute() && near.join("claude").is_file(), "the way {near:?} must reach the stand-in");
     // Named from the root, the folder is a place, and what is found is a way from the root, so that it is run as it stands.
-    assert_eq!(agents::find("claude", &[folder.clone()]), Some(folder.join("claude")));
-    assert!(agents::installed(&["claude"], &[folder.clone()]).contains("claude"));
+    assert_eq!(agents::find("claude", std::slice::from_ref(&folder)), Some(folder.join("claude")));
+    assert!(agents::installed(&["claude"], std::slice::from_ref(&folder)).contains("claude"));
     // Named from where the process stands, it is whatever folder the process was started in: the project of a window that was started
     // from a terminal there, or the project that a child is given for its own.
-    assert_eq!(agents::find("claude", &[near.clone()]), None, "a program in a folder that is named from the current one was found");
+    assert_eq!(agents::find("claude", std::slice::from_ref(&near)), None, "a program in a folder that is named from the current one was found");
     let none = [near, PathBuf::new(), PathBuf::from("."), PathBuf::from("node_modules/.bin"), PathBuf::from("~/bin")];
     assert!(agents::installed(&["claude"], &none).is_empty(), "a program in a relative folder was taken for an installed one");
 }

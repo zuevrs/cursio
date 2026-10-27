@@ -32,7 +32,7 @@ fn the_look_at_the_agents_starts_a_program_in_a_folder_named_from_the_root_and_n
     assert!(none.agents.is_empty(), "{:?}", none.agents);
     assert!(!marker.exists(), "a program in a folder named from the current one was started");
     // The same folder named from the root: found, asked for its version once and for nothing else, and its feed is asked.
-    let found = agents::check(curl.as_os_str(), &[dir.clone()], Record::default(), NOW, Duration::ZERO);
+    let found = agents::check(curl.as_os_str(), std::slice::from_ref(&dir), Record::default(), NOW, Duration::ZERO);
     assert_eq!(found.agents, [AgentLook { key: "claude".into(), installed: "2.1.2".into(), newest: "2.1.9".into() }]);
     assert_eq!(std::fs::read_to_string(&marker).unwrap(), "claude --version\n");
 }
