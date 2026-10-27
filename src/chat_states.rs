@@ -412,8 +412,8 @@ pub fn loading_words_for(who: &str, holder_tab: Option<&str>, waiting: Option<&s
     match waiting {
         Some(waiting) if !waiting.trim().is_empty() => held_words(who, holder_tab),
         _ if loaded > 0 => match total.filter(|&total| total >= loaded as u64) {
-            Some(total) => format!("Loading {} of {}", crate::chat::grouped(loaded as u64), crate::chat::grouped(total)),
-            None => format!("Loading {}", crate::chat::grouped(loaded as u64)),
+            Some(total) => format!("Loading {} of {}", crate::diff::thousands(loaded), crate::diff::thousands(total as usize)),
+            None => format!("Loading {}", crate::diff::thousands(loaded)),
         },
         _ => "Loading Thread".to_string(),
     }

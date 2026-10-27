@@ -446,7 +446,8 @@ pub fn parse_numstat(bytes: &[u8]) -> HashMap<String, Count> {
     counts
 }
 
-/// A number with its thousands told apart: `1007` is `1,007`.
+/// A number with its thousands told apart: `1007` is `1,007`. This is the one way the program writes a count with its commas (b340): a count
+/// that comes as a `u64` (tokens, bytes, MiB) goes in as `as usize`, the same number on a 64-bit target.
 pub fn thousands(number: usize) -> String {
     let digits = number.to_string();
     let mut out = String::new();

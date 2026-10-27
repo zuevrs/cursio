@@ -159,7 +159,7 @@ pub(super) fn skip_words(skip: usize) -> String {
 
 /// What the row of a helper that works under the agent says it has done so far: `3 tools · 12,345 tokens`.
 pub(super) fn metrics_words(tools: u64, tokens: u64) -> String {
-    format!("{} tools \u{b7} {} tokens", crate::chat::grouped(tools), crate::chat::grouped(tokens))
+    format!("{} tools \u{b7} {} tokens", crate::diff::thousands(tools as usize), crate::diff::thousands(tokens as usize))
 }
 
 /// What the verb of a row says in place of its own when the call failed, as Cursor says it: `Read attempted` of a read that did not come
