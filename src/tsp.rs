@@ -87,6 +87,15 @@ pub(crate) const KINDS: &[&str] = &[
     "button", "table", "select", "switch",
 ];
 
+/// The verbs of the program that are read: a query, an open, a frame and a close.
+const READ_VERBS: [char; 4] = ['q', 'o', 'f', 'x'];
+/// The verbs of the program that are not read and not answered, whatever follows them, as the 14 kinds that are not claimed are not
+/// drawn (`KINDS`): `t`, the palette (the program's own colours for a surface, which a window with a theme of its own does not take) and
+/// `b`, a blob (the bytes of an `image` or a `media`, kinds that are not claimed). Any other letter is no verb of the protocol and goes
+/// the same way.
+#[cfg(test)]
+const UNREAD_VERBS: [char; 2] = ['b', 't'];
+
 // ---- messages --------------------------------------------------------------------------------
 
 /// One message of the protocol: `verb ; [key=value ;]* body`, which is what an APC string says after `tsp;`.
@@ -1025,9 +1034,8 @@ impl Tsp {
 
     fn hear(&mut self, message: Message, reply: &mut Vec<u8>, applied: &mut Vec<(String, u64)>, news: &mut Vec<Native>) {
         let verb = message.verb;
-        // A palette, a stylesheet and a blob are for a terminal that draws more than text; the program is not told so,
-        // as the protocol says of what a terminal does not know.
-        if !matches!(verb, 'q' | 'o' | 'f' | 'x') {
+        // What is not read is dropped and the program is not told so, as the protocol says of what a terminal does not know.
+        if !READ_VERBS.contains(&verb) {
             return;
         }
         let body: Value = match serde_json::from_slice(&message.body) {
@@ -2256,6 +2264,8 @@ mod ask_roles_tests;
 mod omp_events_tests;
 #[cfg(test)]
 mod omp_kinds_tests;
+#[cfg(test)]
+mod omp_verbs_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
