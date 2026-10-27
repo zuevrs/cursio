@@ -139,7 +139,10 @@
 //! wait_for dump 20000 TEXT   wait until TEXT is in what `dump` writes (or `describe`, `rail`, `tabnames`, `facts`, `chat`,
 //!                     `history`), for at most that many milliseconds, looking every 50: a step that needs something to
 //!                     have happened waits for it and not for a guess. When the time is out it says what it saw, on
-//!                     stderr, and goes on (the check that follows then fails with the file it reads)
+//!                     stderr, and goes on (the check that follows then fails with the file it reads). The one who RUNS
+//!                     a script may set `CURSIO_SCRIPT_STRICT=1`: the run then ends at the first wait that gives up
+//!                     (or that cannot be read) with a `cursio: FAIL - ...` line and exit code 3; and
+//!                     `CURSIO_SCRIPT_WAITS_LOG=FILE` adds a line to FILE for each give-up (the census of a suite)
 //! bench start ...     the long chat's frame-time and resident-memory measurement, a word after `bench` instead of a count
 //!                     (`start`, `draw`, `wait_ready`, `scroll`, `scroll_while_working`, `hover`, `resize`, `fold`, `report LABEL FILE`)
 //! tick 50             step the virtual motion clock (`widgets::advance_clock`) by 50 ms and draw one frame (`CURSIO_MOTION=step`)
@@ -1882,13 +1885,22 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                                 Waited::Found => break,
                                 Waited::Out => {
                                     eprintln!("{}", gave_up(&wait, seen.as_deref().unwrap_or_default()));
+                                    strict::note_give_up(&path, &wait, began.elapsed());
+                                    if strict::is_strict() {
+                                        strict::end_the_run(&path, &format!("{} gave up after {} ms: {:?}", wait.kind, wait.limit.as_millis(), wait.text));
+                                    }
                                     break;
                                 }
                                 Waited::Keep => cx.background_executor().timer(Duration::from_millis(50)).await,
                             }
                         }
                     }
-                    Err(why) => eprintln!("cursio: wait_for: {why}"),
+                    Err(why) => {
+                        eprintln!("cursio: wait_for: {why}");
+                        if strict::is_strict() {
+                            strict::end_the_run(&path, &format!("a wait_for that cannot be read: {why}"));
+                        }
+                    }
                 },
                 // A drag that is not let go: pressed at the first point and moved to the second, where it is held while the
                 // steps that follow look at what is shown for something that is carried. `key escape` lets go of it
@@ -3153,3 +3165,5 @@ mod tests {
 
 #[cfg(test)]
 mod waits_tests;
+
+mod strict;
