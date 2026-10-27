@@ -221,3 +221,5 @@ fn the_install_line_of_the_card_is_typed_into_a_new_tab_and_not_run(cx: &mut Tes
     in_front(cx, &terminal, "zsh");
     assert!(card_is_gone(cx, &o), "the card does not come back for an install");
 }
+
+mod ask_again;
