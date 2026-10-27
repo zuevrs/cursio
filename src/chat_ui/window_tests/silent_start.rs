@@ -161,26 +161,52 @@ fn dsh_names_its_terminal_once_it_has_one(cx: &mut TestAppContext) {
     assert_eq!(cx.update(|cx| view.read(cx).silent_describe(cx)).as_deref(), Some(WITH_A_DOOR), "and with the profile it has");
 }
 
+/// Motion is off for `body` (the system asked for less) and on again after it, also when it fails. The flag is the process's, so a test takes
+/// its window first (the lock that the window tests share) and only then turns motion off.
+fn without_motion(cx: &mut TestAppContext, body: impl FnOnce(&mut TestAppContext)) {
+    cx.update(|cx| {
+        cx.set_reduce_motion(true);
+        widgets::follow_the_system(cx);
+    });
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| body(cx)));
+    cx.update(|cx| {
+        cx.set_reduce_motion(false);
+        widgets::follow_the_system(cx);
+    });
+    if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic);
+    }
+}
+
 #[gpui_kit::test]
 fn the_window_is_asked_for_a_frame_at_the_end_of_the_wait(cx: &mut TestAppContext) {
-    // Where motion is off nothing else draws at the end of the wait: the line looks for itself, once, a little after it.
+    // Where motion is off nothing else draws at the end of the wait: the line looks for itself, once, a little after it. The test says so by
+    // turning motion off (mended by build67 s7). Where motion is on, the spinner asks for its frames by a timer, 24 a second, and a timer tells
+    // the view as the clock goes by; a window with a spinner was "left alone" in a test only because a test has no display to ask for the
+    // frames that the spinner used to ask for at every refresh.
     if steady() {
         return;
     }
     let (_guard, handle, _terminal, view) = starting(cx, "pi");
-    let looks = Rc::new(Cell::new(0usize));
-    let seen = looks.clone();
-    let _watch = cx.update(|cx| cx.observe(&view, move |_, _| seen.set(seen.get() + 1)));
-    cx.update_window(handle, |_, window, cx| {
-        drawn(window, cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-    let before = looks.get();
-    cx.executor().advance_clock(Duration::from_secs(19));
-    cx.run_until_parked();
-    assert_eq!(looks.get(), before, "the window is left alone while the wait goes on");
-    cx.executor().advance_clock(Duration::from_secs(2));
-    cx.run_until_parked();
-    assert_eq!(looks.get(), before + 1, "and is asked for one frame when the wait is over");
+    without_motion(cx, |cx| {
+        let looks = Rc::new(Cell::new(0usize));
+        let seen = looks.clone();
+        let _watch = cx.update(|cx| cx.observe(&view, move |_, _| seen.set(seen.get() + 1)));
+        cx.update_window(handle, |_, window, cx| {
+            drawn(window, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        // The window was made, and drawn, while motion was still on: the spinner's one timer (a 24th of a second) is out and tells the view
+        // once, and the line is drawn again as it is where motion is off (a dot, which asks for nothing). Let that happen before the count.
+        cx.executor().advance_clock(Duration::from_millis(100));
+        cx.run_until_parked();
+        let before = looks.get();
+        cx.executor().advance_clock(Duration::from_secs(19));
+        cx.run_until_parked();
+        assert_eq!(looks.get(), before, "the window is left alone while the wait goes on");
+        cx.executor().advance_clock(Duration::from_secs(2));
+        cx.run_until_parked();
+        assert_eq!(looks.get(), before + 1, "and is asked for one frame when the wait is over");
+    });
 }
