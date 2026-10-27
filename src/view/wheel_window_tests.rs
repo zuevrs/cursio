@@ -111,8 +111,9 @@ fn option() -> Modifiers {
 }
 
 /// Tells the window that the system wants motion (or less of it), as it does when it is brought to the front, and says what the
-/// widgets then say. The flag is the process's, and a test of another window may turn it for a moment: a test that needs it
-/// either way asks again until the answer is the one it needs, for as long as it takes.
+/// widgets then say. The flag is the process's: a test that turns it takes the window lock first (the one the other window tests share,
+/// so that none of them reads the flag while it is turned), and a test of a window that does not take it may still turn the flag for a
+/// moment, so a test that needs it either way asks again until the answer is the one it needs, for as long as it takes.
 fn motion(cx: &mut TestAppContext, wanted: bool) -> bool {
     cx.update(|cx| {
         cx.set_reduce_motion(!wanted);
@@ -177,6 +178,7 @@ fn option_held_on_the_wheel_scrolls_five_times_as_far_and_meets_the_speed(cx: &m
 
 #[gpui_kit::test]
 fn an_eased_step_begins_at_once_and_comes_to_the_same_line_in_a_few_frames(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
     for attempt in 0..40 {
         let pane = Pane::open(cx, 940 + attempt);
         pane.set(cx, 1.0, true);
@@ -215,6 +217,7 @@ fn an_eased_step_begins_at_once_and_comes_to_the_same_line_in_a_few_frames(cx: &
 
 #[gpui_kit::test]
 fn smooth_scroll_takes_whole_steps_where_less_motion_is_asked_for(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
     for attempt in 0..40 {
         let pane = Pane::open(cx, 960 + attempt);
         pane.set(cx, 1.0, true);
