@@ -97,9 +97,18 @@ impl Workspace {
         cx.notify();
     }
 
-    /// What the window looks like with no tab: the mark, what happened, one thing to do.
-    pub(super) fn render_empty(&mut self, cx: &mut Context<Self>) -> gpui_kit::Div {
+    /// What the window looks like with no tab: the mark, what happened, one thing to do, and the line at the foot where the window says what
+    /// it just did (b341: `say_here` has no pane to speak in the corner of here, and it was silent).
+    pub(super) fn render_empty(&mut self, window: &Window, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;
+        let (viewport, bar_h) = (window.viewport_size(), self.bar_height());
+        let area = Rect::new(
+            INSET,
+            bar_h,
+            (f32::from(viewport.width) - 2.0 * INSET).max(0.0),
+            (f32::from(viewport.height) - bar_h - INSET).max(0.0),
+        );
+        let notice = self.render_notice(area, cx);
         let animated = widgets::moves() && !widgets::step_mode();
         // The ripples go out of the ring and fade: two of them, the second half a cycle after the first.
         let ripples = div().absolute().top_0().left_0().size_full();
@@ -162,7 +171,6 @@ impl Workspace {
             let way = widgets::settle(done);
             card.opacity(way).mt(px((1.0 - way) * RISE_FROM))
         });
-        let bar_h = self.bar_height();
         div()
             .size_full()
             .relative()
@@ -195,6 +203,7 @@ impl Workspace {
                     .justify_center()
                     .child(card),
             )
+            .children(notice)
             .children(self.palette.clone())
     }
 }

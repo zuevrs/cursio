@@ -653,9 +653,12 @@ impl Workspace {
 
     /// Says something about the whole window, in the corner of the pane that
     /// has the keyboard: that the settings were taken up, or what is wrong
-    /// with them.
+    /// with them. A window with no tab has no such pane, and says it on the line
+    /// at its foot (`notice`).
     pub fn say_here(&mut self, text: String, bad: bool, cx: &mut Context<Self>) {
         let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) else {
+            // A window with no tab has no pane to speak in the corner of: its own line at the foot says it (b341).
+            self.notice(text, bad, cx);
             return;
         };
         self.say_for(id, text, bad, if bad { TROUBLED } else { SETTLED }, cx);
