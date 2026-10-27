@@ -273,12 +273,10 @@ fn glyphs(seed: u64, t: f32, landed: bool, out: &mut Vec<Thing>) {
     for slot in 0..5_u64 {
         let period = 1.0 + 0.075 * slot as f32;
         let from = 0.05;
-        if let Some((n, age)) = cycle(seed, 261, slot, period, t, landed, from) {
-            if age < LIFE.min(period) {
-                let row = (unit(seed, 262, slot, n) * ROWS as f32) as usize % ROWS;
-                let turn = [0.0, PI / 4.0, PI / 2.0, 3.0 * PI / 4.0][(unit(seed, 263, slot, n) * 4.0) as usize % 4];
-                out.push(thing(Piece::Stroke, -12.0 - 48.0 * age, row_y(row), 3.2, 0.8 * env(age, LIFE, 0.08, 0.4), turn, Tone::Tint));
-            }
+        if let Some((n, age)) = cycle(seed, 261, slot, period, t, landed, from).filter(|(_, age)| *age < LIFE.min(period)) {
+            let row = (unit(seed, 262, slot, n) * ROWS as f32) as usize % ROWS;
+            let turn = [0.0, PI / 4.0, PI / 2.0, 3.0 * PI / 4.0][(unit(seed, 263, slot, n) * 4.0) as usize % 4];
+            out.push(thing(Piece::Stroke, -12.0 - 48.0 * age, row_y(row), 3.2, 0.8 * env(age, LIFE, 0.08, 0.4), turn, Tone::Tint));
         }
     }
     const PI_LIFE: f32 = 1.8;
