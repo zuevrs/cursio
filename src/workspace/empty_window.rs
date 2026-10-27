@@ -6,9 +6,8 @@
 
 use super::*;
 
-/// The ring about the terminal mark, the mark in it, and how far a ripple goes beyond the ring before it is gone.
+/// The ring about the terminal mark (the mark is `controls::ICON_LARGE`), and how far a ripple goes beyond the ring before it is gone.
 const RING: f32 = 56.0;
-const MARK: f32 = controls::ICON_LARGE;
 const RIPPLE_REACH: f32 = 28.0;
 /// A ripple takes this long to leave the ring.
 const RIPPLE: Duration = Duration::from_millis(3000);
@@ -75,7 +74,7 @@ impl Workspace {
             .justify_center()
             .child(ripples)
             .child(div().absolute().top_0().left_0().size_full().rounded_full().border_1().border_color(theme.text_faint))
-            .child(glyph(assets::TERMINAL, MARK, theme.text_dim));
+            .child(glyph(assets::TERMINAL, controls::ICON_LARGE, theme.text_dim));
         let button = probe::named(
             widgets::button("empty-new-tab", "New tab", widgets::Kind::Primary, theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.run_command(Command::NewTab, window, cx)))
