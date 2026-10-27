@@ -169,7 +169,9 @@ fn the_show_asks_for_frames_only_while_the_menu_is_open_and_the_handle_is_at_the
     // A press on the first stop: the handle leaves the top and the show is called off with every frame it asked for.
     cx.update_window(handle, |_, window, cx| click_on(window, cx, "chat-effort-stop-0")).unwrap();
     confirm(cx, &terminal, "default");
-    pass(cx, handle, Duration::from_millis(600));
+    // MENDED for build64 (s4): the card asks for frames for half a second after the handle last moved, so that the trail thins out and the press
+    // settles; a move from the top to the first stop takes a third of a second, so the quiet begins a second after the press, not 0.6.
+    pass(cx, handle, Duration::from_millis(1000));
     assert_eq!(frames_in(cx, handle, Duration::from_secs(2)), 0, "off the top stop, after the short moves, no frame is asked for");
 
     // At the top again, and then the menu is shut: nothing asks for a frame after it.

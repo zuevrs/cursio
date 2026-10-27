@@ -41,10 +41,23 @@ fn smooth(x: f32) -> f32 {
     u * u * (3.0 - 2.0 * u)
 }
 
+/// The blur of the new word by the seconds since the name changed, as the video's frames give it (measure.tsv, "label blur": 2.5 pt, 1.5, 1.0,
+/// 0.37 and 0.12 at 0, 33, 67, 100 and 133 ms), joined by straight lines and gone at `COMES`: a curve of one power was too slow at the end.
+const SHARPENS: [(f32, f32); 6] = [(0.0, SIGMA_MOST), (0.033, 1.5), (0.067, 1.0), (0.100, 0.37), (0.133, 0.12), (COMES, 0.0)];
+
+fn sigma_at(age: f32) -> f32 {
+    for pair in SHARPENS.windows(2) {
+        let ((from_t, from_s), (to_t, to_s)) = (pair[0], pair[1]);
+        if age <= to_t {
+            return from_s + (to_s - from_s) * ((age - from_t) / (to_t - from_t)).clamp(0.0, 1.0);
+        }
+    }
+    0.0
+}
+
 /// The new word, `age` seconds after the name changed: the widest blur at once, sharp at `COMES`, whole at `ALPHA_IN`.
 pub fn coming(age: f32) -> Blur {
-    let left = 1.0 - (age / COMES).clamp(0.0, 1.0);
-    Blur { sigma: SIGMA_MOST * left.powf(1.4), alpha: ALPHA_FROM + (1.0 - ALPHA_FROM) * smooth(age / ALPHA_IN) }
+    Blur { sigma: sigma_at(age), alpha: ALPHA_FROM + (1.0 - ALPHA_FROM) * smooth(age / ALPHA_IN) }
 }
 
 /// The old word, `age` seconds after the name changed: sharp and whole at once, into the widest blur and gone at `GOES`. None once it is gone.

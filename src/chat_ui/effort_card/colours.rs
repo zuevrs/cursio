@@ -186,8 +186,8 @@ impl Colours {
     /// the light is full. On a light scheme they are deep tints on the paper, deeper as the light rises.
     pub fn cell_rainbow(&self, light: f32, hue: f32) -> Hsla {
         let light = light.clamp(0.0, 1.0);
-        let tinted = if self.dark { hsla(hue, 0.30 + 0.30 * light, 0.14 + 0.52 * light.powf(0.9), 1.0) } else { hsla(hue, 0.45 + 0.25 * light, 0.90 - 0.50 * light, 1.0) };
-        let u = ((light - 0.8) / 0.2).clamp(0.0, 1.0);
+        let tinted = if self.dark { hsla(hue, 0.30 + 0.20 * light, 0.17 + 0.50 * light.powf(0.6), 1.0) } else { hsla(hue, 0.45 + 0.25 * light, 0.90 - 0.50 * light, 1.0) };
+        let u = ((light - 0.65) / 0.35).clamp(0.0, 1.0);
         theme::mix(tinted, self.cell_hot, u * u * (3.0 - 2.0 * u))
     }
 

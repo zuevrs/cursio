@@ -89,7 +89,8 @@ fn the_burst_the_ring_and_the_sparks_are_drawn_for_a_handle_that_came_by_a_move_
     pass(cx, handle, Duration::from_millis(800));
     key(cx, handle, "end");
     confirm(cx, &terminal, "max");
-    let seen: Vec<Option<f32>> = (0..130)
+    // MENDED for build64: the arrival lasts a second now (the burst's last sparkle is alight to 0.95 s), so the run is long enough to see it end.
+    let seen: Vec<Option<f32>> = (0..160)
         .map(|_| {
             pass(cx, handle, STEP);
             drawn().and_then(|show| show.arrival)

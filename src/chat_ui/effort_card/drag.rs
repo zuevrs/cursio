@@ -194,9 +194,11 @@ mod tests {
     fn the_handle_breathes_three_percent_either_way_at_the_pace_of_the_head_glow() {
         let (mut least, mut most) = (f32::MAX, f32::MIN);
         let mut crossings = 0;
-        let mut before = breath_scale(0.0) - 1.0;
+        let mut before = breath_scale(0.37 * 0.01) - 1.0;
+        // MENDED for build64: the samples fall a little off the whole hundredths, where a crossing is (a breath of 1.25 s crosses its middle at
+        // every 0.625 s, and a sample AT the crossing is exactly 1.0 in f32, so the one sign it has is lost and the test counted half of them).
         for step in 1..=1000 {
-            let now = breath_scale(step as f32 * 0.01);
+            let now = breath_scale((step as f32 + 0.37) * 0.01);
             least = least.min(now);
             most = most.max(now);
             let sign = now - 1.0;
