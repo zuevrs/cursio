@@ -350,3 +350,6 @@ mod tests {
         assert_eq!(count_text("error", cur3, found3.matches.len(), found3.truncated), "3/3");
     }
 }
+
+#[cfg(test)]
+mod long_line_tests;

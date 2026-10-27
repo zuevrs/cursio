@@ -38,5 +38,6 @@ mod form_calm_rule;
 mod start_pill;
 mod live_line;
 mod recall_files;
+mod long_line_find;
 use rows_and_slots::*;
 use code_and_blocks::*;
